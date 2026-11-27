@@ -22,7 +22,7 @@ model.train(
 )
 ```
 
-`batch_size="auto"` requires a CUDA-capable GPU because it probes CUDA memory. For CPU or MPS training, provide a concrete integer batch size and use `grad_accum_steps` if memory limits the physical batch.
+`batch_size="auto"` requires a CUDA-capable GPU because it probes CUDA memory. It probes the GPU the run trains on: the one `device=` names, or each process's own GPU in a multi-GPU run. For CPU or MPS training, provide a concrete integer batch size and use `grad_accum_steps` if memory limits the physical batch.
 
 ## Core Parameters
 

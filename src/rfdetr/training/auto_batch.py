@@ -15,6 +15,8 @@ Probe assumptions (worst-case so training does not OOM):
 - EMA: When use_ema is True, an EMA copy of the model is kept in memory. We
   apply auto_batch_ema_headroom (e.g. 0.7) to the probed batch size so the effective safe batch leaves room for the EMA
   model.
+- Device: the probe measures the GPU the process trains on, the entry of the run's devices at the process's local rank
+  (see _auto_batch_probe_device), with the model moved there for the probe and back afterwards.
 - Optimizer state: AdamW allocates exp_avg/exp_avg_sq lazily, on its first
   step() rather than at construction, each the same size as the trainable parameters -- so the combined state is 2x
   that size, 3x with amsgrad. The probe runs a shadow AdamW step (see _build_shadow_optimizer) so that memory is part
@@ -37,11 +39,13 @@ from rfdetr.config import (
     TrainConfig,
     _cuda_bf16_supported_on_devices,
     _cuda_native_bf16_on_devices,
+    _cuda_training_device_indices,
     _resolve_amp_dtype,
 )
 from rfdetr.datasets.coco import compute_multi_scale_scales
 from rfdetr.models import build_criterion_from_config
 from rfdetr.training.module_model import _is_builtin_fused_adamw
+from rfdetr.utilities.distributed import _launcher_local_rank
 from rfdetr.utilities.logger import get_logger
 from rfdetr.utilities.tensors import NestedTensor
 
@@ -591,6 +595,52 @@ def recommend_grad_accum_steps(safe_micro_batch: int, target_effective_batch: in
     return max(1, math.ceil(target_effective_batch / safe_micro_batch))
 
 
+def _auto_batch_probe_device(accelerator: str | None, devices: int | str | Sequence[int]) -> torch.device:
+    """Return the CUDA device this process trains on, which the ``batch_size="auto"`` probe has to measure.
+
+    Lightning trains each process on the entry of ``devices`` at the process's local rank, and makes that GPU the
+    current CUDA device only inside ``trainer.fit()``. The probe runs before that, while the current device is still
+    ``cuda:0`` in every process, so it reads the same entry the trainer will: ``RFDETR.train(device="cuda:1")``, which
+    forwards ``devices=[1]``, probes ``cuda:1``, and the process at local rank 1 of a ``devices=2`` run probes
+    ``cuda:1``.
+
+    Args:
+        accelerator: The Lightning ``accelerator`` value the run trains with; ``None`` reads as ``"auto"``.
+        devices: The Lightning ``devices`` value the run trains on.
+
+    Returns:
+        The CUDA device to probe. When ``devices`` names no visible GPU at this process's local rank, the current
+        device, as before; the trainer then rejects ``devices`` itself.
+
+    Raises:
+        RuntimeError: If CUDA is unavailable or the run trains on another accelerator, such as ``device="cpu"``.
+
+    Examples:
+        >>> from unittest.mock import patch
+        >>> with (
+        ...     patch("torch.cuda.is_available", return_value=True),
+        ...     patch("torch.cuda.device_count", return_value=2),
+        ...     patch.dict("os.environ", {}, clear=True),
+        ... ):
+        ...     _auto_batch_probe_device("gpu", [1]), _auto_batch_probe_device("auto", 1)
+        (device(type='cuda', index=1), device(type='cuda', index=0))
+        >>> with (
+        ...     patch("torch.cuda.is_available", return_value=True),
+        ...     patch("torch.cuda.device_count", return_value=2),
+        ...     patch.dict("os.environ", {"LOCAL_RANK": "1"}),
+        ... ):
+        ...     _auto_batch_probe_device("auto", 2)
+        device(type='cuda', index=1)
+    """
+    if not torch.cuda.is_available() or (accelerator or "auto").lower() not in ("auto", "gpu", "cuda"):
+        raise RuntimeError("batch_size='auto' requires a CUDA device for probing in v1.")
+    indices = _cuda_training_device_indices(devices)
+    local_rank = _launcher_local_rank()
+    if local_rank < len(indices):
+        return torch.device("cuda", indices[local_rank])
+    return torch.device("cuda", torch.cuda.current_device())
+
+
 def resolve_auto_batch_config(
     model_context: Any,
     model_config: ModelConfig,
@@ -598,6 +648,7 @@ def resolve_auto_batch_config(
     safety_margin: float = 0.9,
     max_micro_batch: int = 128,
     devices: int | str | Sequence[int] | None = None,
+    probe_device: torch.device | None = None,
 ) -> AutoBatchResult:
     """Resolve batch_size='auto' into concrete batch_size and grad_accum_steps using a probe.
 
@@ -625,14 +676,17 @@ def resolve_auto_batch_config(
             ``train_config.devices``. Both bf16 answers come from those GPUs, as the trainer picks its precision:
             amp_dtype='auto' probes in bf16 only when every one of them has native bf16, and an explicit
             amp_dtype='bf16' only when every one of them supports bf16 at all.
+        probe_device: The CUDA device to probe, which must hold ``model_context.model``; ``None`` uses
+            ``model_context.device``. ``RFDETR.train`` passes the GPU the process trains on, from
+            ``_auto_batch_probe_device``.
 
     Returns:
         AutoBatchResult with safe_micro_batch, recommended_grad_accum_steps, effective_batch_size, and device_name.
 
     Raises:
-        RuntimeError: If CUDA is not available or model_context.device is not CUDA.
+        RuntimeError: If CUDA is not available or the probed device is not CUDA.
     """
-    device = model_context.device
+    device = model_context.device if probe_device is None else probe_device
     if not torch.cuda.is_available() or device.type != "cuda":
         raise RuntimeError("batch_size='auto' requires a CUDA device for probing in v1.")
 
@@ -779,7 +833,8 @@ def resolve_auto_batch_config(
     device_name = torch.cuda.get_device_name(device)
 
     logger.info(
-        "[auto-batch] device=%s world_size=%s segmentation=%s probe_resolution=%s max_targets_per_image=%s",
+        "[auto-batch] device=%s (%s) world_size=%s segmentation=%s probe_resolution=%s max_targets_per_image=%s",
+        device,
         device_name,
         world_size,
         model_config.segmentation_head,

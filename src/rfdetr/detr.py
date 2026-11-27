@@ -539,7 +539,7 @@ def _prepare_run_config(
     """
     # Imported eagerly (not only under batch_size="auto") so a broken/absent training
     # submodule surfaces its original ModuleNotFoundError here rather than being masked.
-    from rfdetr.training.auto_batch import resolve_auto_batch_config
+    from rfdetr.training.auto_batch import _auto_batch_probe_device, resolve_auto_batch_config
 
     # Parse `device` kwarg and map it to PTL accelerator/devices.
     # Supports torch-style strings and torch.device (e.g. "cuda:1").
@@ -614,16 +614,36 @@ def _prepare_run_config(
         )
         config.batch_size = default_batch_size
     elif config.batch_size == "auto":
-        # Auto-batch probing runs forward/backward on the actual model, which
-        # must be on the target device (typically CUDA).  Lazy placement keeps
-        # the model on CPU until first use — move it now.
-        _move_model_context_to_device(detector.model)
-        auto_batch = resolve_auto_batch_config(
-            model_context=detector.model,
-            model_config=detector.model_config,
-            train_config=config,
-            devices=_devices,
+        # The probe sizes the batch from one GPU's memory, so it runs on the GPU this process trains on: the run's
+        # devices entry at this process's local rank. The current CUDA device is no guide, because Lightning switches
+        # to the training GPU only inside trainer.fit(); here it is still cuda:0 in every process, so
+        # train(device="cuda:1") and the second process of a devices=2 run used to size their batch on cuda:0.
+        probe_device = _auto_batch_probe_device(
+            config.accelerator if _accelerator is None else _accelerator,
+            config.devices if _devices is None else _devices,
         )
+        probe_model = detector.model.model
+        home_device = None
+        if probe_model is not None:
+            home_device = next((param.device for param in probe_model.parameters()), None)
+            # Through _locked_move: this is the live module, which a concurrent predict() may be placing.
+            _locked_move(probe_model, probe_device)
+        try:
+            # As current device, as Lightning makes the training GPU inside trainer.fit(): the matcher's Triton kernel
+            # launches on the current device and rejects tensors that live on another GPU.
+            with torch.cuda.device(probe_device):
+                auto_batch = resolve_auto_batch_config(
+                    model_context=detector.model,
+                    model_config=detector.model_config,
+                    train_config=config,
+                    devices=_devices,
+                    probe_device=probe_device,
+                )
+        finally:
+            # Training builds its own model and replaces this one when it ends. Left on the GPU, this copy would hold
+            # a second set of weights there for the whole run, in memory the probe did not measure.
+            if probe_model is not None and home_device is not None:
+                _locked_move(probe_model, home_device)
         config.batch_size = auto_batch.safe_micro_batch
         config.grad_accum_steps = auto_batch.recommended_grad_accum_steps
         logger.info(
@@ -1360,6 +1380,8 @@ class RFDETR:
                 ``pip install "rfdetr[train,loggers]"``.
             ValueError: If ``resolution`` is not a positive integer or is not
                 divisible by ``patch_size * num_windows`` for the model variant.
+            RuntimeError: If ``batch_size="auto"`` and the run does not train on a CUDA GPU, as with ``device="cpu"``
+                or on a host without CUDA.
         """
         # The training stack lives in the `rfdetr[train]` extras group — a missing
         # `pytorch_lightning` (or any other training-extras package) causes the import to fail,
