@@ -13,6 +13,8 @@ millimetres. Frame ``n`` of the shared-CRF20 HD video of a camera is the 3D anno
 from __future__ import annotations
 
 import json
+import subprocess
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -22,8 +24,12 @@ from numpy.typing import NDArray
 
 from rfdetr._multiview.common import Camera, rescale_covariance
 from rfdetr._multiview.pnp import MIN_POINTS, Problems, pad_problems
+from rfdetr._multiview.selfcal import Observations
+from rfdetr.utilities.logger import get_logger
 
 __doctest_requires__ = {"read_frames": ["cv2"]}
+
+logger = get_logger()
 
 #: HD cameras (panel, node) of VoxelPose's Panoptic protocol.
 CAMERAS: tuple[tuple[int, int], ...] = ((0, 12), (0, 6), (0, 23), (0, 13), (0, 3))
@@ -271,6 +277,66 @@ def predict_people(
     return {key: np.concatenate(value) for key, value in out.items()}
 
 
+def fetch(url: str, target: str | Path) -> Path:
+    """Download ``url`` to ``target`` with ``curl``, resuming a partial file and skipping a finished one.
+
+    Args:
+        url: Source URL.
+        target: Destination file; its parent folder must exist.
+
+    Returns:
+        ``target``.
+
+    Examples:
+        >>> import tempfile
+        >>> folder = Path(tempfile.mkdtemp())
+        >>> (folder / "done.txt").write_text("x")
+        1
+        >>> fetch("http://unused.invalid/done.txt", folder / "done.txt").name  # already there: no download
+        'done.txt'
+    """
+    target = Path(target)
+    if target.exists():
+        return target
+    part = target.with_suffix(target.suffix + ".part")
+    subprocess.run(["curl", "-sSfL", "--retry", "5", "-C", "-", "-o", str(part), url], check=True)
+    part.rename(target)
+    return target
+
+
+def cached_detections(
+    model: Any,
+    videos: str | Path,
+    cache: str | Path,
+    frames: list[dict[str, NDArray[Any]]],
+    cameras: tuple[tuple[int, int], ...] = CAMERAS,
+) -> list[dict[str, NDArray[Any]]]:
+    """Return :func:`predict_people` output for every camera, running the model only for cameras not cached yet.
+
+    Args:
+        model: Passed to :func:`predict_people`.
+        videos: Folder of the HD videos.
+        cache: Folder of the per-camera ``.npz`` files; created when missing.
+        frames: Output of :func:`load_frames`; the annotated frames are the ones predicted.
+        cameras: Cameras to read, in the order of the result.
+
+    Returns:
+        One dictionary of detection arrays per camera.
+    """
+    cache = Path(cache)
+    cache.mkdir(parents=True, exist_ok=True)
+    out = []
+    for camera in cameras:
+        path = cache / f"{video_name(camera)[:-4]}.npz"
+        if not path.exists():
+            start = time.time()
+            found = predict_people(model, Path(videos) / video_name(camera), [int(f["frame"]) for f in frames])
+            np.savez(path, **found)  # type: ignore[arg-type]  # the stub reads a keyword as allow_pickle
+            logger.info("camera %s: %d detections in %.0f s", camera, len(found["frame"]), time.time() - start)
+        out.append(dict(np.load(path)))
+    return out
+
+
 def build_problems(
     frames: list[dict[str, NDArray[Any]]],
     camera: Camera,
@@ -328,3 +394,63 @@ def build_problems(
             rows_out.append(merged)
             firsts.append(int(people[0]["frame"]))
     return pad_problems(rows_out, firsts)
+
+
+def build_observations(
+    frames: list[dict[str, NDArray[Any]]],
+    cameras: list[Camera],
+    detections: list[dict[str, NDArray[Any]]],
+    min_iou: float = 0.4,
+) -> Observations:
+    """Pair detected people with ground-truth bodies in every view and stack the (person, joint) correspondences.
+
+    The pairing is the oracle association of :func:`build_problems`, made per view. A row is a joint with a valid 3D
+    ground truth that at least two views predicted.
+
+    Args:
+        frames: Output of :func:`load_frames`.
+        cameras: The rig, one camera per view.
+        detections: Output of :func:`predict_people` per view, in the order of ``cameras``.
+        min_iou: Smallest box overlap of a pairing.
+
+    Returns:
+        The correspondences of all frames, in frame order.
+    """
+    views = len(cameras)
+    parts: list[dict[str, NDArray[Any]]] = []
+    for frame in frames:
+        bodies, joints = frame["valid"].shape
+        xy, conf, area = (
+            np.zeros((bodies, joints, views, 2)),
+            np.zeros((bodies, joints, views)),
+            np.zeros((bodies, joints, views)),
+        )
+        cov, seen = np.zeros((bodies, joints, views, 2, 2)), np.zeros((bodies, joints, views), bool)
+        for v, (camera, det) in enumerate(zip(cameras, detections)):
+            rows = np.flatnonzero(det["frame"] == frame["frame"])
+            box = det["box"][rows]
+            reference, in_view = gt_boxes(frame["joints"], frame["valid"], camera)
+            scaled = rescale_covariance(det["covariance"][rows], box, IMAGE_SIZE)
+            for d, b in match_boxes(box, reference[in_view], min_iou):
+                body = int(np.flatnonzero(in_view)[b])
+                valid = frame["valid"][body]
+                xy[body, valid, v] = det["xy"][rows[d]][valid]
+                cov[body, valid, v] = scaled[d][valid]
+                conf[body, valid, v] = det["confidence"][rows[d]][valid]
+                area[body, valid, v] = (box[d, 2] - box[d, 0]) * (box[d, 3] - box[d, 1])
+                seen[body, valid, v] = True
+        keep = frame["valid"] & (seen.sum(-1) >= 2)
+        body_index, joint_index = np.nonzero(keep)
+        parts.append(
+            {
+                "xy": xy[keep],
+                "covariance": cov[keep],
+                "confidence": conf[keep],
+                "area": area[keep],
+                "mask": seen[keep],
+                "joint": joint_index,
+                "points": frame["joints"][body_index, joint_index],
+                "frame": np.full(len(joint_index), frame["frame"]),
+            }
+        )
+    return Observations(**{key: np.concatenate([p[key] for p in parts]) for key in parts[0]})

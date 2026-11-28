@@ -16,6 +16,7 @@ import supervision as sv
 
 from rfdetr._multiview import panoptic
 from rfdetr._multiview.common import Camera
+from rfdetr._multiview.pnp import rotation
 from tests._markers import _requires_opencv
 
 
@@ -217,3 +218,91 @@ class TestBuildProblems:
         frames, det = scene
         with pytest.raises(ValueError, match="no problems"):
             panoptic.build_problems(frames, camera, det, window=1, min_points=100)
+
+
+class TestBuildObservations:
+    @pytest.fixture
+    def rig(self, camera: Camera) -> tuple[list[Camera], list[dict], list[dict]]:
+        """Two cameras, two annotated frames of two people and a perfect detector in each view; the second view misses
+        the first person of the second frame.
+
+        Examples:
+            A pytest fixture, injected by name, so the example is skipped.
+
+            >>> rig  # doctest: +SKIP
+        """
+        second = Camera(K=camera.K, dist=camera.dist, R=rotation(np.array([0.0, 0.15, 0.0])) @ camera.R, t=camera.t)
+        base = np.random.default_rng(0).uniform([-200, -500, -100], [200, 500, 100], size=(17, 3))
+        frames = [
+            {
+                "frame": np.int64(12 * f),
+                "joints": np.stack([base + [-600, 0, 0], base + [600, 0, 0]]),
+                "valid": np.ones((2, 17), bool),
+                "ids": np.array([1, 2]),
+            }
+            for f in range(2)
+        ]
+        views = []
+        for view, cam in enumerate((camera, second)):
+            det = {key: [] for key in ("frame", "xy", "confidence", "covariance", "box", "score")}
+            for frame in frames:
+                boxes, _ = panoptic.gt_boxes(frame["joints"], frame["valid"], cam)
+                for body in (0, 1):
+                    if view == 1 and frame["frame"] > 0 and body == 0:
+                        continue
+                    det["frame"].append(frame["frame"])
+                    det["xy"].append(cam.project(frame["joints"][body]))
+                    det["confidence"].append(np.full(17, 0.8))
+                    det["covariance"].append(np.tile(np.eye(2), (17, 1, 1)))
+                    det["box"].append(boxes[body])
+                    det["score"].append(0.9)
+            views.append({key: np.array(value) for key, value in det.items()})
+        return [camera, second], frames, views
+
+    def test_keeps_joints_seen_by_two_views_with_their_ground_truth(self, rig) -> None:
+        cameras, frames, views = rig
+        obs = panoptic.build_observations(frames, cameras, views)
+        assert len(obs) == 17 * 2 + 17 and obs.mask.all()
+        np.testing.assert_allclose(cameras[1].project(obs.points), obs.xy[:, 1], atol=1e-6)
+
+    def test_a_joint_seen_by_one_view_is_dropped(self, rig) -> None:
+        cameras, frames, views = rig
+        obs = panoptic.build_observations(frames, cameras, views)
+        assert (obs.mask.sum(1) >= 2).all() and obs.frame.tolist().count(12) == 17
+
+    def test_covariance_is_rescaled_by_the_box_area(self, rig) -> None:
+        cameras, frames, views = rig
+        obs = panoptic.build_observations(frames, cameras, views)
+        np.testing.assert_allclose(obs.covariance[:, 0, 0, 0], obs.area[:, 0] / np.prod(panoptic.IMAGE_SIZE))
+
+
+class TestFetch:
+    def test_skips_a_file_that_is_already_there(self, tmp_path: Path, mocker) -> None:
+        target = tmp_path / "calibration.json"
+        target.write_text("{}")
+        run = mocker.patch("rfdetr._multiview.panoptic.subprocess.run")
+        assert panoptic.fetch("http://example.invalid/c.json", target) == target
+        run.assert_not_called()
+
+    def test_downloads_to_a_part_file_then_renames_it(self, tmp_path: Path, mocker) -> None:
+        target = tmp_path / "video.mp4"
+        run = mocker.patch(
+            "rfdetr._multiview.panoptic.subprocess.run",
+            side_effect=lambda command, **_: Path(command[command.index("-o") + 1]).write_text("data"),
+        )
+        assert panoptic.fetch("http://example.invalid/v.mp4", target).read_text() == "data"
+        assert not (tmp_path / "video.mp4.part").exists()
+        assert run.call_args.args[0][-1] == "http://example.invalid/v.mp4"
+
+
+class TestCachedDetections:
+    def test_predicts_once_per_camera_and_reuses_the_cache(self, tmp_path: Path, mocker) -> None:
+        found = {"frame": np.array([1, 1]), "xy": np.zeros((2, 17, 2))}
+        predict = mocker.patch("rfdetr._multiview.panoptic.predict_people", return_value=found)
+        frames = [{"frame": np.int64(1)}, {"frame": np.int64(13)}]
+        cameras = ((0, 3), (0, 6))
+        first = panoptic.cached_detections(object(), tmp_path, tmp_path / "cache", frames, cameras)
+        second = panoptic.cached_detections(object(), tmp_path, tmp_path / "cache", frames, cameras)
+        assert predict.call_count == 2 and predict.call_args.args[2] == [1, 13]
+        np.testing.assert_array_equal(second[1]["frame"], first[1]["frame"])
+        assert sorted(p.name for p in (tmp_path / "cache").iterdir()) == ["hd_00_03.npz", "hd_00_06.npz"]
