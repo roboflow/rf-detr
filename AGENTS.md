@@ -250,6 +250,12 @@ uv run twine check --strict dist/*
 - Close source readers when iteration ends or callers close the generator. Network capture timeouts depend on OpenCV backend support. YouTube resolution and screen capture use the optional `rfdetr[stream]` extra.
 - Resolve native contexts inside each inference batch. Do not keep `torch.inference_mode()` active across generator yields. Export shape and batch limits apply to every batch, including the final partial batch and concurrent streams; never pad or silently split an incompatible batch.
 
+**Multi-view helpers:**
+
+- Keep the helpers the camera cookbooks in `docs/cookbooks/` share (camera model, covariance weighting rows and paired statistics in `common.py`, the perspective-n-point solver, Panoptic readers) in the private package `src/rfdetr/_multiview/` (`common.py`, `pnp.py`, `panoptic.py`); its tests mirror it in `tests/multiview/`. Import `cv2` lazily inside the functions that need it, because OpenCV is an optional dependency (the `stream` extra); gate its tests with `_requires_opencv`.
+- `key_points.data["covariance"]` is the inverse of the learned precision per unit box area, not a pixel covariance: the keypoint loss divides the squared Mahalanobis distance by the target's normalized box area. Multiply it by `box area / (image width x image height)` (`rfdetr._multiview.common.rescale_covariance`) before using it as an error covariance across people of different sizes. The calibration check in `docs/cookbooks/camera-pose-from-people.ipynb` shows the median squared Mahalanobis distance growing with box area before the rescaling and far less after it.
+- A comparison of keypoint weightings includes a row weighted by `keypoint_confidence` (the findable probability) and associates detections with ground truth by box overlap with a low detection threshold, because `detection_confidence` already contains the covariance trace.
+
 **Model Export:**
 
 - Each format is an `Exporter` subclass in `src/rfdetr/export/_<format>/exporter.py`, built from its own frozen config dataclass defined in the same module. `RFDETR.export()` is a facade — signature and return value are the public surface; everything below it is internal.
