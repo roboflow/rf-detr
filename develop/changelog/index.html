@@ -3331,6 +3331,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </ul>
 </li>
 <li>
+<p>The default cache directory for downloaded model weights follows the XDG Base Directory Specification: <code>$XDG_CACHE_HOME/roboflow/models</code> when <code>XDG_CACHE_HOME</code> is an absolute path, else <code>~/.cache/roboflow/models</code>, instead of <code>~/.roboflow/models</code>. An existing <code>~/.roboflow/models</code> directory keeps being used until the new location exists, so upgraded installations do not download their checkpoints again, and a new location that already exists always wins. <code>RF_HOME</code> (or its alias <code>ROBOFLOW_HOME</code>) still sets the exact directory and pins it for good. (<a href="https://github.com/roboflow/rf-detr/pull/1759">#1759</a>)</p>
+</li>
+<li>
 <p>With <code>skip_unreadable_images</code> off, a corrupt image now ends the run with an <code>OSError</code>: a <code>SyntaxError</code> from the Pillow decoder process or from an in-process decode, and a corrupt-file <code>ValueError</code> Pillow raises on open or decode, are converted to it, and built-in <code>OSError</code> subclasses from the decoder process keep their type. Before, a decoder-process failure other than a plain <code>OSError</code> surfaced as <code>RuntimeError</code> and an in-process <code>SyntaxError</code> escaped as it was. A crash of the decoder process itself still surfaces as <code>RuntimeError</code>. A default YOLO dataset therefore wraps a corrupt PNG as a <code>ValueError</code> chained to the <code>OSError</code>. (<a href="https://github.com/roboflow/rf-detr/pull/1761">#1761</a>)</p>
 </li>
 </ul>
