@@ -18,7 +18,7 @@ import torch
 from pytest_mock import MockerFixture
 
 from rfdetr.config import KeypointTrainConfig, RFDETRBaseConfig, RFDETRKeypointPreviewConfig, TrainConfig
-from rfdetr.detr import RFDETR
+from rfdetr.detr import RFDETR, _prepare_run_config
 from rfdetr.models import build_criterion_from_config
 from rfdetr.training import auto_batch, build_trainer
 from rfdetr.training.auto_batch import AutoBatchResult
@@ -382,6 +382,15 @@ class TestAutoBatchProbeDevice:
 
         assert auto_batch._auto_batch_probe_device(accelerator, devices) == torch.device("cuda", expected_index)
 
+    def test_refuses_auto_when_xla_is_available(self, mocker: MockerFixture) -> None:
+        """Auto selection prioritizes XLA over CUDA and must not probe a different accelerator."""
+        mocker.patch("torch.cuda.is_available", return_value=True)
+        mocker.patch("pytorch_lightning.accelerators.XLAAccelerator.is_available", return_value=True)
+        mocker.patch("torch.cuda.device_count", return_value=1)
+
+        with pytest.raises(RuntimeError, match="requires a CUDA device"):
+            auto_batch._auto_batch_probe_device("auto", 1)
+
     @pytest.mark.parametrize(("accelerator", "cuda_available"), [("cpu", True), ("mps", True), ("auto", False)])
     def test_refuses_a_run_that_does_not_train_on_cuda(
         self, mocker: MockerFixture, accelerator: str, cuda_available: bool
@@ -534,6 +543,21 @@ class TestProbeMaxMicroBatch:
 
 class TestProbeStep:
     """``_probe_step`` runs one forward/backward/shadow-step cycle and validates its inputs."""
+
+    def test_uses_local_box_normalizer_for_synthetic_probe(self) -> None:
+        """A rank-local probe does not invoke distributed loss normalization."""
+
+        class LocalCriterion(_WorkingDummyCriterion):
+            supports_loss_normalizer_override = True
+            group_detr = 2
+            sum_group_losses = False
+
+            def forward(self, outputs, targets, num_boxes=None):
+                assert num_boxes == 12
+                return super().forward(outputs, targets)
+
+        kwargs = _probe_step_kwargs(_WorkingDummyModel(), LocalCriterion(), micro_batch_size=2, max_targets_per_image=3)
+        assert auto_batch._probe_step(**kwargs) is True
 
     def test_raises_when_loss_keys_do_not_overlap_weight_keys(self, synthetic_batch: MagicMock):
         """_probe_step must fail fast when weighted loss would be empty."""
@@ -1098,37 +1122,19 @@ class TestResolveAutoBatchConfig:
         assert mock_probe.call_args.kwargs["device"] == torch.device("cuda", 1)
 
 
-@pytest.mark.parametrize(
-    ("train_kwargs", "local_rank", "expected_index"),
-    [
-        pytest.param({"device": "cuda:1"}, None, 1, id="train-on-cuda-1"),
-        pytest.param({"devices": 2}, "1", 1, id="second-process-of-two"),
-        pytest.param({}, None, 0, id="single-gpu"),
-    ],
-)
-def test_train_auto_batch_probes_the_gpu_this_process_trains_on(
+@pytest.mark.parametrize("device_index", [None, 1])
+def test_train_auto_batch_probes_single_device(
     mocker: MockerFixture,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     mock_probe: MagicMock,
-    train_kwargs: dict[str, Any],
-    local_rank: str | None,
-    expected_index: int,
+    device_index: int | None,
 ) -> None:
-    """``batch_size="auto"`` probes the GPU the process trains on, with that GPU current, then puts the model back.
-
-    Lightning makes the training GPU the current device only inside ``trainer.fit()``. The probe ran on the current
-    device, ``cuda:0`` in every process, so ``train(device="cuda:1")`` and the second process of a DDP run sized their
-    batch on ``cuda:0``, and every run kept this model, which training replaces, on that GPU until training ended. The
-    probe GPU also has to be the current device while the probe runs: the matcher's Triton kernel launches there.
-    """
+    """Probe the selected single GPU with that device current, then restore the model's placement."""
     mocker.patch("torch.cuda.device_count", return_value=2)
     mocker.patch("torch.cuda.current_device", return_value=0)
-    monkeypatch.delenv("SLURM_LOCALID", raising=False)
-    if local_rank is None:
-        monkeypatch.delenv("LOCAL_RANK", raising=False)
-    else:
-        monkeypatch.setenv("LOCAL_RANK", local_rank)
+    for var in ("SLURM_LOCALID", "LOCAL_RANK", "JSM_NAMESPACE_LOCAL_RANK", "OMPI_COMM_WORLD_LOCAL_RANK"):
+        monkeypatch.delenv(var, raising=False)
     mocker.patch("rfdetr.detr.is_main_process", return_value=False)
     mocker.patch("rfdetr.detr._is_launcher_main_process", return_value=False)
     mocker.patch("rfdetr.training.build_trainer")
@@ -1161,18 +1167,177 @@ def test_train_auto_batch_probes_the_gpu_this_process_trains_on(
         output_dir=str(tmp_path / "out"),
         batch_size="auto",
         tensorboard=False,
-        devices=train_kwargs.get("devices", 1),
     )
     mock_self = MagicMock()
     mock_self.model_config = RFDETRBaseConfig(pretrain_weights=None, num_classes=3, device="cpu", amp=False)
     mock_self.model = SimpleNamespace(device=torch.device("cuda"), model=model)
     mock_self.get_train_config.return_value = train_config
 
-    RFDETR.train(mock_self, **{key: value for key, value in train_kwargs.items() if key == "device"})
+    RFDETR.train(mock_self, device=f"cuda:{device_index}" if device_index is not None else None)
 
-    expected = torch.device("cuda", expected_index)
+    expected = torch.device("cuda", device_index or 0)
     assert probed == [(expected, expected, expected)]
     assert model.placements[-1] == torch.device("cpu")
+
+
+@pytest.mark.parametrize("devices", [2, "+2", "0,1"])
+def test_train_defers_multi_gpu_probe_to_lightning(mocker: MockerFixture, tmp_path: Path, devices: int | str) -> None:
+    """Register the setup callback without probing CUDA or constructing grid loaders before fit."""
+    detector = MagicMock()
+    detector._has_been_trained = False
+    detector.model_config = RFDETRBaseConfig(pretrain_weights=None, device="cpu")
+    config = TrainConfig(
+        dataset_dir=None, output_dir=str(tmp_path), batch_size="auto", devices=devices, save_dataset_grids=True
+    )
+    detector.get_train_config.return_value = config
+    mocker.patch("torch.cuda.is_available", return_value=True)
+    mocker.patch("pytorch_lightning.accelerators.XLAAccelerator.is_available", return_value=False)
+    mocker.patch("rfdetr.detr._is_launcher_main_process", return_value=True)
+    mocker.patch("rfdetr.detr._save_training_config")
+    mocker.patch("rfdetr.detr.is_main_process", return_value=False)
+    mocker.patch("torch.cuda.device_count", return_value=2)
+    mocker.patch("rfdetr.training.auto_batch._launcher_local_rank", return_value=0)
+    mocker.patch("torch.cuda.device")
+    mocker.patch("rfdetr.detr._locked_move")
+    probe = mocker.patch(
+        "rfdetr.training.auto_batch.resolve_auto_batch_config",
+        side_effect=AssertionError("Probe ran before Lightning setup"),
+    )
+    build_trainer_mock = mocker.patch("rfdetr.training.build_trainer")
+    mocker.patch("rfdetr.training.RFDETRModelModule")
+    datamodule = mocker.patch("rfdetr.training.RFDETRDataModule").return_value
+
+    RFDETR.train(detector)
+
+    probe.assert_not_called()
+    datamodule.train_dataloader.assert_not_called()
+    assert config.batch_size == "auto"
+    (callback,) = build_trainer_mock.call_args.kwargs["extra_callbacks"]
+    assert isinstance(callback, auto_batch._DistributedAutoBatch)
+    build_trainer_mock.return_value.fit.assert_called_once()
+
+
+@pytest.mark.parametrize("automatic_optimization", [True, False])
+def test_distributed_auto_batch_applies_minimum(mocker: MockerFixture, automatic_optimization: bool) -> None:
+    """A rank with capacity 12 uses its peer's smaller batch and derives the same accumulation."""
+    device = torch.device("cuda", 1)
+    trainer = MagicMock(world_size=2, global_rank=1, is_global_zero=False, accumulate_grad_batches=1)
+    trainer.strategy.root_device = device
+    config = TrainConfig(dataset_dir=None, batch_size="auto", auto_batch_target_effective=17)
+    model = _PlacementRecordingModel()
+    module = MagicMock(model=model, train_config=config, automatic_optimization=automatic_optimization)
+    mocker.patch("torch.cuda.device", return_value=contextlib.nullcontext())
+    mocker.patch("torch.random.fork_rng", return_value=contextlib.nullcontext())
+    mocker.patch("torch.distributed.is_initialized", return_value=True)
+    mocker.patch("torch.distributed.get_backend", return_value="gloo")
+    probe = mocker.patch.object(auto_batch, "resolve_auto_batch_config", return_value=AutoBatchResult(12, 1, 12, "GPU"))
+
+    def reduce_min(value: torch.Tensor, *, op: Any) -> None:
+        """Represent a second rank with a lower safe batch."""
+        assert op == torch.distributed.ReduceOp.MIN
+        assert value.item() == 12
+        value.fill_(4)
+
+    mocker.patch("torch.distributed.all_reduce", side_effect=reduce_min)
+
+    auto_batch._DistributedAutoBatch(None, None).setup(trainer, module, "fit")
+
+    assert probe.call_args.kwargs["probe_device"] == device
+    assert model.placements == []
+    assert config.batch_size == 4
+    assert config.grad_accum_steps == 3
+    assert trainer.accumulate_grad_batches == (3 if automatic_optimization else 1)
+
+
+@pytest.mark.parametrize("local_failure", [True, False])
+def test_distributed_auto_batch_reports_any_rank_failure(mocker: MockerFixture, local_failure: bool) -> None:
+    """A failed rank contributes zero and every rank aborts before applying the configuration."""
+    trainer = MagicMock(world_size=2, global_rank=1, is_global_zero=False, accumulate_grad_batches=1)
+    trainer.strategy.root_device = torch.device("cuda", 1)
+    config = TrainConfig(dataset_dir=None, batch_size="auto")
+    module = MagicMock(model=_PlacementRecordingModel(), train_config=config)
+    mocker.patch("torch.cuda.device", return_value=contextlib.nullcontext())
+    mocker.patch("torch.random.fork_rng", return_value=contextlib.nullcontext())
+    mocker.patch("torch.distributed.is_initialized", return_value=True)
+    mocker.patch("torch.distributed.get_backend", return_value="gloo")
+    mocker.patch.object(
+        auto_batch,
+        "resolve_auto_batch_config",
+        side_effect=RuntimeError("probe failed") if local_failure else None,
+        return_value=AutoBatchResult(12, 1, 12, "GPU"),
+    )
+
+    def reduce_failure(value: torch.Tensor, *, op: Any) -> None:
+        """Check the local contribution and return the failure sentinel to this rank."""
+        assert op == torch.distributed.ReduceOp.MIN
+        assert value.item() == (0 if local_failure else 12)
+        value.zero_()
+
+    reducer = mocker.patch("torch.distributed.all_reduce", side_effect=reduce_failure)
+
+    with pytest.raises(RuntimeError, match="failed on at least one rank"):
+        auto_batch._DistributedAutoBatch(None, None).setup(trainer, module, "fit")
+
+    reducer.assert_called_once()
+    assert config.batch_size == "auto"
+    assert trainer.accumulate_grad_batches == 1
+
+
+@pytest.mark.parametrize("strategy", ["ddp_spawn", "ddp_notebook"])
+def test_auto_batch_rejects_spawned_multi_gpu_before_probe(
+    mocker: MockerFixture, tmp_path: Path, strategy: str
+) -> None:
+    """Spawn workers cannot measure their own GPU before their parent has resolved auto batch sizing."""
+    detector = MagicMock()
+    detector.model_config = RFDETRBaseConfig(pretrain_weights=None, num_classes=3, device="cpu")
+    detector.model = SimpleNamespace(model=torch.nn.Linear(1, 1))
+    detector.get_train_config.return_value = TrainConfig(
+        dataset_dir=None, output_dir=str(tmp_path), batch_size="auto", devices=2, strategy=strategy
+    )
+    mocker.patch("torch.cuda.device_count", return_value=2)
+    probe = mocker.patch("rfdetr.training.auto_batch._auto_batch_probe_device", return_value=torch.device("cuda", 0))
+    mocker.patch("rfdetr.detr._locked_move")
+    mocker.patch("torch.cuda.device")
+    mocker.patch("rfdetr.training.auto_batch.resolve_auto_batch_config")
+
+    with pytest.raises(RuntimeError, match="spawn"):
+        _prepare_run_config(detector)
+
+    probe.assert_not_called()
+
+
+def test_auto_batch_allows_single_device_spawn(mocker: MockerFixture, tmp_path: Path) -> None:
+    """The spawn refusal leaves single-device automatic sizing available."""
+    detector = MagicMock()
+    detector.model_config = RFDETRBaseConfig(pretrain_weights=None, num_classes=3, device="cpu")
+    detector.model = SimpleNamespace(model=torch.nn.Linear(1, 1))
+    detector.get_train_config.return_value = TrainConfig(
+        dataset_dir=None, output_dir=str(tmp_path), batch_size="auto", devices=1, strategy="ddp_spawn"
+    )
+    mocker.patch("rfdetr.training.auto_batch._auto_batch_probe_device", return_value=torch.device("cuda", 0))
+    mocker.patch("rfdetr.detr._locked_move")
+    mocker.patch("torch.cuda.device")
+    resolve = mocker.patch("rfdetr.training.auto_batch.resolve_auto_batch_config")
+    resolve.return_value = AutoBatchResult(4, 1, 4, "GPU")
+
+    _prepare_run_config(detector)
+
+    resolve.assert_called_once()
+
+
+def test_auto_batch_restores_model_after_initial_transfer_fails(mocker: MockerFixture, tmp_path: Path) -> None:
+    """Restore the model even when placement raises after moving some of its parameters."""
+    detector = MagicMock()
+    detector.model_config = RFDETRBaseConfig(pretrain_weights=None, num_classes=3, device="cpu")
+    detector.model = SimpleNamespace(model=torch.nn.Linear(1, 1))
+    detector.get_train_config.return_value = TrainConfig(dataset_dir=None, output_dir=str(tmp_path), batch_size="auto")
+    mocker.patch("rfdetr.training.auto_batch._auto_batch_probe_device", return_value=torch.device("cuda", 0))
+    move = mocker.patch("rfdetr.detr._locked_move", side_effect=[RuntimeError("transfer failed"), None])
+
+    with pytest.raises(RuntimeError, match="transfer failed"):
+        _prepare_run_config(detector)
+
+    assert move.call_args_list[-1].args == (detector.model.model, torch.device("cpu"))
 
 
 @pytest.mark.gpu

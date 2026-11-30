@@ -26,12 +26,16 @@ Probe assumptions (worst-case so training does not OOM):
 
 from __future__ import annotations
 
+import copy
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, cast
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
+import torch.distributed as dist
+from pytorch_lightning import Callback, LightningModule, Trainer
 
 from rfdetr.config import (
     ModelConfig,
@@ -45,9 +49,13 @@ from rfdetr.config import (
 from rfdetr.datasets.coco import compute_multi_scale_scales
 from rfdetr.models import build_criterion_from_config
 from rfdetr.training.module_model import _is_builtin_fused_adamw
+from rfdetr.training.trainer import _accelerator_resolves_to_xla
 from rfdetr.utilities.distributed import _launcher_local_rank
 from rfdetr.utilities.logger import get_logger
 from rfdetr.utilities.tensors import NestedTensor
+
+if TYPE_CHECKING:
+    from rfdetr.training.module_model import RFDETRModelModule
 
 logger = get_logger()
 
@@ -335,7 +343,15 @@ def _probe_step(
             autocast_kwargs["dtype"] = autocast_dtype
         with torch.autocast(**autocast_kwargs):
             outputs = model(samples, targets)
-            loss_dict = cast("dict[str, torch.Tensor]", criterion(outputs, targets))
+            if getattr(criterion, "supports_loss_normalizer_override", False):
+                # Each rank searches independently; loss normalization must not synchronize probe steps.
+                groups = getattr(criterion, "group_detr", 1) if criterion.training else 1
+                if getattr(criterion, "sum_group_losses", False):
+                    groups = 1
+                local_boxes = max(1, sum(len(target["labels"]) for target in targets) * groups)
+                loss_dict = cast("dict[str, torch.Tensor]", criterion(outputs, targets, num_boxes=local_boxes))
+            else:
+                loss_dict = cast("dict[str, torch.Tensor]", criterion(outputs, targets))
             weight_dict = cast("dict[str, float]", criterion.weight_dict)
             weighted_losses = [loss_dict[name] * weight_dict[name] for name in loss_dict if name in weight_dict]
             if not weighted_losses:
@@ -595,6 +611,16 @@ def recommend_grad_accum_steps(safe_micro_batch: int, target_effective_batch: in
     return max(1, math.ceil(target_effective_batch / safe_micro_batch))
 
 
+def _require_cuda_auto_batch(accelerator: str | None) -> None:
+    """Reject probing when Lightning will not use a CUDA device."""
+    if (
+        not torch.cuda.is_available()
+        or (accelerator or "auto").lower() not in ("auto", "gpu", "cuda")
+        or _accelerator_resolves_to_xla(accelerator or "auto")
+    ):
+        raise RuntimeError("batch_size='auto' requires a CUDA device for probing in v1.")
+
+
 def _auto_batch_probe_device(accelerator: str | None, devices: int | str | Sequence[int]) -> torch.device:
     """Return the CUDA device this process trains on, which the ``batch_size="auto"`` probe has to measure.
 
@@ -632,8 +658,7 @@ def _auto_batch_probe_device(accelerator: str | None, devices: int | str | Seque
         ...     _auto_batch_probe_device("auto", 2)
         device(type='cuda', index=1)
     """
-    if not torch.cuda.is_available() or (accelerator or "auto").lower() not in ("auto", "gpu", "cuda"):
-        raise RuntimeError("batch_size='auto' requires a CUDA device for probing in v1.")
+    _require_cuda_auto_batch(accelerator)
     indices = _cuda_training_device_indices(devices)
     local_rank = _launcher_local_rank()
     if local_rank < len(indices):
@@ -857,3 +882,67 @@ def resolve_auto_batch_config(
         effective_batch_size=effective_batch_size_per_device,
         device_name=device_name,
     )
+
+
+class _DistributedAutoBatch(Callback):
+    """Resolve one training batch after Lightning initializes the DDP workers."""
+
+    def __init__(self, devices: Sequence[int] | None, class_names: list[str] | None) -> None:
+        self.devices = devices
+        self.class_names = class_names
+
+    def setup(self, trainer: Trainer, pl_module: LightningModule, stage: str) -> None:
+        """Probe locally and apply the smallest safe batch before loaders and optimizers are built."""
+        module = cast("RFDETRModelModule", pl_module)
+        config = module.train_config
+        if stage != "fit" or config.batch_size != "auto":
+            return
+
+        from rfdetr.detr import _save_dataset_grids, _save_training_config
+
+        device = trainer.strategy.root_device
+        if device.type != "cuda" or not dist.is_initialized() or trainer.world_size < 2:
+            raise RuntimeError("Distributed auto-batch requires an initialized multi-rank CUDA process group.")
+        # Reserve the collective buffer before the memory probe. Zero means a rank failed.
+        collective_device = device if dist.get_backend() == "nccl" else torch.device("cpu")
+        safe_batch = torch.zeros((), dtype=torch.int64, device=collective_device)
+        try:
+            with torch.cuda.device(device), torch.random.fork_rng(devices=[device.index]):
+                # Probe a copy before DDP wraps the real model. This isolates probe gradients and mutable buffers.
+                model = copy.deepcopy(getattr(module.model, "_orig_mod", module.model)).to(device)
+                try:
+                    result = resolve_auto_batch_config(
+                        SimpleNamespace(model=model, device=device),
+                        module.model_config,
+                        config,
+                        devices=self.devices,
+                        probe_device=device,
+                    )
+                    safe_batch.fill_(result.safe_micro_batch)
+                finally:
+                    del model
+        except Exception:
+            logger.exception("[auto-batch] Probe failed on rank %s", trainer.global_rank)
+            safe_batch.zero_()
+
+        dist.all_reduce(safe_batch, op=dist.ReduceOp.MIN)
+        batch = int(safe_batch.item())
+        if batch < 1:
+            raise RuntimeError("Auto-batch probing failed on at least one rank. See the rank logs or set batch_size.")
+        target_per_rank = math.ceil(config.auto_batch_target_effective / trainer.world_size)
+        config.batch_size = batch
+        config.grad_accum_steps = recommend_grad_accum_steps(batch, target_per_rank)
+        if module.automatic_optimization:
+            trainer.accumulate_grad_batches = config.grad_accum_steps
+
+        if trainer.is_global_zero:
+            logger.info(
+                "[auto-batch] Agreed batch_size=%s and grad_accum_steps=%s across %s ranks",
+                batch,
+                config.grad_accum_steps,
+                trainer.world_size,
+            )
+            _save_training_config(config, module.model_config, self.class_names)
+            datamodule = getattr(trainer, "datamodule", None)
+            if config.save_dataset_grids and datamodule is not None:
+                _save_dataset_grids(datamodule, config.output_dir)

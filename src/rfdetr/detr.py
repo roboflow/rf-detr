@@ -539,7 +539,12 @@ def _prepare_run_config(
     """
     # Imported eagerly (not only under batch_size="auto") so a broken/absent training
     # submodule surfaces its original ModuleNotFoundError here rather than being masked.
-    from rfdetr.training.auto_batch import _auto_batch_probe_device, resolve_auto_batch_config
+    from rfdetr.training.auto_batch import (
+        _auto_batch_probe_device,
+        _require_cuda_auto_batch,
+        resolve_auto_batch_config,
+    )
+    from rfdetr.training.trainer import _requests_multiple_devices
 
     # Parse `device` kwarg and map it to PTL accelerator/devices.
     # Supports torch-style strings and torch.device (e.g. "cuda:1").
@@ -614,6 +619,25 @@ def _prepare_run_config(
         )
         config.batch_size = default_batch_size
     elif config.batch_size == "auto":
+        # Lightning accepts signed integer strings as device counts. Canonicalize them before the
+        # distributed check so every spelling of a multi-GPU count takes the same setup path.
+        if _devices is None and isinstance(config.devices, str):
+            try:
+                config.devices = int(config.devices)
+            except ValueError:
+                pass
+        selected_devices = config.devices if _devices is None else _devices
+        selected_accelerator = config.accelerator if _accelerator is None else _accelerator
+        if config.num_nodes > 1 or _requests_multiple_devices(selected_devices, selected_accelerator):
+            if config.strategy.strip().lower() not in ("auto", "ddp"):
+                raise RuntimeError(
+                    "Distributed batch_size='auto' requires strategy='auto' or 'ddp'; "
+                    "for spawn or other strategies, set an explicit integer batch_size."
+                )
+            _require_cuda_auto_batch(selected_accelerator)
+            # Lightning must initialize DDP before ranks can agree on the probe result.
+            detector.model_config.model_name = type(detector).__name__
+            return config, _accelerator, _devices
         # The probe sizes the batch from one GPU's memory, so it runs on the GPU this process trains on: the run's
         # devices entry at this process's local rank. The current CUDA device is no guide, because Lightning switches
         # to the training GPU only inside trainer.fit(); here it is still cuda:0 in every process, so
@@ -626,9 +650,10 @@ def _prepare_run_config(
         home_device = None
         if probe_model is not None:
             home_device = next((param.device for param in probe_model.parameters()), None)
-            # Through _locked_move: this is the live module, which a concurrent predict() may be placing.
-            _locked_move(probe_model, probe_device)
         try:
+            if probe_model is not None:
+                # A partial transfer can fail, so restoration must cover placement as well as probing.
+                _locked_move(probe_model, probe_device)
             # As current device, as Lightning makes the training GPU inside trainer.fit(): the matcher's Triton kernel
             # launches on the current device and rejects tensors that live on another GPU.
             with torch.cuda.device(probe_device):
@@ -654,6 +679,18 @@ def _prepare_run_config(
         )
     detector.model_config.model_name = type(detector).__name__
     return config, _accelerator, _devices
+
+
+def _save_dataset_grids(datamodule: Any, output_dir: str | Path) -> None:
+    """Save sample grids from datasets that are ready for training."""
+    try:
+        from rfdetr.datasets.save_grids import DatasetGridSaver
+
+        grids_output_dir = Path(output_dir) / "dataset_grids"
+        DatasetGridSaver(datamodule.train_dataloader(), grids_output_dir, dataset_type="train").save_grid()
+        DatasetGridSaver(datamodule.val_dataloader(), grids_output_dir, dataset_type="val").save_grid()
+    except Exception:
+        logger.warning("Failed to save dataset grids; training will continue without them.", exc_info=True)
 
 
 def _save_training_config(config: TrainConfig, model_config: ModelConfig, class_names: list[str] | None) -> None:
@@ -1465,6 +1502,7 @@ class RFDETR:
             # Outside the except above: the ValueError this raises is the verdict, not a failed read.
             _check_class_names_match_dataset(config.class_names, dataset_class_names, labels_remapped=labels_remapped)
 
+        pre_fit_class_names = None
         if _is_launcher_main_process():
             pre_fit_class_names = getattr(config, "class_names", None)
             # Keypoint mode stays null: the readers below return the detection basis (e.g. ['person']), but the
@@ -1512,23 +1550,13 @@ class RFDETR:
         # initialized here (it is set up inside trainer.fit()).  This used to read LOCAL_RANK alone, which let one
         # process per node through on multi-node runs and every process through under srun, which sets neither
         # LOCAL_RANK nor NODE_RANK.
-        if config.save_dataset_grids and _is_launcher_main_process():
+        if config.batch_size != "auto" and config.save_dataset_grids and _is_launcher_main_process():
             # Outside the try: building the datasets is fatal to trainer.fit() below whatever happens here, so
             # catching its failure only relabels the real cause as a grid-save warning and then reports it twice.
             # The import stays inside, where a missing visualization dependency keeps costing only the grids.
             datamodule.setup("fit")
-            try:
-                from rfdetr.datasets.save_grids import DatasetGridSaver
-
-                grids_output_dir = Path(config.output_dir) / "dataset_grids"
-                DatasetGridSaver(datamodule.train_dataloader(), grids_output_dir, dataset_type="train").save_grid()
-                DatasetGridSaver(datamodule.val_dataloader(), grids_output_dir, dataset_type="val").save_grid()
-            except Exception:
-                logger.warning(
-                    "Failed to save dataset grids; training will continue without them.",
-                    exc_info=True,
-                )
-        elif config.save_dataset_grids:
+            _save_dataset_grids(datamodule, config.output_dir)
+        elif config.batch_size != "auto" and config.save_dataset_grids:
             logger.info(
                 "Not the launcher's main process (RANK=%s, SLURM_PROCID=%s); skipping the dataset-grid render.",
                 os.environ.get("RANK"),
@@ -1618,6 +1646,10 @@ class RFDETR:
         trainer_kwargs: dict[str, Any] = {"accelerator": _accelerator}
         if _devices is not None:
             trainer_kwargs["devices"] = _devices
+        if config.batch_size == "auto":
+            from rfdetr.training.auto_batch import _DistributedAutoBatch
+
+            trainer_kwargs["extra_callbacks"] = [_DistributedAutoBatch(_devices, pre_fit_class_names)]
         trainer = build_trainer(config, self.model_config, **trainer_kwargs)
         trainer.fit(module, datamodule, ckpt_path=config.resume or None)
 
