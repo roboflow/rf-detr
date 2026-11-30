@@ -275,3 +275,7 @@ These examples use OpenCV for decoding and display. Replace `<SOURCE_VIDEO_PATH>
     ```python
     annotated = sv.VertexEllipseHaloAnnotator().annotate(image, key_points)
     ```
+
+## Further Reading
+
+[Where the Knees Are: How a Detection Transformer Reads Poses on a Street](https://pub.towardsai.net/where-the-knees-are-how-a-detection-transformer-reads-poses-on-a-street-de2baccd3a96) is an illustrated, nine-step article on how each query carries its own joints, how each joint reports its uncertainty, and how to choose OKS sigma values when you fine-tune on your own skeleton. For the same mechanics in these docs, see [How It Works](../how-it-works.md).
