@@ -1,0 +1,159 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="790" viewBox="0 0 1000 790" role="img" aria-labelledby="title desc">
+  <title id="title">Computer vision timeline in four lines that fork into classical and transformer detectors</title>
+  <desc id="desc">Animated timeline in four lines. Line 1, basics, 1998 to 2012: LeNet-5, SIFT, Viola-Jones, HOG, the ImageNet challenge and AlexNet. Line 2, early object detection, 2013 to 2019: R-CNN (learned features), Faster R-CNN (learned proposals), YOLO (no proposal step), Mask R-CNN, RetinaNet and FCOS with CenterNet (no anchors). The path then forks into two parallel lines on one shared year axis. Line 3, classical detectors: YOLOv10 in 2024, trained without NMS, and YOLOv12 in 2025, attention-centric. Line 4, transformer detectors: the Transformer in 2017, DETR (no NMS, no anchors), Deformable DETR, ViT, DINO, DINOv2, RT-DETR, LW-DETR, D-FINE and RF-DETR in 2025. Diamonds mark breaks where a hand-made part was dropped or replaced by something learned. A playhead sweeps each line in turn and the last two together.</desc>
+  <style>
+    text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1D1D1F; font-size: 13px; }
+    .title { font-size: 20px; font-weight: 700; fill: #4A176F; }
+    .sub { font-size: 13.5px; fill: #6F6C79; }
+    .b { font-weight: 700; }
+    .c { text-anchor: middle; }
+    .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+    text { paint-order: stroke; stroke: #FFFFFF; stroke-width: 5px; stroke-linejoin: round; } .pill { stroke: none; }
+  </style>
+  <style id="anim">
+    .a { animation-duration: 36s; animation-iteration-count: infinite; animation-timing-function: linear; }
+    .k0 { animation-name: k0; } .k1 { animation-name: k1; } .k2 { animation-name: k2; } .k3 { animation-name: k3; } .k4 { animation-name: k4; } .k5 { animation-name: k5; } .k6 { animation-name: k6; } .k7 { animation-name: k7; } .k8 { animation-name: k8; } .k9 { animation-name: k9; } .k10 { animation-name: k10; } .k11 { animation-name: k11; } .k12 { animation-name: k12; } .k13 { animation-name: k13; } .k14 { animation-name: k14; } .k15 { animation-name: k15; } .k16 { animation-name: k16; } .k17 { animation-name: k17; } .k18 { animation-name: k18; } .k19 { animation-name: k19; } .k20 { animation-name: k20; } .k21 { animation-name: k21; } .k22 { animation-name: k22; } .k23 { animation-name: k23; } .k24 { animation-name: k24; } .k25 { animation-name: k25; } .k26 { animation-name: k26; } .k27 { animation-name: k27; } .k28 { animation-name: k28; } .k29 { animation-name: k29; } .k30 { animation-name: k30; } .k31 { animation-name: k31; } .k32 { animation-name: k32; } .k33 { animation-name: k33; } .k34 { animation-name: k34; } .k35 { animation-name: k35; } .k36 { animation-name: k36; }
+        @keyframes k0 { 0%,22%{stroke-dashoffset:1;opacity:1} 26%,95%{stroke-dashoffset:0;opacity:1} 99%,100%{stroke-dashoffset:0;opacity:0} }
+    @keyframes k1 { 0%,25.50%{opacity:0} 26.70%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k2 { 0%,22.50%{opacity:0} 23.70%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k3 { 0%,46%{stroke-dashoffset:1;opacity:1} 50%,95%{stroke-dashoffset:0;opacity:1} 99%,100%{stroke-dashoffset:0;opacity:0} }
+    @keyframes k4 { 0%,49%{stroke-dashoffset:1;opacity:1} 51%,95%{stroke-dashoffset:0;opacity:1} 99%,100%{stroke-dashoffset:0;opacity:0} }
+    @keyframes k5 { 0%,49%{stroke-dashoffset:1;opacity:1} 52%,95%{stroke-dashoffset:0;opacity:1} 99%,100%{stroke-dashoffset:0;opacity:0} }
+    @keyframes k6 { 0%,50.50%{opacity:0} 51.70%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k7 { 0%,51.50%{opacity:0} 52.70%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k8 { 0%,49.00%{opacity:0} 50.20%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k9 { 0%,46.50%{opacity:0} 47.70%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k10 { 0%,3%{opacity:0;transform:translateX(0px)} 3.1%{opacity:1} 22%{opacity:1;transform:translateX(890px)} 22.1%,100%{opacity:0} }
+    @keyframes k11 { 0%,26%{opacity:0;transform:translateX(0px)} 26.1%{opacity:1} 46%{opacity:1;transform:translateX(890px)} 46.1%,100%{opacity:0} }
+    @keyframes k12 { 0%,50%{opacity:0;transform:translateX(0px)} 50.1%{opacity:1} 88%{opacity:1;transform:translateX(890px)} 88.1%,100%{opacity:0} }
+    @keyframes k13 { 0%,3.59%{opacity:0;transform:translate(0px,-6px)} 4.79%{opacity:1;transform:translate(0px,0px)} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k14 { 0%,4.78%{opacity:0;transform:translate(0px,6px)} 5.98%{opacity:1;transform:translate(0px,0px)} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k15 { 0%,7.63%{opacity:0;transform:translate(0px,-6px)} 8.83%{opacity:1;transform:translate(0px,0px)} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k16 { 0%,12.38%{opacity:0;transform:translate(0px,6px)} 13.58%{opacity:1;transform:translate(0px,0px)} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k17 { 0%,17.84%{opacity:0;transform:translate(0px,6px)} 19.04%{opacity:1;transform:translate(0px,0px)} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k18 { 0%,20.81%{opacity:0;transform:translate(0px,-6px)} 22.01%{opacity:1;transform:translate(0px,0px)} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k19 { 0%,28.50%{opacity:0;transform:translate(0px,-6px)} 29.70%{opacity:1;transform:translate(0px,0px)} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k20 { 0%,32.39%{opacity:0;transform:translate(0px,6px)} 33.59%{opacity:1;transform:translate(0px,0px)} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k21 { 0%,32.94%{opacity:0;transform:translate(0px,-6px)} 34.14%{opacity:1;transform:translate(0px,0px)} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k22 { 0%,37.67%{opacity:0;transform:translate(0px,6px)} 38.87%{opacity:1;transform:translate(0px,0px)} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k23 { 0%,38.78%{opacity:0;transform:translate(0px,-6px)} 39.98%{opacity:1;transform:translate(0px,0px)} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k24 { 0%,43.50%{opacity:0;transform:translate(0px,-6px)} 44.70%{opacity:1;transform:translate(0px,0px)} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k25 { 0%,81.24%{opacity:0;transform:translate(0px,-6px)} 82.44%{opacity:1;transform:translate(0px,0px)} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k26 { 0%,84.41%{opacity:0;transform:translate(0px,6px)} 85.61%{opacity:1;transform:translate(0px,0px)} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k27 { 0%,51.90%{opacity:0;transform:translate(0px,-6px)} 53.10%{opacity:1;transform:translate(0px,0px)} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k28 { 0%,64.36%{opacity:0;transform:translate(0px,6px)} 65.56%{opacity:1;transform:translate(0px,0px)} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k29 { 0%,65.92%{opacity:0;transform:translate(0px,-6px)} 67.12%{opacity:1;transform:translate(0px,0px)} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k30 { 0%,66.04%{opacity:0;transform:translate(0px,6px)} 67.24%{opacity:1;transform:translate(0px,0px)} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k31 { 0%,71.96%{opacity:0;transform:translate(0px,6px)} 73.16%{opacity:1;transform:translate(0px,0px)} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k32 { 0%,76.60%{opacity:0;transform:translate(0px,-6px)} 77.80%{opacity:1;transform:translate(0px,0px)} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k33 { 0%,76.68%{opacity:0;transform:translate(0px,6px)} 77.88%{opacity:1;transform:translate(0px,0px)} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k34 { 0%,81.24%{opacity:0;transform:translate(0px,6px)} 82.44%{opacity:1;transform:translate(0px,0px)} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k35 { 0%,82.93%{opacity:0;transform:translate(0px,-6px)} 84.13%{opacity:1;transform:translate(0px,0px)} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k36 { 0%,87.45%{opacity:0;transform:translate(0px,6px)} 88.65%{opacity:1;transform:translate(0px,0px)} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @media (prefers-reduced-motion: reduce) { .a { animation: none !important; } .hide-static { display: none; } }
+  </style>
+  <rect x="1" y="1" width="998" height="788" rx="16" fill="#FFFFFF" stroke="#E8D2FF" stroke-width="2"/>
+<text class="title" x="28" y="40" style="font-size:22px;" >Computer vision forks: classical detectors and transformers</text>
+<text class="sub" x="28" y="64" style="font-size:13.5px;" >Lines 1 and 2 have their own time scales; lines 3 and 4 share one year axis. Year = first public version (older work: publication).</text>
+<path d="M690 84 L699 93 L690 102 L681 93 Z" fill="#1D1D1F" stroke="#FFFFFF" stroke-width="1.5"/>
+<text class="b" x="708" y="99" style="font-size:14px;" >= a hand-made part dropped or learned</text>
+<line x1="40" y1="150" x2="960" y2="150" stroke="#6F6C79" stroke-width="3" stroke-linecap="round" stroke-opacity="0.5"/>
+<line x1="87.8" y1="144" x2="87.8" y2="156" stroke="#6F6C79" stroke-width="1.5" stroke-opacity="0.55"/>
+<line x1="143.4" y1="144" x2="143.4" y2="156" stroke="#6F6C79" stroke-width="1.5" stroke-opacity="0.55"/>
+<line x1="199.1" y1="144" x2="199.1" y2="156" stroke="#6F6C79" stroke-width="1.5" stroke-opacity="0.55"/>
+<line x1="254.7" y1="144" x2="254.7" y2="156" stroke="#6F6C79" stroke-width="1.5" stroke-opacity="0.55"/>
+<line x1="310.3" y1="144" x2="310.3" y2="156" stroke="#6F6C79" stroke-width="1.5" stroke-opacity="0.55"/>
+<line x1="365.9" y1="144" x2="365.9" y2="156" stroke="#6F6C79" stroke-width="1.5" stroke-opacity="0.55"/>
+<line x1="421.6" y1="144" x2="421.6" y2="156" stroke="#6F6C79" stroke-width="1.5" stroke-opacity="0.55"/>
+<line x1="477.2" y1="144" x2="477.2" y2="156" stroke="#6F6C79" stroke-width="1.5" stroke-opacity="0.55"/>
+<line x1="532.8" y1="144" x2="532.8" y2="156" stroke="#6F6C79" stroke-width="1.5" stroke-opacity="0.55"/>
+<line x1="588.4" y1="144" x2="588.4" y2="156" stroke="#6F6C79" stroke-width="1.5" stroke-opacity="0.55"/>
+<line x1="644.1" y1="144" x2="644.1" y2="156" stroke="#6F6C79" stroke-width="1.5" stroke-opacity="0.55"/>
+<line x1="699.7" y1="144" x2="699.7" y2="156" stroke="#6F6C79" stroke-width="1.5" stroke-opacity="0.55"/>
+<line x1="755.3" y1="144" x2="755.3" y2="156" stroke="#6F6C79" stroke-width="1.5" stroke-opacity="0.55"/>
+<line x1="810.9" y1="144" x2="810.9" y2="156" stroke="#6F6C79" stroke-width="1.5" stroke-opacity="0.55"/>
+<line x1="866.6" y1="144" x2="866.6" y2="156" stroke="#6F6C79" stroke-width="1.5" stroke-opacity="0.55"/>
+<line x1="922.2" y1="144" x2="922.2" y2="156" stroke="#6F6C79" stroke-width="1.5" stroke-opacity="0.55"/>
+<text class="b" x="32" y="92" style="fill:#6F6C79;font-size:15.5px;" >1  CLASSICAL VISION</text>
+<text class="sub" x="32" y="111" style="font-size:13px;" >hand-made features, then CNNs</text>
+<line x1="40" y1="310" x2="960" y2="310" stroke="#0B7A6B" stroke-width="3" stroke-linecap="round" stroke-opacity="0.5"/>
+<line x1="183.6" y1="304" x2="183.6" y2="316" stroke="#0B7A6B" stroke-width="1.5" stroke-opacity="0.55"/>
+<line x1="307.2" y1="304" x2="307.2" y2="316" stroke="#0B7A6B" stroke-width="1.5" stroke-opacity="0.55"/>
+<line x1="430.8" y1="304" x2="430.8" y2="316" stroke="#0B7A6B" stroke-width="1.5" stroke-opacity="0.55"/>
+<line x1="554.4" y1="304" x2="554.4" y2="316" stroke="#0B7A6B" stroke-width="1.5" stroke-opacity="0.55"/>
+<line x1="678.1" y1="304" x2="678.1" y2="316" stroke="#0B7A6B" stroke-width="1.5" stroke-opacity="0.55"/>
+<line x1="801.7" y1="304" x2="801.7" y2="316" stroke="#0B7A6B" stroke-width="1.5" stroke-opacity="0.55"/>
+<line x1="925.3" y1="304" x2="925.3" y2="316" stroke="#0B7A6B" stroke-width="1.5" stroke-opacity="0.55"/>
+<text class="b" x="32" y="252" style="fill:#0B7A6B;font-size:15.5px;" >2  EARLY OBJECT DETECTION</text>
+<text class="sub" x="32" y="271" style="font-size:13px;" >proposals, grids, anchors, NMS</text>
+<line x1="158.9" y1="478" x2="158.9" y2="765" stroke="#E8D2FF" stroke-width="1.5" stroke-dasharray="4 5"/>
+<text class="c" x="158.9" y="474" style="fill:#6F6C79;font-size:12.5px;font-weight:700;" >2018</text>
+<text class="c" x="158.9" y="780" style="fill:#6F6C79;font-size:12.5px;font-weight:700;" >2018</text>
+<line x1="257.8" y1="478" x2="257.8" y2="765" stroke="#E8D2FF" stroke-width="1.5" stroke-dasharray="4 5"/>
+<text class="c" x="257.8" y="474" style="fill:#6F6C79;font-size:12.5px;font-weight:700;" >2019</text>
+<text class="c" x="257.8" y="780" style="fill:#6F6C79;font-size:12.5px;font-weight:700;" >2019</text>
+<line x1="356.7" y1="478" x2="356.7" y2="765" stroke="#E8D2FF" stroke-width="1.5" stroke-dasharray="4 5"/>
+<text class="c" x="356.7" y="474" style="fill:#6F6C79;font-size:12.5px;font-weight:700;" >2020</text>
+<text class="c" x="356.7" y="780" style="fill:#6F6C79;font-size:12.5px;font-weight:700;" >2020</text>
+<line x1="455.6" y1="478" x2="455.6" y2="765" stroke="#E8D2FF" stroke-width="1.5" stroke-dasharray="4 5"/>
+<text class="c" x="455.6" y="474" style="fill:#6F6C79;font-size:12.5px;font-weight:700;" >2021</text>
+<text class="c" x="455.6" y="780" style="fill:#6F6C79;font-size:12.5px;font-weight:700;" >2021</text>
+<line x1="554.4" y1="478" x2="554.4" y2="765" stroke="#E8D2FF" stroke-width="1.5" stroke-dasharray="4 5"/>
+<text class="c" x="554.4" y="474" style="fill:#6F6C79;font-size:12.5px;font-weight:700;" >2022</text>
+<text class="c" x="554.4" y="780" style="fill:#6F6C79;font-size:12.5px;font-weight:700;" >2022</text>
+<line x1="653.3" y1="478" x2="653.3" y2="765" stroke="#E8D2FF" stroke-width="1.5" stroke-dasharray="4 5"/>
+<text class="c" x="653.3" y="474" style="fill:#6F6C79;font-size:12.5px;font-weight:700;" >2023</text>
+<text class="c" x="653.3" y="780" style="fill:#6F6C79;font-size:12.5px;font-weight:700;" >2023</text>
+<line x1="752.2" y1="478" x2="752.2" y2="765" stroke="#E8D2FF" stroke-width="1.5" stroke-dasharray="4 5"/>
+<text class="c" x="752.2" y="474" style="fill:#6F6C79;font-size:12.5px;font-weight:700;" >2024</text>
+<text class="c" x="752.2" y="780" style="fill:#6F6C79;font-size:12.5px;font-weight:700;" >2024</text>
+<line x1="851.1" y1="478" x2="851.1" y2="765" stroke="#E8D2FF" stroke-width="1.5" stroke-dasharray="4 5"/>
+<text class="c" x="851.1" y="474" style="fill:#6F6C79;font-size:12.5px;font-weight:700;" >2025</text>
+<text class="c" x="851.1" y="780" style="fill:#6F6C79;font-size:12.5px;font-weight:700;" >2025</text>
+<line x1="40" y1="540" x2="960" y2="540" stroke="#0B7A6B" stroke-width="3" stroke-linecap="round" stroke-opacity="0.5"/>
+<line x1="40" y1="715" x2="104.5" y2="715" stroke="#8315F9" stroke-width="3" stroke-linecap="round" stroke-opacity="0.3" stroke-dasharray="2 8"/>
+<line x1="104.5" y1="715" x2="960" y2="715" stroke="#8315F9" stroke-width="3" stroke-linecap="round" stroke-opacity="0.5"/>
+<text class="b" x="32" y="504" style="fill:#0B7A6B;font-size:15.5px;" >3  LATER CLASSICAL DETECTORS</text>
+<text class="sub" x="32" y="523" style="font-size:13px;" >the YOLO line</text>
+<text class="b" x="32" y="663" style="fill:#8315F9;font-size:15.5px;" >4  TRANSFORMER DETECTORS</text>
+<text class="sub" x="32" y="682" style="font-size:13px;" >queries, no NMS</text>
+<text class="sub c" x="620" y="528" style="font-size:13.5px;" >keep improving, still ending in NMS</text>
+<text class="sub" x="128.5000000000045" y="703" style="font-size:13.5px;" >language only, so far</text>
+<path class="a k0" d="M960 150 H974 Q988 150 988 164 V199 Q988 213 974 213 H32 Q18 213 18 227 V296 Q18 310 32 310 H36" pathLength="1" style="stroke-dasharray:1;stroke-dashoffset:0" fill="none" stroke="#0B7A6B" stroke-width="2.5" stroke-linecap="round" stroke-opacity="0.85"/>
+<path class="a k1" d="M34 304 L44 310 L34 316 Z" fill="#0B7A6B"/>
+<g class="a k2"><text class="sub c" x="500" y="205" style="fill:#4A176F;font-size:14px;font-weight:700;" >AlexNet (2012): learned features, so detection moves to CNNs</text></g>
+<path class="a k3" d="M960 310 H974 Q988 310 988 324 V391 Q988 405 974 405 H32 Q18 405 18 419 V526" pathLength="1" style="stroke-dasharray:1;stroke-dashoffset:0" fill="none" stroke="#6F6C79" stroke-width="2.5" stroke-linecap="round" stroke-opacity="0.85"/>
+<path class="a k4" d="M18 526 Q18 540 32 540 H36" pathLength="1" style="stroke-dasharray:1;stroke-dashoffset:0" fill="none" stroke="#0B7A6B" stroke-width="2.5" stroke-linecap="round" stroke-opacity="0.85"/>
+<path class="a k5" d="M18 526 V701 Q18 715 32 715 H36" pathLength="1" style="stroke-dasharray:1;stroke-dashoffset:0" fill="none" stroke="#8315F9" stroke-width="2.5" stroke-linecap="round" stroke-opacity="0.85"/>
+<path class="a k6" d="M34 534 L44 540 L34 546 Z" fill="#0B7A6B"/>
+<path class="a k7" d="M34 709 L44 715 L34 721 Z" fill="#8315F9"/>
+<circle class="a k8" cx="18" cy="526" r="5.5" fill="#6706CE" stroke="#FFFFFF" stroke-width="2"/>
+<g class="a k9"><text class="sub c" x="500" y="397" style="fill:#4A176F;font-size:14px;font-weight:700;" >The path forks: classical detectors keep going, transformers start from queries</text></g>
+<g class="a k10 hide-static" style="opacity:0"><line x1="60" y1="134" x2="60" y2="166" stroke="#6706CE" stroke-width="3" stroke-linecap="round"/></g>
+<g class="a k11 hide-static" style="opacity:0"><line x1="60" y1="294" x2="60" y2="326" stroke="#6706CE" stroke-width="3" stroke-linecap="round"/></g>
+<g class="a k12 hide-static" style="opacity:0"><line x1="60" y1="478" x2="60" y2="765" stroke="#6706CE" stroke-width="2.5" stroke-dasharray="3 4" stroke-opacity="0.7"/></g>
+<g class="a k13"><line x1="87.8" y1="150" x2="87.8" y2="169.0" stroke="#6F6C79" stroke-width="1.5" stroke-opacity="0.7"/><circle cx="87.8" cy="150" r="6" fill="#6F6C79" stroke="#FFFFFF" stroke-width="2"/><text class="b" x="87.8" y="184.0" style="font-size:14.5px;text-anchor:middle;" >1998 LeNet-5</text></g>
+<g class="a k14"><line x1="143.4" y1="150" x2="143.4" y2="131.0" stroke="#6F6C79" stroke-width="1.5" stroke-opacity="0.7"/><circle cx="143.4" cy="150" r="6" fill="#6F6C79" stroke="#FFFFFF" stroke-width="2"/><text class="b" x="143.4" y="126.0" style="font-size:14.5px;text-anchor:middle;" >1999 SIFT</text></g>
+<g class="a k15"><line x1="276.9" y1="150" x2="276.9" y2="169.0" stroke="#6F6C79" stroke-width="1.5" stroke-opacity="0.7"/><circle cx="276.9" cy="150" r="6" fill="#6F6C79" stroke="#FFFFFF" stroke-width="2"/><text class="b" x="276.9" y="184.0" style="font-size:14.5px;text-anchor:middle;" >2001 Viola–Jones</text></g>
+<g class="a k16"><line x1="499.4" y1="150" x2="499.4" y2="131.0" stroke="#6F6C79" stroke-width="1.5" stroke-opacity="0.7"/><circle cx="499.4" cy="150" r="6" fill="#6F6C79" stroke="#FFFFFF" stroke-width="2"/><text class="b" x="499.4" y="126.0" style="font-size:14.5px;text-anchor:middle;" >2005 HOG</text></g>
+<g class="a k17"><line x1="755.3" y1="150" x2="755.3" y2="131.0" stroke="#6F6C79" stroke-width="1.5" stroke-opacity="0.7"/><circle cx="755.3" cy="150" r="6" fill="#6F6C79" stroke="#FFFFFF" stroke-width="2"/><text class="b" x="755.3" y="126.0" style="font-size:14.5px;text-anchor:middle;" >2010 ImageNet challenge</text></g>
+<g class="a k18"><line x1="894.4" y1="150" x2="894.4" y2="169.0" stroke="#6F6C79" stroke-width="1.5" stroke-opacity="0.7"/><circle cx="894.4" cy="150" r="6" fill="#6F6C79" stroke="#FFFFFF" stroke-width="2"/><text class="b" x="908.4" y="184.0" style="font-size:14.5px;text-anchor:end;" >2012 AlexNet</text></g>
+<g class="a k19"><line x1="171.3" y1="310" x2="171.3" y2="329.0" stroke="#0B7A6B" stroke-width="1.5" stroke-opacity="0.7"/><path d="M171.3 301 L180.3 310 L171.3 319 L162.3 310 Z" fill="#1D1D1F" stroke="#FFFFFF" stroke-width="2"/><text class="b" x="171.3" y="344.0" style="font-size:14.5px;text-anchor:middle;" >2013 R-CNN</text><text class="b" x="171.3" y="361.0" style="fill:#0B7A6B;font-size:13px;text-anchor:middle;" >learned features</text></g>
+<g class="a k20"><line x1="344.3" y1="310" x2="344.3" y2="265.0" stroke="#0B7A6B" stroke-width="1.5" stroke-opacity="0.7"/><path d="M344.3 301 L353.3 310 L344.3 319 L335.3 310 Z" fill="#1D1D1F" stroke="#FFFFFF" stroke-width="2"/><text class="b" x="344.3" y="260.0" style="font-size:14.5px;text-anchor:middle;" >2015 Faster R-CNN</text><text class="b" x="344.3" y="243.0" style="fill:#0B7A6B;font-size:13px;text-anchor:middle;" >learned proposals</text></g>
+<g class="a k21"><line x1="369.0" y1="310" x2="369.0" y2="329.0" stroke="#0B7A6B" stroke-width="1.5" stroke-opacity="0.7"/><path d="M369.0 301 L378.0 310 L369.0 319 L360.0 310 Z" fill="#1D1D1F" stroke="#FFFFFF" stroke-width="2"/><text class="b" x="369.0" y="344.0" style="font-size:14.5px;text-anchor:middle;" >2015 YOLO</text><text class="b" x="369.0" y="361.0" style="fill:#0B7A6B;font-size:13px;text-anchor:middle;" >no proposal step</text></g>
+<g class="a k22"><line x1="579.2" y1="310" x2="579.2" y2="291.0" stroke="#0B7A6B" stroke-width="1.5" stroke-opacity="0.7"/><circle cx="579.2" cy="310" r="6" fill="#0B7A6B" stroke="#FFFFFF" stroke-width="2"/><text class="b" x="579.2" y="286.0" style="font-size:14.5px;text-anchor:middle;" >2017 Mask R-CNN</text></g>
+<g class="a k23"><line x1="628.6" y1="310" x2="628.6" y2="329.0" stroke="#0B7A6B" stroke-width="1.5" stroke-opacity="0.7"/><circle cx="628.6" cy="310" r="6" fill="#0B7A6B" stroke="#FFFFFF" stroke-width="2"/><text class="b" x="628.6" y="344.0" style="font-size:14.5px;text-anchor:middle;" >2017 RetinaNet</text></g>
+<g class="a k24"><line x1="838.7" y1="310" x2="838.7" y2="329.0" stroke="#0B7A6B" stroke-width="1.5" stroke-opacity="0.7"/><path d="M838.7 301 L847.7 310 L838.7 319 L829.7 310 Z" fill="#1D1D1F" stroke="#FFFFFF" stroke-width="2"/><text class="b" x="838.7" y="344.0" style="font-size:14.5px;text-anchor:middle;" >2019 FCOS · CenterNet</text><text class="b" x="838.7" y="361.0" style="fill:#0B7A6B;font-size:13px;text-anchor:middle;" >no anchors</text></g>
+<g class="a k25"><line x1="791.8" y1="540" x2="791.8" y2="559.0" stroke="#0B7A6B" stroke-width="1.5" stroke-opacity="0.7"/><path d="M791.8 531 L800.8 540 L791.8 549 L782.8 540 Z" fill="#1D1D1F" stroke="#FFFFFF" stroke-width="2"/><text class="b" x="791.8" y="574.0" style="font-size:14.5px;text-anchor:middle;" >2024 YOLOv10</text><text class="b" x="791.8" y="591.0" style="fill:#0B7A6B;font-size:13px;text-anchor:middle;" >no NMS</text></g>
+<g class="a k26"><line x1="865.9" y1="540" x2="865.9" y2="521.0" stroke="#0B7A6B" stroke-width="1.5" stroke-opacity="0.7"/><circle cx="865.9" cy="540" r="6" fill="#0B7A6B" stroke="#FFFFFF" stroke-width="2"/><text class="b" x="865.9" y="516.0" style="font-size:14.5px;text-anchor:middle;" >2025 YOLOv12</text><text class="b" x="865.9" y="499.0" style="fill:#0B7A6B;font-size:13px;text-anchor:middle;" >attention-centric</text></g>
+<g class="a k27"><line x1="104.5" y1="715" x2="104.5" y2="734.0" stroke="#8315F9" stroke-width="1.5" stroke-opacity="0.7"/><circle cx="104.5" cy="715" r="6" fill="#8315F9" stroke="#FFFFFF" stroke-width="2"/><text class="b" x="104.5" y="749.0" style="font-size:14.5px;text-anchor:middle;" >2017 Transformer</text></g>
+<g class="a k28"><line x1="396.2" y1="715" x2="396.2" y2="696.0" stroke="#8315F9" stroke-width="1.5" stroke-opacity="0.7"/><path d="M396.2 706 L405.2 715 L396.2 724 L387.2 715 Z" fill="#1D1D1F" stroke="#FFFFFF" stroke-width="2"/><text class="b" x="400.2" y="691.0" style="font-size:14.5px;text-anchor:end;" >2020 DETR</text><text class="b" x="400.2" y="674.0" style="fill:#8315F9;font-size:13px;text-anchor:end;" >no NMS, no anchors</text></g>
+<g class="a k29"><line x1="432.8" y1="715" x2="432.8" y2="734.0" stroke="#8315F9" stroke-width="1.5" stroke-opacity="0.7"/><circle cx="432.8" cy="715" r="6" fill="#8315F9" stroke="#FFFFFF" stroke-width="2"/><text class="b" x="432.8" y="749.0" style="font-size:14.5px;text-anchor:middle;" >2020 Deformable DETR</text></g>
+<g class="a k30"><line x1="435.8" y1="715" x2="435.8" y2="670.0" stroke="#8315F9" stroke-width="1.5" stroke-opacity="0.7"/><circle cx="435.8" cy="715" r="6" fill="#8315F9" stroke="#FFFFFF" stroke-width="2"/><text class="b" x="435.8" y="665.0" style="font-size:14.5px;text-anchor:start;" >2020 ViT</text></g>
+<g class="a k31"><line x1="574.2" y1="715" x2="574.2" y2="696.0" stroke="#8315F9" stroke-width="1.5" stroke-opacity="0.7"/><circle cx="574.2" cy="715" r="6" fill="#8315F9" stroke="#FFFFFF" stroke-width="2"/><text class="b" x="574.2" y="691.0" style="font-size:14.5px;text-anchor:middle;" >2022 DINO</text></g>
+<g class="a k32"><line x1="683.0" y1="715" x2="683.0" y2="734.0" stroke="#8315F9" stroke-width="1.5" stroke-opacity="0.7"/><circle cx="683.0" cy="715" r="6" fill="#8315F9" stroke="#FFFFFF" stroke-width="2"/><text class="b" x="683.0" y="749.0" style="font-size:14.5px;text-anchor:middle;" >2023 DINOv2</text></g>
+<g class="a k33"><line x1="685.0" y1="715" x2="685.0" y2="696.0" stroke="#8315F9" stroke-width="1.5" stroke-opacity="0.7"/><circle cx="685.0" cy="715" r="6" fill="#8315F9" stroke="#FFFFFF" stroke-width="2"/><text class="b" x="685.0" y="691.0" style="font-size:14.5px;text-anchor:middle;" >2023 RT-DETR</text></g>
+<g class="a k34"><line x1="791.8" y1="715" x2="791.8" y2="696.0" stroke="#8315F9" stroke-width="1.5" stroke-opacity="0.7"/><circle cx="791.8" cy="715" r="6" fill="#8315F9" stroke="#FFFFFF" stroke-width="2"/><text class="b" x="791.8" y="691.0" style="font-size:14.5px;text-anchor:middle;" >2024 LW-DETR</text></g>
+<g class="a k35"><line x1="831.3" y1="715" x2="831.3" y2="734.0" stroke="#8315F9" stroke-width="1.5" stroke-opacity="0.7"/><circle cx="831.3" cy="715" r="6" fill="#8315F9" stroke="#FFFFFF" stroke-width="2"/><text class="b" x="831.3" y="749.0" style="font-size:14.5px;text-anchor:middle;" >2024 D-FINE</text></g>
+<g class="a k36"><line x1="937.1" y1="715" x2="937.1" y2="670.0" stroke="#8315F9" stroke-width="1.5" stroke-opacity="0.7"/><circle cx="937.1" cy="715" r="8" fill="#6706CE" stroke="#FFFFFF" stroke-width="2"/><rect x="823.1" y="647.0" width="128" height="27" rx="13.5" fill="#6706CE"/><text class="b c pill" x="887.1" y="666.0" style="fill:#FFFFFF;font-size:14.5px;" >2025 RF-DETR</text></g>
+</svg>

@@ -52,6 +52,7 @@ nav:
       - Export Model: exports/index.md
       - Deploy Model: learn/deploy.md
       - How It Works: learn/how-it-works.md
+      - Brief History of CV: learn/history.md
       - Benchmarks: learn/benchmarks.md
   - Train:
       - Train Model: learn/train/index.md
