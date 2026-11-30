@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="900" height="440" viewBox="0 0 900 440" role="img" aria-labelledby="title desc">
   <title id="title">How many CNN passes per image: R-CNN, Fast R-CNN, Faster R-CNN and YOLO</title>
-  <desc id="desc">Animated comparison of four detectors. R-CNN runs a convolutional network once for each of about 2000 region proposals. Fast R-CNN runs the network once per image and reads every proposal from the shared features, and its paper reports that it is 213 times faster than R-CNN at test time. Faster R-CNN also learns the proposals with a region proposal network on the same features and runs at 5 frames per second. YOLO predicts boxes directly from one pass with no proposal step and runs at 45 frames per second. All four still rely on hand-written non-maximum suppression to clean up duplicate boxes.</desc>
+  <desc id="desc">Animated comparison of four detectors. R-CNN runs a convolutional network once for each of about 2000 region proposals. Fast R-CNN runs the network once per image and reads every proposal from the shared features, and its paper reports that it is 146 times faster than R-CNN at test time with VGG16, or 213 times with truncated SVD, in both cases excluding the time to generate proposals. Faster R-CNN also learns the proposals with a region proposal network on the same features and runs at 5 frames per second. YOLO predicts boxes directly from one pass with no proposal step and runs at 45 frames per second. All four still rely on hand-written non-maximum suppression to clean up duplicate boxes.</desc>
   <style>
     text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1D1D1F; font-size: 13px; }
     .title { font-size: 20px; font-weight: 700; fill: #4A176F; }
@@ -8,7 +8,6 @@
     .b { font-weight: 700; }
     .c { text-anchor: middle; }
     .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
-
   </style>
   <style id="anim">
     .a { animation-duration: 22s; animation-iteration-count: infinite; animation-timing-function: linear; }
@@ -38,7 +37,7 @@
 <text class="b" x="28" y="98" style="fill:#6F6C79;font-size:12px;" >Model</text>
 <text class="b" x="160" y="98" style="fill:#6F6C79;font-size:12px;" >Where the boxes come from</text>
 <text class="b" x="410" y="98" style="fill:#6F6C79;font-size:12px;" >CNN passes per image</text>
-<text class="b" x="690" y="98" style="fill:#6F6C79;font-size:12px;" >Speed (from each abstract)</text>
+<text class="b" x="690" y="98" style="fill:#6F6C79;font-size:12px;" >Speed (from the papers)</text>
 <g class="a k0"><rect x="20" y="112" width="860" height="54" rx="10" fill="#F3EEFF" stroke="#E8D2FF" stroke-width="1"/><text class="b" x="30" y="137" style="fill:#0B7A6B;font-size:15px;" >R-CNN</text><text class="sub" x="30" y="156" style="font-size:12px;" >2013</text><text class="" x="160" y="137" style="font-size:12.5px;" >selective search, ≈ 2,000 proposals</text><text class="sub" x="160" y="156" style="font-size:12px;" >each crop through the CNN</text><text class="sub" x="690" y="145" style="font-size:12.5px;" >—</text></g>
 <rect class="a k1" x="410" y="132" width="14" height="14" rx="3" fill="#0B7A6B"/>
 <rect class="a k2" x="427" y="132" width="14" height="14" rx="3" fill="#0B7A6B"/>
@@ -50,7 +49,7 @@
 <rect class="a k8" x="529" y="132" width="14" height="14" rx="3" fill="#0B7A6B"/>
 <rect class="a k9" x="546" y="132" width="14" height="14" rx="3" fill="#0B7A6B"/>
 <text class="b" x="567" y="144" style="fill:#0B7A6B;font-size:13px;" >… ≈ 2,000 in all</text>
-<g class="a k10"><rect x="20" y="174" width="860" height="54" rx="10" fill="#FFFFFF" stroke="#E8D2FF" stroke-width="1"/><text class="b" x="30" y="199" style="fill:#0B7A6B;font-size:15px;" >Fast R-CNN</text><text class="sub" x="30" y="218" style="font-size:12px;" >2015</text><text class="" x="160" y="199" style="font-size:12.5px;" >selective search, ≈ 2,000 proposals</text><text class="sub" x="160" y="218" style="font-size:12px;" >one pass, proposals read shared features</text><text class="b" x="690" y="199" style="fill:#4A176F;font-size:12.5px;" >213× faster than R-CNN</text><text class="b" x="690" y="218" style="fill:#4A176F;font-size:12.5px;" >at test time (VGG16)</text></g>
+<g class="a k10"><rect x="20" y="174" width="860" height="54" rx="10" fill="#FFFFFF" stroke="#E8D2FF" stroke-width="1"/><text class="b" x="30" y="199" style="fill:#0B7A6B;font-size:15px;" >Fast R-CNN</text><text class="sub" x="30" y="218" style="font-size:12px;" >2015</text><text class="" x="160" y="199" style="font-size:12.5px;" >selective search, ≈ 2,000 proposals</text><text class="sub" x="160" y="218" style="font-size:12px;" >one pass, proposals read shared features</text><text class="b" x="690" y="192" style="fill:#4A176F;font-size:12px;" >146× faster than R-CNN</text><text class="b" x="690" y="208" style="fill:#4A176F;font-size:12px;" >(213× with truncated SVD)</text><text class="b" x="690" y="224" style="fill:#4A176F;font-size:12px;" >excludes proposal time</text></g>
 <rect class="a k11" x="410" y="191" width="20" height="20" rx="4" fill="#0B7A6B"/>
 <g class="a k11"><text class="b" x="440" y="207" style="fill:#0B7A6B;font-size:14px;" >1</text></g>
 <g class="a k12"><rect x="20" y="236" width="860" height="54" rx="10" fill="#F3EEFF" stroke="#E8D2FF" stroke-width="1"/><text class="b" x="30" y="261" style="fill:#0B7A6B;font-size:15px;" >Faster R-CNN</text><text class="sub" x="30" y="280" style="font-size:12px;" >2015</text><text class="" x="160" y="261" style="font-size:12.5px;" >learned (RPN on shared features)</text><text class="sub" x="160" y="280" style="font-size:12px;" >one pass, proposals nearly free</text><text class="b" x="690" y="269" style="fill:#4A176F;font-size:12.5px;" >5 frames per second</text></g>
