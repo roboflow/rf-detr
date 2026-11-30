@@ -268,6 +268,8 @@ def predict_people(
             flush()
     if pending:
         flush()
+    if not out["frame"]:
+        raise ValueError(f"no detections in requested frames of {video}")
     return {key: np.concatenate(value) for key, value in out.items()}
 
 
@@ -306,7 +308,7 @@ def build_problems(
         )
         for d, b in match_boxes(detections["box"][rows], reference[in_view], min_iou):
             body = np.flatnonzero(in_view)[b]
-            valid = frame["valid"][body]
+            valid = frame["valid"][body] & np.isfinite(covariance[d]).all(axis=(-2, -1))
             joint = np.flatnonzero(valid)
             grouped.setdefault(position // window, []).append(
                 {
@@ -326,5 +328,5 @@ def build_problems(
         merged = {key: np.concatenate([p[key] for p in people]) for key in keys}
         if len(merged["joint"]) >= min_points:
             rows_out.append(merged)
-            firsts.append(int(people[0]["frame"]))
+            firsts.append(int(frames[group * window]["frame"]))
     return pad_problems(rows_out, firsts)

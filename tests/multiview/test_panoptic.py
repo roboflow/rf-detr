@@ -160,6 +160,21 @@ class TestVideo:
         assert model.predict.call_args.kwargs == {"threshold": 0.05}
 
 
+def test_empty_frame_selection_reports_no_detections(mocker) -> None:
+    """An empty selection produces a contextual error."""
+    mocker.patch.object(panoptic, "read_frames", return_value=iter(()))
+    with pytest.raises(ValueError, match="no detections"):
+        panoptic.predict_people(mocker.Mock(), "unused.mp4", [])
+
+
+def test_frames_without_detections_report_the_video(mocker) -> None:
+    """A processed frame with no detections reports its source."""
+    mocker.patch.object(panoptic, "read_frames", return_value=iter([(0, np.zeros((2, 2, 3), np.uint8))]))
+    model = mocker.Mock(predict=mocker.Mock(return_value=[sv.KeyPoints(xy=np.zeros((0, 17, 2), np.float32))]))
+    with pytest.raises(ValueError, match="no detections.*unused.mp4"):
+        panoptic.predict_people(model, "unused.mp4", [0])
+
+
 class TestBuildProblems:
     @pytest.fixture
     def scene(self, camera: Camera) -> tuple[list[dict], dict]:
@@ -200,10 +215,26 @@ class TestBuildProblems:
         projected = camera.project(problems.points[0][problems.used[0]])
         np.testing.assert_allclose(projected, problems.pixels[0][problems.used[0]], atol=1e-6)
 
+    def test_excludes_nonfinite_covariance_from_every_row(self, camera: Camera, scene) -> None:
+        """An invalid covariance cannot poison any weighting row."""
+        frames, det = scene
+        det["covariance"][0, 0] = np.nan
+        problems = panoptic.build_problems(frames, camera, det, window=1)
+        assert problems.used.sum(1).tolist() == [33, 34, 34, 34]
+        assert np.isfinite(problems.covariance[problems.used]).all()
+
     def test_window_pools_consecutive_frames(self, camera: Camera, scene) -> None:
         frames, det = scene
         problems = panoptic.build_problems(frames, camera, det, window=2)
         assert len(problems) == 2 and problems.used.sum(1).tolist() == [68, 68]
+        assert problems.frame.tolist() == [0, 24]
+
+    def test_window_identity_does_not_depend_on_first_detection(self, camera: Camera, scene) -> None:
+        """Cameras with a missed first frame retain the same window identity."""
+        frames, det = scene
+        keep = det["frame"] != frames[0]["frame"]
+        reduced = {key: value[keep] for key, value in det.items()}
+        problems = panoptic.build_problems(frames, camera, reduced, window=2)
         assert problems.frame.tolist() == [0, 24]
 
     def test_covariance_is_rescaled_by_the_box_area(self, camera: Camera, scene) -> None:

@@ -17,6 +17,7 @@ from rfdetr._multiview.common import WEIGHTINGS, Camera
 from rfdetr._multiview.pnp import (
     MIN_POINTS,
     Problems,
+    _precision,
     fit_nu,
     pad_problems,
     pose_errors,
@@ -94,6 +95,23 @@ class TestRobust:
 
 
 class TestPadProblems:
+    def test_permuted_precision_excludes_padding(self, camera: Camera) -> None:
+        """Padding cannot donate a covariance to a real observation."""
+        row = {
+            "points": np.zeros((1, 3)),
+            "pixels": np.zeros((1, 2)),
+            "covariance": np.eye(2)[None] * 4,
+            "confidence": np.ones(1),
+            "area": np.array([100.0]),
+            "joint": np.array([0]),
+        }
+        longer = {key: np.repeat(value, 2, axis=0) for key, value in row.items()}
+        problems = pad_problems([row, longer], [0, 12])
+        xn = np.zeros_like(problems.pixels)
+        actual = _precision(problems, camera, xn, "permuted", seed=3)
+        expected = _precision(problems, camera, xn, "covariance", seed=3)
+        np.testing.assert_allclose(actual[problems.used], expected[problems.used])
+
     def test_pads_to_the_longest_and_marks_used_slots(self) -> None:
         rows = [
             {

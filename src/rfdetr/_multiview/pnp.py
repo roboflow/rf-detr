@@ -46,7 +46,7 @@ class Problems:
         area: Box area of each keypoint's person (any positive unit), shape ``(S, M)``.
         joint: Joint index of each keypoint, shape ``(S, M)``.
         used: Which slots hold a keypoint, shape ``(S, M)``.
-        frame: First annotated frame of each problem, shape ``(S,)``.
+        frame: First annotated frame of each window, shape ``(S,)``, even when that frame has no detection.
     """
 
     points: NDArray[np.float64]
@@ -201,7 +201,8 @@ def solve(
     """
     R, t = R.copy(), t.copy()
     residual, jac, depth = _residuals(R, t, points, xn)
-    cost, damping = _cost(residual, depth, precision), np.full(len(R), 1e-3)
+    cost = _cost(residual, depth, precision)
+    damping: NDArray[np.float64] = np.full(len(R), 1e-3)
     for _ in range(iterations):
         weighted = np.swapaxes(jac, -1, -2) @ precision
         hessian = (weighted @ jac).sum(1)
@@ -338,14 +339,14 @@ def _precision(problems: Problems, camera: Camera, xn: NDArray[np.float64], weig
     flat = problems.used.reshape(-1)
     cov = pixel_covariance(
         weighting,
-        problems.covariance.reshape(-1, 2, 2),
-        problems.confidence.reshape(-1),
-        problems.area.reshape(-1),
-        problems.joint.reshape(-1),
+        problems.covariance.reshape(-1, 2, 2)[flat],
+        problems.confidence.reshape(-1)[flat],
+        problems.area.reshape(-1)[flat],
+        problems.joint.reshape(-1)[flat],
         seed,
     )
-    precision = np.zeros_like(cov)
-    precision[flat] = normalized_precision(cov[flat], xn.reshape(-1, 2)[flat], camera)
+    precision = np.zeros_like(problems.covariance.reshape(-1, 2, 2))
+    precision[flat] = normalized_precision(cov, xn.reshape(-1, 2)[flat], camera)
     return precision.reshape(problems.covariance.shape)
 
 
