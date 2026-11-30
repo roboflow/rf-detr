@@ -302,3 +302,7 @@ These examples use OpenCV for decoding and display. Replace `<SOURCE_VIDEO_PATH>
     video_capture.release()
     cv2.destroyAllWindows()
     ```
+
+## Further Reading
+
+[Pixels, Not Boxes: How a Detection Transformer Paints a Street](https://pub.towardsai.net/pixels-not-boxes-how-a-detection-transformer-paints-a-street-0e1cdb938925) is an illustrated, eight-step article on how the segmentation head turns each query into a mask, and where thin parts of small objects are hardest. For the same mechanics in these docs, see [How It Works](../how-it-works.md).
