@@ -78,7 +78,9 @@ class BestModelCallback(ModelCheckpoint):
     At the end of training the overall winner (regular vs EMA, strict ``>`` for EMA) is copied to
     ``checkpoint_best_total.pth`` and optimizer/scheduler state is stripped via
     :func:`rfdetr.utilities.state_dict.strip_checkpoint`.  The stripped payload records ``best_total_source``
-    (``"ema"`` or ``"regular"``) so the winning source is recoverable after reload.
+    (``"ema"`` or ``"regular"``) so the winning source is recoverable after reload.  Every rank then loads those
+    weights into the module, so the model ``RFDETR.train()`` leaves for ``predict()`` and ``export()`` is the selected
+    one, not the final epoch's.
 
     When EMA tracking is enabled (``monitor_ema`` set), EMA-named checkpoints are always left on disk for clarity:
     ``checkpoint_best_ema.pth`` (backfilled with the final EMA weights if the EMA metric never improved) and
@@ -705,26 +707,36 @@ class BestModelCallback(ModelCheckpoint):
             )
 
     def on_fit_end(self, trainer: Trainer, pl_module: LightningModule) -> None:
-        """Select the overall best model and optionally run test evaluation.
+        """Select the overall best model, load it into the module and optionally run test evaluation.
 
         On the main process, copies the winner (regular vs EMA, strict ``>`` for EMA) to
-        ``checkpoint_best_total.pth`` and strips optimizer/scheduler state. With ``run_test=True`` every rank then
-        loads those weights and enters ``trainer.test()``: the call is collective under DDP, so the decision to test
-        and the winning source are broadcast from the main process rather than decided per rank. EMA reload tolerates
-        only missing module extra state; all weight/key mismatches remain errors.
+        ``checkpoint_best_total.pth`` and strips optimizer/scheduler state. Every rank then loads those weights, so the
+        module ``RFDETR.train()`` hands to ``predict()`` and ``export()`` holds the selected model rather than the final
+        epoch's weights. Whether a checkpoint was promoted and its winning source are broadcast from the main process
+        rather than decided per rank. With ``run_test=True`` every rank then enters ``trainer.test()`` on those weights;
+        the call is collective under DDP. EMA reload tolerates only missing module extra state; all weight/key
+        mismatches remain errors.
 
         Args:
             trainer: The Lightning Trainer instance.
             pl_module: The ``RFDETRModelModule`` being trained.
         """
         # A dry run must not backfill/promote checkpoints or reload/test an earlier run's files.
-        # Return on every rank before any of the collective test-evaluation operations below.
+        # Return on every rank before any of the collective operations below.
         if getattr(trainer, "fast_dev_run"):
             return
         total_path = self._output_dir / "checkpoint_best_total.pth"
         promoted, chose_ema = (
             self._promote_best_total(trainer, pl_module, total_path) if trainer.is_global_zero else (False, False)
         )
+        # The barrier orders the main process's checkpoint writes before any rank reads them; the broadcast keeps
+        # every rank on the same branch, since a rank that skips a collective trainer.test() hangs the others.
+        trainer.strategy.barrier()
+        promoted, chose_ema = trainer.strategy.broadcast((promoted, chose_ema), src=0)
+        if promoted:
+            self._load_best_total_weights(pl_module, total_path, chose_ema)
+            if trainer.is_global_zero:
+                logger.info("Loaded best weights from %s into the model.", total_path)
 
         if not self._run_test:
             return
@@ -745,11 +757,7 @@ class BestModelCallback(ModelCheckpoint):
                     "(evaluate() scores the weights held in memory, not a checkpoint file)."
                 )
             return
-        # The barrier orders the main process's checkpoint writes before any rank reads them; the broadcast keeps
-        # every rank on the same branch, since a rank that skips a collective trainer.test() hangs the others.
-        trainer.strategy.barrier()
-        should_test, chose_ema = trainer.strategy.broadcast((promoted, chose_ema), src=0)
-        if not should_test:
+        if not promoted:
             if trainer.is_global_zero:
                 logger.warning(
                     "Skipping trainer.test() because no best checkpoint was produced. "
@@ -758,9 +766,6 @@ class BestModelCallback(ModelCheckpoint):
                     "training epochs."
                 )
             return
-        self._load_best_total_weights(pl_module, total_path, chose_ema)
-        if trainer.is_global_zero:
-            logger.info("Loaded best weights from %s for test evaluation.", total_path)
         # The EMA callback swaps final-EMA weights in for test epochs, which would silently overwrite the
         # just-loaded best weights — suppress its swap for this run only, restoring the default afterwards
         # so standalone trainer.test() calls keep evaluating EMA weights.
@@ -846,11 +851,11 @@ class BestModelCallback(ModelCheckpoint):
 
     @staticmethod
     def _load_best_total_weights(pl_module: LightningModule, total_path: Path, chose_ema: bool) -> None:
-        """Load ``checkpoint_best_total.pth`` into the unwrapped module before test evaluation.
+        """Load ``checkpoint_best_total.pth`` into the unwrapped module at the end of fit.
 
-        Mirrors legacy ``main.py:602-609``. ``trust=True``: the checkpoint is produced locally, so the pickle fallback
-        is allowed if needed. Checkpoints always store plain keys, so loading into the unwrapped module works for
-        compiled (``OptimizedModule``) and non-compiled models alike.
+        ``trust=True``: the checkpoint is produced locally, so the pickle fallback is allowed if needed. Checkpoints
+        always store plain keys, so loading into the unwrapped module works for compiled (``OptimizedModule``) and
+        non-compiled models alike.
 
         Args:
             pl_module: The ``RFDETRModelModule`` to load into.

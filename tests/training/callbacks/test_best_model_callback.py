@@ -224,6 +224,49 @@ class _VaryingMetricModule(LightningModule):
         return torch.optim.SGD(self.model.parameters(), lr=0.01)
 
 
+class _VaryingEmaMetricModule(_VaryingMetricModule):
+    """``_VaryingMetricModule`` that also logs each value as ``val/ema_mAP_50_95``, as EMA-only validation does.
+
+    Examples:
+        >>> _VaryingEmaMetricModule([0.9, 0.1])._values
+        [0.9, 0.1]
+    """
+
+    def validation_step(self, batch: tuple[Tensor, Tensor], batch_idx: int) -> None:
+        """Log ``values[current_epoch]`` (clamped to the last entry) under the regular and the EMA key.
+
+        Args:
+            batch: Unused; only the epoch-level log calls matter for these tests.
+            batch_idx: Unused.
+        """
+        super().validation_step(batch, batch_idx)
+        idx = min(self.current_epoch, len(self._values) - 1)
+        self.log("val/ema_mAP_50_95", torch.tensor(self._values[idx]), on_step=False, on_epoch=True, prog_bar=False)
+
+
+class _FinalWeightsProbe(Callback):
+    """Copy the module's linear weight at ``on_train_end``, after an earlier EMA callback swapped in its average.
+
+    Examples:
+        >>> _FinalWeightsProbe().weight is None
+        True
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.weight: Tensor | None = None
+
+    def on_train_end(self, trainer: Trainer, pl_module: LightningModule) -> None:
+        """Record the weight training ended with.
+
+        Args:
+            trainer: Unused; required by the ``Callback`` hook signature.
+            pl_module: Module whose ``model.weight`` is copied.
+        """
+        del trainer
+        self.weight = pl_module.model.weight.detach().clone()
+
+
 class _CallbackStateCaptureCallback(Callback):
     """Snapshot other callbacks' resumed state at the first post-resume train-epoch start.
 
@@ -772,10 +815,11 @@ class TestBestModelCallback:
         trainer.test.assert_called_once_with(pl_module, datamodule=trainer.datamodule, verbose=False)
 
     def test_run_test_true_skips_trainer_test_inside_spawned_worker(self, tmp_path: Path) -> None:
-        """Inside a spawn-launcher worker, run_test=True must warn and skip instead of launching a second time.
+        """Inside a spawn-launcher worker, run_test=True must warn and skip the test instead of launching again.
 
         Regression test: calling ``trainer.test()`` from a ``ddp_spawn`` worker made ``_MultiProcessingLauncher``
-        spawn another set of processes and fail with ``DistNetworkError: EADDRINUSE``.
+        spawn another set of processes and fail with ``DistNetworkError: EADDRINUSE``. The best weights still load: the
+        spawn launcher hands the main worker's weights back to the parent process.
         """
         from pytorch_lightning.strategies.launchers.multiprocessing import _MultiProcessingLauncher
 
@@ -789,7 +833,7 @@ class TestBestModelCallback:
         cb.on_fit_end(trainer, pl_module)
 
         assert (tmp_path / "checkpoint_best_total.pth").exists()
-        trainer.strategy.barrier.assert_not_called()
+        pl_module.model.load_state_dict.assert_called_once()
         trainer.test.assert_not_called()
 
     def test_run_test_true_without_test_step_skips_trainer_test(self, tmp_path: Path) -> None:
@@ -889,6 +933,25 @@ class TestBestModelCallback:
         cb.on_fit_end(trainer, pl_module)
 
         trainer.test.assert_not_called()
+
+    def test_fit_end_loads_best_weights_on_non_main_rank_without_run_test(self, tmp_path: Path) -> None:
+        """Without run_test, a non-main rank must still load the checkpoint the main process promoted.
+
+        Under DDP every rank runs the script that called ``RFDETR.train()``, so every rank's model must hold the same
+        selected weights once training returns.
+        """
+        pl_module = _make_pl_module()
+        torch.save({"model": {"w": torch.ones(1)}}, tmp_path / "checkpoint_best_total.pth")
+
+        cb = BestModelCallback(output_dir=str(tmp_path), run_test=False)
+        trainer = _make_trainer({}, is_global_zero=False)
+        # The main process decides; this rank receives (promoted, chose_ema) from the broadcast.
+        trainer.strategy.broadcast.side_effect = lambda obj, src=0: (True, False)
+
+        cb.on_fit_end(trainer, pl_module)
+
+        trainer.strategy.barrier.assert_called_once()
+        assert torch.equal(pl_module.model.load_state_dict.call_args[0][0]["w"], torch.ones(1))
 
     @pytest.mark.parametrize(("cb_kwargs", "metrics", "checkpoint_filename"), _REGULAR_AND_EMA_CASES)
     @pytest.mark.parametrize(
@@ -1065,6 +1128,36 @@ class TestBestModelCallback:
 
         # Checkpoint must be written on eval epochs (0 and 2) — at least one must exist.
         assert (tmp_path / "checkpoint_best_regular.pth").exists()
+
+    @pytest.mark.parametrize("use_ema", [False, True])
+    def test_fit_leaves_best_total_weights_in_module(
+        self, tmp_path: Path, loaders: tuple[DataLoader, DataLoader], use_ema: bool
+    ) -> None:
+        """After a fit without run_test the module holds ``checkpoint_best_total.pth``, not the final weights.
+
+        ``RFDETR.train()`` hands ``module.model`` to ``predict()``, ``export()`` and ``evaluate()``, so the weights
+        ``on_fit_end`` leaves in the module are the model users deploy. The metric peaks on the first of three epochs,
+        so the weights training ends with (the final EMA average when EMA is on) are not the best ones.
+        """
+        train_loader, val_loader = loaders
+        probe = _FinalWeightsProbe()
+        cb = BestModelCallback(
+            output_dir=str(tmp_path),
+            monitor_ema="val/ema_mAP_50_95" if use_ema else None,
+            evaluates_base_model=not use_ema,
+            run_test=False,
+        )
+        callbacks: list[Callback] = [RFDETREMACallback(), probe, cb] if use_ema else [probe, cb]
+        module = (_VaryingEmaMetricModule if use_ema else _VaryingMetricModule)([0.9, 0.5, 0.1])
+        trainer = _make_cpu_trainer(tmp_path, 3, callbacks)
+
+        trainer.fit(module, train_dataloaders=train_loader, val_dataloaders=val_loader)
+
+        best = torch.load(tmp_path / "checkpoint_best_total.pth", map_location="cpu", weights_only=False)
+        assert best["best_total_source"] == ("ema" if use_ema else "regular")
+        assert probe.weight is not None
+        assert not torch.equal(probe.weight, best["model"]["weight"]), "the best epoch must not be the last one"
+        assert torch.equal(module.model.weight.detach(), best["model"]["weight"])
 
     def test_best_total_checkpoint_resumes_via_trainer_fit_ckpt_path(
         self, tmp_path: Path, loaders: tuple[DataLoader, DataLoader]

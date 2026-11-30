@@ -71,7 +71,7 @@ module = RFDETRModelModule(model_config, train_config)
 
 ### Accessing the underlying model
 
-The raw `nn.Module` is `module.model`. After training completes, `RFDETR.train()` syncs it back onto `self.model.model` so `predict()` and `export()` continue to work.
+The raw `nn.Module` is `module.model`. After training completes, `RFDETR.train()` syncs it back onto `self.model.model` so `predict()` and `export()` continue to work. By then it holds the weights of `checkpoint_best_total.pth`, not the final epoch's.
 
 ### Custom optimizer
 
