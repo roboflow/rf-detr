@@ -1,47 +1,79 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 408" width="800" height="408" role="img" aria-labelledby="title desc">
-<title id="title">Rig self-calibration: what the covariance changes</title>
-<desc id="desc">A schematic of placing camera B relative to camera A from one 3D joint seen by both. In camera A the detection's uncertainty ellipse is long, in camera B it is small and round. The same 22 pixel miss is about 1 sigma in A and 3 sigma in B, so with the covariance each view counts most where it is sure. The equal-pixel fit places camera B off, the covariance fit somewhat closer to the true camera. The animation loops; with reduced motion the final frame is shown.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 540" width="1000" height="540" role="img" aria-labelledby="title desc">
+<title id="title">Rig self-calibration: how the covariance helps</title>
+<desc id="desc">A three-step schematic of placing camera B relative to camera A from one 3D joint seen by both. Step 1: in camera A the joint's uncertainty ellipse is long, in camera B it is small and round. Step 2: the same 30 pixel miss is about 1 sigma in A and 3 sigma in B, so it costs differently. Step 3: with equal pixel weights the unsure view A steers camera B most; with the covariance each view counts in its own units, and camera B lands somewhat closer to its true pose. The animation loops; with reduced motion the final frame is shown.</desc>
 <style>
 text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1D1D1F; font-size: 13px; }
 .s { font-size: 12px; fill: #6F6C79; }
 .b { font-weight: 700; }
-.teal { fill: #0B7A6B; font-weight: 700; }
+.teal { fill: #0B7A6B; font-weight: 700; font-size: 12.5px; }
+.step { font-size: 21px; font-weight: 700; fill: #4A176F; }
+.sub { font-size: 13px; fill: #6F6C79; }
 .halo { paint-order: stroke; stroke: #F3EEFF; stroke-width: 4px; }
-.title { font-size: 18px; font-weight: 700; fill: #4A176F; }
-.head { font-size: 14px; font-weight: 700; fill: #4A176F; }
-@keyframes f1 { 0% { opacity: 0; } 12% { opacity: 0; } 17% { opacity: 1; } 96% { opacity: 1; } 100% { opacity: 0; } }
-.f1 { opacity: 1; animation: f1 11s linear infinite; }
-@keyframes f2 { 0% { opacity: 0; } 30% { opacity: 0; } 35% { opacity: 1; } 96% { opacity: 1; } 100% { opacity: 0; } }
-.f2 { opacity: 1; animation: f2 11s linear infinite; }
-@keyframes f3 { 0% { opacity: 0; } 46% { opacity: 0; } 51% { opacity: 1; } 96% { opacity: 1; } 100% { opacity: 0; } }
-.f3 { opacity: 1; animation: f3 11s linear infinite; }
-@keyframes g2 { 0% { transform: scaleX(0); } 31% { transform: scaleX(0); } 39% { transform: scaleX(1); } 96% { transform: scaleX(1); } 100% { transform: scaleX(0); } }
-.g2 { transform: scaleX(1); transform-box: fill-box; transform-origin: left center; animation: g2 11s ease-out infinite; }
-@keyframes g3 { 0% { transform: scaleX(0); } 47% { transform: scaleX(0); } 55% { transform: scaleX(1); } 96% { transform: scaleX(1); } 100% { transform: scaleX(0); } }
-.g3 { transform: scaleX(1); transform-box: fill-box; transform-origin: left center; animation: g3 11s ease-out infinite; }
-@keyframes tb { 0% { transform: rotate(20deg); } 62% { transform: rotate(20deg); } 80% { transform: rotate(12deg); } 96% { transform: rotate(12deg); } 100% { transform: rotate(20deg); } }
-.tb { transform: rotate(12deg); animation: tb 11s ease-in-out infinite; }
-@keyframes tc { 0% { transform: rotate(20deg); } 62% { transform: rotate(20deg); } 80% { transform: rotate(4deg); } 96% { transform: rotate(4deg); } 100% { transform: rotate(20deg); } }
-.tc { transform: rotate(4deg); animation: tc 11s ease-in-out infinite; }
+@keyframes f1 { 0% { opacity: 0; } 3% { opacity: 0; } 7% { opacity: 1; } 96% { opacity: 1; } 100% { opacity: 0; } }
+.f1 { opacity: 1; animation: f1 13s linear infinite; }
+@keyframes f2 { 0% { opacity: 0; } 18% { opacity: 0; } 22% { opacity: 1; } 96% { opacity: 1; } 100% { opacity: 0; } }
+.f2 { opacity: 1; animation: f2 13s linear infinite; }
+@keyframes f3 { 0% { opacity: 0; } 32% { opacity: 0; } 36% { opacity: 1; } 96% { opacity: 1; } 100% { opacity: 0; } }
+.f3 { opacity: 1; animation: f3 13s linear infinite; }
+@keyframes f4 { 0% { opacity: 0; } 48% { opacity: 0; } 52% { opacity: 1; } 96% { opacity: 1; } 100% { opacity: 0; } }
+.f4 { opacity: 1; animation: f4 13s linear infinite; }
+@keyframes f5 { 0% { opacity: 0; } 60% { opacity: 0; } 64% { opacity: 1; } 96% { opacity: 1; } 100% { opacity: 0; } }
+.f5 { opacity: 1; animation: f5 13s linear infinite; }
+@keyframes f6 { 0% { opacity: 0; } 72% { opacity: 0; } 76% { opacity: 1; } 96% { opacity: 1; } 100% { opacity: 0; } }
+.f6 { opacity: 1; animation: f6 13s linear infinite; }
+@keyframes g2 { 0% { transform: scaleX(0); } 19% { transform: scaleX(0); } 26% { transform: scaleX(1); } 96% { transform: scaleX(1); } 100% { transform: scaleX(0); } }
+.g2 { transform: scaleX(1); transform-box: fill-box; transform-origin: left center; animation: g2 13s ease-out infinite; }
+@keyframes g3 { 0% { transform: scaleX(0); } 33% { transform: scaleX(0); } 40% { transform: scaleX(1); } 96% { transform: scaleX(1); } 100% { transform: scaleX(0); } }
+.g3 { transform: scaleX(1); transform-box: fill-box; transform-origin: left center; animation: g3 13s ease-out infinite; }
+@keyframes h4 { 0% { transform: scaleX(0); } 49% { transform: scaleX(0); } 56% { transform: scaleX(1); } 96% { transform: scaleX(1); } 100% { transform: scaleX(0); } }
+.h4 { transform: scaleX(1); transform-box: fill-box; transform-origin: left center; animation: h4 13s ease-out infinite; }
+@keyframes h5 { 0% { transform: scaleX(0); } 61% { transform: scaleX(0); } 68% { transform: scaleX(1); } 96% { transform: scaleX(1); } 100% { transform: scaleX(0); } }
+.h5 { transform: scaleX(1); transform-box: fill-box; transform-origin: left center; animation: h5 13s ease-out infinite; }
+@keyframes tb { 0% { transform: rotate(20deg); } 73% { transform: rotate(20deg); } 85% { transform: rotate(12deg); } 96% { transform: rotate(12deg); } 100% { transform: rotate(20deg); } }
+.tb { transform: rotate(12deg); animation: tb 13s ease-in-out infinite; }
+@keyframes tc { 0% { transform: rotate(20deg); } 73% { transform: rotate(20deg); } 85% { transform: rotate(4deg); } 96% { transform: rotate(4deg); } 100% { transform: rotate(20deg); } }
+.tc { transform: rotate(4deg); animation: tc 13s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 </style>
-<rect x="1" y="1" width="798" height="406" rx="16" fill="#FFFFFF" stroke="#E8D2FF" stroke-width="2"/>
-<text class="head" x="20" y="54">Top view: two cameras, one 3D joint</text>
-<rect x="20" y="62" width="370" height="290" rx="6" fill="none" stroke="#B9B4C6" stroke-width="1.5"/>
-<line x1="110.0" y1="300.0" x2="215.0" y2="100.0" stroke="#B9B4C6" stroke-width="2.2" stroke-linecap="round" />
-<line x1="320.0" y1="300.0" x2="215.0" y2="100.0" stroke="#B9B4C6" stroke-width="2.2" stroke-linecap="round" />
-<g transform="translate(320 300)"><g class="tb"><g transform="translate(-320 -300)"><line x1="320.0" y1="300.0" x2="215.0" y2="100.0" stroke="#1D1D1F" stroke-width="2" stroke-linecap="round" stroke-dasharray="5 4"/></g></g></g>
-<g transform="translate(320 300)"><g class="tc"><g transform="translate(-320 -300)"><line x1="320.0" y1="300.0" x2="215.0" y2="100.0" stroke="#0B7A6B" stroke-width="2.6" stroke-linecap="round" /></g></g></g>
-<g transform="translate(110 300) rotate(-62.300527191945) scale(1.2)"><rect x="-11" y="-8" width="18" height="16" rx="3" fill="#1D1D1F"/><polygon points="7,-4 14,-8 14,8 7,4" fill="#1D1D1F"/></g>
-<g transform="translate(320 300) rotate(-117.699472808055) scale(1.2)"><rect x="-11" y="-8" width="18" height="16" rx="3" fill="#B9B4C6"/><polygon points="7,-4 14,-8 14,8 7,4" fill="#B9B4C6"/></g>
-<circle cx="215.0" cy="100.0" r="6" fill="#8315F9"/>
-<text class="s" x="203" y="104" text-anchor="end">3D joint</text>
-<text class="s" x="110" y="326" text-anchor="middle">camera A (fixed)</text>
-<text class="s" x="320" y="326" text-anchor="middle">camera B</text>
-<line x1="36" y1="342" x2="56" y2="342" stroke="#B9B4C6" stroke-width="2.2"/><text class="s" x="62" y="346">true B</text>
-<line x1="120" y1="342" x2="140" y2="342" stroke="#1D1D1F" stroke-width="2" stroke-dasharray="5 4"/><text class="s" x="146" y="346">equal pixels</text>
-<line x1="236" y1="342" x2="256" y2="342" stroke="#0B7A6B" stroke-width="2.6"/><text class="teal" x="262" y="346">covariance: closer</text>
-<text class="head" x="420" y="54">Same joint, seen in each camera</text><rect x="420" y="62" width="170" height="150" rx="6" fill="#F3EEFF" stroke="#B9B4C6" stroke-width="1.5"/><text class="head" x="505" y="82" text-anchor="middle">camera A: long ellipse</text><ellipse cx="505" cy="140" rx="66" ry="18" transform="rotate(-35 505 140)" fill="#0B7A6B" fill-opacity="0.1" stroke="#0B7A6B" stroke-width="1.3"/><ellipse cx="505" cy="140" rx="44" ry="12" transform="rotate(-35 505 140)" fill="#0B7A6B" fill-opacity="0.14" stroke="#0B7A6B" stroke-width="1.3"/><ellipse cx="505" cy="140" rx="22" ry="6" transform="rotate(-35 505 140)" fill="#0B7A6B" fill-opacity="0.22" stroke="#0B7A6B" stroke-width="1.3"/><line x1="505.0" y1="140.0" x2="523.0" y2="127.4" stroke="#0B7A6B" stroke-width="2.2" stroke-linecap="round" /><circle cx="523.0" cy="127.4" r="5.5" fill="#FFFFFF" stroke="#1D1D1F" stroke-width="1.6"/><circle cx="505.0" cy="140.0" r="4.5" fill="#8315F9"/><rect x="610" y="62" width="170" height="150" rx="6" fill="#F3EEFF" stroke="#B9B4C6" stroke-width="1.5"/><text class="head" x="695" y="82" text-anchor="middle">camera B: small, round</text><ellipse cx="695" cy="140" rx="21.9" ry="21.9" transform="rotate(-35 695 140)" fill="#0B7A6B" fill-opacity="0.1" stroke="#0B7A6B" stroke-width="1.3"/><ellipse cx="695" cy="140" rx="14.6" ry="14.6" transform="rotate(-35 695 140)" fill="#0B7A6B" fill-opacity="0.14" stroke="#0B7A6B" stroke-width="1.3"/><ellipse cx="695" cy="140" rx="7.3" ry="7.3" transform="rotate(-35 695 140)" fill="#0B7A6B" fill-opacity="0.22" stroke="#0B7A6B" stroke-width="1.3"/><line x1="695.0" y1="140.0" x2="713.0" y2="127.4" stroke="#0B7A6B" stroke-width="2.2" stroke-linecap="round" /><circle cx="713.0" cy="127.4" r="5.5" fill="#FFFFFF" stroke="#1D1D1F" stroke-width="1.6"/><circle cx="695.0" cy="140.0" r="4.5" fill="#8315F9"/><text class="s" x="505" y="226" text-anchor="middle">22 px miss: 1 sigma</text><text class="s" x="695" y="226" text-anchor="middle">22 px miss: 3 sigma</text><g class="f2"><rect class="g2" x="430" y="238" width="60" height="11" rx="3" fill="#B9B4C6"/><text class="s" x="496" y="248">22 px</text><rect class="g2" x="430" y="254" width="30.0" height="11" rx="3" fill="#0B7A6B"/><text class="teal" x="466.0" y="264">1 sigma</text></g><g class="f3"><rect class="g3" x="620" y="238" width="60" height="11" rx="3" fill="#B9B4C6"/><text class="s" x="686" y="248">22 px</text><rect class="g3" x="620" y="254" width="90.0" height="11" rx="3" fill="#0B7A6B"/><text class="teal" x="716.0" y="264">3 sigma</text></g><text class="b" x="600" y="306" text-anchor="middle">Each view counts most where it is sure:</text><text class="s" x="600" y="326" text-anchor="middle">a miss along A's long axis is cheap, the same miss in B is dear.</text><text class="s" x="600" y="346" text-anchor="middle">So camera B lands closer to where it really is.</text>
-<text class="s" x="400" y="392" text-anchor="middle">Schematic: sizes and angles exaggerated. The gain over the unweighted robust fit measured in the notebook is small.</text>
-<text class="title" x="400" y="28" text-anchor="middle">Rig self-calibration: what the covariance changes</text>
+<rect x="1" y="1" width="998" height="538" rx="16" fill="#FFFFFF" stroke="#E8D2FF" stroke-width="2"/>
+<text class="step" x="20" y="50">1 · Detect</text><text class="sub" x="20" y="72">the same joint in two cameras</text>
+<rect x="20" y="90" width="290" height="180" rx="8" fill="#F3EEFF" stroke="#B9B4C6" stroke-width="1.5"/>
+<text class="b" x="32" y="112">camera A: long ellipse</text>
+<g class="f1"><ellipse cx="165.0" cy="190.0" rx="100.0" ry="28.0" transform="rotate(-35.0 165.0 190.0)" fill="#0B7A6B" fill-opacity="0.1" stroke="#0B7A6B" stroke-width="1.2"/><ellipse cx="165.0" cy="190.0" rx="66.7" ry="18.7" transform="rotate(-35.0 165.0 190.0)" fill="#0B7A6B" fill-opacity="0.14" stroke="#0B7A6B" stroke-width="1.2"/><ellipse cx="165.0" cy="190.0" rx="33.3" ry="9.3" transform="rotate(-35.0 165.0 190.0)" fill="#0B7A6B" fill-opacity="0.24" stroke="#0B7A6B" stroke-width="1.2"/></g>
+<circle cx="165.0" cy="190.0" r="5" fill="#8315F9"/>
+<rect x="20" y="290" width="290" height="180" rx="8" fill="#F3EEFF" stroke="#B9B4C6" stroke-width="1.5"/>
+<text class="b" x="32" y="312">camera B: small, round</text>
+<g class="f1"><ellipse cx="165.0" cy="390.0" rx="34.0" ry="34.0" transform="rotate(-35.0 165.0 390.0)" fill="#0B7A6B" fill-opacity="0.1" stroke="#0B7A6B" stroke-width="1.2"/><ellipse cx="165.0" cy="390.0" rx="22.7" ry="22.7" transform="rotate(-35.0 165.0 390.0)" fill="#0B7A6B" fill-opacity="0.14" stroke="#0B7A6B" stroke-width="1.2"/><ellipse cx="165.0" cy="390.0" rx="11.3" ry="11.3" transform="rotate(-35.0 165.0 390.0)" fill="#0B7A6B" fill-opacity="0.24" stroke="#0B7A6B" stroke-width="1.2"/></g>
+<circle cx="165.0" cy="390.0" r="5" fill="#8315F9"/>
+<line x1="330" y1="36" x2="330" y2="478" stroke="#E8D2FF" stroke-width="2"/>
+<text class="step" x="350" y="50">2 · Measure the miss</text><text class="sub" x="350" y="72">same pixel miss, different cost</text>
+<rect x="350" y="90" width="290" height="180" rx="8" fill="#F3EEFF" stroke="#B9B4C6" stroke-width="1.5"/>
+<text class="b" x="362" y="112">camera A</text>
+<ellipse cx="500.0" cy="190.0" rx="100.0" ry="28.0" transform="rotate(-35.0 500.0 190.0)" fill="#0B7A6B" fill-opacity="0.1" stroke="#0B7A6B" stroke-width="1.2"/><ellipse cx="500.0" cy="190.0" rx="66.7" ry="18.7" transform="rotate(-35.0 500.0 190.0)" fill="#0B7A6B" fill-opacity="0.14" stroke="#0B7A6B" stroke-width="1.2"/><ellipse cx="500.0" cy="190.0" rx="33.3" ry="9.3" transform="rotate(-35.0 500.0 190.0)" fill="#0B7A6B" fill-opacity="0.24" stroke="#0B7A6B" stroke-width="1.2"/>
+<g class="f2"><line x1="500.0" y1="190.0" x2="524.6" y2="172.8" stroke="#0B7A6B" stroke-width="2.4" stroke-linecap="round" /><circle cx="524.6" cy="172.8" r="5.5" fill="#FFFFFF" stroke="#1D1D1F" stroke-width="1.6"/></g>
+<circle cx="500.0" cy="190.0" r="5" fill="#8315F9"/>
+<rect x="350" y="290" width="290" height="180" rx="8" fill="#F3EEFF" stroke="#B9B4C6" stroke-width="1.5"/>
+<text class="b" x="362" y="312">camera B</text>
+<ellipse cx="500.0" cy="370.0" rx="34.0" ry="34.0" transform="rotate(-35.0 500.0 370.0)" fill="#0B7A6B" fill-opacity="0.1" stroke="#0B7A6B" stroke-width="1.2"/><ellipse cx="500.0" cy="370.0" rx="22.7" ry="22.7" transform="rotate(-35.0 500.0 370.0)" fill="#0B7A6B" fill-opacity="0.14" stroke="#0B7A6B" stroke-width="1.2"/><ellipse cx="500.0" cy="370.0" rx="11.3" ry="11.3" transform="rotate(-35.0 500.0 370.0)" fill="#0B7A6B" fill-opacity="0.24" stroke="#0B7A6B" stroke-width="1.2"/>
+<g class="f3"><line x1="500.0" y1="370.0" x2="524.6" y2="352.8" stroke="#0B7A6B" stroke-width="2.4" stroke-linecap="round" /><circle cx="524.6" cy="352.8" r="5.5" fill="#FFFFFF" stroke="#1D1D1F" stroke-width="1.6"/></g>
+<circle cx="500.0" cy="370.0" r="5" fill="#8315F9"/>
+<g class="f2"><rect class="g2" x="506" y="236" width="60" height="11" rx="3" fill="#B9B4C6"/><text class="s" x="572" y="246">30 px</text><rect class="g2" x="506" y="252" width="30.0" height="11" rx="3" fill="#0B7A6B"/><text class="teal" x="542.0" y="262">1 sigma: cheap</text></g>
+<g class="f3"><rect class="g3" x="362" y="436" width="60" height="11" rx="3" fill="#B9B4C6"/><text class="s" x="428" y="446">30 px</text><rect class="g3" x="362" y="452" width="90.0" height="11" rx="3" fill="#0B7A6B"/><text class="teal" x="458.0" y="462">3 sigma: dear</text></g>
+<line x1="670" y1="36" x2="670" y2="478" stroke="#E8D2FF" stroke-width="2"/>
+<text class="step" x="690" y="50">3 · Solve</text><text class="sub" x="690" y="72">add every cost, then place camera B</text>
+<text class="b" x="690" y="106">equal pixels</text><text class="s" x="772" y="106">who steers camera B</text>
+<rect class="h4" x="690" y="114" width="232" height="16" rx="3" fill="#B9B4C6"/><text class="s b f4" x="696" y="127" style="fill:#1D1D1F">A 80%</text><rect class="h4" x="922" y="114" width="58" height="16" rx="3" fill="#A351FB"/><text class="s f4" x="934" y="127" style="fill:#fff">B</text>
+<text class="b" x="690" y="156">covariance</text><text class="s" x="772" y="156">each view in its own units</text>
+<rect class="h5" x="690" y="164" width="126" height="16" rx="3" fill="#B9B4C6"/><text class="s b f5" x="696" y="177" style="fill:#1D1D1F">A 45%</text><rect class="h5" x="816" y="164" width="164" height="16" rx="3" fill="#A351FB"/><text class="s f5" x="822" y="177" style="fill:#fff">B 55%</text>
+<line x1="730.0" y1="392.0" x2="815.0" y2="235.0" stroke="#B9B4C6" stroke-width="2.4" stroke-linecap="round" />
+<line x1="900.0" y1="392.0" x2="815.0" y2="235.0" stroke="#B9B4C6" stroke-width="2.4" stroke-linecap="round" />
+<g class="f6"><g transform="translate(900 392)"><g class="tb"><g transform="translate(-900 -392)"><line x1="900.0" y1="392.0" x2="815.0" y2="235.0" stroke="#1D1D1F" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="5 4"/></g></g></g><g transform="translate(900 392)"><g class="tc"><g transform="translate(-900 -392)"><line x1="900.0" y1="392.0" x2="815.0" y2="235.0" stroke="#0B7A6B" stroke-width="2.8" stroke-linecap="round" /></g></g></g></g>
+<g transform="translate(730 392) rotate(-61.56882917959906) scale(1.2)"><rect x="-11" y="-8" width="18" height="16" rx="3" fill="#1D1D1F"/><polygon points="7,-4 14,-8 14,8 7,4" fill="#1D1D1F"/></g>
+<g transform="translate(900 392) rotate(-118.43117082040096) scale(1.2)"><rect x="-11" y="-8" width="18" height="16" rx="3" fill="#B9B4C6"/><polygon points="7,-4 14,-8 14,8 7,4" fill="#B9B4C6"/></g>
+<circle cx="815.0" cy="235.0" r="6" fill="#8315F9"/>
+<text class="s" x="803" y="239" text-anchor="end">3D joint</text>
+<text class="s" x="730" y="418" text-anchor="middle">camera A (fixed)</text>
+<text class="s" x="900" y="418" text-anchor="middle">camera B</text>
+<g class="f6"><line x1="700" y1="452" x2="722" y2="452" stroke="#B9B4C6" stroke-width="2.4"/><text class="s" x="728" y="456">true B</text><line x1="790" y1="452" x2="812" y2="452" stroke="#1D1D1F" stroke-width="2.2" stroke-dasharray="5 4"/><text class="s" x="818" y="456">equal pixels</text><line x1="700" y1="476" x2="722" y2="476" stroke="#0B7A6B" stroke-width="2.8"/><text class="teal" x="728" y="480">covariance: closer</text></g>
+<text class="s" x="500" y="522" text-anchor="middle">Schematic: sizes, shares and angles are illustrative. The gain over the unweighted robust fit measured in the notebook is small.</text>
 </svg>
