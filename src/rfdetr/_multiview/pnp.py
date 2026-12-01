@@ -11,9 +11,6 @@ the Mahalanobis reprojection error in undistorted normalized camera coordinates,
 model so far keypoints lose weight smoothly.
 """
 
-# Camera geometry names its matrices K (intrinsics) and R (rotation); keep them recognisable.
-# ruff: noqa: N803, N806
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -96,13 +93,13 @@ def pad_problems(
     def pad(key: str, dtype: type = np.float64) -> NDArray[Any]:
         sample = rows[0][key]
         out: NDArray[Any] = np.zeros((len(rows), longest) + sample.shape[1:], dtype=dtype)
-        for s, row in enumerate(rows):
-            out[s, : len(row[key])] = row[key]
+        for index, row in enumerate(rows):
+            out[index, : len(row[key])] = row[key]
         return out
 
     used = np.zeros((len(rows), longest), dtype=bool)
-    for s, row in enumerate(rows):
-        used[s, : len(row["joint"])] = True
+    for index, row in enumerate(rows):
+        used[index, : len(row["joint"])] = True
     covariance = pad("covariance")
     covariance[~used] = np.eye(2)
     return Problems(
@@ -117,10 +114,10 @@ def pad_problems(
     )
 
 
-def _skew(v: NDArray[np.float64]) -> NDArray[np.float64]:
+def _skew(vectors: NDArray[np.float64]) -> NDArray[np.float64]:
     """Cross-product matrices ``(..., 3, 3)`` of vectors ``(..., 3)``."""
-    out = np.zeros(v.shape + (3,))
-    out[..., 0, 1], out[..., 0, 2], out[..., 1, 2] = -v[..., 2], v[..., 1], -v[..., 0]
+    out = np.zeros(vectors.shape + (3,))
+    out[..., 0, 1], out[..., 0, 2], out[..., 1, 2] = -vectors[..., 2], vectors[..., 1], -vectors[..., 0]
     return out - np.swapaxes(out, -1, -2)
 
 
@@ -141,24 +138,27 @@ def rotation(omega: NDArray[np.float64]) -> NDArray[np.float64]:
                [ 0.,  0.,  1.]])
     """
     theta = np.linalg.norm(omega, axis=-1)[..., None, None]
-    k = _skew(omega / np.where(theta[..., 0] > 1e-12, theta[..., 0], 1.0))
-    return np.asarray(np.eye(3) + np.sin(theta) * k + (1 - np.cos(theta)) * k @ k, dtype=np.float64)
+    skew = _skew(omega / np.where(theta[..., 0] > 1e-12, theta[..., 0], 1.0))
+    return np.asarray(np.eye(3) + np.sin(theta) * skew + (1 - np.cos(theta)) * skew @ skew, dtype=np.float64)
 
 
 def _residuals(
-    R: NDArray[np.float64], t: NDArray[np.float64], points: NDArray[np.float64], xn: NDArray[np.float64]
+    rotations: NDArray[np.float64],
+    translations: NDArray[np.float64],
+    points: NDArray[np.float64],
+    normalized: NDArray[np.float64],
 ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
     """Reprojection residual ``(S, M, 2)``, its Jacobian ``(S, M, 2, 6)`` in (rotation, translation) and depth."""
-    rotated = np.einsum("sij,smj->smi", R, points)
-    cam = rotated + t[:, None]
+    rotated = np.einsum("sij,smj->smi", rotations, points)
+    cam = rotated + translations[:, None]
     depth = cam[..., 2]
     safe = np.where(np.abs(depth) > 1e-9, depth, 1e-9)
-    u = cam[..., :2] / safe[..., None]
-    du = np.zeros(u.shape + (3,))
-    du[..., 0, 0] = du[..., 1, 1] = 1 / safe
-    du[..., :, 2] = -u / safe[..., None]
+    projected = cam[..., :2] / safe[..., None]
+    projected_jacobian = np.zeros(projected.shape + (3,))
+    projected_jacobian[..., 0, 0] = projected_jacobian[..., 1, 1] = 1 / safe
+    projected_jacobian[..., :, 2] = -projected / safe[..., None]
     dcam = np.concatenate([-_skew(rotated), np.broadcast_to(np.eye(3), rotated.shape + (3,))], -1)
-    return u - xn, du @ dcam, depth
+    return projected - normalized, projected_jacobian @ dcam, depth
 
 
 def _cost(residual: NDArray[np.float64], depth: NDArray[np.float64], precision: NDArray[np.float64]) -> NDArray[Any]:
@@ -170,39 +170,40 @@ def _cost(residual: NDArray[np.float64], depth: NDArray[np.float64], precision: 
 
 def solve(
     points: NDArray[np.float64],
-    xn: NDArray[np.float64],
+    normalized: NDArray[np.float64],
     precision: NDArray[np.float64],
-    R: NDArray[np.float64],
-    t: NDArray[np.float64],
+    rotations: NDArray[np.float64],
+    translations: NDArray[np.float64],
     iterations: int = 30,
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     """Minimize ``sum r^T W r`` over each problem's camera pose by Levenberg-Marquardt.
 
     Args:
         points: Known 3D joints, shape ``(S, M, 3)``.
-        xn: Observations in undistorted normalized coordinates, shape ``(S, M, 2)``.
+        normalized: Observations in undistorted normalized coordinates, shape ``(S, M, 2)``.
         precision: Inverse covariances in the same coordinates, shape ``(S, M, 2, 2)``; zero marks an unused slot.
-        R: Starting rotations, shape ``(S, 3, 3)``.
-        t: Starting translations, shape ``(S, 3)``.
+        rotations: Starting rotations, shape ``(S, 3, 3)``.
+        translations: Starting translations, shape ``(S, 3)``.
         iterations: Levenberg-Marquardt iterations.
 
     Returns:
-        ``(R, t)``. A problem keeps its starting pose when no step lowers its cost.
+        ``(rotations, translations)``. A problem keeps its starting pose when no step lowers its cost.
 
     Examples:
         >>> import numpy as np
         >>> rng = np.random.default_rng(0)
-        >>> X = rng.normal(size=(1, 8, 3)); t0 = np.array([[0.0, 0.0, 6.0]])
-        >>> xn = (X + t0[:, None])[..., :2] / (X + t0[:, None])[..., 2:3]
-        >>> R, t = solve(X, xn, np.broadcast_to(np.eye(2), (1, 8, 2, 2)).copy(), rotation(np.array([[0.05, 0, 0]])),
-        ...              t0 + 0.1)
-        >>> bool(np.abs(t - t0).max() < 1e-6)
+        >>> joints = rng.normal(size=(1, 8, 3)); shift = np.array([[0.0, 0.0, 6.0]])
+        >>> normalized = (joints + shift[:, None])[..., :2] / (joints + shift[:, None])[..., 2:3]
+        >>> precision = np.broadcast_to(np.eye(2), (1, 8, 2, 2)).copy()
+        >>> rotations, translations = solve(joints, normalized, precision, rotation(np.array([[0.05, 0, 0]])),
+        ...                                 shift + 0.1)
+        >>> bool(np.abs(translations - shift).max() < 1e-6)
         True
     """
-    R, t = R.copy(), t.copy()
-    residual, jac, depth = _residuals(R, t, points, xn)
+    rotations, translations = rotations.copy(), translations.copy()
+    residual, jac, depth = _residuals(rotations, translations, points, normalized)
     cost = _cost(residual, depth, precision)
-    damping: NDArray[np.float64] = np.full(len(R), 1e-3)
+    damping: NDArray[np.float64] = np.full(len(rotations), 1e-3)
     for _ in range(iterations):
         weighted = np.swapaxes(jac, -1, -2) @ precision
         hessian = (weighted @ jac).sum(1)
@@ -210,22 +211,26 @@ def solve(
         diagonal = np.einsum("sii->si", hessian)
         damped = hessian + (damping[:, None] * diagonal + 1e-12)[..., None] * np.eye(6)
         step = -np.linalg.solve(damped, gradient[..., None])[..., 0]
-        R_new, t_new = rotation(step[:, :3]) @ R, t + step[:, 3:]
-        new_residual, new_jac, new_depth = _residuals(R_new, t_new, points, xn)
+        new_rotations, new_translations = rotation(step[:, :3]) @ rotations, translations + step[:, 3:]
+        new_residual, new_jac, new_depth = _residuals(new_rotations, new_translations, points, normalized)
         new_cost = _cost(new_residual, new_depth, precision)
         better = new_cost < cost
-        R[better], t[better], cost[better] = R_new[better], t_new[better], new_cost[better]
+        rotations[better], translations[better], cost[better] = (
+            new_rotations[better],
+            new_translations[better],
+            new_cost[better],
+        )
         residual[better], jac[better] = new_residual[better], new_jac[better]
         damping = np.clip(np.where(better, damping / 10, damping * 10), 1e-12, 1e8)
-    return R, t
+    return rotations, translations
 
 
 def robust(
     points: NDArray[np.float64],
-    xn: NDArray[np.float64],
+    normalized: NDArray[np.float64],
     precision: NDArray[np.float64],
-    R: NDArray[np.float64],
-    t: NDArray[np.float64],
+    rotations: NDArray[np.float64],
+    translations: NDArray[np.float64],
     nu: float,
     iterations: int = 5,
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
@@ -237,26 +242,28 @@ def robust(
 
     Args:
         points: Known 3D joints, shape ``(S, M, 3)``.
-        xn: Observations in undistorted normalized coordinates, shape ``(S, M, 2)``.
+        normalized: Observations in undistorted normalized coordinates, shape ``(S, M, 2)``.
         precision: Inverse covariances, shape ``(S, M, 2, 2)``; zero marks an unused slot.
-        R: Starting rotations, shape ``(S, 3, 3)``.
-        t: Starting translations, shape ``(S, 3)``.
+        rotations: Starting rotations, shape ``(S, 3, 3)``.
+        translations: Starting translations, shape ``(S, 3)``.
         nu: Student-t degrees of freedom.
         iterations: Reweighting rounds.
 
     Returns:
-        ``(R, t)``.
+        ``(rotations, translations)``.
     """
     if not np.isfinite(nu):
-        return R, t
+        return rotations, translations
     used = np.abs(precision).sum((-1, -2)) > 0
     for _ in range(iterations):
-        residual = _residuals(R, t, points, xn)[0]
+        residual = _residuals(rotations, translations, points, normalized)[0]
         distance = np.einsum("smi,smij,smj->sm", residual, precision, residual)
         scale = np.nanmedian(np.where(used, distance, np.nan), 1)[:, None] / CHI2_MEDIAN
         weight = (nu + 2) / (nu + distance / np.clip(scale, 1e-12, None))
-        R, t = solve(points, xn, precision * weight[..., None, None], R, t)
-    return R, t
+        rotations, translations = solve(
+            points, normalized, precision * weight[..., None, None], rotations, translations
+        )
+    return rotations, translations
 
 
 def ransac(
@@ -273,48 +280,52 @@ def ransac(
         camera: Camera whose intrinsics and distortion OpenCV uses.
 
     Returns:
-        ``(R, t)`` with shapes ``(S, 3, 3)`` and ``(S, 3)``.
+        ``(rotations, translations)`` with shapes ``(S, 3, 3)`` and ``(S, 3)``.
 
     Examples:
         >>> import numpy as np
         >>> rng = np.random.default_rng(0)
-        >>> camera = Camera(K=np.diag([500.0, 500.0, 1.0]) + np.array([[0, 0, 320], [0, 0, 240], [0, 0, 0]]),
-        ...                 dist=np.zeros(5), R=np.eye(3), t=np.array([0.0, 0.0, 5.0]))
-        >>> X = rng.normal(size=(12, 3))
-        >>> R, t = ransac([X], [camera.project(X)], camera)
-        >>> bool(np.abs(t[0] - camera.t).max() < 1e-3)
+        >>> camera = Camera(intrinsics=np.diag([500.0, 500.0, 1.0]) + np.array([[0, 0, 320], [0, 0, 240], [0, 0, 0]]),
+        ...                 distortion=np.zeros(5), rotation=np.eye(3), translation=np.array([0.0, 0.0, 5.0]))
+        >>> joints = rng.normal(size=(12, 3))
+        >>> rotations, translations = ransac([joints], [camera.project(joints)], camera)
+        >>> bool(np.abs(translations[0] - camera.translation).max() < 1e-3)
         True
     """
     import cv2
 
-    R, t = np.empty((len(points), 3, 3)), np.empty((len(points), 3))
-    for s, (X, x) in enumerate(zip(points, pixels)):
-        cv2.setRNGSeed(s)
+    rotations, translations = np.empty((len(points), 3, 3)), np.empty((len(points), 3))
+    for index, (joints, observed) in enumerate(zip(points, pixels)):
+        cv2.setRNGSeed(index)
         found, rvec, tvec, inliers = cv2.solvePnPRansac(
-            X,
-            x,
-            camera.K,
-            camera.dist,
+            joints,
+            observed,
+            camera.intrinsics,
+            camera.distortion,
             iterationsCount=200,
             reprojectionError=RANSAC_PX,
             flags=cv2.SOLVEPNP_EPNP,
         )
         if found and inliers is not None and len(inliers) >= 4:
-            rvec, tvec = cv2.solvePnPRefineLM(X[inliers[:, 0]], x[inliers[:, 0]], camera.K, camera.dist, rvec, tvec)
+            rvec, tvec = cv2.solvePnPRefineLM(
+                joints[inliers[:, 0]], observed[inliers[:, 0]], camera.intrinsics, camera.distortion, rvec, tvec
+            )
         else:
-            _, rvec, tvec = cv2.solvePnP(X, x, camera.K, camera.dist, flags=cv2.SOLVEPNP_EPNP)
-        R[s], t[s] = cv2.Rodrigues(rvec)[0], tvec.reshape(3)
-    return R, t
+            _, rvec, tvec = cv2.solvePnP(
+                joints, observed, camera.intrinsics, camera.distortion, flags=cv2.SOLVEPNP_EPNP
+            )
+        rotations[index], translations[index] = cv2.Rodrigues(rvec)[0], tvec.reshape(3)
+    return rotations, translations
 
 
 def pose_errors(
-    R: NDArray[np.float64], t: NDArray[np.float64], camera: Camera
+    rotations: NDArray[np.float64], translations: NDArray[np.float64], camera: Camera
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     """Return rotation error (degrees) and camera-centre error (world units) against a reference camera.
 
     Args:
-        R: Estimated rotations, shape ``(S, 3, 3)``.
-        t: Estimated translations, shape ``(S, 3)``.
+        rotations: Estimated rotations, shape ``(S, 3, 3)``.
+        translations: Estimated translations, shape ``(S, 3)``.
         camera: The reference camera.
 
     Returns:
@@ -322,19 +333,22 @@ def pose_errors(
 
     Examples:
         >>> import numpy as np
-        >>> camera = Camera(K=np.eye(3), dist=np.zeros(5), R=np.eye(3), t=np.array([0.0, 0.0, 2.0]))
+        >>> camera = Camera(intrinsics=np.eye(3), distortion=np.zeros(5), rotation=np.eye(3),
+        ...                 translation=np.array([0.0, 0.0, 2.0]))
         >>> [v.tolist() for v in pose_errors(np.eye(3)[None], np.array([[0.0, 0.0, 3.0]]), camera)]
         [[0.0], [1.0]]
     """
-    cosine = (np.trace(R @ camera.R.T, axis1=-2, axis2=-1) - 1) / 2
-    centre = -np.einsum("sji,sj->si", R, t)
+    cosine = (np.trace(rotations @ camera.rotation.T, axis1=-2, axis2=-1) - 1) / 2
+    centre = -np.einsum("sji,sj->si", rotations, translations)
     return (
         np.degrees(np.arccos(np.clip(cosine, -1, 1))),
         np.linalg.norm(centre - camera.centre, axis=-1),
     )
 
 
-def _precision(problems: Problems, camera: Camera, xn: NDArray[np.float64], weighting: str, seed: int) -> NDArray[Any]:
+def _precision(
+    problems: Problems, camera: Camera, normalized: NDArray[np.float64], weighting: str, seed: int
+) -> NDArray[Any]:
     """Normalized-coordinate precision ``(S, M, 2, 2)`` of one weighting row, zero on unused slots."""
     flat = problems.used.reshape(-1)
     cov = pixel_covariance(
@@ -346,7 +360,7 @@ def _precision(problems: Problems, camera: Camera, xn: NDArray[np.float64], weig
         seed,
     )
     precision = np.zeros_like(problems.covariance.reshape(-1, 2, 2))
-    precision[flat] = normalized_precision(cov, xn.reshape(-1, 2)[flat], camera)
+    precision[flat] = normalized_precision(cov, normalized.reshape(-1, 2)[flat], camera)
     return precision.reshape(problems.covariance.shape)
 
 
@@ -363,7 +377,7 @@ def fit_nu(
     Args:
         problems: Problems held out from the evaluation.
         camera: The reference camera.
-        start: Starting ``(R, t)`` of every problem, normally from :func:`ransac`.
+        start: Starting ``(rotations, translations)`` of every problem, normally from :func:`ransac`.
         weighting: One of :data:`WEIGHTINGS`.
         nus: Candidate degrees of freedom.
         seed: Seed of the ``permuted`` shuffle.
@@ -371,14 +385,16 @@ def fit_nu(
     Returns:
         The candidate with the lowest mean log10 camera-centre error.
     """
-    xn = camera.undistort(problems.pixels)
-    precision = _precision(problems, camera, xn, weighting, seed)
-    base = solve(problems.points, xn, precision, *start)
+    normalized = camera.undistort(problems.pixels)
+    precision = _precision(problems, camera, normalized, weighting, seed)
+    base = solve(problems.points, normalized, precision, *start)
     scores = {
         nu: float(
             np.mean(
                 np.log10(
-                    np.clip(pose_errors(*robust(problems.points, xn, precision, *base, nu), camera)[1], 1e-6, None)
+                    np.clip(
+                        pose_errors(*robust(problems.points, normalized, precision, *base, nu), camera)[1], 1e-6, None
+                    )
                 )
             )
         )
@@ -411,23 +427,27 @@ def pose_ladder(
     Returns:
         ``{"rotation": {row: (S,)}, "centre": {row: (S,)}}`` in degrees and world units.
     """
-    xn = camera.undistort(problems.pixels)
+    normalized = camera.undistort(problems.pixels)
     start = ransac(
-        [problems.points[s, u] for s, u in enumerate(problems.used)],
-        [problems.pixels[s, u] for s, u in enumerate(problems.used)],
+        [problems.points[index, mask] for index, mask in enumerate(problems.used)],
+        [problems.pixels[index, mask] for index, mask in enumerate(problems.used)],
         camera,
     )
     poses = {"ransac": start}
     keep = problems.used & (problems.confidence >= confident)
     keep = np.where((keep.sum(1) >= MIN_POINTS)[:, None], keep, problems.used)
     poses["ransac+confident"] = ransac(
-        [problems.points[s, k] for s, k in enumerate(keep)], [problems.pixels[s, k] for s, k in enumerate(keep)], camera
+        [problems.points[index, mask] for index, mask in enumerate(keep)],
+        [problems.pixels[index, mask] for index, mask in enumerate(keep)],
+        camera,
     )
     for weighting in WEIGHTINGS:
-        precision = _precision(problems, camera, xn, weighting, seed)
-        poses[weighting] = solve(problems.points, xn, precision, *start)
+        precision = _precision(problems, camera, normalized, weighting, seed)
+        poses[weighting] = solve(problems.points, normalized, precision, *start)
         if nus and weighting in nus:
-            poses[f"{weighting}+robust"] = robust(problems.points, xn, precision, *poses[weighting], nus[weighting])
+            poses[f"{weighting}+robust"] = robust(
+                problems.points, normalized, precision, *poses[weighting], nus[weighting]
+            )
     errors = {name: pose_errors(*pose, camera) for name, pose in poses.items()}
     return {
         "rotation": {name: err[0] for name, err in errors.items()},

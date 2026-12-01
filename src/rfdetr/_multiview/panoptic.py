@@ -58,13 +58,13 @@ def load_cameras(path: str | Path, cameras: tuple[tuple[int, int], ...] = CAMERA
     Returns:
         One camera per entry of ``cameras``, in that order.
     """
-    calibration = {(c["panel"], c["node"]): c for c in json.loads(Path(path).read_text())["cameras"]}
+    calibration = {(entry["panel"], entry["node"]): entry for entry in json.loads(Path(path).read_text())["cameras"]}
     return [
         Camera(
-            K=np.array(calibration[key]["K"], float),
-            dist=np.array(calibration[key]["distCoef"], float),
-            R=np.array(calibration[key]["R"], float),
-            t=np.array(calibration[key]["t"], float).reshape(3) * 10,
+            intrinsics=np.array(calibration[key]["K"], float),
+            distortion=np.array(calibration[key]["distCoef"], float),
+            rotation=np.array(calibration[key]["R"], float),
+            translation=np.array(calibration[key]["t"], float).reshape(3) * 10,
         )
         for key in cameras
     ]
@@ -89,15 +89,15 @@ def load_frames(pose_dir: str | Path, interval: int = INTERVAL) -> list[dict[str
             (body["id"], np.array(body["joints19"], float).reshape(-1, 4))
             for body in json.loads(path.read_text())["bodies"]
         ]
-        bodies = [(i, b) for i, b in bodies if b[ROOT, 3] > CONFIDENCE]
+        bodies = [(identity, joints) for identity, joints in bodies if joints[ROOT, 3] > CONFIDENCE]
         if bodies:
-            stacked = np.stack([b for _, b in bodies])[:, list(COCO19_TO_COCO17)]
+            stacked = np.stack([joints for _, joints in bodies])[:, list(COCO19_TO_COCO17)]
             frames.append(
                 {
                     "frame": np.int64(path.stem.split("_")[-1]),
                     "joints": stacked[..., :3] * 10,
                     "valid": stacked[..., 3] > CONFIDENCE,
-                    "ids": np.array([i for i, _ in bodies], int),
+                    "ids": np.array([identity for identity, _ in bodies], int),
                 }
             )
     return frames
@@ -179,16 +179,16 @@ def match_boxes(
     if not len(detected) or not len(reference):
         return []
     iou = box_iou(detected, reference)
-    pairs, used_d, used_r = [], set(), set()
+    pairs, used_detected, used_reference = [], set(), set()
     for flat in np.argsort(-iou, axis=None):
-        d, r = divmod(int(flat), iou.shape[1])
-        if iou[d, r] < min_iou:
+        detection, target = divmod(int(flat), iou.shape[1])
+        if iou[detection, target] < min_iou:
             break
-        if d in used_d or r in used_r:
+        if detection in used_detected or target in used_reference:
             continue
-        pairs.append((d, r))
-        used_d.add(d)
-        used_r.add(r)
+        pairs.append((detection, target))
+        used_detected.add(detection)
+        used_reference.add(target)
     return sorted(pairs)
 
 
@@ -246,7 +246,9 @@ def predict_people(
         Arrays over all detections: ``frame`` ``(D,)``, ``xy`` ``(D, K, 2)``, ``confidence`` ``(D, K)``,
         ``covariance`` ``(D, K, 2, 2)`` (RF-DETR's per-unit-area covariance), ``box`` ``(D, 4)`` and ``score`` ``(D,)``.
     """
-    out: dict[str, list[NDArray[Any]]] = {k: [] for k in ("frame", "xy", "confidence", "covariance", "box", "score")}
+    out: dict[str, list[NDArray[Any]]] = {
+        key: [] for key in ("frame", "xy", "confidence", "covariance", "box", "score")
+    }
     pending: list[tuple[int, NDArray[Any]]] = []
 
     def flush() -> None:
@@ -306,17 +308,17 @@ def build_problems(
         area = (detections["box"][rows, 2] - detections["box"][rows, 0]) * (
             detections["box"][rows, 3] - detections["box"][rows, 1]
         )
-        for d, b in match_boxes(detections["box"][rows], reference[in_view], min_iou):
-            body = np.flatnonzero(in_view)[b]
-            valid = frame["valid"][body] & np.isfinite(covariance[d]).all(axis=(-2, -1))
+        for detection, target in match_boxes(detections["box"][rows], reference[in_view], min_iou):
+            body = np.flatnonzero(in_view)[target]
+            valid = frame["valid"][body] & np.isfinite(covariance[detection]).all(axis=(-2, -1))
             joint = np.flatnonzero(valid)
             grouped.setdefault(position // window, []).append(
                 {
                     "points": frame["joints"][body][valid],
-                    "pixels": detections["xy"][rows[d]][valid],
-                    "covariance": covariance[d][valid],
-                    "confidence": detections["confidence"][rows[d]][valid],
-                    "area": np.full(len(joint), area[d]),
+                    "pixels": detections["xy"][rows[detection]][valid],
+                    "covariance": covariance[detection][valid],
+                    "confidence": detections["confidence"][rows[detection]][valid],
+                    "area": np.full(len(joint), area[detection]),
                     "joint": joint,
                     "frame": frame["frame"],
                 }
@@ -325,7 +327,7 @@ def build_problems(
     for group in sorted(grouped):
         people = grouped[group]
         keys = ("points", "pixels", "covariance", "confidence", "area", "joint")
-        merged = {key: np.concatenate([p[key] for p in people]) for key in keys}
+        merged = {key: np.concatenate([person[key] for person in people]) for key in keys}
         if len(merged["joint"]) >= min_points:
             rows_out.append(merged)
             firsts.append(int(frames[group * window]["frame"]))

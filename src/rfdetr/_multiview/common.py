@@ -16,9 +16,6 @@ applies that factor, and every weighting row takes the rescaled covariance.
 The statistics compare error ladders: geometric means and a cluster bootstrap of their paired ratio.
 """
 
-# Camera geometry names its matrices K (intrinsics) and R (rotation); keep them recognisable.
-# ruff: noqa: N806
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -28,12 +25,12 @@ import numpy as np
 from numpy.typing import NDArray
 
 
-def distort(xn: NDArray[np.float64], dist: NDArray[np.float64]) -> NDArray[np.float64]:
+def distort(normalized: NDArray[np.float64], distortion: NDArray[np.float64]) -> NDArray[np.float64]:
     """Apply OpenCV radial-tangential distortion to normalized coordinates.
 
     Args:
-        xn: Undistorted normalized coordinates, shape ``(..., 2)``.
-        dist: Distortion coefficients ``(k1, k2, p1, p2, k3)``.
+        normalized: Undistorted normalized coordinates, shape ``(..., 2)``.
+        distortion: Distortion coefficients ``(k1, k2, p1, p2, k3)``.
 
     Returns:
         Distorted normalized coordinates, shape ``(..., 2)``.
@@ -43,22 +40,29 @@ def distort(xn: NDArray[np.float64], dist: NDArray[np.float64]) -> NDArray[np.fl
         >>> distort(np.array([0.1, 0.2]), np.zeros(5))
         array([0.1, 0.2])
     """
-    k1, k2, p1, p2, k3 = dist
-    x, y = xn[..., 0], xn[..., 1]
-    r2 = x * x + y * y
-    radial = 1 + k1 * r2 + k2 * r2**2 + k3 * r2**3
+    radial_1, radial_2, tangential_1, tangential_2, radial_3 = distortion
+    horizontal, vertical = normalized[..., 0], normalized[..., 1]
+    radius_squared = horizontal * horizontal + vertical * vertical
+    radial = 1 + radial_1 * radius_squared + radial_2 * radius_squared**2 + radial_3 * radius_squared**3
     return np.stack(
-        [x * radial + 2 * p1 * x * y + p2 * (r2 + 2 * x * x), y * radial + p1 * (r2 + 2 * y * y) + 2 * p2 * x * y],
+        [
+            horizontal * radial
+            + 2 * tangential_1 * horizontal * vertical
+            + tangential_2 * (radius_squared + 2 * horizontal * horizontal),
+            vertical * radial
+            + tangential_1 * (radius_squared + 2 * vertical * vertical)
+            + 2 * tangential_2 * horizontal * vertical,
+        ],
         -1,
     )
 
 
-def distort_jacobian(xn: NDArray[np.float64], dist: NDArray[np.float64]) -> NDArray[np.float64]:
+def distort_jacobian(normalized: NDArray[np.float64], distortion: NDArray[np.float64]) -> NDArray[np.float64]:
     """Return the Jacobian of :func:`distort` with respect to the undistorted coordinates.
 
     Args:
-        xn: Undistorted normalized coordinates, shape ``(..., 2)``.
-        dist: Distortion coefficients ``(k1, k2, p1, p2, k3)``.
+        normalized: Undistorted normalized coordinates, shape ``(..., 2)``.
+        distortion: Distortion coefficients ``(k1, k2, p1, p2, k3)``.
 
     Returns:
         Jacobians, shape ``(..., 2, 2)``.
@@ -69,16 +73,20 @@ def distort_jacobian(xn: NDArray[np.float64], dist: NDArray[np.float64]) -> NDAr
         array([[1., 0.],
                [0., 1.]])
     """
-    k1, k2, p1, p2, k3 = dist
-    x, y = xn[..., 0], xn[..., 1]
-    r2 = x * x + y * y
-    radial = 1 + k1 * r2 + k2 * r2**2 + k3 * r2**3
-    dradial = k1 + 2 * k2 * r2 + 3 * k3 * r2**2
-    jac = np.empty(xn.shape[:-1] + (2, 2))
-    jac[..., 0, 0] = radial + 2 * x * x * dradial + 2 * p1 * y + 6 * p2 * x
-    jac[..., 0, 1] = 2 * x * y * dradial + 2 * p1 * x + 2 * p2 * y
+    radial_1, radial_2, tangential_1, tangential_2, radial_3 = distortion
+    horizontal, vertical = normalized[..., 0], normalized[..., 1]
+    radius_squared = horizontal * horizontal + vertical * vertical
+    radial = 1 + radial_1 * radius_squared + radial_2 * radius_squared**2 + radial_3 * radius_squared**3
+    dradial = radial_1 + 2 * radial_2 * radius_squared + 3 * radial_3 * radius_squared**2
+    jac = np.empty(normalized.shape[:-1] + (2, 2))
+    jac[..., 0, 0] = (
+        radial + 2 * horizontal * horizontal * dradial + 2 * tangential_1 * vertical + 6 * tangential_2 * horizontal
+    )
+    jac[..., 0, 1] = 2 * horizontal * vertical * dradial + 2 * tangential_1 * horizontal + 2 * tangential_2 * vertical
     jac[..., 1, 0] = jac[..., 0, 1]
-    jac[..., 1, 1] = radial + 2 * y * y * dradial + 6 * p1 * y + 2 * p2 * x
+    jac[..., 1, 1] = (
+        radial + 2 * vertical * vertical * dradial + 6 * tangential_1 * vertical + 2 * tangential_2 * horizontal
+    )
     return jac
 
 
@@ -86,38 +94,39 @@ def distort_jacobian(xn: NDArray[np.float64], dist: NDArray[np.float64]) -> NDAr
 class Camera:
     """Pinhole camera with OpenCV distortion.
 
-    World points map to the camera frame as ``R @ X + t``. World and ``t`` share one unit (millimetres for Panoptic).
+    World points map to the camera frame as ``rotation @ point + translation``. World and ``translation`` share one
+    unit (millimetres for Panoptic).
 
     Attributes:
-        K: Intrinsic matrix, shape ``(3, 3)``.
-        dist: Distortion coefficients ``(k1, k2, p1, p2, k3)``.
-        R: World-to-camera rotation, shape ``(3, 3)``.
-        t: World-to-camera translation, shape ``(3,)``.
+        intrinsics: Intrinsic matrix, shape ``(3, 3)``.
+        distortion: Distortion coefficients ``(k1, k2, p1, p2, k3)``.
+        rotation: World-to-camera rotation, shape ``(3, 3)``.
+        translation: World-to-camera translation, shape ``(3,)``.
 
     Examples:
         >>> import numpy as np
-        >>> camera = Camera(K=np.array([[100.0, 0, 50], [0, 100, 50], [0, 0, 1]]), dist=np.zeros(5), R=np.eye(3),
-        ...                 t=np.array([0.0, 0.0, 10.0]))
+        >>> camera = Camera(intrinsics=np.array([[100.0, 0, 50], [0, 100, 50], [0, 0, 1]]), distortion=np.zeros(5),
+        ...                 rotation=np.eye(3), translation=np.array([0.0, 0.0, 10.0]))
         >>> camera.project(np.array([[1.0, 2.0, 0.0]]))
         array([[60., 70.]])
         >>> camera.centre.tolist()
         [0.0, 0.0, -10.0]
     """
 
-    K: NDArray[np.float64]
-    dist: NDArray[np.float64]
-    R: NDArray[np.float64]
-    t: NDArray[np.float64]
+    intrinsics: NDArray[np.float64]
+    distortion: NDArray[np.float64]
+    rotation: NDArray[np.float64]
+    translation: NDArray[np.float64]
 
     @property
     def extrinsic(self) -> NDArray[np.float64]:
-        """The ``[R | t]`` matrix, shape ``(3, 4)``."""
-        return np.concatenate([self.R, self.t.reshape(3, 1)], axis=1)
+        """The ``[rotation | translation]`` matrix, shape ``(3, 4)``."""
+        return np.concatenate([self.rotation, self.translation.reshape(3, 1)], axis=1)
 
     @property
     def centre(self) -> NDArray[np.float64]:
-        """The camera centre in world coordinates, ``-R^T t``."""
-        return np.asarray(-self.R.T @ self.t, dtype=np.float64)
+        """The camera centre in world coordinates, ``-rotation^T translation``."""
+        return np.asarray(-self.rotation.T @ self.translation, dtype=np.float64)
 
     def project(self, points: NDArray[np.float64]) -> NDArray[np.float64]:
         """Project world points to distorted pixels.
@@ -128,10 +137,16 @@ class Camera:
         Returns:
             Pixel coordinates, shape ``(..., 2)``.
         """
-        cam = points @ self.R.T + self.t
-        xd = distort(cam[..., :2] / cam[..., 2:3], self.dist)
-        K = self.K
-        return np.stack([K[0, 0] * xd[..., 0] + K[0, 1] * xd[..., 1] + K[0, 2], K[1, 1] * xd[..., 1] + K[1, 2]], -1)
+        cam = points @ self.rotation.T + self.translation
+        distorted = distort(cam[..., :2] / cam[..., 2:3], self.distortion)
+        intrinsics = self.intrinsics
+        return np.stack(
+            [
+                intrinsics[0, 0] * distorted[..., 0] + intrinsics[0, 1] * distorted[..., 1] + intrinsics[0, 2],
+                intrinsics[1, 1] * distorted[..., 1] + intrinsics[1, 2],
+            ],
+            -1,
+        )
 
     def undistort(self, pixels: NDArray[np.float64], iterations: int = 20) -> NDArray[np.float64]:
         """Convert pixels to undistorted normalized coordinates by Newton steps on the distortion map.
@@ -145,25 +160,32 @@ class Camera:
 
         Examples:
             >>> import numpy as np
-            >>> camera = Camera(K=np.array([[100.0, 0, 50], [0, 100, 50], [0, 0, 1]]),
-            ...                 dist=np.array([0.1, 0.0, 0.0, 0.0, 0.0]), R=np.eye(3), t=np.array([0.0, 0.0, 10.0]))
+            >>> camera = Camera(intrinsics=np.array([[100.0, 0, 50], [0, 100, 50], [0, 0, 1]]),
+            ...                 distortion=np.array([0.1, 0.0, 0.0, 0.0, 0.0]), rotation=np.eye(3),
+            ...                 translation=np.array([0.0, 0.0, 10.0]))
             >>> point = np.array([[1.0, 2.0, 0.0]])
             >>> bool(np.allclose(camera.undistort(camera.project(point)), point[:, :2] / 10.0))
             True
         """
-        K = self.K
-        yd = (pixels[..., 1] - K[1, 2]) / K[1, 1]
-        xd = np.stack([(pixels[..., 0] - K[0, 2] - K[0, 1] * yd) / K[0, 0], yd], -1)
-        xn = xd.copy()
+        intrinsics = self.intrinsics
+        distorted_y = (pixels[..., 1] - intrinsics[1, 2]) / intrinsics[1, 1]
+        distorted = np.stack(
+            [(pixels[..., 0] - intrinsics[0, 2] - intrinsics[0, 1] * distorted_y) / intrinsics[0, 0], distorted_y], -1
+        )
+        normalized = distorted.copy()
         for _ in range(iterations):
-            step = np.linalg.solve(distort_jacobian(xn, self.dist), (distort(xn, self.dist) - xd)[..., None])
-            xn = xn - step[..., 0]
-        return np.asarray(xn, dtype=np.float64)
+            step = np.linalg.solve(
+                distort_jacobian(normalized, self.distortion),
+                (distort(normalized, self.distortion) - distorted)[..., None],
+            )
+            normalized = normalized - step[..., 0]
+        return np.asarray(normalized, dtype=np.float64)
 
-    def pixel_jacobian(self, xn: NDArray[np.float64]) -> NDArray[np.float64]:
-        """Return ``d pixels / d undistorted normalized coordinates`` at ``xn``, shape ``(..., 2, 2)``."""
+    def pixel_jacobian(self, normalized: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Return ``d pixels / d undistorted normalized coordinates`` at ``normalized``, shape ``(..., 2, 2)``."""
         return np.asarray(
-            np.array([[self.K[0, 0], self.K[0, 1]], [0.0, self.K[1, 1]]]) @ distort_jacobian(xn, self.dist),
+            np.array([[self.intrinsics[0, 0], self.intrinsics[0, 1]], [0.0, self.intrinsics[1, 1]]])
+            @ distort_jacobian(normalized, self.distortion),
             dtype=np.float64,
         )
 
@@ -292,7 +314,7 @@ def pixel_covariance(
 
 def normalized_precision(
     pixel_cov: NDArray[np.float64],
-    xn: NDArray[np.float64],
+    normalized: NDArray[np.float64],
     camera: Camera,
 ) -> NDArray[np.float64]:
     """Move pixel covariances to undistorted normalized coordinates as inverse covariances.
@@ -301,7 +323,7 @@ def normalized_precision(
 
     Args:
         pixel_cov: Pixel covariances, shape ``(N, 2, 2)``.
-        xn: Undistorted normalized observations, shape ``(N, 2)``.
+        normalized: Undistorted normalized observations, shape ``(N, 2)``.
         camera: The camera that produced the observations.
 
     Returns:
@@ -310,12 +332,13 @@ def normalized_precision(
     Examples:
         >>> import numpy as np
         >>> from rfdetr._multiview.common import Camera
-        >>> camera = Camera(K=np.diag([100.0, 100.0, 1.0]), dist=np.zeros(5), R=np.eye(3), t=np.zeros(3))
+        >>> camera = Camera(intrinsics=np.diag([100.0, 100.0, 1.0]), distortion=np.zeros(5), rotation=np.eye(3),
+        ...                 translation=np.zeros(3))
         >>> normalized_precision(np.eye(2)[None], np.zeros((1, 2)), camera)[0]
         array([[10000.,     0.],
                [    0., 10000.]])
     """
-    jac = camera.pixel_jacobian(xn)
+    jac = camera.pixel_jacobian(normalized)
     return np.asarray(np.swapaxes(jac, -1, -2) @ np.linalg.inv(pixel_cov) @ jac, dtype=np.float64)
 
 

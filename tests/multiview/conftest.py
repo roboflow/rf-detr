@@ -6,7 +6,6 @@
 """Synthetic camera and scene shared by the multi-view tests."""
 
 # Camera geometry names its rotation R; keep it recognisable.
-# ruff: noqa: N806
 
 from __future__ import annotations
 
@@ -26,12 +25,12 @@ def camera() -> Camera:
 
         >>> camera  # doctest: +SKIP
     """
-    R = rotation(np.array([0.3, -0.2, 0.1]))
+    rotation_matrix = rotation(np.array([0.3, -0.2, 0.1]))
     return Camera(
-        K=np.array([[1400.0, 0.0, 960.0], [0.0, 1400.0, 540.0], [0.0, 0.0, 1.0]]),
-        dist=np.array([-0.2, 0.05, 0.001, -0.001, 0.0]),
-        R=R,
-        t=np.array([100.0, -200.0, 6000.0]),
+        intrinsics=np.array([[1400.0, 0.0, 960.0], [0.0, 1400.0, 540.0], [0.0, 0.0, 1.0]]),
+        distortion=np.array([-0.2, 0.05, 0.001, -0.001, 0.0]),
+        rotation=rotation_matrix,
+        translation=np.array([100.0, -200.0, 6000.0]),
     )
 
 

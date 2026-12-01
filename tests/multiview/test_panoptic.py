@@ -27,13 +27,16 @@ def _body(body_id: int, root_confidence: float, offset: float) -> dict:
         [11.0, 0.0, 0.0, 0.9]
     """
     joints = []
-    for j in range(19):
-        joints += [offset + j, 0.0, 0.0, root_confidence if j == panoptic.ROOT else 0.9]
+    for joint in range(19):
+        joints += [offset + joint, 0.0, 0.0, root_confidence if joint == panoptic.ROOT else 0.9]
     return {"id": body_id, "joints19": joints}
 
 
 class TestLoadCameras:
+    """Reading the Panoptic camera calibration file."""
+
     def test_converts_centimetres_to_millimetres_and_keeps_order(self, tmp_path: Path) -> None:
+        """Cameras come back in the requested order with their translation converted from centimetres to millimetres."""
         cams = [
             {
                 "panel": 0,
@@ -49,10 +52,12 @@ class TestLoadCameras:
         path.write_text(json.dumps({"cameras": cams}))
         loaded = panoptic.load_cameras(path, ((0, 12), (0, 3)))
         assert len(loaded) == 2
-        np.testing.assert_array_equal(loaded[0].t, [10.0, 20.0, 30.0])
+        np.testing.assert_array_equal(loaded[0].translation, [10.0, 20.0, 30.0])
 
 
 class TestLoadFrames:
+    """Reading the annotated 3D bodies of a sequence."""
+
     @pytest.fixture
     def pose_dir(self, tmp_path: Path) -> Path:
         """Three annotated files; the second has only a low-confidence body, the third a good one and a bad one.
@@ -70,19 +75,24 @@ class TestLoadFrames:
         return folder
 
     def test_keeps_confident_bodies_and_maps_joints_to_coco17(self, pose_dir: Path) -> None:
+        """Only confident bodies are kept, and their joints are reordered to the COCO-17 layout in millimetres."""
         frames = panoptic.load_frames(pose_dir, interval=1)
-        assert [int(f["frame"]) for f in frames] == [1, 3]
+        assert [int(frame["frame"]) for frame in frames] == [1, 3]
         assert frames[1]["ids"].tolist() == [7]
         # COCO-17 joint 0 is the nose, Panoptic COCO-19 index 1; x is in mm (cm * 10)
         assert frames[0]["joints"][0, 0, 0] == pytest.approx(10.0)
         assert frames[1]["joints"].shape == (1, 17, 3)
 
     def test_interval_skips_files_in_sorted_order(self, pose_dir: Path) -> None:
-        assert [int(f["frame"]) for f in panoptic.load_frames(pose_dir, interval=2)] == [1, 3]
+        """A frame interval of 2 keeps every second file in sorted order."""
+        assert [int(frame["frame"]) for frame in panoptic.load_frames(pose_dir, interval=2)] == [1, 3]
 
 
 class TestGtBoxes:
+    """Boxes drawn around the projected ground-truth joints."""
+
     def test_box_covers_the_projected_joints_with_a_margin(self, camera: Camera) -> None:
+        """The box encloses every projected joint of the person."""
         joints = np.random.default_rng(0).uniform([-300, -600, -100], [300, 600, 100], size=(1, 17, 3))
         boxes, in_view = panoptic.gt_boxes(joints, np.ones((1, 17), bool), camera)
         pixels = camera.project(joints)[0]
@@ -90,6 +100,7 @@ class TestGtBoxes:
         assert np.all(boxes[0, :2] <= pixels.min(0)) and np.all(boxes[0, 2:] >= pixels.max(0))
 
     def test_a_person_with_too_few_joints_in_the_image_is_not_in_view(self, camera: Camera) -> None:
+        """A person with too few valid joints is reported as not in view."""
         joints = np.zeros((1, 17, 3))
         valid = np.zeros((1, 17), bool)
         valid[0, :3] = True
@@ -97,20 +108,27 @@ class TestGtBoxes:
 
 
 class TestMatchBoxes:
+    """Pairing detected boxes with ground-truth boxes."""
+
     def test_overlap_below_the_floor_is_not_a_match(self) -> None:
+        """Two boxes that overlap less than the minimum overlap are not paired."""
         assert panoptic.match_boxes(np.array([[0.0, 0, 10, 10]]), np.array([[9.0, 9, 19, 19]]), 0.4) == []
 
     def test_each_box_is_used_once(self) -> None:
+        """Two detections of one person give a single pair, because each reference box is used once."""
         reference = np.array([[0.0, 0, 10, 10]])
         detected = np.array([[0.0, 0, 10, 10], [1.0, 1, 11, 11]])
         assert panoptic.match_boxes(detected, reference, 0.4) == [(0, 0)]
 
     def test_empty_inputs_give_no_pairs(self) -> None:
+        """With no detected boxes there are no pairs."""
         assert panoptic.match_boxes(np.zeros((0, 4)), np.array([[0.0, 0, 1, 1]])) == []
 
 
 @_requires_opencv
 class TestVideo:
+    """Reading frames from a video and running a model over them."""
+
     @pytest.fixture
     def video(self, tmp_path: Path) -> Path:
         """A 6-frame MJPG video whose frame ``i`` is a flat image of intensity ``40 * i``.
@@ -124,21 +142,25 @@ class TestVideo:
 
         path = tmp_path / "clip.avi"
         writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 10, (32, 24))
-        for i in range(6):
-            writer.write(np.full((24, 32, 3), 40 * i, np.uint8))
+        for index in range(6):
+            writer.write(np.full((24, 32, 3), 40 * index, np.uint8))
         writer.release()
         return path
 
     def test_reads_only_the_wanted_frames_in_order(self, video: Path) -> None:
+        """Only the requested frames are returned, in increasing order, with the right image content."""
         got = list(panoptic.read_frames(video, [4, 1]))
-        assert [i for i, _ in got] == [1, 4]
+        assert [index for index, _ in got] == [1, 4]
         assert abs(float(got[0][1].mean()) - 40) < 8 and abs(float(got[1][1].mean()) - 160) < 8
 
     def test_a_frame_past_the_end_raises(self, video: Path) -> None:
+        """Asking for a frame after the end of the video raises an error that names the last frame."""
         with pytest.raises(ValueError, match="ends at frame"):
             list(panoptic.read_frames(video, [99]))
 
     def test_predict_people_stacks_detections_of_every_wanted_frame(self, video: Path, mocker) -> None:
+        """Detections from every wanted frame are stacked into one set of arrays, and the model gets the threshold."""
+
         def predict(images: list, threshold: float) -> list[sv.KeyPoints]:
             return [
                 sv.KeyPoints(
@@ -176,6 +198,8 @@ def test_frames_without_detections_report_the_video(mocker) -> None:
 
 
 class TestBuildProblems:
+    """Turning detections and ground truth into pose problems."""
+
     @pytest.fixture
     def scene(self, camera: Camera) -> tuple[list[dict], dict]:
         """Four annotated frames of two people 600 mm apart and a perfect detector with covariance of 1 per unit area.
@@ -189,12 +213,12 @@ class TestBuildProblems:
         base = rng.uniform([-200, -500, -100], [200, 500, 100], size=(17, 3))
         frames = [
             {
-                "frame": np.int64(12 * f),
+                "frame": np.int64(12 * frame_index),
                 "joints": np.stack([base + [-600, 0, 0], base + [600, 0, 0]]),
                 "valid": np.ones((2, 17), bool),
                 "ids": np.array([1, 2]),
             }
-            for f in range(4)
+            for frame_index in range(4)
         ]
         det = {key: [] for key in ("frame", "xy", "confidence", "covariance", "box", "score")}
         for frame in frames:
@@ -209,6 +233,7 @@ class TestBuildProblems:
         return frames, {key: np.array(value) for key, value in det.items()}
 
     def test_pairs_each_detection_with_its_own_body(self, camera: Camera, scene) -> None:
+        """Each detection is paired with the body it sits on, even when the detections come in reverse order."""
         frames, det = scene
         problems = panoptic.build_problems(frames, camera, det, window=1)
         assert len(problems) == 4 and problems.used.sum(1).tolist() == [34] * 4
@@ -224,6 +249,7 @@ class TestBuildProblems:
         assert np.isfinite(problems.covariance[problems.used]).all()
 
     def test_window_pools_consecutive_frames(self, camera: Camera, scene) -> None:
+        """A window of 2 pools the people of two consecutive frames into one problem."""
         frames, det = scene
         problems = panoptic.build_problems(frames, camera, det, window=2)
         assert len(problems) == 2 and problems.used.sum(1).tolist() == [68, 68]
@@ -238,6 +264,7 @@ class TestBuildProblems:
         assert problems.frame.tolist() == [0, 24]
 
     def test_covariance_is_rescaled_by_the_box_area(self, camera: Camera, scene) -> None:
+        """The stored covariance is the model's per-unit-area covariance times the box area fraction."""
         frames, det = scene
         problems = panoptic.build_problems(frames, camera, det, window=1)
         area = problems.area[0][problems.used[0]]
@@ -245,6 +272,7 @@ class TestBuildProblems:
         np.testing.assert_allclose(problems.covariance[0][problems.used[0]][:, 0, 0], expected)
 
     def test_too_few_keypoints_everywhere_raises(self, camera: Camera, scene) -> None:
+        """Asking for more keypoints per problem than exist anywhere raises an error."""
         frames, det = scene
         with pytest.raises(ValueError, match="no problems"):
             panoptic.build_problems(frames, camera, det, window=1, min_points=100)
