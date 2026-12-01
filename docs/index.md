@@ -102,6 +102,16 @@ You can install and use `rfdetr` in a [**Python>=3.10**](https://www.python.org/
 
     [:octicons-arrow-right-24: Watch the video](https://www.youtube.com/watch?v=-OvpdLAElFA)
 
+- **How RF-DETR Works. Video**
+
+    ---
+
+    ![How RF-DETR works](assets/how-it-works/thumbnail_how_it_works.jpg){ width="1280" height="720" loading="lazy" }
+
+    A visual walkthrough of detection, instance segmentation and keypoints. The [written version](learn/how-it-works.md) covers the same ground.
+
+    [:octicons-arrow-right-24: Watch the video](https://www.youtube.com/watch?v=v8TolAE2Tcg)
+
 - **Deploy RF-DETR to NVIDIA Jetson. Article**
 
     ---
