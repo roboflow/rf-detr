@@ -354,6 +354,43 @@ def test_export_serializes_input_shape(tmp_path: Path, static_input_shape: bool)
     assert exported_model.input(0).partial_shape == expected_shape
 
 
+class TestExportOpenvinoModelInfo:
+    """The Model API ``model_info`` entries written into the IR's ``rt_info``."""
+
+    @pytest.mark.integration
+    @pytest.mark.e2e_openvino
+    @_requires_openvino
+    def test_saved_ir_carries_model_info(self, tmp_path: Path) -> None:
+        """A detector IR records its preprocessing in pixel units, readable back from the saved ``.xml``."""
+        import openvino
+
+        class ToyModel(torch.nn.Module):
+            def forward(self, inputs: torch.Tensor) -> tuple[torch.Tensor, ...]:
+                return (inputs * 2,)
+
+        output_xml = tmp_path / "model.xml"
+        OpenVINOExporter(OpenVINOConfig(output_dir=tmp_path, verbose=False))._convert_and_save(
+            (openvino.convert_model, openvino.save_model),
+            ModelWrapper(ToyModel()),
+            torch.zeros(1, 3, 8, 8),
+            output_xml,
+            compress_to_fp16=False,
+            metadata=_openvino_metadata(),
+        )
+
+        rt_info = openvino.Core().read_model(output_xml).get_rt_info()["model_info"]
+        info = {key: rt_info[key].astype(str) for key in rt_info}
+        assert info == {
+            "model_type": "rfdetr",
+            "reverse_input_channels": "YES",
+            "resize_type": "standard",
+            "interpolation_mode": "LINEAR",
+            "mean_values": "123.675 116.28 103.53",
+            "scale_values": "58.395 57.12 57.375",
+            "labels": "object NotDefined_001",
+        }
+
+
 class TestExportOpenvinoNaming:
     """Output filename resolution, exercised with a stubbed ``openvino`` module."""
 

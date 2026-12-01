@@ -52,6 +52,44 @@ def _has_dynamic_batch(path: Path) -> bool:
     return shape.rank.is_static and not shape[0].is_static
 
 
+def _model_info(metadata: ExportMetadata) -> dict[str, Any]:
+    """Build the OpenVINO Model API ``model_info`` entries that describe the IR's preprocessing.
+
+    Args:
+        metadata: Inference metadata of the exported detector.
+
+    Returns:
+        The ``model_info`` keys and their values.
+
+    Examples:
+        >>> from rfdetr.export._runtime.metadata import ExportMetadata
+        >>> metadata = ExportMetadata(
+        ...     format="openvino", task="detect", input_shape=(1, 3, 8, 8), outputs={"pred_boxes": 0, "pred_logits": 1},
+        ...     means=[0.485, 0.456, 0.406], stds=[0.229, 0.224, 0.225], class_names=["cat", "traffic light"],
+        ...     class_id_to_name={1: "cat", 2: "traffic light"}, num_classes=3, num_select=1, trace_alpha=0.2,
+        ...     patch_size=14, num_windows=1,
+        ... )
+        >>> info = _model_info(metadata)
+        >>> info["mean_values"], info["scale_values"]
+        ([123.675, 116.28, 103.53], [58.395, 57.12, 57.375])
+        >>> info["labels"]
+        ['NotDefined_000', 'cat', 'traffic_light', 'NotDefined_003']
+    """
+    labels = [
+        metadata.class_id_to_name.get(class_id, f"NotDefined_{class_id:03d}")
+        for class_id in range(metadata.num_classes + 1) # +1 because class_id 0 is background
+    ]
+    return {
+        "model_type": "rfdetr",
+        "reverse_input_channels": len(metadata.means) == 3,
+        "resize_type": "standard",
+        "interpolation_mode": "LINEAR",
+        "mean_values": [round(mean * 255, 3) for mean in metadata.means],
+        "scale_values": [round(std * 255, 3) for std in metadata.stds],
+        "labels": [label.replace(" ", "_") for label in labels],
+    }
+
+
 @dataclass(frozen=True, slots=True)
 class OpenVINOConfig(ExportConfig):
     """Settings for ``format="openvino"``.
@@ -280,6 +318,7 @@ class OpenVINOExporter(Exporter[OpenVINOConfig]):
         output_xml: Path,
         *,
         compress_to_fp16: bool,
+        metadata: ExportMetadata | None = None,
     ) -> None:
         """Trace *wrapped_model* into an IR graph and write it to *output_xml* (plus its ``.bin``).
 
@@ -289,6 +328,8 @@ class OpenVINOExporter(Exporter[OpenVINOConfig]):
             input_tensors: Example input the conversion traces with.
             output_xml: Destination path for the IR graph; the weights land beside it as ``.bin``.
             compress_to_fp16: Whether to store the weights compressed to FP16.
+            metadata: Inference metadata of a full detector, written into the IR's ``rt_info`` under
+                ``model_info`` (see :func:`_model_info`). ``None`` or a backbone-only export writes none.
 
         Raises:
             ImportError: If ``convert_model``'s lazy submodule imports fail on a partial/ABI-mismatched install, or
@@ -320,6 +361,9 @@ class OpenVINOExporter(Exporter[OpenVINOConfig]):
                 # NNCF collects activation ranges from one image at a time.
                 if self.config.static_input_shape:
                     ov_model.reshape(list(input_tensors.shape))
+            if metadata is not None and metadata.task != "backbone":
+                for key, value in _model_info(metadata).items():
+                    ov_model.set_rt_info(value, ["model_info", key])
             save_model(ov_model, str(output_xml), compress_to_fp16=compress_to_fp16)
         except (ImportError, NotImplementedError, TypeError, ValueError):
             # ImportError: convert_model lazily imports private submodules that can still fail on a
@@ -342,7 +386,14 @@ class OpenVINOExporter(Exporter[OpenVINOConfig]):
         compress_to_fp16 = self._resolve_compress_to_fp16()
 
         wrapped_model, input_tensors = self._prepare_module_for_tracing(graph)
-        self._convert_and_save(converters, wrapped_model, input_tensors, output_xml, compress_to_fp16=compress_to_fp16)
+        self._convert_and_save(
+            converters,
+            wrapped_model,
+            input_tensors,
+            output_xml,
+            compress_to_fp16=compress_to_fp16,
+            metadata=graph.metadata,
+        )
 
         if self.config.verbose:
             logger.info(f"✓ OpenVINO IR model saved to {output_xml}")

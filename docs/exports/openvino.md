@@ -39,6 +39,8 @@ This produces two files (named after the model's variant):
 - `output/<model-variant>.xml` - The model structure (Intermediate Representation)
 - `output/<model-variant>.bin` - The model weights
 
+The `.xml` also records the preprocessing and class labels in its `rt_info` under `model_info`, in the form [OpenVINO Model API](https://github.com/open-edge-platform/model_api) reads. A backbone-only export records none.
+
 ## OpenVINO Export with Custom Resolution
 
 ```python
