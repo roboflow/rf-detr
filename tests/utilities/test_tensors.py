@@ -796,11 +796,17 @@ class TestNestedTensorTo:
                 torch.float16,
                 id="device-with-dtype",
             ),
+            pytest.param(
+                (torch.empty(0, dtype=torch.float16, device="meta"),),
+                {},
+                torch.float16,
+                id="tensor-argument",
+            ),
         ],
     )
     def test_to_moves_mask_to_converted_tensor_device(
         self,
-        args: tuple[torch.device | str, ...],
+        args: tuple[torch.device | str | torch.Tensor, ...],
         kwargs: dict[str, object],
         expected_dtype: torch.dtype,
     ) -> None:
@@ -848,6 +854,13 @@ class TestNestedTensorTo:
                 torch.float32,
                 True,
                 id="channels-last",
+            ),
+            pytest.param(
+                (torch.float16,),
+                {"memory_format": torch.channels_last},
+                torch.float16,
+                True,
+                id="dtype-with-channels-last",
             ),
         ],
     )

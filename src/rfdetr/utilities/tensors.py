@@ -80,12 +80,12 @@ class NestedTensor:
         # every other construction site keeps the conservative behaviour.
         self.no_padding = no_padding
 
-    def to(self, device: torch.device | str | torch.dtype, **kwargs: Any) -> "NestedTensor":
+    def to(self, device: torch.device | str | torch.dtype | Tensor, **kwargs: Any) -> "NestedTensor":
         """Convert tensors and move the boolean mask to their resulting device.
 
         Args:
-            device: Target device, or the single positional argument ``Tensor.to`` accepts in its place
-                (for example a dtype).
+            device: Target device, or the single positional argument ``Tensor.to`` accepts in its place (a dtype or a
+                tensor whose dtype and device are copied).
             **kwargs: Additional arguments forwarded to the tensors. The mask keeps its boolean dtype and only follows
                 the converted tensors' device, while honoring ``non_blocking`` and ``copy``.
 
