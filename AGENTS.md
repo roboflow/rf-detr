@@ -193,6 +193,8 @@ uv run mkdocs build
 
 **Note:** `mkdocs.yaml` is checked by the `check-yaml` pre-commit hook with `--unsafe` so custom YAML tags such as `!!python/name` are accepted.
 
+**Cookbooks (`docs/cookbooks/*.ipynb`):** keep each notebook as simple and straightforward as it can be, with cells that run top to bottom. Plot inline with `%matplotlib inline` and no `plt.show()`, and run every command as an IPython `!` line (`!pip install ...`, `!curl ...`) with `{name}` for Python variables, never through `subprocess` or `os.system`. Full guidance: `docs/cookbooks/NOTES.md`.
+
 ## Package Building
 
 ```bash
