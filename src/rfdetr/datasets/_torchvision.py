@@ -570,7 +570,7 @@ def crop(
         both) so box/label correspondence is preserved — see
         ``tests/datasets/test__torchvision.py::TestCropFunction``. This function wraps the native
         crop for image/box (via :func:`_apply_to_boxes`) /mask geometry and adds that annotation
-        bookkeeping on top.
+        bookkeeping on top, and takes the box of each instance that has a mask from its cropped mask.
 
     Args:
         image: Input image.
@@ -607,7 +607,23 @@ def crop(
             # Box-only instances (empty input mask) are kept.
             in_masks = target_out["masks"]
             out_masks = functional.crop(in_masks, top=top, left=left, height=height, width=width)
-            keep = keep & (~in_masks.flatten(1).any(dim=1) | out_masks.flatten(1).any(dim=1))
+            had_mask = in_masks.flatten(1).any(dim=1)
+            rows, cols = out_masks.any(dim=2), out_masks.any(dim=1)
+            has_mask = rows.any(dim=1)
+            keep = keep & (~had_mask | has_mask)
+            # A clipped box can reach far past what is left of a non-rectangular mask: take the cropped mask's tight
+            # extent (exclusive end), as the Albumentations and Kornia paths do. Box-only instances keep their
+            # clipped box.
+            tight = torch.stack(
+                [
+                    cols.int().argmax(dim=1),
+                    rows.int().argmax(dim=1),
+                    width - cols.flip(1).int().argmax(dim=1),
+                    height - rows.flip(1).int().argmax(dim=1),
+                ],
+                dim=1,
+            ).to(cropped.dtype)
+            cropped = torch.where((had_mask & has_mask)[:, None], tight, cropped)
             target_out["masks"] = out_masks
             masks_cropped = True
         boxes = cropped[keep]

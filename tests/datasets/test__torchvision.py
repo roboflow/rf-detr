@@ -248,6 +248,28 @@ class TestCropFunction:
         assert out["masks"][0].any()
         assert not out["masks"][1].any()
 
+    def test_box_is_re_derived_from_the_cropped_mask_and_box_only_instance_keeps_clipped_box(self) -> None:
+        """A diagonal mask cut by the crop gets the tight extent of what is left; a box-only instance is clipped."""
+        image = Image.new("RGB", (100, 100))
+        masks = torch.zeros((3, 100, 100), dtype=torch.bool)
+        for i in range(60):  # diagonal band from (10, 10) to (74, 70)
+            masks[0, 10 + i, 10 + i : 14 + i] = True
+        masks[1, 20:30, 40:50] = True
+        target = {
+            "boxes": torch.tensor([[10.0, 10.0, 74.0, 70.0], [39.5, 19.5, 50.5, 30.5], [50.0, 5.0, 100.0, 20.0]]),
+            "labels": torch.tensor([1, 2, 3]),
+            "masks": masks,
+        }
+
+        _, out = crop(image, target, top=0, left=30, height=50, width=60)
+
+        assert out["labels"].tolist() == [1, 2, 3]
+        assert out["boxes"].tolist() == [
+            [0.0, 27.0, 23.0, 50.0],  # the clipped box would be [0, 10, 44, 50]
+            [10.0, 20.0, 20.0, 30.0],  # snapped to the mask's pixels
+            [20.0, 5.0, 60.0, 20.0],  # box-only: clipped box kept
+        ]
+
     def test_all_boxes_outside_crop_produces_empty_target(self) -> None:
         """Boxes fully outside the crop are removed and every per-instance field is filtered to match.
 
