@@ -337,3 +337,4 @@ The closest relative is **LW-DETR**, which RF-DETR builds on. The paper lists wh
 - [Train Model](train/index.md): fine-tune on your own dataset
 - [Export Model](../exports/index.md): deploy to ONNX, TensorRT, CoreML, and other runtimes
 - [RF-DETR paper](https://arxiv.org/abs/2511.09554): the full method and ablations
+- Illustrated article walkthroughs of the same street: [detection](https://pub.towardsai.net/300-questions-not-8-400-guesses-how-a-detection-transformer-sees-a-street-cd1123b2fcea), [segmentation](https://pub.towardsai.net/pixels-not-boxes-how-a-detection-transformer-paints-a-street-0e1cdb938925) and [keypoints](https://pub.towardsai.net/where-the-knees-are-how-a-detection-transformer-reads-poses-on-a-street-de2baccd3a96)
