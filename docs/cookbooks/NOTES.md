@@ -45,8 +45,9 @@ For newly added or updated notebooks, write markdown cells in plain, notebook-po
 Keep every notebook as simple and straightforward as it can be: cells that run top to bottom, and no wrapper function around something that a library call or a single command already does.
 
 - **Plot inline.** Put `%matplotlib inline` and `%config InlineBackend.close_figures = True` once, at the top of the imports cell. A figure then shows at the end of its cell, so leave out `plt.show()`.
-- **Run commands with `!`.** Write `!pip install ...`, `!curl -sSfL --retry 5 -C - -o "{path}" "{url}"` or any other shell command as an IPython `!` line, and put a Python variable in it as `{name}`. Never call `subprocess` or `os.system` from a notebook. `curl -C -` resumes a partial download and does nothing for a finished file, so a download cell needs no existence check.
-- **Prefer other magics to Python helpers** where one fits, for example `%pip install` and `%time` or `%%time`.
+- **Install with `%pip`.** Write `%pip install ...`, never `!pip install`, so the packages go to the environment of the running kernel.
+- **Run other commands with `!`.** Write `!curl -sSfL --retry 5 -C - -o "{path}" "{url}"` or any other shell command as an IPython `!` line, and put a Python variable in it as `{name}`. Never call `subprocess` or `os.system` from a notebook. `curl -C -` resumes a partial download and does nothing for a finished file, so a download cell needs no existence check.
+- **Prefer other magics to Python helpers** where one fits, for example `%time` or `%%time` to time a cell.
 - **A failed `!` command prints its error but does not stop the notebook.** Keep `curl -sS` so the error shows, and expect the next cell to fail if a download did.
 
 ## Removing a notebook

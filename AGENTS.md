@@ -123,6 +123,7 @@ pre-commit run --all-files
 - Mirror the package in `tests/`: a test for `src/rfdetr/<pkg>/_<fmt>/` lives in `tests/<pkg>/<fmt>/` (for example `tests/export/onnx/`, `tests/export/tensorrt/`), and tests for format-independent code stay in `tests/<pkg>/`. Use subfolders by topic within training (`model`, `datamodule`, `coco_map`, `optim`, `trainer`, `shim`), models (`transformer`, `matcher`, `config`, `lwdetr`), datasets (`augmentations`, `kornia`, `coco`, `yolo`, `io`), and export (`api`, `core`, `benchmark`, `parity`). Each test folder is a package (`__init__.py`), and fixtures shared by several formats go in the nearest common `conftest.py`.
 - Patch with the `mocker` fixture (`pytest-mock`, in the `tests` group) in preference to `with patch(...)` blocks and `@patch` stacks. Keep a `with` block only where a patch must end before the end of the test. Use `monkeypatch` for environment variables, `sys.modules` and attributes.
 - Group related tests in classes
+- Give every test function and every test class a docstring whose first line says the case in plain English (what is set up and what must hold), for example `"""A blurred keypoint with a wide covariance barely moves the fitted pose."""`; a name alone is not enough
 - Use `pytest.param(..., id="name")` only for a function, object, compound setup passed as one case, a per-case mark, or when the raw value would produce an unclear/empty ID (e.g., `""`); use bare string/number/boolean/`None` values otherwise, and do not maintain a parallel `ids` list
 - Mark GPU/heavy tests with `@pytest.mark.gpu`
 - Never use `pytest.importorskip`, and do not use `pytest.skip()` for missing optional dependencies. Gate optional-dependency tests with a named `pytest.mark.skipif` decorator built from an `_IS_<PACKAGE>_INSTALLED` flag, applied to the test, the class, or a `pytest.param(..., marks=...)` case, never through a module-level `pytestmark`, even when every test in the module needs the package: a gate there is easy to overlook when a test is added later, so put it on each class or function. Name every skip marker `_requires_<what the test needs>` (`_requires_cuda`, `_requires_kornia`, `_requires_no_cuda` for a test that needs it absent), private by its leading underscore, and never write an inline `pytest.mark.skipif(...)` condition on a test, class or case, device and platform gates included; a gate two or more modules use lives in `tests/_markers.py`. Import the optional package locally inside the test or helper, which is the optional-dependency boundary the Imports rule allows, and gate helper doctests with `__doctest_requires__`
@@ -154,6 +155,10 @@ pre-commit run --all-files
 
 - `.pre-commit-config.yaml` - Pre-commit hooks (ruff, mdformat, prettier, codespell, license headers)
 - `pyproject.toml` - Ruff linting rules (`[tool.ruff]` section)
+
+**Naming:**
+
+- Name every variable, attribute and argument for what it holds: `rotation`, `translation`, `intrinsics`, `distortion`, not `R`, `t`, `K`, `dist`. No capital letters (outside constants and class names) and no single-letter names, apart from a loop counter in a one-line comprehension. A formula symbol belongs in the docstring, not in the name.
 
 **Abstraction Discipline:**
 
@@ -193,7 +198,7 @@ uv run mkdocs build
 
 **Note:** `mkdocs.yaml` is checked by the `check-yaml` pre-commit hook with `--unsafe` so custom YAML tags such as `!!python/name` are accepted.
 
-**Cookbooks (`docs/cookbooks/*.ipynb`):** keep each notebook as simple and straightforward as it can be, with cells that run top to bottom. Plot inline with `%matplotlib inline` and no `plt.show()`, and run every command as an IPython `!` line (`!pip install ...`, `!curl ...`) with `{name}` for Python variables, never through `subprocess` or `os.system`. Full guidance: `docs/cookbooks/NOTES.md`.
+**Cookbooks (`docs/cookbooks/*.ipynb`):** keep each notebook as simple and straightforward as it can be, with cells that run top to bottom. Plot inline with `%matplotlib inline` and no `plt.show()`, install with `%pip install ...`, and run every other command as an IPython `!` line (`!curl ...`) with `{name}` for Python variables, never through `subprocess` or `os.system`. Full guidance: `docs/cookbooks/NOTES.md`.
 
 ## Package Building
 
