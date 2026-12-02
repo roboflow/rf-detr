@@ -13,7 +13,6 @@ millimetres. Frame ``n`` of the shared-CRF20 HD video of a camera is the 3D anno
 from __future__ import annotations
 
 import json
-import subprocess
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -64,13 +63,13 @@ def load_cameras(path: str | Path, cameras: tuple[tuple[int, int], ...] = CAMERA
     Returns:
         One camera per entry of ``cameras``, in that order.
     """
-    calibration = {(c["panel"], c["node"]): c for c in json.loads(Path(path).read_text())["cameras"]}
+    calibration = {(entry["panel"], entry["node"]): entry for entry in json.loads(Path(path).read_text())["cameras"]}
     return [
         Camera(
-            K=np.array(calibration[key]["K"], float),
-            dist=np.array(calibration[key]["distCoef"], float),
-            R=np.array(calibration[key]["R"], float),
-            t=np.array(calibration[key]["t"], float).reshape(3) * 10,
+            intrinsics=np.array(calibration[key]["K"], float),
+            distortion=np.array(calibration[key]["distCoef"], float),
+            rotation=np.array(calibration[key]["R"], float),
+            translation=np.array(calibration[key]["t"], float).reshape(3) * 10,
         )
         for key in cameras
     ]
@@ -95,15 +94,15 @@ def load_frames(pose_dir: str | Path, interval: int = INTERVAL) -> list[dict[str
             (body["id"], np.array(body["joints19"], float).reshape(-1, 4))
             for body in json.loads(path.read_text())["bodies"]
         ]
-        bodies = [(i, b) for i, b in bodies if b[ROOT, 3] > CONFIDENCE]
+        bodies = [(identity, joints) for identity, joints in bodies if joints[ROOT, 3] > CONFIDENCE]
         if bodies:
-            stacked = np.stack([b for _, b in bodies])[:, list(COCO19_TO_COCO17)]
+            stacked = np.stack([joints for _, joints in bodies])[:, list(COCO19_TO_COCO17)]
             frames.append(
                 {
                     "frame": np.int64(path.stem.split("_")[-1]),
                     "joints": stacked[..., :3] * 10,
                     "valid": stacked[..., 3] > CONFIDENCE,
-                    "ids": np.array([i for i, _ in bodies], int),
+                    "ids": np.array([identity for identity, _ in bodies], int),
                 }
             )
     return frames
@@ -185,16 +184,16 @@ def match_boxes(
     if not len(detected) or not len(reference):
         return []
     iou = box_iou(detected, reference)
-    pairs, used_d, used_r = [], set(), set()
+    pairs, used_detected, used_reference = [], set(), set()
     for flat in np.argsort(-iou, axis=None):
-        d, r = divmod(int(flat), iou.shape[1])
-        if iou[d, r] < min_iou:
+        detection, target = divmod(int(flat), iou.shape[1])
+        if iou[detection, target] < min_iou:
             break
-        if d in used_d or r in used_r:
+        if detection in used_detected or target in used_reference:
             continue
-        pairs.append((d, r))
-        used_d.add(d)
-        used_r.add(r)
+        pairs.append((detection, target))
+        used_detected.add(detection)
+        used_reference.add(target)
     return sorted(pairs)
 
 
@@ -252,7 +251,9 @@ def predict_people(
         Arrays over all detections: ``frame`` ``(D,)``, ``xy`` ``(D, K, 2)``, ``confidence`` ``(D, K)``,
         ``covariance`` ``(D, K, 2, 2)`` (RF-DETR's per-unit-area covariance), ``box`` ``(D, 4)`` and ``score`` ``(D,)``.
     """
-    out: dict[str, list[NDArray[Any]]] = {k: [] for k in ("frame", "xy", "confidence", "covariance", "box", "score")}
+    out: dict[str, list[NDArray[Any]]] = {
+        key: [] for key in ("frame", "xy", "confidence", "covariance", "box", "score")
+    }
     pending: list[tuple[int, NDArray[Any]]] = []
 
     def flush() -> None:
@@ -274,67 +275,9 @@ def predict_people(
             flush()
     if pending:
         flush()
+    if not out["frame"]:
+        raise ValueError(f"no detections in requested frames of {video}")
     return {key: np.concatenate(value) for key, value in out.items()}
-
-
-def fetch(url: str, target: str | Path) -> Path:
-    """Download ``url`` to ``target`` with ``curl``, resuming a partial file and skipping a finished one.
-
-    Args:
-        url: Source URL.
-        target: Destination file; its parent folder must exist.
-
-    Returns:
-        ``target``.
-
-    Examples:
-        >>> import tempfile
-        >>> folder = Path(tempfile.mkdtemp())
-        >>> (folder / "done.txt").write_text("x")
-        1
-        >>> fetch("http://unused.invalid/done.txt", folder / "done.txt").name  # already there: no download
-        'done.txt'
-    """
-    target = Path(target)
-    if target.exists():
-        return target
-    part = target.with_suffix(target.suffix + ".part")
-    subprocess.run(["curl", "-sSfL", "--retry", "5", "-C", "-", "-o", str(part), url], check=True)
-    part.rename(target)
-    return target
-
-
-def cached_detections(
-    model: Any,
-    videos: str | Path,
-    cache: str | Path,
-    frames: list[dict[str, NDArray[Any]]],
-    cameras: tuple[tuple[int, int], ...] = CAMERAS,
-) -> list[dict[str, NDArray[Any]]]:
-    """Return :func:`predict_people` output for every camera, running the model only for cameras not cached yet.
-
-    Args:
-        model: Passed to :func:`predict_people`.
-        videos: Folder of the HD videos.
-        cache: Folder of the per-camera ``.npz`` files; created when missing.
-        frames: Output of :func:`load_frames`; the annotated frames are the ones predicted.
-        cameras: Cameras to read, in the order of the result.
-
-    Returns:
-        One dictionary of detection arrays per camera.
-    """
-    cache = Path(cache)
-    cache.mkdir(parents=True, exist_ok=True)
-    out = []
-    for camera in cameras:
-        path = cache / f"{video_name(camera)[:-4]}.npz"
-        if not path.exists():
-            start = time.time()
-            found = predict_people(model, Path(videos) / video_name(camera), [int(f["frame"]) for f in frames])
-            np.savez(path, **found)  # type: ignore[arg-type]  # the stub reads a keyword as allow_pickle
-            logger.info("camera %s: %d detections in %.0f s", camera, len(found["frame"]), time.time() - start)
-        out.append(dict(np.load(path)))
-    return out
 
 
 def build_problems(
@@ -370,17 +313,17 @@ def build_problems(
         area = (detections["box"][rows, 2] - detections["box"][rows, 0]) * (
             detections["box"][rows, 3] - detections["box"][rows, 1]
         )
-        for d, b in match_boxes(detections["box"][rows], reference[in_view], min_iou):
-            body = np.flatnonzero(in_view)[b]
-            valid = frame["valid"][body]
+        for detection, target in match_boxes(detections["box"][rows], reference[in_view], min_iou):
+            body = np.flatnonzero(in_view)[target]
+            valid = frame["valid"][body] & np.isfinite(covariance[detection]).all(axis=(-2, -1))
             joint = np.flatnonzero(valid)
             grouped.setdefault(position // window, []).append(
                 {
                     "points": frame["joints"][body][valid],
-                    "pixels": detections["xy"][rows[d]][valid],
-                    "covariance": covariance[d][valid],
-                    "confidence": detections["confidence"][rows[d]][valid],
-                    "area": np.full(len(joint), area[d]),
+                    "pixels": detections["xy"][rows[detection]][valid],
+                    "covariance": covariance[detection][valid],
+                    "confidence": detections["confidence"][rows[detection]][valid],
+                    "area": np.full(len(joint), area[detection]),
                     "joint": joint,
                     "frame": frame["frame"],
                 }
@@ -389,11 +332,44 @@ def build_problems(
     for group in sorted(grouped):
         people = grouped[group]
         keys = ("points", "pixels", "covariance", "confidence", "area", "joint")
-        merged = {key: np.concatenate([p[key] for p in people]) for key in keys}
+        merged = {key: np.concatenate([person[key] for person in people]) for key in keys}
         if len(merged["joint"]) >= min_points:
             rows_out.append(merged)
-            firsts.append(int(people[0]["frame"]))
+            firsts.append(int(frames[group * window]["frame"]))
     return pad_problems(rows_out, firsts)
+
+
+def cached_detections(
+    model: Any,
+    videos: str | Path,
+    cache: str | Path,
+    frames: list[dict[str, NDArray[Any]]],
+    cameras: tuple[tuple[int, int], ...] = CAMERAS,
+) -> list[dict[str, NDArray[Any]]]:
+    """Return :func:`predict_people` output for every camera, running the model only for cameras not cached yet.
+
+    Args:
+        model: Passed to :func:`predict_people`.
+        videos: Folder of the HD videos.
+        cache: Folder of the per-camera ``.npz`` files; created when missing.
+        frames: Output of :func:`load_frames`; the annotated frames are the ones predicted.
+        cameras: Cameras to read, in the order of the result.
+
+    Returns:
+        One dictionary of detection arrays per camera.
+    """
+    cache = Path(cache)
+    cache.mkdir(parents=True, exist_ok=True)
+    out = []
+    for camera in cameras:
+        path = cache / f"{video_name(camera)[:-4]}.npz"
+        if not path.exists():
+            start = time.time()
+            found = predict_people(model, Path(videos) / video_name(camera), [int(frame["frame"]) for frame in frames])
+            np.savez(path, **found)  # type: ignore[arg-type]  # the stub reads a keyword as allow_pickle
+            logger.info("camera %s: %d detections in %.0f s", camera, len(found["frame"]), time.time() - start)
+        out.append(dict(np.load(path)))
+    return out
 
 
 def build_observations(
@@ -405,7 +381,7 @@ def build_observations(
     """Pair detected people with ground-truth bodies in every view and stack the (person, joint) correspondences.
 
     The pairing is the oracle association of :func:`build_problems`, made per view. A row is a joint with a valid 3D
-    ground truth that at least two views predicted.
+    ground truth that at least two views predicted. A keypoint whose covariance is not finite counts as not seen.
 
     Args:
         frames: Output of :func:`load_frames`.
@@ -420,32 +396,33 @@ def build_observations(
     parts: list[dict[str, NDArray[Any]]] = []
     for frame in frames:
         bodies, joints = frame["valid"].shape
-        xy, conf, area = (
-            np.zeros((bodies, joints, views, 2)),
-            np.zeros((bodies, joints, views)),
-            np.zeros((bodies, joints, views)),
-        )
-        cov, seen = np.zeros((bodies, joints, views, 2, 2)), np.zeros((bodies, joints, views), bool)
-        for v, (camera, det) in enumerate(zip(cameras, detections)):
-            rows = np.flatnonzero(det["frame"] == frame["frame"])
-            box = det["box"][rows]
+        pixels = np.zeros((bodies, joints, views, 2))
+        confidence = np.zeros((bodies, joints, views))
+        area = np.zeros((bodies, joints, views))
+        covariance = np.zeros((bodies, joints, views, 2, 2))
+        seen = np.zeros((bodies, joints, views), bool)
+        for view, (camera, detected) in enumerate(zip(cameras, detections)):
+            rows = np.flatnonzero(detected["frame"] == frame["frame"])
+            boxes = detected["box"][rows]
             reference, in_view = gt_boxes(frame["joints"], frame["valid"], camera)
-            scaled = rescale_covariance(det["covariance"][rows], box, IMAGE_SIZE)
-            for d, b in match_boxes(box, reference[in_view], min_iou):
-                body = int(np.flatnonzero(in_view)[b])
-                valid = frame["valid"][body]
-                xy[body, valid, v] = det["xy"][rows[d]][valid]
-                cov[body, valid, v] = scaled[d][valid]
-                conf[body, valid, v] = det["confidence"][rows[d]][valid]
-                area[body, valid, v] = (box[d, 2] - box[d, 0]) * (box[d, 3] - box[d, 1])
-                seen[body, valid, v] = True
+            rescaled = rescale_covariance(detected["covariance"][rows], boxes, IMAGE_SIZE)
+            for detection, target in match_boxes(boxes, reference[in_view], min_iou):
+                body = int(np.flatnonzero(in_view)[target])
+                valid = frame["valid"][body] & np.isfinite(rescaled[detection]).all(axis=(-2, -1))
+                pixels[body, valid, view] = detected["xy"][rows[detection]][valid]
+                covariance[body, valid, view] = rescaled[detection][valid]
+                confidence[body, valid, view] = detected["confidence"][rows[detection]][valid]
+                area[body, valid, view] = (boxes[detection, 2] - boxes[detection, 0]) * (
+                    boxes[detection, 3] - boxes[detection, 1]
+                )
+                seen[body, valid, view] = True
         keep = frame["valid"] & (seen.sum(-1) >= 2)
         body_index, joint_index = np.nonzero(keep)
         parts.append(
             {
-                "xy": xy[keep],
-                "covariance": cov[keep],
-                "confidence": conf[keep],
+                "xy": pixels[keep],
+                "covariance": covariance[keep],
+                "confidence": confidence[keep],
                 "area": area[keep],
                 "mask": seen[keep],
                 "joint": joint_index,
@@ -453,4 +430,4 @@ def build_observations(
                 "frame": np.full(len(joint_index), frame["frame"]),
             }
         )
-    return Observations(**{key: np.concatenate([p[key] for p in parts]) for key in parts[0]})
+    return Observations(**{key: np.concatenate([part[key] for part in parts]) for key in parts[0]})
