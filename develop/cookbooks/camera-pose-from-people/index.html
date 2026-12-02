@@ -101,7 +101,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-02T13:38:21">
+  <meta property="article:modified_time" content="2026-12-02T16:10:02">
   
   <script type="application/ld+json">
   {
@@ -116,7 +116,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-02T13:38:21",
+    "dateModified": "2026-12-02T16:10:02",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4189,7 +4189,7 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRKeypointPreview</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr._multiview</span><span class="w"> </span><span class="kn">import</span> <span class="n">panoptic</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr._multiview.common</span><span class="w"> </span><span class="kn">import</span> <span class="n">CHI2_MEDIAN</span><span class="p">,</span> <span class="n">geometric_mean</span><span class="p">,</span> <span class="n">paired_ratio</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr._multiview.common</span><span class="w"> </span><span class="kn">import</span> <span class="n">CHI2_MEDIAN</span><span class="p">,</span> <span class="n">paired_error_summary</span><span class="p">,</span> <span class="n">paired_ratio_text</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr._multiview.pnp</span><span class="w"> </span><span class="kn">import</span> <span class="n">WEIGHTINGS</span><span class="p">,</span> <span class="n">fit_nu</span><span class="p">,</span> <span class="n">pose_ladder</span><span class="p">,</span> <span class="n">ransac</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-2">%matplotlib inline
@@ -4212,7 +4212,7 @@ from IPython.display import display
 
 from rfdetr import RFDETRKeypointPreview
 from rfdetr._multiview import panoptic
-from rfdetr._multiview.common import CHI2_MEDIAN, geometric_mean, paired_ratio
+from rfdetr._multiview.common import CHI2_MEDIAN, paired_error_summary, paired_ratio_text
 from rfdetr._multiview.pnp import WEIGHTINGS, fit_nu, pose_ladder, ransac</div>
 </div>
 </div>
@@ -5016,19 +5016,8 @@ print({w: len(c) for w, c in clusters.items()})</div>
 </clipboard-copy>
 </div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">summary</span><span class="p">(</span><span class="n">window</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
-    <span class="n">rows</span> <span class="o">=</span> <span class="n">errors</span><span class="p">[</span><span class="n">window</span><span class="p">]</span>
-    <span class="n">table</span> <span class="o">=</span> <span class="p">[]</span>
-    <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">values</span> <span class="ow">in</span> <span class="n">rows</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-        <span class="n">ratio</span> <span class="o">=</span> <span class="n">paired_ratio</span><span class="p">(</span><span class="n">values</span><span class="p">,</span> <span class="n">rows</span><span class="p">[</span><span class="s2">"ransac"</span><span class="p">],</span> <span class="n">clusters</span><span class="p">[</span><span class="n">window</span><span class="p">])</span>
-        <span class="n">table</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
-            <span class="p">{</span>
-                <span class="s2">"row"</span><span class="p">:</span> <span class="n">name</span><span class="p">,</span>
-                <span class="s2">"centre error, mm"</span><span class="p">:</span> <span class="n">geometric_mean</span><span class="p">(</span><span class="n">values</span><span class="p">),</span>
-                <span class="s2">"ratio to ransac"</span><span class="p">:</span> <span class="n">ratio</span><span class="p">[</span><span class="s2">"ratio"</span><span class="p">],</span>
-                <span class="s2">"ci low"</span><span class="p">:</span> <span class="n">ratio</span><span class="p">[</span><span class="s2">"ci"</span><span class="p">][</span><span class="mi">0</span><span class="p">],</span>
-                <span class="s2">"ci high"</span><span class="p">:</span> <span class="n">ratio</span><span class="p">[</span><span class="s2">"ci"</span><span class="p">][</span><span class="mi">1</span><span class="p">],</span>
-            <span class="p">}</span>
-        <span class="p">)</span>
+<span class="w">    </span><span class="sd">"""Summarize camera-centre error against the RANSAC reference."""</span>
+    <span class="n">table</span> <span class="o">=</span> <span class="n">paired_error_summary</span><span class="p">(</span><span class="n">errors</span><span class="p">[</span><span class="n">window</span><span class="p">],</span> <span class="s2">"ransac"</span><span class="p">,</span> <span class="n">clusters</span><span class="p">[</span><span class="n">window</span><span class="p">],</span> <span class="s2">"centre error, mm"</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">table</span><span class="p">)</span><span class="o">.</span><span class="n">set_index</span><span class="p">(</span><span class="s2">"row"</span><span class="p">)</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span>
 
 
@@ -5036,19 +5025,8 @@ print({w: len(c) for w, c in clusters.items()})</div>
 <span class="n">display</span><span class="p">(</span><span class="n">one_frame</span><span class="p">)</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-17">def summary(window: int) -&gt; pd.DataFrame:
-    rows = errors[window]
-    table = []
-    for name, values in rows.items():
-        ratio = paired_ratio(values, rows["ransac"], clusters[window])
-        table.append(
-            {
-                "row": name,
-                "centre error, mm": geometric_mean(values),
-                "ratio to ransac": ratio["ratio"],
-                "ci low": ratio["ci"][0],
-                "ci high": ratio["ci"][1],
-            }
-        )
+    """Summarize camera-centre error against the RANSAC reference."""
+    table = paired_error_summary(errors[window], "ransac", clusters[window], "centre error, mm")
     return pd.DataFrame(table).set_index("row").round(2)
 
 
@@ -5185,15 +5163,12 @@ ax.set_xlabel("camera-centre error relative to OpenCV RANSAC PnP (below 1 is bet
 <span class="p">]</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">ratio_text</span><span class="p">(</span><span class="n">first</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">second</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">window</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Ratio of the geometric-mean errors of two rows with its 95% interval, as one table cell."""</span>
-    <span class="n">out</span> <span class="o">=</span> <span class="n">paired_ratio</span><span class="p">(</span><span class="n">errors</span><span class="p">[</span><span class="n">window</span><span class="p">][</span><span class="n">first</span><span class="p">],</span> <span class="n">errors</span><span class="p">[</span><span class="n">window</span><span class="p">][</span><span class="n">second</span><span class="p">],</span> <span class="n">clusters</span><span class="p">[</span><span class="n">window</span><span class="p">])</span>
-    <span class="k">return</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">out</span><span class="p">[</span><span class="s1">'ratio'</span><span class="p">]</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2"> [</span><span class="si">{</span><span class="n">out</span><span class="p">[</span><span class="s1">'ci'</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2">, </span><span class="si">{</span><span class="n">out</span><span class="p">[</span><span class="s1">'ci'</span><span class="p">][</span><span class="mi">1</span><span class="p">]</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2">]"</span>
-
-
 <span class="n">comparison</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span>
     <span class="p">{</span>
-        <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">first</span><span class="si">}</span><span class="s2"> / </span><span class="si">{</span><span class="n">second</span><span class="si">}</span><span class="s2">"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"1 frame"</span><span class="p">:</span> <span class="n">ratio_text</span><span class="p">(</span><span class="n">first</span><span class="p">,</span> <span class="n">second</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="s2">"5 frames"</span><span class="p">:</span> <span class="n">ratio_text</span><span class="p">(</span><span class="n">first</span><span class="p">,</span> <span class="n">second</span><span class="p">,</span> <span class="mi">5</span><span class="p">)}</span>
+        <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">first</span><span class="si">}</span><span class="s2"> / </span><span class="si">{</span><span class="n">second</span><span class="si">}</span><span class="s2">"</span><span class="p">:</span> <span class="p">{</span>
+            <span class="n">name</span><span class="p">:</span> <span class="n">paired_ratio_text</span><span class="p">(</span><span class="n">errors</span><span class="p">[</span><span class="n">window</span><span class="p">][</span><span class="n">first</span><span class="p">],</span> <span class="n">errors</span><span class="p">[</span><span class="n">window</span><span class="p">][</span><span class="n">second</span><span class="p">],</span> <span class="n">clusters</span><span class="p">[</span><span class="n">window</span><span class="p">])</span>
+            <span class="k">for</span> <span class="n">window</span><span class="p">,</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">((</span><span class="mi">1</span><span class="p">,</span> <span class="s2">"1 frame"</span><span class="p">),</span> <span class="p">(</span><span class="mi">5</span><span class="p">,</span> <span class="s2">"5 frames"</span><span class="p">))</span>
+        <span class="p">}</span>
         <span class="k">for</span> <span class="n">first</span><span class="p">,</span> <span class="n">second</span> <span class="ow">in</span> <span class="n">pairs_to_compare</span>
     <span class="p">}</span>
 <span class="p">)</span><span class="o">.</span><span class="n">T</span>
@@ -5208,15 +5183,12 @@ ax.set_xlabel("camera-centre error relative to OpenCV RANSAC PnP (below 1 is bet
 ]
 
 
-def ratio_text(first: str, second: str, window: int) -&gt; str:
-    """Ratio of the geometric-mean errors of two rows with its 95% interval, as one table cell."""
-    out = paired_ratio(errors[window][first], errors[window][second], clusters[window])
-    return f"{out['ratio']:.2f} [{out['ci'][0]:.2f}, {out['ci'][1]:.2f}]"
-
-
 comparison = pd.DataFrame(
     {
-        f"{first} / {second}": {"1 frame": ratio_text(first, second, 1), "5 frames": ratio_text(first, second, 5)}
+        f"{first} / {second}": {
+            name: paired_ratio_text(errors[window][first], errors[window][second], clusters[window])
+            for window, name in ((1, "1 frame"), (5, "5 frames"))
+        }
         for first, second in pairs_to_compare
     }
 ).T
@@ -5332,7 +5304,7 @@ print(footer)</div>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 2, 2026 13:38:21 UTC">2026-12-02 13:38:21</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 2, 2026 16:10:02 UTC">2026-12-02 16:10:02</span>
   </span>
 
     
