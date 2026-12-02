@@ -27,7 +27,11 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.spatial.transform import Rotation
 
-__doctest_requires__ = {("Camera.project", "Camera.undistort"): ["cv2"]}
+__doctest_requires__ = {
+    ("Camera.project", "Camera.undistort"): ["cv2"],
+    "draw_covariance_ellipses": ["matplotlib"],
+    "kind_legend": ["matplotlib"],
+}
 
 
 def distort_jacobian(normalized: NDArray[np.float64], distortion: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -478,3 +482,173 @@ def paired_error_summary(
             }
         )
     return table
+
+
+def draw_covariance_ellipses(
+    axes: Any, centres: NDArray[np.float64], covariances: NDArray[np.float64], level: float = 2.0, **style: Any
+) -> None:
+    """Draw one ellipse per point that marks where the true position lies under a Gaussian error model.
+
+    Args:
+        axes: Matplotlib axes to draw on.
+        centres: Ellipse centres, shape ``(M, 2)``.
+        covariances: Covariances of the centres, shape ``(M, 2, 2)``, in the units of the axes.
+        level: Ellipse size in standard deviations; 2 encloses about 86% of a 2D Gaussian.
+        **style: Passed to :class:`matplotlib.patches.Ellipse`, for example ``fill=False`` or ``edgecolor``.
+
+    Examples:
+        >>> import matplotlib
+        >>> matplotlib.use("Agg")
+        >>> import matplotlib.pyplot as plt
+        >>> figure, axes = plt.subplots()
+        >>> draw_covariance_ellipses(axes, np.zeros((1, 2)), np.diag([4.0, 1.0])[None], fill=False)
+        >>> ellipse = axes.patches[0]
+        >>> float(ellipse.width), float(ellipse.height)
+        (8.0, 4.0)
+    """
+    from matplotlib.patches import Ellipse
+
+    values, vectors = np.linalg.eigh(covariances)
+    sizes = 2 * level * np.sqrt(np.clip(values, 0.0, None))
+    angles = np.degrees(np.arctan2(vectors[:, 1, 1], vectors[:, 0, 1]))
+    for centre, size, angle in zip(centres, sizes, angles):
+        axes.add_patch(Ellipse(centre, size[1], size[0], angle=angle, **style))
+
+
+def plot_error_cdf(
+    axes: Any,
+    errors: dict[str, NDArray[np.float64]],
+    rows: list[str],
+    colors: list[str] | None = None,
+    labels: list[str] | None = None,
+) -> None:
+    """Plot the cumulative distribution of the errors of each row on a logarithmic axis.
+
+    A curve further to the left is better: more problems end with a smaller error.
+
+    Args:
+        axes: Matplotlib axes to draw on.
+        errors: Errors of every problem, keyed by row name.
+        rows: The rows to draw, in legend order.
+        colors: One color per row; the default color cycle when omitted.
+        labels: One legend label per row; the row names when omitted.
+
+    Examples:
+        >>> class Axes:
+        ...     curves = 0
+        ...     def step(self, *args, **kwargs): self.curves += 1
+        ...     def set_xscale(self, scale): pass
+        ...     def set_ylabel(self, label): pass
+        >>> axes = Axes()
+        >>> plot_error_cdf(axes, {"a": np.array([2.0, 1.0]), "b": np.array([3.0])}, ["a", "b"])
+        >>> axes.curves
+        2
+    """
+    for index, row in enumerate(rows):
+        values = np.sort(errors[row])
+        axes.step(
+            values,
+            np.arange(1, len(values) + 1) / len(values),
+            where="post",
+            label=row if labels is None else labels[index],
+            color=None if colors is None else colors[index],
+        )
+    axes.set_xscale("log")
+    axes.set_ylabel("fraction of problems")
+
+
+#: What a row of a comparison takes from the model, in legend order.
+ROW_KINDS: dict[str, str] = {
+    "standard": "standard: no model uncertainty",
+    "confidence": "RF-DETR keypoint confidence",
+    "covariance": "RF-DETR keypoint covariance",
+    "control": "control: RF-DETR covariance, shuffled",
+}
+#: The chart color of each kind of row.
+ROW_COLORS: dict[str, str] = {
+    "standard": "#8E8E93",
+    "confidence": "#A64DFF",
+    "covariance": "#4FD6BF",
+    "control": "#E8A33D",
+}
+_ROWS: dict[str, tuple[str, str]] = {
+    "ransac": ("standard", "standard: RANSAC"),
+    "ransac+confident": ("confidence", "RF-DETR confidence: RANSAC on confident points"),
+    "unweighted": ("standard", "standard: equal weights"),
+    "confidence": ("confidence", "RF-DETR confidence"),
+    "isotropic": ("covariance", "RF-DETR covariance size"),
+    "covariance": ("covariance", "RF-DETR covariance"),
+    "permuted": ("control", "control: shuffled covariance"),
+}
+_ROBUST = "+robust"
+
+
+def row_kind(row: str) -> str:
+    """Return what a row takes from the model: one of the keys of :data:`ROW_KINDS`.
+
+    Args:
+        row: A row name such as ``"covariance"`` or ``"covariance+robust"``.
+
+    Returns:
+        ``"standard"``, ``"confidence"``, ``"covariance"`` or ``"control"``.
+
+    Examples:
+        >>> row_kind("covariance+robust"), row_kind("unweighted"), row_kind("ransac+confident")
+        ('covariance', 'standard', 'confidence')
+    """
+    return _ROWS[row.removesuffix(_ROBUST)][0]
+
+
+def row_label(row: str) -> str:
+    """Return the name shown for a row in tables and charts, which says what the row takes from the model.
+
+    Args:
+        row: A row name such as ``"covariance"`` or ``"covariance+robust"``.
+
+    Returns:
+        A label starting with ``standard``, ``RF-DETR`` or ``control``, with ``+ robust`` for a Student-t row.
+
+    Examples:
+        >>> row_label("covariance+robust")
+        'RF-DETR covariance + robust'
+        >>> row_label("unweighted")
+        'standard: equal weights'
+    """
+    label = _ROWS[row.removesuffix(_ROBUST)][1]
+    return f"{label} + robust" if row.endswith(_ROBUST) else label
+
+
+def row_color(row: str) -> str:
+    """Return the chart color of a row, shared by every row of the same kind.
+
+    Args:
+        row: A row name such as ``"covariance"`` or ``"covariance+robust"``.
+
+    Returns:
+        A hex color from :data:`ROW_COLORS`.
+
+    Examples:
+        >>> row_color("covariance+robust") == row_color("covariance") != row_color("unweighted")
+        True
+    """
+    return ROW_COLORS[row_kind(row)]
+
+
+def kind_legend(axes: Any) -> None:
+    """Add a legend that names each color of :data:`ROW_COLORS` by what the rows take from the model.
+
+    Args:
+        axes: Matplotlib axes to add the legend to.
+
+    Examples:
+        >>> import matplotlib
+        >>> matplotlib.use("Agg")
+        >>> import matplotlib.pyplot as plt
+        >>> figure, axes = plt.subplots()
+        >>> kind_legend(axes)
+        >>> len(axes.get_legend().get_texts())
+        4
+    """
+    from matplotlib.patches import Patch
+
+    axes.legend(handles=[Patch(color=ROW_COLORS[kind], label=label) for kind, label in ROW_KINDS.items()])

@@ -11,25 +11,36 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from pytest_mock import MockerFixture
 from scipy.spatial.transform import Rotation
 
 from rfdetr._multiview.common import (
     CHI2_MEDIAN,
     FLOOR,
+    ROW_COLORS,
+    ROW_KINDS,
     WEIGHTINGS,
     Camera,
     PairedRatio,
     distort_jacobian,
+    draw_covariance_ellipses,
     geometric_mean,
     normalized_precision,
     paired_ratio,
     permuted_covariance,
     pixel_covariance,
+    plot_error_cdf,
     rescale_covariance,
     rotation_error,
+    row_color,
+    row_kind,
+    row_label,
     student_t_weight,
 )
+from rfdetr.utilities.imports import _IS_MATPLOTLIB_INSTALLED
 from tests._markers import _requires_opencv
+
+_requires_matplotlib = pytest.mark.skipif(not _IS_MATPLOTLIB_INSTALLED, reason="matplotlib is not installed")
 
 _CovarianceInputs = tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
 
@@ -258,3 +269,85 @@ class TestGeometricMean:
         """One huge error moves the geometric mean much less than the arithmetic mean."""
         errors = np.array([1.0, 1.0, 1.0, 1000.0])
         assert geometric_mean(errors) < errors.mean()
+
+
+@_requires_matplotlib
+class TestDrawCovarianceEllipses:
+    """The ellipses drawn for a set of keypoint covariances."""
+
+    def test_axes_and_orientation_follow_the_covariance(self) -> None:
+        """A covariance that is long along the diagonal gives an ellipse of that size turned by 45 degrees."""
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+
+        _, axes = plt.subplots()
+        covariance = np.array([[[2.5, 1.5], [1.5, 2.5]]])  # eigenvalues 4 and 1 along (1, 1) and (1, -1)
+        draw_covariance_ellipses(axes, np.array([[10.0, 20.0]]), covariance, level=1.0)
+        ellipse = axes.patches[0]
+        assert (ellipse.width, ellipse.height) == pytest.approx((4.0, 2.0))
+        assert ellipse.angle == pytest.approx(45.0)
+        assert tuple(ellipse.center) == (10.0, 20.0)
+        plt.close("all")
+
+    def test_one_ellipse_per_point(self) -> None:
+        """Every point gets its own ellipse."""
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+
+        _, axes = plt.subplots()
+        draw_covariance_ellipses(axes, np.zeros((3, 2)), np.tile(np.eye(2), (3, 1, 1)))
+        assert len(axes.patches) == 3
+        plt.close("all")
+
+
+class TestPlotErrorCdf:
+    """The cumulative error curves."""
+
+    def test_each_row_is_a_sorted_curve_ending_at_one(self, mocker: MockerFixture) -> None:
+        """Each row is drawn as a step curve over its sorted errors that reaches a fraction of one."""
+        axes = mocker.MagicMock()
+        plot_error_cdf(axes, {"a": np.array([3.0, 1.0, 2.0])}, ["a"])
+        values, fractions = axes.step.call_args.args
+        assert values.tolist() == [1.0, 2.0, 3.0]
+        assert fractions[-1] == 1.0
+        axes.set_xscale.assert_called_once_with("log")
+
+
+class TestRowNames:
+    """The names and colors that tell which rows use RF-DETR's covariance."""
+
+    @pytest.mark.parametrize(
+        ("row", "kind"),
+        [
+            ("ransac", "standard"),
+            ("unweighted+robust", "standard"),
+            ("ransac+confident", "confidence"),
+            ("confidence", "confidence"),
+            ("isotropic+robust", "covariance"),
+            ("covariance", "covariance"),
+            ("permuted+robust", "control"),
+        ],
+    )
+    def test_each_row_has_its_kind(self, row: str, kind: str) -> None:
+        """A row is a standard row, an RF-DETR confidence row, an RF-DETR covariance row or the shuffled control."""
+        assert row_kind(row) == kind
+
+    def test_label_names_the_source_and_the_robust_loss(self) -> None:
+        """The label starts with where the weights come from and ends with the robust loss when there is one."""
+        assert row_label("covariance") == "RF-DETR covariance"
+        assert row_label("covariance+robust") == "RF-DETR covariance + robust"
+        assert row_label("unweighted").startswith("standard")
+
+    def test_color_depends_only_on_the_kind(self) -> None:
+        """The plain and robust version of a row share a color and the four kinds have four different colors."""
+        assert row_color("covariance") == row_color("isotropic+robust") == ROW_COLORS["covariance"]
+        assert len(set(ROW_COLORS.values())) == len(ROW_KINDS) == 4
+
+    def test_unknown_row_is_rejected(self) -> None:
+        """A row that no kind covers raises instead of getting a default color."""
+        with pytest.raises(KeyError):
+            row_kind("mystery")
