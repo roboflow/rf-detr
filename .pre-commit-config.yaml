@@ -116,6 +116,16 @@ repos:
         entry: '^\s*"\s*!\s*(uv\s+)?pip\b|\bplt\.show\(|\bsubprocess\b|\bos\.system\b'
         files: ^docs/cookbooks/(camera-pose-from-people|rig-self-calibration)\.ipynb$
 
+      - id: cookbook-colab-badge
+        name: every cookbook has an Open In Colab badge
+        description: >-
+          Every notebook in docs/cookbooks/ carries the Open In Colab badge that links to its own file on the develop
+          branch (see docs/cookbooks/NOTES.md).
+        language: pygrep
+        entry: 'colab\.research\.google\.com/github/roboflow/rf-detr/blob/develop/docs/cookbooks/'
+        args: [--negate]
+        files: ^docs/cookbooks/.*\.ipynb$
+
       - id: mypy
         name: mypy
         # Run through the project environment, matching ci-typing.yml.

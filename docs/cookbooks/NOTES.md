@@ -44,6 +44,7 @@ For newly added or updated notebooks, write markdown cells in plain, notebook-po
 
 Keep every notebook as simple and straightforward as it can be: cells that run top to bottom, and no wrapper function around something that a library call or a single command already does.
 
+- **Add the Colab badge.** Put `[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/roboflow/rf-detr/blob/develop/docs/cookbooks/<notebook-name>.ipynb)` on its own line right under the title (the `#` heading) in the first markdown cell, with `<notebook-name>` the file name without `.ipynb`. The `cookbook-colab-badge` pre-commit hook rejects a notebook without it.
 - **Plot inline.** Put `%matplotlib inline` and `%config InlineBackend.close_figures = True` once, at the top of the imports cell. A figure then shows at the end of its cell, so leave out `plt.show()`.
 - **Install with `%pip`.** Write `%pip install ...`, never `!pip install`, so the packages go to the environment of the running kernel.
 - **Run other commands with `!`.** Write `!curl -sSfL --retry 5 -C - -o "{path}" "{url}"` or any other shell command as an IPython `!` line, and put a Python variable in it as `{name}`. Never call `subprocess` or `os.system` from a notebook. `curl -C -` resumes a partial download and does nothing for a finished file, so a download cell needs no existence check.
