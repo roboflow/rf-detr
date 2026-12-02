@@ -10790,7 +10790,7 @@ v1.12.0 and will raise TypeError in v2.0.0. The source options of
             </td>
             <td>
               <div class="doc-md-description">
-                <p><code>key_points.data["covariance"]</code> stores per-keypoint pixel-space covariance matrices with shape</p>
+                <p><code>key_points.data["covariance"]</code> stores per-keypoint pixel-scaled covariance matrices per unit normalized</p>
               </div>
             </td>
           </tr>
@@ -10800,7 +10800,7 @@ v1.12.0 and will raise TypeError in v2.0.0. The source options of
             </td>
             <td>
               <div class="doc-md-description">
-                <p><code>(num_detections, num_keypoints, 2, 2)</code>. <code>key_points.data["xyxy"]</code> stores the corresponding detection</p>
+                <p>box area, with shape <code>(num_detections, num_keypoints, 2, 2)</code>. Multiply by the box area divided by the</p>
               </div>
             </td>
           </tr>
@@ -10810,7 +10810,7 @@ v1.12.0 and will raise TypeError in v2.0.0. The source options of
             </td>
             <td>
               <div class="doc-md-description">
-                <p>boxes as a <code>(num_detections, 4)</code> array in the same row order as <code>key_points.xy</code> because Supervision</p>
+                <p>image area to estimate pixel-space error covariance. <code>key_points.data["xyxy"]</code> stores the corresponding</p>
               </div>
             </td>
           </tr>
@@ -10820,7 +10820,7 @@ v1.12.0 and will raise TypeError in v2.0.0. The source options of
             </td>
             <td>
               <div class="doc-md-description">
-                <p><code>KeyPoints</code> does not have a native bounding-box field. The <code>data</code> dict also contains <code>class_name</code> and</p>
+                <p>detection boxes as a <code>(num_detections, 4)</code> array in the same row order as <code>key_points.xy</code> because</p>
               </div>
             </td>
           </tr>
@@ -10830,7 +10830,7 @@ v1.12.0 and will raise TypeError in v2.0.0. The source options of
             </td>
             <td>
               <div class="doc-md-description">
-                <p><code>source_shape</code> as per-object arrays. When <code>include_source_image=True</code> for keypoint models,</p>
+                <p>Supervision <code>KeyPoints</code> does not have a native bounding-box field. The <code>data</code> dict also contains</p>
               </div>
             </td>
           </tr>
@@ -10840,7 +10840,7 @@ v1.12.0 and will raise TypeError in v2.0.0. The source options of
             </td>
             <td>
               <div class="doc-md-description">
-                <p><code>source_image</code> is stored as per-object data until Supervision exposes collection-level metadata for</p>
+                <p><code>class_name</code> and <code>source_shape</code> as per-object arrays. When <code>include_source_image=True</code> for keypoint</p>
               </div>
             </td>
           </tr>
@@ -10850,7 +10850,7 @@ v1.12.0 and will raise TypeError in v2.0.0. The source options of
             </td>
             <td>
               <div class="doc-md-description">
-                <p><code>KeyPoints</code>.</p>
+                <p>models, <code>source_image</code> is stored per object until Supervision supports collection-level metadata.</p>
               </div>
             </td>
           </tr>
@@ -11172,13 +11172,13 @@ not one-dimensional, whose length differs from <code>len(class_names)</code>, or
 </span><span id="__span-0-3309"><a id="__codelineno-0-3309" name="__codelineno-0-3309"></a><span class="sd">        controlled by ``model_config.postprocess_trace_alpha``. ``key_points.keypoint_confidence`` is separate: it</span>
 </span><span id="__span-0-3310"><a id="__codelineno-0-3310" name="__codelineno-0-3310"></a><span class="sd">        is a ``(num_detections, num_keypoints)`` array of per-keypoint findability scores decoded from the keypoint</span>
 </span><span id="__span-0-3311"><a id="__codelineno-0-3311" name="__codelineno-0-3311"></a><span class="sd">        head, not a repeated copy of the detection score. When RF-DETR emits keypoint precision parameters,</span>
-</span><span id="__span-0-3312"><a id="__codelineno-0-3312" name="__codelineno-0-3312"></a><span class="sd">        ``key_points.data["covariance"]`` stores per-keypoint pixel-space covariance matrices with shape</span>
-</span><span id="__span-0-3313"><a id="__codelineno-0-3313" name="__codelineno-0-3313"></a><span class="sd">        ``(num_detections, num_keypoints, 2, 2)``. ``key_points.data["xyxy"]`` stores the corresponding detection</span>
-</span><span id="__span-0-3314"><a id="__codelineno-0-3314" name="__codelineno-0-3314"></a><span class="sd">        boxes as a ``(num_detections, 4)`` array in the same row order as ``key_points.xy`` because Supervision</span>
-</span><span id="__span-0-3315"><a id="__codelineno-0-3315" name="__codelineno-0-3315"></a><span class="sd">        ``KeyPoints`` does not have a native bounding-box field. The ``data`` dict also contains ``class_name`` and</span>
-</span><span id="__span-0-3316"><a id="__codelineno-0-3316" name="__codelineno-0-3316"></a><span class="sd">        ``source_shape`` as per-object arrays. When ``include_source_image=True`` for keypoint models,</span>
-</span><span id="__span-0-3317"><a id="__codelineno-0-3317" name="__codelineno-0-3317"></a><span class="sd">        ``source_image`` is stored as per-object data until Supervision exposes collection-level metadata for</span>
-</span><span id="__span-0-3318"><a id="__codelineno-0-3318" name="__codelineno-0-3318"></a><span class="sd">        ``KeyPoints``.</span>
+</span><span id="__span-0-3312"><a id="__codelineno-0-3312" name="__codelineno-0-3312"></a><span class="sd">        ``key_points.data["covariance"]`` stores per-keypoint pixel-scaled covariance matrices per unit normalized</span>
+</span><span id="__span-0-3313"><a id="__codelineno-0-3313" name="__codelineno-0-3313"></a><span class="sd">        box area, with shape ``(num_detections, num_keypoints, 2, 2)``. Multiply by the box area divided by the</span>
+</span><span id="__span-0-3314"><a id="__codelineno-0-3314" name="__codelineno-0-3314"></a><span class="sd">        image area to estimate pixel-space error covariance. ``key_points.data["xyxy"]`` stores the corresponding</span>
+</span><span id="__span-0-3315"><a id="__codelineno-0-3315" name="__codelineno-0-3315"></a><span class="sd">        detection boxes as a ``(num_detections, 4)`` array in the same row order as ``key_points.xy`` because</span>
+</span><span id="__span-0-3316"><a id="__codelineno-0-3316" name="__codelineno-0-3316"></a><span class="sd">        Supervision ``KeyPoints`` does not have a native bounding-box field. The ``data`` dict also contains</span>
+</span><span id="__span-0-3317"><a id="__codelineno-0-3317" name="__codelineno-0-3317"></a><span class="sd">        ``class_name`` and ``source_shape`` as per-object arrays. When ``include_source_image=True`` for keypoint</span>
+</span><span id="__span-0-3318"><a id="__codelineno-0-3318" name="__codelineno-0-3318"></a><span class="sd">        models, ``source_image`` is stored per object until Supervision supports collection-level metadata.</span>
 </span><span id="__span-0-3319"><a id="__codelineno-0-3319" name="__codelineno-0-3319"></a>
 </span><span id="__span-0-3320"><a id="__codelineno-0-3320" name="__codelineno-0-3320"></a><span class="sd">    Note:</span>
 </span><span id="__span-0-3321"><a id="__codelineno-0-3321" name="__codelineno-0-3321"></a><span class="sd">        For ``Detections`` outputs, ``source_image`` moved from ``detections.data`` to ``detections.metadata``.</span>
