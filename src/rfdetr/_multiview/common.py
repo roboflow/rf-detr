@@ -157,9 +157,13 @@ class Camera:
         if pixels.size == 0:
             return np.empty(pixels.shape, dtype=np.float64)
 
-        normalized = cv2.undistortPoints(
-            np.ascontiguousarray(pixels, dtype=np.float64).reshape(-1, 1, 2), self.intrinsics, self.distortion
-        )
+        points = np.ascontiguousarray(pixels, dtype=np.float64).reshape(-1, 1, 2)
+        criteria = (cv2.TERM_CRITERIA_COUNT | cv2.TERM_CRITERIA_EPS, 100, 1e-12)
+        opencv: Any = cv2  # the stubs of OpenCV 4 and 5 each lack one of the two calls below
+        if hasattr(opencv, "undistortPointsIter"):  # OpenCV 4 takes the stopping criteria in a separate function
+            normalized = opencv.undistortPointsIter(points, self.intrinsics, self.distortion, None, None, criteria)
+        else:  # OpenCV 5 removed it and gave undistortPoints a criteria argument
+            normalized = opencv.undistortPoints(points, self.intrinsics, self.distortion, criteria=criteria)
         return np.asarray(normalized, dtype=np.float64).reshape(pixels.shape)
 
     def pixel_jacobian(self, normalized: NDArray[np.float64]) -> NDArray[np.float64]:
