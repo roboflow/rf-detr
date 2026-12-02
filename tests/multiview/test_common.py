@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import asdict, replace
 
 import numpy as np
 import pytest
@@ -26,6 +26,7 @@ from rfdetr._multiview.common import (
     draw_covariance_ellipses,
     geometric_mean,
     normalized_precision,
+    paired_error_summary,
     paired_ratio,
     permuted_covariance,
     pixel_covariance,
@@ -35,6 +36,7 @@ from rfdetr._multiview.common import (
     row_color,
     row_kind,
     row_label,
+    row_uses,
     student_t_weight,
 )
 from rfdetr.utilities.imports import _IS_MATPLOTLIB_INSTALLED
@@ -351,3 +353,47 @@ class TestRowNames:
         """A row that no kind covers raises instead of getting a default color."""
         with pytest.raises(KeyError):
             row_kind("mystery")
+
+    @pytest.mark.parametrize(
+        ("row", "active"),
+        [
+            ("ransac", set()),
+            ("unweighted", set()),
+            ("ransac+confident", {"confidence"}),
+            ("confidence+robust", {"confidence", "robust"}),
+            ("isotropic", {"covariance_size"}),
+            ("covariance", {"covariance_size", "covariance_shape"}),
+            ("covariance+robust", {"covariance_size", "covariance_shape", "robust"}),
+            ("permuted+robust", {"shuffled_covariance", "robust"}),
+        ],
+    )
+    def test_uses_flags_the_inputs_a_row_activates(self, row: str, active: set[str]) -> None:
+        """Exactly the inputs a row takes from the model are true and all others are false."""
+        flags = asdict(row_uses(row))
+        assert {name for name, used in flags.items() if used} == active
+
+    def test_every_flag_is_a_bool(self) -> None:
+        """Every flag is a real boolean so a table of rows shows True and False."""
+        assert all(isinstance(used, bool) for used in asdict(row_uses("covariance+robust")).values())
+
+
+class TestPairedErrorSummary:
+    """The summary records that feed the result tables."""
+
+    def test_every_column_name_states_its_unit(self) -> None:
+        """The error column carries the given unit and the ratio and interval columns say they are unitless."""
+        rows = {"first": np.array([1.0, 2.0]), "reference": np.array([2.0, 4.0])}
+        record = paired_error_summary(rows, "reference", np.array([0, 1]), "centre error", "mm")[0]
+        assert list(record) == [
+            "row",
+            "centre error, mm",
+            "ratio to reference, unitless",
+            "ci low, unitless",
+            "ci high, unitless",
+        ]
+
+    def test_error_is_the_geometric_mean(self) -> None:
+        """The error column holds the geometric mean of the row's errors."""
+        rows = {"first": np.array([1.0, 4.0]), "reference": np.array([1.0, 4.0])}
+        record = paired_error_summary(rows, "reference", np.array([0, 1]), "centre error", "mm")[0]
+        assert record["centre error, mm"] == pytest.approx(2.0)

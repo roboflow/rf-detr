@@ -20,7 +20,7 @@ applies that factor, and every weighting row takes the rescaled covariance.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -457,16 +457,27 @@ def paired_ratio_text(first: NDArray[np.float64], second: NDArray[np.float64], c
 
 
 def paired_error_summary(
-    rows: dict[str, NDArray[np.float64]], reference: str, clusters: NDArray[Any], metric: str
+    rows: dict[str, NDArray[np.float64]], reference: str, clusters: NDArray[Any], metric: str, unit: str
 ) -> list[dict[str, str | float]]:
-    """Summarize each method's geometric mean and paired ratio to a reference.
+    """Summarize each method's geometric mean and paired ratio to a reference, with the unit in every column name.
+
+    Args:
+        rows: Errors of every problem, keyed by row name.
+        reference: The row every other row is compared with.
+        clusters: Cluster label of every problem, for the bootstrap.
+        metric: What the error measures, for the name of its column.
+        unit: Unit of the error, for example ``"mm"`` or ``"degrees"``; the ratio and interval columns are unitless.
+
+    Returns:
+        One record per row with the keys ``row``, ``"<metric>, <unit>"``, ``"ratio to <reference>, unitless"``,
+        ``"ci low, unitless"`` and ``"ci high, unitless"``.
 
     Examples:
         >>> rows = {"first": np.array([1.0, 2.0]), "reference": np.array([2.0, 4.0])}
-        >>> summary = paired_error_summary(rows, "reference", np.array([0, 1]), "centre")
+        >>> summary = paired_error_summary(rows, "reference", np.array([0, 1]), "centre error", "mm")
         >>> list(summary[0])
-        ['row', 'centre', 'ratio to reference', 'ci low', 'ci high']
-        >>> round(summary[0]["ratio to reference"], 2)
+        ['row', 'centre error, mm', 'ratio to reference, unitless', 'ci low, unitless', 'ci high, unitless']
+        >>> round(summary[0]["ratio to reference, unitless"], 2)
         0.5
     """
     table: list[dict[str, str | float]] = []
@@ -475,10 +486,10 @@ def paired_error_summary(
         table.append(
             {
                 "row": name,
-                metric: geometric_mean(errors),
-                f"ratio to {reference}": result.ratio,
-                "ci low": result.low,
-                "ci high": result.high,
+                f"{metric}, {unit}": geometric_mean(errors),
+                f"ratio to {reference}, unitless": result.ratio,
+                "ci low, unitless": result.low,
+                "ci high, unitless": result.high,
             }
         )
     return table
@@ -571,14 +582,43 @@ ROW_COLORS: dict[str, str] = {
     "covariance": "#4FD6BF",
     "control": "#E8A33D",
 }
-_ROWS: dict[str, tuple[str, str]] = {
-    "ransac": ("standard", "standard: RANSAC"),
-    "ransac+confident": ("confidence", "RF-DETR confidence: RANSAC on confident points"),
-    "unweighted": ("standard", "standard: equal weights"),
-    "confidence": ("confidence", "RF-DETR confidence"),
-    "isotropic": ("covariance", "RF-DETR covariance size"),
-    "covariance": ("covariance", "RF-DETR covariance"),
-    "permuted": ("control", "control: shuffled covariance"),
+
+
+@dataclass(frozen=True)
+class RowUses:
+    """The inputs a comparison row takes from the model, one flag per input.
+
+    Attributes:
+        confidence: The keypoint's findable probability, as a RANSAC filter or as a weight.
+        covariance_size: The size of the keypoint covariance (its trace).
+        covariance_shape: The full 2x2 shape and orientation of the keypoint covariance.
+        shuffled_covariance: The covariances shuffled among keypoints, the control.
+        robust: The Student-t loss with its degrees of freedom fitted on held-out problems.
+    """
+
+    confidence: bool = False
+    covariance_size: bool = False
+    covariance_shape: bool = False
+    shuffled_covariance: bool = False
+    robust: bool = False
+
+
+_ROWS: dict[str, tuple[str, str, RowUses]] = {
+    "ransac": ("standard", "standard: RANSAC", RowUses()),
+    "ransac+confident": (
+        "confidence",
+        "RF-DETR confidence: RANSAC on confident points",
+        RowUses(confidence=True),
+    ),
+    "unweighted": ("standard", "standard: equal weights", RowUses()),
+    "confidence": ("confidence", "RF-DETR confidence", RowUses(confidence=True)),
+    "isotropic": ("covariance", "RF-DETR covariance (size only)", RowUses(covariance_size=True)),
+    "covariance": (
+        "covariance",
+        "RF-DETR covariance",
+        RowUses(covariance_size=True, covariance_shape=True),
+    ),
+    "permuted": ("control", "control: shuffled covariance", RowUses(shuffled_covariance=True)),
 }
 _ROBUST = "+robust"
 
@@ -616,6 +656,24 @@ def row_label(row: str) -> str:
     """
     label = _ROWS[row.removesuffix(_ROBUST)][1]
     return f"{label} + robust" if row.endswith(_ROBUST) else label
+
+
+def row_uses(row: str) -> RowUses:
+    """Return which inputs a row takes from the model, as one boolean per input.
+
+    Args:
+        row: A row name such as ``"covariance"`` or ``"covariance+robust"``.
+
+    Returns:
+        The :class:`RowUses` flags of the row; ``robust`` is true for a ``+robust`` row.
+
+    Examples:
+        >>> row_uses("covariance+robust")
+        RowUses(confidence=False, covariance_size=True, covariance_shape=True, shuffled_covariance=False, robust=True)
+        >>> row_uses("ransac").robust
+        False
+    """
+    return replace(_ROWS[row.removesuffix(_ROBUST)][2], robust=row.endswith(_ROBUST))
 
 
 def row_color(row: str) -> str:

@@ -116,6 +116,14 @@ repos:
         entry: '^\s*"\s*!\s*(uv\s+)?pip\b|\bplt\.show\(|\bsubprocess\b|\bos\.system\b'
         files: ^docs/cookbooks/(camera-pose-from-people|rig-self-calibration)\.ipynb$
 
+      - id: cookbook-quiet-install
+        name: every cookbook pip install is quiet
+        description: >-
+          Every !pip or %pip install line in docs/cookbooks/ passes -q right after install (see docs/cookbooks/NOTES.md).
+        language: pygrep
+        entry: '[!%]\s*pip install (?!-q)'
+        files: ^docs/cookbooks/.*\.ipynb$
+
       - id: cookbook-colab-badge
         name: every cookbook has an Open In Colab badge
         description: >-
