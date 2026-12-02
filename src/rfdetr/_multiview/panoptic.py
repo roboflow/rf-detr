@@ -7,9 +7,9 @@
 
 Purpose: Prepare model keypoints and annotated 3D joints for camera pose estimation and rig calibration. Scope: Panoptic
 HD video, calibration and body annotations in the VoxelPose protocol, with oracle box association. Usage: Load
-calibration and frames, obtain per-camera predictions with cached_detections, and pass them to     build_problems for
-one camera or build_observations for the rig. Outputs: Millimetre camera and joint data, per-camera prediction archives,
-and aligned 2D and 3D observations. Failure: Unreadable videos, truncated frame selections and insufficient pose
+calibration and frames, run predict_people on the video of each camera, and pass the results to build_problems for one
+camera or build_observations for the rig. Outputs: Millimetre camera and joint data, per-camera prediction arrays, and
+aligned 2D and 3D observations. Failure: Unreadable videos, truncated frame selections and insufficient pose
 correspondences raise ValueError. Used by: The camera-pose-from-people and rig-self-calibration cookbooks.
 
 Follows VoxelPose's Panoptic protocol (calibration JSON, the ``hdPose3d_stage1_coco19`` bodies, every 12th annotated
@@ -19,25 +19,21 @@ millimetres. Frame ``n`` of the shared-CRF20 HD video of a camera is the 3D anno
 
 from __future__ import annotations
 
-import hashlib
 import json
 from collections.abc import Iterator
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from typing import Any
 
 import numpy as np
 import supervision as sv
 from numpy.typing import NDArray
+from tqdm.auto import tqdm
 
 from rfdetr._multiview.common import Camera, rescale_covariance
 from rfdetr._multiview.pnp import MIN_POINTS, Problem
 from rfdetr._multiview.selfcal import Observations
-from rfdetr.utilities.logger import get_logger
 
 __doctest_requires__ = {"read_frames": ["cv2"]}
-
-logger = get_logger()
 
 #: HD cameras (panel, node) of VoxelPose's Panoptic protocol.
 CAMERAS: tuple[tuple[int, int], ...] = ((0, 12), (0, 6), (0, 23), (0, 13), (0, 3))
@@ -278,7 +274,8 @@ def predict_people(
             out["score"].append(key_points.detection_confidence)
         pending.clear()
 
-    for number, image in read_frames(video, frame_numbers):
+    frames = read_frames(video, frame_numbers)
+    for number, image in tqdm(frames, total=len(set(frame_numbers)), desc=Path(video).stem, unit="frame"):
         pending.append((number, image))
         if len(pending) == batch:
             flush()
@@ -379,68 +376,6 @@ def build_problems(
     if not problems:
         raise ValueError("no problems have enough valid keypoints")
     return problems
-
-
-def cached_detections(
-    model: Any,
-    videos: str | Path,
-    cache: str | Path,
-    frames: list[dict[str, NDArray[Any]]],
-    cameras: tuple[tuple[int, int], ...] = CAMERAS,
-    *,
-    model_cache_key: str,
-) -> list[dict[str, NDArray[Any]]]:
-    """Reuse per-camera predictions by video stem, model key and frame selection.
-
-    Use a fresh cache folder when a video changes under the same name.
-
-    Args:
-        model: Passed to :func:`predict_people`.
-        videos: Folder of the HD videos.
-        cache: Folder of the per-camera archives.
-        frames: Annotated frames to predict in order.
-        cameras: Cameras to read, in result order.
-        model_cache_key: Identity of the effective checkpoint, inference configuration and software.
-
-    Returns:
-        One dictionary of prediction arrays per camera.
-
-    Raises:
-        ValueError: If the model key is empty.
-
-    Examples:
-        >>> cached_detections(None, "videos", "cache", [], model_cache_key="")
-        Traceback (most recent call last):
-        ...
-        ValueError: The prediction cache requires a model identity.
-    """
-    if not model_cache_key:
-        raise ValueError("The prediction cache requires a model identity.")
-    cache = Path(cache)
-    cache.mkdir(parents=True, exist_ok=True)
-    frame_ids = [int(frame["frame"]) for frame in frames]
-    digest = hashlib.sha256(json.dumps([model_cache_key, frame_ids]).encode("utf-8")).hexdigest()[:16]
-    out = []
-    for camera in cameras:
-        video = Path(videos) / video_name(camera)
-        path = cache / f"{video.stem}-{digest}.npz"
-        if path.exists():
-            with np.load(path) as arrays:
-                out.append({name: arrays[name] for name in arrays.files})
-            continue
-        found = predict_people(model, video, frame_ids)
-        # Close the temporary file before publishing the archive, including on Windows.
-        temporary = NamedTemporaryFile(dir=cache, suffix=".tmp", delete=False)
-        pending = Path(temporary.name)
-        try:
-            with temporary:
-                np.savez(temporary, **found)  # type: ignore[arg-type]  # the stub reads a keyword as allow_pickle
-            pending.replace(path)
-        finally:
-            pending.unlink(missing_ok=True)
-        logger.info("camera %s: %d detections", camera, len(found["frame"]))
-        out.append(found)
-    return out
 
 
 def build_observations(

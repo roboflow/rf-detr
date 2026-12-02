@@ -24,6 +24,7 @@ from numpy.typing import NDArray
 from scipy.optimize import least_squares
 from scipy.sparse import lil_matrix
 from scipy.spatial.transform import Rotation
+from tqdm.auto import tqdm
 
 from rfdetr._multiview import pnp
 from rfdetr._multiview.common import (
@@ -646,7 +647,7 @@ def fit_nu(
     normalized = undistort_views(obs, cameras)
     precision = view_precisions(obs, normalized, cameras, weighting, seed)
     logs: dict[float, list[float]] = {nu: [] for nu in nus}
-    for index, rows in enumerate(groups):
+    for index, rows in enumerate(tqdm(groups, desc=f"fit nu, {weighting}", leave=False)):
         measured = normalized[rows]
         rotations, translations, points, used = incremental_init(measured, obs.xy[rows], obs.mask[rows], cameras, index)
         weighted_precision = precision[rows] * used[..., None, None]
@@ -695,7 +696,7 @@ def rig_ladder(
     )
     names = ["ransac", *WEIGHTINGS, *(f"{weighting}+robust" for weighting in WEIGHTINGS if nus and weighting in nus)]
     results: dict[str, list[dict[str, Any]]] = {name: [] for name in names}
-    for index, rows in enumerate(groups):
+    for index, rows in enumerate(tqdm(groups, desc="rig ladder", leave=False)):
         measured = normalized[rows]
         rotations, translations, points, used = incremental_init(measured, obs.xy[rows], obs.mask[rows], cameras, index)
         solutions = {"ransac": (rotations, translations, points)}

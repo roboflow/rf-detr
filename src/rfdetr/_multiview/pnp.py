@@ -24,6 +24,7 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation
+from tqdm.auto import tqdm
 
 from rfdetr._multiview.common import (
     WEIGHTINGS,
@@ -308,7 +309,7 @@ def fit_nu(
         _, centres = pose_errors(np.stack(rotations), np.stack(translations), camera)
         return float(np.mean(np.log10(np.clip(centres, 1e-6, None))))
 
-    return min(nus, key=score)
+    return min(tqdm(nus, desc=f"fit nu, {weighting}", leave=False), key=score)
 
 
 def pose_ladder(
@@ -352,7 +353,7 @@ def pose_ladder(
             confident_start.append(ransac(problem.points[keep], problem.pixels[keep], camera, seed=index))
 
     poses = {"ransac": start, "ransac+confident": confident_start}
-    for weighting in WEIGHTINGS:
+    for weighting in tqdm(WEIGHTINGS, desc="pose ladder", leave=False):
         precisions = _precision(problems, camera, normalized, weighting, seed)
         inputs = list(zip((problem.points for problem in problems), normalized, precisions))
         fitted = [solve(*data, *pose) for data, pose in zip(inputs, start)]
