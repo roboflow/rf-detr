@@ -16,6 +16,7 @@ import supervision as sv
 
 from rfdetr._multiview import panoptic
 from rfdetr._multiview.common import Camera
+from rfdetr._multiview.pnp import rotation
 from tests._markers import _requires_opencv
 
 
@@ -82,6 +83,12 @@ class TestLoadFrames:
         # COCO-17 joint 0 is the nose, Panoptic COCO-19 index 1; x is in mm (cm * 10)
         assert frames[0]["joints"][0, 0, 0] == pytest.approx(10.0)
         assert frames[1]["joints"].shape == (1, 17, 3)
+
+    def test_keeps_sampled_frames_without_bodies_for_rig_windows(self, pose_dir: Path) -> None:
+        """A low-confidence frame keeps its position on the rig's full annotation timeline."""
+        frames = panoptic.load_frames(pose_dir, interval=1, include_empty=True)
+        assert [int(frame["frame"]) for frame in frames] == [1, 2, 3]
+        assert frames[1]["joints"].shape == (0, 17, 3)
 
     def test_interval_skips_files_in_sorted_order(self, pose_dir: Path) -> None:
         """A frame interval of 2 keeps every second file in sorted order."""
@@ -276,3 +283,186 @@ class TestBuildProblems:
         frames, det = scene
         with pytest.raises(ValueError, match="no problems"):
             panoptic.build_problems(frames, camera, det, window=1, min_points=100)
+
+
+class TestBuildObservations:
+    """Stacking the joints that several views see of the same person."""
+
+    @pytest.fixture
+    def rig(self, camera: Camera) -> tuple[list[Camera], list[dict], list[dict]]:
+        """Two cameras, two annotated frames of two people and a perfect detector in each view; the second view misses
+        the first person of the second frame.
+
+        Examples:
+            A pytest fixture, injected by name, so the example is skipped.
+
+            >>> rig  # doctest: +SKIP
+        """
+        second = Camera(
+            intrinsics=camera.intrinsics,
+            distortion=camera.distortion,
+            rotation=rotation(np.array([0.0, 0.15, 0.0])) @ camera.rotation,
+            translation=camera.translation,
+        )
+        base = np.random.default_rng(0).uniform([-200, -500, -100], [200, 500, 100], size=(17, 3))
+        frames = [
+            {
+                "frame": np.int64(12 * frame_index),
+                "joints": np.stack([base + [-600, 0, 0], base + [600, 0, 0]]),
+                "valid": np.ones((2, 17), bool),
+                "ids": np.array([1, 2]),
+            }
+            for frame_index in range(2)
+        ]
+        views = []
+        for view, view_camera in enumerate((camera, second)):
+            detected = {key: [] for key in ("frame", "xy", "confidence", "covariance", "box", "score")}
+            for frame in frames:
+                boxes, _ = panoptic.gt_boxes(frame["joints"], frame["valid"], view_camera)
+                for body in (0, 1):
+                    if view == 1 and frame["frame"] > 0 and body == 0:
+                        continue
+                    detected["frame"].append(frame["frame"])
+                    detected["xy"].append(view_camera.project(frame["joints"][body]))
+                    detected["confidence"].append(np.full(17, 0.8))
+                    detected["covariance"].append(np.tile(np.eye(2), (17, 1, 1)))
+                    detected["box"].append(boxes[body])
+                    detected["score"].append(0.9)
+            views.append({key: np.array(value) for key, value in detected.items()})
+        return [camera, second], frames, views
+
+    def test_keeps_joints_seen_by_two_views_with_their_ground_truth(self, rig) -> None:
+        """Joints seen by both views are kept, each with its 3D ground truth and the detections of both views."""
+        cameras, frames, views = rig
+        observations = panoptic.build_observations(frames, cameras, views)
+        assert len(observations) == 17 * 2 + 17 and observations.mask.all()
+        np.testing.assert_allclose(cameras[1].project(observations.points), observations.xy[:, 1], atol=1e-6)
+
+    def test_a_joint_seen_by_one_view_is_dropped(self, rig) -> None:
+        """A joint that only one view detected gives no correspondence."""
+        cameras, frames, views = rig
+        observations = panoptic.build_observations(frames, cameras, views)
+        assert (observations.mask.sum(1) >= 2).all() and observations.frame.tolist().count(12) == 17
+
+    def test_covariance_is_rescaled_by_the_box_area(self, rig) -> None:
+        """The stored covariance is the model's per-unit-area covariance times the box area fraction."""
+        cameras, frames, views = rig
+        observations = panoptic.build_observations(frames, cameras, views)
+        np.testing.assert_allclose(
+            observations.covariance[:, 0, 0, 0], observations.area[:, 0] / np.prod(panoptic.IMAGE_SIZE)
+        )
+
+    def test_a_keypoint_with_nonfinite_covariance_counts_as_not_seen(self, rig) -> None:
+        """A keypoint with a covariance that is not a number is dropped, so it cannot poison any weighting row."""
+        cameras, frames, views = rig
+        views[1]["covariance"][0, 0] = np.nan
+        observations = panoptic.build_observations(frames, cameras, views)
+        assert len(observations) == 17 * 2 + 17 - 1
+        assert np.isfinite(observations.covariance[observations.mask]).all()
+
+    @pytest.mark.parametrize("field", ["xy", "confidence"])
+    def test_nonfinite_prediction_does_not_count_as_seen(self, rig, field: str) -> None:
+        """Every weighting drops a matched keypoint whose pixel or confidence is nonfinite."""
+        cameras, frames, views = rig
+        views[1][field][0, 0] = np.nan
+        assert len(panoptic.build_observations(frames, cameras, views)) == 50
+
+    def test_requires_an_annotation_frame(self, rig) -> None:
+        """An empty timeline has a contextual error."""
+        cameras, _, views = rig
+        with pytest.raises(ValueError, match="annotated frame"):
+            panoptic.build_observations([], cameras, views)
+
+    def test_requires_one_detection_entry_per_camera(self, rig) -> None:
+        """A mismatched list cannot be mistaken for a camera that missed every prediction."""
+        cameras, frames, views = rig
+        with pytest.raises(ValueError, match="one detection entry per camera"):
+            panoptic.build_observations(frames, cameras, views[:1])
+
+
+class TestCachedDetections:
+    """Running the model once per camera and reusing the saved result."""
+
+    def test_predicts_once_per_camera_and_reuses_the_cache(self, tmp_path: Path, mocker) -> None:
+        """The model runs once for each camera on the first call and not at all on the second, which reads the files."""
+        found = {"frame": np.array([1, 1]), "xy": np.zeros((2, 17, 2))}
+        predict = mocker.patch("rfdetr._multiview.panoptic.predict_people", return_value=found)
+        frames = [{"frame": np.int64(1)}, {"frame": np.int64(13)}]
+        cameras = ((0, 3), (0, 6))
+        for camera in cameras:
+            (tmp_path / panoptic.video_name(camera)).touch()
+        first = panoptic.cached_detections(
+            object(), tmp_path, tmp_path / "cache", frames, cameras, model_cache_key="model"
+        )
+        second = panoptic.cached_detections(
+            object(), tmp_path, tmp_path / "cache", frames, cameras, model_cache_key="model"
+        )
+        assert predict.call_count == 2 and predict.call_args.args[2] == [1, 13]
+        np.testing.assert_array_equal(second[1]["frame"], first[1]["frame"])
+        assert sorted(path.name for path in (tmp_path / "cache").iterdir()) == ["hd_00_03.npz", "hd_00_06.npz"]
+
+    @pytest.mark.parametrize(
+        ("frame", "key", "video_folder"),
+        [
+            pytest.param(2, "first", "videos", id="different-frames"),
+            pytest.param(1, "second", "videos", id="different-model"),
+            pytest.param(1, "first", "other-videos", id="different-video"),
+        ],
+    )
+    def test_changed_input_invalidates_cached_predictions(
+        self, tmp_path: Path, mocker, frame: int, key: str, video_folder: str
+    ) -> None:
+        """The cache key distinguishes the requested frames, checkpoint identity, and source video."""
+        predict = mocker.patch(
+            "rfdetr._multiview.panoptic.predict_people",
+            side_effect=(dict(frame=np.array([1])), dict(frame=np.array([2]))),
+        )
+        cameras = ((0, 3),)
+        video_name = panoptic.video_name(cameras[0])
+        videos = tmp_path / "videos"
+        videos.mkdir()
+        (videos / video_name).write_bytes(b"first video")
+        other = tmp_path / "other-videos"
+        other.mkdir()
+        (other / video_name).write_bytes(b"second video")
+        cache = tmp_path / "cache"
+        panoptic.cached_detections(None, videos, cache, [{"frame": np.int64(1)}], cameras, model_cache_key="first")
+        result = panoptic.cached_detections(
+            None, tmp_path / video_folder, cache, [{"frame": np.int64(frame)}], cameras, model_cache_key=key
+        )
+        assert predict.call_count == 2
+        np.testing.assert_array_equal(result[0]["frame"], [2])
+
+    def test_rebuilds_an_unreadable_cache(self, tmp_path: Path, mocker) -> None:
+        """A truncated archive is replaced by fresh predictions on the next call."""
+        mocker.patch("rfdetr._multiview.panoptic.predict_people", return_value={"frame": np.array([1])})
+        cameras = ((0, 3),)
+        (tmp_path / panoptic.video_name(cameras[0])).touch()
+        cache = tmp_path / "cache"
+        cache.mkdir()
+        (cache / "hd_00_03.npz").write_bytes(b"PK")
+        result = panoptic.cached_detections(
+            None, tmp_path, cache, [{"frame": np.int64(1)}], cameras, model_cache_key="model"
+        )
+        np.testing.assert_array_equal(result[0]["frame"], [1])
+
+    def test_interrupted_write_preserves_the_previous_cache(self, tmp_path: Path, mocker) -> None:
+        """A failed save cannot overwrite a usable archive for the previous request."""
+        mocker.patch("rfdetr._multiview.panoptic.predict_people", return_value={"frame": np.array([1])})
+        cameras = ((0, 3),)
+        (tmp_path / panoptic.video_name(cameras[0])).touch()
+        cache = tmp_path / "cache"
+        frames = [{"frame": np.int64(1)}]
+        panoptic.cached_detections(None, tmp_path, cache, frames, cameras, model_cache_key="first")
+        published = cache / "hd_00_03.npz"
+        saved = published.read_bytes()
+
+        def fail_save(output, **arrays) -> None:
+            Path(output).write_bytes(b"partial")
+            raise OSError("interrupted")
+
+        mocker.patch("rfdetr._multiview.panoptic.np.savez", side_effect=fail_save)
+        with pytest.raises(OSError, match="interrupted"):
+            panoptic.cached_detections(None, tmp_path, cache, frames, cameras, model_cache_key="second")
+        assert published.read_bytes() == saved
+        assert list(cache.iterdir()) == [published]
