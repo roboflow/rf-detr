@@ -105,7 +105,7 @@ train = [
     # falls back internally to the same SciPy solve the matcher would have called, so only speed
     # differs. Measurement evidence: .plans/active/plan-native-linear-assignment.md Phase M3 Item 2.
     # The `>=0.1.0` floor excludes the 0.0.x line, whose sdist compiled against nvcc.
-    "torch-linear-assignment>=0.1.0,<0.2.0",
+    "torch-hungarian>=0.1.0,<0.2.0",
     "roboflow",
 ]
 # Transformer Engine's PyTorch extension needs NVIDIA CUDA and a Linux x86-64 build environment.
