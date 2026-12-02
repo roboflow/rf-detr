@@ -5,15 +5,13 @@
 # ------------------------------------------------------------------------
 """Synthetic camera and scene shared by the multi-view tests."""
 
-# Camera geometry names its rotation R; keep it recognisable.
-
 from __future__ import annotations
 
 import numpy as np
 import pytest
+from scipy.spatial.transform import Rotation
 
 from rfdetr._multiview.common import Camera
-from rfdetr._multiview.pnp import rotation
 
 
 @pytest.fixture
@@ -25,7 +23,7 @@ def camera() -> Camera:
 
         >>> camera  # doctest: +SKIP
     """
-    rotation_matrix = rotation(np.array([0.3, -0.2, 0.1]))
+    rotation_matrix = Rotation.from_rotvec([0.3, -0.2, 0.1]).as_matrix()
     return Camera(
         intrinsics=np.array([[1400.0, 0.0, 960.0], [0.0, 1400.0, 540.0], [0.0, 0.0, 1.0]]),
         distortion=np.array([-0.2, 0.05, 0.001, -0.001, 0.0]),

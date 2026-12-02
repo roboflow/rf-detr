@@ -48,6 +48,7 @@ Keep every notebook as simple and straightforward as it can be: cells that run t
 - **Install with `%pip`.** Write `%pip install ...`, never `!pip install`, so the packages go to the environment of the running kernel.
 - **Run other commands with `!`.** Write `!curl -sSfL --retry 5 -C - -o "{path}" "{url}"` or any other shell command as an IPython `!` line, and put a Python variable in it as `{name}`. Never call `subprocess` or `os.system` from a notebook. `curl -C -` resumes a partial download and does nothing for a finished file, so a download cell needs no existence check.
 - **Prefer other magics to Python helpers** where one fits, for example `%time` or `%%time` to time a cell.
+- **Use a package the project already installs before writing a helper.** Take the device from `rfdetr.config.DEVICE` rather than a `cuda`/`mps`/`cpu` chain, show progress with `tqdm.auto` rather than hand-timed prints, extract an archive with `!tar -xf "{archive}" -C "{folder}"` (rerunning overwrites the same files, so it needs no completion marker), bin values with `pd.qcut`, and read video frames with `supervision`. A notebook that needs a package outside its `%pip install` line adds it there.
 - **A failed `!` command prints its error but does not stop the notebook.** Keep `curl -sS` so the error shows, and expect the next cell to fail if a download did.
 
 ## Removing a notebook

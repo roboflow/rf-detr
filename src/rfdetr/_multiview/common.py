@@ -3,62 +3,35 @@
 # Copyright (c) 2025 Roboflow. All Rights Reserved.
 # Licensed under the Apache License, Version 2.0 [see LICENSE for details]
 # ------------------------------------------------------------------------
-"""Shared primitives of the multi-camera cookbooks: the camera model, the per-keypoint error model and paired
-statistics.
+"""Provide the camera geometry, observation weights and paired statistics for the multi-camera cookbooks.
 
-The camera is a pinhole with OpenCV radial-tangential distortion, in NumPy.
+Purpose: Compare pose and rig fits that use different keypoint weightings. Scope: Pinhole cameras with OpenCV radial-
+tangential distortion, covariance transforms and cluster bootstrap statistics. Usage: Construct a Camera from
+calibration, then project world points or undistort pixels and propagate covariance. Outputs: NumPy coordinates,
+precisions, Student-t weights and paired error summaries. Failure: Camera rejects nonzero intrinsic skew because OpenCV
+ignores it. Projection and undistortion require OpenCV. Used by: The camera-pose and rig self-calibration cookbooks and
+their solvers.
 
 RF-DETR Keypoint's ``key_points.data["covariance"]`` is the inverse of the learned precision, in pixels, **per unit box
 area**: the training loss divides the squared Mahalanobis distance by the normalized area of the target box, so the true
 error covariance in image coordinates is ``covariance * box_area / (width * height)``. :func:`rescale_covariance`
 applies that factor, and every weighting row takes the rescaled covariance.
-
-The statistics compare error ladders: geometric means and a cluster bootstrap of their paired ratio.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 from numpy.typing import NDArray
+from scipy.spatial.transform import Rotation
 
-
-def distort(normalized: NDArray[np.float64], distortion: NDArray[np.float64]) -> NDArray[np.float64]:
-    """Apply OpenCV radial-tangential distortion to normalized coordinates.
-
-    Args:
-        normalized: Undistorted normalized coordinates, shape ``(..., 2)``.
-        distortion: Distortion coefficients ``(k1, k2, p1, p2, k3)``.
-
-    Returns:
-        Distorted normalized coordinates, shape ``(..., 2)``.
-
-    Examples:
-        >>> import numpy as np
-        >>> distort(np.array([0.1, 0.2]), np.zeros(5))
-        array([0.1, 0.2])
-    """
-    radial_1, radial_2, tangential_1, tangential_2, radial_3 = distortion
-    horizontal, vertical = normalized[..., 0], normalized[..., 1]
-    radius_squared = horizontal * horizontal + vertical * vertical
-    radial = 1 + radial_1 * radius_squared + radial_2 * radius_squared**2 + radial_3 * radius_squared**3
-    return np.stack(
-        [
-            horizontal * radial
-            + 2 * tangential_1 * horizontal * vertical
-            + tangential_2 * (radius_squared + 2 * horizontal * horizontal),
-            vertical * radial
-            + tangential_1 * (radius_squared + 2 * vertical * vertical)
-            + 2 * tangential_2 * horizontal * vertical,
-        ],
-        -1,
-    )
+__doctest_requires__ = {("Camera.project", "Camera.undistort"): ["cv2"]}
 
 
 def distort_jacobian(normalized: NDArray[np.float64], distortion: NDArray[np.float64]) -> NDArray[np.float64]:
-    """Return the Jacobian of :func:`distort` with respect to the undistorted coordinates.
+    """Differentiate the radial-tangential distortion map with respect to the undistorted coordinates.
 
     Args:
         normalized: Undistorted normalized coordinates, shape ``(..., 2)``.
@@ -77,17 +50,19 @@ def distort_jacobian(normalized: NDArray[np.float64], distortion: NDArray[np.flo
     horizontal, vertical = normalized[..., 0], normalized[..., 1]
     radius_squared = horizontal * horizontal + vertical * vertical
     radial = 1 + radial_1 * radius_squared + radial_2 * radius_squared**2 + radial_3 * radius_squared**3
-    dradial = radial_1 + 2 * radial_2 * radius_squared + 3 * radial_3 * radius_squared**2
-    jac = np.empty(normalized.shape[:-1] + (2, 2))
-    jac[..., 0, 0] = (
-        radial + 2 * horizontal * horizontal * dradial + 2 * tangential_1 * vertical + 6 * tangential_2 * horizontal
+    radial_derivative = radial_1 + 2 * radial_2 * radius_squared + 3 * radial_3 * radius_squared**2
+    jacobian = np.empty(normalized.shape[:-1] + (2, 2))
+    jacobian[..., 0, 0] = (
+        radial + 2 * horizontal**2 * radial_derivative + 2 * tangential_1 * vertical + 6 * tangential_2 * horizontal
     )
-    jac[..., 0, 1] = 2 * horizontal * vertical * dradial + 2 * tangential_1 * horizontal + 2 * tangential_2 * vertical
-    jac[..., 1, 0] = jac[..., 0, 1]
-    jac[..., 1, 1] = (
-        radial + 2 * vertical * vertical * dradial + 6 * tangential_1 * vertical + 2 * tangential_2 * horizontal
+    jacobian[..., 0, 1] = (
+        2 * horizontal * vertical * radial_derivative + 2 * tangential_1 * horizontal + 2 * tangential_2 * vertical
     )
-    return jac
+    jacobian[..., 1, 0] = jacobian[..., 0, 1]
+    jacobian[..., 1, 1] = (
+        radial + 2 * vertical**2 * radial_derivative + 6 * tangential_1 * vertical + 2 * tangential_2 * horizontal
+    )
+    return jacobian
 
 
 @dataclass(frozen=True)
@@ -107,8 +82,6 @@ class Camera:
         >>> import numpy as np
         >>> camera = Camera(intrinsics=np.array([[100.0, 0, 50], [0, 100, 50], [0, 0, 1]]), distortion=np.zeros(5),
         ...                 rotation=np.eye(3), translation=np.array([0.0, 0.0, 10.0]))
-        >>> camera.project(np.array([[1.0, 2.0, 0.0]]))
-        array([[60., 70.]])
         >>> camera.centre.tolist()
         [0.0, 0.0, -10.0]
     """
@@ -118,10 +91,10 @@ class Camera:
     rotation: NDArray[np.float64]
     translation: NDArray[np.float64]
 
-    @property
-    def extrinsic(self) -> NDArray[np.float64]:
-        """The ``[rotation | translation]`` matrix, shape ``(3, 4)``."""
-        return np.concatenate([self.rotation, self.translation.reshape(3, 1)], axis=1)
+    def __post_init__(self) -> None:
+        """Reject intrinsics with skew, which OpenCV ignores in its projection routines."""
+        if self.intrinsics[0, 1] != 0:
+            raise ValueError("nonzero intrinsic skew is unsupported")
 
     @property
     def centre(self) -> NDArray[np.float64]:
@@ -136,30 +109,38 @@ class Camera:
 
         Returns:
             Pixel coordinates, shape ``(..., 2)``.
-        """
-        cam = points @ self.rotation.T + self.translation
-        distorted = distort(cam[..., :2] / cam[..., 2:3], self.distortion)
-        intrinsics = self.intrinsics
-        return np.stack(
-            [
-                intrinsics[0, 0] * distorted[..., 0] + intrinsics[0, 1] * distorted[..., 1] + intrinsics[0, 2],
-                intrinsics[1, 1] * distorted[..., 1] + intrinsics[1, 2],
-            ],
-            -1,
-        )
 
-    def undistort(self, pixels: NDArray[np.float64], iterations: int = 20) -> NDArray[np.float64]:
-        """Convert pixels to undistorted normalized coordinates by Newton steps on the distortion map.
+        Examples:
+            >>> camera = Camera(np.diag([100.0, 100.0, 1.0]), np.zeros(5), np.eye(3), np.array([0.0, 0.0, 10.0]))
+            >>> camera.project(np.array([1.0, 2.0, 0.0]))
+            array([10., 20.])
+        """
+        import cv2
+
+        output_shape = points.shape[:-1] + (2,)
+        if points.size == 0:
+            return np.empty(output_shape, dtype=np.float64)
+
+        rotation_vector = cv2.Rodrigues(self.rotation)[0]
+        projected = cv2.projectPoints(
+            np.ascontiguousarray(points, dtype=np.float64).reshape(-1, 3),
+            rotation_vector,
+            self.translation,
+            self.intrinsics,
+            self.distortion,
+        )[0]
+        return np.asarray(projected, dtype=np.float64).reshape(output_shape)
+
+    def undistort(self, pixels: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Convert distorted pixels to normalized camera coordinates.
 
         Args:
             pixels: Pixel coordinates, shape ``(..., 2)``.
-            iterations: Newton iterations.
 
         Returns:
             Undistorted normalized coordinates, shape ``(..., 2)``.
 
         Examples:
-            >>> import numpy as np
             >>> camera = Camera(intrinsics=np.array([[100.0, 0, 50], [0, 100, 50], [0, 0, 1]]),
             ...                 distortion=np.array([0.1, 0.0, 0.0, 0.0, 0.0]), rotation=np.eye(3),
             ...                 translation=np.array([0.0, 0.0, 10.0]))
@@ -167,27 +148,39 @@ class Camera:
             >>> bool(np.allclose(camera.undistort(camera.project(point)), point[:, :2] / 10.0))
             True
         """
-        intrinsics = self.intrinsics
-        distorted_y = (pixels[..., 1] - intrinsics[1, 2]) / intrinsics[1, 1]
-        distorted = np.stack(
-            [(pixels[..., 0] - intrinsics[0, 2] - intrinsics[0, 1] * distorted_y) / intrinsics[0, 0], distorted_y], -1
+        import cv2
+
+        if pixels.size == 0:
+            return np.empty(pixels.shape, dtype=np.float64)
+
+        # Set the stopping criteria explicitly to invert distortion more accurately than the default five steps.
+        criteria = (cv2.TERM_CRITERIA_COUNT | cv2.TERM_CRITERIA_EPS, 50, 1e-14)
+        normalized = cv2.undistortPointsIter(
+            np.ascontiguousarray(pixels, dtype=np.float64).reshape(-1, 1, 2),
+            self.intrinsics,
+            self.distortion,
+            np.eye(3),
+            np.eye(3),
+            criteria,
         )
-        normalized = distorted.copy()
-        for _ in range(iterations):
-            step = np.linalg.solve(
-                distort_jacobian(normalized, self.distortion),
-                (distort(normalized, self.distortion) - distorted)[..., None],
-            )
-            normalized = normalized - step[..., 0]
-        return np.asarray(normalized, dtype=np.float64)
+        return np.asarray(normalized, dtype=np.float64).reshape(pixels.shape)
 
     def pixel_jacobian(self, normalized: NDArray[np.float64]) -> NDArray[np.float64]:
-        """Return ``d pixels / d undistorted normalized coordinates`` at ``normalized``, shape ``(..., 2, 2)``."""
-        return np.asarray(
-            np.array([[self.intrinsics[0, 0], self.intrinsics[0, 1]], [0.0, self.intrinsics[1, 1]]])
-            @ distort_jacobian(normalized, self.distortion),
-            dtype=np.float64,
-        )
+        """Differentiate the pixel coordinates with respect to the undistorted coordinates.
+
+        Args:
+            normalized: Undistorted normalized coordinates, shape ``(..., 2)``.
+
+        Returns:
+            Jacobians, shape ``(..., 2, 2)``.
+
+        Examples:
+            >>> camera = Camera(np.diag([100.0, 200.0, 1.0]), np.zeros(5), np.eye(3), np.zeros(3))
+            >>> camera.pixel_jacobian(np.zeros(2)).tolist()
+            [[100.0, 0.0], [0.0, 200.0]]
+        """
+        focal_lengths = np.diag(self.intrinsics)[:2]
+        return np.diag(focal_lengths) @ distort_jacobian(normalized, self.distortion)
 
 
 #: Median of a chi-square variable with two degrees of freedom: the median squared Mahalanobis distance of a
@@ -199,6 +192,48 @@ FLOOR: float = 0.25
 #: per-keypoint findable probability, the confidence a standard pose model offers; ``permuted`` is the control that
 #: keeps the covariances and breaks which keypoint gets which.
 WEIGHTINGS: tuple[str, ...] = ("unweighted", "confidence", "isotropic", "covariance", "permuted")
+
+
+def rotation_error(rotations: NDArray[np.float64], reference_rotations: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Measure the angular error between estimated and reference rotations.
+
+    Args:
+        rotations: Estimated rotation matrices, shape ``(..., 3, 3)``.
+        reference_rotations: Reference matrices with broadcastable leading dimensions.
+
+    Returns:
+        Angles of the relative rotations, in degrees, with the broadcast leading shape.
+
+    Examples:
+        >>> quarter_turn = Rotation.from_euler("z", 90, degrees=True).as_matrix()
+        >>> round(float(rotation_error(quarter_turn, np.eye(3))), 6)
+        90.0
+    """
+    relative = rotations @ np.swapaxes(reference_rotations, -1, -2)
+    if relative.size == 0:
+        return np.empty(relative.shape[:-2], dtype=np.float64)
+    angles = Rotation.from_matrix(relative.reshape(-1, 3, 3)).magnitude()
+    return np.asarray(np.degrees(angles), dtype=np.float64).reshape(relative.shape[:-2])
+
+
+def student_t_weight(distance: NDArray[np.float64], nu: float) -> NDArray[np.float64]:
+    """Downweight outlying reprojection errors for one problem using the Student-t model.
+
+    Args:
+        distance: Squared Mahalanobis distances of the used observations, shape ``(m,)``.
+        nu: Finite Student-t degrees of freedom.
+
+    Returns:
+        One weight per distance, with the scale estimated from the median distance.
+
+    Examples:
+        >>> student_t_weight(np.zeros(2), nu=2.0)
+        array([2., 2.])
+    """
+    if distance.size == 0:
+        return np.empty(0, dtype=np.float64)
+    scale = float(max(np.median(distance) / CHI2_MEDIAN, 1e-12))
+    return (nu + 2) / (nu + distance / scale)
 
 
 def rescale_covariance(
@@ -251,7 +286,7 @@ def permuted_covariance(
 
     Examples:
         >>> import numpy as np
-        >>> covariance = np.stack([np.eye(2) * v for v in (1.0, 2.0, 3.0, 4.0)])
+        >>> covariance = np.stack([np.eye(2) * variance for variance in (1.0, 2.0, 3.0, 4.0)])
         >>> shuffled = permuted_covariance(covariance, np.ones(4), np.array([0, 0, 1, 1]))
         >>> sorted(shuffled[:2, 0, 0].tolist()), sorted(shuffled[2:, 0, 0].tolist())
         ([1.0, 2.0], [3.0, 4.0])
@@ -358,13 +393,27 @@ def geometric_mean(errors: NDArray[np.float64]) -> float:
     return float(10 ** np.mean(np.log10(errors)))
 
 
+class PairedRatio(NamedTuple):
+    """Summarize a paired error ratio and its confidence interval.
+
+    Attributes:
+        ratio: Ratio of the geometric means of the paired errors.
+        low: Lower endpoint of the 95% confidence interval.
+        high: Upper endpoint of the 95% confidence interval.
+    """
+
+    ratio: float
+    low: float
+    high: float
+
+
 def paired_ratio(
     first: NDArray[np.float64],
     second: NDArray[np.float64],
     clusters: NDArray[Any],
     rounds: int = 1000,
     seed: int = 0,
-) -> dict[str, float | tuple[float, float]]:
+) -> PairedRatio:
     """Return the ratio of the geometric means of paired errors with a 95% cluster-bootstrap interval.
 
     Problems of one frame share the same people, so the bootstrap resamples whole clusters, not single problems.
@@ -377,24 +426,26 @@ def paired_ratio(
         seed: Seed of the resampling.
 
     Returns:
-        ``{"ratio": ..., "ci": (low, high)}``. A ratio below one means ``first`` is better; the difference counts
-        when the interval excludes one.
+        The ratio and the lower and upper confidence limits. A ratio below one favors ``first``. The difference
+        counts when the interval excludes one.
 
     Examples:
-        >>> first = np.array([1.0, 2.0, 1.5, 2.5]); second = 2 * first
+        >>> first = np.array([1.0, 2.0, 1.5, 2.5])
+        >>> second = 2 * first
         >>> out = paired_ratio(first, second, np.array([0, 0, 1, 1]), rounds=50)
-        >>> round(out["ratio"], 6), tuple(round(q, 6) for q in out["ci"])
-        (0.5, (0.5, 0.5))
+        >>> round(out.ratio, 6), round(out.low, 6), round(out.high, 6)
+        (0.5, 0.5, 0.5)
     """
     keys, inverse = np.unique(clusters, return_inverse=True)
     counts = np.bincount(inverse, minlength=len(keys))
     draws = np.random.default_rng(seed).integers(0, len(keys), (rounds, len(keys)))
     delta = np.bincount(inverse, weights=np.log10(first) - np.log10(second), minlength=len(keys))
     boot = delta[draws].sum(1) / counts[draws].sum(1)
-    return {
-        "ratio": float(10 ** (delta.sum() / counts.sum())),
-        "ci": (float(10 ** np.quantile(boot, 0.025)), float(10 ** np.quantile(boot, 0.975))),
-    }
+    return PairedRatio(
+        ratio=float(10 ** (delta.sum() / counts.sum())),
+        low=float(10 ** np.quantile(boot, 0.025)),
+        high=float(10 ** np.quantile(boot, 0.975)),
+    )
 
 
 def paired_ratio_text(first: NDArray[np.float64], second: NDArray[np.float64], clusters: NDArray[Any]) -> str:
@@ -405,9 +456,7 @@ def paired_ratio_text(first: NDArray[np.float64], second: NDArray[np.float64], c
         '0.50 [0.50, 0.50]'
     """
     result = paired_ratio(first, second, clusters)
-    interval = result["ci"]
-    assert isinstance(interval, tuple)
-    return f"{result['ratio']:.2f} [{interval[0]:.2f}, {interval[1]:.2f}]"
+    return f"{result.ratio:.2f} [{result.low:.2f}, {result.high:.2f}]"
 
 
 def paired_error_summary(
@@ -418,21 +467,21 @@ def paired_error_summary(
     Examples:
         >>> rows = {"first": np.array([1.0, 2.0]), "reference": np.array([2.0, 4.0])}
         >>> summary = paired_error_summary(rows, "reference", np.array([0, 1]), "centre")
+        >>> list(summary[0])
+        ['row', 'centre', 'ratio to reference', 'ci low', 'ci high']
         >>> round(summary[0]["ratio to reference"], 2)
         0.5
     """
     table: list[dict[str, str | float]] = []
     for name, errors in rows.items():
         result = paired_ratio(errors, rows[reference], clusters)
-        ratio, interval = result["ratio"], result["ci"]
-        assert isinstance(ratio, float) and isinstance(interval, tuple)
         table.append(
             {
                 "row": name,
                 metric: geometric_mean(errors),
-                f"ratio to {reference}": ratio,
-                "ci low": interval[0],
-                "ci high": interval[1],
+                f"ratio to {reference}": result.ratio,
+                "ci low": result.low,
+                "ci high": result.high,
             }
         )
     return table
