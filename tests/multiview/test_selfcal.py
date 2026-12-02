@@ -7,9 +7,12 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
+from rfdetr._multiview import selfcal
 from rfdetr._multiview.common import WEIGHTINGS, Camera
 from rfdetr._multiview.pnp import rotation
 from rfdetr._multiview.selfcal import (
@@ -30,8 +33,11 @@ from rfdetr._multiview.selfcal import (
 )
 from tests._markers import _requires_opencv
 
+#: Cameras in the synthetic reconstruction.
 VIEWS = 4
+#: Shared focal lengths and principal point in pixels.
 INTRINSICS = np.array([[1400.0, 0.0, 960.0], [0.0, 1400.0, 540.0], [0.0, 0.0, 1.0]])
+#: Brown–Conrady coefficients shared by the synthetic cameras.
 DISTORTION = np.array([-0.1, 0.02, 0.0, 0.0, 0.0])
 
 
@@ -251,6 +257,14 @@ class TestBundleAdjust:
         precision[0, 1:] = 0.0
         assert np.isnan(bundle_adjust(normalized, precision, *start)[2][0]).all()
 
+    def test_all_inactive_points_keep_the_initial_cameras(self, problem: tuple) -> None:
+        """When no joint has two used views, return unchanged cameras and no finite points."""
+        _, _, normalized, precision, start = problem
+        rotations, translations, points = bundle_adjust(normalized, np.zeros_like(precision), *start)
+        np.testing.assert_array_equal(rotations, start[0])
+        np.testing.assert_array_equal(translations, start[1])
+        assert np.isnan(points).all()
+
     def test_infinite_nu_is_the_plain_fit(self, problem: tuple) -> None:
         """With infinite degrees of freedom the robust fit changes nothing and returns the starting rotations."""
         _, _, normalized, precision, start = problem
@@ -280,6 +294,12 @@ class TestRigErrors:
         assert errors["scale"] == pytest.approx(0.0, abs=1e-6)
         assert np.abs(errors["joints"]).max() < 1e-6
 
+    def test_collinear_centres_refuse_ambiguous_alignment(self, rig: tuple[list[Camera], np.ndarray]) -> None:
+        """Two camera centres do not determine the rotation about their baseline."""
+        cameras, points = rig
+        with pytest.raises(ValueError, match="non-collinear camera centres"):
+            rig_errors(*_gauge_frame(cameras[:2], points), cameras[:2], points)
+
 
 class TestWindowRows:
     """Grouping correspondences into problems of consecutive frames."""
@@ -300,6 +320,16 @@ class TestWindowRows:
         mask[:, 0] = False
         assert window_rows(Observations(**{**obs.__dict__, "mask": mask}), 5) == []
 
+    def test_annotations_define_boundaries_and_exclude_the_tail(self, rig: tuple[list[Camera], np.ndarray]) -> None:
+        """A missing correspondence frame does not compress the timeline, and a short final window is excluded."""
+        cameras, points = rig
+        obs = _observations(cameras, points, frames=5)
+        timeline = np.array([0, 12, 24, 36, 48])
+        keep = obs.frame != 12
+        obs = Observations(**{name: value[keep] for name, value in vars(obs).items()})
+        groups = window_rows(obs, 2, frame_ids=timeline)
+        assert [np.unique(obs.frame[group]).tolist() for group in groups] == [[0], [24, 36]]
+
 
 @_requires_opencv
 class TestIncrementalInit:
@@ -313,6 +343,25 @@ class TestIncrementalInit:
         rotations, translations, estimate, used = incremental_init(normalized, obs.xy, obs.mask, cameras)
         assert used.all() and np.linalg.norm(translations[1]) == pytest.approx(1.0)
         assert rig_errors(rotations, translations, estimate, cameras, points)["rotation"] < 2.0
+
+    def test_pnp_fallback_omits_negative_depth_baseline_points(
+        self, rig: tuple[list[Camera], np.ndarray], mocker
+    ) -> None:
+        """A point behind the first two cameras is excluded even from fallback PnP."""
+        cameras, _ = rig
+        positive = np.array([[0.1, 0.1, 3.0]] * 7)
+        baseline_points = np.concatenate((positive, [[0.1, 0.1, -3.0]]))
+        normalized = np.zeros((8, 3, 2))
+        normalized[:, 2, 0] = np.arange(8)
+        mocker.patch(
+            "rfdetr._multiview.selfcal.essential_pose",
+            return_value=(np.eye(3), np.array([1.0, 0.0, 0.0]), np.zeros(8, dtype=bool)),
+        )
+        mocker.patch("rfdetr._multiview.selfcal.triangulate", return_value=baseline_points)
+        pnp = mocker.patch("rfdetr._multiview.selfcal.pnp.ransac", return_value=(np.eye(3)[None], np.zeros((1, 3))))
+        incremental_init(normalized, normalized, np.ones((8, 3), dtype=bool), cameras[:3])
+        np.testing.assert_array_equal(pnp.call_args.args[0][0], positive)
+        np.testing.assert_array_equal(pnp.call_args.args[1][0][:, 0], np.arange(7))
 
 
 @_requires_opencv
@@ -330,8 +379,60 @@ class TestRigLadder:
         assert out["frame"].tolist() == [obs.frame[group[0]] for group in groups]
         assert np.nanmax(out["rotation"]["covariance"]) < 1.0
 
-    def test_fit_nu_returns_one_of_the_candidates(self, rig: tuple[list[Camera], np.ndarray]) -> None:
-        """Fitting the degrees of freedom returns one of the offered candidates."""
+    def test_ladder_excludes_out_of_split_covariances(self, rig: tuple[list[Camera], np.ndarray]) -> None:
+        """A covariance change in the unused block cannot change the permutation-control score."""
         cameras, points = rig
         obs = _observations(cameras, points, noise=0.3, frames=10)
-        assert fit_nu(obs, cameras, window_rows(obs, 5)[:1], "unweighted", nus=(1.0, 4.0)) in (1.0, 4.0)
+        fit, unused = window_rows(obs, 5)
+        changed = obs.covariance.copy()
+        changed[unused, 0] *= np.linspace(1.0, 100.0, len(unused))[:, None, None]
+        before = rig_ladder(obs, cameras, [fit])["centre"]["permuted"]
+        after = rig_ladder(replace(obs, covariance=changed), cameras, [fit])["centre"]["permuted"]
+        np.testing.assert_array_equal(before, after)
+
+    def test_tuning_excludes_out_of_split_covariances(self, rig: tuple[list[Camera], np.ndarray], mocker) -> None:
+        """Changing only unused covariances must leave the precision passed to the fit unchanged."""
+        cameras, points = rig
+        obs = _observations(cameras, points, noise=0.3, frames=10)
+        fit, unused = window_rows(obs, 5)
+        changed = obs.covariance.copy()
+        changed[unused, 0] *= np.linspace(1.0, 100.0, len(unused))[:, None, None]
+        adjust = mocker.spy(selfcal, "bundle_adjust")
+        fit_nu(obs, cameras, [fit], "permuted", nus=(np.inf,))
+        before = adjust.call_args.args[1]
+        fit_nu(replace(obs, covariance=changed), cameras, [fit], "permuted", nus=(np.inf,))
+        np.testing.assert_array_equal(before, adjust.call_args.args[1])
+
+    def test_covariance_weighting_reduces_the_effect_of_a_directional_outlier(
+        self, rig: tuple[list[Camera], np.ndarray]
+    ) -> None:
+        """Anisotropic covariance suppresses the contaminated axis and improves the camera-centre error."""
+        cameras, points = rig
+        obs = _observations(cameras, points, noise=0.3, frames=5)
+        xy, covariance = obs.xy.copy(), obs.covariance.copy()
+        xy[:45, 2, 0] += 12.0
+        covariance[:45, 2, 0, 0] = 144.0
+        confidence = obs.confidence.copy()
+        confidence[:45, 2] = 0.1
+        obs = replace(obs, xy=xy, covariance=covariance, confidence=confidence)
+        scores = rig_ladder(obs, cameras, window_rows(obs, 5))["centre"]
+        assert scores["covariance"][0] < scores["unweighted"][0]
+
+    def test_fit_nu_uses_mean_log_error_across_groups(self, rig: tuple[list[Camera], np.ndarray], mocker) -> None:
+        """The candidate with the best geometric mean wins even when it loses on arithmetic mean."""
+        cameras, points = rig
+        obs = _observations(cameras, points, frames=10)
+        groups = window_rows(obs, 5)
+        mocker.patch("rfdetr._multiview.selfcal.bundle_adjust", return_value=(None, None, None))
+        mocker.patch("rfdetr._multiview.selfcal.bundle_robust", return_value=(None, None, None))
+        mocker.patch("rfdetr._multiview.selfcal.rig_errors", side_effect=[{"centre": v} for v in (4, 1, 4, 9)])
+        assert fit_nu(obs, cameras, groups, "unweighted", nus=(1.0, 4.0)) == 4.0
+
+    def test_empty_fit_raises_instead_of_selecting_an_unfitted_parameter(
+        self, rig: tuple[list[Camera], np.ndarray]
+    ) -> None:
+        """An empty fitting split must give a clear error instead of choosing the first candidate."""
+        cameras, points = rig
+        obs = _observations(cameras, points, frames=10)
+        with pytest.raises(ValueError, match="at least one fitting window"):
+            fit_nu(obs, cameras, [], "unweighted")

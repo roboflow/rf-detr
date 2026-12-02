@@ -395,3 +395,44 @@ def paired_ratio(
         "ratio": float(10 ** (delta.sum() / counts.sum())),
         "ci": (float(10 ** np.quantile(boot, 0.025)), float(10 ** np.quantile(boot, 0.975))),
     }
+
+
+def paired_ratio_text(first: NDArray[np.float64], second: NDArray[np.float64], clusters: NDArray[Any]) -> str:
+    """Format the ratio and bootstrap interval of paired errors as a table cell.
+
+    Examples:
+        >>> paired_ratio_text(np.array([1.0, 2.0]), np.array([2.0, 4.0]), np.array([0, 1]))
+        '0.50 [0.50, 0.50]'
+    """
+    result = paired_ratio(first, second, clusters)
+    interval = result["ci"]
+    assert isinstance(interval, tuple)
+    return f"{result['ratio']:.2f} [{interval[0]:.2f}, {interval[1]:.2f}]"
+
+
+def paired_error_summary(
+    rows: dict[str, NDArray[np.float64]], reference: str, clusters: NDArray[Any], metric: str
+) -> list[dict[str, str | float]]:
+    """Summarize each method's geometric mean and paired ratio to a reference.
+
+    Examples:
+        >>> rows = {"first": np.array([1.0, 2.0]), "reference": np.array([2.0, 4.0])}
+        >>> summary = paired_error_summary(rows, "reference", np.array([0, 1]), "centre")
+        >>> round(summary[0]["ratio to reference"], 2)
+        0.5
+    """
+    table: list[dict[str, str | float]] = []
+    for name, errors in rows.items():
+        result = paired_ratio(errors, rows[reference], clusters)
+        ratio, interval = result["ratio"], result["ci"]
+        assert isinstance(ratio, float) and isinstance(interval, tuple)
+        table.append(
+            {
+                "row": name,
+                metric: geometric_mean(errors),
+                f"ratio to {reference}": ratio,
+                "ci low": interval[0],
+                "ci high": interval[1],
+            }
+        )
+    return table

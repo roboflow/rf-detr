@@ -17,7 +17,7 @@ taken after the similarity that maps the estimated camera centres onto the calib
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from typing import Any
 
 import numpy as np
@@ -214,7 +214,11 @@ def mahalanobis(
 
 def undistort_views(obs: Observations, cameras: list[Camera]) -> NDArray[np.float64]:
     """Return the undistorted normalized observations of every view, shape ``(N, V, 2)``; zero where unseen."""
-    return np.stack([camera.undistort(obs.xy[:, view]) for view, camera in enumerate(cameras)], 1)
+    normalized = np.zeros_like(obs.xy)
+    for view, camera in enumerate(cameras):
+        seen = obs.mask[:, view]
+        normalized[seen, view] = camera.undistort(obs.xy[seen, view])
+    return normalized
 
 
 def view_precisions(
@@ -336,10 +340,15 @@ def incremental_init(
     first = triangulate(normalized[:, :2], unit[:, :2], _extrinsics(rotations[:2], translations[:2]))
     inlier = np.zeros(len(mask), bool)
     inlier[rows[inliers]] = True
+    # The fallback may use essential-matrix outliers, but must keep positive depth in both baseline cameras.
+    baseline_depth = first @ rotations[:2, 2].T + translations[:2, 2]
+    supported = pair & np.isfinite(first).all(1) & (baseline_depth > 0).all(1)
     for view in range(2, views):
-        seen = inlier & mask[:, view]
+        seen = inlier & supported & mask[:, view]
         if seen.sum() < pnp.MIN_POINTS:
-            seen = pair & mask[:, view]
+            seen = supported & mask[:, view]
+        if seen.sum() < pnp.MIN_POINTS:
+            raise ValueError(f"Camera {view} has too few positive-depth baseline points for PnP.")
         view_rotations, view_translations = pnp.ransac([first[seen]], [pixels[seen, view]], cameras[view])
         rotations[view], translations[view] = view_rotations[0], view_translations[0]
     points = triangulate(normalized, unit, _extrinsics(rotations, translations))
@@ -448,6 +457,8 @@ def bundle_adjust(
     """
     used = np.abs(precision).sum((-1, -2)) > 0
     active = used.sum(1) >= 2
+    if not active.any():
+        return rotations.copy(), translations.copy(), np.full_like(points, np.nan)
     precision = precision * active[:, None, None, None]
     rotations, translations, points = (
         rotations.copy(),
@@ -511,7 +522,10 @@ def bundle_robust(
     used = np.abs(precision).sum((-1, -2)) > 0
     for _ in range(iterations):
         distance = mahalanobis(points, normalized, precision, _extrinsics(rotations, translations))
-        scale = np.median(distance[used & np.isfinite(distance)]) / CHI2_MEDIAN
+        observed = distance[used & np.isfinite(distance)]
+        if not observed.size:
+            break
+        scale = np.median(observed) / CHI2_MEDIAN
         weight = (nu + 2) / (nu + distance / max(scale, 1e-12))
         weight = np.where(np.isfinite(weight), weight, 1.0)  # points left out of the fit
         rotations, translations, points = bundle_adjust(
@@ -543,6 +557,9 @@ def rig_errors(
     """
     centres = -np.einsum("vji,vj->vi", rotations, translations)
     reference = np.stack([camera.centre for camera in cameras])
+    # Centre-only alignment cannot determine rotation about a line shared by all camera centres.
+    if min(np.linalg.matrix_rank(centres - centres[0]), np.linalg.matrix_rank(reference - reference[0])) < 2:
+        raise ValueError("Rig scoring requires non-collinear camera centres.")
     alignment_scale, alignment_rotation, alignment_translation = similarity_align(centres, reference)
     unit = np.linalg.norm(centres[1] - centres[0]) / np.linalg.norm(reference[1] - reference[0])
     return {
@@ -561,7 +578,9 @@ def rig_errors(
     }
 
 
-def window_rows(obs: Observations, window: int, min_points: int = pnp.MIN_POINTS) -> list[NDArray[np.int64]]:
+def window_rows(
+    obs: Observations, window: int, min_points: int = pnp.MIN_POINTS, *, frame_ids: NDArray[np.int64] | None = None
+) -> list[NDArray[np.int64]]:
     """Return the rows of each bundle-adjustment problem: ``window`` consecutive annotated frames each.
 
     A window qualifies when the incremental start can run: at least :data:`MIN_PAIR_POINTS` rows seen by views 0 and
@@ -572,12 +591,20 @@ def window_rows(obs: Observations, window: int, min_points: int = pnp.MIN_POINTS
         obs: The correspondences.
         window: Annotated frames per problem.
         min_points: Fewest rows each other view shares with views 0 and 1.
+        frame_ids: Sorted annotated timeline, including frames without correspondences. Defaults to observed frame IDs.
 
     Returns:
         One row-index array per qualifying window, in time order.
     """
-    position = np.searchsorted(np.unique(obs.frame), obs.frame) // window
-    seen, base = obs.mask.sum(1) >= 2, obs.mask[:, 0] & obs.mask[:, 1]
+    if window < 1:
+        raise ValueError("Window size must be positive.")
+    timeline = np.unique(obs.frame) if frame_ids is None else frame_ids
+    position = np.searchsorted(timeline, obs.frame)
+    if np.any(position >= len(timeline)) or not np.array_equal(timeline[position], obs.frame):
+        raise ValueError("The annotated timeline must contain every observed frame.")
+    seen = (obs.mask.sum(1) >= 2) & (position < len(timeline) // window * window)
+    position = position // window
+    base = obs.mask[:, 0] & obs.mask[:, 1]
     out = []
     for group in np.unique(position[seen]):
         rows = np.flatnonzero(seen & (position == group))
@@ -585,6 +612,13 @@ def window_rows(obs: Observations, window: int, min_points: int = pnp.MIN_POINTS
         if base[rows].sum() >= MIN_PAIR_POINTS and (shared >= min_points).all():
             out.append(rows)
     return out
+
+
+def _select_windows(obs: Observations, groups: list[NDArray[np.int64]]) -> tuple[Observations, list[NDArray[np.int64]]]:
+    """Restrict observations and remap window indices before estimating any split-specific weights."""
+    selected = np.unique(np.concatenate(groups)) if groups else np.empty(0, dtype=np.int64)
+    subset = Observations(**{field.name: getattr(obs, field.name)[selected] for field in fields(obs)})
+    return subset, [np.searchsorted(selected, rows) for rows in groups]
 
 
 def _start(
@@ -614,6 +648,9 @@ def fit_nu(
     Returns:
         The candidate with the lowest mean log10 camera-centre error.
     """
+    if not groups:
+        raise ValueError("Student-t tuning needs at least one fitting window.")
+    obs, groups = _select_windows(obs, groups)
     normalized = undistort_views(obs, cameras)
     precision = view_precisions(obs, normalized, cameras, weighting, seed)
     logs: dict[float, list[float]] = {nu: [] for nu in nus}
@@ -651,8 +688,13 @@ def rig_ladder(
         ``{metric: {row: (S,)}}`` for :data:`METRICS`, plus ``frame`` ``(S,)`` (first frame of each problem) and
         ``points`` ``(S,)`` (3D points of each problem).
     """
+    obs, groups = _select_windows(obs, groups)
     normalized = undistort_views(obs, cameras)
-    precisions = {weighting: view_precisions(obs, normalized, cameras, weighting, seed) for weighting in WEIGHTINGS}
+    precisions = (
+        {weighting: view_precisions(obs, normalized, cameras, weighting, seed) for weighting in WEIGHTINGS}
+        if groups
+        else {}
+    )
     names = ["ransac", *WEIGHTINGS, *(f"{weighting}+robust" for weighting in WEIGHTINGS if nus and weighting in nus)]
     results: dict[str, list[dict[str, Any]]] = {name: [] for name in names}
     for index, rows in enumerate(groups):
