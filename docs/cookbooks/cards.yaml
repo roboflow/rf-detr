@@ -10,7 +10,7 @@ cards:
     labels: [INFERENCE, CPU]
     version: v1.13.0
     author: Borda
-    description: "Recover the extrinsics of a multi-camera rig from people's keypoints alone by bundle adjustment weighted with RF-DETR's findable probability or covariance, and compare with the unweighted and robust standard on CMU Panoptic."
+    description: "Recover the extrinsics of a multi-camera rig from people's keypoints with oracle cross-view association by bundle adjustment weighted with RF-DETR's findable probability or covariance, and compare with the unweighted and robust standard on CMU Panoptic."
   - href: tta-ablation-study/
     name: "TTA Ablation for One RF-DETR Size: Zoom Range, Antialiasing and Masks"
     labels: [INFERENCE, SEGMENTATION, COCO2017, CUDA]
