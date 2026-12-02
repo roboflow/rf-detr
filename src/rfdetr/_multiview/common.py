@@ -153,15 +153,8 @@ class Camera:
         if pixels.size == 0:
             return np.empty(pixels.shape, dtype=np.float64)
 
-        # Set the stopping criteria explicitly to invert distortion more accurately than the default five steps.
-        criteria = (cv2.TERM_CRITERIA_COUNT | cv2.TERM_CRITERIA_EPS, 50, 1e-14)
-        normalized = cv2.undistortPointsIter(
-            np.ascontiguousarray(pixels, dtype=np.float64).reshape(-1, 1, 2),
-            self.intrinsics,
-            self.distortion,
-            np.eye(3),
-            np.eye(3),
-            criteria,
+        normalized = cv2.undistortPoints(
+            np.ascontiguousarray(pixels, dtype=np.float64).reshape(-1, 1, 2), self.intrinsics, self.distortion
         )
         return np.asarray(normalized, dtype=np.float64).reshape(pixels.shape)
 
