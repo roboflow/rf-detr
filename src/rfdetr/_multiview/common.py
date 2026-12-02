@@ -157,13 +157,8 @@ class Camera:
         if pixels.size == 0:
             return np.empty(pixels.shape, dtype=np.float64)
 
-        normalized = cv2.undistortPointsIter(
-            np.ascontiguousarray(pixels, dtype=np.float64).reshape(-1, 1, 2),
-            self.intrinsics,
-            self.distortion,
-            None,
-            None,
-            (cv2.TERM_CRITERIA_COUNT | cv2.TERM_CRITERIA_EPS, 100, 1e-12),
+        normalized = cv2.undistortPoints(
+            np.ascontiguousarray(pixels, dtype=np.float64).reshape(-1, 1, 2), self.intrinsics, self.distortion
         )
         return np.asarray(normalized, dtype=np.float64).reshape(pixels.shape)
 
