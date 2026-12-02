@@ -102,8 +102,8 @@ class PredictionContext:
     batch_size: int | None = None
     max_batch_size: int | None = None
     antialias: bool = False
-    # The side a snapshot enforces on every batch (an optimized native snapshot), or ``None`` when any shape runs.
-    fixed_resolution: int | None = None
+    # The side length or (height, width) an optimized native snapshot enforces, or None for any shape.
+    fixed_resolution: int | tuple[int, int] | None = None
 
 
 def _tensor_to_source_array(image: torch.Tensor) -> np.ndarray[Any, Any]:
@@ -1561,7 +1561,11 @@ def _prepare_batch(
             if isinstance(img, Image.Image):
                 mode = "L" if context.config.num_channels == 1 else "RGB"
                 if img.mode != mode:
-                    img = img.convert(mode)
+                    # ``convert`` clips 16-bit grayscale to white; scale it to 8 bits first. The import
+                    # stays local so importing this module never pulls in the dataset package.
+                    from rfdetr.datasets._pillow_worker import to_8bit_grayscale
+
+                    img = to_8bit_grayscale(img).convert(mode)
             pil_image = isinstance(img, Image.Image)
             source_array: np.ndarray[Any, Any] | None = None
             if include_source_image:
