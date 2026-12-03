@@ -61,6 +61,21 @@ class TestCamera:
         """The camera centre, mapped into the camera frame, lands on the origin."""
         np.testing.assert_allclose(camera.rotation @ camera.centre + camera.translation, 0.0, atol=1e-9)
 
+    @_requires_opencv
+    def test_undistort_rejects_an_inaccurate_inverse(
+        self, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+    ) -> None:
+        """Strong monotonic distortion must not silently return OpenCV's unconverged iterate."""
+        import cv2
+
+        monkeypatch.setattr(
+            cv2, "undistortPointsIter", mocker.Mock(return_value=np.array([[[2.82, 0.0]]])), raising=False
+        )
+        camera = Camera(np.eye(3), np.array([2.0, 0.0, 0.0, 0.0, 0.0]), np.eye(3), np.zeros(3))
+        pixel = camera.project(np.array([1.0, 0.0, 1.0]))
+        with pytest.raises(ValueError, match="undistortion did not converge"):
+            camera.undistort(pixel)
+
     def test_rejects_nonzero_intrinsic_skew(self, camera: Camera) -> None:
         """A camera with nonzero intrinsic skew is rejected."""
         intrinsics = camera.intrinsics.copy()
@@ -222,9 +237,9 @@ class TestPermutedCovariance:
 
     def test_rescales_to_the_receivers_box_area(self) -> None:
         """A shuffled covariance is rescaled to the box area of the keypoint that receives it."""
-        covariance = np.stack([np.eye(2), 4 * np.eye(2)])
-        out = permuted_covariance(covariance, np.array([1.0, 4.0]), np.zeros(2, dtype=int), seed=1)
-        np.testing.assert_allclose(out[:, 0, 0] / np.array([1.0, 4.0]), [1.0, 1.0])
+        covariance = np.stack([np.eye(2), 12 * np.eye(2)])
+        out = permuted_covariance(covariance, np.array([1.0, 4.0]), np.zeros(2, dtype=int), seed=3)
+        np.testing.assert_allclose(out, np.stack([3 * np.eye(2), 4 * np.eye(2)]))
 
 
 class TestNormalizedPrecision:
@@ -289,7 +304,7 @@ class TestDrawCovarianceEllipses:
         draw_covariance_ellipses(axes, np.array([[10.0, 20.0]]), covariance, level=1.0)
         ellipse = axes.patches[0]
         assert (ellipse.width, ellipse.height) == pytest.approx((4.0, 2.0))
-        assert ellipse.angle == pytest.approx(45.0)
+        assert ellipse.angle % 180.0 == pytest.approx(45.0)
         assert tuple(ellipse.center) == (10.0, 20.0)
         plt.close("all")
 

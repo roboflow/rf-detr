@@ -126,7 +126,7 @@ def triangulate(
         extrinsics: Camera ``[rotation | translation]`` matrices, shape ``(V, 3, 4)``.
 
     Returns:
-        Points, shape ``(N, 3)``; NaN for points seen by fewer than two views.
+        Points, shape ``(N, 3)``; NaN for points without a fit in front of at least two used views and behind none.
 
     Examples:
         >>> extrinsics = np.stack((np.eye(3, 4), np.eye(3, 4)))
@@ -160,7 +160,13 @@ def triangulate(
             difference = _reprojection(point[None], measurements[None], views)[0]
             return np.asarray(root_transpose @ difference[..., None]).ravel()
 
-        points[index] = least_squares(residual, start, method="lm").x
+        fitted = least_squares(residual, start, method="lm").x
+        depth_rows = views[:, 2, :3]
+        depth_offsets = views[:, 2, 3]
+        if np.all(depth_rows @ fitted + depth_offsets > 0):
+            points[index] = fitted
+        elif np.all(depth_rows @ start + depth_offsets > 0):
+            points[index] = start
     return points
 
 
@@ -392,7 +398,7 @@ def bundle_adjust(
         iterations: Maximum number of residual evaluations in the trust-region fit.
 
     Returns:
-        ``(rotations, translations, points)`` with NaN for points seen by fewer than two used views.
+        ``(rotations, translations, points)`` with NaN for points with fewer than two used views or nonpositive depth.
 
     Examples:
         >>> rotations = np.broadcast_to(np.eye(3), (2, 3, 3))
@@ -458,7 +464,13 @@ def bundle_adjust(
         gtol=1e-10,
         max_nfev=iterations,
     )
-    fitted_rotations, fitted_translations, fitted_points[active] = unpack(result.x)
+    fitted_rotations, fitted_translations, active_points = unpack(result.x)
+    depth = active_points @ fitted_rotations[:, 2].T + fitted_translations[:, 2]
+    if not np.all(depth[used] > 0):
+        # A mirrored rig can fit the same pixels. Fall back to the complete starting geometry.
+        fitted_rotations, fitted_translations, active_points = unpack(initial)
+        depth = active_points @ fitted_rotations[:, 2].T + fitted_translations[:, 2]
+    fitted_points[active] = np.where(np.all(~used | (depth > 0), axis=1)[:, None], active_points, np.nan)
     return fitted_rotations, fitted_translations, fitted_points
 
 

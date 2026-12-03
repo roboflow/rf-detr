@@ -172,6 +172,13 @@ class TestSimilarityAlign:
 class TestTriangulate:
     """Finding 3D points from their images in several cameras."""
 
+    def test_rejects_a_point_behind_both_cameras(self) -> None:
+        """Perfect image agreement does not make a behind-camera triangulation valid."""
+        extrinsics = np.stack((np.eye(3, 4), np.eye(3, 4)))
+        extrinsics[1, 0, 3] = 1.0
+        precision = np.broadcast_to(np.eye(2), (1, 2, 2, 2))
+        assert np.isnan(triangulate(np.array([[[0.0, 0.0], [-0.2, 0.0]]]), precision, extrinsics)).all()
+
     def test_recovers_points_from_exact_observations(self, rig: Rig) -> None:
         """From exact observations in every view the 3D points come back to within a tenth of a millimetre."""
         cameras, points = rig
@@ -266,6 +273,25 @@ class TestBundleAdjust:
         rotations, translations, _ = bundle_adjust(normalized, precision, *start)
         np.testing.assert_array_equal(rotations[0], np.eye(3))
         assert np.linalg.norm(translations[1]) == pytest.approx(1.0)
+
+    def test_rejects_a_projectively_equivalent_mirrored_fit(self, mocker: MockerFixture) -> None:
+        """The lower-cost signed projection cannot reverse the depth of a valid starting rig."""
+        rotations = np.broadcast_to(np.eye(3), (2, 3, 3))
+        translations = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
+        points = np.array([[0.0, 0.0, 4.0]])
+        optimum = np.array([0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -5.0])
+        mocker.patch.object(selfcal, "least_squares", autospec=True, return_value=mocker.Mock(x=optimum))
+
+        _, fitted_translations, fitted_points = bundle_adjust(
+            np.array([[[0.0, 0.0], [0.2, 0.0]]]),
+            np.broadcast_to(np.eye(2), (1, 2, 2, 2)),
+            rotations,
+            translations,
+            points,
+        )
+
+        np.testing.assert_allclose(fitted_translations, translations)
+        np.testing.assert_allclose(fitted_points, points)
 
     def test_points_seen_by_one_view_come_back_nan(self, problem: tuple) -> None:
         """A point that fewer than two views use comes back as not a number."""

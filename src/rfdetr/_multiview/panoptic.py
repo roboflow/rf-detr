@@ -20,7 +20,8 @@ millimetres. Frame ``n`` of the shared-CRF20 HD video of a camera is the 3D anno
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -193,8 +194,8 @@ def match_boxes(
     return sorted(pairs)
 
 
-def read_frames(video: str | Path, wanted: list[int]) -> Iterator[tuple[int, NDArray[np.uint8]]]:
-    """Yield ``(frame index, RGB image)`` for the wanted frame indices, decoding the video once in order.
+def read_frames(video: str | Path, wanted: list[int]) -> Generator[tuple[int, NDArray[np.uint8]], None, None]:
+    """Yield requested RGB frames in order, materializing only the selected images.
 
     Args:
         video: Path of the video.
@@ -212,28 +213,25 @@ def read_frames(video: str | Path, wanted: list[int]) -> Iterator[tuple[int, NDA
         ...
         ValueError: cannot open ...panoptic.py
     """
-    wanted = sorted(set(wanted))
-    frames = sv.get_video_frames_generator(str(video))
-    index, position = -1, 0
+    import cv2
+
+    capture = cv2.VideoCapture(str(video))
     try:
-        if not wanted:
-            # Supervision opens lazily, so advance it to preserve the open error for an empty selection.
-            next(frames, None)
-            return
-        for index, image in enumerate(frames):
-            if index != wanted[position]:
-                continue
-            yield index, np.ascontiguousarray(image[..., ::-1], dtype=np.uint8)
-            position += 1
-            if position == len(wanted):
-                return
-    except Exception as error:
-        if str(error) == f"Could not open video at {video}":
-            raise ValueError(f"cannot open {video}") from error
-        raise
+        if not capture.isOpened():
+            raise ValueError(f"cannot open {video}")
+        index = 0
+        for requested in sorted(set(wanted)):
+            while index <= requested:
+                # Container frame counts can be wrong. Stop only when the decoder reports the end.
+                if not capture.grab():
+                    raise ValueError(f"{video} ends at frame {index}, before frame {requested}")
+                index += 1
+            found, image = capture.retrieve()
+            if not found or image is None:
+                raise ValueError(f"cannot decode frame {requested} of {video}")
+            yield requested, np.ascontiguousarray(image[..., ::-1], dtype=np.uint8)
     finally:
-        frames.close()
-    raise ValueError(f"{video} ends at frame {index + 1}, before frame {wanted[position]}")
+        capture.release()
 
 
 def predict_people(
@@ -274,11 +272,11 @@ def predict_people(
             out["score"].append(key_points.detection_confidence)
         pending.clear()
 
-    frames = read_frames(video, frame_numbers)
-    for number, image in tqdm(frames, total=len(set(frame_numbers)), desc=Path(video).stem, unit="frame"):
-        pending.append((number, image))
-        if len(pending) == batch:
-            flush()
+    with closing(read_frames(video, frame_numbers)) as frames:
+        for number, image in tqdm(frames, total=len(set(frame_numbers)), desc=Path(video).stem, unit="frame"):
+            pending.append((number, image))
+            if len(pending) == batch:
+                flush()
     if pending:
         flush()
     if not out["frame"]:

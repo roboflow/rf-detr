@@ -61,6 +61,18 @@ class TestPoseErrors:
 class TestSolve:
     """The weighted least-squares pose solver."""
 
+    def test_rejects_lower_cost_pose_behind_camera(self) -> None:
+        """An optical-axis joint cannot cross behind the camera to improve the other reprojections."""
+        points = np.array(
+            [[1, 0, 4], [-1, 0, 4], [0, 1, 4], [0, -1, 4], [1, 1, 6], [-1, 1, 6], [1, -1, 6], [-1, -1, 6], [0, 0, 0.1]]
+        )
+        shifted = points + [0.0, 0.0, -1.0]
+        rotation, translation = solve(
+            points, shifted[:, :2] / shifted[:, 2:], np.broadcast_to(np.eye(2), (9, 2, 2)), np.eye(3), np.zeros(3)
+        )
+        np.testing.assert_allclose(rotation, np.eye(3))
+        np.testing.assert_allclose(translation, np.zeros(3))
+
     def test_recovers_the_pose_from_exact_keypoints(self, camera: Camera, scene: _Scene, start: _Pose) -> None:
         """From exact keypoints and a nearby start the solver recovers the true camera centre."""
         points, pixels = scene

@@ -144,6 +144,9 @@ class Camera:
         Returns:
             Undistorted normalized coordinates, shape ``(..., 2)``.
 
+        Raises:
+            ValueError: If forward projection of the estimated inverse differs by more than one millionth of a pixel.
+
         Examples:
             >>> camera = Camera(intrinsics=np.array([[100.0, 0, 50], [0, 100, 50], [0, 0, 1]]),
             ...                 distortion=np.array([0.1, 0.0, 0.0, 0.0, 0.0]), rotation=np.eye(3),
@@ -164,6 +167,12 @@ class Camera:
             normalized = opencv.undistortPointsIter(points, self.intrinsics, self.distortion, None, None, criteria)
         else:  # OpenCV 5 removed it and gave undistortPoints a criteria argument
             normalized = opencv.undistortPoints(points, self.intrinsics, self.distortion, criteria=criteria)
+        # OpenCV reports its last iterate even when the inverse did not converge.
+        rays = np.column_stack((normalized.reshape(-1, 2), np.ones(len(points))))
+        origin = np.zeros(3)
+        projected = cv2.projectPoints(rays, origin, origin, self.intrinsics, self.distortion)[0]
+        if not np.allclose(projected, points, rtol=0.0, atol=1e-6):
+            raise ValueError("Camera undistortion did not converge to within 1e-6 pixels.")
         return np.asarray(normalized, dtype=np.float64).reshape(pixels.shape)
 
     def pixel_jacobian(self, normalized: NDArray[np.float64]) -> NDArray[np.float64]:

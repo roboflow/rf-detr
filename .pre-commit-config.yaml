@@ -108,30 +108,13 @@ repos:
           ^tests/(training/shim/test_detr_shim|training/optim/test_fused_adamw_ema_routing|inference/test_from_checkpoint|export/core/test_public_facades|export/api/test_validation|export/tensorrt/test_int8_(plan|graph|calibration))\.py$
 
       - id: cookbook-rules
-        name: camera cookbooks follow the cookbook rules
+        name: cookbooks have the right Colab badge and installation commands
         description: >-
-          Install with %pip, run commands with ! lines and plot inline without plt.show() (see
-          docs/cookbooks/AGENTS.md). Add a notebook here once it follows the rules; older ones still use !pip.
-        language: pygrep
-        entry: '^\s*"\s*!\s*(uv\s+)?pip\b|\bplt\.show\(|\bsubprocess\b|\bos\.system\b'
-        files: ^docs/cookbooks/(camera-pose-from-people|rig-self-calibration)\.ipynb$
-
-      - id: cookbook-quiet-install
-        name: every cookbook pip install is quiet
-        description: >-
-          Every !pip or %pip install line in docs/cookbooks/ passes -q right after install (see docs/cookbooks/NOTES.md).
-        language: pygrep
-        entry: '[!%]\s*pip install (?!-q)'
-        files: ^docs/cookbooks/.*\.ipynb$
-
-      - id: cookbook-colab-badge
-        name: every cookbook has an Open In Colab badge
-        description: >-
-          Every notebook in docs/cookbooks/ carries the Open In Colab badge that links to its own file on the develop
-          branch (see docs/cookbooks/NOTES.md).
-        language: pygrep
-        entry: 'colab\.research\.google\.com/github/roboflow/rf-detr/blob/develop/docs/cookbooks/'
-        args: [--negate]
+          Check notebook cells for a matching Colab badge and quiet installs. The camera cookbooks also require %pip
+          and use inline plots and IPython shell commands (see docs/cookbooks/AGENTS.md).
+        language: python
+        language_version: python3
+        entry: python scripts/check_cookbooks.py
         files: ^docs/cookbooks/.*\.ipynb$
 
       - id: mypy

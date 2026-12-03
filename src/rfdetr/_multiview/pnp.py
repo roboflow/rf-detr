@@ -98,7 +98,8 @@ def solve(
         translation: Starting translation, shape ``(3,)``.
 
     Returns:
-        The fitted rotation and translation, or the starting pose if the cost does not decrease.
+        The fitted rotation and translation, or the starting pose if the fit fails to improve a valid pose or places
+        a used point behind the camera.
 
     Examples:
         >>> points = np.random.default_rng(0).normal(size=(8, 3))
@@ -130,9 +131,15 @@ def solve(
     initial_difference = _reprojection(used_points, used_normalized, rotation, translation)
     initial_residual = (root_transpose @ initial_difference[..., None]).ravel()
     result = least_squares(residual, initial, method="lm", x_scale="jac", xtol=1e-12, ftol=1e-12, gtol=1e-12)
-    if result.cost >= 0.5 * (initial_residual @ initial_residual):
+    fitted_rotation = Rotation.from_rotvec(result.x[:3]).as_matrix()
+    fitted_translation = result.x[3:]
+    if not np.all(used_points @ fitted_rotation[2] + fitted_translation[2] > 0):
         return rotation, translation
-    return Rotation.from_rotvec(result.x[:3]).as_matrix(), result.x[3:]
+    if np.all(used_points @ rotation[2] + translation[2] > 0) and result.cost >= 0.5 * (
+        initial_residual @ initial_residual
+    ):
+        return rotation, translation
+    return fitted_rotation, fitted_translation
 
 
 def robust(

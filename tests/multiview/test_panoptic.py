@@ -193,15 +193,14 @@ class TestVideo:
 
     @pytest.mark.parametrize("wanted", [pytest.param([0], id="first-frame"), pytest.param([], id="empty-selection")])
     def test_a_missing_video_raises(self, tmp_path: Path, wanted: list[int]) -> None:
-        """A missing file reports the video path and preserves the reader error."""
+        """A missing file reports its video path even when no frames were requested."""
         video = tmp_path / "missing.avi"
-        with pytest.raises(ValueError, match="cannot open .*missing.avi") as raised:
+        with pytest.raises(ValueError, match="cannot open .*missing.avi"):
             list(panoptic.read_frames(video, wanted))
-        assert str(raised.value.__cause__) == f"Could not open video at {video}"
 
     @pytest.mark.parametrize(
         ("wanted", "finish"),
-        [pytest.param([0], list, id="exhausted"), pytest.param([0, 1], GeneratorType.close, id="closed-by-caller")],
+        [pytest.param([4], list, id="exhausted"), pytest.param([4, 5], GeneratorType.close, id="closed-by-caller")],
     )
     def test_reader_closes_without_decoding_past_the_last_frame(
         self,
@@ -210,17 +209,27 @@ class TestVideo:
         finish: Callable[[Iterator[tuple[int, NDArray[np.uint8]]]], object],
     ) -> None:
         """The capture closes without extra reads on completion or when the caller closes the iterator."""
-        reader = mocker.MagicMock(spec=GeneratorType)
-        reader.__iter__.side_effect = lambda: reader
-        reader.__next__.side_effect = [np.array([[[1, 2, 3], [4, 5, 6]]], dtype=np.uint8)]
-        open_video = mocker.patch.object(panoptic.sv, "get_video_frames_generator", autospec=True, return_value=reader)
+        import cv2
+
+        capture = mocker.Mock(spec=cv2.VideoCapture)
+        capture.isOpened.return_value = True
+        capture.get.return_value = 0
+        capture.grab.return_value = True
+        capture.read.return_value = capture.retrieve.return_value = (
+            True,
+            np.array([[[1, 2, 3], [4, 5, 6]]], dtype=np.uint8),
+        )
+        open_video = mocker.patch.object(cv2, "VideoCapture", autospec=True, return_value=capture)
         frames = panoptic.read_frames("clip.avi", wanted)
         index, rgb = next(frames)
         finish(frames)
         open_video.assert_called_once_with("clip.avi")
-        reader.__next__.assert_called_once_with()
-        reader.close.assert_called_once_with()
-        assert index == 0 and rgb.dtype == np.uint8 and rgb.flags.c_contiguous
+        assert capture.grab.call_count == 5
+        capture.retrieve.assert_called_once_with()
+        capture.read.assert_not_called()
+        capture.get.assert_not_called()
+        capture.release.assert_called_once_with()
+        assert index == 4 and rgb.dtype == np.uint8 and rgb.flags.c_contiguous
         np.testing.assert_array_equal(rgb, [[[3, 2, 1], [6, 5, 4]]])
 
     def test_predict_people_stacks_detections_of_every_wanted_frame(self, video: Path, mocker: MockerFixture) -> None:
@@ -246,18 +255,32 @@ class TestPredictPeopleErrors:
 
     def test_empty_frame_selection_reports_no_detections(self, mocker: MockerFixture) -> None:
         """An empty selection produces a contextual error."""
-        mocker.patch.object(panoptic, "read_frames", autospec=True, return_value=iter(()))
+        mocker.patch.object(panoptic, "read_frames", autospec=True, return_value=(frame for frame in ()))
         with pytest.raises(ValueError, match="no detections"):
             panoptic.predict_people(mocker.Mock(), "unused.mp4", [])
 
     def test_frames_without_detections_report_the_video(self, mocker: MockerFixture) -> None:
         """A processed frame with no detections reports its source."""
         mocker.patch.object(
-            panoptic, "read_frames", autospec=True, return_value=iter([(0, np.zeros((2, 2, 3), np.uint8))])
+            panoptic,
+            "read_frames",
+            autospec=True,
+            return_value=(frame for frame in [(0, np.zeros((2, 2, 3), np.uint8))]),
         )
         model = mocker.Mock(predict=mocker.Mock(return_value=[sv.KeyPoints(xy=np.zeros((0, 17, 2), np.float32))]))
         with pytest.raises(ValueError, match="no detections.*unused.mp4"):
             panoptic.predict_people(model, "unused.mp4", [0])
+
+    def test_closes_frame_reader_after_model_failure(self, mocker: MockerFixture) -> None:
+        """The frame reader closes even while the prediction error retains the loop's traceback."""
+        reader = mocker.MagicMock(spec=GeneratorType)
+        reader.__iter__.return_value = iter([(0, np.zeros((2, 2, 3), np.uint8))])
+        mocker.patch.object(panoptic, "read_frames", autospec=True, return_value=reader)
+        model = mocker.Mock(predict=mocker.Mock(side_effect=RuntimeError("prediction failed")))
+        with pytest.raises(RuntimeError, match="prediction failed") as raised:
+            panoptic.predict_people(model, "unused.mp4", [0], batch=1)
+        assert raised.traceback
+        reader.close.assert_called_once_with()
 
 
 @_requires_opencv
