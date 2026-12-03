@@ -733,7 +733,7 @@ class TestTrainConfigT42PromotedFields:
         with pytest.raises((ValueError, ValidationError)):
             _make_train_config(tmp_path, auto_batch_ema_headroom=ema_headroom)
 
-    def test_removed_eval_ema_only_is_rejected(self, tmp_path):
+    def test_removed_eval_ema_only_is_rejected(self, tmp_path: Path) -> None:
         """The v1.10-deprecated ``eval_ema_only`` field was removed in v1.13, so passing it is an unknown kwarg."""
         with pytest.raises(ValidationError, match="Unknown parameter.*eval_ema_only"):
             _make_train_config(tmp_path, eval_ema_only=True)
