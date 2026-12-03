@@ -3334,6 +3334,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="breaking-changes">Breaking Changes<a class="headerlink" href="#breaking-changes" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
+<p>Removed <code>TrainConfig.eval_ema_only</code> and the <code>eval_ema_only</code> argument of <code>COCOEvalCallback</code>, deprecated since v1.10.0. Evaluating only the selected model is the default; replace <code>eval_ema_only=False</code> with <code>eval_base_model=True</code>. <code>COCOEvalCallback</code> arguments after the removed one move up one position, so pass <code>eval_base_model</code> by keyword. <code>TrainConfig</code> rejects unknown fields, so a <code>training_config.json</code> written by v1.10 to v1.12 loads only after dropping <code>eval_ema_only</code> from its <code>train_config</code> section; see the migration guide.</p>
+</li>
+<li>
 <p><code>rfdetr</code> no longer depends on <code>transformers</code>. A core install (<code>pip install rfdetr</code>) no longer installs <code>transformers</code>, <code>tokenizers</code>, <code>huggingface_hub</code>, <code>safetensors</code> and their dependencies: 19 fewer packages and 89 MB less in <code>site-packages</code> (CPU PyTorch, Python 3.12, macOS arm64). <code>rfdetr[train]</code> and <code>rfdetr[lora]</code> still install <code>transformers</code> through <code>peft</code>.</p>
 <ul>
 <li>Code that imports <code>transformers</code> and relied on <code>rfdetr</code> to install it must install it directly: <code>pip install transformers</code>.</li>
