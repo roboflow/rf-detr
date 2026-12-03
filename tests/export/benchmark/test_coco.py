@@ -774,21 +774,38 @@ class TestCocoImagesAreUpright:
 
 
 #: A COCO file whose image and category names are not ASCII, as a dataset in any non-English language has.
+#: ``Á`` holds a byte that ``cp1252`` has no character for, so that encoding fails on it as well.
 _NON_ASCII_COCO = {
     "images": [{"id": 1, "file_name": "fahrzeugtür.jpg"}, {"id": 2, "file_name": "café.jpg"}],
-    "categories": [{"id": 1, "name": "fahrzeugtür"}],
+    "categories": [{"id": 1, "name": "fahrzeugtür"}, {"id": 2, "name": "Área"}],
 }
 
-#: Reader under test -> the statement that calls it, and what it should return for ``_NON_ASCII_COCO``.
+#: The same, with image names the child process can look up on disk whatever its filesystem encoding is.
+_NON_ASCII_CATEGORY_COCO = {
+    "images": [{"id": 1, "file_name": "000000000001.jpg"}, {"id": 2, "file_name": "000000000002.jpg"}],
+    "categories": [{"id": 1, "name": "fahrzeugtür"}, {"id": 2, "name": "Área"}],
+}
+
+#: Reader under test -> the COCO file it reads, the statement that calls it, and what it should return.
+#: The statement runs in the directory that holds ``annotations/instances_val2017.json``.
 _ANNOTATION_READERS = {
     "select_coco_val_ids": (
-        "from rfdetr.export._benchmark import select_coco_val_ids\nresult = select_coco_val_ids(path, None)\n",
+        _NON_ASCII_COCO,
+        "from rfdetr.export._benchmark import select_coco_val_ids\n"
+        "result = select_coco_val_ids('annotations/instances_val2017.json', None)\n",
         [1, 2],
     ),
     "get_image_list": (
+        _NON_ASCII_COCO,
         "from rfdetr.export.benchmark import get_image_list\n"
-        "result = [image['file_name'] for image in get_image_list(path)]\n",
+        "result = [image['file_name'] for image in get_image_list('annotations/instances_val2017.json')]\n",
         ["fahrzeugtür.jpg", "café.jpg"],
+    ),
+    "fetch_coco_val2017": (
+        _NON_ASCII_CATEGORY_COCO,
+        "from rfdetr.export._benchmark import fetch_coco_val2017\n"
+        "result = list(fetch_coco_val2017(Path('.'), n_images=None).image_ids)\n",
+        [1, 2],
     ),
 }
 
@@ -801,9 +818,13 @@ def run_under_a_non_utf8_locale(source: str, directory: Path) -> subprocess.Comp
     default encoding is fixed when the interpreter starts, and a script file rather than ``-c``, because the
     command line itself is decoded with that same encoding.
 
+    The script runs with *directory* as its working directory and is started by its bare name, so neither the
+    command line nor *source* has to spell out a path that the child may not be able to encode.
+
     Args:
-        source: Python source to run. Keep it ASCII, for the reason above.
-        directory: Where to write the script.
+        source: Python source to run. Keep it ASCII, for the reason above, and refer to files by a name
+            relative to *directory*.
+        directory: Where to write the script, and the working directory it runs in.
 
     Returns:
         The finished process, with its output decoded as UTF-8.
@@ -814,10 +835,10 @@ def run_under_a_non_utf8_locale(source: str, directory: Path) -> subprocess.Comp
         >>> run_under_a_non_utf8_locale(source, Path(tempfile.mkdtemp())).stdout.strip()
         '0'
     """
-    script = directory / "probe.py"
-    script.write_text(source, encoding="utf-8")
+    (directory / "probe.py").write_text(source, encoding="utf-8")
     return subprocess.run(
-        [sys.executable, str(script)],
+        [sys.executable, "probe.py"],
+        cwd=directory,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -836,18 +857,21 @@ class TestAnnotationsAreReadAsUtf8:
     @pytest.mark.parametrize("reader", list(_ANNOTATION_READERS))
     def test_reads_non_ascii_names_whatever_the_default_encoding(self, tmp_path: Path, reader: str) -> None:
         """Each reader of an annotation file decodes it as UTF-8 rather than as the host's locale encoding."""
-        call, expected = _ANNOTATION_READERS[reader]
-        annotations = tmp_path / "instances_val2017.json"
-        annotations.write_text(json.dumps(_NON_ASCII_COCO, ensure_ascii=False), encoding="utf-8")
-        written = tmp_path / "result.json"
+        coco, call, expected = _ANNOTATION_READERS[reader]
+        annotations = tmp_path / "annotations" / "instances_val2017.json"
+        annotations.parent.mkdir()
+        annotations.write_text(json.dumps(coco, ensure_ascii=False), encoding="utf-8")
+        # Already on disk, so that ``fetch_coco_val2017`` has nothing to download.
+        (tmp_path / "val2017").mkdir()
+        for image in _NON_ASCII_CATEGORY_COCO["images"]:
+            (tmp_path / "val2017" / image["file_name"]).touch()
         source = "\n".join(
             [
                 "import json",
                 "from pathlib import Path",
                 "",
-                f"path = {str(annotations)!r}",
                 call.rstrip("\n"),
-                f'Path({str(written)!r}).write_text(json.dumps(result), encoding="utf-8")',
+                'Path("result.json").write_text(json.dumps(result), encoding="utf-8")',
                 "",
             ]
         )
@@ -855,4 +879,4 @@ class TestAnnotationsAreReadAsUtf8:
         result = run_under_a_non_utf8_locale(source, tmp_path)
 
         assert result.returncode == 0, result.stderr
-        assert json.loads(written.read_text(encoding="utf-8")) == expected
+        assert json.loads((tmp_path / "result.json").read_text(encoding="utf-8")) == expected
