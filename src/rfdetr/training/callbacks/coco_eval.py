@@ -12,7 +12,6 @@ import importlib
 import io
 import logging
 import numbers
-import warnings
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, cast
 
@@ -100,24 +99,6 @@ def _is_running_in_notebook() -> bool:
     return False
 
 
-def _resolve_eval_base_model(eval_base_model: bool | None, eval_ema_only: bool | None) -> bool:
-    """Resolve current and deprecated evaluation flags.
-
-    Examples:
-        >>> _resolve_eval_base_model(True, None)
-        True
-        >>> _resolve_eval_base_model(None, True)
-        False
-        >>> _resolve_eval_base_model(None, None)
-        False
-    """
-    if eval_base_model is not None:
-        return bool(eval_base_model)
-    if eval_ema_only is not None:
-        return not eval_ema_only
-    return False
-
-
 #: Datamodule attribute holding each split's dataset. An unknown split (anything but these three) falls back to
 #: trying all three in this order, which is what the keypoint metric needs for its ``val_ema`` pseudo-split.
 _SPLIT_DATASET_ATTRS: dict[str, tuple[str, ...]] = {
@@ -186,9 +167,6 @@ class COCOEvalCallback(Callback):
             always computed when ``trainer.test()`` is called.
         log_per_class_metrics: When ``False``, skip per-class AP computation
             (``MeanAveragePrecision(class_metrics=False)``) as well as the per-class logging/table.
-        eval_ema_only: Deprecated compatibility flag from the pre-1.10 callback API. When explicitly supplied,
-            ``True`` selects EMA-only evaluation and ``False`` selects base-plus-EMA evaluation, preserving the old
-            keyword and positional behavior. Omit it for the new default.
         eval_base_model: When ``False`` (default), ``validation_step`` already forwarded through
             the EMA model directly (see ``TrainConfig.eval_base_model``), so the independent
             duplicate EMA forward pass this callback would otherwise run every validation batch
@@ -219,8 +197,7 @@ class COCOEvalCallback(Callback):
         log_per_class_metrics: bool = True,
         keypoint_oks_sigmas: list[float] | None = None,
         in_notebook: bool | None = None,
-        eval_ema_only: bool | None = None,
-        eval_base_model: bool | None = None,
+        eval_base_model: bool = False,
         eval_backend: CocoEvalBackend = "vernier",
         min_class_support: int = 0,
         class_agnostic: bool = False,
@@ -236,15 +213,7 @@ class COCOEvalCallback(Callback):
         # Built in setup(), alongside map_metric and for the same DDP reason.
         self.map_metric_agnostic: Any = None
         self._num_classes: int | None = None
-        if eval_ema_only is not None:
-            warnings.warn(
-                "COCOEvalCallback.eval_ema_only is deprecated; use eval_base_model to opt into base-model evaluation.",
-                FutureWarning,
-                stacklevel=2,
-            )
-        if eval_ema_only is not None and eval_base_model is not None:
-            raise ValueError("eval_ema_only and eval_base_model cannot both be supplied")
-        self._eval_base_model = _resolve_eval_base_model(eval_base_model, eval_ema_only)
+        self._eval_base_model = bool(eval_base_model)
         self._class_names: list[str] = []
         self._cat_id_to_name: dict[int, str] = {}
         self._f1_local: dict[int, dict[str, Any]] = init_matching_accumulator()
@@ -888,8 +857,8 @@ class COCOEvalCallback(Callback):
         Called only from the branch where the base ``metric`` accumulated nothing, so the primary keys are
         genuinely unwritten this epoch and nothing can be overwritten. Without the mirror, the epoch's real
         score reaches ``val/ema_mAP_50_95`` alone and every scheduler, early-stopping hook, checkpoint monitor
-        and dashboard watching ``val/mAP_50_95`` silently sees nothing — tolerable for the opt-in
-        ``eval_ema_only`` flag this replaces, not for a default (``TrainConfig.eval_base_model``).
+        and dashboard watching ``val/mAP_50_95`` silently sees nothing, which the default evaluation policy
+        (``TrainConfig.eval_base_model=False``) cannot afford.
 
         Mirroring the whole ``ema_`` prefix rather than an enumerated key list keeps the primary namespace in
         step with whatever the EMA track logged for the task at hand — box, segmentation and keypoint keys
