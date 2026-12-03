@@ -107,6 +107,16 @@ repos:
         exclude: >-
           ^tests/(training/shim/test_detr_shim|training/optim/test_fused_adamw_ema_routing|inference/test_from_checkpoint|export/core/test_public_facades|export/api/test_validation|export/tensorrt/test_int8_(plan|graph|calibration))\.py$
 
+      - id: cookbook-rules
+        name: cookbooks have the right Colab badge and installation commands
+        description: >-
+          Check notebook cells for a matching Colab badge and quiet installs. The camera cookbooks also require %pip
+          and use inline plots and IPython shell commands (see docs/cookbooks/AGENTS.md).
+        language: python
+        language_version: python3
+        entry: python scripts/check_cookbooks.py
+        files: ^docs/cookbooks/.*\.ipynb$
+
       - id: mypy
         name: mypy
         # Run through the project environment, matching ci-typing.yml.

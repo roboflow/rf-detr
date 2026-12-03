@@ -3,16 +3,15 @@
 # Copyright (c) 2025 Roboflow. All Rights Reserved.
 # Licensed under the Apache License, Version 2.0 [see LICENSE for details]
 # ------------------------------------------------------------------------
-"""Camera rig self-calibration from people: the extrinsics of several cameras from 2D keypoints alone.
+"""Reconstruct camera rigs and 3D joints from corresponding 2D keypoints.
 
-The intrinsics are known; the extrinsics and the 3D joints are not. A correspondence is the same person and joint
-predicted in two or more views. Every row of the ladder starts from the same incremental reconstruction (OpenCV's five-
-point essential matrix of views 0 and 1, triangulation, OpenCV's RANSAC perspective-n-point for the other views) and is
-refined by bundle adjustment that differs only in the pixel covariance each keypoint gets
-(:data:`rfdetr._multiview.common.WEIGHTINGS`), moved to undistorted normalized coordinates through the distortion
-Jacobian. The adjustment is Levenberg-Marquardt on the Mahalanobis reprojection error with the 3D points eliminated
-(Schur complement); camera 0 is fixed and the unit length of the translation of camera 1 fixes the scale. Scores are
-taken after the similarity that maps the estimated camera centres onto the calibration.
+Purpose: Compare how pixel covariance weightings affect rig self-calibration with known intrinsics. Scope: OpenCV
+initializes the rig from views 0 and 1 and fits the other views with PnP. SciPy refines the cameras and     joints by
+minimizing Mahalanobis reprojection error, keeping camera 0 fixed and camera 1's translation unit length. Usage: Build
+Observations, group them with window_rows, and call rig_ladder or fit_nu on the selected windows. Outputs: Reconstructed
+extrinsics and joints, with errors scored after similarity alignment to the calibration. Failure: Untriangulable joints
+are NaN. Initialization requires enough positive-depth baseline correspondences,     and rig scoring requires non-
+collinear camera centres. Used by: The rig self-calibration cookbook and the Panoptic observation builder.
 """
 
 from __future__ import annotations
@@ -22,9 +21,22 @@ from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
+from scipy.optimize import least_squares
+from scipy.sparse import lil_matrix
+from scipy.spatial.transform import Rotation
+from tqdm.auto import tqdm
 
 from rfdetr._multiview import pnp
-from rfdetr._multiview.common import CHI2_MEDIAN, WEIGHTINGS, Camera, normalized_precision, pixel_covariance
+from rfdetr._multiview.common import (
+    WEIGHTINGS,
+    Camera,
+    normalized_precision,
+    pixel_covariance,
+    rotation_error,
+    student_t_weight,
+)
+
+__doctest_requires__ = {("essential_pose", "incremental_init", "undistort_views"): ["cv2"]}
 
 #: Fewest correspondences of views 0 and 1 in a problem, the least the five-point solver needs with margin.
 MIN_PAIR_POINTS: int = 8
@@ -57,27 +69,8 @@ class Observations:
     frame: NDArray[np.int64]
 
     def __len__(self) -> int:
+        """Return the number of correspondence rows."""
         return len(self.frame)
-
-
-def rotation_error(rotations: NDArray[np.float64], reference_rotations: NDArray[np.float64]) -> NDArray[np.float64]:
-    """Return the angle in degrees of ``rotations @ reference_rotations.T``, exact near zero.
-
-    Args:
-        rotations: Rotations, shape ``(..., 3, 3)``.
-        reference_rotations: Reference rotations of the same shape.
-
-    Returns:
-        Angles, shape ``(...)``.
-
-    Examples:
-        >>> import numpy as np
-        >>> quarter_turn = np.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
-        >>> round(float(rotation_error(quarter_turn, np.eye(3))), 6)
-        90.0
-    """
-    chord = np.linalg.norm(rotations - reference_rotations, axis=(-2, -1))
-    return np.asarray(np.degrees(2 * np.arcsin(np.clip(chord / np.sqrt(8), 0, 1))), dtype=np.float64)
 
 
 def similarity_align(
@@ -93,9 +86,7 @@ def similarity_align(
         ``(scale, rotation, translation)``: scale, a proper rotation ``(3, 3)`` and a translation ``(3,)``.
 
     Examples:
-        >>> import numpy as np
-        >>> rng = np.random.default_rng(0)
-        >>> source = rng.normal(size=(6, 3))
+        >>> source = np.random.default_rng(0).normal(size=(6, 3))
         >>> scale, alignment_rotation, translation = similarity_align(source, 2.0 * source + 1.0)
         >>> round(scale, 6), bool(np.allclose(translation, 1.0))
         (2.0, True)
@@ -112,93 +103,71 @@ def similarity_align(
     return alignment_scale, alignment_rotation, mean_target - alignment_scale * alignment_rotation @ mean_source
 
 
-def _sqrt_psd(matrix: NDArray[np.float64]) -> NDArray[np.float64]:
-    """Symmetric square root of positive semi-definite matrices ``(..., n, n)``."""
-    values, vectors = np.linalg.eigh(matrix)
-    return np.asarray(
-        (vectors * np.sqrt(np.clip(values, 0, None))[..., None, :]) @ np.swapaxes(vectors, -1, -2), dtype=np.float64
-    )
-
-
-def _point_terms(
+def _reprojection(
     points: NDArray[np.float64], normalized: NDArray[np.float64], extrinsics: NDArray[np.float64]
-) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
-    """Reprojection residual ``(N, V, 2)``, its Jacobian in the point ``(N, V, 2, 3)`` and depth ``(N, V)``."""
-    cam = np.einsum("vij,nj->nvi", extrinsics[:, :, :3], points) + extrinsics[:, :, 3]
-    depth = cam[..., 2]
-    safe = np.where(np.abs(depth) > 1e-9, depth, 1e-9)
-    projected = cam[..., :2] / safe[..., None]
-    projected_jacobian = np.zeros(projected.shape + (3,))
-    projected_jacobian[..., 0, 0] = projected_jacobian[..., 1, 1] = 1 / safe
-    projected_jacobian[..., :, 2] = -projected / safe[..., None]
-    return projected - normalized, projected_jacobian @ extrinsics[None, :, :, :3], depth
-
-
-def _point_cost(
-    residual: NDArray[np.float64], depth: NDArray[np.float64], precision: NDArray[np.float64]
 ) -> NDArray[np.float64]:
-    """Weighted reprojection cost per point ``(N,)``; infinite when a used view sees the point behind it."""
-    distance = np.einsum("nvi,nvij,nvj->nv", residual, precision, residual)
-    used = np.abs(precision).sum((-1, -2)) > 0
-    return np.asarray(np.where((used & (depth <= 0)).any(1), np.inf, distance.sum(1)), dtype=np.float64)
+    """Return the projected-minus-observed normalized coordinates of each point in each view."""
+    camera_points = np.einsum("vij,nj->nvi", extrinsics[:, :, :3], points) + extrinsics[:, :, 3]
+    depth = camera_points[..., 2:3]
+    safe_depth: NDArray[np.float64] = np.where(np.abs(depth) > 1e-9, depth, 1e-9)
+    return np.asarray(camera_points[..., :2] / safe_depth - normalized)
 
 
 def triangulate(
     normalized: NDArray[np.float64],
     precision: NDArray[np.float64],
     extrinsics: NDArray[np.float64],
-    iterations: int = 10,
 ) -> NDArray[np.float64]:
-    """Triangulate points from several views by a whitened DLT followed by Gauss-Newton on the weighted reprojection.
+    """Triangulate points by conditioned DLT and refine each by weighted least squares.
 
     Args:
         normalized: Undistorted normalized observations, shape ``(N, V, 2)``.
         precision: Inverse covariances in the same coordinates, shape ``(N, V, 2, 2)``; zero marks an unused view.
         extrinsics: Camera ``[rotation | translation]`` matrices, shape ``(V, 3, 4)``.
-        iterations: Gauss-Newton steps.
 
     Returns:
-        Points, shape ``(N, 3)``; NaN for points seen by fewer than two views.
+        Points, shape ``(N, 3)``; NaN for points without a fit in front of at least two used views and behind none.
 
     Examples:
-        >>> import numpy as np
-        >>> extrinsics = np.array([np.hstack([np.eye(3), [[0.0], [0.0], [5.0]]]),
-        ...                        np.hstack([np.eye(3), [[-2.0], [0.0], [5.0]]])])
-        >>> point = np.array([[0.5, 0.2, 1.0]])
-        >>> cam = np.einsum("vij,nj->nvi", extrinsics[:, :, :3], point) + extrinsics[:, :, 3]
-        >>> normalized = cam[..., :2] / cam[..., 2:]
-        >>> precision = np.broadcast_to(np.eye(2), (1, 2, 2, 2)).copy()
-        >>> bool(np.allclose(triangulate(normalized, precision, extrinsics), point))
+        >>> extrinsics = np.stack((np.eye(3, 4), np.eye(3, 4)))
+        >>> extrinsics[1, 0, 3] = 1.0
+        >>> precision = np.broadcast_to(np.eye(2), (1, 2, 2, 2))
+        >>> point = triangulate(np.array([[[0., 0.], [0.2, 0.]]]), precision, extrinsics)
+        >>> bool(np.allclose(point, [[0., 0., 5.]]))
         True
     """
-    # world units divided by the camera distance keep the homogeneous columns comparable (Hartley)
+    used = np.any(precision, axis=(-1, -2))
+    active = np.flatnonzero(used.sum(1) >= 2)
+    points = np.full((len(normalized), 3), np.nan)
+    if not active.size:
+        return points
+
+    # Scaling the world coordinates by the average camera translation balances the DLT columns.
     scale = np.linalg.norm(extrinsics[:, :, 3], axis=1).mean()
-    conditioned = np.concatenate([extrinsics[:, :, :3] * scale, extrinsics[:, :, 3:]], axis=2)
-    rows = normalized[..., :, None] * conditioned[None, :, 2:3, :] - conditioned[None, :, :2, :]
-    rows = (_sqrt_psd(precision) @ rows).reshape(len(normalized), -1, 4)
-    homogeneous = np.linalg.svd(rows)[2][:, -1]
-    points = scale * homogeneous[:, :3] / np.where(np.abs(homogeneous[:, 3:]) > 1e-12, homogeneous[:, 3:], 1e-12)
-    residual, jac, depth = _point_terms(points, normalized, extrinsics)
-    cost = _point_cost(residual, depth, precision)
-    active = np.arange(len(points))  # a rejected step would repeat itself, so only rows that just improved go on
-    for _ in range(iterations):
-        if not len(active):
-            break
-        weights = precision[active]
-        weighted = np.swapaxes(jac, -1, -2) @ weights
-        hessian = (weighted @ jac).sum(1)
-        gradient = (weighted @ residual[..., None]).sum(1)
-        trace = np.trace(hessian, axis1=1, axis2=2)
-        hessian += np.where(trace > 0, 1e-9 * trace, 1.0)[:, None, None] * np.eye(3)
-        step = points[active] - np.linalg.solve(hessian, gradient)[..., 0]
-        step_residual, step_jac, step_depth = _point_terms(step, normalized[active], extrinsics)
-        step_cost = _point_cost(step_residual, step_depth, weights)
-        better = step_cost < cost[active]
-        active = active[better]
-        points[active], cost[active] = step[better], step_cost[better]
-        residual, jac = step_residual[better], step_jac[better]
-    points[(np.abs(precision).sum((-1, -2)) > 0).sum(1) < 2] = np.nan
-    return np.asarray(points, dtype=np.float64)
+    conditioned = _extrinsics(extrinsics[:, :, :3] * scale, extrinsics[:, :, 3])
+    rows = normalized[active, ..., None] * conditioned[:, 2:3] - conditioned[:, :2]
+    rows = np.where(used[active, ..., None, None], rows, 0.0).reshape(len(active), -1, 4)
+    homogeneous = np.linalg.svd(rows, full_matrices=False)[2][:, -1]
+    divisor = homogeneous[:, 3:]
+    starts = scale * homogeneous[:, :3] / np.where(np.abs(divisor) > 1e-12, divisor, 1e-12)
+    for index, start in zip(active, starts):
+        seen = used[index]
+        measurements, views = normalized[index, seen], extrinsics[seen]
+        root_transpose = np.linalg.cholesky(precision[index, seen]).swapaxes(-1, -2)
+
+        def residual(point: NDArray[np.float64]) -> NDArray[np.float64]:
+            """Whiten the reprojection error of the views that observe this point."""
+            difference = _reprojection(point[None], measurements[None], views)[0]
+            return np.asarray(root_transpose @ difference[..., None]).ravel()
+
+        fitted = least_squares(residual, start, method="lm").x
+        depth_rows = views[:, 2, :3]
+        depth_offsets = views[:, 2, 3]
+        if np.all(depth_rows @ fitted + depth_offsets > 0):
+            points[index] = fitted
+        elif np.all(depth_rows @ start + depth_offsets > 0):
+            points[index] = start
+    return points
 
 
 def mahalanobis(
@@ -207,13 +176,44 @@ def mahalanobis(
     precision: NDArray[np.float64],
     extrinsics: NDArray[np.float64],
 ) -> NDArray[np.float64]:
-    """Return the squared Mahalanobis reprojection distance of every point in every view, shape ``(N, V)``."""
-    residual = _point_terms(points, normalized, extrinsics)[0]
+    """Return the squared Mahalanobis reprojection distance of every point in every view.
+
+    Args:
+        points: Reconstructed points, shape ``(N, 3)``.
+        normalized: Undistorted observations, shape ``(N, V, 2)``.
+        precision: Inverse covariances, shape ``(N, V, 2, 2)``.
+        extrinsics: Camera rotation and translation blocks, shape ``(V, 3, 4)``.
+
+    Returns:
+        Squared distances, shape ``(N, V)``.
+
+    Examples:
+        >>> mahalanobis(np.array([[0., 0., 1.]]), np.array([[[1., 2.]]]),
+        ...             np.eye(2)[None, None], np.eye(3, 4)[None]).tolist()
+        [[5.0]]
+    """
+    residual = _reprojection(points, normalized, extrinsics)
     return np.asarray(np.einsum("nvi,nvij,nvj->nv", residual, precision, residual), dtype=np.float64)
 
 
 def undistort_views(obs: Observations, cameras: list[Camera]) -> NDArray[np.float64]:
-    """Return the undistorted normalized observations of every view, shape ``(N, V, 2)``; zero where unseen."""
+    """Map each view's visible keypoints to undistorted normalized coordinates.
+
+    Args:
+        obs: The correspondences in pixels.
+        cameras: Cameras defining the intrinsics and distortion of each view.
+
+    Returns:
+        Normalized keypoints, shape ``(N, V, 2)``, with zeros for unseen views.
+
+    Examples:
+        >>> camera = Camera(np.diag([100., 100., 1.]), np.zeros(5), np.eye(3), np.zeros(3))
+        >>> obs = Observations(np.array([[[10., 20.]]]), np.eye(2)[None, None], np.ones((1, 1)),
+        ...                    np.ones((1, 1)), np.ones((1, 1), dtype=bool), np.zeros(1, dtype=int),
+        ...                    np.zeros((1, 3)), np.zeros(1, dtype=int))
+        >>> undistort_views(obs, [camera]).tolist()
+        [[[0.1, 0.2]]]
+    """
     normalized = np.zeros_like(obs.xy)
     for view, camera in enumerate(cameras):
         seen = obs.mask[:, view]
@@ -235,6 +235,14 @@ def view_precisions(
 
     Returns:
         Precisions, zero where the view did not see the row.
+
+    Examples:
+        >>> camera = Camera(np.eye(3), np.zeros(5), np.eye(3), np.zeros(3))
+        >>> obs = Observations(np.zeros((1, 1, 2)), np.eye(2)[None, None], np.ones((1, 1)),
+        ...                    np.ones((1, 1)), np.ones((1, 1), dtype=bool), np.zeros(1, dtype=int),
+        ...                    np.zeros((1, 3)), np.zeros(1, dtype=int))
+        >>> view_precisions(obs, obs.xy, [camera], "unweighted")[0, 0].tolist()
+        [[0.8, 0.0], [0.0, 0.8]]
     """
     out = np.zeros(obs.mask.shape + (2, 2))
     for view, camera in enumerate(cameras):
@@ -254,10 +262,7 @@ def view_precisions(
 def essential_pose(
     first_points: NDArray[np.float64], second_points: NDArray[np.float64], threshold: float, seed: int = 0
 ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.bool_]]:
-    """Return the pose of camera 2 relative to camera 1 from OpenCV's five-point RANSAC essential matrix.
-
-    ``cv2`` is imported here because it is an optional dependency. Without consensus it falls back to least median of
-    squares on every correspondence.
+    """Estimate the relative pose with OpenCV's five-point RANSAC and a least-median-of-squares fallback.
 
     Args:
         first_points: Undistorted normalized points of the first view, shape ``(n, 2)``.
@@ -271,6 +276,14 @@ def essential_pose(
 
     Raises:
         ValueError: If OpenCV finds no essential matrix.
+
+    Examples:
+        >>> points = np.random.default_rng(3).uniform([-1., -1., 3.], [1., 1., 6.], size=(24, 3))
+        >>> first = points[:, :2] / points[:, 2:]
+        >>> second = (points[:, :2] + [1., 0.]) / points[:, 2:]
+        >>> rotation, translation, inliers = essential_pose(first, second, 1e-4)
+        >>> bool(np.allclose(translation, [1., 0., 0.], atol=1e-5) and inliers.all())
+        True
     """
     import cv2
 
@@ -295,6 +308,7 @@ def essential_pose(
 
 
 def _extrinsics(rotations: NDArray[np.float64], translations: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Join camera rotation matrices and translation columns."""
     return np.concatenate([rotations, translations[..., None]], -1)
 
 
@@ -305,12 +319,10 @@ def incremental_init(
     cameras: list[Camera],
     seed: int = 0,
 ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64], NDArray[np.bool_]]:
-    """Return the common start of the bundle adjustments of one problem, all of it unweighted.
+    """Build the unweighted starting rig and points shared by every bundle adjustment.
 
-    The essential matrix of views 0 and 1, its RANSAC inliers triangulated, OpenCV's RANSAC perspective-n-point for
-    each other view on the inliers it sees (on every correspondence of views 0 and 1 it sees when fewer than
-    :data:`rfdetr._multiview.pnp.MIN_POINTS` are inliers), then every point triangulated from all views. Camera 0 sits
-    at the origin and ``|t_1| = 1``.
+    Initialize views 0 and 1 from the essential matrix. Register the other views by PnP on triangulated inliers,
+    falling back to all positive-depth baseline points when needed. Finally triangulate across all registered views.
 
     Args:
         normalized: Undistorted normalized observations, shape ``(M, V, 2)``.
@@ -320,15 +332,25 @@ def incremental_init(
         seed: Seed of OpenCV's random generator.
 
     Returns:
-        ``(rotations, translations, points, used)`` of shapes ``(V, 3, 3)``, ``(V, 3)``, ``(M, 3)`` and ``(M, V)``;
-        ``used`` drops the observations whose start point lies behind the camera.
+        ``(rotations, translations, points, used)`` of shapes ``(V, 3, 3)``, ``(V, 3)``, ``(M, 3)`` and ``(M, V)``.
+        The mask ``used`` drops observations whose start point lies behind the camera.
+
+    Examples:
+        >>> camera = Camera(np.diag([500., 500., 1.]), np.zeros(5), np.eye(3), np.zeros(3))
+        >>> points = np.random.default_rng(3).uniform([-1., -1., 3.], [1., 1., 6.], size=(24, 3))
+        >>> views = np.stack((points, points + [1., 0., 0.]), axis=1)
+        >>> normalized = views[..., :2] / views[..., 2:]
+        >>> used = np.ones(normalized.shape[:2], dtype=bool)
+        >>> _, _, estimate, used = incremental_init(normalized, 500. * normalized, used, [camera, camera])
+        >>> # The start is only as accurate as OpenCV's RANSAC threshold allows; bundle adjustment refines it.
+        >>> bool(used.all() and np.allclose(estimate, points, atol=0.2))
+        True
     """
     views = mask.shape[1]
     unit = np.zeros(mask.shape + (2, 2))
     for view in range(views):
-        unit[mask[:, view], view] = normalized_precision(
-            np.broadcast_to(np.eye(2), (int(mask[:, view].sum()), 2, 2)), normalized[mask[:, view], view], cameras[view]
-        )
+        seen = mask[:, view]
+        unit[seen, view] = normalized_precision(np.eye(2), normalized[seen, view], cameras[view])
     pair = mask[:, 0] & mask[:, 1]
     rows = np.flatnonzero(pair)
     focal = float(np.mean([np.diag(camera.intrinsics)[:2] for camera in cameras[:2]]))
@@ -349,86 +371,10 @@ def incremental_init(
             seen = supported & mask[:, view]
         if seen.sum() < pnp.MIN_POINTS:
             raise ValueError(f"Camera {view} has too few positive-depth baseline points for PnP.")
-        view_rotations, view_translations = pnp.ransac([first[seen]], [pixels[seen, view]], cameras[view])
-        rotations[view], translations[view] = view_rotations[0], view_translations[0]
+        rotations[view], translations[view] = pnp.ransac(first[seen], pixels[seen, view], cameras[view])
     points = triangulate(normalized, unit, _extrinsics(rotations, translations))
     depth = np.einsum("vj,mj->mv", rotations[:, 2], points) + translations[:, 2]
     return rotations, translations, points, mask & (depth > 0)
-
-
-def _tangent(translation: NDArray[np.float64]) -> NDArray[np.float64]:
-    """Orthonormal bases ``(..., 3, 2)`` of the planes perpendicular to unit vectors ``translation``."""
-    axis = np.where(np.abs(translation[..., :1]) < 0.9, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0])
-    first = np.cross(translation, axis)
-    first /= np.linalg.norm(first, axis=-1, keepdims=True)
-    return np.stack([first, np.cross(translation, first)], -1)
-
-
-def _gauge(first_translation: NDArray[np.float64], views: int) -> NDArray[np.float64]:
-    """Map ``(V, 6, C)`` from the free parameters to each camera's (rotation, translation) step.
-
-    Camera 0 is fixed and camera 1 moves its translation in the tangent plane of the unit sphere at
-    ``first_translation``.
-    """
-    out = np.zeros((views, 6, 5 + 6 * (views - 2)))
-    out[1, :3, :3] = np.eye(3)
-    out[1, 3:, 3:5] = _tangent(first_translation)
-    for view in range(2, views):
-        out[view, :, 6 * view - 7 : 6 * view - 1] = np.eye(6)
-    return out
-
-
-def _bundle_terms(
-    rotations: NDArray[np.float64],
-    translations: NDArray[np.float64],
-    points: NDArray[np.float64],
-    normalized: NDArray[np.float64],
-) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
-    """Return the residual, the Jacobians in the points and in the cameras, and the depth, each ``(M, V, ...)``."""
-    residual, jac, depth = pnp._residuals(
-        rotations,
-        translations,
-        np.broadcast_to(points, (len(rotations),) + points.shape),
-        np.swapaxes(normalized, 0, 1),
-    )
-    point_jac = (
-        jac[..., 3:] @ rotations[:, None]
-    )  # d cam / d translation is the identity, so those columns are d projected / d cam
-    return np.swapaxes(residual, 0, 1), np.swapaxes(point_jac, 0, 1), np.swapaxes(jac, 0, 1), depth.T
-
-
-def _bundle_cost(residual: NDArray[np.float64], depth: NDArray[np.float64], precision: NDArray[np.float64]) -> float:
-    """Mahalanobis reprojection cost of one problem; infinite when a used observation lies behind its camera."""
-    used = np.abs(precision).sum((-1, -2)) > 0
-    if (used & (depth <= 0)).any():
-        return float(np.inf)
-    return float(np.einsum("mvi,mvij,mvj->", residual, precision, residual))
-
-
-def _schur_step(
-    point_jac: NDArray[np.float64],
-    camera_jac: NDArray[np.float64],
-    precision: NDArray[np.float64],
-    residual: NDArray[np.float64],
-    damping: float,
-) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-    """Levenberg-Marquardt step ``(camera [C], points [M, 3])``: reduced camera system, then back-substitution."""
-    weighted_p, weighted_c = precision @ point_jac, precision @ camera_jac
-    hpp = np.einsum("mvki,mvkj->mij", point_jac, weighted_p)
-    hcp = np.einsum("mvki,mvkj->mij", camera_jac, weighted_p)
-    hcc = np.einsum("mvki,mvkj->ij", camera_jac, weighted_c)
-    point_gradient = np.einsum("mvki,mvk->mi", weighted_p, residual)
-    camera_gradient = np.einsum("mvki,mvk->i", weighted_c, residual)
-    trace = np.trace(hpp, axis1=1, axis2=2)
-    floor = np.where(trace > 0, 1e-9 * trace, 1.0)  # points no used view sees: zero step
-    hpp = hpp + (damping * np.einsum("mii->mi", hpp) + floor[:, None])[..., None] * np.eye(3)
-    hcc = hcc + np.diag(damping * np.diag(hcc) + 1e-12 * np.trace(hcc) / len(hcc))
-    inverse = np.linalg.inv(hpp)
-    coupling = hcp @ inverse
-    reduced = hcc - np.einsum("mik,mjk->ij", coupling, hcp)
-    camera = np.linalg.solve(reduced, -camera_gradient + np.einsum("mik,mk->i", coupling, point_gradient))
-    points = -np.einsum("mij,mj->mi", inverse, point_gradient + np.einsum("mki,k->mi", hcp, camera))
-    return camera, points
 
 
 def bundle_adjust(
@@ -439,10 +385,9 @@ def bundle_adjust(
     points: NDArray[np.float64],
     iterations: int = 50,
 ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
-    """Refine cameras and points by Levenberg-Marquardt on the Mahalanobis reprojection error.
+    """Refine cameras and points by sparse least squares on the Mahalanobis reprojection error.
 
-    The point blocks are eliminated (Schur complement). Camera 0 stays fixed and camera 1's translation keeps unit
-    length, the gauge.
+    Camera 0 stays fixed and camera 1's translation keeps unit length to fix the scale.
 
     Args:
         normalized: Undistorted normalized observations, shape ``(M, V, 2)``.
@@ -450,44 +395,83 @@ def bundle_adjust(
         rotations: Start rotations, shape ``(V, 3, 3)``.
         translations: Start translations, shape ``(V, 3)``.
         points: Start points, shape ``(M, 3)``.
-        iterations: Levenberg-Marquardt iterations.
+        iterations: Maximum number of residual evaluations in the trust-region fit.
 
     Returns:
-        ``(rotations, translations, points)``; points seen by fewer than two used views come back NaN.
+        ``(rotations, translations, points)`` with NaN for points with fewer than two used views or nonpositive depth.
+
+    Examples:
+        >>> rotations = np.broadcast_to(np.eye(3), (2, 3, 3))
+        >>> translations = np.array([[0., 0., 0.], [2., 0., 0.]])
+        >>> precision = np.broadcast_to(np.eye(2), (1, 2, 2, 2))
+        >>> bundle_adjust(np.array([[[0., 0.], [0.2, 0.]]]), precision,
+        ...               rotations, translations, np.array([[0., 0., 5.]]))[1].tolist()
+        [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]]
     """
-    used = np.abs(precision).sum((-1, -2)) > 0
+    used = np.any(precision, axis=(-1, -2))
     active = used.sum(1) >= 2
+    fitted_points = np.full_like(points, np.nan)
     if not active.any():
-        return rotations.copy(), translations.copy(), np.full_like(points, np.nan)
-    precision = precision * active[:, None, None, None]
-    rotations, translations, points = (
-        rotations.copy(),
-        translations.copy(),
-        np.where(active[:, None] & np.isfinite(points), points, 0.0),
-    )
-    residual, point_jac, camera_jac, depth = _bundle_terms(rotations, translations, points, normalized)
-    cost, damping = _bundle_cost(residual, depth, precision), 1e-3
-    for _ in range(iterations):
-        maps = _gauge(translations[1], len(rotations))
-        step = _schur_step(point_jac, np.einsum("mvik,vkc->mvic", camera_jac, maps), precision, residual, damping)
-        local = np.einsum("vkc,c->vk", maps, step[0])
-        new_translations = translations + local[:, 3:]
+        return rotations.copy(), translations.copy(), fitted_points
+
+    used = used[active]
+    measurements = np.where(used[..., None], normalized[active], 0.0)
+    # Zero-precision blocks are singular. Give them a factor to whiten with and zero their residuals below.
+    blocks = np.where(used[..., None, None], precision[active], np.eye(2))
+    root_transpose = np.linalg.cholesky(blocks).swapaxes(-1, -2)
+    camera_start = np.column_stack((Rotation.from_matrix(rotations[1:]).as_rotvec(), translations[1:])).ravel()
+    point_start = np.where(np.isfinite(points[active]), points[active], 0.0).ravel()
+    initial = np.concatenate((camera_start, point_start))
+    camera_size = camera_start.size
+
+    # Each used view contributes two adjacent residuals, both depending on the point and on its camera if free.
+    point_index, view_index = np.nonzero(used)
+    view_count = used.shape[1]
+    rows = 2 * (point_index * view_count + view_index)[:, None] + np.arange(2)
+    sparsity = lil_matrix((2 * used.size, initial.size), dtype=bool)
+    point_columns = camera_size + 3 * np.repeat(point_index, 2)
+    sparsity[rows.ravel()[:, None], point_columns[:, None] + np.arange(3)] = True
+    moving = view_index > 0
+    camera_columns = 6 * np.repeat(view_index[moving] - 1, 2)
+    sparsity[rows[moving].ravel()[:, None], camera_columns[:, None] + np.arange(6)] = True
+
+    def unpack(
+        parameters: NDArray[np.float64],
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+        """Decode the free cameras and enforce the baseline gauge without changing camera zero."""
+        moving_cameras = parameters[:camera_size].reshape(-1, 6)
+        new_rotations, new_translations = rotations.copy(), translations.copy()
+        new_rotations[1:] = Rotation.from_rotvec(moving_cameras[:, :3]).as_matrix()
+        new_translations[1:] = moving_cameras[:, 3:]
         new_translations[1] /= np.linalg.norm(new_translations[1])
-        candidate = (pnp.rotation(local[:, :3]) @ rotations, new_translations, points + step[1])
-        terms = _bundle_terms(*candidate, normalized)
-        new_cost = _bundle_cost(terms[0], terms[3], precision)
-        if new_cost < cost:
-            converged = cost - new_cost <= 1e-12 * cost
-            (rotations, translations, points), (residual, point_jac, camera_jac, depth) = candidate, terms
-            cost, damping = new_cost, max(damping / 10, 1e-12)
-            if converged:
-                break
-        else:
-            damping *= 10
-            if damping > 1e8:
-                break
-    points[~active] = np.nan
-    return rotations, translations, points
+        return new_rotations, new_translations, parameters[camera_size:].reshape(-1, 3)
+
+    def residual(parameters: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Return the whitened reprojection errors with zero contribution from missing views."""
+        new_rotations, new_translations, new_points = unpack(parameters)
+        difference = _reprojection(new_points, measurements, _extrinsics(new_rotations, new_translations))
+        whitened = (root_transpose @ difference[..., None])[..., 0]
+        return np.asarray(whitened * used[..., None]).ravel()
+
+    result = least_squares(
+        residual,
+        initial,
+        method="trf",
+        jac_sparsity=sparsity.tocsr(),
+        x_scale="jac",
+        xtol=1e-10,
+        ftol=1e-10,
+        gtol=1e-10,
+        max_nfev=iterations,
+    )
+    fitted_rotations, fitted_translations, active_points = unpack(result.x)
+    depth = active_points @ fitted_rotations[:, 2].T + fitted_translations[:, 2]
+    if not np.all(depth[used] > 0):
+        # A mirrored rig can fit the same pixels. Fall back to the complete starting geometry.
+        fitted_rotations, fitted_translations, active_points = unpack(initial)
+        depth = active_points @ fitted_rotations[:, 2].T + fitted_translations[:, 2]
+    fitted_points[active] = np.where(np.all(~used | (depth > 0), axis=1)[:, None], active_points, np.nan)
+    return fitted_rotations, fitted_translations, fitted_points
 
 
 def bundle_robust(
@@ -501,9 +485,8 @@ def bundle_robust(
 ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
     """Bundle adjustment under a Student-t reprojection model by iteratively reweighted least squares.
 
-    Each observation's precision is multiplied by ``(nu + 2) / (nu + d^2 / scale)``, with ``d^2`` its squared
-    Mahalanobis distance and ``scale`` the problem's median ``d^2`` over :data:`rfdetr._multiview.common.CHI2_MEDIAN`.
-    ``nu = inf`` is the plain fit.
+    Use :func:`~rfdetr._multiview.common.student_t_weight` on the squared Mahalanobis distances in each round.
+    Infinite degrees of freedom return the supplied fit unchanged.
 
     Args:
         normalized: Undistorted normalized observations, shape ``(M, V, 2)``.
@@ -516,18 +499,26 @@ def bundle_robust(
 
     Returns:
         ``(rotations, translations, points)`` as :func:`bundle_adjust`.
+
+    Examples:
+        >>> rotations = np.broadcast_to(np.eye(3), (2, 3, 3))
+        >>> translations = np.array([[0., 0., 0.], [1., 0., 0.]])
+        >>> points = np.array([[0., 0., 5.]])
+        >>> precision = np.broadcast_to(np.eye(2), (1, 2, 2, 2))
+        >>> bundle_robust(np.array([[[0., 0.], [0.2, 0.]]]), precision,
+        ...               rotations, translations, points, np.inf)[2] is points
+        True
     """
     if not np.isfinite(nu):
         return rotations, translations, points
-    used = np.abs(precision).sum((-1, -2)) > 0
+    used = np.any(precision, axis=(-1, -2))
     for _ in range(iterations):
         distance = mahalanobis(points, normalized, precision, _extrinsics(rotations, translations))
-        observed = distance[used & np.isfinite(distance)]
-        if not observed.size:
+        fit = used & np.isfinite(distance)
+        if not fit.any():
             break
-        scale = np.median(observed) / CHI2_MEDIAN
-        weight = (nu + 2) / (nu + distance / max(scale, 1e-12))
-        weight = np.where(np.isfinite(weight), weight, 1.0)  # points left out of the fit
+        weight = np.ones_like(distance)
+        weight[fit] = student_t_weight(distance[fit], nu)
         rotations, translations, points = bundle_adjust(
             normalized, precision * weight[..., None, None], rotations, translations, points
         )
@@ -551,9 +542,16 @@ def rig_errors(
         truth: Ground-truth 3D joint of every point, shape ``(M, 3)``.
 
     Returns:
-        ``rotation`` (degrees) and ``centre`` (world units), each the mean over cameras; ``scale`` (percent), the
-        error of the alignment's scale against the true baseline of cameras 0 and 1 (the length the gauge makes the
-        unit, which the alignment absorbs); and ``joints`` ``(M,)``, the aligned point errors (NaN where the point is).
+        Mean camera errors ``rotation`` (degrees) and ``centre`` (world units), the percent ``scale`` error against
+        the true baseline of cameras 0 and 1, and aligned ``joints`` errors ``(M,)`` with NaN for missing points.
+
+    Examples:
+        >>> rotations = np.broadcast_to(np.eye(3), (3, 3, 3))
+        >>> translations = np.array([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]])
+        >>> cameras = [Camera(np.eye(3), np.zeros(5), np.eye(3), translation) for translation in translations]
+        >>> points = np.array([[0., 0., 5.]])
+        >>> round(rig_errors(rotations, translations, points, cameras, points)["centre"], 9)
+        0.0
     """
     centres = -np.einsum("vji,vj->vi", rotations, translations)
     reference = np.stack([camera.centre for camera in cameras])
@@ -583,9 +581,7 @@ def window_rows(
 ) -> list[NDArray[np.int64]]:
     """Return the rows of each bundle-adjustment problem: ``window`` consecutive annotated frames each.
 
-    A window qualifies when the incremental start can run: at least :data:`MIN_PAIR_POINTS` rows seen by views 0 and
-    1, and at least ``min_points`` of them also seen by each other view. Only the masks decide, so every weighting
-    solves the same problems.
+    Require :data:`MIN_PAIR_POINTS` rows seen by both baseline views and ``min_points`` of them in each other view.
 
     Args:
         obs: The correspondences.
@@ -595,6 +591,13 @@ def window_rows(
 
     Returns:
         One row-index array per qualifying window, in time order.
+
+    Examples:
+        >>> obs = Observations(np.zeros((8, 2, 2)), np.zeros((8, 2, 2, 2)), np.ones((8, 2)),
+        ...                    np.ones((8, 2)), np.ones((8, 2), dtype=bool), np.arange(8),
+        ...                    np.zeros((8, 3)), np.zeros(8, dtype=int))
+        >>> [rows.size for rows in window_rows(obs, 1)]
+        [8]
     """
     if window < 1:
         raise ValueError("Window size must be positive.")
@@ -621,12 +624,6 @@ def _select_windows(obs: Observations, groups: list[NDArray[np.int64]]) -> tuple
     return subset, [np.searchsorted(selected, rows) for rows in groups]
 
 
-def _start(
-    obs: Observations, normalized: NDArray[np.float64], cameras: list[Camera], rows: NDArray[np.int64], seed: int
-) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64], NDArray[np.bool_]]:
-    return incremental_init(normalized[rows], obs.xy[rows], obs.mask[rows], cameras, seed)
-
-
 def fit_nu(
     obs: Observations,
     cameras: list[Camera],
@@ -647,6 +644,15 @@ def fit_nu(
 
     Returns:
         The candidate with the lowest mean log10 camera-centre error.
+
+    Examples:
+        >>> obs = Observations(np.empty((0, 0, 2)), np.empty((0, 0, 2, 2)), np.empty((0, 0)),
+        ...                    np.empty((0, 0)), np.empty((0, 0), dtype=bool), np.empty(0, dtype=int),
+        ...                    np.empty((0, 3)), np.empty(0, dtype=int))
+        >>> fit_nu(obs, [], [], "unweighted")
+        Traceback (most recent call last):
+        ...
+        ValueError: Student-t tuning needs at least one fitting window.
     """
     if not groups:
         raise ValueError("Student-t tuning needs at least one fitting window.")
@@ -654,12 +660,13 @@ def fit_nu(
     normalized = undistort_views(obs, cameras)
     precision = view_precisions(obs, normalized, cameras, weighting, seed)
     logs: dict[float, list[float]] = {nu: [] for nu in nus}
-    for index, rows in enumerate(groups):
-        rotations, translations, points, used = _start(obs, normalized, cameras, rows, index)
+    for index, rows in enumerate(tqdm(groups, desc=f"fit nu, {weighting}", leave=False)):
+        measured = normalized[rows]
+        rotations, translations, points, used = incremental_init(measured, obs.xy[rows], obs.mask[rows], cameras, index)
         weighted_precision = precision[rows] * used[..., None, None]
-        base = bundle_adjust(normalized[rows], weighted_precision, rotations, translations, points)
+        base = bundle_adjust(measured, weighted_precision, rotations, translations, points)
         for nu in nus:
-            solution = bundle_robust(normalized[rows], weighted_precision, *base, nu)
+            solution = bundle_robust(measured, weighted_precision, *base, nu)
             logs[nu].append(np.log10(max(rig_errors(*solution, cameras, obs.points[rows])["centre"], 1e-6)))
     return min(logs, key=lambda nu: float(np.mean(logs[nu])))
 
@@ -673,9 +680,7 @@ def rig_ladder(
 ) -> dict[str, Any]:
     """Solve every problem with every row of the ladder and return the errors.
 
-    Rows: ``ransac`` (the incremental start every other row begins from, no bundle adjustment), each of
-    :data:`rfdetr._multiview.common.WEIGHTINGS` (bundle adjustment under that weighting; ``unweighted`` is the standard
-    pipeline), and ``<weighting>+robust`` for every weighting in ``nus``.
+    Score the shared ``ransac`` start, bundle adjustment for each weighting, and robust fits for the entries in ``nus``.
 
     Args:
         obs: The correspondences.
@@ -687,6 +692,13 @@ def rig_ladder(
     Returns:
         ``{metric: {row: (S,)}}`` for :data:`METRICS`, plus ``frame`` ``(S,)`` (first frame of each problem) and
         ``points`` ``(S,)`` (3D points of each problem).
+
+    Examples:
+        >>> obs = Observations(np.empty((0, 0, 2)), np.empty((0, 0, 2, 2)), np.empty((0, 0)),
+        ...                    np.empty((0, 0)), np.empty((0, 0), dtype=bool), np.empty(0, dtype=int),
+        ...                    np.empty((0, 3)), np.empty(0, dtype=int))
+        >>> rig_ladder(obs, [], [])["rotation"]["ransac"].size
+        0
     """
     obs, groups = _select_windows(obs, groups)
     normalized = undistort_views(obs, cameras)
@@ -697,15 +709,16 @@ def rig_ladder(
     )
     names = ["ransac", *WEIGHTINGS, *(f"{weighting}+robust" for weighting in WEIGHTINGS if nus and weighting in nus)]
     results: dict[str, list[dict[str, Any]]] = {name: [] for name in names}
-    for index, rows in enumerate(groups):
-        rotations, translations, points, used = _start(obs, normalized, cameras, rows, index)
+    for index, rows in enumerate(tqdm(groups, desc="rig ladder", leave=False)):
+        measured = normalized[rows]
+        rotations, translations, points, used = incremental_init(measured, obs.xy[rows], obs.mask[rows], cameras, index)
         solutions = {"ransac": (rotations, translations, points)}
         for weighting, precision in precisions.items():
             weighted_precision = precision[rows] * used[..., None, None]
-            solutions[weighting] = bundle_adjust(normalized[rows], weighted_precision, rotations, translations, points)
+            solutions[weighting] = bundle_adjust(measured, weighted_precision, rotations, translations, points)
             if nus and weighting in nus:
                 solutions[f"{weighting}+robust"] = bundle_robust(
-                    normalized[rows], weighted_precision, *solutions[weighting], nus[weighting]
+                    measured, weighted_precision, *solutions[weighting], nus[weighting]
                 )
         for name, solution in solutions.items():
             results[name].append(rig_errors(*solution, cameras, obs.points[rows]))
