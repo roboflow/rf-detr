@@ -306,7 +306,7 @@ def _preserve_csv_history_across_resume(csv_logger: CSVLogger, output_dir: str |
     metrics_path = Path(output_dir) / "metrics.csv"
     if not metrics_path.is_file():
         return
-    with metrics_path.open(newline="") as f:
+    with metrics_path.open(newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
         fieldnames = list(reader.fieldnames or [])
         rows = list(reader)
@@ -314,7 +314,7 @@ def _preserve_csv_history_across_resume(csv_logger: CSVLogger, output_dir: str |
         return
 
     experiment = csv_logger.experiment  # Triggers PTL's delete-on-init; restored right after.
-    with metrics_path.open("w", newline="") as f:
+    with metrics_path.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(rows)
