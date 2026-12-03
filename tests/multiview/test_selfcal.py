@@ -1,0 +1,438 @@
+# ------------------------------------------------------------------------
+# RF-DETR
+# Copyright (c) 2025 Roboflow. All Rights Reserved.
+# Licensed under the Apache License, Version 2.0 [see LICENSE for details]
+# ------------------------------------------------------------------------
+"""Tests for the rig self-calibration: triangulation, bundle adjustment and the ladder."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from rfdetr._multiview import selfcal
+from rfdetr._multiview.common import WEIGHTINGS, Camera
+from rfdetr._multiview.pnp import rotation
+from rfdetr._multiview.selfcal import (
+    Observations,
+    bundle_adjust,
+    bundle_robust,
+    fit_nu,
+    incremental_init,
+    mahalanobis,
+    rig_errors,
+    rig_ladder,
+    rotation_error,
+    similarity_align,
+    triangulate,
+    undistort_views,
+    view_precisions,
+    window_rows,
+)
+from tests._markers import _requires_opencv
+
+#: Cameras in the synthetic reconstruction.
+VIEWS = 4
+#: Shared focal lengths and principal point in pixels.
+INTRINSICS = np.array([[1400.0, 0.0, 960.0], [0.0, 1400.0, 540.0], [0.0, 0.0, 1.0]])
+#: Brown–Conrady coefficients shared by the synthetic cameras.
+DISTORTION = np.array([-0.1, 0.02, 0.0, 0.0, 0.0])
+
+
+def _look_at(centre: np.ndarray) -> Camera:
+    """A camera at ``centre`` looking at the origin with the image's down axis along world ``-z``.
+
+    Examples:
+        >>> import numpy as np
+        >>> camera = _look_at(np.array([6000.0, 0.0, 0.0]))
+        >>> bool(np.allclose(camera.centre, [6000.0, 0.0, 0.0])), round(float(camera.translation[2]), 6)
+        (True, 6000.0)
+    """
+    forward = -centre / np.linalg.norm(centre)
+    right = np.cross(forward, [0.0, 0.0, 1.0])
+    right /= np.linalg.norm(right)
+    rotation_matrix = np.stack([right, np.cross(forward, right), forward])
+    return Camera(
+        intrinsics=INTRINSICS, distortion=DISTORTION, rotation=rotation_matrix, translation=-rotation_matrix @ centre
+    )
+
+
+def _gauge_frame(cameras: list[Camera], points: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Express a rig in the solver's gauge: camera 0 at the identity and a unit-length translation of camera 1.
+
+    Examples:
+        >>> import numpy as np
+        >>> cams = [_look_at(np.array([6000.0, 0.0, 0.0])), _look_at(np.array([0.0, 6000.0, 0.0]))]
+        >>> rotations, translations, points = _gauge_frame(cams, np.zeros((1, 3)))
+        >>> bool(np.allclose(rotations[0], np.eye(3))), round(float(np.linalg.norm(translations[1])), 6)
+        (True, 1.0)
+    """
+    rotations = np.stack([camera.rotation @ cameras[0].rotation.T for camera in cameras])
+    translations = np.stack(
+        [camera.translation - rotation_i @ cameras[0].translation for camera, rotation_i in zip(cameras, rotations)]
+    )
+    scale = np.linalg.norm(translations[1])
+    return rotations, translations / scale, (points @ cameras[0].rotation.T + cameras[0].translation) / scale
+
+
+@pytest.fixture
+def rig() -> tuple[list[Camera], np.ndarray]:
+    """Four cameras on a ring of radius 6 m around the origin, and 300 joints inside their common view.
+
+    Examples:
+        A pytest fixture, injected by name, so the example is skipped.
+
+        >>> rig  # doctest: +SKIP
+    """
+    angles = np.deg2rad([0.0, 80.0, 170.0, 250.0])
+    cameras = [_look_at(6000.0 * np.array([np.cos(angle), np.sin(angle), 0.2])) for angle in angles]
+    points = np.random.default_rng(0).uniform([-800, -800, -900], [800, 800, 900], size=(300, 3))
+    return cameras, points
+
+
+def _observations(
+    cameras: list[Camera], points: np.ndarray, noise: float = 0.0, frames: int = 20, seed: int = 0
+) -> Observations:
+    """Observations of every point in every view with ``noise`` pixels of Gaussian error, spread over ``frames``.
+
+    Examples:
+        >>> import numpy as np
+        >>> obs = _observations([_look_at(np.array([6000.0, 0.0, 0.0]))] * 2, np.zeros((6, 3)), frames=3)
+        >>> obs.mask.shape, len(np.unique(obs.frame))
+        ((6, 2), 3)
+    """
+    rng = np.random.default_rng(seed)
+    count = len(points)
+    xy = np.stack([camera.project(points) for camera in cameras], 1) + noise * rng.normal(size=(count, len(cameras), 2))
+    return Observations(
+        xy=xy,
+        covariance=np.broadcast_to(np.eye(2) * max(noise, 0.5) ** 2, (count, len(cameras), 2, 2)).copy(),
+        confidence=np.full((count, len(cameras)), 0.9),
+        area=np.full((count, len(cameras)), 5e4),
+        mask=np.ones((count, len(cameras)), bool),
+        joint=np.arange(count) % 17,
+        points=points,
+        frame=np.repeat(np.arange(frames), -(-count // frames))[:count] * 12,
+    )
+
+
+class TestRotationError:
+    """The angle between two rotations."""
+
+    def test_is_the_rotation_angle_in_degrees(self) -> None:
+        """A rotation of 7 degrees about one axis compared with no rotation gives 7."""
+        assert rotation_error(rotation(np.array([0.0, 0.0, np.deg2rad(7.0)])), np.eye(3)) == pytest.approx(7.0)
+
+    def test_batches(self) -> None:
+        """A batch of rotations gives one angle per rotation."""
+        assert rotation_error(np.broadcast_to(np.eye(3), (5, 3, 3)), np.eye(3)).shape == (5,)
+
+
+class TestSimilarityAlign:
+    """Finding the scale, rotation and shift that map one point set onto another."""
+
+    def test_recovers_a_known_similarity(self) -> None:
+        """A point set that was scaled, rotated and shifted is aligned back with exactly those values."""
+        rng = np.random.default_rng(1)
+        source = rng.normal(size=(20, 3))
+        true_rotation = rotation(np.array([0.4, -0.3, 0.2]))
+        scale, estimate, translation = similarity_align(
+            source, 3.0 * source @ true_rotation.T + np.array([1.0, 2.0, 3.0])
+        )
+        assert scale == pytest.approx(3.0)
+        np.testing.assert_allclose(estimate, true_rotation, atol=1e-9)
+        np.testing.assert_allclose(translation, [1.0, 2.0, 3.0], atol=1e-9)
+
+    def test_returns_a_proper_rotation_when_a_reflection_fits_better(self) -> None:
+        """Even when a mirrored copy fits better, the result is a true rotation and not a reflection."""
+        source = np.random.default_rng(2).normal(size=(10, 3))
+        _, alignment, _ = similarity_align(source, source * np.array([1.0, 1.0, -1.0]))
+        assert np.linalg.det(alignment) == pytest.approx(1.0)
+
+
+class TestTriangulate:
+    """Finding 3D points from their images in several cameras."""
+
+    def test_recovers_points_from_exact_observations(self, rig: tuple[list[Camera], np.ndarray]) -> None:
+        """From exact observations in every view the 3D points come back to within a tenth of a millimetre."""
+        cameras, points = rig
+        obs = _observations(cameras, points)
+        normalized = undistort_views(obs, cameras)
+        extrinsics = np.stack([camera.extrinsic for camera in cameras])
+        precision = np.broadcast_to(np.eye(2), normalized.shape[:2] + (2, 2)).copy()
+        np.testing.assert_allclose(triangulate(normalized, precision, extrinsics), points, atol=1e-4)
+
+    def test_a_point_seen_by_one_view_is_nan(self, rig: tuple[list[Camera], np.ndarray]) -> None:
+        """A point that only one view sees cannot be placed, so it comes back as not a number."""
+        cameras, points = rig
+        normalized = undistort_views(_observations(cameras, points[:3]), cameras)
+        precision = np.zeros(normalized.shape[:2] + (2, 2))
+        precision[:, 0] = np.eye(2)
+        assert np.isnan(triangulate(normalized, precision, np.stack([camera.extrinsic for camera in cameras]))).all()
+
+    def test_mahalanobis_is_zero_at_the_truth(self, rig: tuple[list[Camera], np.ndarray]) -> None:
+        """At the true points and cameras the reprojection distance is zero in every view."""
+        cameras, points = rig
+        normalized = undistort_views(_observations(cameras, points[:5]), cameras)
+        precision = np.broadcast_to(np.eye(2), normalized.shape[:2] + (2, 2)).copy()
+        distance = mahalanobis(points[:5], normalized, precision, np.stack([camera.extrinsic for camera in cameras]))
+        np.testing.assert_allclose(distance, 0.0, atol=1e-12)
+
+
+class TestViewPrecisions:
+    """Turning model uncertainty into a precision for every view of every point."""
+
+    def test_unseen_views_have_zero_precision(self, rig: tuple[list[Camera], np.ndarray]) -> None:
+        """A view that did not see a point gets zero precision, so it adds nothing to the fit."""
+        cameras, points = rig
+        obs = _observations(cameras, points[:6])
+        mask = obs.mask.copy()
+        mask[:, 2] = False
+        obs = Observations(**{**obs.__dict__, "mask": mask})
+        precision = view_precisions(obs, undistort_views(obs, cameras), cameras, "covariance")
+        assert not precision[:, 2].any() and precision[:, 0].any()
+
+    @pytest.mark.parametrize("weighting", WEIGHTINGS)
+    def test_every_weighting_gives_positive_definite_precisions(
+        self, rig: tuple[list[Camera], np.ndarray], weighting: str
+    ) -> None:
+        """Every weighting row gives precisions that are positive definite."""
+        cameras, points = rig
+        obs = _observations(cameras, points[:30])
+        precision = view_precisions(obs, undistort_views(obs, cameras), cameras, weighting)
+        assert np.linalg.eigvalsh(precision).min() > 0
+
+
+class TestBundleAdjust:
+    """Refining the cameras and the 3D points together."""
+
+    @pytest.fixture
+    def problem(self, rig: tuple[list[Camera], np.ndarray]) -> tuple:
+        """Noisy observations, their precisions, a perturbed start and the cameras and truth they are scored against.
+
+        Examples:
+            A pytest fixture, injected by name, so the example is skipped.
+
+            >>> problem  # doctest: +SKIP
+        """
+        cameras, points = rig
+        obs = _observations(cameras, points, noise=0.3)
+        normalized = undistort_views(obs, cameras)
+        precision = view_precisions(obs, normalized, cameras, "unweighted")
+        rotations, translations, gauge_points = _gauge_frame(cameras, points)
+        rng = np.random.default_rng(3)
+        start_rotations = np.stack([rotation(0.02 * rng.normal(size=3)) @ rotation_i for rotation_i in rotations])
+        start_rotations[0] = np.eye(3)
+        start_translations = translations + 0.02 * rng.normal(size=translations.shape) * (np.arange(VIEWS) > 0)[:, None]
+        start_translations[1] /= np.linalg.norm(start_translations[1])
+        return (
+            cameras,
+            points,
+            normalized,
+            precision,
+            (start_rotations, start_translations, gauge_points + 0.02 * rng.normal(size=gauge_points.shape)),
+        )
+
+    def test_recovers_the_rig_from_a_perturbed_start(self, problem: tuple) -> None:
+        """Starting from a slightly wrong rig, the adjustment lowers both the rotation and the camera-centre error."""
+        cameras, points, normalized, precision, start = problem
+        before = rig_errors(*start, cameras, points)
+        after = rig_errors(*bundle_adjust(normalized, precision, *start), cameras, points)
+        assert after["rotation"] < before["rotation"] and after["rotation"] < 0.2
+        assert after["centre"] < before["centre"] and after["centre"] < 30.0
+
+    def test_keeps_the_gauge(self, problem: tuple) -> None:
+        """Camera 0 stays at the identity and the translation of camera 1 keeps unit length."""
+        _, _, normalized, precision, start = problem
+        rotations, translations, _ = bundle_adjust(normalized, precision, *start)
+        np.testing.assert_array_equal(rotations[0], np.eye(3))
+        assert np.linalg.norm(translations[1]) == pytest.approx(1.0)
+
+    def test_points_seen_by_one_view_come_back_nan(self, problem: tuple) -> None:
+        """A point that fewer than two views use comes back as not a number."""
+        _, _, normalized, precision, start = problem
+        precision = precision.copy()
+        precision[0, 1:] = 0.0
+        assert np.isnan(bundle_adjust(normalized, precision, *start)[2][0]).all()
+
+    def test_all_inactive_points_keep_the_initial_cameras(self, problem: tuple) -> None:
+        """When no joint has two used views, return unchanged cameras and no finite points."""
+        _, _, normalized, precision, start = problem
+        rotations, translations, points = bundle_adjust(normalized, np.zeros_like(precision), *start)
+        np.testing.assert_array_equal(rotations, start[0])
+        np.testing.assert_array_equal(translations, start[1])
+        assert np.isnan(points).all()
+
+    def test_infinite_nu_is_the_plain_fit(self, problem: tuple) -> None:
+        """With infinite degrees of freedom the robust fit changes nothing and returns the starting rotations."""
+        _, _, normalized, precision, start = problem
+        assert bundle_robust(normalized, precision, *start, np.inf)[0] is start[0]
+
+    def test_a_student_t_fit_resists_a_gross_outlier(self, problem: tuple) -> None:
+        """With a block of badly wrong keypoints, the robust fit ends closer to the true cameras than the plain fit."""
+        cameras, points, normalized, precision, start = problem
+        normalized = normalized.copy()
+        normalized[:20, 1] += 0.2
+        plain = rig_errors(*bundle_adjust(normalized, precision, *start), cameras, points)["centre"]
+        resistant = rig_errors(
+            *bundle_robust(normalized, precision, *bundle_adjust(normalized, precision, *start), 1.0), cameras, points
+        )
+        assert resistant["centre"] < plain
+
+
+class TestRigErrors:
+    """Scoring a reconstructed rig against the calibration."""
+
+    def test_a_reconstruction_equal_to_the_truth_scores_zero(self, rig: tuple[list[Camera], np.ndarray]) -> None:
+        """A reconstruction that equals the truth has zero rotation, centre, scale and joint error."""
+        cameras, points = rig
+        errors = rig_errors(*_gauge_frame(cameras, points), cameras, points)
+        assert errors["rotation"] == pytest.approx(0.0, abs=1e-4)
+        assert errors["centre"] == pytest.approx(0.0, abs=1e-6)
+        assert errors["scale"] == pytest.approx(0.0, abs=1e-6)
+        assert np.abs(errors["joints"]).max() < 1e-6
+
+    def test_collinear_centres_refuse_ambiguous_alignment(self, rig: tuple[list[Camera], np.ndarray]) -> None:
+        """Two camera centres do not determine the rotation about their baseline."""
+        cameras, points = rig
+        with pytest.raises(ValueError, match="non-collinear camera centres"):
+            rig_errors(*_gauge_frame(cameras[:2], points), cameras[:2], points)
+
+
+class TestWindowRows:
+    """Grouping correspondences into problems of consecutive frames."""
+
+    def test_groups_consecutive_frames_into_windows(self, rig: tuple[list[Camera], np.ndarray]) -> None:
+        """Twenty frames in windows of five give four problems that together hold every row."""
+        cameras, points = rig
+        obs = _observations(cameras, points, frames=20)
+        groups = window_rows(obs, 5)
+        assert len(groups) == 4
+        assert sum(len(group) for group in groups) == len(obs)
+
+    def test_a_window_without_views_0_and_1_together_is_dropped(self, rig: tuple[list[Camera], np.ndarray]) -> None:
+        """A window where views 0 and 1 never see the same joint is dropped, because the start cannot be made."""
+        cameras, points = rig
+        obs = _observations(cameras, points, frames=20)
+        mask = obs.mask.copy()
+        mask[:, 0] = False
+        assert window_rows(Observations(**{**obs.__dict__, "mask": mask}), 5) == []
+
+    def test_annotations_define_boundaries_and_exclude_the_tail(self, rig: tuple[list[Camera], np.ndarray]) -> None:
+        """A missing correspondence frame does not compress the timeline, and a short final window is excluded."""
+        cameras, points = rig
+        obs = _observations(cameras, points, frames=5)
+        timeline = np.array([0, 12, 24, 36, 48])
+        keep = obs.frame != 12
+        obs = Observations(**{name: value[keep] for name, value in vars(obs).items()})
+        groups = window_rows(obs, 2, frame_ids=timeline)
+        assert [np.unique(obs.frame[group]).tolist() for group in groups] == [[0], [24, 36]]
+
+
+@_requires_opencv
+class TestIncrementalInit:
+    """The common starting reconstruction of every row of the ladder."""
+
+    def test_starts_the_adjustment_near_the_truth(self, rig: tuple[list[Camera], np.ndarray]) -> None:
+        """From noisy observations the start has a unit-length baseline and a rotation error below 2 degrees."""
+        cameras, points = rig
+        obs = _observations(cameras, points, noise=0.3)
+        normalized = undistort_views(obs, cameras)
+        rotations, translations, estimate, used = incremental_init(normalized, obs.xy, obs.mask, cameras)
+        assert used.all() and np.linalg.norm(translations[1]) == pytest.approx(1.0)
+        assert rig_errors(rotations, translations, estimate, cameras, points)["rotation"] < 2.0
+
+    def test_pnp_fallback_omits_negative_depth_baseline_points(
+        self, rig: tuple[list[Camera], np.ndarray], mocker
+    ) -> None:
+        """A point behind the first two cameras is excluded even from fallback PnP."""
+        cameras, _ = rig
+        positive = np.array([[0.1, 0.1, 3.0]] * 7)
+        baseline_points = np.concatenate((positive, [[0.1, 0.1, -3.0]]))
+        normalized = np.zeros((8, 3, 2))
+        normalized[:, 2, 0] = np.arange(8)
+        mocker.patch(
+            "rfdetr._multiview.selfcal.essential_pose",
+            return_value=(np.eye(3), np.array([1.0, 0.0, 0.0]), np.zeros(8, dtype=bool)),
+        )
+        mocker.patch("rfdetr._multiview.selfcal.triangulate", return_value=baseline_points)
+        pnp = mocker.patch("rfdetr._multiview.selfcal.pnp.ransac", return_value=(np.eye(3)[None], np.zeros((1, 3))))
+        incremental_init(normalized, normalized, np.ones((8, 3), dtype=bool), cameras[:3])
+        np.testing.assert_array_equal(pnp.call_args.args[0][0], positive)
+        np.testing.assert_array_equal(pnp.call_args.args[1][0][:, 0], np.arange(7))
+
+
+@_requires_opencv
+class TestRigLadder:
+    """Running every weighting row on the same rig problems."""
+
+    def test_scores_every_row_and_weighting_on_every_problem(self, rig: tuple[list[Camera], np.ndarray]) -> None:
+        """The result has a score for every row and every problem, and the covariance row is accurate."""
+        cameras, points = rig
+        obs = _observations(cameras, points, noise=0.3, frames=10)
+        groups = window_rows(obs, 5)
+        out = rig_ladder(obs, cameras, groups, {"covariance": 1.0})
+        assert set(out["centre"]) == {"ransac", *WEIGHTINGS, "covariance+robust"}
+        assert all(len(values) == len(groups) for values in out["rotation"].values())
+        assert out["frame"].tolist() == [obs.frame[group[0]] for group in groups]
+        assert np.nanmax(out["rotation"]["covariance"]) < 1.0
+
+    def test_ladder_excludes_out_of_split_covariances(self, rig: tuple[list[Camera], np.ndarray]) -> None:
+        """A covariance change in the unused block cannot change the permutation-control score."""
+        cameras, points = rig
+        obs = _observations(cameras, points, noise=0.3, frames=10)
+        fit, unused = window_rows(obs, 5)
+        changed = obs.covariance.copy()
+        changed[unused, 0] *= np.linspace(1.0, 100.0, len(unused))[:, None, None]
+        before = rig_ladder(obs, cameras, [fit])["centre"]["permuted"]
+        after = rig_ladder(replace(obs, covariance=changed), cameras, [fit])["centre"]["permuted"]
+        np.testing.assert_array_equal(before, after)
+
+    def test_tuning_excludes_out_of_split_covariances(self, rig: tuple[list[Camera], np.ndarray], mocker) -> None:
+        """Changing only unused covariances must leave the precision passed to the fit unchanged."""
+        cameras, points = rig
+        obs = _observations(cameras, points, noise=0.3, frames=10)
+        fit, unused = window_rows(obs, 5)
+        changed = obs.covariance.copy()
+        changed[unused, 0] *= np.linspace(1.0, 100.0, len(unused))[:, None, None]
+        adjust = mocker.spy(selfcal, "bundle_adjust")
+        fit_nu(obs, cameras, [fit], "permuted", nus=(np.inf,))
+        before = adjust.call_args.args[1]
+        fit_nu(replace(obs, covariance=changed), cameras, [fit], "permuted", nus=(np.inf,))
+        np.testing.assert_array_equal(before, adjust.call_args.args[1])
+
+    def test_covariance_weighting_reduces_the_effect_of_a_directional_outlier(
+        self, rig: tuple[list[Camera], np.ndarray]
+    ) -> None:
+        """Anisotropic covariance suppresses the contaminated axis and improves the camera-centre error."""
+        cameras, points = rig
+        obs = _observations(cameras, points, noise=0.3, frames=5)
+        xy, covariance = obs.xy.copy(), obs.covariance.copy()
+        xy[:45, 2, 0] += 12.0
+        covariance[:45, 2, 0, 0] = 144.0
+        confidence = obs.confidence.copy()
+        confidence[:45, 2] = 0.1
+        obs = replace(obs, xy=xy, covariance=covariance, confidence=confidence)
+        scores = rig_ladder(obs, cameras, window_rows(obs, 5))["centre"]
+        assert scores["covariance"][0] < scores["unweighted"][0]
+
+    def test_fit_nu_uses_mean_log_error_across_groups(self, rig: tuple[list[Camera], np.ndarray], mocker) -> None:
+        """The candidate with the best geometric mean wins even when it loses on arithmetic mean."""
+        cameras, points = rig
+        obs = _observations(cameras, points, frames=10)
+        groups = window_rows(obs, 5)
+        mocker.patch("rfdetr._multiview.selfcal.bundle_adjust", return_value=(None, None, None))
+        mocker.patch("rfdetr._multiview.selfcal.bundle_robust", return_value=(None, None, None))
+        mocker.patch("rfdetr._multiview.selfcal.rig_errors", side_effect=[{"centre": v} for v in (4, 1, 4, 9)])
+        assert fit_nu(obs, cameras, groups, "unweighted", nus=(1.0, 4.0)) == 4.0
+
+    def test_empty_fit_raises_instead_of_selecting_an_unfitted_parameter(
+        self, rig: tuple[list[Camera], np.ndarray]
+    ) -> None:
+        """An empty fitting split must give a clear error instead of choosing the first candidate."""
+        cameras, points = rig
+        obs = _observations(cameras, points, frames=10)
+        with pytest.raises(ValueError, match="at least one fitting window"):
+            fit_nu(obs, cameras, [], "unweighted")

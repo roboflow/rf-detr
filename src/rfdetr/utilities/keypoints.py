@@ -145,6 +145,8 @@ def precision_cholesky_to_pixel_covariance(
     The keypoint head predicts lower-triangular precision-Cholesky parameters in
     normalized image coordinates. This helper inverts those precision matrices
     and scales them to pixel coordinates for Supervision covariance annotators.
+    The result is per unit normalized box area; multiply by the box area divided
+    by image area to estimate the pixel-space error covariance.
 
     Args:
         precision_cholesky: Lower-triangular precision parameters with shape

@@ -123,6 +123,7 @@ pre-commit run --all-files
 - Mirror the package in `tests/`: a test for `src/rfdetr/<pkg>/_<fmt>/` lives in `tests/<pkg>/<fmt>/` (for example `tests/export/onnx/`, `tests/export/tensorrt/`), and tests for format-independent code stay in `tests/<pkg>/`. Use subfolders by topic within training (`model`, `datamodule`, `coco_map`, `optim`, `trainer`, `shim`), models (`transformer`, `matcher`, `config`, `lwdetr`), datasets (`augmentations`, `kornia`, `coco`, `yolo`, `io`), and export (`api`, `core`, `benchmark`, `parity`). Each test folder is a package (`__init__.py`), and fixtures shared by several formats go in the nearest common `conftest.py`.
 - Patch with the `mocker` fixture (`pytest-mock`, in the `tests` group) in preference to `with patch(...)` blocks and `@patch` stacks. Keep a `with` block only where a patch must end before the end of the test. Use `monkeypatch` for environment variables, `sys.modules` and attributes.
 - Group related tests in classes
+- Give every test function and every test class a docstring whose first line says the case in plain English (what is set up and what must hold), for example `"""A blurred keypoint with a wide covariance barely moves the fitted pose."""`; a name alone is not enough
 - Use `pytest.param(..., id="name")` only for a function, object, compound setup passed as one case, a per-case mark, or when the raw value would produce an unclear/empty ID (e.g., `""`); use bare string/number/boolean/`None` values otherwise, and do not maintain a parallel `ids` list
 - Mark GPU/heavy tests with `@pytest.mark.gpu`
 - Never use `pytest.importorskip`, and do not use `pytest.skip()` for missing optional dependencies. Gate optional-dependency tests with a named `pytest.mark.skipif` decorator built from an `_IS_<PACKAGE>_INSTALLED` flag, applied to the test, the class, or a `pytest.param(..., marks=...)` case, never through a module-level `pytestmark`, even when every test in the module needs the package: a gate there is easy to overlook when a test is added later, so put it on each class or function. Name every skip marker `_requires_<what the test needs>` (`_requires_cuda`, `_requires_kornia`, `_requires_no_cuda` for a test that needs it absent), private by its leading underscore, and never write an inline `pytest.mark.skipif(...)` condition on a test, class or case, device and platform gates included; a gate two or more modules use lives in `tests/_markers.py`. Import the optional package locally inside the test or helper, which is the optional-dependency boundary the Imports rule allows, and gate helper doctests with `__doctest_requires__`
@@ -154,6 +155,10 @@ pre-commit run --all-files
 
 - `.pre-commit-config.yaml` - Pre-commit hooks (ruff, mdformat, prettier, codespell, license headers)
 - `pyproject.toml` - Ruff linting rules (`[tool.ruff]` section)
+
+**Naming:**
+
+- Name every variable, attribute and argument for what it holds: `rotation`, `translation`, `intrinsics`, `distortion`, not `R`, `t`, `K`, `dist`. No capital letters (outside constants and class names) and no single-letter names, apart from a loop counter in a one-line comprehension. A formula symbol belongs in the docstring, not in the name.
 
 **Abstraction Discipline:**
 
@@ -192,6 +197,8 @@ uv run mkdocs build
 - **Deployment:** GitHub Actions publishes to GitHub Pages
 
 **Note:** `mkdocs.yaml` is checked by the `check-yaml` pre-commit hook with `--unsafe` so custom YAML tags such as `!!python/name` are accepted.
+
+**Cookbooks (`docs/cookbooks/*.ipynb`):** keep each notebook as simple and straightforward as it can be, with cells that run top to bottom. Plot inline with `%matplotlib inline` and no `plt.show()`, install with `%pip install ...`, and run every other command as an IPython `!` line (`!curl ...`) with `{name}` for Python variables, never through `subprocess` or `os.system`. Full guidance: `docs/cookbooks/NOTES.md`.
 
 ## Package Building
 
@@ -249,6 +256,12 @@ uv run twine check --strict dist/*
 - On a CUDA context, and only without `include_source_image`, the read-ahead workers leave baseline YCbCr JPEG files (4:4:4, 4:2:2, 4:2:0, gated from the header by `_decodes_on_gpu`) encoded, and each batch decodes them in one nvjpeg call (`_decode_jpegs_on_gpu`). Grayscale, CMYK, RGB-coded Adobe and progressive JPEG files, PNG files and every other device keep the CPU decoder, and off CUDA the batch never waits for all its decodes up front. A JPEG or PNG file with an EXIF orientation other than 1 takes neither torchvision nor nvjpeg: `_decode_local_image` leaves it to Pillow, which turns it upright with `rfdetr.utilities.exif`, the helpers the dataset readers in `rfdetr.datasets.io_utils` also use, so a tagged photo is predicted in the frame it was trained in. The first file of each (device, subsampling) per process is compared bitwise with the CPU decode; a mismatch or an nvjpeg error sends that kind back to the CPU for the rest of the process. Keep that comparison exact: the GPU path exists only because it reproduces the CPU pixels. Whether nvjpeg matches depends on the GPU: on the CI Tesla T4 (no hardware JPEG decoder, torchvision 0.29) it differed from libjpeg for every subsampling, so there the path falls back after the first batch; on an L4 (torchvision 0.26) it matched every 4:4:4 file of COCO val2017 and differed for most 4:2:2 and 4:2:0 files, so there only 4:4:4 stays on the GPU. The GPU tests assert that the decoded pixels equal the CPU decode, never that nvjpeg itself matches. torchvision allocates nvjpeg's outputs on the caller's current stream but writes them from a stream of its own that does not wait for it, so a decode on the current stream can overwrite memory a queued forward pass still reads; call nvjpeg only through `_decode_on_own_stream`, which decodes on a per-device stream used for nothing else, makes the current stream wait for it and records each output on the current stream.
 - Close source readers when iteration ends or callers close the generator. Network capture timeouts depend on OpenCV backend support. YouTube resolution and screen capture use the optional `rfdetr[stream]` extra.
 - Resolve native contexts inside each inference batch. Do not keep `torch.inference_mode()` active across generator yields. Export shape and batch limits apply to every batch, including the final partial batch and concurrent streams; never pad or silently split an incompatible batch.
+
+**Multi-view helpers:**
+
+- Keep the helpers the camera cookbooks in `docs/cookbooks/` share (camera model, covariance weighting rows and paired statistics in `common.py`, the perspective-n-point solver, the rig bundle adjustment, Panoptic readers and the prediction cache) in the private package `src/rfdetr/_multiview/` (`common.py`, `pnp.py`, `selfcal.py`, `panoptic.py`); its tests mirror it in `tests/multiview/`. Import `cv2` lazily inside the functions that need it, because OpenCV is an optional dependency (the `stream` extra); gate its tests with `_requires_opencv`.
+- `key_points.data["covariance"]` is the inverse of the learned precision per unit box area, not a pixel covariance: the keypoint loss divides the squared Mahalanobis distance by the target's normalized box area. Multiply it by `box area / (image width x image height)` (`rfdetr._multiview.common.rescale_covariance`) before using it as an error covariance across people of different sizes. The calibration check in `docs/cookbooks/camera-pose-from-people.ipynb` shows the median squared Mahalanobis distance growing with box area before the rescaling and far less after it.
+- A comparison of keypoint weightings includes a row weighted by `keypoint_confidence` (the findable probability) and associates detections with ground truth by box overlap with a low detection threshold, because `detection_confidence` already contains the covariance trace.
 
 **Model Export:**
 
