@@ -8,9 +8,9 @@
 Purpose: Keep the Open In Colab badge aligned with its notebook and enforce the documented installation conventions.
 Scope: Read notebook JSON supplied by pre-commit. Inspect only the first Markdown cell for the badge and code cells for
 commands. The two camera notebooks additionally require Python's pip magic and disallow explicit display calls and
-process launch APIs. Usage: Run ``python scripts/check_cookbooks.py docs/cookbooks/example.ipynb``.
-Outputs: Print paths and descriptions for violations without changing files. Failure: Invalid inputs or rule violations
-exit with code one so pre-commit can report what needs repair. Used by: The cookbook-rules pre-commit hook.
+process launch APIs. Usage: Run ``python scripts/check_cookbooks.py docs/cookbooks/example.ipynb``. Outputs: Print paths
+and descriptions for violations without changing files. Failure: Invalid inputs or rule violations exit with code one so
+pre-commit can report what needs repair. Used by: The cookbook-rules pre-commit hook.
 """
 
 from __future__ import annotations
