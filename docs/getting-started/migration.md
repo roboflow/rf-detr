@@ -64,18 +64,20 @@ Put the assignment at module level, not inside an `if __name__ == "__main__":` b
 
 ```python
 # Before (removed)
-TrainConfig(eval_ema_only=False)
+TrainConfig(dataset_dir="dataset", eval_ema_only=False)
 
 # After
-TrainConfig(eval_base_model=True)
+TrainConfig(dataset_dir="dataset", eval_base_model=True)
 ```
 
 `COCOEvalCallback` arguments that followed `eval_ema_only` move up one position. A seventh positional argument now binds to `eval_base_model`, with the opposite meaning and no error, so pass it by keyword.
 
-`TrainConfig` rejects unknown fields, so a `training_config.json` written by v1.10 to v1.12 no longer loads as-is: its `train_config` section carries `eval_ema_only` explicitly. Drop the key before reloading:
+`TrainConfig` rejects unknown fields, so a `training_config.json` written by v1.10 to v1.12 no longer loads as-is: its `train_config` section carries `eval_ema_only` explicitly. Drop the key before reloading, into the config class that wrote the file (`SegmentationTrainConfig` for a segmentation run, `KeypointTrainConfig` for a keypoint run):
 
 ```python
 import json
+
+from rfdetr.config import TrainConfig  # or SegmentationTrainConfig, KeypointTrainConfig
 
 with open("training_config.json") as f:
     saved = json.load(f)
