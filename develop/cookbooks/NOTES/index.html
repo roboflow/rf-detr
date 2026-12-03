@@ -101,7 +101,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-02T13:38:21">
+  <meta property="article:modified_time" content="2026-12-03T12:26:23">
   
   <script type="application/ld+json">
   {
@@ -116,7 +116,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-02T13:38:21",
+    "dateModified": "2026-12-03T12:26:23",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3323,10 +3323,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h2 id="writing-a-notebook">Writing a notebook<a class="headerlink" href="#writing-a-notebook" title="Permanent link">&para;</a></h2>
 <p>Keep every notebook as simple and straightforward as it can be: cells that run top to bottom, and no wrapper function around something that a library call or a single command already does.</p>
 <ul>
+<li><strong>Add the Colab badge.</strong> Put <code>[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/roboflow/rf-detr/blob/develop/docs/cookbooks/&lt;notebook-name&gt;.ipynb)</code> on its own line right under the title (the <code>#</code> heading) in the first markdown cell, with <code>&lt;notebook-name&gt;</code> the file name without <code>.ipynb</code>. The <code>cookbook-rules</code> pre-commit hook rejects a notebook without it.</li>
 <li><strong>Plot inline.</strong> Put <code>%matplotlib inline</code> and <code>%config InlineBackend.close_figures = True</code> once, at the top of the imports cell. A figure then shows at the end of its cell, so leave out <code>plt.show()</code>.</li>
 <li><strong>Install with <code>%pip</code>.</strong> Write <code>%pip install ...</code>, never <code>!pip install</code>, so the packages go to the environment of the running kernel.</li>
+<li><strong>Install quietly.</strong> Write <code>-q</code> right after <code>install</code> in every <code>pip install</code> line of a notebook (<code>%pip install -q ...</code>), so the install cell prints no log. The <code>cookbook-rules</code> pre-commit hook checks it.</li>
 <li><strong>Run other commands with <code>!</code>.</strong> Write <code>!curl -sSfL --retry 5 -C - -o "{path}" "{url}"</code> or any other shell command as an IPython <code>!</code> line, and put a Python variable in it as <code>{name}</code>. Never call <code>subprocess</code> or <code>os.system</code> from a notebook. <code>curl -C -</code> resumes a partial download and does nothing for a finished file, so a download cell needs no existence check.</li>
 <li><strong>Prefer other magics to Python helpers</strong> where one fits, for example <code>%time</code> or <code>%%time</code> to time a cell.</li>
+<li><strong>Use a package the project already installs before writing a helper.</strong> Take the device from <code>rfdetr.config.DEVICE</code> rather than a <code>cuda</code>/<code>mps</code>/<code>cpu</code> chain, show progress with <code>tqdm.auto</code> rather than hand-timed prints, extract an archive with <code>!tar -xf "{archive}" -C "{folder}"</code>. Extract required annotations into a fresh folder and check the shell exit code before reading them. Use <code>supervision</code> for box overlap and OpenCV to retrieve only requested frames. A notebook that needs a package outside its <code>%pip install</code> line adds it there.</li>
 <li><strong>A failed <code>!</code> command prints its error but does not stop the notebook.</strong> Keep <code>curl -sS</code> so the error shows, and expect the next cell to fail if a download did.</li>
 </ul>
 <h2 id="removing-a-notebook">Removing a notebook<a class="headerlink" href="#removing-a-notebook" title="Permanent link">&para;</a></h2>
@@ -3451,7 +3454,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 2, 2026 13:38:21 UTC">2026-12-02 13:38:21</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 3, 2026 12:26:23 UTC">2026-12-03 12:26:23</span>
   </span>
 
     

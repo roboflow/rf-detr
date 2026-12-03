@@ -101,7 +101,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-11-20T19:50:55">
+  <meta property="article:modified_time" content="2026-12-03T12:26:23">
   
   <script type="application/ld+json">
   {
@@ -116,7 +116,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-11-20T19:50:55",
+    "dateModified": "2026-12-03T12:26:23",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4063,7 +4063,8 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h1 id="rf-detr-coco-accuracy-reproduce-the-pretrained-numbers">RF-DETR COCO Accuracy: Reproduce the Pretrained Numbers<a class="anchor-link" href="#rf-detr-coco-accuracy-reproduce-the-pretrained-numbers">¶</a></h1><p>Score every current pretrained RF-DETR checkpoint on the full COCO val2017 split (5000 images), at batch 1, through <code>RFDETRInference.predict(image, threshold=0.001, include_source_image=False)</code>. This is the same public call users make, with default preprocessing and a low score floor that preserves the precision-recall curve.</p>
+<h1 id="rf-detr-coco-accuracy-reproduce-the-pretrained-numbers">RF-DETR COCO Accuracy: Reproduce the Pretrained Numbers<a class="anchor-link" href="#rf-detr-coco-accuracy-reproduce-the-pretrained-numbers">¶</a></h1><p><a href="https://colab.research.google.com/github/roboflow/rf-detr/blob/develop/docs/cookbooks/coco-accuracy.ipynb"><img alt="Open In Colab" src="https://colab.research.google.com/assets/colab-badge.svg"/></a></p>
+<p>Score every current pretrained RF-DETR checkpoint on the full COCO val2017 split (5000 images), at batch 1, through <code>RFDETRInference.predict(image, threshold=0.001, include_source_image=False)</code>. This is the same public call users make, with default preprocessing and a low score floor that preserves the precision-recall curve.</p>
 <ul>
 <li>Detection reports box AP and AP50.</li>
 <li>Segmentation reports box and mask AP and AP50.</li>
@@ -4094,9 +4095,9 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="err">!</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">U</span> <span class="s2">"rfdetr[train,plus,tensorrt]"</span> <span class="s2">"rfdetr_plus[onnx]&gt;=1.3,&lt;2"</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="err">!</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="o">-</span><span class="n">U</span> <span class="s2">"rfdetr[train,plus,tensorrt]"</span> <span class="s2">"rfdetr_plus[onnx]&gt;=1.3,&lt;2"</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-1">!pip install -U "rfdetr[train,plus,tensorrt]" "rfdetr_plus[onnx]&gt;=1.3,&lt;2"</div>
+<div class="clipboard-copy-txt" id="cell-1">!pip install -q -U "rfdetr[train,plus,tensorrt]" "rfdetr_plus[onnx]&gt;=1.3,&lt;2"</div>
 </div>
 </div>
 </div>
@@ -5272,7 +5273,7 @@ display(results.drop(columns=shared).assign(**{column: (100 * results[column]).r
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="November 20, 2026 19:50:55 UTC">2026-11-20 19:50:55</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 3, 2026 12:26:23 UTC">2026-12-03 12:26:23</span>
   </span>
 
     

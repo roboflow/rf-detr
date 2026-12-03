@@ -101,7 +101,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-11-26T09:33:17">
+  <meta property="article:modified_time" content="2026-12-03T12:26:23">
   
   <script type="application/ld+json">
   {
@@ -116,7 +116,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-11-26T09:33:17",
+    "dateModified": "2026-12-03T12:26:23",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4063,7 +4063,8 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h1 id="test-time-augmentation-views-what-they-cost-and-what-they-buy">Test-Time Augmentation Views: What They Cost and What They Buy<a class="anchor-link" href="#test-time-augmentation-views-what-they-cost-and-what-they-buy">¶</a></h1><p><code>RFDETRInference.predict(images, tta=TTAConfig(...))</code> runs the same network on several <em>views</em> of each image, maps every view's detections back to the image, and averages the matching ones. A view is a copy of the image that is moved by a fraction of a backbone patch (<code>shift</code>) or resized (<code>zoom</code>). TTA is opt-in: without <code>tta</code> the call is the plain prediction. <code>TTAConfig()</code> runs one native-scale view and three zooms on padded canvases. CUDA combines views by canvas shape and can split each group across several forwards.</p>
+<h1 id="test-time-augmentation-views-what-they-cost-and-what-they-buy">Test-Time Augmentation Views: What They Cost and What They Buy<a class="anchor-link" href="#test-time-augmentation-views-what-they-cost-and-what-they-buy">¶</a></h1><p><a href="https://colab.research.google.com/github/roboflow/rf-detr/blob/develop/docs/cookbooks/tta-latency-accuracy.ipynb"><img alt="Open In Colab" src="https://colab.research.google.com/assets/colab-badge.svg"/></a></p>
+<p><code>RFDETRInference.predict(images, tta=TTAConfig(...))</code> runs the same network on several <em>views</em> of each image, maps every view's detections back to the image, and averages the matching ones. A view is a copy of the image that is moved by a fraction of a backbone patch (<code>shift</code>) or resized (<code>zoom</code>). TTA is opt-in: without <code>tta</code> the call is the plain prediction. <code>TTAConfig()</code> runs one native-scale view and three zooms on padded canvases. CUDA combines views by canvas shape and can split each group across several forwards.</p>
 <p>This notebook runs every released detection size on full COCO val2017 and answers two questions on your own hardware:</p>
 <ol>
 <li>How much box AP do <code>V</code> views add for each model size, for shift views (<code>V</code> = 1, 2, 4, 6, 8) and for the default zoom views (<code>V</code> = 2, 4), and how far does that gain move between disjoint folds of the data?</li>
@@ -4107,10 +4108,10 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </clipboard-copy>
 </div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="c1"># Remove the git URL and keep the extras once a release ships `TTAConfig`.</span>
-<span class="err">!</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">U</span> <span class="s2">"rfdetr[train,visual,plus] @ git+https://github.com/roboflow/rf-detr.git@feat/tta-views"</span> <span class="s2">"rfdetr_plus&gt;=1.2.0"</span>
+<span class="err">!</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="o">-</span><span class="n">U</span> <span class="s2">"rfdetr[train,visual,plus] @ git+https://github.com/roboflow/rf-detr.git@feat/tta-views"</span> <span class="s2">"rfdetr_plus&gt;=1.2.0"</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-1"># Remove the git URL and keep the extras once a release ships `TTAConfig`.
-!pip install -U "rfdetr[train,visual,plus] @ git+https://github.com/roboflow/rf-detr.git@feat/tta-views" "rfdetr_plus&gt;=1.2.0"</div>
+!pip install -q -U "rfdetr[train,visual,plus] @ git+https://github.com/roboflow/rf-detr.git@feat/tta-views" "rfdetr_plus&gt;=1.2.0"</div>
 </div>
 </div>
 </div>
@@ -5582,7 +5583,7 @@ plt.show()</div>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="November 26, 2026 09:33:17 UTC">2026-11-26 09:33:17</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 3, 2026 12:26:23 UTC">2026-12-03 12:26:23</span>
   </span>
 
     
