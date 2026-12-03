@@ -46,6 +46,33 @@ Put the assignment at module level, not inside an `if __name__ == "__main__":` b
 
 ---
 
+## Unreleased: `eval_ema_only` is removed
+
+`TrainConfig.eval_ema_only` and the `eval_ema_only` argument of `COCOEvalCallback`, deprecated in v1.10, are gone. Evaluating only the selected model (EMA when `use_ema=True`) is the default, so drop `eval_ema_only=True`. Replace `eval_ema_only=False` with `eval_base_model=True`, which also evaluates the base model.
+
+```python
+# Before (removed)
+TrainConfig(eval_ema_only=False)
+
+# After
+TrainConfig(eval_base_model=True)
+```
+
+`COCOEvalCallback` arguments that followed `eval_ema_only` move up one position. A seventh positional argument now binds to `eval_base_model`, with the opposite meaning and no error, so pass it by keyword.
+
+`TrainConfig` rejects unknown fields, so a `training_config.json` written by v1.10 to v1.12 no longer loads as-is: its `train_config` section carries `eval_ema_only` explicitly. Drop the key before reloading:
+
+```python
+import json
+
+with open("training_config.json") as f:
+    saved = json.load(f)
+saved["train_config"].pop("eval_ema_only", None)
+train_config = TrainConfig(**saved["train_config"])
+```
+
+---
+
 ## Unreleased: `get_vit_lr_decay_rate` and `get_vit_weight_decay_rate` are deprecated
 
 ### Deprecated in v1.13 → Remove in v1.16
@@ -344,7 +371,7 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
     build_roboflow_from_coco(args=partial_namespace)
     ```
 
-### Deprecated in v1.10 → Remove in v1.13
+### Deprecated in v1.10 → Removed in v1.13
 
 !!! note "`eval_ema_only` is deprecated"
 

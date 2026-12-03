@@ -31,6 +31,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Breaking Changes
 
+- Removed `TrainConfig.eval_ema_only` and the `eval_ema_only` argument of `COCOEvalCallback`, deprecated since v1.10.0. Evaluating only the selected model is the default; replace `eval_ema_only=False` with `eval_base_model=True`. `COCOEvalCallback` arguments after the removed one move up one position, so pass `eval_base_model` by keyword. `TrainConfig` rejects unknown fields, so a `training_config.json` written by v1.10 to v1.12 loads only after dropping `eval_ema_only` from its `train_config` section; see the migration guide.
+
 - `rfdetr` no longer depends on `transformers`. A core install (`pip install rfdetr`) no longer installs `transformers`, `tokenizers`, `huggingface_hub`, `safetensors` and their dependencies: 19 fewer packages and 89 MB less in `site-packages` (CPU PyTorch, Python 3.12, macOS arm64). `rfdetr[train]` and `rfdetr[lora]` still install `transformers` through `peft`.
 
     - Code that imports `transformers` and relied on `rfdetr` to install it must install it directly: `pip install transformers`.
