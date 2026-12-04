@@ -406,7 +406,7 @@ def test_rejects_adamw_modes_not_implemented_by_combined_kernel() -> None:
     assert "amsgrad" in str(exc_info.value)
 
 
-def test_rejects_a_second_ema_owner() -> None:
+def test_rejects_second_ema_owner() -> None:
     """Two EMA callbacks cannot silently redirect one optimizer's fused writes."""
     model = nn.Linear(2, 1)
     first = AveragedModel(model)
@@ -434,7 +434,7 @@ def test_cpu_step_falls_back_to_standard_adamw() -> None:
     assert int(average_model.n_averaged) == 0
 
 
-def test_checkpoint_marks_groups_fused_like_the_standard_route_without_changing_the_live_groups() -> None:
+def test_checkpoint_marks_groups_fused_like_standard_route_without_changing_live_groups() -> None:
     """The checkpoint carries the ``fused`` option the standard route writes; the live groups stay unfused."""
     model = nn.Linear(2, 1)
     optimizer = _optimizer(model, AveragedModel(model))
@@ -446,7 +446,7 @@ def test_checkpoint_marks_groups_fused_like_the_standard_route_without_changing_
 
 
 @pytest.mark.parametrize("saved_fused", [True, False])
-def test_resumed_groups_stay_unfused_whichever_route_wrote_the_checkpoint(saved_fused: bool) -> None:
+def test_resumed_groups_stay_unfused_whichever_route_wrote_checkpoint(saved_fused: bool) -> None:
     """A fallback step after a resume keeps the unfused update, even from a checkpoint saved with ``fused=True``."""
     model = nn.Linear(2, 1)
     optimizer = _optimizer(model, AveragedModel(model))
@@ -461,7 +461,7 @@ def test_resumed_groups_stay_unfused_whichever_route_wrote_the_checkpoint(saved_
 
 @pytest.mark.gpu
 @_requires_cuda
-def test_combined_checkpoint_resumes_on_the_standard_route_with_fused_adamw() -> None:
+def test_combined_checkpoint_resumes_on_standard_route_with_fused_adamw() -> None:
     """A checkpoint written by the combined route keeps the standard route's fused AdamW on when resumed there."""
     model = nn.Linear(4, 2).cuda()
     callback = RFDETREMACallback()
@@ -529,7 +529,7 @@ def test_fallback_step_keeps_gradient_clipping(attach_ema: bool) -> None:
 
 @pytest.mark.gpu
 @_requires_cuda
-def test_fallback_step_matches_the_standard_clip_then_fused_adamw_route() -> None:
+def test_fallback_step_matches_standard_clip_then_fused_adamw_route() -> None:
     """A fallback step gives the update of the route it replaces, ``clip_grad_norm_`` then ``AdamW(fused=True)``.
 
     A ``channels_last`` weight is a layout fused AdamW accepts and the combined kernels decline, so both routes can take

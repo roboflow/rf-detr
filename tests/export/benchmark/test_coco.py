@@ -297,7 +297,7 @@ class TestSelectCocoValIds:
         path = _write_ids_file(tmp_path / "instances.json", 50)
         assert select_coco_val_ids(path, 10, seed=0) != select_coco_val_ids(path, 10, seed=1)
 
-    def test_subset_has_requested_size_and_distinct_members_of_the_split(self, tmp_path: Path) -> None:
+    def test_subset_has_requested_size_and_distinct_members_of_split(self, tmp_path: Path) -> None:
         """The subset has exactly *n_images* IDs, none repeated, all from the split."""
         path = _write_ids_file(tmp_path / "instances.json", 50)
         ids = select_coco_val_ids(path, 10)
@@ -354,7 +354,7 @@ class TestFetchCocoVal2017:
         )
         assert subset.image_ids == (1, 2, 3)
 
-    def test_n_images_downloads_only_the_selected_subset(self, tmp_path: Path, download: Mock) -> None:
+    def test_n_images_downloads_only_selected_subset(self, tmp_path: Path, download: Mock) -> None:
         """With ``n_images`` set, only the selected images are fetched, not the whole split."""
         subset = _write_coco(tmp_path)
         for path in (tmp_path / "val2017").iterdir():
@@ -395,7 +395,7 @@ class TestFetchCocoVal2017:
         assert "Refusing COCO image file name" in str(exc_info.value)
         download.assert_not_called()
 
-    def test_image_url_ignores_the_annotation_coco_url(self, tmp_path: Path, download: Mock) -> None:
+    def test_image_url_ignores_annotation_coco_url(self, tmp_path: Path, download: Mock) -> None:
         """Each image is fetched from the fixed val2017 host, never from the record's own ``coco_url``.
 
         A tampered ``coco_url`` (``file://``, another host) would otherwise turn the fetch into a local-file copy or a
@@ -411,7 +411,7 @@ class TestFetchCocoVal2017:
             "http://images.cocodataset.org/val2017/000000000002.jpg", tmp_path / "val2017" / "000000000002.jpg"
         )
 
-    def test_missing_annotations_use_the_shared_zip_downloader(self, tmp_path: Path, mocker: MockerFixture) -> None:
+    def test_missing_annotations_use_shared_zip_downloader(self, tmp_path: Path, mocker: MockerFixture) -> None:
         """Without ``instances_val2017.json`` the annotation archive goes through the shared retrying zip downloader.
 
         That downloader rejects truncated archives, guards extraction against path traversal, and serializes concurrent
@@ -451,7 +451,7 @@ class TestDownload:
         assert "Truncated download" in str(exc_info.value)
         assert list(dest.parent.iterdir()) == []
 
-    def test_stale_part_file_is_replaced_by_the_complete_image(self, tmp_path: Path, mocker: MockerFixture) -> None:
+    def test_stale_part_file_is_replaced_by_complete_image(self, tmp_path: Path, mocker: MockerFixture) -> None:
         """A ``.part`` left by a killed run is overwritten, and the complete body lands at the destination.
 
         A process killed mid-transfer leaves only the ``.part`` sibling; the rerun must recover from it, not keep it.
@@ -464,7 +464,7 @@ class TestDownload:
 
         assert [(path.name, path.read_bytes()) for path in tmp_path.iterdir()] == [("000000000002.jpg", b"jpeg-bytes")]
 
-    def test_request_carries_a_timeout(self, tmp_path: Path, mocker: MockerFixture) -> None:
+    def test_request_carries_timeout(self, tmp_path: Path, mocker: MockerFixture) -> None:
         """Each request is opened with a socket timeout, so a stalled server fails the cell instead of hanging it."""
         urlopen = mocker.patch("rfdetr.export._benchmark.urlopen", return_value=_FakeResponse(b"jpeg-bytes", 10))
 
@@ -486,14 +486,14 @@ class TestEvaluateCocoPredictions:
         """
         return {image_id: _gt_detections(Image.new("RGB", size)) for image_id, size in _IMAGE_SIZES.items()}
 
-    def test_stored_predictions_score_as_the_run_did(self, tmp_path: Path) -> None:
+    def test_stored_predictions_score_as_run_did(self, tmp_path: Path) -> None:
         """Scoring what a run returned gives the AP :func:`evaluate_coco_ap` gives the run itself."""
         subset = _write_coco(tmp_path)
         stored = evaluate_coco_predictions(self._perfect_predictions(), subset, "detect")
         live = evaluate_coco_ap(_gt_detections, subset, "detect", progress=False)
         assert stored == live
 
-    def test_scores_only_the_requested_images(self, tmp_path: Path) -> None:
+    def test_scores_only_requested_images(self, tmp_path: Path) -> None:
         """A part of the subset is scored on its own: a miss outside it does not count, one inside it does."""
         subset = _write_coco(tmp_path)
         predictions = self._perfect_predictions() | {3: sv.Detections.empty()}
@@ -502,7 +502,7 @@ class TestEvaluateCocoPredictions:
         assert (part.n_images, part.box_ap) == (2, pytest.approx(1.0))
         assert (whole.n_images, whole.box_ap) == (3, pytest.approx(2 / 3))
 
-    def test_all_empty_predictions_score_zero_without_an_evaluator(self, tmp_path: Path, mocker: MockerFixture) -> None:
+    def test_all_empty_predictions_score_zero_without_evaluator(self, tmp_path: Path, mocker: MockerFixture) -> None:
         evaluator = mocker.patch("rfdetr.evaluation.coco_eval.CocoEvaluator", autospec=True)
         empty = {image_id: sv.Detections.empty() for image_id in _IMAGE_SIZES}
         result = evaluate_coco_predictions(empty, _write_coco(tmp_path), "detect")
@@ -681,7 +681,7 @@ class TestEvaluateCocoMap:
         result = evaluate_coco_map(run, _write_coco(tmp_path), progress=False)
         assert (result.map50_95, result.map50, result.n_images) == (pytest.approx(1.0), pytest.approx(1.0), 3)
 
-    def test_background_class_id_is_forwarded_to_the_decoder(self, tmp_path: Path) -> None:
+    def test_background_class_id_is_forwarded_to_decoder(self, tmp_path: Path) -> None:
         """``background_class_id=-1`` reaches the decoder, which then drops slot 90 and misses that image's object."""
         result = evaluate_coco_map(_gt_raw_outputs, _write_coco(tmp_path), background_class_id=-1, progress=False)
         assert result.map50 < 1.0
@@ -697,7 +697,7 @@ class TestEvaluateCocoMap:
 
         assert "confidence" in str(exc_info.value)
 
-    def test_image_name_outside_images_dir_is_refused_before_the_runtime_runs(self, tmp_path: Path) -> None:
+    def test_image_name_outside_images_dir_is_refused_before_runtime_runs(self, tmp_path: Path) -> None:
         """A tampered annotation file, or a hand-built subset, cannot make the scorer open a file outside ``val2017/``.
 
         ``fetch_coco_val2017`` validates names when it downloads, but ``evaluate_coco_map`` reads them again from the
@@ -727,14 +727,14 @@ class TestEvaluateCocoMap:
         result = evaluate_coco_map(lambda image: sv.Detections.empty(), _write_coco(tmp_path), progress=False)
         assert (result.map50_95, result.map50) == (0.0, 0.0)
 
-    def test_no_detections_log_a_warning(self, tmp_path: Path, logger: Mock) -> None:
+    def test_no_detections_log_warning(self, tmp_path: Path, logger: Mock) -> None:
         """An all-empty run reports 0.0 but says why: that is the symptom of collapsed reduced-precision logits."""
         evaluate_coco_map(lambda image: sv.Detections.empty(), _write_coco(tmp_path), progress=False)
 
         logger.warning.assert_called_once()
         assert "no detections" in logger.warning.call_args.args[0]
 
-    def test_empty_subset_does_not_blame_the_runtime(self, tmp_path: Path, logger: Mock) -> None:
+    def test_empty_subset_does_not_blame_runtime(self, tmp_path: Path, logger: Mock) -> None:
         """With no images to score nothing ran, so the collapsed-logits warning would be misleading."""
         subset = _write_coco(tmp_path)
         empty = CocoValSubset(subset.images_dir, subset.annotations_path, ())
@@ -756,7 +756,7 @@ class TestCocoImagesAreUpright:
             pytest.param(lambda run, subset: evaluate_coco_map(run, subset, progress=False), id="map"),
         ],
     )
-    def test_runtime_receives_a_tagged_photo_upright(
+    def test_runtime_receives_tagged_photo_upright(
         self, tmp_path: Path, mocker: MockerFixture, evaluate: Callable[[Mock, CocoValSubset], object]
     ) -> None:
         """A photo stored 80 x 64 with EXIF orientation 6 reaches the runtime as ``ImageOps.exif_transpose`` shows it.
@@ -810,7 +810,7 @@ _ANNOTATION_READERS = {
 }
 
 
-def run_under_a_non_utf8_locale(source: str, directory: Path) -> subprocess.CompletedProcess[str]:
+def run_under_non_utf8_locale(source: str, directory: Path) -> subprocess.CompletedProcess[str]:
     """Run *source* as a script in an interpreter whose default encoding is not UTF-8.
 
     On Linux and macOS a C locale gives ASCII, which rejects the UTF-8 outright; ``cp1252`` on a stock Windows
@@ -832,7 +832,7 @@ def run_under_a_non_utf8_locale(source: str, directory: Path) -> subprocess.Comp
     Examples:
         >>> import tempfile
         >>> source = "import sys; print(sys.flags.utf8_mode)"
-        >>> run_under_a_non_utf8_locale(source, Path(tempfile.mkdtemp())).stdout.strip()
+        >>> run_under_non_utf8_locale(source, Path(tempfile.mkdtemp())).stdout.strip()
         '0'
     """
     (directory / "probe.py").write_text(source, encoding="utf-8")
@@ -876,7 +876,7 @@ class TestAnnotationsAreReadAsUtf8:
             ]
         )
 
-        result = run_under_a_non_utf8_locale(source, tmp_path)
+        result = run_under_non_utf8_locale(source, tmp_path)
 
         assert result.returncode == 0, result.stderr
         assert json.loads((tmp_path / "result.json").read_text(encoding="utf-8")) == expected
