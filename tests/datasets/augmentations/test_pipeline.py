@@ -516,7 +516,7 @@ class TestAugmentationCompatibility:
         pipeline = make_coco_transforms_square_div_64(
             "train",
             128,
-            aug_config={"RandomCrop": {"height": 100, "width": 100, "p": 1.0}},
+            aug_config={"RandomCrop": {"height": 100, "width": 100, "p": 1.0}, "Rotate": {"limit": (0, 0), "p": 1.0}},
             scale_jitter=False,
             skip_random_resize=True,
         )
@@ -532,7 +532,11 @@ class TestAugmentationCompatibility:
             "Rotate": {"limit": (10, 10), "p": 1.0},
         }
         pipeline = make_coco_transforms_square_div_64(
-            "train", 128, aug_config=config, scale_jitter=False, skip_random_resize=True
+            "train",
+            128,
+            aug_config=config,
+            scale_jitter=False,
+            skip_random_resize=True,
         )
 
         image, result = pipeline(*self._sample())
@@ -554,7 +558,11 @@ class TestAugmentationCompatibility:
     def test_other_fixed_crops_pad_small_images(self, config):
         """Fixed-coordinate and sized crops accept images smaller than their sampled crop."""
         pipeline = make_coco_transforms_square_div_64(
-            "train", 128, aug_config=config, scale_jitter=False, skip_random_resize=True
+            "train",
+            128,
+            aug_config={**config, "Rotate": {"limit": (0, 0), "p": 1.0}},
+            scale_jitter=False,
+            skip_random_resize=True,
         )
 
         image, _ = pipeline(*self._sample())
@@ -567,7 +575,7 @@ class TestAugmentationCompatibility:
         pipeline = make_coco_transforms_square_div_64(
             "train",
             128,
-            aug_config={"RandomCrop": {"height": 100, "width": 100, "p": 0.0}},
+            aug_config={"RandomCrop": {"height": 100, "width": 100, "p": 0.0}, "Rotate": {"limit": (0, 0), "p": 1.0}},
             scale_jitter=False,
             skip_random_resize=True,
         )
@@ -623,6 +631,125 @@ class TestAugmentationCompatibility:
             "train",
             128,
             aug_config={"HorizontalFlip": {"p": 1.0}, "Rotate": {"limit": (0, 0), "p": 1.0}},
+            scale_jitter=False,
+            skip_random_resize=True,
+            gpu_postprocess=True,
+            keypoint_flip_pairs=[0, 1],
+        )
+
+        _, result = pipeline(image, target)
+
+        torch.testing.assert_close(result["boxes"], torch.tensor([[48.0, 128 / 6, 112.0, 256 / 3]]), atol=2, rtol=0)
+        torch.testing.assert_close(result["keypoints"][0, :, 0], torch.tensor([64.0, 96.0]), atol=1, rtol=0)
+        assert result["masks"][0, 40, 64]
+        assert not result["masks"][0, 40, 16]
+
+    @_requires_albumentations
+    @pytest.mark.parametrize("name", ["RandomRotate90", "D4", "SquareSymmetry"])
+    def test_square_symmetries_run_before_resize(self, name):
+        """Rotation-capable square symmetries act in the original image frame."""
+        pipeline = make_coco_transforms_square_div_64(
+            "train",
+            128,
+            aug_config={name: {"p": 1.0}},
+            scale_jitter=False,
+            skip_random_resize=True,
+        )
+        wrappers = [transform for transform in pipeline.transforms if isinstance(transform, AlbumentationsWrapper)]
+
+        assert name in _transform_leaf_names(wrappers[0].transform)
+
+    @_requires_albumentations
+    def test_crop_only_runs_after_resize(self):
+        """A fixed crop without rotation keeps its post-resize output size."""
+        pipeline = make_coco_transforms_square_div_64(
+            "train",
+            128,
+            aug_config={"CenterCrop": {"height": 50, "width": 50, "p": 1.0}},
+            scale_jitter=False,
+            skip_random_resize=True,
+        )
+
+        image, target = pipeline(*self._sample())
+
+        assert image.shape[-2:] == (50, 50)
+        assert target["size"].tolist() == [50, 50]
+
+    @_requires_albumentations
+    @_requires_kornia
+    def test_gpu_fallback_keeps_preceding_kornia_noise(self):
+        """An affine fallback preserves unclipped Kornia noise applied before it."""
+        torch.manual_seed(0)
+        image, target = self._sample()
+        image = Image.new("RGB", image.size, color="white")
+        pipeline = make_coco_transforms_square_div_64(
+            "train",
+            128,
+            aug_config={
+                "GaussNoise": {"std_range": (0.5, 0.5), "p": 1.0},
+                "Affine": {"translate_px": 0, "interpolation": 1, "p": 1.0},
+            },
+            scale_jitter=False,
+            skip_random_resize=True,
+            gpu_postprocess=True,
+        )
+
+        result, _ = pipeline(image, target)
+
+        assert result.max() > 1.0
+
+    @_requires_albumentations
+    @_requires_kornia
+    def test_gpu_fallback_preserves_affine_before_flip(self):
+        """An affine fallback keeps its position before a later flip and rotation."""
+        image, target = self._sample()
+        pipeline = make_coco_transforms_square_div_64(
+            "train",
+            128,
+            aug_config={
+                "Affine": {"translate_px": {"x": 5}, "interpolation": 1, "p": 1.0},
+                "HorizontalFlip": {"p": 1.0},
+                "Rotate": {"limit": (0, 0), "p": 1.0},
+            },
+            scale_jitter=False,
+            skip_random_resize=True,
+            gpu_postprocess=True,
+        )
+
+        _, result = pipeline(image, target)
+
+        torch.testing.assert_close(result["boxes"][0, [0, 2]], torch.tensor([40.0, 104.0]), atol=2, rtol=0)
+
+    @_requires_albumentations
+    @_requires_kornia
+    def test_gpu_fallback_scales_fill_after_kornia_prefix(self):
+        """Affine border fill keeps its byte-domain meaning after a float Kornia prefix."""
+        image, target = self._sample()
+        pipeline = make_coco_transforms_square_div_64(
+            "train",
+            128,
+            aug_config={"HorizontalFlip": {"p": 1.0}, "Affine": {"translate_px": {"x": 10}, "fill": 128, "p": 1.0}},
+            scale_jitter=False,
+            skip_random_resize=True,
+            gpu_postprocess=True,
+        )
+
+        result, _ = pipeline(image, target)
+
+        torch.testing.assert_close(result[:, 64, 0], torch.full((3,), 128 / 255), atol=0.01, rtol=0)
+
+    @_requires_albumentations
+    @_requires_kornia
+    def test_gpu_fallback_keeps_flipped_annotations_aligned(self):
+        """A Kornia flip and affine fallback keep boxes, masks, and keypoints aligned."""
+        image, target = self._sample()
+        target["masks"] = torch.zeros((1, 60, 80), dtype=torch.bool)
+        target["masks"][:, 10:40, 10:50] = True
+        target["keypoints"] = torch.tensor([[[20.0, 20.0, 2.0], [40.0, 30.0, 2.0]]])
+        pipeline = make_coco_transforms_square_div_64(
+            "train",
+            128,
+            aug_config={"HorizontalFlip": {"p": 1.0}, "Affine": {"translate_px": 0, "interpolation": 1, "p": 1.0}},
             scale_jitter=False,
             skip_random_resize=True,
             gpu_postprocess=True,

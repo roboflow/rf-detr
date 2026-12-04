@@ -1175,6 +1175,23 @@ def _pad_small_crops(transform: Any) -> Any:
     )
 
 
+def _requires_source_geometry(transform: Any) -> bool:
+    """Detect rotation or perspective inside an Albumentations container."""
+    children = getattr(transform, "transforms", None)
+    if children is not None:
+        return any(_requires_source_geometry(child) for child in children)
+    return type(transform).__name__ in {
+        "Rotate",
+        "SafeRotate",
+        "RandomRotate90",
+        "D4",
+        "SquareSymmetry",
+        "ShiftScaleRotate",
+        "Affine",
+        "Perspective",
+    }
+
+
 def _build_albumentations_pipeline(
     image_set: str,
     resolution: int,
@@ -1193,8 +1210,8 @@ def _build_albumentations_pipeline(
         resolution: Target resolution.
         scales: Candidate train resize scales.
         square: Whether to use square resize.
-        aug_config: Custom Albumentations config. Augmentations run before resizing in source geometry; fixed-size
-            crops pad images that are too small before cropping.
+        aug_config: Custom Albumentations config. The ordered prefix through the last source-geometry transform runs
+            before resizing; earlier fixed-size crops pad images that are too small.
         scale_jitter: If ``True`` (default), the training resize pipeline randomly picks between
             a direct resize (Option A) and a resize → crop → resize sequence (Option B). Set to
             ``False`` to use Option A only — no random crop.
@@ -1223,10 +1240,23 @@ def _build_albumentations_pipeline(
                 aug_config if aug_config is not None else AUG_CONFIG,
                 keypoint_flip_pairs=keypoint_flip_pairs,
             )
-            for wrapper in aug_wrappers:
+            # Keep configured order through the final source-geometry transform; later transforms retain their
+            # original post-resize pixel scale and crop dimensions.
+            split = max(
+                (
+                    index + 1
+                    for index, wrapper in enumerate(aug_wrappers)
+                    if _requires_source_geometry(wrapper.transform)
+                ),
+                default=0,
+            )
+            for wrapper in aug_wrappers[:split]:
                 wrapper.transform = _pad_small_crops(wrapper.transform)
-            pipeline += aug_wrappers
-        pipeline += resize_wrappers
+            pipeline += aug_wrappers[:split]
+            pipeline += resize_wrappers
+            pipeline += aug_wrappers[split:]
+        else:
+            pipeline += resize_wrappers
         pipeline += [to_image, to_float]
         if not gpu_postprocess:
             pipeline += [normalize]
@@ -1299,14 +1329,24 @@ def _build_torchvision_pipeline(
         if pre_resize_aug_config:
             # Keep Kornia semantics unless the pixel-affine options need Albumentations' richer implementation.
             if _pixel_affine_requires_albumentations(pre_resize_aug_config):
-                config = dict(pre_resize_aug_config)
-                if "ToGray" in config:
-                    config["ToGray"] = {
-                        key: value
-                        for key, value in config["ToGray"].items()
-                        if key not in {"method", "num_output_channels"}
-                    }
-                pipeline += AlbumentationsWrapper.from_config(config, keypoint_flip_pairs=keypoint_flip_pairs)
+                entries = list(pre_resize_aug_config.items())
+                affine_index = next(index for index, (name, _) in enumerate(entries) if name == "Affine")
+                before = dict(entries[:affine_index])
+                after = dict(entries[affine_index + 1 :])
+                affine = dict(entries[affine_index][1])
+                if before:
+                    pipeline.append(KorniaPreResize(before, resolution, keypoint_flip_pairs))
+                    # Albumentations uses byte-scale fill on PIL input but receives floats after Kornia.
+                    if "fill" in affine:
+                        fill = affine["fill"]
+                        affine["fill"] = (
+                            tuple(value / 255 for value in fill) if isinstance(fill, (list, tuple)) else fill / 255
+                        )
+                pipeline += AlbumentationsWrapper.from_config(
+                    {"Affine": affine}, keypoint_flip_pairs=keypoint_flip_pairs, strict=True
+                )
+                if after:
+                    pipeline.append(KorniaPreResize(after, resolution, keypoint_flip_pairs))
             else:
                 pipeline.append(KorniaPreResize(pre_resize_aug_config, resolution, keypoint_flip_pairs))
         pipeline.append(
@@ -1427,8 +1467,9 @@ def make_coco_transforms(
     statistics. Non-empty custom ``aug_config`` values continue to use the optional Albumentations path.
 
     For the ``"train"`` split the pipeline uses a two-branch ``OneOf`` between a direct resize and a resize →
-    random-crop → resize sequence (built via :func:`_build_train_resize_config`); the Albumentations augmentation
-    stack runs before that resize, and fixed-size crops pad small images before cropping. Normalisation comes last.
+    random-crop → resize sequence (built via :func:`_build_train_resize_config`). The augmentation prefix through the
+    last source-geometry transform runs before that resize; remaining transforms run afterward. Fixed-size crops in
+    the prefix pad small images before cropping. Normalisation comes last.
     For ``"val"``, ``"test"``, and ``"val_speed"`` only resize and normalisation are applied — no augmentation.
 
     When *gpu_postprocess* is ``True``, both the Albumentations augmentation wrappers and the ``Normalize`` step are
