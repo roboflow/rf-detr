@@ -654,6 +654,8 @@ class RFDETRModelModule(LightningModule):
             return "keypoint training is not supported"
         if model_config.gradient_checkpointing:
             return "gradient checkpointing is not supported"
+        if train_config.batch_size == "auto":
+            return "distributed automatic batch sizing is unresolved during model construction"
         if int(train_config.grad_accum_steps) > 1:
             return f"gradient accumulation (grad_accum_steps={train_config.grad_accum_steps}) is not supported"
         devices = train_config.devices
@@ -1360,12 +1362,12 @@ class RFDETRModelModule(LightningModule):
     def on_validation_epoch_start(self) -> None:
         """Resolve the validation-loss policy for this epoch, announcing an ``"auto"`` skip the first time it happens.
 
-        The resolution is cached here — unconditionally, before every early return below — because
-        ``validation_step`` reads it on every batch while it depends only on configuration that cannot change mid-epoch.
+        The resolution is cached here — unconditionally, before every early return below — because ``validation_step``
+        reads it on every batch while it depends only on configuration that cannot change mid-epoch.
 
-        The consumer scan behind ``compute_val_loss="auto"`` only sees programmatic consumers — a plateau scheduler or
-        a monitoring callback. It cannot see a human reading a ``val/loss`` curve out of ``metrics.csv``, TensorBoard,
-        or Weights & Biases, who would otherwise find the curve silently gone. Stating the resolution once, on the first
+        The consumer scan behind ``compute_val_loss="auto"`` only sees programmatic consumers — a plateau scheduler or a
+        monitoring callback. It cannot see a human reading a ``val/loss`` curve out of ``metrics.csv``, TensorBoard, or
+        Weights & Biases, who would otherwise find the curve silently gone. Stating the resolution once, on the first
         real validation epoch of the global-zero rank, gives that reader the knob to turn.
         """
         self._resolved_compute_val_loss = self._resolve_should_compute_val_loss()
