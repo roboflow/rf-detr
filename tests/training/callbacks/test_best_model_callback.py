@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import io
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -20,6 +21,7 @@ from torch.utils.data import DataLoader
 from rfdetr.config import TrainConfig
 from rfdetr.training.callbacks.best_model import BestModelCallback, RFDETREarlyStopping
 from rfdetr.training.callbacks.ema import RFDETREMACallback
+from tests._markers import _requires_gloo_spawn
 from tests.training.callbacks.helpers import _REGULAR_AND_EMA_CASES, _EmaMetricModule, _make_test_step_module
 from tests.training.callbacks.helpers import _make_best_model_pl_module as _make_pl_module
 from tests.training.callbacks.helpers import _make_best_model_trainer as _make_trainer
@@ -27,6 +29,14 @@ from tests.training.callbacks.helpers import _make_best_model_trainer as _make_t
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+def _broadcast_weights(weights: dict[str, Tensor]) -> list[object]:
+    """Prepare the two tensor broadcasts for a selected model state."""
+    buffer = io.BytesIO()
+    torch.save(weights, buffer)
+    payload = torch.tensor(list(buffer.getvalue()), dtype=torch.uint8)
+    return [torch.tensor([payload.numel()]), payload]
 
 
 def _make_cpu_trainer(
@@ -265,6 +275,18 @@ class _FinalWeightsProbe(Callback):
         """
         del trainer
         self.weight = pl_module.model.weight.detach().clone()
+
+
+class _NodeLocalBestModelCallback(BestModelCallback):
+    """Record restored weights after simulating a separate output directory on rank one."""
+
+    def on_fit_end(self, trainer: Trainer, pl_module: LightningModule) -> None:
+        """Restore the selected state and save each rank's resulting weight."""
+        output_dir = self._output_dir
+        if not trainer.is_global_zero:
+            self._output_dir = output_dir / "rank-one"
+        super().on_fit_end(trainer, pl_module)
+        torch.save(pl_module.model.state_dict(), output_dir / f"rank-{trainer.global_rank}.pth")
 
 
 class _CallbackStateCaptureCallback(Callback):
@@ -805,8 +827,9 @@ class TestBestModelCallback:
 
         cb = BestModelCallback(output_dir=str(tmp_path), run_test=True)
         trainer = _make_trainer({"val/mAP_50_95": 0.5}, is_global_zero=False)
+        trainer.world_size = 2
         # The main process decides; this rank receives (should_test, chose_ema) from the broadcast.
-        trainer.strategy.broadcast.side_effect = lambda obj, src=0: (True, False)
+        trainer.strategy.broadcast.side_effect = [(True, False), *_broadcast_weights({"w": torch.zeros(1)})]
 
         cb.on_fit_end(trainer, pl_module)
 
@@ -934,6 +957,21 @@ class TestBestModelCallback:
 
         trainer.test.assert_not_called()
 
+    def test_fit_end_restores_rank_zero_weights_without_local_checkpoint(self, tmp_path: Path) -> None:
+        """A non-main rank restores selected weights without a local checkpoint file."""
+        pl_module = _make_pl_module()
+        trainer = _make_trainer({}, is_global_zero=False)
+        trainer.world_size = 2
+        size, payload = _broadcast_weights({"w": torch.ones(1)})
+        trainer.strategy.broadcast.side_effect = [(True, False), size, payload]
+        cb = BestModelCallback(output_dir=str(tmp_path), run_test=False)
+
+        cb.on_fit_end(trainer, pl_module)
+
+        assert torch.equal(pl_module.model.load_state_dict.call_args[0][0]["w"], torch.ones(1))
+        assert trainer.strategy.broadcast.call_args_list[2].args[0].shape == payload.shape
+        assert not (tmp_path / "checkpoint_best_total.pth").exists()
+
     def test_fit_end_loads_best_weights_on_non_main_rank_without_run_test(self, tmp_path: Path) -> None:
         """Without run_test, a non-main rank must still load the checkpoint the main process promoted.
 
@@ -945,8 +983,9 @@ class TestBestModelCallback:
 
         cb = BestModelCallback(output_dir=str(tmp_path), run_test=False)
         trainer = _make_trainer({}, is_global_zero=False)
+        trainer.world_size = 2
         # The main process decides; this rank receives (promoted, chose_ema) from the broadcast.
-        trainer.strategy.broadcast.side_effect = lambda obj, src=0: (True, False)
+        trainer.strategy.broadcast.side_effect = [(True, False), *_broadcast_weights({"w": torch.ones(1)})]
 
         cb.on_fit_end(trainer, pl_module)
 
@@ -1158,6 +1197,38 @@ class TestBestModelCallback:
         assert probe.weight is not None
         assert not torch.equal(probe.weight, best["model"]["weight"]), "the best epoch must not be the last one"
         assert torch.equal(module.model.weight.detach(), best["model"]["weight"])
+
+    @pytest.mark.ddp
+    @_requires_gloo_spawn
+    @pytest.mark.timeout(300)
+    def test_distributed_fit_restores_best_weights_without_shared_output(
+        self, tmp_path: Path, loaders: tuple[DataLoader, DataLoader]
+    ) -> None:
+        """Two ranks restore the selected checkpoint when rank one has a separate output path."""
+        train_loader, val_loader = loaders
+        callback = _NodeLocalBestModelCallback(output_dir=str(tmp_path), run_test=False)
+        trainer = Trainer(
+            accelerator="cpu",
+            devices=2,
+            strategy="ddp_spawn",
+            callbacks=[callback],
+            max_epochs=2,
+            limit_train_batches=2,
+            limit_val_batches=1,
+            num_sanity_val_steps=0,
+            logger=False,
+            enable_model_summary=False,
+            enable_progress_bar=False,
+        )
+
+        trainer.fit(_VaryingMetricModule([0.9, 0.1]), train_dataloaders=train_loader, val_dataloaders=val_loader)
+
+        best = torch.load(tmp_path / "checkpoint_best_total.pth", map_location="cpu", weights_only=False)["model"]
+        rank_zero = torch.load(tmp_path / "rank-0.pth", map_location="cpu", weights_only=True)
+        rank_one = torch.load(tmp_path / "rank-1.pth", map_location="cpu", weights_only=True)
+        torch.testing.assert_close(rank_zero, best)
+        torch.testing.assert_close(rank_one, best)
+        assert not (tmp_path / "rank-one" / "checkpoint_best_total.pth").exists()
 
     def test_best_total_checkpoint_resumes_via_trainer_fit_ckpt_path(
         self, tmp_path: Path, loaders: tuple[DataLoader, DataLoader]

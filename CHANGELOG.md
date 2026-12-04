@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- `model.train()` leaves the weights of `checkpoint_best_total.pth` in memory, so `predict()`, `export()` and `evaluate()` right after training use the model the best validation metric describes. Without `run_test=True` they used the weights training ended with, by default the final EMA average, which after an early stop come from past the best epoch. The final EMA weights stay on disk as `last_ema.pth`. ([#1786](https://github.com/roboflow/rf-detr/pull/1786))
+- When a best checkpoint is produced, `model.train()` leaves its weights in memory, so `predict()`, `export()` and `evaluate()` right after training use the model the best validation metric describes. Without `run_test=True` they used the weights training ended with, by default the final EMA average, which after an early stop come from past the best epoch. The final EMA weights stay on disk as `last_ema.pth`. ([#1786](https://github.com/roboflow/rf-detr/pull/1786))
 
 ---
 

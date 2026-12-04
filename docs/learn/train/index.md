@@ -198,7 +198,7 @@ During training, multiple model checkpoints are saved to the output directory:
 
 - `checkpoint_best_regular.pth` – best checkpoint based on validation score, using the raw (non-EMA) model weights.
 
-- `checkpoint_best_total.pth` – final checkpoint selected for inference and benchmarking. It contains model weights, the model config (so `RFDETR.from_checkpoint()` rebuilds the trained resolution and architecture), epoch/PTL metadata, and callback state when available, but no optimizer or scheduler state. It is chosen as the better of the EMA and non-EMA models based on validation performance. `model.train()` loads these weights into the model before it returns, so `predict()`, `export()` and `evaluate()` on the same object use them, not the final epoch's.
+- `checkpoint_best_total.pth` – final checkpoint selected for inference and benchmarking. It contains model weights, the model config (so `RFDETR.from_checkpoint()` rebuilds the trained resolution and architecture), epoch/PTL metadata, and callback state when available, but no optimizer or scheduler state. It is chosen as the better of the EMA and non-EMA models based on validation performance. When a best checkpoint is produced, `model.train()` loads these weights into the model before it returns, so `predict()`, `export()` and `evaluate()` on the same object use them, not the final epoch's.
 
 - `last_ema.pth` – final EMA weights, written at the end of training when EMA is enabled (the default). Mirrors `last.ckpt` for the EMA model.
 
@@ -242,7 +242,7 @@ The output directory also holds `training_config.json`, a record of how the run 
 
 ## Evaluate a Fine-Tuned Model
 
-`model.evaluate()` runs a single evaluation pass over a dataset split and returns (and prints) the COCO metrics — mAP, mAR, and the macro-F1 sweep. It works both right after `model.train()` and on a model loaded from a checkpoint; the weights already in memory are evaluated, so no checkpoint file is re-loaded. Right after `model.train()`, those are the weights of `checkpoint_best_total.pth`.
+`model.evaluate()` runs a single evaluation pass over a dataset split and returns (and prints) the COCO metrics — mAP, mAR, and the macro-F1 sweep. It works both right after `model.train()` and on a model loaded from a checkpoint; the weights already in memory are evaluated, so no checkpoint file is re-loaded. Right after `model.train()`, those are the weights of `checkpoint_best_total.pth` when a best checkpoint was produced; otherwise the model retains the weights training ended with.
 
 ```python
 from rfdetr import RFDETRMedium

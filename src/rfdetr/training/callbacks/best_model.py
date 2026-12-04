@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import io
 import math
 import shutil
 from pathlib import Path
@@ -34,6 +35,7 @@ except ImportError:  # pragma: no cover - exercised in unit tests via monkeypatc
 
 from rfdetr.training.callbacks.ema import RFDETREMACallback
 from rfdetr.training.checkpoint import _weights_only_loadable
+from rfdetr.utilities.io import _safe_torch_load
 from rfdetr.utilities.logger import get_logger
 from rfdetr.utilities.package import get_version
 from rfdetr.utilities.state_dict import _make_fit_loop_state, strip_checkpoint
@@ -729,12 +731,32 @@ class BestModelCallback(ModelCheckpoint):
         promoted, chose_ema = (
             self._promote_best_total(trainer, pl_module, total_path) if trainer.is_global_zero else (False, False)
         )
-        # The barrier orders the main process's checkpoint writes before any rank reads them; the broadcast keeps
-        # every rank on the same branch, since a rank that skips a collective trainer.test() hangs the others.
+        # All ranks must agree whether to restore and enter the collective test, including when a node has no
+        # shared access to rank zero's output directory.
         trainer.strategy.barrier()
         promoted, chose_ema = trainer.strategy.broadcast((promoted, chose_ema), src=0)
         if promoted:
-            self._load_best_total_weights(pl_module, total_path, chose_ema)
+            weights = _safe_torch_load(total_path, trust=True)["model"] if trainer.is_global_zero else None
+            if trainer.world_size > 1:
+                # XLA requires equal tensor shapes on every rank. Send the size before the serialized state so
+                # ranks without the checkpoint can allocate the same payload for the second collective.
+                buffer = io.BytesIO()
+                if trainer.is_global_zero:
+                    assert weights is not None
+                    weights = {
+                        key: value for key, value in weights.items() if not RFDETREMACallback._is_extra_state_key(key)
+                    }
+                    torch.save(weights, buffer)
+                payload_size = trainer.strategy.broadcast(torch.tensor([len(buffer.getbuffer())]), src=0)
+                payload = (
+                    torch.frombuffer(bytearray(buffer.getvalue()), dtype=torch.uint8)
+                    if trainer.is_global_zero
+                    else torch.empty(int(payload_size.item()), dtype=torch.uint8)
+                )
+                payload = trainer.strategy.broadcast(payload, src=0)
+                weights = torch.load(io.BytesIO(payload.numpy().tobytes()), map_location="cpu", weights_only=True)
+            assert weights is not None
+            self._load_best_total_weights(pl_module, weights, chose_ema)
             if trainer.is_global_zero:
                 logger.info("Loaded best weights from %s into the model.", total_path)
 
@@ -850,28 +872,24 @@ class BestModelCallback(ModelCheckpoint):
         return promoted, chose_ema
 
     @staticmethod
-    def _load_best_total_weights(pl_module: LightningModule, total_path: Path, chose_ema: bool) -> None:
+    def _load_best_total_weights(pl_module: LightningModule, weights: dict[str, Any], chose_ema: bool) -> None:
         """Load ``checkpoint_best_total.pth`` into the unwrapped module at the end of fit.
 
-        ``trust=True``: the checkpoint is produced locally, so the pickle fallback is allowed if needed. Checkpoints
-        always store plain keys, so loading into the unwrapped module works for compiled (``OptimizedModule``) and
-        non-compiled models alike.
+        Checkpoints store plain keys, so loading into the unwrapped module works for compiled (``OptimizedModule``)
+        and non-compiled models alike.
 
         Args:
             pl_module: The ``RFDETRModelModule`` to load into.
-            total_path: Path of ``checkpoint_best_total.pth``.
+            weights: Model state read on rank zero and broadcast to all ranks.
             chose_ema: Whether the checkpoint holds EMA weights, which omit FP8 history.
 
         Raises:
             RuntimeError: If any weight key is missing or unexpected (module extra state excepted).
         """
-        from rfdetr.utilities.io import _safe_torch_load
-
-        ckpt = _safe_torch_load(total_path, trust=True)
         raw = BestModelCallback._unwrap_model(pl_module)
         if chose_ema:
             # EMA exports omit FP8 history; retain the live history without relaxing weight validation.
-            incompatible = raw.load_state_dict(ckpt["model"], strict=False)
+            incompatible = raw.load_state_dict(weights, strict=False)
             missing = [key for key in incompatible.missing_keys if key.rsplit(".", 1)[-1] != "_extra_state"]
             if missing or incompatible.unexpected_keys:
                 raise RuntimeError(
@@ -886,7 +904,7 @@ class BestModelCallback(ModelCheckpoint):
         # tolerating them afterward via ``strict=False`` alone is not enough, since the
         # setter still runs for any key present in both the checkpoint and the module.
         filtered_model = {
-            key: value for key, value in ckpt["model"].items() if not RFDETREMACallback._is_extra_state_key(key)
+            key: value for key, value in weights.items() if not RFDETREMACallback._is_extra_state_key(key)
         }
         incompatible = raw.load_state_dict(filtered_model, strict=False)
         missing = [key for key in incompatible.missing_keys if key.rsplit(".", 1)[-1] != "_extra_state"]
