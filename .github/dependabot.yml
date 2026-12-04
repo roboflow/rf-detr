@@ -15,6 +15,8 @@ updates:
       default-days: 7
     commit-message:
       prefix: ⬆️
+    labels:
+      - "chore CI"
     groups:
       github-actions:
         patterns:
@@ -30,6 +32,8 @@ updates:
       default-days: 7
     commit-message:
       prefix: ⬆️
+    labels:
+      - "dependencies"
     open-pull-requests-limit: 5
     # RF-DETR is a library: leave a requirement alone while it already allows the new release.
     versioning-strategy: "increase-if-necessary"
