@@ -1410,7 +1410,9 @@ class RFDETR:
         checkpoint (#1613).
 
         After training completes the underlying ``nn.Module`` is synced back onto ``self.model.model`` so that
-        :meth:`predict` and :meth:`export` continue to work without reloading the checkpoint.
+        :meth:`predict` and :meth:`export` continue to work without reloading the checkpoint. When a best checkpoint was
+        written, the module holds the weights of ``checkpoint_best_total.pth``, the model selected on validation, rather
+        than the final epoch's.
 
         Raises:
             ImportError: If training dependencies are not installed. Install with
@@ -1653,7 +1655,8 @@ class RFDETR:
         trainer = build_trainer(config, self.model_config, **trainer_kwargs)
         trainer.fit(module, datamodule, ckpt_path=config.resume or None)
 
-        # Sync the trained weights back so predict() / export() see the updated model.
+        # Sync the trained weights back so predict() / export() see the updated model. BestModelCallback.on_fit_end
+        # has loaded checkpoint_best_total.pth into it, so these are the selected weights, not the final epoch's.
         self.model.model = module.model
         # Rebuild model.args from the real training config (#1199): it was previously left as the
         # construction-time snapshot built from a dummy TrainConfig, so overrides like lr/lr_encoder

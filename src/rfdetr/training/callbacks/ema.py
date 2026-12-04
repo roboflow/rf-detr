@@ -438,7 +438,11 @@ class RFDETREMACallback(Callback):
         self._swap_models(pl_module)
 
     def on_train_end(self, trainer: Trainer, pl_module: LightningModule) -> None:
-        """Leave the module in EMA state after training finishes."""
+        """Leave the module in EMA state after training finishes.
+
+        A :class:`~rfdetr.training.callbacks.best_model.BestModelCallback` on the same trainer runs ``on_fit_end``
+        afterwards and replaces these final EMA weights with those of ``checkpoint_best_total.pth``.
+        """
         if self._average_model is not None:
             self._load_ema_weights(pl_module, self._average_model.module.state_dict())
         self._swapped_state_dict = None
