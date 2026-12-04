@@ -10,7 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `[train]` requires `torch-hungarian>=0.2.0,<0.3.0` instead of `>=0.1.0,<0.2.0`. The matcher takes index pairs straight from the solver and skips the solver's input checks, which repeat the matcher's own finite-cost check. ([#1798](https://github.com/roboflow/rf-detr/pull/1798))
     - An environment that also holds `torch-linear-assignment` must drop both and reinstall, because the two distributions own the same files: `pip uninstall torch-linear-assignment torch-hungarian`, then `pip install "torch-hungarian>=0.2.0,<0.3.0"`.
-    - On supported GPUs the solver compiles a kernel for each new padded target count, as 0.1.0 did, but each compile takes longer (about 0.75 s against 0.24 s on one RTX PRO 6000), so early training steps can pause longer.
+    - On supported GPUs the solver compiles a kernel for each new padded target count, as 0.1.0 did, but a 0.2.0 compile takes longer and its time rises with the count up to 64 (on one L4: about 0.8 s at 1 target and 9.5 s at 64, under 1 s above 64, against about 0.5 s on 0.1.0).
+    - On those GPUs the matcher now rounds the padded target count up to a multiple of 8, so nearby counts share one kernel. On the same L4, compiling every count from 1 to 90 took 41 s, against 293 s without rounding and 47 s on 0.1.0. Stacking and solving one step at the rounded width took up to 0.1 ms longer at batch 4 and 0.3 ms longer at batch 16.
 
 ## [1.13.0] — 2026-12-04
 

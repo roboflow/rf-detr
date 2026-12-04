@@ -14,9 +14,13 @@ the two solve paths, and the all-empty-batch branch neither of those matcher-lev
 
 from __future__ import annotations
 
+import sys
+from types import SimpleNamespace
+
 import pytest
 import torch
 from scipy.optimize import linear_sum_assignment
+from torch.torch_version import TorchVersion
 
 from rfdetr.models import _assignment
 from rfdetr.models.matcher import HungarianMatcher
@@ -195,6 +199,93 @@ class TestAssignPadded:
         expected = HungarianMatcher._assign_compact_cost_matrix(cost_matrix, sizes, group_detr=2)
         for (rows, cols), (exp_rows, exp_cols) in zip(result, expected):
             assert _index_pairs(rows, cols) == _index_pairs(exp_rows, exp_cols)
+
+
+class TestSolverCompilesKernels:
+    """``_solver_compiles_kernels`` must repeat the solver's rule for compiling a GPU kernel."""
+
+    @pytest.mark.parametrize(
+        ("override", "expected"),
+        [
+            pytest.param({}, True, id="oldest-supported-gpu"),
+            pytest.param({"capability": (7, 5)}, False, id="t4"),
+            pytest.param({"platform": "win32"}, False, id="windows"),
+            pytest.param({"cuda_build": None}, False, id="non-nvidia-build"),
+            pytest.param({"torch_version": "2.3.1"}, False, id="torch-below-2.4"),
+            pytest.param({"is_cuda": False}, False, id="host-tensor"),
+        ],
+    )
+    def test_follows_the_solvers_route_rule(
+        self, monkeypatch: pytest.MonkeyPatch, override: dict[str, object], expected: bool
+    ) -> None:
+        """A Linux NVIDIA GPU of capability 8.0 on Torch 2.4 compiles kernels; changing any one of those does not."""
+        host = {
+            "is_cuda": True,
+            "platform": "linux",
+            "cuda_build": "12.8",
+            "torch_version": "2.4.0",
+            "capability": (8, 0),
+        } | override
+        monkeypatch.setattr(sys, "platform", host["platform"])
+        monkeypatch.setattr(torch.version, "cuda", host["cuda_build"])
+        monkeypatch.setattr(torch, "__version__", TorchVersion(host["torch_version"]))
+        monkeypatch.setattr(torch.cuda, "get_device_capability", lambda device=None: host["capability"])
+        # A stand-in, because a real CUDA tensor cannot be made on a host without a GPU.
+        cost = SimpleNamespace(is_cuda=host["is_cuda"], device=torch.device("cuda"))
+
+        assert _assignment._solver_compiles_kernels(cost) is expected
+
+
+class TestPaddedTargetCount:
+    """``_assign_padded`` must round the target width up only where each new width costs a kernel compile."""
+
+    @pytest.mark.parametrize(
+        ("sizes", "group_width", "expected_width"),
+        [
+            pytest.param([3, 1], 300, 8, id="rounds-up"),
+            pytest.param([8, 2], 300, 8, id="already-a-multiple"),
+            pytest.param([9, 1], 300, 16, id="next-multiple"),
+            pytest.param([5, 2], 6, 6, id="capped-at-group-width"),
+        ],
+    )
+    def test_rounds_the_solved_width_where_kernels_compile(
+        self, mocker, sizes: list[int], group_width: int, expected_width: int
+    ) -> None:
+        """Different per-step maxima inside one multiple of eight reach the solver with the same width."""
+        mocker.patch.object(_assignment, "_solver_compiles_kernels", autospec=True, return_value=True)
+        spy = mocker.spy(_assignment, "_solve_to_indices")
+
+        _assignment._assign_padded([torch.rand(group_width, sum(sizes))], sizes, group_width, group_detr=1)
+
+        assert spy.call_args.args[0].shape[-1] == expected_width
+
+    def test_keeps_the_real_width_where_nothing_compiles(self, mocker) -> None:
+        """On the SciPy route extra columns only add work, so the width stays at the largest target count."""
+        mocker.patch.object(_assignment, "_solver_compiles_kernels", autospec=True, return_value=False)
+        spy = mocker.spy(_assignment, "_solve_to_indices")
+
+        _assignment._assign_padded([torch.rand(300, 4)], [3, 1], group_width=300, group_detr=1)
+
+        assert spy.call_args.args[0].shape[-1] == 3
+
+    @pytest.mark.parametrize(
+        "sizes",
+        [
+            pytest.param([3, 1], id="below-first-multiple"),
+            pytest.param([0, 11], id="image-without-targets"),
+            pytest.param([30, 9], id="capped-at-group-width"),
+        ],
+    )
+    def test_rounded_width_keeps_scipy_assignments(self, mocker, sizes: list[int]) -> None:
+        """Extra zero-cost columns leave every layer's assignment equal to SciPy's, with negative costs too."""
+        mocker.patch.object(_assignment, "_solver_compiles_kernels", autospec=True, return_value=True)
+        torch.manual_seed(17)
+        cost_matrices = [torch.randn(60, sum(sizes)), torch.randn(60, sum(sizes))]
+
+        first_layer, second_layer = _assignment._assign_padded(cost_matrices, sizes, group_width=30, group_detr=2)
+
+        _assert_same_indices(first_layer, HungarianMatcher._assign_compact_cost_matrix(cost_matrices[0], sizes, 2))
+        _assert_same_indices(second_layer, HungarianMatcher._assign_compact_cost_matrix(cost_matrices[1], sizes, 2))
 
 
 class TestAssignBucketedBySize:
