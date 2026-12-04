@@ -25,7 +25,7 @@ from weakref import WeakKeyDictionary
 
 import numpy as np
 import torch
-from deprecate.deprecation import deprecation_warning
+from deprecate.messaging import deprecation_warning
 from pydantic import ValidationError
 
 from rfdetr._namespace import _namespace_from_configs
