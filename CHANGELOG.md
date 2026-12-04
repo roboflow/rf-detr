@@ -8,76 +8,124 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- `TrainConfig.skip_unreadable_images` (default `False`) keeps a training run alive when an image cannot be read: a missing file, an I/O error, or a truncated or unidentifiable file. When it is `True`, the read is tried three times with a short pause; if it still fails, the next readable sample is used in its place and one error naming the file is logged. Without it an unreadable image ends the run, as before (COCO raises in the DataLoader worker; a missing or bad-header YOLO file already fails while the dataset is built), and under DDP a failure on rank 0 can leave the other ranks blocked until the process-group timeout. A substituted sample changes that batch, so repair the files the log names if exact reproducibility matters; when the 10 following samples are unreadable as well, a `RuntimeError` reports a broken dataset or filesystem. Validation and test splits always raise. Applies to COCO and YOLO datasets (`CocoDetection` and `YoloDetection` gain a `skip_unreadable` argument), not to WebDataset shards. ([#1761](https://github.com/roboflow/rf-detr/pull/1761))
-
-- `RFDETR.export(format="executorch", backend="tensorrt")` writes an ExecuTorch `.pte` that runs on an NVIDIA GPU through TensorRT, built through Torch-TensorRT from the `torch.export` graph with no ONNX step. `RFDETRInference` loads it on the GPU. It needs the new `rfdetr[executorch-tensorrt]` extra (Linux, Python 3.11 or newer), which cannot share an environment with `rfdetr[executorch]`, and a CUDA device at export time. ([#1712](https://github.com/roboflow/rf-detr/pull/1712))
-
-- `WeightedMultiSourceBatchSampler` (`rfdetr.datasets.multi_source`) fixes the per-source composition of every training batch when training on a `ConcatDataset` of several datasets, so a small hand-labelled set is not drowned out by a large public one. Sources are recycled with reshuffling when they run out mid-epoch, epoch length can be driven by the largest or smallest source, and batches are sharded across DDP ranks. Opt-in: no existing training path changes. ([#1287](https://github.com/roboflow/rf-detr/pull/1287))
-
-- `RFDETRInference.predict(..., tta=TTAConfig(shift=N, zoom=()))` averages `N` passes with the image moved by fractions of a backbone patch, for confidence scores that change less when objects move by a few pixels ([#1599](https://github.com/roboflow/rf-detr/issues/1599)). Detections match across passes by class and box IoU above 0.6; a pass that missed the object counts as score 0, a pass that scored it low counts at its own score, and `threshold` applies only to the averaged score. CPU and MPS run one forward per view. CUDA can group views of the same canvas shape within its view batching budget. On RF-DETR-N fine-tuned on RF100-VL `deeppcb`, moving test images by up to one patch flipped the keep-or-drop decision of 21.0% of the defects with one pass and 3.7% with `TTAConfig(shift=4)`, while test mAP50-95 went from 0.702 to 0.708. Detection and segmentation models; keypoint models raise a `ValueError`.
-
-- `RFDETRInference.predict(..., tta=TTAConfig(...))` fuses shifted and zoomed views of each image, opt-in and off by default. `TTAConfig()` runs one native-scale view and three zooms. When `zoom` is omitted, `shift > 1` suppresses the default zooms. CUDA groups views of the same canvas shape and can split groups across forwards. MPS and CPU run one forward per view. Detection and segmentation models; keypoint models, `inference()` snapshots and exported runtimes refuse several views. On COCO val2017 the default recipe added 4.02, 3.11 and 1.96 box AP to Nano, Small and Large at 3 to 4 times the latency of one plain call, and eight shift views added 3.65 (Atto) to 1.09 (2XLarge) box AP.
-
-- `TrainConfig.min_class_support` and `TrainConfig.class_agnostic_eval`, two opt-in evaluation settings for long-tailed datasets. Both are off by default, and the default metrics, logged keys and console tables are unchanged. ([#1762](https://github.com/roboflow/rf-detr/pull/1762))
-
-    - `min_class_support=N` logs `<split>/mAP_50_95_gated` (with `ema_` and, for segmentation, `segm_` variants): the mean per-class AP over classes with at least `N` ground-truth instances in the evaluated split. The confidence-threshold sweep maximises macro-F1 over the same classes, and with `best_model_metric="map"` best-checkpoint selection and early stopping monitor the gated key, so a class with a handful of instances cannot decide which checkpoint is kept. With `log_per_class_metrics=True`, classes below the floor still get per-class rows and `<split>/AP/<class>` keys, and the per-class table gains a `Support` column.
-    - `class_agnostic_eval=True` also evaluates boxes with every label collapsed to one class, logged as `<split>/mAP_50_95_agnostic` and `<split>/mAP_50_agnostic` for validation and test, to separate whether an object was found from whether it was named correctly.
-
-### Documentation
-
-- Cookbook for joint training on three RF100-VL datasets 20x apart in size, with `WeightedMultiSourceBatchSampler` weights computed automatically as the inverse of each source's measured size (`docs/cookbooks/multi-source-rf100vl.ipynb`).
-
-- Test-time augmentation page with the AP, latency and memory study of every detection size on COCO val2017, and a cookbook that reruns it on your hardware
-
-### Breaking Changes
-
-- `rfdetr` no longer depends on `transformers`. A core install (`pip install rfdetr`) no longer installs `transformers`, `tokenizers`, `huggingface_hub`, `safetensors` and their dependencies: 19 fewer packages and 89 MB less in `site-packages` (CPU PyTorch, Python 3.12, macOS arm64). `rfdetr[train]` and `rfdetr[lora]` still install `transformers` through `peft`.
-
-    - Code that imports `transformers` and relied on `rfdetr` to install it must install it directly: `pip install transformers`.
-    - On a core install, building a patch-14 DINOv2 backbone with 37 positional encodings and `pretrain_weights=None`, such as the deprecated RF-DETR Base configs, raises an `ImportError` that asks for `huggingface_hub` and `safetensors`.
-    - On a core install, building a non-windowed `DinoV2(use_windowed_attn=False)` raises an `ImportError` that asks for `transformers`.
-
-- Photos with an orientation tag, as phones save them, are read upright, as viewers and annotation tools show them, in training, validation, `predict()` on a path or URL, INT8 calibration, the export sample image and the export benchmark and COCO scoring helpers. Before, labels drawn on the upright photo landed on the wrong pixels. A PIL image passed to `predict()` keeps the caller's pixel order. ([#1739](https://github.com/roboflow/rf-detr/pull/1739))
-
-    - The tag is read as `PIL.ImageOps.exif_transpose` reads it (EXIF, a PNG `Raw profile type exif` chunk, or XMP `tiff:Orientation`); untagged files decode as before, and a file with corrupt EXIF can now raise Pillow's `Possibly corrupt EXIF data` `UserWarning`.
-    - Labels drawn on the stored pixels of tagged photos, such as pseudo-labels from an earlier `predict()`, no longer line up: regenerate them on the upright photos or strip the orientation metadata. The COCO and WebDataset readers warn once per dataset object when the boxes of a quarter-turned photo fit only its stored frame.
+-
 
 ### Changed
 
-- `import rfdetr`, building a model, prediction and checkpoint loading no longer import `transformers`. The DINOv2 backbone classes in `rfdetr.models.backbone.dinov2_with_windowed_attn` are plain `torch.nn.Module` subclasses instead of Hugging Face `PreTrainedModel` subclasses, so `from_pretrained`, `save_pretrained`, `push_to_hub` and `transformers` `isinstance` checks no longer apply to them; their outputs are dataclasses read by attribute; `WindowedDinov2WithRegistersConfig` rejects keywords it does not use; and the unused `WindowedDinov2WithRegistersForImageClassification` and head-pruning methods are removed. State-dict keys, initialization for a fixed seed, and outputs are unchanged.
+-
 
-    - Loading DINOv2 hub weights (only for a patch-14 backbone with 37 positional encodings and `pretrain_weights=None`, such as the deprecated RF-DETR Base configs) reads `model.safetensors` through `huggingface_hub`, using pinned commits for `facebook/dinov2-small`, `facebook/dinov2-base`, and `facebook/dinov2-with-registers-small` and the `main` branch for other repositories, and raises if the file's keys differ from the backbone's instead of randomly initializing the missing ones. Without `huggingface_hub` and `safetensors` it raises an `ImportError` that names them.
-    - A non-windowed `DinoV2(use_windowed_attn=False)` imports `transformers` when it is built, and raises an `ImportError` with the install command if `transformers` is missing.
+### Removed
 
-- The default cache directory for downloaded model weights follows the XDG Base Directory Specification: `$XDG_CACHE_HOME/roboflow/models` when `XDG_CACHE_HOME` is an absolute path, else `~/.cache/roboflow/models`, instead of `~/.roboflow/models`. An existing `~/.roboflow/models` directory keeps being used until the new location exists, so upgraded installations do not download their checkpoints again, and a new location that already exists always wins. `RF_HOME` (or its alias `ROBOFLOW_HOME`) still sets the exact directory and pins it for good. ([#1759](https://github.com/roboflow/rf-detr/pull/1759))
-
-- With `skip_unreadable_images` off, a corrupt image now ends the run with an `OSError`: a `SyntaxError` from the Pillow decoder process or from an in-process decode, and a corrupt-file `ValueError` Pillow raises on open or decode, are converted to it, and built-in `OSError` subclasses from the decoder process keep their type. Before, a decoder-process failure other than a plain `OSError` surfaced as `RuntimeError` and an in-process `SyntaxError` escaped as it was. A crash of the decoder process itself still surfaces as `RuntimeError`. A default YOLO dataset therefore wraps a corrupt PNG as a `ValueError` chained to the `OSError`. ([#1761](https://github.com/roboflow/rf-detr/pull/1761))
+-
 
 ### Fixed
 
 - `get_image_list`, `select_coco_val_ids` and `fetch_coco_val2017` read the COCO annotation file as UTF-8 instead of with the locale encoding of the host. A dataset with non-ASCII category or file names raised `UnicodeDecodeError` on a host whose locale is not UTF-8, or came back with the wrong characters in its file names on Windows. ([#1794](https://github.com/roboflow/rf-detr/pull/1794))
 
-- `export(format="tensorrt", quantization="int8")` keeps the fused `qkv` projection of a PE-Core-T backbone block (Atto, Femto, Pico) in FP16 when that block's attention runs in FP16, and no longer smooths the norm in front of it. The plan did not follow the projection through the `Split`, `Slice` or `Gather` that takes q, k and v apart, so Atto quantized all 12 `qkv` projections in front of FP16 attention, and Femto and Pico 4 each. The plan now refuses a graph in which a quantized layer reaches FP16 attention through a path it does not identify, instead of building that engine. Nano to Large, every segmentation size and the keypoint model get the same plan as before. The Atto, Femto and Pico TensorRT INT8 accuracy and latency figures in the docs were measured before this change. ([#1773](https://github.com/roboflow/rf-detr/pull/1773))
+- `NestedTensor.to()` converts only the image tensor and moves the padding mask to that tensor's device, so the mask stays boolean. Previously every argument was also forwarded to the mask: `to(device, dtype=torch.float16)`, `to(torch.float16)`, or `to(other_tensor)` turned it into floats, so `~mask` raised `TypeError`, and `to(device, memory_format=torch.channels_last)` raised `RuntimeError` on the 3-D mask. `non_blocking` and `copy` still apply to the mask. ([#1775](https://github.com/roboflow/rf-detr/pull/1775))
 
-- `batch_size="auto"` works for keypoint models. The probe's synthetic targets carried boxes and labels but no `keypoints`, so the keypoint loss raised `KeyError: 'keypoints'` on the first probe step and the keypoint quick start in `docs/learn/train/index.md` stopped before training. Each synthetic target now carries fully visible keypoints in the schema the criterion uses, labelled with a class that has keypoints: slot 0 of `[17]`, slot 1 of the background-first `[0, 17]` the pretrained preview checkpoint loads with. On an RTX 4090 with 22.6 GiB free, that quick start now probes batch 3 with 6 accumulation steps and trains; training at that batch peaks at 8.6 GiB. ([#1745](https://github.com/roboflow/rf-detr/pull/1745))
+---
 
-- Fine-tuning `RFDETRKeypointPreview` with an explicit `num_keypoints_per_class`, such as `[17]`, or `[17, 0]` for a dataset with a box-only class, as the custom-dataset example in `docs/learn/train/index.md` builds it, starts the person class from the pretrained person weights, and box-only classes and the no-object row from the checkpoint's background row. The preview checkpoint keeps the person in class-head row 1 of its background-first schema `[0, 17]`, and loading it as `[17]` left the rows in place, so the person class started from the background row: before training the model found no one, and after a 2-epoch fine-tune on a COCO person subset `predict()` returned only `__background__` detections with zero keypoints, at validation keypoint mAP 0.027 instead of 0.672. `load_pretrain_weights` now moves the class-head rows with their classes when it restores the configured schema, once the head has grown for any added classes. ([#1744](https://github.com/roboflow/rf-detr/pull/1744))
+## [1.13.0] — 2026-12-04
 
-- EXIF-tagged photos are read upright for training and `predict()`.
+### Added
 
-- `CocoEvaluator` scores a ground-truth annotation with id 0 instead of counting its matched detection as a false positive, which understated keypoint AP on YOLO pose datasets and on COCO ground truth with an id-0 annotation. ([#1738](https://github.com/roboflow/rf-detr/pull/1738))
+- `RFDETRInference.predict(..., tta=TTAConfig(...))` fuses shifted and zoomed views of each image; off by default. Detection and segmentation models only: keypoint models, `inference()` snapshots and exported runtimes refuse several views. ([#1726](https://github.com/roboflow/rf-detr/pull/1726)) ([#1765](https://github.com/roboflow/rf-detr/pull/1765)) ([#1768](https://github.com/roboflow/rf-detr/pull/1768))
+    - `TTAConfig()` runs one native-scale view and three zooms; with `zoom` omitted, `shift > 1` suppresses the default zooms. On COCO val2017 the default recipe added 4.02, 3.11 and 1.96 box AP to Nano, Small and Large at 3 to 4 times the latency of one plain call, and eight shift views added 3.65 (Atto) to 1.09 (2XLarge).
+    - `TTAConfig(shift=N, zoom=())` averages `N` passes shifted by fractions of a backbone patch, for steadier scores when objects move by a few pixels; a pass that misses an object counts as score 0, and `threshold` applies to the average. ([#1599](https://github.com/roboflow/rf-detr/issues/1599))
+    - On CUDA, an out-of-memory error halves the failed view batch and keeps the lower limit for the rest of the request.
+- `WeightedMultiSourceBatchSampler` (`rfdetr.datasets`, with `compute_source_batch_sizes`) fixes the share of each source in every training batch of a `ConcatDataset`; opt-in. ([#1287](https://github.com/roboflow/rf-detr/pull/1287))
+    - Sources that run out are recycled with reshuffling, the largest or smallest source can drive epoch length, and batches are sharded across DDP ranks.
+    - `RFDETRDataModule` gains a `build_train_sampler()` hook and keeps its sampler on `train_batch_sampler`.
+- Evaluation settings for long-tailed datasets, both off by default; `COCOEvalCallback` gains the matching `min_class_support` and `class_agnostic` arguments:
+    - `TrainConfig.min_class_support=N` logs `<split>/mAP_50_95_gated` (with `ema_` and `segm_` variants), the mean AP over classes with at least `N` ground-truth instances. The threshold sweep uses the same classes, and with `best_model_metric="map"` checkpoint selection and early stopping monitor the gated key; keypoint models and `best_model_metric="mar"` keep ungated monitors. With `log_per_class_metrics=True`, classes below the floor keep their per-class rows and the table gains a `Support` column. ([#1762](https://github.com/roboflow/rf-detr/pull/1762))
+    - `TrainConfig.class_agnostic_eval=True` also logs `<split>/mAP_50_95_agnostic` and `<split>/mAP_50_agnostic` for validation and test, with every label collapsed to one class. ([#1762](https://github.com/roboflow/rf-detr/pull/1762))
+- `TrainConfig.skip_unreadable_images` (default `False`) keeps training running past an unreadable COCO or YOLO image: after three read attempts the next readable sample is used and the file is logged. ([#1761](https://github.com/roboflow/rf-detr/pull/1761))
+    - Validation and test splits always raise, WebDataset shards are not covered, and `RuntimeError` is raised when the 10 following samples are unreadable too. `CocoDetection` and `YoloDetection` gain a `skip_unreadable` argument.
+- `RFDETR.export(format="executorch", backend="tensorrt")` writes an ExecuTorch `.pte` for NVIDIA GPUs with no ONNX step, loaded by `RFDETRInference`. ([#1712](https://github.com/roboflow/rf-detr/pull/1712))
+    - Needs the new `rfdetr[executorch-tensorrt]` extra (Linux, Python 3.11 to 3.14; cannot share an environment with `rfdetr[executorch]`) and an NVIDIA Ampere or newer GPU (compute capability 8.0 or higher), also at export time.
+- Export and runtime options:
+    - `format="onnx", quantization="int8", int8_keep_mlp_float=True` also keeps GELU-fed weighted projections, such as the second layer of backbone MLPs, in float. ([#1750](https://github.com/roboflow/rf-detr/pull/1750))
+    - `format="openvino", openvino_static_shape=True` fixes the IR input to the export batch and resolution; the default IR keeps a variable batch. ([#1715](https://github.com/roboflow/rf-detr/pull/1715))
+    - ONNX and OpenVINO predictors accept `runtime_options={"num_threads": N}`, as TFLite predictors already did; OpenVINO refuses it beside `config["INFERENCE_NUM_THREADS"]`. ([#1710](https://github.com/roboflow/rf-detr/pull/1710))
 
-- `TrainConfig` rejects a non-positive `lr_vit_layer_decay` and a negative `lr_component_decay`, naming the field. A negative ViT decay alternates the learning-rate sign across layers; a negative component decay reverses decoder updates. Zero component decay remains valid and sets encoder and decoder learning rates to zero while other parameters remain trainable. Rates above 1 remain valid. ([#1718](https://github.com/roboflow/rf-detr/pull/1718))
+### Breaking Changes
 
-- `download_pretrain_weights(path, redownload=True)` keeps the existing checkpoint if the replacement download fails or its checksum does not match. Cancelling the download removes the temporary file, and a successful replacement preserves the original file's permission bits on POSIX.
+- `rfdetr` no longer depends on `transformers`: a core install no longer pulls `transformers`, `tokenizers`, `huggingface_hub`, `safetensors` and their dependencies, 19 packages and 89 MB less (CPU PyTorch, Python 3.12, macOS arm64). `rfdetr[train]` and `rfdetr[lora]` still install it through `peft`. ([#1702](https://github.com/roboflow/rf-detr/pull/1702)) ([#1703](https://github.com/roboflow/rf-detr/pull/1703))
+    - Code that imports any of these and relied on `rfdetr` for it must install it, for example `pip install transformers`.
+    - On a core install, a patch-14 DINOv2 backbone with 37 positional encodings and `pretrain_weights=None` (such as the deprecated RF-DETR Base configs) raises an `ImportError` asking for `huggingface_hub` and `safetensors`, and `DinoV2(use_windowed_attn=False)` one asking for `transformers`.
+- Windowed DINOv2 backbone classes (`rfdetr.models.backbone.dinov2_with_windowed_attn`); state-dict keys, seeded initialization and outputs are unchanged:
+    - They are plain `torch.nn.Module` subclasses instead of `PreTrainedModel`: no `from_pretrained`, `save_pretrained`, `push_to_hub` or `transformers` `isinstance` checks; outputs are dataclasses read by attribute; `WindowedDinov2WithRegistersConfig` rejects unused keywords with a `TypeError`. ([#1702](https://github.com/roboflow/rf-detr/pull/1702)) ([#1703](https://github.com/roboflow/rf-detr/pull/1703))
+    - A `hidden_act` string other than `"gelu"`, such as `"relu"` or `"gelu_new"`, raises `ValueError`; pass `"gelu"` or a callable. ([#1702](https://github.com/roboflow/rf-detr/pull/1702)) ([#1703](https://github.com/roboflow/rf-detr/pull/1703))
+    - `WindowedDinov2WithRegistersForImageClassification` and the head-pruning methods are removed. ([#1702](https://github.com/roboflow/rf-detr/pull/1702)) ([#1703](https://github.com/roboflow/rf-detr/pull/1703))
+- Photos with an orientation tag, read as `PIL.ImageOps.exif_transpose` reads it (EXIF, PNG `Raw profile type exif` chunk or XMP `tiff:Orientation`), are now upright in training, validation, `predict()` on a path or URL, INT8 calibration, the export sample image and the export benchmark and COCO scoring helpers. A PIL image passed to `predict()` keeps its pixel order. ([#1739](https://github.com/roboflow/rf-detr/pull/1739))
+    - Labels drawn on the stored pixels of tagged photos, such as pseudo-labels from an earlier `predict()`, no longer line up: regenerate them or strip the orientation metadata. The COCO and WebDataset readers warn once per dataset object when boxes of a quarter-turned photo fit only its stored frame.
+    - A file with corrupt EXIF can now raise Pillow's `Possibly corrupt EXIF data` `UserWarning`.
+- `measure_latency()` (`rfdetr.export.benchmark`) returns a `BenchmarkResult` with a fourth field, `timings_ms`, and a `median_ms` property; unpacking it into three names raises `ValueError`. ([#1710](https://github.com/roboflow/rf-detr/pull/1710))
+- `import rfdetr` no longer sets `numpy.complex_` on NumPy 2; use `numpy.complex128`. ([#1758](https://github.com/roboflow/rf-detr/pull/1758))
 
-- Static TensorRT INT8 engines of Atto, Femto and Pico keep `fc1` and `fc2` of the first six backbone MLP blocks in FP16. The PE-Core-T backbone has an input range 52 to 55 times its typical 99.9th percentile at block 3's `fc2`, which one INT8 step per tensor cannot represent: an earlier development build lost 7.0 to 8.7 AP against PyTorch FP32, and with this placement INT8 loses 0.3, 0.2 and 0.7 AP. INT8 is at most 9% faster than FP16 end to end on these sizes, so prefer FP16 unless you need INT8. ([#1732](https://github.com/roboflow/rf-detr/pull/1732))
+### Changed
 
-- Static ONNX INT8 export keeps the attention-value multiply (the `MatMul` that reads a `Softmax` output) in float, next to the attention-score multiplies it already kept. 8-bit activations over the [0, 1] attention weights round small weights to zero, and larger sizes have more tokens per window, so the accuracy loss grew with model size. Validation covers six models on 200 val2017 images on arm64 with ONNX Runtime 1.24.3; x86 accuracy and latency have not been revalidated.
+- `import rfdetr`, model building, prediction and checkpoint loading no longer import `transformers` (loading a LoRA checkpoint still does, through `peft`). ([#1702](https://github.com/roboflow/rf-detr/pull/1702)) ([#1703](https://github.com/roboflow/rf-detr/pull/1703))
+    - Loading DINOv2 hub weights (only a patch-14 backbone with 37 positional encodings and `pretrain_weights=None`) reads `model.safetensors` through `huggingface_hub` and raises on mismatched keys instead of randomly initializing the missing ones.
+- The default weight cache moves from `~/.roboflow/models` to `$XDG_CACHE_HOME/roboflow/models` when `XDG_CACHE_HOME` is absolute, else `~/.cache/roboflow/models`. ([#1759](https://github.com/roboflow/rf-detr/pull/1759))
+    - An existing `~/.roboflow/models` keeps being used until the new location exists; `RF_HOME` (or `ROBOFLOW_HOME`) pins the directory.
+- With `skip_unreadable_images` off, a corrupt image ends the run with an `OSError`, including cases that surfaced as `RuntimeError` or `SyntaxError` before. A default YOLO dataset wraps a corrupt PNG as a `ValueError` chained to it; a crash of the decoder process is still a `RuntimeError`. ([#1761](https://github.com/roboflow/rf-detr/pull/1761))
+- Raising `num_queries` above the checkpoint's value loads the pretrained weights, with freshly initialised extra query slots and a warning, instead of failing with a size mismatch. ([#1714](https://github.com/roboflow/rf-detr/pull/1714))
+    - A checkpoint that records no query layout and is not a verified published file raises `ValueError` when `num_queries` or `group_detr` differ from the model defaults, or it holds too few query rows. Save `model_config` in it, or set `pretrain_weights=None`.
+- `import rfdetr` no longer raises Pillow's process-wide `PIL.Image.MAX_IMAGE_PIXELS`; only Objects365 reads use the higher limit. ([#1717](https://github.com/roboflow/rf-detr/pull/1717))
+    - Elsewhere, `predict()` included, a larger image raises Pillow's decompression-bomb error: set the limit in your application, or pass `max_image_pixels` to `CocoDetection`, `decode_pil_image` or `decode_pil_image_bytes`.
+- ONNX Runtime CPU predictors with `num_threads` unset use every logical core the process may use; the CUDA provider keeps the ONNX Runtime default. ([#1719](https://github.com/roboflow/rf-detr/pull/1719))
+- Dependency bounds:
+    - `pillow>=11.0` is a declared core dependency. ([#1739](https://github.com/roboflow/rf-detr/pull/1739))
+    - `[executorch]` requires `executorch>=1.5,<1.6` and `torch>=2.14,<2.16`, and drops its Python version marker. ([#1777](https://github.com/roboflow/rf-detr/pull/1777))
+    - `[tensorrt]` excludes TensorRT 11.5 and newer. ([#1712](https://github.com/roboflow/rf-detr/pull/1712))
+    - `[train]` requires `torch-hungarian>=0.1.0,<0.2.0` instead of `==0.1.0rc0`. (4b8f87c)
+- Less overhead:
+    - Segmentation evaluation encodes predicted masks to RLE in one `hotcoco` call. ([#1709](https://github.com/roboflow/rf-detr/pull/1709))
+    - ONNX and TFLite output decoding skips debug statistics when DEBUG logging is off. ([#1754](https://github.com/roboflow/rf-detr/pull/1754))
 
-- A CoreML export whose compute precision is a `coremltools.transform.FP16ComputePrecision` pass, such as one that keeps `resample` in float32 through `op_selector`, is named `_fp16.mlpackage`. `coreml_precision` hands such an object to `coremltools` unchanged but documents only `None`, `"float32"` and `"float16"`. It was named `_fp32.mlpackage` with an "Unrecognized CoreML compute precision" warning, although the bundle runs in float16 except for the ops the `op_selector` excludes. ([#1692](https://github.com/roboflow/rf-detr/issues/1692))
+### Deprecated
 
-- `RFDETR.export(format="onnx", quantization="int8", int8_keep_mlp_float=True)` also keeps GELU-fed weighted projections in float, including the second layer of backbone MLPs. It recognizes both decomposed and native ONNX GELU.
+- `rfdetr.training.param_groups.get_vit_lr_decay_rate` and `get_vit_weight_decay_rate`, with removal planned for v1.16.0 and no drop-in replacement; each emits one `FutureWarning` per process. ([#1757](https://github.com/roboflow/rf-detr/pull/1757))
+
+### Removed
+
+- `TrainConfig.eval_ema_only` and the `eval_ema_only` argument of `COCOEvalCallback`, deprecated since v1.10.0; see the migration guide. ([#1795](https://github.com/roboflow/rf-detr/pull/1795))
+    - Replace `eval_ema_only=False` with `eval_base_model=True`. Later `COCOEvalCallback` arguments move up one position, so pass `eval_base_model` by keyword.
+    - A `training_config.json` written by v1.10 to v1.12 loads only after dropping `eval_ema_only` from its `train_config` section; a `config.yaml` saved by the training CLI can carry the key too.
+
+### Fixed
+
+- TensorRT INT8 on the PE-Core-T models (Atto, Femto, Pico):
+    - Static engines keep `fc1` and `fc2` of the first six backbone MLP blocks in FP16: an earlier development build lost 7.0 to 8.7 AP against PyTorch FP32, and this placement loses 0.3, 0.2 and 0.7. INT8 is at most 9% faster than FP16 end to end on these sizes, so prefer FP16 unless you need INT8. These figures predate the `qkv` change below. ([#1732](https://github.com/roboflow/rf-detr/pull/1732))
+    - The fused `qkv` projection stays in FP16 where its attention runs in FP16, and a graph where a quantized layer reaches FP16 attention through an unidentified path is refused. Other models keep their plan. The INT8 figures in the docs predate this change. ([#1773](https://github.com/roboflow/rf-detr/pull/1773))
+- Static ONNX INT8 export keeps the attention-value `MatMul` in float, reducing an accuracy loss that grew with model size. Validated on six models with 200 val2017 images on arm64 (ONNX Runtime 1.24.3); on x86 only `RFDETRSmall` has been measured since (`docs/exports/onnx.md`). ([#1747](https://github.com/roboflow/rf-detr/pull/1747))
+- Export:
+    - A CoreML export given a `coremltools.transform.FP16ComputePrecision` pass as `coreml_precision` is named `_fp16.mlpackage` instead of `_fp32.mlpackage`; a custom `output_name` is kept as given. ([#1692](https://github.com/roboflow/rf-detr/issues/1692)) ([#1751](https://github.com/roboflow/rf-detr/pull/1751))
+    - `RFDETR.export()` runs each exporter on the CUDA device of the model, so a model on `cuda:1` is no longer built on GPU 0. ([#1712](https://github.com/roboflow/rf-detr/pull/1712))
+- Install extras:
+    - `[tflite]` caps `pyarrow<26` on Python 3.12, so installing it with `[train]` works again. ([#1760](https://github.com/roboflow/rf-detr/pull/1760))
+    - `[litert]` caps `jax<0.12.1`, which broke every LiteRT export, and `[coreai]` adds a `coreai-core<1.0.0rc1` bound. ([#1712](https://github.com/roboflow/rf-detr/pull/1712))
+- Keypoint models:
+    - `batch_size="auto"` works; the probe stopped with `KeyError: 'keypoints'`. ([#1745](https://github.com/roboflow/rf-detr/pull/1745))
+    - Fine-tuning `RFDETRKeypointPreview` with an explicit `num_keypoints_per_class`, such as `[17]` or `[17, 0]`, starts the person class from the pretrained person weights, and box-only classes and the no-object row from the checkpoint's background row; before, the person class started from the background row. ([#1744](https://github.com/roboflow/rf-detr/pull/1744))
+    - `predict()` after `train()` decodes the retrained head with the trained keypoint schema. ([#1776](https://github.com/roboflow/rf-detr/pull/1776))
+- Images and boxes:
+    - `num_channels` other than 3 is honoured in training and dataset loading, with `Normalize` cycling its means and standard deviations, and such a checkpoint loads back. An Albumentations transform that changes the channel count raises `ValueError`, and resuming a checkpoint with a 3-channel input stem into another `num_channels` is refused: start a fresh run with `pretrain_weights=<checkpoint>`. ([#1735](https://github.com/roboflow/rf-detr/pull/1735))
+    - 16-bit grayscale PNGs are scaled to 8 bits instead of being clipped to white. ([#1755](https://github.com/roboflow/rf-detr/pull/1755))
+    - Narrow float16 and bfloat16 boxes no longer collapse to zero width. ([#1767](https://github.com/roboflow/rf-detr/pull/1767))
+- `CocoEvaluator` scores a ground-truth annotation with id 0 instead of counting its matched detection as a false positive, which understated keypoint AP. ([#1738](https://github.com/roboflow/rf-detr/pull/1738))
+- `TrainConfig` rejects a non-positive `lr_vit_layer_decay` and a negative `lr_component_decay`, naming the field. ([#1718](https://github.com/roboflow/rf-detr/pull/1718))
+- `download_pretrain_weights(path, redownload=True)` keeps the existing checkpoint if the replacement download fails or its checksum does not match. ([#1730](https://github.com/roboflow/rf-detr/pull/1730))
+- Inductor-compiled predictors no longer run several times slower when many are built in one process, and Metal kernels with symbolic sizes no longer fail to compile. ([#1710](https://github.com/roboflow/rf-detr/pull/1710))
+
+### Documentation
+
+- Cookbook for joint training on three RF100-VL datasets 20x apart in size with `WeightedMultiSourceBatchSampler` (`docs/cookbooks/multi-source-rf100vl.ipynb`). ([#1287](https://github.com/roboflow/rf-detr/pull/1287))
+- Test-time augmentation page with the AP, latency and memory study of every detection size on COCO val2017, and a cookbook that reruns the shift sweep and zoom recipes on your hardware. ([#1765](https://github.com/roboflow/rf-detr/pull/1765)) ([#1768](https://github.com/roboflow/rf-detr/pull/1768))
+
+---
 
 ## [1.12.1] — 2026-11-12
 
@@ -246,6 +294,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Export metadata type checking no longer fails on Windows. ([#1640](https://github.com/roboflow/rf-detr/pull/1640))
 - `RFDETR.from_checkpoint("run.pth")` and `RFDETRInference("run.pth")` now load the weights from the file they were given. A bare filename used to read its metadata from the working directory and then reload from the model cache: the call raised `FileNotFoundError` when the cache had no such file, downloaded the published weights and loaded those when the name was a published one such as `rf-detr-nano.pth`, and otherwise returned the cached file's weights and class names with no error. A bare filename now means the file in the working directory and never downloads. With an architecture override, a bare published name outside the configured model cache no longer emits `PretrainWeightsCompatibilityWarning`, matching `./rf-detr-nano.pth`. Bare names passed directly to a model constructor still resolve to the cache. If loading an existing checkpoint fails, the error now propagates instead of redownloading and possibly overwriting the file. ([#1683](https://github.com/roboflow/rf-detr/pull/1683))
 - `BestModelCallback` skips fast-dev-run and non-fitting runs (`trainer.state.fn != FITTING`) and the sanity check for EMA and smoothing; a dry run no longer promotes or tests a checkpoint. ([#1678](https://github.com/roboflow/rf-detr/pull/1678))
+
+---
 
 ## [1.11.2] — 2026-10-03
 
