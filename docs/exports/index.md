@@ -151,3 +151,4 @@ After exporting your model, you may want to:
 - Integrate with edge deployment frameworks like ONNX Runtime or OpenVINO
 - Read the [Exporter Blueprint](blueprint.md) to add a new export format
 - Browse the format guides above for per-format details
+- Read the article [Train in PyTorch, Ship Where the Camera Is](https://aiadvances.org/train-in-pytorch-ship-where-the-camera-is-a-guide-to-rf-detr-export-formats-b41c9b9cb2c0) for how to choose a format from your deployment target and read a latency number

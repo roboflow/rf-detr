@@ -932,3 +932,100 @@ class TestLatencyCookbook:
         exec(self._cell("e850c981"), scope)
         assert scope["current"]["precision"].tolist() == ["fp16", "int8"]
         assert scope["current"]["engine"].tolist() == ["tensorrt-graph", "onnx"]
+
+
+class TestCookbookCocoFileNames:
+    """Check that the cookbooks refuse a COCO annotation ``file_name`` that would leave its image directory."""
+
+    @pytest.mark.parametrize("absolute", [False, True])
+    @pytest.mark.parametrize(
+        ("notebook", "import_cell", "cell", "settings", "poisoned_annotations"),
+        [
+            pytest.param(
+                "coco-accuracy.ipynb",
+                "da88bda6",
+                "d2d9c1b4",
+                {"N_CALIB": 2},
+                "instances_train2017.json",
+                id="accuracy-calibration",
+            ),
+            pytest.param(
+                "measure-latency.ipynb",
+                "a51b415b",
+                "b788e27d",
+                {"NUM_CALIB": 2, "CONFIGS": ("onnx-int8",)},
+                "instances_train2017.json",
+                id="latency-calibration",
+            ),
+            pytest.param(
+                "export-cuda.ipynb",
+                "c48339eb",
+                "c48339eb",
+                {"BENCH_CALIBRATION": "train2017", "BENCH_AP_IMAGES": 2, "N_CALIB": 1},
+                "instances_val2017.json",
+                id="cuda-scored-images",
+            ),
+            pytest.param(
+                "export-cuda.ipynb",
+                "c48339eb",
+                "c48339eb",
+                {"BENCH_CALIBRATION": "train2017", "BENCH_AP_IMAGES": 0, "N_CALIB": 2},
+                "instances_train2017.json",
+                id="cuda-train2017-calibration",
+            ),
+            pytest.param(
+                "export-cuda.ipynb",
+                "c48339eb",
+                "c48339eb",
+                {"BENCH_CALIBRATION": "val2017", "BENCH_AP_IMAGES": 0, "N_CALIB": 2},
+                "instances_val2017.json",
+                id="cuda-val2017-calibration",
+            ),
+        ],
+    )
+    def test_escaping_file_name_is_refused_before_its_download(
+        self,
+        notebook: str,
+        import_cell: str,
+        cell: str,
+        settings: dict[str, Any],
+        poisoned_annotations: str,
+        absolute: bool,
+        tmp_path: Path,
+        mocker: MockerFixture,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A relative ``../`` or absolute annotation file name stops the download cell before anything is fetched."""
+        download = mocker.patch("rfdetr.export._benchmark._download")
+        monkeypatch.setitem(sys.modules, "tensorrt", SimpleNamespace(__version__="test"))
+        poisoned = str(tmp_path / "escaped.jpg") if absolute else "../../escaped.jpg"
+        annotations_dir = tmp_path / "coco" / "annotations"
+        annotations_dir.mkdir(parents=True)
+        for name in ("instances_train2017.json", "instances_val2017.json", "person_keypoints_val2017.json"):
+            images = [{"id": 1, "file_name": "000000000001.jpg"}]
+            images.append({"id": 2, "file_name": poisoned if name == poisoned_annotations else "000000000002.jpg"})
+            (annotations_dir / name).write_text(json.dumps({"images": images}))
+        notebook_path = Path(__file__).resolve().parents[3] / "docs/cookbooks" / notebook
+        cells = json.loads(notebook_path.read_text(encoding="utf-8"))["cells"]
+        sources = {entry.get("id"): "".join(entry["source"]) for entry in cells}
+        scope = {
+            "json": json,
+            "COCO_ROOT": tmp_path / "coco",
+            "WORK_DIR": tmp_path / "work",
+            "EXPORT_DIR": tmp_path / "export",
+            "BENCH_MODELS": ("Detection Nano",),
+            "ort": SimpleNamespace(__version__="test"),
+            **settings,
+        }
+        # The guard must come from the notebook's own imports, so a cell that uses it without importing it fails here.
+        imports = [
+            node
+            for node in ast.parse(sources[import_cell]).body
+            if isinstance(node, ast.ImportFrom) and node.module in ("rfdetr.export._benchmark", "urllib.parse")
+        ]
+        exec(compile(ast.Module(body=imports, type_ignores=[]), notebook, "exec"), scope)
+
+        with pytest.raises(ValueError, match="Refusing COCO image file name"):
+            exec(sources[cell], scope)
+
+        assert all(Path(call_args.args[1]).name != "escaped.jpg" for call_args in download.call_args_list)

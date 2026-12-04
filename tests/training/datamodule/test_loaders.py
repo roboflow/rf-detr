@@ -14,6 +14,8 @@ import numpy as np
 import pytest
 import torch
 import torch.utils.data
+from pytorch_lightning import LightningModule, Trainer
+from pytorch_lightning.callbacks import ModelCheckpoint
 from torch.utils.data import DataLoader
 
 from rfdetr.config import KeypointTrainConfig
@@ -26,6 +28,90 @@ from tests.training.helpers import _base_model_config, _fake_dataset
 from tests.training.helpers import _datamodule_train_config as _base_train_config
 
 _EVAL_LOADERS = ["val_dataloader", "test_dataloader", "predict_dataloader"]
+
+
+class _SamplerResumeData(RFDETRDataModule):
+    """Datamodule with an in-memory dataset that records the sampler epoch each time it builds the training loader.
+
+    Examples:
+        >>> _SamplerResumeData.__name__
+        '_SamplerResumeData'
+    """
+
+    def setup(self, stage: str) -> None:
+        """Inject the dataset instead of reading one from disk."""
+        self._dataset_train = _fake_dataset(40)
+        self.epochs_at_build: list[int] = []
+
+    def build_train_sampler(self, dataset: torch.utils.data.Dataset) -> WeightedMultiSourceBatchSampler:
+        """Return an epoch-aware batch sampler over two equal sources."""
+        return WeightedMultiSourceBatchSampler([20, 20], [0.5, 0.5], 4, num_replicas=1, rank=0)
+
+    def train_dataloader(self) -> DataLoader:
+        """Build the real loader, note the sampler epoch its workers would start from, and return stand-in batches."""
+        super().train_dataloader()
+        self.epochs_at_build.append(self.train_batch_sampler.epoch)
+        return DataLoader(torch.zeros(1, 1))
+
+    def val_dataloader(self) -> list:
+        """Run no validation."""
+        return []
+
+    def on_before_batch_transfer(self, batch: torch.Tensor, dataloader_idx: int) -> torch.Tensor:
+        """Pass the stand-in batch through."""
+        return batch
+
+    def transfer_batch_to_device(self, batch: torch.Tensor, device: torch.device, dataloader_idx: int) -> torch.Tensor:
+        """Keep the stand-in batch on the host."""
+        return batch
+
+    def on_after_batch_transfer(self, batch: torch.Tensor, dataloader_idx: int) -> torch.Tensor:
+        """Pass the stand-in batch through."""
+        return batch
+
+
+class _OneWeightModule(LightningModule):
+    """The smallest module Lightning can fit.
+
+    Examples:
+        >>> _OneWeightModule().weight.shape
+        torch.Size([1])
+    """
+
+    def __init__(self) -> None:
+        """Create the single weight."""
+        super().__init__()
+        self.weight = torch.nn.Parameter(torch.ones(1))
+
+    def training_step(self, batch: torch.Tensor, batch_idx: int) -> torch.Tensor:
+        """Return a loss that touches the weight."""
+        return self.weight.sum()
+
+    def configure_optimizers(self) -> torch.optim.Optimizer:
+        """Return a plain optimizer."""
+        return torch.optim.SGD(self.parameters(), lr=0.1)
+
+
+class TestTrainDataloaderResume:
+    """train_dataloader() on a resumed run."""
+
+    def test_epoch_aware_sampler_holds_the_resumed_epoch_when_the_loader_is_built(self, tmp_path):
+        """After two finished epochs, the sampler must already be at epoch 2 when workers start prefetching from it."""
+        data = _SamplerResumeData(_base_model_config(), _base_train_config(tmp_path, num_workers=0))
+        options = {
+            "accelerator": "cpu",
+            "logger": False,
+            "enable_progress_bar": False,
+            "enable_model_summary": False,
+            "use_distributed_sampler": False,
+            "default_root_dir": tmp_path,
+        }
+        checkpoint = ModelCheckpoint(dirpath=tmp_path, save_last=True)
+        Trainer(max_epochs=2, callbacks=[checkpoint], **options).fit(_OneWeightModule(), datamodule=data)
+
+        Trainer(max_epochs=3, **options).fit(_OneWeightModule(), datamodule=data, ckpt_path=tmp_path / "last.ckpt")
+
+        assert data.epochs_at_build == [2]
 
 
 class TestTrainDataloader:
