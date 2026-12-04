@@ -3304,7 +3304,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="removed">Removed<a class="headerlink" href="#removed" title="Permanent link">&para;</a></h3>
 <p>-</p>
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
-<p>-</p>
+<ul>
+<li><code>NestedTensor.to()</code> converts only the image tensor and moves the padding mask to that tensor's device, so the mask stays boolean. Previously every argument was also forwarded to the mask: <code>to(device, dtype=torch.float16)</code>, <code>to(torch.float16)</code>, or <code>to(other_tensor)</code> turned it into floats, so <code>~mask</code> raised <code>TypeError</code>, and <code>to(device, memory_format=torch.channels_last)</code> raised <code>RuntimeError</code> on the 3-D mask. <code>non_blocking</code> and <code>copy</code> still apply to the mask. (<a href="https://github.com/roboflow/rf-detr/pull/1775">#1775</a>)</li>
+</ul>
 <hr />
 <h2 id="1130-2026-12-04">[1.13.0] — 2026-12-04<a class="headerlink" href="#1130-2026-12-04" title="Permanent link">&para;</a></h2>
 <h3 id="added_1">Added<a class="headerlink" href="#added_1" title="Permanent link">&para;</a></h3>
