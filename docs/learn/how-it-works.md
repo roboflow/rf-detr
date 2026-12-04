@@ -16,6 +16,10 @@ description: A visual, intuition-first explanation of how RF-DETR works, why it 
 
 This page builds the idea up from scratch, one picture at a time. No prior knowledge of transformers is assumed. If you only want numbers, go to [Benchmarks](benchmarks.md); if you want to train, go to [Train Model](train/index.md).
 
+Prefer to watch? The video version walks through the same ideas, from detection to segmentation and keypoints.
+
+[![How RF-DETR works: a visual walkthrough of detection, segmentation and keypoints. Click to watch on YouTube.](../assets/how-it-works/thumbnail_how_it_works.jpg){ width="1280" height="720" loading="lazy" }](https://www.youtube.com/watch?v=v8TolAE2Tcg)
+
 ## A question to start with
 
 Look at a photo of a street. You see a cyclist, two cars, and a dog. You did not consider ten thousand possible boxes and then throw most of them away. You just *saw* four things.
