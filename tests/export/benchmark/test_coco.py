@@ -832,7 +832,7 @@ def run_under_non_utf8_locale(source: str, directory: Path) -> subprocess.Comple
     Examples:
         >>> import tempfile
         >>> source = "import sys; print(sys.flags.utf8_mode)"
-        >>> run_under_a_non_utf8_locale(source, Path(tempfile.mkdtemp())).stdout.strip()
+        >>> run_under_non_utf8_locale(source, Path(tempfile.mkdtemp())).stdout.strip()
         '0'
     """
     (directory / "probe.py").write_text(source, encoding="utf-8")
@@ -876,7 +876,7 @@ class TestAnnotationsAreReadAsUtf8:
             ]
         )
 
-        result = run_under_a_non_utf8_locale(source, tmp_path)
+        result = run_under_non_utf8_locale(source, tmp_path)
 
         assert result.returncode == 0, result.stderr
         assert json.loads((tmp_path / "result.json").read_text(encoding="utf-8")) == expected
