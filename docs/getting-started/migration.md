@@ -7,14 +7,18 @@ description: Per-version migration guide for RF-DETR. Covers breaking changes an
 Read each section between your current version and your target — every section covers only the delta between two adjacent releases.
 
 ```
-1.4.x  →  1.5 →  1.6  →  1.7  →  1.8  →  1.9  →  1.10  →  1.11  →  1.12
+1.4.x  →  1.5 →  1.6  →  1.7  →  1.8  →  1.9  →  1.10  →  1.11  →  1.12  →  1.13
 ```
 
 You can apply all changes in one go; working through sections one release at a time and verifying between each step is optional but makes failures easier to isolate. Deprecated APIs and configuration fields emit the warning type stated in their entry until the version marked for removal. See the [Changelog](../changelog.md) for the full list of changes in each release.
 
 ---
 
-## Unreleased: `transformers` is no longer a core dependency
+## Upgrade 1.12 → 1.13
+
+### Breaking changes
+
+#### `transformers` is no longer a core dependency
 
 `pip install rfdetr` no longer installs `transformers`, `tokenizers`, `huggingface_hub` or `safetensors`. Importing `rfdetr`, building released models, predicting, training from RF-DETR weights and loading non-LoRA checkpoints do not need them. Loading a LoRA checkpoint requires `peft`, available through `rfdetr[lora]`. `rfdetr[train]` and `rfdetr[lora]` still install all four through `peft`.
 
@@ -28,9 +32,17 @@ Without the required packages, the two backbone cases raise an `ImportError` wit
 
 The DINOv2 backbone classes in `rfdetr.models.backbone.dinov2_with_windowed_attn` are now plain `torch.nn.Module` subclasses. `from_pretrained`, `save_pretrained`, `push_to_hub` and `isinstance` checks against `transformers` classes no longer apply to them, and their outputs are dataclasses read by attribute, not by index.
 
----
+#### Photos with an orientation tag are read upright
 
-## Unreleased: importing `rfdetr` no longer raises Pillow's pixel limit
+Training, validation, `predict()` on a path or URL, INT8 calibration, the export sample image and the export benchmark and COCO scoring helpers now turn a tagged photo upright, as image viewers and annotation tools show it. A PIL image passed to `predict()` keeps the caller's pixel order. Untagged files decode as before.
+
+Nothing changes for labels drawn on the upright photo. Labels drawn on the stored pixels of a tagged photo, such as pseudo-labels saved from `predict()` on a file path in 1.12, no longer line up. Regenerate them on the upright photos, or strip the orientation metadata from those files. The COCO and WebDataset readers warn once per dataset object when the boxes of a quarter-turned photo fit only its stored frame.
+
+A file with corrupt EXIF can now raise Pillow's `Possibly corrupt EXIF data` `UserWarning`.
+
+### Behavior changes
+
+#### Importing `rfdetr` no longer raises Pillow's pixel limit
 
 Importing `rfdetr` used to set `PIL.Image.MAX_IMAGE_PIXELS` to 2,000,000,000 for the whole process. It now leaves the limit alone, so Pillow's default applies again: a `DecompressionBombWarning` above about 89 million pixels and a `DecompressionBombError` above about 179 million. Only the Objects365 dataset builder keeps the higher limit, and only for the images it decodes itself.
 
@@ -44,36 +56,34 @@ PIL.Image.MAX_IMAGE_PIXELS = 2_000_000_000
 
 Put the assignment at module level, not inside an `if __name__ == "__main__":` block. DataLoader workers that are spawned, not forked (the default on macOS and Windows, and on Linux from Python 3.14), import your script again without running that block, so a limit set there does not reach them.
 
----
+### Removed in v1.13
 
-## Unreleased: `eval_ema_only` is removed
+#### `eval_ema_only` is removed
 
 `TrainConfig.eval_ema_only` and the `eval_ema_only` argument of `COCOEvalCallback`, deprecated in v1.10, are gone. Evaluating only the selected model (EMA when `use_ema=True`) is the default, so drop `eval_ema_only=True`. Replace `eval_ema_only=False` with `eval_base_model=True`, which also evaluates the base model.
 
 ```python
 # Before (removed)
-TrainConfig(eval_ema_only=False)
+TrainConfig(dataset_dir="dataset", eval_ema_only=False)
 
 # After
-TrainConfig(eval_base_model=True)
+TrainConfig(dataset_dir="dataset", eval_base_model=True)
 ```
 
 `COCOEvalCallback` arguments that followed `eval_ema_only` move up one position. A seventh positional argument now binds to `eval_base_model`, with the opposite meaning and no error, so pass it by keyword.
 
-`TrainConfig` rejects unknown fields, so a `training_config.json` written by v1.10 to v1.12 no longer loads as-is: its `train_config` section carries `eval_ema_only` explicitly. Drop the key before reloading:
+`TrainConfig` rejects unknown fields, so a `training_config.json` written by v1.10 to v1.12 no longer loads as-is: its `train_config` section carries `eval_ema_only` explicitly. Drop the key before reloading, into the config class that wrote the file (`SegmentationTrainConfig` for a segmentation run, `KeypointTrainConfig` for a keypoint run):
 
 ```python
 import json
+
+from rfdetr.config import TrainConfig  # or SegmentationTrainConfig, KeypointTrainConfig
 
 with open("training_config.json") as f:
     saved = json.load(f)
 saved["train_config"].pop("eval_ema_only", None)
 train_config = TrainConfig(**saved["train_config"])
 ```
-
----
-
-## Unreleased: `get_vit_lr_decay_rate` and `get_vit_weight_decay_rate` are deprecated
 
 ### Deprecated in v1.13 → Remove in v1.16
 
