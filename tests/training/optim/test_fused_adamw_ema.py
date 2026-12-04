@@ -12,12 +12,13 @@ Tests for best-metric tracking in ``rfdetr.training.model_ema``.
 from __future__ import annotations
 
 import copy
+import inspect
 import io
 import os
 import subprocess
 import sys
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import Any, Literal
 
 import pytest
@@ -978,33 +979,19 @@ class TestBestMetricSingle:
         assert "'better' must be 'large' or 'small'" in str(exc_info.value)
 
     def test_rejects_invalid_better_under_optimized_mode(self) -> None:
-        """The check must not rely on ``assert``, which ``python -O`` strips."""
-        source_root = Path(__file__).parents[3] / "src"
-        code = "\n".join(
-            [
-                "import sys",
-                "if not sys.flags.optimize:",
-                "    raise SystemExit('python -O was not applied')",
-                "from rfdetr.training.model_ema import BestMetricSingle",
-                "try:",
-                "    BestMetricSingle(better='invalid')",
-                "except ValueError:",
-                "    print('raised')",
-            ]
-        )
-        environment = os.environ.copy()
-        # The child does not inherit pytest's ``pythonpath``; pin it to the tree under test, not an installed copy.
-        environment["PYTHONPATH"] = os.pathsep.join(filter(None, (str(source_root), environment.get("PYTHONPATH"))))
-        result = subprocess.run(
-            [sys.executable, "-O", "-c", code],
-            check=False,
-            text=True,
-            capture_output=True,
-            timeout=60,
-            env=environment,
-        )
-        assert result.returncode == 0, result.stderr
-        assert result.stdout.strip() == "raised"
+        """The check must not rely on ``assert``, which ``python -O`` strips.
+
+        Only ``model_ema.py`` is compiled the way ``python -O`` compiles it. A real ``-O`` interpreter with no optimized
+        bytecode cached compiles every imported package first, which can take more than a minute on slow CI runners.
+        """
+        source_path = Path(inspect.getfile(BestMetricSingle))
+        # The appended ``assert`` fails the ``exec`` below if the optimization level ever stops stripping assertions.
+        source = source_path.read_text(encoding="utf-8") + "\nassert False, 'assertions were not stripped'\n"
+        optimized = ModuleType("optimized_model_ema")
+        exec(compile(source, str(source_path), "exec", dont_inherit=True, optimize=1), optimized.__dict__)
+
+        with pytest.raises(ValueError, match="'better' must be 'large' or 'small'"):
+            optimized.BestMetricSingle(better="invalid")
 
     @pytest.mark.parametrize(("better", "expected"), [("large", True), ("small", False)])
     def test_accepts_valid_better(self, better: Literal["large", "small"], expected: bool) -> None:
