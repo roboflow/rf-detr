@@ -3300,7 +3300,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
 <p>-</p>
 <h3 id="changed">Changed<a class="headerlink" href="#changed" title="Permanent link">&para;</a></h3>
-<p>-</p>
+<ul>
+<li><code>pyDeprecate&gt;=0.12,&lt;0.17</code> is now required, so that RF-DETR can be installed beside supervision releases after 0.32.3, which need <code>pyDeprecate&gt;=0.14</code>. If another package pins <code>pyDeprecate</code> below 0.12, upgrade it together with RF-DETR. <code>supervision</code> releases before 0.30.8 do not accept <code>pyDeprecate</code> 0.12, so an installer picks 0.30.8 or later.</li>
+</ul>
 <h3 id="removed">Removed<a class="headerlink" href="#removed" title="Permanent link">&para;</a></h3>
 <p>-</p>
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
