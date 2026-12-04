@@ -90,7 +90,7 @@ class NestedTensor:
                 the converted tensors' device, while honoring ``non_blocking`` and ``copy``.
 
         Returns:
-            New NestedTensor with converted tensors and a boolean mask on the same device.
+            New NestedTensor with converted tensors and, when present, a boolean mask on the same device.
         """
         cast_tensor = self.tensors.to(device, **kwargs)
         mask = self.mask
