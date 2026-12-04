@@ -229,6 +229,24 @@ class TestTrainExtraIsMinimal:
 class TestCropFunction:
     """Crop() correctly filters degenerate boxes and synchronises per-instance fields."""
 
+    @pytest.mark.parametrize(
+        ("height", "width"), [pytest.param(6, 0, id="empty-width"), pytest.param(0, 6, id="empty-height")]
+    )
+    def test_empty_crop_returns_empty_mask_target(self, height: int, width: int) -> None:
+        """An empty crop filters instances and retains the requested empty mask dimensions."""
+        image = Image.new("RGB", (10, 10))
+        target = {
+            "boxes": torch.tensor([[2.0, 2.0, 7.0, 8.0]]),
+            "labels": torch.tensor([1]),
+            "masks": torch.ones((1, 10, 10), dtype=torch.bool),
+        }
+
+        _, transformed = crop(image, target, top=2, left=2, height=height, width=width)
+
+        assert transformed["boxes"].shape == (0, 4)
+        assert transformed["labels"].shape == (0,)
+        assert transformed["masks"].shape == (0, height, width)
+
     def test_instance_with_mask_outside_crop_is_dropped_but_box_only_instance_kept(self) -> None:
         """A partly visible box whose mask lies outside the crop is dropped; a box-only instance stays."""
         image = Image.new("RGB", (100, 100))
@@ -247,6 +265,28 @@ class TestCropFunction:
         assert out["masks"].shape == (2, 50, 50)
         assert out["masks"][0].any()
         assert not out["masks"][1].any()
+
+    def test_box_is_re_derived_from_the_cropped_mask_and_box_only_instance_keeps_clipped_box(self) -> None:
+        """A diagonal mask cut by the crop gets the tight extent of what is left; a box-only instance is clipped."""
+        image = Image.new("RGB", (100, 100))
+        masks = torch.zeros((3, 100, 100), dtype=torch.bool)
+        for i in range(60):  # diagonal band from (10, 10) to (74, 70)
+            masks[0, 10 + i, 10 + i : 14 + i] = True
+        masks[1, 20:30, 40:50] = True
+        target = {
+            "boxes": torch.tensor([[10.0, 10.0, 74.0, 70.0], [39.5, 19.5, 50.5, 30.5], [50.0, 5.0, 100.0, 20.0]]),
+            "labels": torch.tensor([1, 2, 3]),
+            "masks": masks,
+        }
+
+        _, out = crop(image, target, top=0, left=30, height=50, width=60)
+
+        assert out["labels"].tolist() == [1, 2, 3]
+        assert out["boxes"].tolist() == [
+            [0.0, 27.0, 23.0, 50.0],  # the clipped box would be [0, 10, 44, 50]
+            [10.0, 20.0, 20.0, 30.0],  # snapped to the mask's pixels
+            [20.0, 5.0, 60.0, 20.0],  # box-only: clipped box kept
+        ]
 
     def test_all_boxes_outside_crop_produces_empty_target(self) -> None:
         """Boxes fully outside the crop are removed and every per-instance field is filtered to match.

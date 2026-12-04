@@ -26,6 +26,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `NestedTensor.to()` converts only the image tensor and moves the padding mask to that tensor's device, so the mask stays boolean. Previously every argument was also forwarded to the mask: `to(device, dtype=torch.float16)`, `to(torch.float16)`, or `to(other_tensor)` turned it into floats, so `~mask` raised `TypeError`, and `to(device, memory_format=torch.channels_last)` raised `RuntimeError` on the 3-D mask. `non_blocking` and `copy` still apply to the mask. ([#1775](https://github.com/roboflow/rf-detr/pull/1775))
 
+- Segmentation training on the torchvision augmentation pipeline (`augmentation_backend="cpu"` when Albumentations is not installed, `augmentation_backend="torchvision"`, or `aug_config={}`) clipped each box to the crop rectangle in the random-crop branch of the scale jitter, while the mask kept only its visible pixels, so a box could reach far past the mask it labels. The crop now takes the box of every instance that has a mask from the cropped mask, as the Albumentations and Kornia paths already do; box-only instances keep the clipped box. ([#1792](https://github.com/roboflow/rf-detr/pull/1792))
+
 ---
 
 ## [1.13.0] — 2026-12-04
