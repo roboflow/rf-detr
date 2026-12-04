@@ -1012,7 +1012,9 @@ def select_coco_val_ids(annotations_path: Path, n_images: int | None = 500, seed
         ValueError: n_images must be at least 1, or None for the whole split; got 0.
     """
     _check_n_images(n_images)
-    image_ids = sorted(image["id"] for image in json.loads(Path(annotations_path).read_text())["images"])
+    image_ids = sorted(
+        image["id"] for image in json.loads(Path(annotations_path).read_text(encoding="utf-8"))["images"]
+    )
     return _pick_ids(image_ids, n_images, seed)
 
 
@@ -1060,7 +1062,8 @@ def fetch_coco_val2017(root: Path, n_images: int | None = 500, seed: int = 0) ->
         from rfdetr.datasets._develop import _download_and_extract
 
         _download_and_extract(_COCO_ANNOTATIONS_URL, root, is_complete=annotations_path.exists)
-    all_records = json.loads(annotations_path.read_text())["images"]  # parsed once: the file is ~450 MB
+    # parsed once: the file is ~450 MB
+    all_records = json.loads(annotations_path.read_text(encoding="utf-8"))["images"]
     image_ids = _pick_ids(sorted(image["id"] for image in all_records), n_images, seed)
     images_dir = root / "val2017"
     selected = set(image_ids)

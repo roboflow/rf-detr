@@ -12,6 +12,9 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import ANY, Mock
@@ -768,3 +771,112 @@ class TestCocoImagesAreUpright:
         evaluate(run, subset)
 
         np.testing.assert_array_equal(np.asarray(run.call_args_list[1].args[0]), upright_reference(photo))
+
+
+#: A COCO file whose image and category names are not ASCII, as a dataset in any non-English language has.
+#: ``Á`` holds a byte that ``cp1252`` has no character for, so that encoding fails on it as well.
+_NON_ASCII_COCO = {
+    "images": [{"id": 1, "file_name": "fahrzeugtür.jpg"}, {"id": 2, "file_name": "café.jpg"}],
+    "categories": [{"id": 1, "name": "fahrzeugtür"}, {"id": 2, "name": "Área"}],
+}
+
+#: The same, with image names the child process can look up on disk whatever its filesystem encoding is.
+_NON_ASCII_CATEGORY_COCO = {
+    "images": [{"id": 1, "file_name": "000000000001.jpg"}, {"id": 2, "file_name": "000000000002.jpg"}],
+    "categories": [{"id": 1, "name": "fahrzeugtür"}, {"id": 2, "name": "Área"}],
+}
+
+#: Reader under test -> the COCO file it reads, the statement that calls it, and what it should return.
+#: The statement runs in the directory that holds ``annotations/instances_val2017.json``.
+_ANNOTATION_READERS = {
+    "select_coco_val_ids": (
+        _NON_ASCII_COCO,
+        "from rfdetr.export._benchmark import select_coco_val_ids\n"
+        "result = select_coco_val_ids('annotations/instances_val2017.json', None)\n",
+        [1, 2],
+    ),
+    "get_image_list": (
+        _NON_ASCII_COCO,
+        "from rfdetr.export.benchmark import get_image_list\n"
+        "result = [image['file_name'] for image in get_image_list('annotations/instances_val2017.json')]\n",
+        ["fahrzeugtür.jpg", "café.jpg"],
+    ),
+    "fetch_coco_val2017": (
+        _NON_ASCII_CATEGORY_COCO,
+        "from rfdetr.export._benchmark import fetch_coco_val2017\n"
+        "result = list(fetch_coco_val2017(Path('.'), n_images=None).image_ids)\n",
+        [1, 2],
+    ),
+}
+
+
+def run_under_non_utf8_locale(source: str, directory: Path) -> subprocess.CompletedProcess[str]:
+    """Run *source* as a script in an interpreter whose default encoding is not UTF-8.
+
+    On Linux and macOS a C locale gives ASCII, which rejects the UTF-8 outright; ``cp1252`` on a stock Windows
+    install decodes the same bytes to the wrong characters instead. It has to be a subprocess, because the
+    default encoding is fixed when the interpreter starts, and a script file rather than ``-c``, because the
+    command line itself is decoded with that same encoding.
+
+    The script runs with *directory* as its working directory and is started by its bare name, so neither the
+    command line nor *source* has to spell out a path that the child may not be able to encode.
+
+    Args:
+        source: Python source to run. Keep it ASCII, for the reason above, and refer to files by a name
+            relative to *directory*.
+        directory: Where to write the script, and the working directory it runs in.
+
+    Returns:
+        The finished process, with its output decoded as UTF-8.
+
+    Examples:
+        >>> import tempfile
+        >>> source = "import sys; print(sys.flags.utf8_mode)"
+        >>> run_under_a_non_utf8_locale(source, Path(tempfile.mkdtemp())).stdout.strip()
+        '0'
+    """
+    (directory / "probe.py").write_text(source, encoding="utf-8")
+    return subprocess.run(
+        [sys.executable, "probe.py"],
+        cwd=directory,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+        env={**os.environ, "LC_ALL": "C", "LANG": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"},
+    )
+
+
+class TestAnnotationsAreReadAsUtf8:
+    """COCO annotations are UTF-8 by the JSON spec, whatever default encoding the host happens to have.
+
+    Read without an explicit encoding they are decoded with the host's locale encoding instead, so a dataset whose
+    category or file names are not ASCII loads on one machine and fails on another.
+    """
+
+    @pytest.mark.parametrize("reader", list(_ANNOTATION_READERS))
+    def test_reads_non_ascii_names_whatever_default_encoding(self, tmp_path: Path, reader: str) -> None:
+        """Each reader of an annotation file decodes it as UTF-8 rather than as the host's locale encoding."""
+        coco, call, expected = _ANNOTATION_READERS[reader]
+        annotations = tmp_path / "annotations" / "instances_val2017.json"
+        annotations.parent.mkdir()
+        annotations.write_text(json.dumps(coco, ensure_ascii=False), encoding="utf-8")
+        # Already on disk, so that ``fetch_coco_val2017`` has nothing to download.
+        (tmp_path / "val2017").mkdir()
+        for image in _NON_ASCII_CATEGORY_COCO["images"]:
+            (tmp_path / "val2017" / image["file_name"]).touch()
+        source = "\n".join(
+            [
+                "import json",
+                "from pathlib import Path",
+                "",
+                call.rstrip("\n"),
+                'Path("result.json").write_text(json.dumps(result), encoding="utf-8")',
+                "",
+            ]
+        )
+
+        result = run_under_a_non_utf8_locale(source, tmp_path)
+
+        assert result.returncode == 0, result.stderr
+        assert json.loads((tmp_path / "result.json").read_text(encoding="utf-8")) == expected

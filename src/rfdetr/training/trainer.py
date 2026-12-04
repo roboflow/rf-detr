@@ -306,6 +306,7 @@ def _preserve_csv_history_across_resume(csv_logger: CSVLogger, output_dir: str |
     metrics_path = Path(output_dir) / "metrics.csv"
     if not metrics_path.is_file():
         return
+    # Lightning opens its CSV with the interpreter default; use it for both reads and writes.
     with metrics_path.open(newline="") as f:
         reader = csv.DictReader(f)
         fieldnames = list(reader.fieldnames or [])
