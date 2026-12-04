@@ -54,7 +54,7 @@ class _JsonArgparseCLI(Protocol):
 
 
 def get_image_list(ann_file: str) -> list[dict[str, Any]]:
-    with open(ann_file) as fin:
+    with open(ann_file, encoding="utf-8") as fin:
         data = json.load(fin)
     return list(data["images"])
 
