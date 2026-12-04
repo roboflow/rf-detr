@@ -89,6 +89,16 @@ Use the resources below to learn how to train, build with, and deploy RF-DETR mo
 
     [:octicons-arrow-right-24: Watch the video](https://www.youtube.com/watch?v=-OvpdLAElFA)
 
+- **How RF-DETR Works: a visual walkthrough [video]**
+
+    ---
+
+    ![](../assets/how-it-works/thumbnail_how_it_works.jpg){ width="1280" height="720" loading="lazy" }
+
+    A visual explanation of detection, instance segmentation and keypoints in RF-DETR.
+
+    [:octicons-arrow-right-24: Watch the video](https://www.youtube.com/watch?v=v8TolAE2Tcg)
+
 - **How to Train RF-DETR on a Custom Dataset [article]**
 
     ---
