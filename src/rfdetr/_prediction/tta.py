@@ -359,105 +359,26 @@ def map_to_image(
     return mapped
 
 
-def _group_score(confidence: np.ndarray[Any, Any], members: list[int], num_passes: int) -> float:
-    """Return a group's fused score: the sum of its members' scores over the number of passes.
+def fuse_views(passes: list[Detections], can_seed: np.ndarray[Any, Any] | None = None) -> Detections:
+    """Fuse the detections of several views of the same image with Weighted Box Fusion.
 
-    A pass with no member in the group adds 0, so the score is the mean over all passes.
+    Detections of different views that share a class and overlap the group's running mean box with IoU above 0.6 become
+    one detection, which takes at most one detection per view. Its score is the sum of its members' scores divided by
+    the number of views, so a view that missed the object counts as a score of 0. Its box is the mean box, and its class
+    and ``data`` fields come from its highest-scoring member. Masks are not fused here: :func:`vote_masks` fuses them
+    from the mask logits, for the groups of :func:`view_groups` that the caller keeps.
 
-    Args:
-        confidence: Float64 scores of every detection, in merged order.
-        members: The group's rows.
-        num_passes: Number of passes.
-
-    Returns:
-        The fused score.
-
-    Examples:
-        >>> _group_score(np.array([0.9, 0.2, 0.7]), [0, 1], num_passes=2)
-        0.55
-    """
-    return float(confidence[members].sum() / num_passes)
-
-
-def group_passes(passes: list[Detections], can_seed: np.ndarray[Any, Any] | None = None) -> list[list[int]]:
-    """Group the detections of several shifted passes over the same image that are the same object.
-
-    Rows are numbered as in ``Detections.merge(passes)``: the rows of every pass, one pass after another. Detections are
-    visited highest score first, ties in row order. Each unused detection that may seed starts a group, which then takes
-    at most one unused detection from every other pass: its highest-scoring one of the same class with box IoU above
-    0.6, the lower row on a tie.
-
-    A group never scores more than its seed, because every member scored at most the seed's score when the seed was
-    visited. A caller that keeps only groups scoring above a per-class threshold can therefore let only the rows above
-    their class's threshold seed: each such row of a class is visited before every row of that class it leaves out, and
-    a group takes only rows of its seed's class, so every group that can be kept comes out the same.
+    Detections are visited highest score first. One that may not seed joins a group as above, or is left out, so a
+    caller that keeps only groups scoring above a per-class threshold lets only the rows above their class's threshold
+    seed: no group scores more than its seed, and the many low-score rows start none.
 
     Args:
-        passes: One ``Detections`` per pass, each with ``confidence`` and ``class_id``.
+        passes: One ``Detections`` per view, at least one, each with ``confidence`` and ``class_id``.
         can_seed: Per merged row, whether it may start a group. ``None`` lets every row start one.
 
     Returns:
-        Each group's rows, its seed first and then its other members in pass order. Groups are sorted by fused score
-        (the sum of the members' scores divided by the number of passes), highest first, ties in seed order.
-
-    Examples:
-        >>> import supervision as sv
-        >>> a = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], np.float32), confidence=np.array([0.9], np.float32),
-        ...                   class_id=np.array([0]))
-        >>> b = sv.Detections(xyxy=np.array([[1, 1, 11, 11], [50, 50, 60, 60]], np.float32),
-        ...                   confidence=np.array([0.2, 0.6], np.float32), class_id=np.array([0, 0]))
-        >>> group_passes([a, b])
-        [[0, 1], [2]]
-        >>> group_passes([a, b], can_seed=np.array([True, False, False]))
-        [[0, 1]]
-    """
-    from supervision.detection.utils.iou_and_nms import box_iou_batch
-
-    source = np.repeat(np.arange(len(passes)), [len(p) for p in passes])
-    xyxy = np.concatenate([p.xyxy for p in passes])
-    confidence = np.concatenate([np.asarray(p.confidence, dtype=np.float64) for p in passes])
-    class_id = np.concatenate([np.asarray(p.class_id) for p in passes])
-    seeds = np.ones(len(source), dtype=bool) if can_seed is None else np.asarray(can_seed, dtype=bool)
-    used = np.zeros(len(source), dtype=bool)
-    groups: list[list[int]] = []
-    scores: list[float] = []
-    for i in np.argsort(-confidence, kind="stable"):
-        if used[i] or not seeds[i]:
-            continue
-        used[i] = True
-        members = [int(i)]
-        # One seed's IoU row at a time: every pass keeps hundreds of low-score rows, too many for a full IoU matrix.
-        candidates = np.flatnonzero(~used & (class_id == class_id[i]) & (source != source[i]))
-        candidates = candidates[box_iou_batch(xyxy[i : i + 1], xyxy[candidates])[0] > _SAME_OBJECT_IOU]
-        if candidates.size:
-            # The highest score, not the highest IoU: DETR often puts a near-copy of a box on a low-score query. Sorted
-            # by pass, then score, highest first, then row, the first candidate of each pass is the one it contributes.
-            candidates = candidates[np.lexsort((candidates, -confidence[candidates], source[candidates]))]
-            _, first = np.unique(source[candidates], return_index=True)
-            picked = candidates[first]
-            used[picked] = True
-            members.extend(int(j) for j in picked)
-        groups.append(members)
-        scores.append(_group_score(confidence, members, len(passes)))
-    return [groups[r] for r in np.argsort(-np.array(scores), kind="stable")]
-
-
-def fuse_passes(passes: list[Detections], groups: list[list[int]] | None = None) -> Detections:
-    """Average the detections of several shifted passes over the same image.
-
-    Each group of matching detections from :func:`group_passes` becomes one detection. Its score is the sum of its
-    members' scores divided by the number of passes, so a pass that missed the object counts as a score of 0 and a pass
-    that scored it low still counts at its own score. Its box is the mean box, and its class and other ``data`` fields
-    come from its seed, its highest-scoring detection. Masks are not fused here: :func:`vote_masks` fuses them from
-    the mask logits, for the groups the caller keeps.
-
-    Args:
-        passes: One ``Detections`` per pass, with the same ``data`` keys.
-        groups: Groups of merged rows from :func:`group_passes`, seed first. ``None`` groups every detection.
-
-    Returns:
-        One detection per group, in the order of ``groups``: by default sorted by score, highest first. When every pass
-        is empty, a copy of the first pass, which keeps the passes' ``data`` keys and dtypes.
+        One detection per group, sorted by fused score, highest first. Boxes and scores keep the dtypes of the first
+        view. When every view is empty, a copy of the first one, which keeps the views' ``data`` keys and dtypes.
 
     Examples:
         >>> import supervision as sv
@@ -465,32 +386,53 @@ def fuse_passes(passes: list[Detections], groups: list[list[int]] | None = None)
         ...                   class_id=np.array([0]))
         >>> b = sv.Detections(xyxy=np.array([[1, 1, 11, 11]], np.float32), confidence=np.array([0.5], np.float32),
         ...                   class_id=np.array([0]))
-        >>> fused = fuse_passes([a, b])
+        >>> fused = fuse_views([a, b])
         >>> fused.xyxy.tolist(), [round(float(c), 2) for c in fused.confidence]
         ([[0.5, 0.5, 10.5, 10.5]], [0.7])
     """
     from supervision import Detections
 
-    if passes and all(len(detections) == 0 for detections in passes):
-        # Detections.merge of empty inputs returns Detections.empty(), which drops the passes' data keys and dtypes.
+    if all(len(detections) == 0 for detections in passes):
+        # Fusing only empty inputs drops the views' data keys.
         return copy.deepcopy(passes[0])
-    groups = group_passes(passes) if groups is None else groups
-    merged = Detections.merge(passes)
-    confidence = np.asarray(merged.confidence, dtype=np.float64)
-    seeds = [members[0] for members in groups]
-    boxes = [merged.xyxy[members].mean(axis=0) for members in groups]
-    return Detections(
-        xyxy=np.array(boxes, dtype=merged.xyxy.dtype).reshape(-1, 4),
-        confidence=np.array(
-            [_group_score(confidence, members, len(passes)) for members in groups],
-            dtype=np.asarray(merged.confidence).dtype,
-        ),
-        class_id=np.asarray(merged.class_id)[seeds],
-        data={
-            key: value[seeds] if isinstance(value, np.ndarray) else [value[i] for i in seeds]
-            for key, value in merged.data.items()
-        },
-        metadata=dict(merged.metadata),
+    fused = Detections.fuse(*passes, threshold=_SAME_OBJECT_IOU, box_weights="uniform", can_seed=can_seed)
+    # Fusion widens to the common dtype with the integer class ids; the per-class thresholds are float32.
+    fused.xyxy = fused.xyxy.astype(passes[0].xyxy.dtype)
+    fused.confidence = np.asarray(fused.confidence, dtype=np.asarray(passes[0].confidence).dtype)
+    return fused
+
+
+def view_groups(passes: list[Detections], can_seed: np.ndarray[Any, Any] | None = None) -> list[list[int]]:
+    """Return the rows behind each detection of :func:`fuse_views`.
+
+    Rows are numbered as in ``Detections.merge(passes)``: the rows of every view, one view after another.
+
+    Args:
+        passes: One ``Detections`` per view, each with ``confidence`` and ``class_id``.
+        can_seed: Per merged row, whether it may start a group, as for :func:`fuse_views`.
+
+    Returns:
+        One list of rows per fused detection, in the order of ``fuse_views(passes, can_seed)``, the highest-scoring
+        member first. A row left out is in no list.
+
+    Examples:
+        >>> import supervision as sv
+        >>> a = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], np.float32), confidence=np.array([0.9], np.float32),
+        ...                   class_id=np.array([0]))
+        >>> b = sv.Detections(xyxy=np.array([[1, 1, 11, 11], [50, 50, 60, 60]], np.float32),
+        ...                   confidence=np.array([0.2, 0.6], np.float32), class_id=np.array([0, 0]))
+        >>> view_groups([a, b])
+        [[0, 1], [2]]
+        >>> view_groups([a, b], can_seed=np.array([True, False, False]))
+        [[0, 1]]
+    """
+    from supervision import Detections
+
+    if all(len(detections) == 0 for detections in passes):
+        return []
+    sources = np.repeat(np.arange(len(passes)), [len(detections) for detections in passes])
+    return Detections.merge(passes).fusion_groups(
+        threshold=_SAME_OBJECT_IOU, num_models=len(passes), sources=sources, box_weights="uniform", can_seed=can_seed
     )
 
 

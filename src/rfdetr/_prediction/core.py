@@ -41,11 +41,11 @@ from rfdetr._prediction.tta import (
     _View,
     build_views,
     canvas_shape,
-    fuse_passes,
-    group_passes,
+    fuse_views,
     map_to_image,
     place_view,
     view_count,
+    view_groups,
     vote_masks,
 )
 from rfdetr._prediction.types import _ImageInput, _PredictionInput, _ThresholdInput
@@ -1105,7 +1105,7 @@ def _predict_shifted(
     one forward pass over ``B * V`` rows on CUDA (see :func:`_views_per_forward`), view-major, and the original view
     order is restored before fusion. A forward that runs out of CUDA memory is retried with half the views, down to
     one, and the smaller size holds for the rest of the request. Each view keeps every top-k detection scoring above
-    0, with no threshold of its own, so the fused score of :func:`~rfdetr._prediction.tta.fuse_passes` is the plain
+    0, with no threshold of its own, so the fused score of :func:`~rfdetr._prediction.tta.fuse_views` is the plain
     mean over the views; ``threshold`` applies to that fused score only. Masks are built only for the detections kept.
 
     Args:
@@ -1271,8 +1271,8 @@ def _fuse_shifted_image(
 ) -> Detections:
     """Fuse one image's shifted passes, keep the fused detections above threshold, and build their masks.
 
-    Only rows above their own threshold may seed a group (see :func:`~rfdetr._prediction.tta.group_passes`):
-    every group that can be kept stays the same, and the many low-score rows of every pass still join groups as members.
+    Only rows above their own threshold may seed a group (see :func:`~rfdetr._prediction.tta.fuse_views`); the low-score
+    rows of every pass still join groups as members.
 
     Args:
         prepared: The batch :func:`_prepare_batch` built.
@@ -1289,14 +1289,13 @@ def _fuse_shifted_image(
 
     detections = [candidates.detections for candidates in passes]
     seeds = _above_threshold(Detections.merge(detections), prepared.score_floor, thresholds)
-    groups = group_passes(detections, can_seed=seeds)
-    fused = fuse_passes(detections, groups)
+    fused = fuse_views(detections, can_seed=seeds)
     keep = _above_threshold(fused, prepared.score_floor, thresholds)
     kept = cast("Detections", fused[keep])
     if mask_logits[0] is not None:
         source = np.repeat(np.arange(len(passes)), [len(candidates.queries) for candidates in passes])
         queries = np.concatenate([candidates.queries for candidates in passes])
-        kept_groups = [group for group, kept_group in zip(groups, keep) if kept_group]
+        kept_groups = [group for group, kept_group in zip(view_groups(detections, can_seed=seeds), keep) if kept_group]
         members = [[(int(source[j]), int(queries[j])) for j in group] for group in kept_groups]
         logits = cast("list[torch.Tensor]", mask_logits)
         kept.mask = vote_masks(logits, members, prepared.orig_sizes[index]).cpu().numpy()

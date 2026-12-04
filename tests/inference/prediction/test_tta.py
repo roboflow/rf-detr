@@ -27,13 +27,13 @@ from rfdetr._prediction.tta import (
     _View,
     build_views,
     canvas_shape,
-    fuse_passes,
-    group_passes,
+    fuse_views,
     map_to_image,
     place_view,
     shift_offsets,
     validate_shift,
     view_count,
+    view_groups,
     vote_masks,
 )
 from rfdetr.models.postprocess import PostProcess
@@ -298,42 +298,42 @@ class TestShiftTTAHelpers:
         torch.testing.assert_close(mapped["pred_masks"], torch.ones(1, 1, 16, 16))
 
 
-class TestFusePasses:
+class TestFuseViews:
     """Averaging the detections of the passes."""
 
     def test_matching_detections_average_box_and_score(self) -> None:
-        fused = fuse_passes([_detections([[0, 0, 10, 10]], [0.9], [0]), _detections([[1, 1, 11, 11]], [0.5], [0])])
+        fused = fuse_views([_detections([[0, 0, 10, 10]], [0.9], [0]), _detections([[1, 1, 11, 11]], [0.5], [0])])
         np.testing.assert_allclose(fused.xyxy, [[0.5, 0.5, 10.5, 10.5]])
         np.testing.assert_allclose(fused.confidence, [0.7], rtol=1e-6)
 
     def test_a_missed_pass_counts_as_zero(self) -> None:
-        fused = fuse_passes([_detections([[0, 0, 10, 10]], [0.8], [0]), sv.Detections.empty()])
+        fused = fuse_views([_detections([[0, 0, 10, 10]], [0.8], [0]), sv.Detections.empty()])
         np.testing.assert_allclose(fused.confidence, [0.4], rtol=1e-6)
 
     def test_other_class_or_low_overlap_is_another_object(self) -> None:
         first = _detections([[0, 0, 10, 10]], [0.8], [0])
-        fused = fuse_passes([first, _detections([[0, 0, 10, 10], [5, 5, 15, 15]], [0.6, 0.4], [1, 0])])
+        fused = fuse_views([first, _detections([[0, 0, 10, 10], [5, 5, 15, 15]], [0.6, 0.4], [1, 0])])
         np.testing.assert_allclose(sorted(fused.confidence), [0.2, 0.3, 0.4], rtol=1e-6)
 
     def test_prefers_the_highest_scoring_match_over_the_closest_box(self) -> None:
         """DETR often has a low-score query on a near-copy of a box; it must not take the object's real match."""
         first = _detections([[0, 0, 10, 10]], [0.9], [0])
         second = _detections([[0, 0, 10, 10], [0.5, 0.5, 10.5, 10.5]], [0.01, 0.9], [0, 0])
-        fused = fuse_passes([first, second])
+        fused = fuse_views([first, second])
         assert fused.confidence[0] == pytest.approx(0.9)
 
     def test_each_pass_joins_a_group_once(self) -> None:
         """Two detections of one pass on the same object stay in different groups."""
         first = _detections([[0, 0, 10, 10]], [0.9], [0])
         second = _detections([[0, 0, 10, 10], [0, 0, 10, 10]], [0.7, 0.3], [0, 0])
-        np.testing.assert_allclose(fuse_passes([first, second]).confidence, [0.8, 0.15], rtol=1e-6)
+        np.testing.assert_allclose(fuse_views([first, second]).confidence, [0.8, 0.15], rtol=1e-6)
 
     def test_keeps_data_of_the_best_detection_and_sorts_by_score(self) -> None:
         first = _detections([[0, 0, 10, 10], [50, 50, 60, 60]], [0.3, 0.9], [0, 0])
         second = _detections([[0, 0, 10, 10], [50, 50, 60, 60]], [0.3, 0.9], [0, 0])
         for detections in (first, second):
             detections.data["class_name"] = np.array(["low", "high"])
-        fused = fuse_passes([first, second])
+        fused = fuse_views([first, second])
         assert fused.data["class_name"].tolist() == ["high", "low"]
 
     def test_no_detections_keep_the_passes_schema(self) -> None:
@@ -344,37 +344,33 @@ class TestFusePasses:
             class_id=np.zeros(0, np.int64),
             data={"class_name": np.array([], dtype=str)},
         )
-        fused = fuse_passes([empty, empty])
+        fused = fuse_views([empty, empty])
         assert len(fused) == 0
         assert fused is not empty
         assert fused.data.keys() == {"class_name"}
         assert fused.data["class_name"].dtype == empty.data["class_name"].dtype
         assert fused.xyxy.shape == (0, 4)
 
-    def test_seeding_above_threshold_keeps_the_same_kept_groups(self) -> None:
-        """Letting only rows above the threshold seed changes no group whose fused score is above it."""
-        rng = np.random.default_rng(0)
-        objects = rng.uniform(0, 80, size=(8, 2))
-        passes = []
-        for _ in range(4):
-            corners = np.repeat(objects, 3, axis=0) + rng.normal(0, 1.5, size=(24, 2))
-            boxes = np.hstack([corners, corners + 20]).tolist()
-            passes.append(_detections(boxes, rng.uniform(0, 1, 24).tolist(), rng.integers(0, 2, 24).tolist()))
-        threshold = np.float32(0.3)
-        everything = fuse_passes(passes)
-        expected = everything[everything.confidence > threshold]
-        seeds = np.concatenate([p.confidence for p in passes]) > threshold
-        restricted = fuse_passes(passes, group_passes(passes, can_seed=seeds))
-        kept = restricted[restricted.confidence > threshold]
-        assert len(expected) > 0 and len(expected) < len(everything)
-        np.testing.assert_array_equal(kept.xyxy, expected.xyxy)
-        np.testing.assert_array_equal(kept.confidence, expected.confidence)
+    def test_groups_follow_the_fused_rows(self) -> None:
+        """Each group lists the rows behind the fused detection at the same position, its best member first."""
+        first = _detections([[0, 0, 10, 10], [50, 50, 60, 60]], [0.3, 0.9], [0, 0])
+        second = _detections([[1, 1, 11, 11]], [0.8], [0])
+        assert view_groups([first, second]) == [[2, 0], [1]]
+        np.testing.assert_allclose(fuse_views([first, second]).confidence, [0.55, 0.45], rtol=1e-6)
 
     def test_only_allowed_rows_seed_groups(self) -> None:
         """A row that may not seed still joins a group as a member, and starts none of its own."""
         first = _detections([[0, 0, 10, 10], [50, 50, 60, 60]], [0.9, 0.3], [0, 0])
         second = _detections([[1, 1, 11, 11]], [0.2], [0])
-        assert group_passes([first, second], can_seed=np.array([True, False, False])) == [[0, 2]]
+        seeds = np.array([True, False, False])
+        assert view_groups([first, second], can_seed=seeds) == [[0, 2]]
+        np.testing.assert_allclose(fuse_views([first, second], can_seed=seeds).confidence, [0.55], rtol=1e-6)
+
+    def test_boxes_and_scores_keep_the_dtype_of_the_views(self) -> None:
+        """Integer class ids must not widen the float32 boxes and scores the per-class thresholds compare against."""
+        fused = fuse_views([_detections([[0, 0, 10, 10]], [0.9], [0]), _detections([[1, 1, 11, 11]], [0.5], [0])])
+        assert fused.xyxy.dtype == np.float32
+        assert fused.confidence.dtype == np.float32
 
 
 class TestVoteMasks:
@@ -791,7 +787,7 @@ class TestGroupedForward:
     def test_views_are_fused_in_their_original_order_whichever_group_runs_first(self, mocker: MockerFixture) -> None:
         """A zoom view that shares no canvas with the shifts still counts as the view it is in the config."""
         seen: list[list[sv.Detections]] = []
-        original = core.group_passes
+        original = core.fuse_views
 
         def spy(passes: list[sv.Detections], *args: Any, **kwargs: Any) -> Any:
             """Retain the per-view inputs to fusion."""
@@ -804,7 +800,7 @@ class TestGroupedForward:
             boxes = torch.tensor([center_x, 0.5, 0.1, 0.1]).expand_as(outputs["pred_boxes"])
             return {"pred_boxes": boxes}
 
-        mocker.patch.object(core, "group_passes", side_effect=spy)
+        mocker.patch.object(core, "fuse_views", side_effect=spy)
         mocker.patch.object(core, "map_to_image", side_effect=tag_view)
         mocker.patch.object(core, "_views_per_forward", return_value=3)
         _predict_tta(_square_image(20), TTAConfig(shift=2, zoom=(1.5,)))
@@ -1091,7 +1087,7 @@ class TestZoomFusion:
     def test_an_object_seen_by_every_view_keeps_the_mean_and_a_miss_counts_zero(self) -> None:
         seen = _detections([[0, 0, 10, 10]], [0.8], [0])
         missed = sv.Detections.empty()
-        fused = fuse_passes([seen, seen, missed, seen])
+        fused = fuse_views([seen, seen, missed, seen])
         np.testing.assert_allclose(fused.confidence, [0.6])
 
 
