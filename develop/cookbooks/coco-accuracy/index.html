@@ -101,7 +101,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-03T12:26:23">
+  <meta property="article:modified_time" content="2026-12-04T08:34:49">
   
   <script type="application/ld+json">
   {
@@ -116,7 +116,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-03T12:26:23",
+    "dateModified": "2026-12-04T08:34:49",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4100,7 +4100,7 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </ul>
 <p>AP means COCO AP50:95 unless explicitly labelled AP50. Saved scores are fractions; the results table shows percentages. The Benchmarks page uses a different harness (SAB: T4, TensorRT 10.4, FP16), so small differences are expected.</p>
 <p>Atto, Femto and Pico also get an <code>onnx-compact</code> arm: the calibration-free compact CPU ONNX export (<code>export_cpu_onnx</code>, <code>rfdetr_plus</code> 1.3 or newer), scored through ONNX Runtime's CPU provider.</p>
-<h2 id="install-and-import">Install and import<a class="anchor-link" href="#install-and-import">¶</a></h2><p><code>train</code> brings faster-coco-eval for scoring, <code>plus</code> the Plus models, <code>tensorrt</code> the TensorRT arms, <code>rfdetr_plus[onnx]</code> the ONNX packages the compact CPU export needs, at the versions <code>rfdetr_plus</code> itself requires. Restart the kernel after installing so the recorded package versions are the ones in use.</p>
+<h2 id="install-and-import">Install and import<a class="anchor-link" href="#install-and-import">¶</a></h2><p><code>train</code> brings faster-coco-eval for scoring, <code>plus</code> the Plus models, <code>tensorrt</code> the TensorRT arms (skipped on macOS, which has no <code>onnxruntime-gpu</code> wheel; keep <code>ARMS</code> to the CPU arms there), <code>rfdetr_plus[onnx]</code> the ONNX packages the compact CPU export needs, at the versions <code>rfdetr_plus</code> itself requires. Restart the kernel after installing so the recorded package versions are the ones in use.</p>
 </div>
 </div>
 </div>
@@ -4123,9 +4123,9 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="err">!</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="o">-</span><span class="n">U</span> <span class="s2">"rfdetr[train,plus,tensorrt]"</span> <span class="s2">"rfdetr_plus[onnx]&gt;=1.3,&lt;2"</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="err">!</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="o">-</span><span class="n">U</span> <span class="s2">"rfdetr[train,plus]"</span> <span class="s2">"rfdetr[tensorrt]; sys_platform != 'darwin'"</span> <span class="s2">"rfdetr_plus[onnx]&gt;=1.3,&lt;2"</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-1">!pip install -q -U "rfdetr[train,plus,tensorrt]" "rfdetr_plus[onnx]&gt;=1.3,&lt;2"</div>
+<div class="clipboard-copy-txt" id="cell-1">!pip install -q -U "rfdetr[train,plus]" "rfdetr[tensorrt]; sys_platform != 'darwin'" "rfdetr_plus[onnx]&gt;=1.3,&lt;2"</div>
 </div>
 </div>
 </div>
@@ -4182,7 +4182,7 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 <span class="kn">import</span><span class="w"> </span><span class="nn">rfdetr</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETR</span><span class="p">,</span> <span class="n">RFDETRInference</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.datasets._develop</span><span class="w"> </span><span class="kn">import</span> <span class="n">_download_and_extract</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.export._benchmark</span><span class="w"> </span><span class="kn">import</span> <span class="n">_download</span><span class="p">,</span> <span class="n">evaluate_coco_ap</span><span class="p">,</span> <span class="n">export_cached</span><span class="p">,</span> <span class="n">fetch_coco_val2017</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.export._benchmark</span><span class="w"> </span><span class="kn">import</span> <span class="n">_coco_image_path</span><span class="p">,</span> <span class="n">_download</span><span class="p">,</span> <span class="n">evaluate_coco_ap</span><span class="p">,</span> <span class="n">export_cached</span><span class="p">,</span> <span class="n">fetch_coco_val2017</span>
 
 <span class="c1"># The TensorRT FP16 export clamps float32 weights below 1e-7 in magnitude to ±1e-7 and warns once per weight;</span>
 <span class="c1"># the clamping is expected and the warnings would bury the output.</span>
@@ -4212,7 +4212,7 @@ from tqdm.auto import tqdm
 import rfdetr
 from rfdetr import RFDETR, RFDETRInference
 from rfdetr.datasets._develop import _download_and_extract
-from rfdetr.export._benchmark import _download, evaluate_coco_ap, export_cached, fetch_coco_val2017
+from rfdetr.export._benchmark import _coco_image_path, _download, evaluate_coco_ap, export_cached, fetch_coco_val2017
 
 # The TensorRT FP16 export clamps float32 weights below 1e-7 in magnitude to ±1e-7 and warns once per weight;
 # the clamping is expected and the warnings would bury the output.
@@ -4711,7 +4711,7 @@ print(f"Loaded {len(rows)} completed scores from {RESULTS_PATH}.")</div>
 <span class="n">calibration_names</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">record</span><span class="p">[</span><span class="s2">"file_name"</span><span class="p">]</span> <span class="k">for</span> <span class="n">record</span> <span class="ow">in</span> <span class="n">train_images</span><span class="p">)[:</span><span class="n">N_CALIB</span><span class="p">]</span>
 <span class="k">del</span> <span class="n">train_images</span>
 <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">calibration_names</span><span class="p">:</span>
-    <span class="n">destination</span> <span class="o">=</span> <span class="n">CALIBRATION_DIR</span> <span class="o">/</span> <span class="n">name</span>
+    <span class="n">destination</span> <span class="o">=</span> <span class="n">_coco_image_path</span><span class="p">(</span><span class="n">CALIBRATION_DIR</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">destination</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
         <span class="n">_download</span><span class="p">(</span><span class="s2">"http://images.cocodataset.org/train2017/"</span> <span class="o">+</span> <span class="n">quote</span><span class="p">(</span><span class="n">name</span><span class="p">),</span> <span class="n">destination</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Calibration: </span><span class="si">{</span><span class="n">N_CALIB</span><span class="si">}</span><span class="s2"> train2017 images, first by filename, in </span><span class="si">{</span><span class="n">CALIBRATION_DIR</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
@@ -4721,7 +4721,7 @@ train_images = json.loads((COCO_ROOT / "annotations" / "instances_train2017.json
 calibration_names = sorted(record["file_name"] for record in train_images)[:N_CALIB]
 del train_images
 for name in calibration_names:
-    destination = CALIBRATION_DIR / name
+    destination = _coco_image_path(CALIBRATION_DIR, name)
     if not destination.exists():
         _download("http://images.cocodataset.org/train2017/" + quote(name), destination)
 print(f"Calibration: {N_CALIB} train2017 images, first by filename, in {CALIBRATION_DIR}.")</div>
@@ -5301,7 +5301,7 @@ display(results.drop(columns=shared).assign(**{column: (100 * results[column]).r
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 3, 2026 12:26:23 UTC">2026-12-03 12:26:23</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 4, 2026 08:34:49 UTC">2026-12-04 08:34:49</span>
   </span>
 
     

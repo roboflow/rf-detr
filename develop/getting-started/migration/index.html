@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-03T17:42:13">
+  <meta property="article:modified_time" content="2026-12-04T08:34:49">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-03T17:42:13",
+    "dateModified": "2026-12-04T08:34:49",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -864,49 +864,111 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#unreleased-transformers-is-no-longer-a-core-dependency" class="md-nav__link">
+  <a href="#upgrade-112-113" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Unreleased: transformers is no longer a core dependency
+        Upgrade 1.12 → 1.13
       
     </span>
   </a>
   
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#unreleased-importing-rfdetr-no-longer-raises-pillows-pixel-limit" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Unreleased: importing rfdetr no longer raises Pillow's pixel limit
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#unreleased-eval_ema_only-is-removed" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Unreleased: eval_ema_only is removed
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#unreleased-get_vit_lr_decay_rate-and-get_vit_weight_decay_rate-are-deprecated" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Unreleased: get_vit_lr_decay_rate and get_vit_weight_decay_rate are deprecated
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Unreleased: get_vit_lr_decay_rate and get_vit_weight_decay_rate are deprecated">
+    <nav class="md-nav" aria-label="Upgrade 1.12 → 1.13">
       <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#breaking-changes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Breaking changes
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Breaking changes">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#transformers-is-no-longer-a-core-dependency" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        transformers is no longer a core dependency
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#photos-with-an-orientation-tag-are-read-upright" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Photos with an orientation tag are read upright
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#behavior-changes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Behavior changes
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Behavior changes">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#importing-rfdetr-no-longer-raises-pillows-pixel-limit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Importing rfdetr no longer raises Pillow's pixel limit
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#removed-in-v113" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Removed in v1.13
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Removed in v1.13">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#eval_ema_only-is-removed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        eval_ema_only is removed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
         
           <li class="md-nav__item">
   <a href="#deprecated-in-v113-remove-in-v116" class="md-nav__link">
@@ -937,7 +999,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes" class="md-nav__link">
+  <a href="#breaking-changes_1" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -998,7 +1060,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_1" class="md-nav__link">
+  <a href="#breaking-changes_2" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -1048,7 +1110,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_2" class="md-nav__link">
+  <a href="#breaking-changes_3" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -1087,7 +1149,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_3" class="md-nav__link">
+  <a href="#breaking-changes_4" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -1137,7 +1199,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_4" class="md-nav__link">
+  <a href="#breaking-changes_5" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -1165,7 +1227,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_5" class="md-nav__link">
+  <a href="#breaking-changes_6" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -1215,7 +1277,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_6" class="md-nav__link">
+  <a href="#breaking-changes_7" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -1265,7 +1327,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_7" class="md-nav__link">
+  <a href="#breaking-changes_8" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -3737,49 +3799,111 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#unreleased-transformers-is-no-longer-a-core-dependency" class="md-nav__link">
+  <a href="#upgrade-112-113" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Unreleased: transformers is no longer a core dependency
+        Upgrade 1.12 → 1.13
       
     </span>
   </a>
   
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#unreleased-importing-rfdetr-no-longer-raises-pillows-pixel-limit" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Unreleased: importing rfdetr no longer raises Pillow's pixel limit
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#unreleased-eval_ema_only-is-removed" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Unreleased: eval_ema_only is removed
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#unreleased-get_vit_lr_decay_rate-and-get_vit_weight_decay_rate-are-deprecated" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Unreleased: get_vit_lr_decay_rate and get_vit_weight_decay_rate are deprecated
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Unreleased: get_vit_lr_decay_rate and get_vit_weight_decay_rate are deprecated">
+    <nav class="md-nav" aria-label="Upgrade 1.12 → 1.13">
       <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#breaking-changes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Breaking changes
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Breaking changes">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#transformers-is-no-longer-a-core-dependency" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        transformers is no longer a core dependency
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#photos-with-an-orientation-tag-are-read-upright" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Photos with an orientation tag are read upright
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#behavior-changes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Behavior changes
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Behavior changes">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#importing-rfdetr-no-longer-raises-pillows-pixel-limit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Importing rfdetr no longer raises Pillow's pixel limit
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#removed-in-v113" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Removed in v1.13
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Removed in v1.13">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#eval_ema_only-is-removed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        eval_ema_only is removed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
         
           <li class="md-nav__item">
   <a href="#deprecated-in-v113-remove-in-v116" class="md-nav__link">
@@ -3810,7 +3934,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes" class="md-nav__link">
+  <a href="#breaking-changes_1" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -3871,7 +3995,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_1" class="md-nav__link">
+  <a href="#breaking-changes_2" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -3921,7 +4045,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_2" class="md-nav__link">
+  <a href="#breaking-changes_3" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -3960,7 +4084,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_3" class="md-nav__link">
+  <a href="#breaking-changes_4" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -4010,7 +4134,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_4" class="md-nav__link">
+  <a href="#breaking-changes_5" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -4038,7 +4162,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_5" class="md-nav__link">
+  <a href="#breaking-changes_6" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -4088,7 +4212,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_6" class="md-nav__link">
+  <a href="#breaking-changes_7" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -4138,7 +4262,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_7" class="md-nav__link">
+  <a href="#breaking-changes_8" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -4186,11 +4310,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <h1 id="migration-guide">Migration Guide<a class="headerlink" href="#migration-guide" title="Permanent link">&para;</a></h1>
 <p>Read each section between your current version and your target — every section covers only the delta between two adjacent releases.</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>1.4.x  →  1.5 →  1.6  →  1.7  →  1.8  →  1.9  →  1.10  →  1.11  →  1.12
+<div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>1.4.x  →  1.5 →  1.6  →  1.7  →  1.8  →  1.9  →  1.10  →  1.11  →  1.12  →  1.13
 </span></code></pre></div>
 <p>You can apply all changes in one go; working through sections one release at a time and verifying between each step is optional but makes failures easier to isolate. Deprecated APIs and configuration fields emit the warning type stated in their entry until the version marked for removal. See the <a href="../../changelog/">Changelog</a> for the full list of changes in each release.</p>
 <hr />
-<h2 id="unreleased-transformers-is-no-longer-a-core-dependency">Unreleased: <code>transformers</code> is no longer a core dependency<a class="headerlink" href="#unreleased-transformers-is-no-longer-a-core-dependency" title="Permanent link">&para;</a></h2>
+<h2 id="upgrade-112-113">Upgrade 1.12 → 1.13<a class="headerlink" href="#upgrade-112-113" title="Permanent link">&para;</a></h2>
+<h3 id="breaking-changes">Breaking changes<a class="headerlink" href="#breaking-changes" title="Permanent link">&para;</a></h3>
+<h4 id="transformers-is-no-longer-a-core-dependency"><code>transformers</code> is no longer a core dependency<a class="headerlink" href="#transformers-is-no-longer-a-core-dependency" title="Permanent link">&para;</a></h4>
 <p><code>pip install rfdetr</code> no longer installs <code>transformers</code>, <code>tokenizers</code>, <code>huggingface_hub</code> or <code>safetensors</code>. Importing <code>rfdetr</code>, building released models, predicting, training from RF-DETR weights and loading non-LoRA checkpoints do not need them. Loading a LoRA checkpoint requires <code>peft</code>, available through <code>rfdetr[lora]</code>. <code>rfdetr[train]</code> and <code>rfdetr[lora]</code> still install all four through <code>peft</code>.</p>
 <p>Install the packages yourself if any of these applies:</p>
 <ul>
@@ -4200,8 +4326,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </ul>
 <p>Without the required packages, the two backbone cases raise an <code>ImportError</code> with the install command.</p>
 <p>The DINOv2 backbone classes in <code>rfdetr.models.backbone.dinov2_with_windowed_attn</code> are now plain <code>torch.nn.Module</code> subclasses. <code>from_pretrained</code>, <code>save_pretrained</code>, <code>push_to_hub</code> and <code>isinstance</code> checks against <code>transformers</code> classes no longer apply to them, and their outputs are dataclasses read by attribute, not by index.</p>
-<hr />
-<h2 id="unreleased-importing-rfdetr-no-longer-raises-pillows-pixel-limit">Unreleased: importing <code>rfdetr</code> no longer raises Pillow's pixel limit<a class="headerlink" href="#unreleased-importing-rfdetr-no-longer-raises-pillows-pixel-limit" title="Permanent link">&para;</a></h2>
+<h4 id="photos-with-an-orientation-tag-are-read-upright">Photos with an orientation tag are read upright<a class="headerlink" href="#photos-with-an-orientation-tag-are-read-upright" title="Permanent link">&para;</a></h4>
+<p>Training, validation, <code>predict()</code> on a path or URL, INT8 calibration, the export sample image and the export benchmark and COCO scoring helpers now turn a tagged photo upright, as image viewers and annotation tools show it. A PIL image passed to <code>predict()</code> keeps the caller's pixel order. Untagged files decode as before.</p>
+<p>Nothing changes for labels drawn on the upright photo. Labels drawn on the stored pixels of a tagged photo, such as pseudo-labels saved from <code>predict()</code> on a file path in 1.12, no longer line up. Regenerate them on the upright photos, or strip the orientation metadata from those files. The COCO and WebDataset readers warn once per dataset object when the boxes of a quarter-turned photo fit only its stored frame.</p>
+<p>A file with corrupt EXIF can now raise Pillow's <code>Possibly corrupt EXIF data</code> <code>UserWarning</code>.</p>
+<h3 id="behavior-changes">Behavior changes<a class="headerlink" href="#behavior-changes" title="Permanent link">&para;</a></h3>
+<h4 id="importing-rfdetr-no-longer-raises-pillows-pixel-limit">Importing <code>rfdetr</code> no longer raises Pillow's pixel limit<a class="headerlink" href="#importing-rfdetr-no-longer-raises-pillows-pixel-limit" title="Permanent link">&para;</a></h4>
 <p>Importing <code>rfdetr</code> used to set <code>PIL.Image.MAX_IMAGE_PIXELS</code> to 2,000,000,000 for the whole process. It now leaves the limit alone, so Pillow's default applies again: a <code>DecompressionBombWarning</code> above about 89 million pixels and a <code>DecompressionBombError</code> above about 179 million. Only the Objects365 dataset builder keeps the higher limit, and only for the images it decodes itself.</p>
 <p>This affects training on COCO, YOLO and WebDataset datasets, and prediction or export from image files, when an image is larger than Pillow's default limit. If you trust your images and need the old behavior, set the limit in your own code:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">PIL.Image</span>
@@ -4209,26 +4339,26 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="n">PIL</span><span class="o">.</span><span class="n">Image</span><span class="o">.</span><span class="n">MAX_IMAGE_PIXELS</span> <span class="o">=</span> <span class="mi">2_000_000_000</span>
 </span></code></pre></div>
 <p>Put the assignment at module level, not inside an <code>if __name__ == "__main__":</code> block. DataLoader workers that are spawned, not forked (the default on macOS and Windows, and on Linux from Python 3.14), import your script again without running that block, so a limit set there does not reach them.</p>
-<hr />
-<h2 id="unreleased-eval_ema_only-is-removed">Unreleased: <code>eval_ema_only</code> is removed<a class="headerlink" href="#unreleased-eval_ema_only-is-removed" title="Permanent link">&para;</a></h2>
+<h3 id="removed-in-v113">Removed in v1.13<a class="headerlink" href="#removed-in-v113" title="Permanent link">&para;</a></h3>
+<h4 id="eval_ema_only-is-removed"><code>eval_ema_only</code> is removed<a class="headerlink" href="#eval_ema_only-is-removed" title="Permanent link">&para;</a></h4>
 <p><code>TrainConfig.eval_ema_only</code> and the <code>eval_ema_only</code> argument of <code>COCOEvalCallback</code>, deprecated in v1.10, are gone. Evaluating only the selected model (EMA when <code>use_ema=True</code>) is the default, so drop <code>eval_ema_only=True</code>. Replace <code>eval_ema_only=False</code> with <code>eval_base_model=True</code>, which also evaluates the base model.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="c1"># Before (removed)</span>
-</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="n">TrainConfig</span><span class="p">(</span><span class="n">eval_ema_only</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="n">TrainConfig</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"dataset"</span><span class="p">,</span> <span class="n">eval_ema_only</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 </span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>
 </span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="c1"># After</span>
-</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">TrainConfig</span><span class="p">(</span><span class="n">eval_base_model</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">TrainConfig</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"dataset"</span><span class="p">,</span> <span class="n">eval_base_model</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </span></code></pre></div>
 <p><code>COCOEvalCallback</code> arguments that followed <code>eval_ema_only</code> move up one position. A seventh positional argument now binds to <code>eval_base_model</code>, with the opposite meaning and no error, so pass it by keyword.</p>
-<p><code>TrainConfig</code> rejects unknown fields, so a <code>training_config.json</code> written by v1.10 to v1.12 no longer loads as-is: its <code>train_config</code> section carries <code>eval_ema_only</code> explicitly. Drop the key before reloading:</p>
+<p><code>TrainConfig</code> rejects unknown fields, so a <code>training_config.json</code> written by v1.10 to v1.12 no longer loads as-is: its <code>train_config</code> section carries <code>eval_ema_only</code> explicitly. Drop the key before reloading, into the config class that wrote the file (<code>SegmentationTrainConfig</code> for a segmentation run, <code>KeypointTrainConfig</code> for a keypoint run):</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
 </span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>
-</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="s2">"training_config.json"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
-</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>    <span class="n">saved</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="n">f</span><span class="p">)</span>
-</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="n">saved</span><span class="p">[</span><span class="s2">"train_config"</span><span class="p">]</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"eval_ema_only"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
-</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span><span class="o">**</span><span class="n">saved</span><span class="p">[</span><span class="s2">"train_config"</span><span class="p">])</span>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">TrainConfig</span>  <span class="c1"># or SegmentationTrainConfig, KeypointTrainConfig</span>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="s2">"training_config.json"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
+</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>    <span class="n">saved</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="n">f</span><span class="p">)</span>
+</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="n">saved</span><span class="p">[</span><span class="s2">"train_config"</span><span class="p">]</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"eval_ema_only"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span><span class="o">**</span><span class="n">saved</span><span class="p">[</span><span class="s2">"train_config"</span><span class="p">])</span>
 </span></code></pre></div>
-<hr />
-<h2 id="unreleased-get_vit_lr_decay_rate-and-get_vit_weight_decay_rate-are-deprecated">Unreleased: <code>get_vit_lr_decay_rate</code> and <code>get_vit_weight_decay_rate</code> are deprecated<a class="headerlink" href="#unreleased-get_vit_lr_decay_rate-and-get_vit_weight_decay_rate-are-deprecated" title="Permanent link">&para;</a></h2>
 <h3 id="deprecated-in-v113-remove-in-v116">Deprecated in v1.13 → Remove in v1.16<a class="headerlink" href="#deprecated-in-v113-remove-in-v116" title="Permanent link">&para;</a></h3>
 <div class="admonition note">
 <p class="admonition-title">Deprecated: unused ViT decay helpers</p>
@@ -4238,7 +4368,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <hr />
 <h2 id="upgrade-111-112">Upgrade 1.11 → 1.12<a class="headerlink" href="#upgrade-111-112" title="Permanent link">&para;</a></h2>
 <p>For new image-prediction integrations, use the shared <a href="../../learn/inference/"><code>RFDETRInference</code></a> API with a live native model, checkpoint, or supported full export. It returns decoded Supervision results and handles preprocessing; keep format-specific session APIs for raw-runtime workflows.</p>
-<h3 id="breaking-changes">Breaking changes<a class="headerlink" href="#breaking-changes" title="Permanent link">&para;</a></h3>
+<h3 id="breaking-changes_1">Breaking changes<a class="headerlink" href="#breaking-changes_1" title="Permanent link">&para;</a></h3>
 <div class="admonition warning">
 <p class="admonition-title">Breaking: native inference returns a predictor</p>
 <p><code>RFDETR.inference()</code> now returns an independent <code>RFDETRInference</code> snapshot instead of changing the source model's inference state. Capture the returned predictor and call <code>predict()</code> on it. The predictor snapshots the current base weights, labels, normalization and postprocessing settings; later training or source mutations do not change its predictions or class names. The source model remains unchanged.</p>
@@ -4301,7 +4431,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><code>RFDETR.predict()</code> used to accept and silently ignore any extra keyword argument. Since v1.12.0 it still ignores them but emits a <code>FutureWarning</code> that names them; in v2.0.0 they will raise <code>TypeError</code>, as <code>RFDETRInference.predict()</code> already does. Remove the extra keywords from your calls.</p>
 </div>
 <h2 id="upgrade-110-111">Upgrade 1.10 → 1.11<a class="headerlink" href="#upgrade-110-111" title="Permanent link">&para;</a></h2>
-<h3 id="breaking-changes_1">Breaking changes<a class="headerlink" href="#breaking-changes_1" title="Permanent link">&para;</a></h3>
+<h3 id="breaking-changes_2">Breaking changes<a class="headerlink" href="#breaking-changes_2" title="Permanent link">&para;</a></h3>
 <div class="admonition warning">
 <p class="admonition-title">Breaking: the export internals are now exporter classes</p>
 <p>Each export format is written by a <code>&lt;Format&gt;Exporter</code> class built from that format's configuration, and <code>RFDETR.export()</code> is a facade over them. Its own signature and return value are unchanged — only the internal modules moved. Public exports are unaffected; this matters only if you imported the converter functions directly.</p>
@@ -4465,7 +4595,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 <hr />
 <h2 id="upgrade-19-110">Upgrade 1.9 → 1.10<a class="headerlink" href="#upgrade-19-110" title="Permanent link">&para;</a></h2>
-<h3 id="breaking-changes_2">Breaking changes<a class="headerlink" href="#breaking-changes_2" title="Permanent link">&para;</a></h3>
+<h3 id="breaking-changes_3">Breaking changes<a class="headerlink" href="#breaking-changes_3" title="Permanent link">&para;</a></h3>
 <div class="admonition warning">
 <p class="admonition-title">Breaking: <code>log_per_class_metrics</code> now defaults to <code>False</code></p>
 <p><code>TrainConfig.log_per_class_metrics</code> defaults to <code>False</code> (was <code>True</code>). Per-class AP keys (<code>test/AP/&lt;class&gt;</code>, <code>val/AP/&lt;class&gt;</code>) are no longer emitted by default — validation/test now skip that per-class computation. Set it explicitly to restore the old behavior:</p>
@@ -4523,7 +4653,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 <hr />
 <h2 id="upgrade-18-19">Upgrade 1.8 → 1.9<a class="headerlink" href="#upgrade-18-19" title="Permanent link">&para;</a></h2>
-<h3 id="breaking-changes_3">Breaking changes<a class="headerlink" href="#breaking-changes_3" title="Permanent link">&para;</a></h3>
+<h3 id="breaking-changes_4">Breaking changes<a class="headerlink" href="#breaking-changes_4" title="Permanent link">&para;</a></h3>
 <div class="admonition warning">
 <p class="admonition-title">Breaking: <code>albumentations</code> and <code>kornia</code> extras merged into <code>augment</code></p>
 <p><strong>PyPI extras renamed.</strong> Default training/validation/prediction/export augmentations now use torchvision-native transforms, so <code>[train]</code> no longer installs Albumentations. Custom CPU (Albumentations) and GPU (Kornia) augmentation both live behind a single new <code>augment</code> extra.</p>
@@ -4680,7 +4810,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 <hr />
 <h2 id="upgrade-17-18">Upgrade 1.7 → 1.8<a class="headerlink" href="#upgrade-17-18" title="Permanent link">&para;</a></h2>
-<h3 id="breaking-changes_4">Breaking changes<a class="headerlink" href="#breaking-changes_4" title="Permanent link">&para;</a></h3>
+<h3 id="breaking-changes_5">Breaking changes<a class="headerlink" href="#breaking-changes_5" title="Permanent link">&para;</a></h3>
 <div class="admonition note">
 <p class="admonition-title">Breaking in v1.8.2: default keypoint schema changed to active-first <code>[17]</code></p>
 <p>New checkpoints created from v1.8.2 onwards use <code>class_id=0</code> for person. Legacy <code>[0, 17]</code> checkpoints are still supported — RF-DETR auto-detects the schema from the checkpoint at load time.</p>
@@ -4716,7 +4846,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 <hr />
 <h2 id="upgrade-16-17">Upgrade 1.6 → 1.7<a class="headerlink" href="#upgrade-16-17" title="Permanent link">&para;</a></h2>
-<h3 id="breaking-changes_5">Breaking changes<a class="headerlink" href="#breaking-changes_5" title="Permanent link">&para;</a></h3>
+<h3 id="breaking-changes_6">Breaking changes<a class="headerlink" href="#breaking-changes_6" title="Permanent link">&para;</a></h3>
 <div class="admonition warning">
 <p class="admonition-title">Breaking: <code>peft</code> removed from the default install</p>
 <p>LoRA fine-tuning now requires the <code>lora</code> extra. If you use LoRA adapters during training, update your install command.</p>
@@ -4851,7 +4981,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 <hr />
 <h2 id="upgrade-15-16">Upgrade 1.5 → 1.6<a class="headerlink" href="#upgrade-15-16" title="Permanent link">&para;</a></h2>
-<h3 id="breaking-changes_6">Breaking changes<a class="headerlink" href="#breaking-changes_6" title="Permanent link">&para;</a></h3>
+<h3 id="breaking-changes_7">Breaking changes<a class="headerlink" href="#breaking-changes_7" title="Permanent link">&para;</a></h3>
 <div class="admonition warning">
 <p class="admonition-title">Breaking: <code>transformers</code> minimum version raised to <code>&gt;=5.1.0</code></p>
 <p><strong><code>transformers</code> minimum version raised to <code>&gt;=5.1.0,&lt;6.0.0</code>.</strong></p>
@@ -4996,7 +5126,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 <hr />
 <h2 id="upgrade-14-15">Upgrade 1.4 → 1.5<a class="headerlink" href="#upgrade-14-15" title="Permanent link">&para;</a></h2>
-<h3 id="breaking-changes_7">Breaking changes<a class="headerlink" href="#breaking-changes_7" title="Permanent link">&para;</a></h3>
+<h3 id="breaking-changes_8">Breaking changes<a class="headerlink" href="#breaking-changes_8" title="Permanent link">&para;</a></h3>
 <div class="admonition warning">
 <p class="admonition-title">Breaking: <code>ModelConfig</code> rejects unknown keyword arguments</p>
 <p><strong><code>ModelConfig</code> now raises <code>ValidationError</code> on unknown keyword arguments.</strong></p>
@@ -5039,7 +5169,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 3, 2026 17:42:13 UTC">2026-12-03 17:42:13</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 4, 2026 08:34:49 UTC">2026-12-04 08:34:49</span>
   </span>
 
     

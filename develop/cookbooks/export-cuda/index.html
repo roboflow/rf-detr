@@ -101,7 +101,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-03T12:26:23">
+  <meta property="article:modified_time" content="2026-12-04T08:34:49">
   
   <script type="application/ld+json">
   {
@@ -116,7 +116,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-03T12:26:23",
+    "dateModified": "2026-12-04T08:34:49",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4465,11 +4465,9 @@ Roboflow's model page.</p>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="1-install">1. Install<a class="anchor-link" href="#1-install">¶</a></h2><p><code>RFDETR_SPEC</code> holds the install source and defaults to the <code>develop</code> branch. <code>RFDETRInference</code> and the
-<code>rfdetr.export.benchmark</code> helpers this notebook imports ship in 1.12; to install from PyPI instead, swap in the commented
-<code>&gt;=1.12,&lt;2</code> line once it is released. Sections 8 and 8.1's <code>quantization="int8"</code> TensorRT export (detection, segmentation and
-keypoint models) and <code>runtime_options={"cuda_graph": True}</code> are not in 1.11.x, so those sections need the <code>develop</code> install
-until it is released.
+<h2 id="1-install">1. Install<a class="anchor-link" href="#1-install">¶</a></h2><p><code>RFDETR_SPEC</code> pins the RF-DETR <code>1.13.0</code> release from PyPI, which has the <code>quantization="int8"</code> TensorRT export of
+Sections 8 and 8.1 (detection, segmentation and keypoint models) and
+<code>runtime_options={"cuda_graph": True}</code>.
 Colab ships mutually inconsistent
 preinstalled packages that otherwise crash <code>import rfdetr</code>, so two are aligned: <code>torchaudio</code> is
 uninstalled (RF-DETR never uses it, but <code>transformers</code> imports it when present and a
@@ -4506,18 +4504,16 @@ loaded until a restart.</p>
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">RFDETR_SPEC</span> <span class="o">=</span> <span class="s2">"rfdetr[onnx,tensorrt] @ https://github.com/roboflow/rf-detr/archive/refs/heads/develop.zip"</span>
-<span class="c1"># RFDETR_SPEC = "rfdetr[onnx,tensorrt]&gt;=1.12,&lt;2"</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">RFDETR_SPEC</span> <span class="o">=</span> <span class="s2">"rfdetr[onnx,tensorrt]==1.13.0"</span>
 <span class="err">!</span><span class="n">pip</span> <span class="n">uninstall</span> <span class="o">-</span><span class="n">q</span> <span class="o">-</span><span class="n">y</span> <span class="n">onnxruntime</span> <span class="n">onnxruntime</span><span class="o">-</span><span class="n">gpu</span>
-<span class="err">!</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="s2">"</span><span class="si">{RFDETR_SPEC}</span><span class="s2">"</span> <span class="s2">"inference-models[trt10,onnx-cu12]"</span> <span class="n">supervision</span> <span class="n">pandas</span> <span class="n">tabulate</span> <span class="n">faster</span><span class="o">-</span><span class="n">coco</span><span class="o">-</span><span class="nb">eval</span>
+<span class="err">!</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="s2">"</span><span class="si">{RFDETR_SPEC}</span><span class="s2">"</span> <span class="s2">"inference-models[trt10,onnx-cu12]"</span> <span class="n">supervision</span> <span class="n">pandas</span> <span class="n">tabulate</span> <span class="n">faster</span><span class="o">-</span><span class="n">coco</span><span class="o">-</span><span class="nb">eval</span> <span class="s2">"hotcoco&gt;=1.2.1,&lt;1.3"</span>
 <span class="err">!</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="o">--</span><span class="n">force</span><span class="o">-</span><span class="n">reinstall</span> <span class="o">--</span><span class="n">no</span><span class="o">-</span><span class="n">deps</span> <span class="n">onnxruntime</span><span class="o">-</span><span class="n">gpu</span> <span class="o">--</span><span class="n">extra</span><span class="o">-</span><span class="n">index</span><span class="o">-</span><span class="n">url</span> <span class="n">https</span><span class="p">:</span><span class="o">//</span><span class="n">aiinfra</span><span class="o">.</span><span class="n">pkgs</span><span class="o">.</span><span class="n">visualstudio</span><span class="o">.</span><span class="n">com</span><span class="o">/</span><span class="n">PublicPackages</span><span class="o">/</span><span class="n">_packaging</span><span class="o">/</span><span class="n">onnxruntime</span><span class="o">-</span><span class="n">cuda</span><span class="o">-</span><span class="mi">12</span><span class="o">/</span><span class="n">pypi</span><span class="o">/</span><span class="n">simple</span><span class="o">/</span>
 <span class="err">!</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="o">--</span><span class="n">force</span><span class="o">-</span><span class="n">reinstall</span> <span class="o">--</span><span class="n">no</span><span class="o">-</span><span class="n">deps</span> <span class="s2">"pillow==11.3.0"</span>
 <span class="err">!</span><span class="n">pip</span> <span class="n">uninstall</span> <span class="o">-</span><span class="n">q</span> <span class="o">-</span><span class="n">y</span> <span class="n">torchaudio</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-1">RFDETR_SPEC = "rfdetr[onnx,tensorrt] @ https://github.com/roboflow/rf-detr/archive/refs/heads/develop.zip"
-# RFDETR_SPEC = "rfdetr[onnx,tensorrt]&gt;=1.12,&lt;2"
+<div class="clipboard-copy-txt" id="cell-1">RFDETR_SPEC = "rfdetr[onnx,tensorrt]==1.13.0"
 !pip uninstall -q -y onnxruntime onnxruntime-gpu
-!pip install -q "{RFDETR_SPEC}" "inference-models[trt10,onnx-cu12]" supervision pandas tabulate faster-coco-eval
+!pip install -q "{RFDETR_SPEC}" "inference-models[trt10,onnx-cu12]" supervision pandas tabulate faster-coco-eval "hotcoco&gt;=1.2.1,&lt;1.3"
 !pip install -q --force-reinstall --no-deps onnxruntime-gpu --extra-index-url https://aiinfra.pkgs.visualstudio.com/PublicPackages/_packaging/onnxruntime-cuda-12/pypi/simple/
 !pip install -q --force-reinstall --no-deps "pillow==11.3.0"
 !pip uninstall -q -y torchaudio</div>
@@ -6977,7 +6973,7 @@ BENCH_ROUNDS, BENCH_RUNS, BENCH_WARMUP = 5, 100, 50</div>
     <span class="n">RFDETRSegSmall</span><span class="p">,</span>
     <span class="n">RFDETRSmall</span><span class="p">,</span>
 <span class="p">)</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.export._benchmark</span><span class="w"> </span><span class="kn">import</span> <span class="n">_COCO_VAL2017_IMAGE_URL</span><span class="p">,</span> <span class="n">_download</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.export._benchmark</span><span class="w"> </span><span class="kn">import</span> <span class="n">_COCO_VAL2017_IMAGE_URL</span><span class="p">,</span> <span class="n">_coco_image_path</span><span class="p">,</span> <span class="n">_download</span>
 
 <span class="n">BENCH_CLASSES</span> <span class="o">=</span> <span class="p">{</span>
     <span class="s2">"Detection Nano"</span><span class="p">:</span> <span class="n">RFDETRNano</span><span class="p">,</span>
@@ -7027,14 +7023,14 @@ BENCH_ROUNDS, BENCH_RUNS, BENCH_WARMUP = 5, 100, 50</div>
 <span class="c1"># Scored images come from COCO_ROOT / "val2017"; fetch the ones Section 7 did not.</span>
 <span class="k">for</span> <span class="n">task_images</span> <span class="ow">in</span> <span class="n">bench_images</span><span class="o">.</span><span class="n">values</span><span class="p">():</span>
     <span class="k">for</span> <span class="n">record</span> <span class="ow">in</span> <span class="n">task_images</span><span class="p">:</span>
-        <span class="n">path</span> <span class="o">=</span> <span class="n">COCO_ROOT</span> <span class="o">/</span> <span class="s2">"val2017"</span> <span class="o">/</span> <span class="n">record</span><span class="p">[</span><span class="s2">"file_name"</span><span class="p">]</span>
+        <span class="n">path</span> <span class="o">=</span> <span class="n">_coco_image_path</span><span class="p">(</span><span class="n">COCO_ROOT</span> <span class="o">/</span> <span class="s2">"val2017"</span><span class="p">,</span> <span class="n">record</span><span class="p">[</span><span class="s2">"file_name"</span><span class="p">])</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">path</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
             <span class="n">_download</span><span class="p">(</span><span class="n">_COCO_VAL2017_IMAGE_URL</span> <span class="o">+</span> <span class="n">quote</span><span class="p">(</span><span class="n">record</span><span class="p">[</span><span class="s2">"file_name"</span><span class="p">]),</span> <span class="n">path</span><span class="p">)</span>
 <span class="n">BENCH_CALIBRATION_DIR</span> <span class="o">=</span> <span class="n">BENCH_DIR</span> <span class="o">/</span> <span class="s2">"calibration"</span>
 <span class="n">shutil</span><span class="o">.</span><span class="n">rmtree</span><span class="p">(</span><span class="n">BENCH_CALIBRATION_DIR</span><span class="p">,</span> <span class="n">ignore_errors</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="n">BENCH_CALIBRATION_DIR</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">calibration_names</span><span class="p">:</span>
-    <span class="n">_download</span><span class="p">(</span><span class="n">calibration_origin</span> <span class="o">+</span> <span class="n">quote</span><span class="p">(</span><span class="n">name</span><span class="p">),</span> <span class="n">BENCH_CALIBRATION_DIR</span> <span class="o">/</span> <span class="n">name</span><span class="p">)</span>
+    <span class="n">_download</span><span class="p">(</span><span class="n">calibration_origin</span> <span class="o">+</span> <span class="n">quote</span><span class="p">(</span><span class="n">name</span><span class="p">),</span> <span class="n">_coco_image_path</span><span class="p">(</span><span class="n">BENCH_CALIBRATION_DIR</span><span class="p">,</span> <span class="n">name</span><span class="p">))</span>
 <span class="nb">print</span><span class="p">(</span>
     <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">calibration_names</span><span class="p">)</span><span class="si">}</span><span class="s2"> calibration images (</span><span class="si">{</span><span class="n">BENCH_CALIBRATION</span><span class="si">}</span><span class="s2">), </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">bench_images</span><span class="p">[</span><span class="s1">'bbox'</span><span class="p">])</span><span class="si">}</span><span class="s2"> scored images (val2017), "</span>
     <span class="sa">f</span><span class="s2">"TensorRT </span><span class="si">{</span><span class="n">trt</span><span class="o">.</span><span class="n">__version__</span><span class="si">}</span><span class="s2">, onnxruntime </span><span class="si">{</span><span class="n">ort</span><span class="o">.</span><span class="n">__version__</span><span class="si">}</span><span class="s2">"</span>
@@ -7060,7 +7056,7 @@ from rfdetr import (
     RFDETRSegSmall,
     RFDETRSmall,
 )
-from rfdetr.export._benchmark import _COCO_VAL2017_IMAGE_URL, _download
+from rfdetr.export._benchmark import _COCO_VAL2017_IMAGE_URL, _coco_image_path, _download
 
 BENCH_CLASSES = {
     "Detection Nano": RFDETRNano,
@@ -7110,14 +7106,14 @@ else:
 # Scored images come from COCO_ROOT / "val2017"; fetch the ones Section 7 did not.
 for task_images in bench_images.values():
     for record in task_images:
-        path = COCO_ROOT / "val2017" / record["file_name"]
+        path = _coco_image_path(COCO_ROOT / "val2017", record["file_name"])
         if not path.exists():
             _download(_COCO_VAL2017_IMAGE_URL + quote(record["file_name"]), path)
 BENCH_CALIBRATION_DIR = BENCH_DIR / "calibration"
 shutil.rmtree(BENCH_CALIBRATION_DIR, ignore_errors=True)
 BENCH_CALIBRATION_DIR.mkdir(parents=True)
 for name in calibration_names:
-    _download(calibration_origin + quote(name), BENCH_CALIBRATION_DIR / name)
+    _download(calibration_origin + quote(name), _coco_image_path(BENCH_CALIBRATION_DIR, name))
 print(
     f"{len(calibration_names)} calibration images ({BENCH_CALIBRATION}), {len(bench_images['bbox'])} scored images (val2017), "
     f"TensorRT {trt.__version__}, onnxruntime {ort.__version__}"
@@ -7557,7 +7553,7 @@ the one <code>predict()</code> uses, so a box, mask or keypoint is scored as the
     <span class="n">extra_outputs</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"segm"</span><span class="p">:</span> <span class="p">(</span><span class="s2">"pred_masks"</span><span class="p">,</span> <span class="s2">"masks"</span><span class="p">),</span> <span class="s2">"keypoints"</span><span class="p">:</span> <span class="p">(</span><span class="s2">"pred_keypoints"</span><span class="p">,</span> <span class="s2">"keypoints"</span><span class="p">)}</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">kind</span><span class="p">)</span>
     <span class="n">evaluators</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span><span class="p">:</span> <span class="n">CocoEvaluator</span><span class="p">(</span><span class="n">COCO</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">BENCH_ANNOTATIONS</span><span class="p">[</span><span class="n">kind</span><span class="p">])),</span> <span class="n">iou_types</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">runners</span><span class="p">}</span>
     <span class="k">for</span> <span class="n">record</span> <span class="ow">in</span> <span class="n">images</span><span class="p">:</span>
-        <span class="k">with</span> <span class="n">Image</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">COCO_ROOT</span> <span class="o">/</span> <span class="s2">"val2017"</span> <span class="o">/</span> <span class="n">record</span><span class="p">[</span><span class="s2">"file_name"</span><span class="p">])</span> <span class="k">as</span> <span class="n">opened</span><span class="p">:</span>
+        <span class="k">with</span> <span class="n">Image</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">_coco_image_path</span><span class="p">(</span><span class="n">COCO_ROOT</span> <span class="o">/</span> <span class="s2">"val2017"</span><span class="p">,</span> <span class="n">record</span><span class="p">[</span><span class="s2">"file_name"</span><span class="p">]))</span> <span class="k">as</span> <span class="n">opened</span><span class="p">:</span>
             <span class="n">rgb</span> <span class="o">=</span> <span class="n">opened</span><span class="o">.</span><span class="n">convert</span><span class="p">(</span><span class="s2">"RGB"</span><span class="p">)</span>
         <span class="n">sample</span> <span class="o">=</span> <span class="n">transforms</span><span class="p">(</span><span class="n">rgb</span><span class="p">,</span> <span class="kc">None</span><span class="p">)[</span><span class="mi">0</span><span class="p">][</span><span class="kc">None</span><span class="p">]</span><span class="o">.</span><span class="n">cuda</span><span class="p">()</span>
         <span class="n">target</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">tensor</span><span class="p">([[</span><span class="n">rgb</span><span class="o">.</span><span class="n">height</span><span class="p">,</span> <span class="n">rgb</span><span class="o">.</span><span class="n">width</span><span class="p">]],</span> <span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="s2">"cuda"</span><span class="p">)</span>
@@ -7603,7 +7599,7 @@ def bench_coco_ap(model_name: str) -&gt; dict[str, dict[str, float]]:
     extra_outputs = {"segm": ("pred_masks", "masks"), "keypoints": ("pred_keypoints", "keypoints")}.get(kind)
     evaluators = {name: CocoEvaluator(COCO(str(BENCH_ANNOTATIONS[kind])), iou_types) for name in runners}
     for record in images:
-        with Image.open(COCO_ROOT / "val2017" / record["file_name"]) as opened:
+        with Image.open(_coco_image_path(COCO_ROOT / "val2017", record["file_name"])) as opened:
             rgb = opened.convert("RGB")
         sample = transforms(rgb, None)[0][None].cuda()
         target = torch.tensor([[rgb.height, rgb.width]], dtype=torch.float32, device="cuda")
@@ -8330,7 +8326,7 @@ option.</li>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 3, 2026 12:26:23 UTC">2026-12-03 12:26:23</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 4, 2026 08:34:49 UTC">2026-12-04 08:34:49</span>
   </span>
 
     
