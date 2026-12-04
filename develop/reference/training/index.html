@@ -9361,7 +9361,9 @@ files (instead of full <code>.ckpt</code> files) and to track a separate EMA che
 <p>At the end of training the overall winner (regular vs EMA, strict <code>&gt;</code> for EMA) is copied to
 <code>checkpoint_best_total.pth</code> and optimizer/scheduler state is stripped via
 :func:<code>rfdetr.utilities.state_dict.strip_checkpoint</code>.  The stripped payload records <code>best_total_source</code>
-(<code>"ema"</code> or <code>"regular"</code>) so the winning source is recoverable after reload.</p>
+(<code>"ema"</code> or <code>"regular"</code>) so the winning source is recoverable after reload.  Every rank then loads those
+weights into the module, so the model <code>RFDETR.train()</code> leaves for <code>predict()</code> and <code>export()</code> is the selected
+one, not the final epoch's.</p>
 <p>When EMA tracking is enabled (<code>monitor_ema</code> set), EMA-named checkpoints are always left on disk for clarity:
 <code>checkpoint_best_ema.pth</code> (backfilled with the final EMA weights if the EMA metric never improved) and
 <code>last_ema.pth</code> (final EMA weights, mirroring <code>last.pth</code> for the live model).</p>
