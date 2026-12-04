@@ -1,0 +1,35 @@
+# Dependabot version updates.
+# Options: https://docs.github.com/en/code-security/dependabot/working-with-dependabot/dependabot-options-reference
+
+version: 2
+
+updates:
+  # GitHub Actions, grouped into a single PR. The glob covers the composite actions,
+  # whose pins "/" alone does not scan.
+  - package-ecosystem: "github-actions"
+    directories: ["/", "/.github/actions/*"]
+    target-branch: "develop"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ⬆️
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+
+  # Python dependencies from pyproject.toml, one PR per package.
+  - package-ecosystem: "pip"
+    directory: "/"
+    target-branch: "develop"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ⬆️
+    open-pull-requests-limit: 5
+    # RF-DETR is a library: leave a requirement alone while it already allows the new release.
+    versioning-strategy: "increase-if-necessary"
