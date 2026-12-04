@@ -810,7 +810,7 @@ _ANNOTATION_READERS = {
 }
 
 
-def run_under_non_utf8_locale(source: str, directory: Path) -> subprocess.CompletedProcess[str]:
+def run_under_a_non_utf8_locale(source: str, directory: Path) -> subprocess.CompletedProcess[str]:
     """Run *source* as a script in an interpreter whose default encoding is not UTF-8.
 
     On Linux and macOS a C locale gives ASCII, which rejects the UTF-8 outright; ``cp1252`` on a stock Windows
