@@ -219,14 +219,21 @@ def _make_best_model_trainer(
 
 
 def _make_best_model_pl_module() -> MagicMock:
-    """Create a minimal mock RFDETRModule with state_dict and train_config.
+    """Create a minimal mock RFDETRModule with state_dict, a clean weight reload and train_config.
+
+    ``load_state_dict`` returns a real ``_IncompatibleKeys`` because ``on_fit_end`` reloads the best checkpoint and
+    checks the reported keys, which a MagicMock's truthy result would fail.
 
     Examples:
-        >>> _make_best_model_pl_module().train_config
+        >>> module = _make_best_model_pl_module()
+        >>> module.train_config
         {'lr': 0.001}
+        >>> module.model.load_state_dict({}, strict=False).unexpected_keys
+        []
     """
     pl_module = MagicMock()
     pl_module.model.state_dict.return_value = {"w": torch.zeros(1)}
+    pl_module.model.load_state_dict.return_value = torch.nn.modules.module._IncompatibleKeys([], [])
     # Use a real dict so torch.save can pickle it (MagicMock is not picklable).
     pl_module.train_config = {"lr": 0.001}
     return pl_module
