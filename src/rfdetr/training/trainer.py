@@ -851,7 +851,8 @@ def build_trainer(
     # alone missed a real gradient-accumulation call and crashed DDP (RuntimeError:
     # expect_autograd_hooks_ INTERNAL ASSERT FAILED in reducer.cpp) until this was fixed.
     _effective_grad_accum_steps = trainer_kwargs.get("accumulate_grad_batches", tc.grad_accum_steps)
-    _static_graph_eligible = not has_keypoints and _effective_grad_accum_steps <= 1
+    # Deferred auto sizing can enable accumulation during setup, after the strategy is chosen.
+    _static_graph_eligible = tc.batch_size != "auto" and not has_keypoints and _effective_grad_accum_steps <= 1
 
     # Transparently replace fork-based DDP with spawn-based DDP — see the
     # module-level comment block above _InteractiveSpawnLauncher for rationale.
