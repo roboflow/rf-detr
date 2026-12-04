@@ -37,11 +37,11 @@ _VIT_DECAY_HELPER_DEPRECATION = (
 )
 
 
-@deprecated(  # type: ignore[untyped-decorator]  # pyDeprecate types its wrapper as Callable[..., Any]
+@deprecated(
     target=TargetMode.NOTIFY,
     deprecated_in="1.13.0",
     remove_in="1.16.0",
-    template_mgs=_VIT_DECAY_HELPER_DEPRECATION,
+    message_template=_VIT_DECAY_HELPER_DEPRECATION,
     update_docstring=True,
     docstring_style="mkdocs",
 )
@@ -69,11 +69,11 @@ def get_vit_lr_decay_rate(name: str, lr_decay_rate: float = 1.0, num_layers: int
     return lr_decay_rate ** (num_layers + 1 - layer_id)
 
 
-@deprecated(  # type: ignore[untyped-decorator]  # pyDeprecate types its wrapper as Callable[..., Any]
+@deprecated(
     target=TargetMode.NOTIFY,
     deprecated_in="1.13.0",
     remove_in="1.16.0",
-    template_mgs=_VIT_DECAY_HELPER_DEPRECATION,
+    message_template=_VIT_DECAY_HELPER_DEPRECATION,
     update_docstring=True,
     docstring_style="mkdocs",
 )
