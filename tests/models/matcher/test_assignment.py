@@ -212,6 +212,7 @@ class TestSolverCompilesKernels:
             pytest.param({"platform": "win32"}, False, id="windows"),
             pytest.param({"cuda_build": None}, False, id="non-nvidia-build"),
             pytest.param({"torch_version": "2.3.1"}, False, id="torch-below-2.4"),
+            pytest.param({"torch_version": "2.10.0"}, True, id="torch-two-digit-minor"),
             pytest.param({"is_cuda": False}, False, id="host-tensor"),
         ],
     )

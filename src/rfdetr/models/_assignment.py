@@ -103,7 +103,8 @@ def _solver_compiles_kernels(cost: Tensor) -> bool:
     """
     if not cost.is_cuda or sys.platform != "linux" or torch.version.cuda is None:
         return False
-    return torch.__version__ >= (2, 4) and torch.cuda.get_device_capability(cost.device) >= (8, 0)
+    # `torch.__version__` compares as a version, not as text, so 2.10 counts as newer than 2.4.
+    return torch.__version__ >= "2.4" and torch.cuda.get_device_capability(cost.device) >= (8, 0)
 
 
 def _padded_target_count(cost: Tensor, max_size: int, group_width: int) -> int:
