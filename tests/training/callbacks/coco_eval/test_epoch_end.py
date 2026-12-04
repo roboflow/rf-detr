@@ -595,10 +595,10 @@ class TestOnValidationEpochEnd:
     def test_ema_score_mirrored_onto_primary_keys_when_base_metric_empty(self, cb: COCOEvalCallback) -> None:
         """The EMA score must also reach val/mAP_50_95 when the base model was not evaluated this epoch.
 
-        Leaving the primary key unpopulated — what the deprecated eval_ema_only flag did — is safe for an opt-in
-        but not for a default: every scheduler, early-stopping hook, checkpoint monitor and dashboard watching
-        val/mAP_50_95 would silently see nothing. The mirrored value must be the EMA one, not a stale or zero
-        reading, so BestModelCallback's EMA track and external monitors agree on the epoch's score.
+        Leaving the primary key unpopulated is not safe for the default policy: every scheduler, early-stopping hook,
+        checkpoint monitor and dashboard watching val/mAP_50_95 would silently see nothing. The mirrored value must
+        be the EMA one, not a stale or zero reading, so BestModelCallback's EMA track and external monitors agree on
+        the epoch's score.
         """
         trainer = _make_trainer()
         trainer.callback_metrics = {}  # the mirror republishes whatever the EMA block wrote here

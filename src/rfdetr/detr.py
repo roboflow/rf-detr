@@ -3312,13 +3312,13 @@ class RFDETR:
             controlled by ``model_config.postprocess_trace_alpha``. ``key_points.keypoint_confidence`` is separate: it
             is a ``(num_detections, num_keypoints)`` array of per-keypoint findability scores decoded from the keypoint
             head, not a repeated copy of the detection score. When RF-DETR emits keypoint precision parameters,
-            ``key_points.data["covariance"]`` stores per-keypoint pixel-space covariance matrices with shape
-            ``(num_detections, num_keypoints, 2, 2)``. ``key_points.data["xyxy"]`` stores the corresponding detection
-            boxes as a ``(num_detections, 4)`` array in the same row order as ``key_points.xy`` because Supervision
-            ``KeyPoints`` does not have a native bounding-box field. The ``data`` dict also contains ``class_name`` and
-            ``source_shape`` as per-object arrays. When ``include_source_image=True`` for keypoint models,
-            ``source_image`` is stored as per-object data until Supervision exposes collection-level metadata for
-            ``KeyPoints``.
+            ``key_points.data["covariance"]`` stores per-keypoint pixel-scaled covariance matrices per unit normalized
+            box area, with shape ``(num_detections, num_keypoints, 2, 2)``. Multiply by the box area divided by the
+            image area to estimate pixel-space error covariance. ``key_points.data["xyxy"]`` stores the corresponding
+            detection boxes as a ``(num_detections, 4)`` array in the same row order as ``key_points.xy`` because
+            Supervision ``KeyPoints`` does not have a native bounding-box field. The ``data`` dict also contains
+            ``class_name`` and ``source_shape`` as per-object arrays. When ``include_source_image=True`` for keypoint
+            models, ``source_image`` is stored per object until Supervision supports collection-level metadata.
 
         Note:
             For ``Detections`` outputs, ``source_image`` moved from ``detections.data`` to ``detections.metadata``.

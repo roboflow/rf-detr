@@ -782,6 +782,14 @@ class RFDETRDataModule(LightningDataModule):
         if custom_batch_sampler is not None:
             self._check_custom_sampler_owns_ddp(custom_batch_sampler)
             self._warn_on_unaligned_batch_sampler(custom_batch_sampler)
+            # A resumed run starts its workers, which prefetch from the sampler, before
+            # RFDETRModelModule.on_train_epoch_start forwards the epoch, so the sampler needs it here already.
+            # ``current_epoch`` still names the last finished epoch at this point; the fit loop's processed count
+            # already names the epoch about to run.
+            set_epoch = getattr(custom_batch_sampler, "set_epoch", None)
+            if callable(set_epoch) and self.trainer is not None:
+                # Lightning annotates this tracker with the base class; the epoch tracker it builds has the count.
+                set_epoch(self.trainer.fit_loop.epoch_progress.current.processed)  # type: ignore[attr-defined]
             return DataLoader(
                 dataset,
                 batch_sampler=custom_batch_sampler,

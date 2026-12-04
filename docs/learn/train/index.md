@@ -264,3 +264,5 @@ After training your model, you can:
 
 - [Export your model to ONNX](../../exports/index.md) for deployment with various inference frameworks
 - [Deploy to Roboflow](../deploy.md) for cloud-based inference and workflow integration
+
+To understand where training time goes and how to measure it on your own GPU, read the articles [Closing the training gap between DETR and YOLO](https://levelup.gitconnected.com/closing-the-training-gap-between-detr-and-yolo-12-faster-from-engineering-not-a-new-architecture-1e91b84bf70e) and [Busy is not the same as productive](https://aiadvances.org/busy-is-not-the-same-as-productive-rf-detr-now-trains-9-faster-on-the-same-gpu-07c720cc54c0).

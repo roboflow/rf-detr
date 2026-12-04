@@ -11,6 +11,54 @@ Use the resources below to learn how to train, build with, and deploy RF-DETR mo
 
 <div class="grid cards" markdown>
 
+- **Where the Knees Are: How a Detection Transformer Reads Poses on a Street [article, October 2026]**
+
+    ---
+
+    An illustrated, nine-step walkthrough of how RF-DETR Keypoint places every joint inside its object's query and reports how sure it is.
+
+    [:octicons-arrow-right-24: Read the article](https://pub.towardsai.net/where-the-knees-are-how-a-detection-transformer-reads-poses-on-a-street-de2baccd3a96)
+
+- **Pixels, Not Boxes: How a Detection Transformer Paints a Street [article, October 2026]**
+
+    ---
+
+    An illustrated, eight-step walkthrough of how RF-DETR-Seg finds each object and paints its exact pixels, and where thin parts go wrong.
+
+    [:octicons-arrow-right-24: Read the article](https://pub.towardsai.net/pixels-not-boxes-how-a-detection-transformer-paints-a-street-0e1cdb938925)
+
+- **300 Questions, Not 8,400 Guesses: How a Detection Transformer Sees a Street [article, October 2026]**
+
+    ---
+
+    Follow one photo through RF-DETR, from patches to learned queries, and see where it beats YOLO and where it does not.
+
+    [:octicons-arrow-right-24: Read the article](https://pub.towardsai.net/300-questions-not-8-400-guesses-how-a-detection-transformer-sees-a-street-cd1123b2fcea)
+
+- **Train in PyTorch, Ship Where the Camera Is: A Guide to RF-DETR Export Formats [article, October 2026]**
+
+    ---
+
+    Pick an export format from your deployment target, learn to read a latency number before trusting it, and see how to check an export against PyTorch.
+
+    [:octicons-arrow-right-24: Read the article](https://aiadvances.org/train-in-pytorch-ship-where-the-camera-is-a-guide-to-rf-detr-export-formats-b41c9b9cb2c0)
+
+- **Closing the training gap between DETR and YOLO: up to 12× faster from engineering, not a new architecture [article, September 2026]**
+
+    ---
+
+    Where the time went in the RF-DETR training loop, how to tell a busy GPU from a productive one, and which flags helped or did nothing.
+
+    [:octicons-arrow-right-24: Read the article](https://levelup.gitconnected.com/closing-the-training-gap-between-detr-and-yolo-12-faster-from-engineering-not-a-new-architecture-1e91b84bf70e)
+
+- **Busy is not the same as productive: RF-DETR now trains 9× faster on the same GPU [article, September 2026]**
+
+    ---
+
+    The same training call on two GPUs across releases, the contributors behind the speedup, and a negative FP8 result reported with its cause.
+
+    [:octicons-arrow-right-24: Read the article](https://aiadvances.org/busy-is-not-the-same-as-productive-rf-detr-now-trains-9-faster-on-the-same-gpu-07c720cc54c0)
+
 - **SOTA Instance Segmentation with RF-DETR Seg (Preview) [October 2025]**
 
     ---
@@ -40,6 +88,16 @@ Use the resources below to learn how to train, build with, and deploy RF-DETR mo
     Learn how to train an RF-DETR model on a custom dataset.
 
     [:octicons-arrow-right-24: Watch the video](https://www.youtube.com/watch?v=-OvpdLAElFA)
+
+- **How RF-DETR Works: a visual walkthrough [video]**
+
+    ---
+
+    ![](../assets/how-it-works/thumbnail_how_it_works.jpg){ width="1280" height="720" loading="lazy" }
+
+    A visual explanation of detection, instance segmentation and keypoints in RF-DETR.
+
+    [:octicons-arrow-right-24: Watch the video](https://www.youtube.com/watch?v=v8TolAE2Tcg)
 
 - **How to Train RF-DETR on a Custom Dataset [article]**
 

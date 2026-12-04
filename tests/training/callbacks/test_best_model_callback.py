@@ -617,7 +617,7 @@ class TestBestModelCallback:
         assert save_cb._best_ema == pytest.approx(0.83)
 
     def test_ema_checkpoint_saved_when_regular_monitor_absent(self, tmp_path: Path) -> None:
-        """Under `eval_ema_only`, val/mAP_50_95 is never logged — only val/ema_mAP_50_95 is.
+        """In EMA-only evaluation only val/ema_mAP_50_95 is logged, and the EMA checkpoint must still be saved.
 
         Regression test for #1285: the regular-monitor guard in on_validation_end used to `return` before reaching the
         EMA block, so checkpoint_best_ema.pth was never written in this mode even though the EMA metric had real data
@@ -627,7 +627,7 @@ class TestBestModelCallback:
             output_dir=str(tmp_path),
             monitor_ema="val/ema_mAP_50_95",
         )
-        # No "val/mAP_50_95" key at all — matches eval_ema_only routing (config.py:1068-1074).
+        # No "val/mAP_50_95" key at all — matches EMA-only routing.
         trainer = _make_trainer({"val/ema_mAP_50_95": 0.6})
         pl_module = _make_pl_module()
 
