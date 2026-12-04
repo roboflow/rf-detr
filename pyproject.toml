@@ -104,8 +104,8 @@ train = [
     # Triton backend needs Linux + compute capability >= 8.0 + torch >= 2.4; everywhere else it
     # falls back internally to the same SciPy solve the matcher would have called, so only speed
     # differs. Measurement evidence: .plans/active/plan-native-linear-assignment.md Phase M3 Item 2.
-    # The `>=0.1.0` floor excludes the 0.0.x line, whose sdist compiled against nvcc.
-    "torch-hungarian>=0.1.0,<0.2.0",
+    # The `>=0.2.0` floor is where `batch_linear_assignment_indices` and its `validate` mode appear.
+    "torch-hungarian>=0.2.0,<0.3.0",
     "roboflow",
 ]
 # Transformer Engine's PyTorch extension needs NVIDIA CUDA and a Linux x86-64 build environment.

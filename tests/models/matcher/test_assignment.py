@@ -71,7 +71,7 @@ def _index_pairs(rows: torch.Tensor, cols: torch.Tensor) -> set[tuple[int, int]]
 
 
 class TestSolveToIndices:
-    """``_solve_to_indices`` must recover the same assignment SciPy would, as static-shaped indices."""
+    """``_solve_to_indices`` must return the same index pairs SciPy would, as host tensors of a fixed shape."""
 
     def test_matches_scipy_linear_sum_assignment(self) -> None:
         """A single non-square problem's recovered indices equal SciPy's optimal assignment.
@@ -82,7 +82,7 @@ class TestSolveToIndices:
         cost = torch.tensor([[4.0, 1.0], [2.0, 0.5], [3.0, 3.0]])
         stacked = cost.unsqueeze(0)
 
-        rows, cols = _assignment._solve_to_indices(stacked, num_matches=2)
+        rows, cols = _assignment._solve_to_indices(stacked)
 
         expected_rows, expected_cols = linear_sum_assignment(cost.numpy())
         assert _index_pairs(rows[0], cols[0]) == _index_pairs(
@@ -99,10 +99,41 @@ class TestSolveToIndices:
         cost_b = torch.tensor([[1.0, 0.0], [0.0, 1.0]])
         stacked = torch.stack([cost_a, cost_b])
 
-        rows, cols = _assignment._solve_to_indices(stacked, num_matches=2)
+        rows, cols = _assignment._solve_to_indices(stacked)
 
         assert _index_pairs(rows[0], cols[0]) == {(0, 0), (1, 1)}
         assert _index_pairs(rows[1], cols[1]) == {(0, 1), (1, 0)}
+
+    @pytest.mark.parametrize(
+        ("workers", "targets"),
+        [
+            pytest.param(7, 3, id="more-queries-than-targets"),
+            pytest.param(3, 7, id="more-targets-than-queries"),
+        ],
+    )
+    def test_returns_pairs_in_scipy_row_order(self, workers: int, targets: int) -> None:
+        """Random problems come back as exactly SciPy's ``(rows, cols)``, with rows ascending."""
+        torch.manual_seed(15)
+        stacked = torch.rand(5, workers, targets)
+
+        rows, cols = _assignment._solve_to_indices(stacked)
+
+        assert rows.shape == cols.shape == (5, min(workers, targets))
+        for problem, problem_rows, problem_cols in zip(stacked, rows, cols):
+            expected_rows, expected_cols = linear_sum_assignment(problem.numpy())
+            assert problem_rows.tolist() == expected_rows.tolist()
+            assert problem_cols.tolist() == expected_cols.tolist()
+
+    def test_skips_the_solvers_input_checks(self, mocker) -> None:
+        """The solve asks for ``validate="off"``, because callers already checked the costs are finite."""
+        # Optional-dependency boundary: the solver ships in the ``train`` extra.
+        import torch_linear_assignment
+
+        spy = mocker.spy(torch_linear_assignment, "batch_linear_assignment_indices")
+
+        _assignment._solve_to_indices(torch.rand(2, 4, 3))
+
+        assert spy.call_args.kwargs == {"validate": "off"}
 
 
 class TestStackPadded:
@@ -193,6 +224,18 @@ class TestAssignBucketedBySize:
         for actual_layer, expected_layer in zip(actual, expected):
             for (rows, cols), (exp_rows, exp_cols) in zip(actual_layer, expected_layer):
                 assert _index_pairs(rows, cols) == _index_pairs(exp_rows, exp_cols)
+
+    def test_image_without_targets_gets_empty_pairs(self) -> None:
+        """An image with zero targets forms its own zero-column bucket and comes back with no pairs."""
+        torch.manual_seed(16)
+        cost_matrices = [torch.rand(4, 3), torch.rand(8, 3)]
+
+        result = _assignment._assign_bucketed_by_size(cost_matrices, [0, 3], group_widths=[2, 4], group_detr=2)
+
+        for layer_result in result:
+            empty_rows, empty_cols = layer_result[0]
+            assert empty_rows.tolist() == []
+            assert empty_cols.tolist() == []
 
 
 class TestAssignManyBucketedRouting:

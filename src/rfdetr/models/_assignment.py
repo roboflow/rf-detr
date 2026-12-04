@@ -17,16 +17,14 @@ Two properties of the dependency drive the design, both measured on an L4 at RF-
   1.15-1.37x SciPy (and 0.89-0.93x at 15-30 targets); 208 measured 2.0-2.5x; 624 measured ~5.9x.
   Splitting a step's problems across several calls therefore costs real throughput, so every
   problem in a step is padded to a common target count and solved in one call.
-* **The convenience wrapper has data-dependent device operations.** ``assignment_to_indices``
-  reads a CUDA bool in an ``if``, calls ``.item()``, and runs ``nonzero``/``masked_select``.
-  Those operations can stall the host. Since the match count is known analytically, this module
-  converts assignments to index pairs with shape-static ops and transfers both index tensors
-  together.
+* **A call costs more on the host than on the device.** At these shapes kernel launches, input
+  checks and output conversion outweigh the solve itself. This module therefore takes index pairs
+  straight from the solver (``batch_linear_assignment_indices``, ``torch-hungarian`` 0.2.0 and
+  newer), skips the solver's input checks, which repeat the finite-cost check the matcher already
+  made, and transfers both index tensors together.
 
-Retained benchmarks characterize elapsed time but do not preserve a per-operation trace that
-proves a synchronization count. This module therefore makes no exact synchronization claim; the
-call structure keeps a whole step together because the solver's throughput depends on its batch
-size.
+This module makes no exact synchronization claim; the call structure keeps a whole step together
+because the solver's throughput depends on its batch size.
 
 Backend selection is deliberately *not* re-implemented here: the dependency owns that policy (its
 Triton CUDA kernel on Linux NVIDIA compute capability >= 8.0 with Torch >= 2.4, SciPy on everything
@@ -47,25 +45,24 @@ import torch
 from torch import Tensor
 
 
-def _solve_to_indices(stacked: Tensor, num_matches: int) -> tuple[Tensor, Tensor]:
+def _solve_to_indices(stacked: Tensor) -> tuple[Tensor, Tensor]:
     """Solve a uniform batch of problems and return host-side index pairs.
 
-    Converts the solver's per-row assignment into ``(rows, cols)`` with shape-static operations:
-    ``num_matches`` is known by construction, and a stable descending sort of the matched mask
-    lists the matched rows in ascending order. The two index tensors transfer together. This helper
-    does not claim whether that transfer, ``nonzero``, or solver internals synchronize because no
-    per-operation trace is retained.
+    Costs must be finite; the caller checks that before calling. The solver is called with
+    ``validate="off"``, so on its CUDA kernel it reads no error flag back, and a NaN or infinite
+    cost yields unspecified indices instead of raising. Its SciPy route, used off CUDA, on
+    unsupported GPUs and for very small batches, still raises for such input.
 
     Args:
-        stacked: ``[num_problems, group_width, targets]`` costs, all problems the same shape.
-        num_matches: Matches per problem, ``min(group_width, targets)``.
+        stacked: ``[num_problems, group_width, targets]`` finite costs, all problems the same shape.
 
     Returns:
-        ``(rows, cols)``, each a host ``[num_problems, num_matches]`` int64 tensor.
+        ``(rows, cols)``, each a host ``[num_problems, min(group_width, targets)]`` int64 tensor,
+        with ``rows`` ascending within each problem.
 
     Examples:
         >>> import torch
-        >>> rows, cols = _solve_to_indices(torch.arange(4, dtype=torch.float32).reshape(1, 2, 2), 2)
+        >>> rows, cols = _solve_to_indices(torch.arange(4, dtype=torch.float32).reshape(1, 2, 2))
         >>> rows.tolist(), cols.tolist()
         ([[0, 1]], [[0, 1]])
     """
@@ -73,12 +70,7 @@ def _solve_to_indices(stacked: Tensor, num_matches: int) -> tuple[Tensor, Tensor
     # would break `import rfdetr` for inference-only installs, which never reach this function.
     import torch_linear_assignment  # type: ignore[import-not-found,import-untyped,unused-ignore]
 
-    assignment = torch_linear_assignment.batch_linear_assignment(stacked)
-    matched = assignment >= 0
-    # Stable + descending puts every matched column first while preserving ascending row order.
-    order = torch.argsort(matched.to(torch.int8), dim=1, descending=True, stable=True)
-    rows = order[:, :num_matches]
-    cols = assignment.gather(1, rows)
+    rows, cols = torch_linear_assignment.batch_linear_assignment_indices(stacked, validate="off")
     # The single device-to-host transfer for the whole step.
     pair = torch.stack((rows, cols)).cpu()
     return pair[0], pair[1]
@@ -156,7 +148,7 @@ def _assign_padded(
     """
     max_size = max(sizes)
     stacked = _stack_padded(cost_matrices, sizes, group_width, group_detr, max_size)
-    rows, cols = _solve_to_indices(stacked, min(group_width, max_size))
+    rows, cols = _solve_to_indices(stacked)
 
     # Everything below is host-side and stays vectorized: a per-problem Python loop here costs
     # more than the solve it is unpacking, since there is one problem per layer, image and group.
@@ -233,7 +225,7 @@ def _assign_bucketed_by_size(
                 for layer_index, group_index, image_index in problems
             ]
         )
-        rows, cols = _solve_to_indices(stacked, min(group_width, size))
+        rows, cols = _solve_to_indices(stacked)
         for problem_index, (layer_index, group_index, image_index) in enumerate(problems):
             per_group_pairs[(layer_index, image_index)][group_index] = (rows[problem_index], cols[problem_index])
 
@@ -282,6 +274,9 @@ def assign_many_bucketed(
         One list per layer (``cost_matrices`` order) of per-image ``(row_indices, col_indices)``
         CPU int64 tensor pairs, group-concatenated exactly like
         ``HungarianMatcher._assign_compact_cost_matrix``.
+
+    Cost matrices must be finite: the solver runs without its input checks (see
+    :func:`_solve_to_indices`).
 
     Raises:
         ValueError: If ``num_queries`` is not evenly divisible by ``group_detr``.
