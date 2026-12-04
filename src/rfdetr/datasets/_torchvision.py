@@ -450,14 +450,18 @@ class RandomSizedCrop:
     Args:
         min_max_height: Inclusive candidate range for the crop height.
         size: Output ``(height, width)`` after crop resizing.
+        recompute_boxes_from_masks: Derive boxes from visible mask pixels. Disable when Kornia computes the final boxes.
 
     Examples:
         >>> cropper = RandomSizedCrop((384, 600), (640, 640))
     """
 
-    def __init__(self, min_max_height: tuple[int, int], size: tuple[int, int]) -> None:
+    def __init__(
+        self, min_max_height: tuple[int, int], size: tuple[int, int], *, recompute_boxes_from_masks: bool = True
+    ) -> None:
         self.min_max_height = (int(min_max_height[0]), int(min_max_height[1]))
         self.size = (int(size[0]), int(size[1]))
+        self.recompute_boxes_from_masks = recompute_boxes_from_masks
 
     def __call__(self, image: _ImageInput, target: _Target = None) -> _TransformResult:
         """Crop and resize the image and spatial target fields.
@@ -478,7 +482,15 @@ class RandomSizedCrop:
         crop_width = min(crop_size, width)
         top = int(torch.randint(0, height - crop_height + 1, ()).item()) if height > crop_height else 0
         left = int(torch.randint(0, width - crop_width + 1, ()).item()) if width > crop_width else 0
-        image, target = crop(image, target, top, left, crop_height, crop_width)
+        image, target = crop(
+            image,
+            target,
+            top,
+            left,
+            crop_height,
+            crop_width,
+            recompute_boxes_from_masks=self.recompute_boxes_from_masks,
+        )
         return Resize(self.size)(image, target)
 
 
@@ -558,6 +570,8 @@ def crop(
     left: int,
     height: int,
     width: int,
+    *,
+    recompute_boxes_from_masks: bool = True,
 ) -> _TransformResult:
     """Crop an image and associated spatial target fields.
 
@@ -570,7 +584,7 @@ def crop(
         both) so box/label correspondence is preserved — see
         ``tests/datasets/test__torchvision.py::TestCropFunction``. This function wraps the native
         crop for image/box (via :func:`_apply_to_boxes`) /mask geometry and adds that annotation
-        bookkeeping on top, and takes the box of each instance that has a mask from its cropped mask.
+        bookkeeping on top, and by default takes the box of each instance that has a mask from its cropped mask.
 
     Args:
         image: Input image.
@@ -579,6 +593,7 @@ def crop(
         left: Crop left coordinate.
         height: Crop height.
         width: Crop width.
+        recompute_boxes_from_masks: Use tight mask bounds for surviving masks. Set to false to retain clipped boxes.
 
     Returns:
         Cropped image and target.
@@ -608,22 +623,23 @@ def crop(
             in_masks = target_out["masks"]
             out_masks = functional.crop(in_masks, top=top, left=left, height=height, width=width)
             had_mask = in_masks.flatten(1).any(dim=1)
-            rows, cols = out_masks.any(dim=2), out_masks.any(dim=1)
+            rows = out_masks.any(dim=2)
             has_mask = rows.any(dim=1)
             keep = keep & (~had_mask | has_mask)
-            # A clipped box can reach far past what is left of a non-rectangular mask: take the cropped mask's tight
-            # extent (exclusive end), as the Albumentations and Kornia paths do. Box-only instances keep their
-            # clipped box.
-            tight = torch.stack(
-                [
-                    cols.int().argmax(dim=1),
-                    rows.int().argmax(dim=1),
-                    width - cols.flip(1).int().argmax(dim=1),
-                    height - rows.flip(1).int().argmax(dim=1),
-                ],
-                dim=1,
-            ).to(cropped.dtype)
-            cropped = torch.where((had_mask & has_mask)[:, None], tight, cropped)
+            if recompute_boxes_from_masks and height > 0 and width > 0:
+                # The clipped box can extend beyond a non-rectangular mask. Use the first and last foreground
+                # pixel along each axis and an exclusive upper edge.
+                cols = out_masks.any(dim=1)
+                tight = torch.stack(
+                    [
+                        cols.int().argmax(dim=1),
+                        rows.int().argmax(dim=1),
+                        width - cols.flip(1).int().argmax(dim=1),
+                        height - rows.flip(1).int().argmax(dim=1),
+                    ],
+                    dim=1,
+                ).to(cropped.dtype)
+                cropped = torch.where((had_mask & has_mask)[:, None], tight, cropped)
             target_out["masks"] = out_masks
             masks_cropped = True
         boxes = cropped[keep]

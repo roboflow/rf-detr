@@ -229,6 +229,24 @@ class TestTrainExtraIsMinimal:
 class TestCropFunction:
     """Crop() correctly filters degenerate boxes and synchronises per-instance fields."""
 
+    @pytest.mark.parametrize(
+        ("height", "width"), [pytest.param(6, 0, id="empty-width"), pytest.param(0, 6, id="empty-height")]
+    )
+    def test_empty_crop_returns_empty_mask_target(self, height: int, width: int) -> None:
+        """An empty crop filters instances and retains the requested empty mask dimensions."""
+        image = Image.new("RGB", (10, 10))
+        target = {
+            "boxes": torch.tensor([[2.0, 2.0, 7.0, 8.0]]),
+            "labels": torch.tensor([1]),
+            "masks": torch.ones((1, 10, 10), dtype=torch.bool),
+        }
+
+        _, transformed = crop(image, target, top=2, left=2, height=height, width=width)
+
+        assert transformed["boxes"].shape == (0, 4)
+        assert transformed["labels"].shape == (0,)
+        assert transformed["masks"].shape == (0, height, width)
+
     def test_instance_with_mask_outside_crop_is_dropped_but_box_only_instance_kept(self) -> None:
         """A partly visible box whose mask lies outside the crop is dropped; a box-only instance stays."""
         image = Image.new("RGB", (100, 100))
