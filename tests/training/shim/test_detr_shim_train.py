@@ -244,6 +244,8 @@ class TestRFDETRTrainPTL:
             device_name="Fake GPU",
         )
         mcls, dmcls, _ = patch_lit
+        mocker.patch("rfdetr.training.auto_batch._auto_batch_probe_device", return_value=torch.device("cuda", 0))
+        mocker.patch("torch.cuda.device")
         mocker.patch("rfdetr.training.auto_batch.resolve_auto_batch_config", return_value=auto_result)
         RFDETR.train(mock_self)
 
@@ -254,17 +256,28 @@ class TestRFDETRTrainPTL:
         dmcls.assert_called_once_with(mock_self.model_config, config)
 
     @pytest.mark.parametrize(
-        ("train_kwargs", "expected_devices"),
+        ("train_kwargs", "expected_devices", "expected_probe_index"),
         [
-            pytest.param({}, None, id="no-device"),
-            pytest.param({"device": "cuda:1"}, [1], id="cuda-1"),
+            pytest.param({}, None, 0, id="no-device"),
+            pytest.param({"device": "cuda:1"}, [1], 1, id="cuda-1"),
         ],
     )
     @pytest.mark.usefixtures("patch_lit")
     def test_batch_size_auto_calls_resolver_with_expected_context(
-        self, tmp_path, mocker, train_kwargs: dict[str, str], expected_devices: list[int] | None
+        self,
+        tmp_path,
+        mocker,
+        monkeypatch,
+        train_kwargs: dict[str, str],
+        expected_devices: list[int] | None,
+        expected_probe_index: int,
     ):
-        """Auto-batch resolver receives model context, model config, train config, and the GPUs the run trains on."""
+        """Auto-batch resolver receives model context, configs, the GPUs the run trains on and the GPU to probe."""
+        mocker.patch("torch.cuda.is_available", return_value=True)
+        mocker.patch("torch.cuda.device_count", return_value=2)
+        mocker.patch("torch.cuda.device")
+        monkeypatch.delenv("LOCAL_RANK", raising=False)
+        monkeypatch.delenv("SLURM_LOCALID", raising=False)
         mock_self = _make_rfdetr_self(tmp_path, batch_size="auto")
         auto_result = AutoBatchResult(
             safe_micro_batch=2,
@@ -281,6 +294,7 @@ class TestRFDETRTrainPTL:
             model_config=mock_self.model_config,
             train_config=config,
             devices=expected_devices,
+            probe_device=torch.device("cuda", expected_probe_index),
         )
 
 

@@ -22,7 +22,7 @@ model.train(
 )
 ```
 
-`batch_size="auto"` requires a CUDA-capable GPU because it probes CUDA memory. For CPU or MPS training, provide a concrete integer batch size and use `grad_accum_steps` if memory limits the physical batch.
+`batch_size="auto"` requires a CUDA-capable GPU because it probes CUDA memory. For multi-GPU training with `strategy="auto"` or `strategy="ddp"`, each process probes its GPU after Lightning initializes the workers. All ranks use the smallest safe batch and the same accumulation count. Other distributed strategies, including `ddp_spawn` and `ddp_notebook`, require an explicit integer batch size. For CPU or MPS training, provide a concrete integer batch size and use `grad_accum_steps` if memory limits the physical batch.
 
 ## Core Parameters
 
