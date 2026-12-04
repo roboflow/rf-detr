@@ -3306,6 +3306,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
+<p><code>get_image_list</code>, <code>select_coco_val_ids</code> and <code>fetch_coco_val2017</code> read the COCO annotation file as UTF-8 instead of with the locale encoding of the host. A dataset with non-ASCII category or file names raised <code>UnicodeDecodeError</code> on a host whose locale is not UTF-8, or came back with the wrong characters in its file names on Windows. (<a href="https://github.com/roboflow/rf-detr/pull/1794">#1794</a>)</p>
+</li>
+<li>
 <p>When a best checkpoint is produced, <code>model.train()</code> leaves its weights in memory, so <code>predict()</code>, <code>export()</code> and <code>evaluate()</code> right after training use the model the best validation metric describes. Without <code>run_test=True</code> they used the weights training ended with, by default the final EMA average, which after an early stop come from past the best epoch. The final EMA weights stay on disk as <code>last_ema.pth</code>. (<a href="https://github.com/roboflow/rf-detr/pull/1786">#1786</a>)</p>
 </li>
 <li>
