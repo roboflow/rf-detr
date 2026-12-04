@@ -1098,6 +1098,7 @@ def _build_train_resize_transforms(
     square: bool,
     max_size: Optional[int] = None,
     scale_jitter: bool = True,
+    recompute_boxes_from_masks: bool = True,
 ) -> Compose | RandomChoice | RandomResize | RandomSelect:
     """Build the default torchvision-native training resize pipeline.
 
@@ -1108,6 +1109,7 @@ def _build_train_resize_transforms(
         scale_jitter: If ``True`` (default), randomly picks between a direct resize
             (Option A) and a resize → crop → resize sequence (Option B). If ``False``,
             only Option A is used — no random crop.
+        recompute_boxes_from_masks: Use tight mask bounds after the crop.
 
     Returns:
         Random two-branch resize transform matching the historical DETR-style pipeline,
@@ -1121,7 +1123,12 @@ def _build_train_resize_transforms(
             [
                 RandomResize([400, 500, 600]),
                 RandomChoice(
-                    [RandomSizedCrop((384, 600), (scale, scale)) for scale in scales],
+                    [
+                        RandomSizedCrop(
+                            (384, 600), (scale, scale), recompute_boxes_from_masks=recompute_boxes_from_masks
+                        )
+                        for scale in scales
+                    ],
                 ),
             ]
         )
@@ -1139,7 +1146,12 @@ def _build_train_resize_transforms(
     resize_b = Compose(
         [
             RandomResize([400, 500, 600]),
-            RandomChoice([RandomSizedCrop((384, 600), (scale, scale)) for scale in capped_scales]),
+            RandomChoice(
+                [
+                    RandomSizedCrop((384, 600), (scale, scale), recompute_boxes_from_masks=recompute_boxes_from_masks)
+                    for scale in capped_scales
+                ]
+            ),
         ]
     )
     return RandomSelect(resize, resize_b)
@@ -1349,12 +1361,15 @@ def _build_torchvision_pipeline(
                     pipeline.append(KorniaPreResize(after, resolution, keypoint_flip_pairs))
             else:
                 pipeline.append(KorniaPreResize(pre_resize_aug_config, resolution, keypoint_flip_pairs))
+        # Kornia derives tight boxes after augmentation. Keep the clipped fallback in case the CPU resize
+        # removes the remaining mask pixels before Kornia sees them.
         pipeline.append(
             _build_train_resize_transforms(
                 scales,
                 square=square,
                 max_size=None if square else _COCO_MAX_SIZE,
                 scale_jitter=scale_jitter,
+                recompute_boxes_from_masks=not gpu_postprocess,
             )
         )
         if aug_config is None and not gpu_postprocess:
