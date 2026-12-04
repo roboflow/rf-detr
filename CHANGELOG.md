@@ -4,6 +4,26 @@ All notable changes to RF-DETR are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+-
+
+### Changed
+
+-
+
+### Removed
+
+-
+
+### Fixed
+
+-
+
+---
+
 ## [1.13.0] — 2026-12-04
 
 ### Added
@@ -102,6 +122,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Cookbook for joint training on three RF100-VL datasets 20x apart in size with `WeightedMultiSourceBatchSampler` (`docs/cookbooks/multi-source-rf100vl.ipynb`). ([#1287](https://github.com/roboflow/rf-detr/pull/1287))
 - Test-time augmentation page with the AP, latency and memory study of every detection size on COCO val2017, and a cookbook that reruns the shift sweep and zoom recipes on your hardware. ([#1765](https://github.com/roboflow/rf-detr/pull/1765)) ([#1768](https://github.com/roboflow/rf-detr/pull/1768))
+
+---
 
 ## [1.12.1] — 2026-11-12
 
@@ -270,6 +292,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Export metadata type checking no longer fails on Windows. ([#1640](https://github.com/roboflow/rf-detr/pull/1640))
 - `RFDETR.from_checkpoint("run.pth")` and `RFDETRInference("run.pth")` now load the weights from the file they were given. A bare filename used to read its metadata from the working directory and then reload from the model cache: the call raised `FileNotFoundError` when the cache had no such file, downloaded the published weights and loaded those when the name was a published one such as `rf-detr-nano.pth`, and otherwise returned the cached file's weights and class names with no error. A bare filename now means the file in the working directory and never downloads. With an architecture override, a bare published name outside the configured model cache no longer emits `PretrainWeightsCompatibilityWarning`, matching `./rf-detr-nano.pth`. Bare names passed directly to a model constructor still resolve to the cache. If loading an existing checkpoint fails, the error now propagates instead of redownloading and possibly overwriting the file. ([#1683](https://github.com/roboflow/rf-detr/pull/1683))
 - `BestModelCallback` skips fast-dev-run and non-fitting runs (`trainer.state.fn != FITTING`) and the sanity check for EMA and smoothing; a dry run no longer promotes or tests a checkpoint. ([#1678](https://github.com/roboflow/rf-detr/pull/1678))
+
+---
 
 ## [1.11.2] — 2026-10-03
 
