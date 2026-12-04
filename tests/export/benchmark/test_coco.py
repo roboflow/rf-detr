@@ -810,7 +810,7 @@ _ANNOTATION_READERS = {
 }
 
 
-def run_under_a_non_utf8_locale(source: str, directory: Path) -> subprocess.CompletedProcess[str]:
+def run_under_non_utf8_locale(source: str, directory: Path) -> subprocess.CompletedProcess[str]:
     """Run *source* as a script in an interpreter whose default encoding is not UTF-8.
 
     On Linux and macOS a C locale gives ASCII, which rejects the UTF-8 outright; ``cp1252`` on a stock Windows
@@ -855,7 +855,7 @@ class TestAnnotationsAreReadAsUtf8:
     """
 
     @pytest.mark.parametrize("reader", list(_ANNOTATION_READERS))
-    def test_reads_non_ascii_names_whatever_the_default_encoding(self, tmp_path: Path, reader: str) -> None:
+    def test_reads_non_ascii_names_whatever_default_encoding(self, tmp_path: Path, reader: str) -> None:
         """Each reader of an annotation file decodes it as UTF-8 rather than as the host's locale encoding."""
         coco, call, expected = _ANNOTATION_READERS[reader]
         annotations = tmp_path / "annotations" / "instances_val2017.json"
