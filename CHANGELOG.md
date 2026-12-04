@@ -6,12 +6,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+-
+
 ### Changed
 
 - `[train]` requires `torch-hungarian>=0.2.0,<0.3.0` instead of `>=0.1.0,<0.2.0`. The matcher takes index pairs straight from the solver and skips the solver's input checks, which repeat the matcher's own finite-cost check. ([#1798](https://github.com/roboflow/rf-detr/pull/1798))
     - An environment that also holds `torch-linear-assignment` must drop both and reinstall, because the two distributions own the same files: `pip uninstall torch-linear-assignment torch-hungarian`, then `pip install "torch-hungarian>=0.2.0,<0.3.0"`.
     - On supported GPUs the solver compiles a kernel for each new padded target count, as 0.1.0 did, but a 0.2.0 compile takes longer and its time rises with the count up to 64 (on one L4: about 0.8 s at 1 target and 9.5 s at 64, under 1 s above 64, against about 0.5 s on 0.1.0).
     - On those GPUs the matcher now rounds the padded target count up to a multiple of 8, so nearby counts share one kernel. On the same L4, compiling every count from 1 to 90 took 41 s, against 293 s without rounding and 47 s on 0.1.0. Stacking and solving one step at the rounded width took up to 0.1 ms longer at batch 4 and 0.3 ms longer at batch 16.
+
+### Removed
+
+-
+
+### Fixed
+
+- `get_image_list`, `select_coco_val_ids` and `fetch_coco_val2017` read the COCO annotation file as UTF-8 instead of with the locale encoding of the host. A dataset with non-ASCII category or file names raised `UnicodeDecodeError` on a host whose locale is not UTF-8, or came back with the wrong characters in its file names on Windows. ([#1794](https://github.com/roboflow/rf-detr/pull/1794))
+
+- When a best checkpoint is produced, `model.train()` leaves its weights in memory, so `predict()`, `export()` and `evaluate()` right after training use the model the best validation metric describes. Without `run_test=True` they used the weights training ended with, by default the final EMA average, which after an early stop come from past the best epoch. The final EMA weights stay on disk as `last_ema.pth`. ([#1786](https://github.com/roboflow/rf-detr/pull/1786))
+
+- `batch_size="auto"` probes the GPU the run trains on. The probe ran on the current CUDA device, which stays `cuda:0` until training starts. So `train(device="cuda:1", batch_size="auto")` sized its batch from `cuda:0`, filling it up to its memory limit; under `torchrun` both processes of a two-GPU run probed `cuda:0` at once and resolved different batch sizes, 12 and 6; and a model built with `device="cuda:1"` stopped in the probe with `ValueError: Pointer argument cannot be accessed from Triton`. Every `batch_size="auto"` run also kept the probed copy of the model on its GPU until training ended. The single-GPU probe now runs on the selected device and restores the original model placement afterwards; a run on another accelerator, such as `device="cpu"`, raises instead of sizing its batch from a GPU. On two RTX 4090s, with another process holding 20 GiB of GPU 0 and this one limited to 70% of GPU 1, `RFDETRSmall().train(device="cuda:1", batch_size="auto")` filled the 2.4 GiB left on GPU 0, picked batch 1 with 16 accumulation steps and kept 614 MiB on GPU 0 while training; it now picks batch 11 with 2 steps, leaves GPU 0 alone, and its first epoch takes 4.7 s instead of 25.7 s. ([#1784](https://github.com/roboflow/rf-detr/pull/1784))
+
+- `NestedTensor.to()` converts only the image tensor and moves the padding mask to that tensor's device, so the mask stays boolean. Previously every argument was also forwarded to the mask: `to(device, dtype=torch.float16)`, `to(torch.float16)`, or `to(other_tensor)` turned it into floats, so `~mask` raised `TypeError`, and `to(device, memory_format=torch.channels_last)` raised `RuntimeError` on the 3-D mask. `non_blocking` and `copy` still apply to the mask. ([#1775](https://github.com/roboflow/rf-detr/pull/1775))
+
+- Segmentation training on the torchvision augmentation pipeline (`augmentation_backend="cpu"` when Albumentations is not installed, `augmentation_backend="torchvision"`, or `aug_config={}`) clipped each box to the crop rectangle in the random-crop branch of the scale jitter, while the mask kept only its visible pixels, so a box could reach far past the mask it labels. The crop now takes the box of every instance that has a mask from the cropped mask, as the Albumentations and Kornia paths already do; box-only instances keep the clipped box. ([#1792](https://github.com/roboflow/rf-detr/pull/1792))
+
+---
 
 ## [1.13.0] — 2026-12-04
 
@@ -111,6 +133,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Cookbook for joint training on three RF100-VL datasets 20x apart in size with `WeightedMultiSourceBatchSampler` (`docs/cookbooks/multi-source-rf100vl.ipynb`). ([#1287](https://github.com/roboflow/rf-detr/pull/1287))
 - Test-time augmentation page with the AP, latency and memory study of every detection size on COCO val2017, and a cookbook that reruns the shift sweep and zoom recipes on your hardware. ([#1765](https://github.com/roboflow/rf-detr/pull/1765)) ([#1768](https://github.com/roboflow/rf-detr/pull/1768))
+
+---
 
 ## [1.12.1] — 2026-11-12
 
@@ -279,6 +303,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Export metadata type checking no longer fails on Windows. ([#1640](https://github.com/roboflow/rf-detr/pull/1640))
 - `RFDETR.from_checkpoint("run.pth")` and `RFDETRInference("run.pth")` now load the weights from the file they were given. A bare filename used to read its metadata from the working directory and then reload from the model cache: the call raised `FileNotFoundError` when the cache had no such file, downloaded the published weights and loaded those when the name was a published one such as `rf-detr-nano.pth`, and otherwise returned the cached file's weights and class names with no error. A bare filename now means the file in the working directory and never downloads. With an architecture override, a bare published name outside the configured model cache no longer emits `PretrainWeightsCompatibilityWarning`, matching `./rf-detr-nano.pth`. Bare names passed directly to a model constructor still resolve to the cache. If loading an existing checkpoint fails, the error now propagates instead of redownloading and possibly overwriting the file. ([#1683](https://github.com/roboflow/rf-detr/pull/1683))
 - `BestModelCallback` skips fast-dev-run and non-fitting runs (`trainer.state.fn != FITTING`) and the sanity check for EMA and smoothing; a dry run no longer promotes or tests a checkpoint. ([#1678](https://github.com/roboflow/rf-detr/pull/1678))
+
+---
 
 ## [1.11.2] — 2026-10-03
 

@@ -539,7 +539,12 @@ def _prepare_run_config(
     """
     # Imported eagerly (not only under batch_size="auto") so a broken/absent training
     # submodule surfaces its original ModuleNotFoundError here rather than being masked.
-    from rfdetr.training.auto_batch import resolve_auto_batch_config
+    from rfdetr.training.auto_batch import (
+        _auto_batch_probe_device,
+        _require_cuda_auto_batch,
+        resolve_auto_batch_config,
+    )
+    from rfdetr.training.trainer import _requests_multiple_devices
 
     # Parse `device` kwarg and map it to PTL accelerator/devices.
     # Supports torch-style strings and torch.device (e.g. "cuda:1").
@@ -614,16 +619,56 @@ def _prepare_run_config(
         )
         config.batch_size = default_batch_size
     elif config.batch_size == "auto":
-        # Auto-batch probing runs forward/backward on the actual model, which
-        # must be on the target device (typically CUDA).  Lazy placement keeps
-        # the model on CPU until first use — move it now.
-        _move_model_context_to_device(detector.model)
-        auto_batch = resolve_auto_batch_config(
-            model_context=detector.model,
-            model_config=detector.model_config,
-            train_config=config,
-            devices=_devices,
+        # Lightning accepts signed integer strings as device counts. Canonicalize them before the
+        # distributed check so every spelling of a multi-GPU count takes the same setup path.
+        if _devices is None and isinstance(config.devices, str):
+            try:
+                config.devices = int(config.devices)
+            except ValueError:
+                pass
+        selected_devices = config.devices if _devices is None else _devices
+        selected_accelerator = config.accelerator if _accelerator is None else _accelerator
+        if config.num_nodes > 1 or _requests_multiple_devices(selected_devices, selected_accelerator):
+            if config.strategy.strip().lower() not in ("auto", "ddp"):
+                raise RuntimeError(
+                    "Distributed batch_size='auto' requires strategy='auto' or 'ddp'; "
+                    "for spawn or other strategies, set an explicit integer batch_size."
+                )
+            _require_cuda_auto_batch(selected_accelerator)
+            # Lightning must initialize DDP before ranks can agree on the probe result.
+            detector.model_config.model_name = type(detector).__name__
+            return config, _accelerator, _devices
+        # The probe sizes the batch from one GPU's memory, so it runs on the GPU this process trains on: the run's
+        # devices entry at this process's local rank. The current CUDA device is no guide, because Lightning switches
+        # to the training GPU only inside trainer.fit(); here it is still cuda:0 in every process, so
+        # train(device="cuda:1") and the second process of a devices=2 run used to size their batch on cuda:0.
+        probe_device = _auto_batch_probe_device(
+            config.accelerator if _accelerator is None else _accelerator,
+            config.devices if _devices is None else _devices,
         )
+        probe_model = detector.model.model
+        home_device = None
+        if probe_model is not None:
+            home_device = next((param.device for param in probe_model.parameters()), None)
+        try:
+            if probe_model is not None:
+                # A partial transfer can fail, so restoration must cover placement as well as probing.
+                _locked_move(probe_model, probe_device)
+            # As current device, as Lightning makes the training GPU inside trainer.fit(): the matcher's Triton kernel
+            # launches on the current device and rejects tensors that live on another GPU.
+            with torch.cuda.device(probe_device):
+                auto_batch = resolve_auto_batch_config(
+                    model_context=detector.model,
+                    model_config=detector.model_config,
+                    train_config=config,
+                    devices=_devices,
+                    probe_device=probe_device,
+                )
+        finally:
+            # Training builds its own model and replaces this one when it ends. Left on the GPU, this copy would hold
+            # a second set of weights there for the whole run, in memory the probe did not measure.
+            if probe_model is not None and home_device is not None:
+                _locked_move(probe_model, home_device)
         config.batch_size = auto_batch.safe_micro_batch
         config.grad_accum_steps = auto_batch.recommended_grad_accum_steps
         logger.info(
@@ -634,6 +679,18 @@ def _prepare_run_config(
         )
     detector.model_config.model_name = type(detector).__name__
     return config, _accelerator, _devices
+
+
+def _save_dataset_grids(datamodule: Any, output_dir: str | Path) -> None:
+    """Save sample grids from datasets that are ready for training."""
+    try:
+        from rfdetr.datasets.save_grids import DatasetGridSaver
+
+        grids_output_dir = Path(output_dir) / "dataset_grids"
+        DatasetGridSaver(datamodule.train_dataloader(), grids_output_dir, dataset_type="train").save_grid()
+        DatasetGridSaver(datamodule.val_dataloader(), grids_output_dir, dataset_type="val").save_grid()
+    except Exception:
+        logger.warning("Failed to save dataset grids; training will continue without them.", exc_info=True)
 
 
 def _save_training_config(config: TrainConfig, model_config: ModelConfig, class_names: list[str] | None) -> None:
@@ -1353,13 +1410,17 @@ class RFDETR:
         checkpoint (#1613).
 
         After training completes the underlying ``nn.Module`` is synced back onto ``self.model.model`` so that
-        :meth:`predict` and :meth:`export` continue to work without reloading the checkpoint.
+        :meth:`predict` and :meth:`export` continue to work without reloading the checkpoint. When a best checkpoint was
+        written, the module holds the weights of ``checkpoint_best_total.pth``, the model selected on validation, rather
+        than the final epoch's.
 
         Raises:
             ImportError: If training dependencies are not installed. Install with
                 ``pip install "rfdetr[train,loggers]"``.
             ValueError: If ``resolution`` is not a positive integer or is not
                 divisible by ``patch_size * num_windows`` for the model variant.
+            RuntimeError: If ``batch_size="auto"`` and the run does not train on a CUDA GPU, as with ``device="cpu"``
+                or on a host without CUDA.
         """
         # The training stack lives in the `rfdetr[train]` extras group — a missing
         # `pytorch_lightning` (or any other training-extras package) causes the import to fail,
@@ -1443,6 +1504,7 @@ class RFDETR:
             # Outside the except above: the ValueError this raises is the verdict, not a failed read.
             _check_class_names_match_dataset(config.class_names, dataset_class_names, labels_remapped=labels_remapped)
 
+        pre_fit_class_names = None
         if _is_launcher_main_process():
             pre_fit_class_names = getattr(config, "class_names", None)
             # Keypoint mode stays null: the readers below return the detection basis (e.g. ['person']), but the
@@ -1490,23 +1552,13 @@ class RFDETR:
         # initialized here (it is set up inside trainer.fit()).  This used to read LOCAL_RANK alone, which let one
         # process per node through on multi-node runs and every process through under srun, which sets neither
         # LOCAL_RANK nor NODE_RANK.
-        if config.save_dataset_grids and _is_launcher_main_process():
+        if config.batch_size != "auto" and config.save_dataset_grids and _is_launcher_main_process():
             # Outside the try: building the datasets is fatal to trainer.fit() below whatever happens here, so
             # catching its failure only relabels the real cause as a grid-save warning and then reports it twice.
             # The import stays inside, where a missing visualization dependency keeps costing only the grids.
             datamodule.setup("fit")
-            try:
-                from rfdetr.datasets.save_grids import DatasetGridSaver
-
-                grids_output_dir = Path(config.output_dir) / "dataset_grids"
-                DatasetGridSaver(datamodule.train_dataloader(), grids_output_dir, dataset_type="train").save_grid()
-                DatasetGridSaver(datamodule.val_dataloader(), grids_output_dir, dataset_type="val").save_grid()
-            except Exception:
-                logger.warning(
-                    "Failed to save dataset grids; training will continue without them.",
-                    exc_info=True,
-                )
-        elif config.save_dataset_grids:
+            _save_dataset_grids(datamodule, config.output_dir)
+        elif config.batch_size != "auto" and config.save_dataset_grids:
             logger.info(
                 "Not the launcher's main process (RANK=%s, SLURM_PROCID=%s); skipping the dataset-grid render.",
                 os.environ.get("RANK"),
@@ -1596,10 +1648,15 @@ class RFDETR:
         trainer_kwargs: dict[str, Any] = {"accelerator": _accelerator}
         if _devices is not None:
             trainer_kwargs["devices"] = _devices
+        if config.batch_size == "auto":
+            from rfdetr.training.auto_batch import _DistributedAutoBatch
+
+            trainer_kwargs["extra_callbacks"] = [_DistributedAutoBatch(_devices, pre_fit_class_names)]
         trainer = build_trainer(config, self.model_config, **trainer_kwargs)
         trainer.fit(module, datamodule, ckpt_path=config.resume or None)
 
-        # Sync the trained weights back so predict() / export() see the updated model.
+        # Sync the trained weights back so predict() / export() see the updated model. BestModelCallback.on_fit_end
+        # has loaded checkpoint_best_total.pth into it, so these are the selected weights, not the final epoch's.
         self.model.model = module.model
         # Rebuild model.args from the real training config (#1199): it was previously left as the
         # construction-time snapshot built from a dummy TrainConfig, so overrides like lr/lr_encoder
