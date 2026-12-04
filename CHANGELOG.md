@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- `NestedTensor.to()` converts only the image tensor and moves the padding mask to that tensor's device, so the mask stays boolean. Previously every argument was also forwarded to the mask: `to(device, dtype=torch.float16)`, `to(torch.float16)`, or `to(other_tensor)` turned it into floats, so `~mask` raised `TypeError`, and `to(device, memory_format=torch.channels_last)` raised `RuntimeError` on the 3-D mask. `non_blocking` and `copy` still apply to the mask. ([#1774](https://github.com/roboflow/rf-detr/issues/1774))
+- `NestedTensor.to()` converts only the image tensor and moves the padding mask to that tensor's device, so the mask stays boolean. Previously every argument was also forwarded to the mask: `to(device, dtype=torch.float16)`, `to(torch.float16)`, or `to(other_tensor)` turned it into floats, so `~mask` raised `TypeError`, and `to(device, memory_format=torch.channels_last)` raised `RuntimeError` on the 3-D mask. `non_blocking` and `copy` still apply to the mask. ([#1775](https://github.com/roboflow/rf-detr/pull/1775))
 
 ## [1.13.0] — 2026-12-04
 
