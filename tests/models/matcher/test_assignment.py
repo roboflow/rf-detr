@@ -19,6 +19,7 @@ from types import SimpleNamespace
 
 import pytest
 import torch
+from pytest_mock import MockerFixture
 from scipy.optimize import linear_sum_assignment
 from torch.torch_version import TorchVersion
 
@@ -128,7 +129,7 @@ class TestSolveToIndices:
             assert problem_rows.tolist() == expected_rows.tolist()
             assert problem_cols.tolist() == expected_cols.tolist()
 
-    def test_skips_the_solvers_input_checks(self, mocker) -> None:
+    def test_skips_the_solvers_input_checks(self, mocker: MockerFixture) -> None:
         """The solve asks for ``validate="off"``, because callers already checked the costs are finite."""
         # Optional-dependency boundary: the solver ships in the ``train`` extra.
         import torch_linear_assignment
@@ -250,7 +251,7 @@ class TestPaddedTargetCount:
         ],
     )
     def test_rounds_the_solved_width_where_kernels_compile(
-        self, mocker, sizes: list[int], group_width: int, expected_width: int
+        self, mocker: MockerFixture, sizes: list[int], group_width: int, expected_width: int
     ) -> None:
         """Different per-step maxima inside one multiple of eight reach the solver with the same width."""
         mocker.patch.object(_assignment, "_solver_compiles_kernels", autospec=True, return_value=True)
@@ -260,7 +261,7 @@ class TestPaddedTargetCount:
 
         assert spy.call_args.args[0].shape[-1] == expected_width
 
-    def test_keeps_the_real_width_where_nothing_compiles(self, mocker) -> None:
+    def test_keeps_the_real_width_where_nothing_compiles(self, mocker: MockerFixture) -> None:
         """On the SciPy route extra columns only add work, so the width stays at the largest target count."""
         mocker.patch.object(_assignment, "_solver_compiles_kernels", autospec=True, return_value=False)
         spy = mocker.spy(_assignment, "_solve_to_indices")
@@ -277,7 +278,7 @@ class TestPaddedTargetCount:
             pytest.param([30, 9], id="capped-at-group-width"),
         ],
     )
-    def test_rounded_width_keeps_scipy_assignments(self, mocker, sizes: list[int]) -> None:
+    def test_rounded_width_keeps_scipy_assignments(self, mocker: MockerFixture, sizes: list[int]) -> None:
         """Extra zero-cost columns leave every layer's assignment equal to SciPy's, with negative costs too."""
         mocker.patch.object(_assignment, "_solver_compiles_kernels", autospec=True, return_value=True)
         torch.manual_seed(17)
