@@ -49,7 +49,7 @@ dependencies = [
     "torchvision>=0.17.0",             # image transforms and ops (aligned with torch>=2.2.0)
     "tqdm",                            # progress bars during weight download
     "pydantic>=2.0,<3",               # ModelConfig / TrainConfig validation
-    "supervision>=0.29.0",       # inference output (Detections, Masks)
+    "supervision>=0.33.0",       # inference output (Detections, Masks)
     "pillow>=11.0",                    # image decoding; 11.0 gives a tagged TIFF its upright size on open
     "pyDeprecate>=0.12,<0.17",             # deprecation warnings for legacy APIs; >=0.12 for message_template
 ]
