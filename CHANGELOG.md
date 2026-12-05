@@ -15,7 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `pyDeprecate>=0.12,<0.17` is now required, so that RF-DETR can be installed beside supervision releases after 0.32.3, which need `pyDeprecate>=0.14`. If another package pins `pyDeprecate` below 0.12, upgrade it together with RF-DETR. `supervision` releases before 0.30.8 do not accept `pyDeprecate` 0.12, so an installer picks 0.30.8 or later.
 - Test-time augmentation views are fused with `supervision`'s Weighted Box Fusion; `supervision>=0.33.0` is now required.
     - A detection joins the group whose running mean box it overlaps most, instead of being matched against the group's highest-scoring detection only, so some fused boxes and scores differ from 1.13.0. With 8 views of RF-DETR Nano on 12 COCO images, 51 of 52 detections kept at threshold 0.5 and 89 of 103 at 0.25 had a 1.13.0 counterpart (same class, IoU above 0.9, score within 0.02); AP at 8 views was not measured.
-    - Fusing 8 views of those images on a CPU took about 2.4 ms per image at threshold 0.5 instead of 0.7 ms, and 4.4 ms instead of 1.3 ms at 0.25.
+    - Fusing 8 views of those images on a CPU took about 0.8 ms per image at threshold 0.5 instead of 0.6 ms, and 2.4 ms instead of 1.3 ms at 0.25.
     - Only a detection above `threshold` may start a group, so the result at one threshold need not equal the filtered result of a lower one.
 
 ### Removed
