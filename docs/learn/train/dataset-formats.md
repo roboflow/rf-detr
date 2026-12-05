@@ -399,7 +399,7 @@ model.train(
 
 A COCO-format split stored as loose files costs one `open()` per image per epoch. Raising `num_workers` to keep a GPU fed multiplies that into thousands of concurrent random opens — cheap against a local NVMe disk, expensive against network storage, an object-store mount, or any filesystem whose metadata operations are slow.
 
-`dataset_file="webdataset"` reads the same images from a handful of `.tar` shards instead. Each worker walks its own shards front to back, so an epoch becomes a set of large sequential reads and one `open()` per shard rather than one per image. Augmentation is unchanged: shards decode into the same `(image, target)` pairs the loose-file loader produces, go through the same CPU Albumentations/torchvision pipeline, and reach the GPU through the same `pin_memory` hand-off and Kornia stage.
+`dataset_file="webdataset"` reads the same images from `.tar` shards instead. Workers open an archive for a run of consecutive images rather than opening a file per image. The `(image, target)` pairs still go through the same CPU transforms, `pin_memory` hand-off and Kornia stage as loose files.
 
 This is an alternative input path, not a replacement — `coco`, `roboflow` and `yolo` behave exactly as before.
 
@@ -471,24 +471,23 @@ Install the reader with `pip install "rfdetr[data]"`.
 
 ### How an epoch is sized
 
-A streaming dataset has no index to sample from, so the two loaders size an epoch differently:
+**Training.** Each rank gets the same number of full batches. Workers read disjoint ranges of images, so two workers can share one training tar without repeating any images. If a rank needs five batches, two workers read three batches and two batches respectively. Changing `num_workers` does not change how many images or optimizer steps fit in an epoch.
 
-- **Training** gives every worker the same fixed number of samples, with full batches per worker and full accumulation windows across each rank. For `W = max(1, num_workers)` workers and `A = max(1, grad_accum_steps)`, each worker's count is floored to a multiple of `batch_size × A / gcd(W, A)`. For example, two workers with batch size 4 and accumulation 2 need only 4 samples each: together they supply one complete accumulation window. The epoch length is then exact, which is what the LR schedule needs — it is derived from `trainer.estimated_stepping_batches`. The cost is that a worker holding fewer shards than average repeats some of its own samples inside the epoch.
-- **Validation and test** let every worker drain its shards once, so the split is scored exactly once with nothing repeated or dropped. Those loaders report no length, so their progress bar shows no total.
+One global optimizer step consumes `world_size × batch_size × grad_accum_steps` images. The loader drops only the remainder that cannot fill that step. For example, 43 images on two ranks with batch size 2 and accumulation 2 give 40 distinct images per epoch: ten batches and five optimizer steps on each rank. Fewer than eight images cannot fill one step with those settings. Reduce the batch size, accumulation or number of ranks in that case.
+
+**Validation and test.** Workers still drain whole shards once, with no padding or cropping of the split. Pack at least one evaluation shard per rank. An uneven distribution can give ranks different numbers of evaluation batches. These loaders report no length, so their progress bar shows no total.
 
 The test stage uses a packed `test` split when the directory has one, and falls back to `val` with a log line when it does not — a shard directory only has a split someone packed deliberately.
 
-Training raises a `ValueError` rather than starting if `world_size × num_workers` exceeds the shard count, because a worker left without a shard would silently shorten every epoch. Pack with a smaller `--max-shard-mb` to get more shards, or lower `num_workers`.
+### Existing packs
 
-### Pack plenty of shards
+Training uses the `samples_per_shard` counts in the index. Older packs with counts need no conversion. New packs also store occasional byte offsets so a worker starting partway through a tar can seek near its first image. Without offsets the worker reads past the prefix before yielding its range.
 
-Shards are split across workers by count, so an uneven split leaves the worst-served worker short of the samples a fixed epoch asks of it: it repeats some of its own while better-supplied workers leave some unseen. This is measurable. On a 2,000-image, 3-epoch fine-tune at `num_workers=8`, packing into 39 shards — the short worker 18% under the average — scored about 0.011 `mAP@50:95` below the loose-file loader; re-packing the identical split into 290 shards, 0.6% under, matched it. The loader logs a warning when that shortfall passes 5%, measured from each shard's real sample count (shards are cut by byte size, so a count-only estimate can be badly wrong when image sizes vary a lot within a split).
-
-Aim for a shard count that divides `world_size × num_workers`, or simply for many more shards than workers. `--max-shard-mb` is the knob.
+An index without per-shard counts still uses whole shards for training. That path needs at least one shard per rank and worker, and can repeat images from shorter shards. Re-pack that split to use sample ranges.
 
 ### Shuffling
 
-Shard visiting order is shuffled, and samples are shuffled again in a reservoir buffer as they stream. That is a local shuffle, not the global permutation `shuffle=True` gives a map-style loader: two samples in the same shard stay more likely to land in the same epoch region. The loader uses a dedicated generator initialized from the dataset seed on every rank, so rank-local random draws cannot change the shared pre-split shard permutation. Restarted workers receive the next generator seed; persistent workers retain their initial seed and advance a local epoch counter. Augmentation and reservoir seeds remain rank- and worker-specific. All ranks must use the same dataset seed, worker configuration and epoch sequence. This does not guarantee identical sample order across worker configurations or checkpoint-resumed runs.
+For training from a counted index, every rank derives the same shuffled shard order and starting image from the epoch seed. The start moves even for a single archive, so an incomplete optimizer window does not always exclude the same images. Each worker then shuffles its samples in a reservoir buffer. This is a local shuffle, not the global permutation of a map-style loader. Use the same dataset seed, worker configuration and epoch sequence on all ranks. Changing the worker count can change sample order; restarting from a checkpoint does not guarantee the same order.
 
 ### Not covered
 

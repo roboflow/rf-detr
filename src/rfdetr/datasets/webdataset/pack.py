@@ -5,10 +5,10 @@
 # ------------------------------------------------------------------------
 """Pack COCO-format datasets into deterministic WebDataset tar shards.
 
-Purpose: Convert one COCO split into tar shards and its JSON index. Scope: standard-library archive writing,
-deterministic generation names and atomic index publication. Usage: call pack_coco_to_shards or the dedicated CLI.
-Outputs: tar shards and an index under the requested output directory. Failure: rejects malformed annotations and paths
-before publishing a partial index. Used by: rfdetr.cli.webdataset and library callers.
+Purpose: Convert one COCO split into tar shards and its JSON index. Scope: standard-library archive writing, per-shard
+sample seek points, deterministic generation names and atomic index publication. Usage: call pack_coco_to_shards or the
+dedicated CLI. Outputs: tar shards and an index under the requested output directory. Failure: rejects malformed
+annotations and paths before publishing a partial index. Used by: rfdetr.cli.webdataset and library callers.
 """
 
 from __future__ import annotations
@@ -26,6 +26,8 @@ from typing import Any
 from rfdetr.datasets.webdataset.index import (
     DEFAULT_MAX_SHARD_BYTES,
     IMAGE_EXTENSIONS,
+    SEEK_STRIDE,
+    TAR_BLOCK_BYTES,
     CategoryIdPolicy,
     ShardIndex,
     WebDatasetSplitUnavailableError,
@@ -40,7 +42,6 @@ from rfdetr.utilities.logger import get_logger
 logger = get_logger()
 
 _TAR_MEMBER_MODE = 0o644
-_TAR_BLOCK_BYTES = 512
 
 
 def tar_member_bytes(payload_len: int) -> int:
@@ -62,7 +63,7 @@ def tar_member_bytes(payload_len: int) -> int:
         >>> tar_member_bytes(513)
         1536
     """
-    return _TAR_BLOCK_BYTES + -(-payload_len // _TAR_BLOCK_BYTES) * _TAR_BLOCK_BYTES
+    return TAR_BLOCK_BYTES + -(-payload_len // TAR_BLOCK_BYTES) * TAR_BLOCK_BYTES
 
 
 def _add_bytes(tar: tarfile.TarFile, name: str, payload: bytes) -> None:
@@ -192,6 +193,10 @@ def pack_coco_to_shards(
     512-byte header plus content padded to the next 512-byte boundary, see :func:`tar_member_bytes`), not just raw
     payload length, so shards land close to *max_shard_bytes* even with many small samples.
 
+    The index also records a seek point every :data:`~rfdetr.datasets.webdataset.index.SEEK_STRIDE` samples of each
+    shard, sample 0 included: the byte offset at which the archive writer emitted that sample's image member header.
+    A reader can seek there and parse the shard mid-archive instead of reading every sample before it.
+
     Args:
         image_dir: Directory holding the split's image files, named as the annotation file's ``file_name`` entries.
         annotations_file: COCO-format JSON annotation file for the split.
@@ -252,6 +257,7 @@ def pack_coco_to_shards(
 
     shard_names: list[str] = []
     shard_sample_counts: list[int] = []
+    shard_seek_offsets: list[list[int]] = []
     annotated_ids: set[int] = set()
     shard_index = 0
     written = 0
@@ -302,10 +308,14 @@ def pack_coco_to_shards(
                 name = _shard_name(split, shard_index)
                 tar = tarfile.open(work_dir / name, "w")
                 shard_names.append(name)
+                shard_seek_offsets.append([])
                 shard_bytes = 0
                 shard_samples = 0
 
             key = f"{position:08d}"
+            if shard_samples % SEEK_STRIDE == 0:
+                # The writer's own position, so the seek point is exactly where this sample's header bytes went.
+                shard_seek_offsets[-1].append(tar.offset)
             _add_bytes(tar, f"{key}.{extension}", payload)
             _add_bytes(tar, f"{key}.json", sidecar)
             shard_bytes += tar_member_bytes(len(payload)) + tar_member_bytes(len(sidecar))
@@ -325,6 +335,8 @@ def pack_coco_to_shards(
 
         provisional = list(shard_names)
         shard_digests = [_shard_content_digest(work_dir / name) for name in provisional]
+        # Seek offsets are left out on purpose: they follow from the shard bytes the digests already cover, so the
+        # same data keeps the same shard names it had before seek points were recorded.
         generation = _pack_generation(
             {
                 "split": split,
@@ -345,6 +357,8 @@ def pack_coco_to_shards(
             annotated_category_ids=tuple(sorted(annotated_ids)),
             category_ids=category_ids,
             samples_per_shard=tuple(shard_sample_counts),
+            seek_stride=SEEK_STRIDE,
+            seek_offsets=tuple(tuple(anchors) for anchors in shard_seek_offsets),
         )
         index_bytes = json.dumps(index.to_json()).encode("utf-8")
 

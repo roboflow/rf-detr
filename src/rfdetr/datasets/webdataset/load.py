@@ -38,6 +38,8 @@ from rfdetr.datasets.coco import (
 )
 from rfdetr.datasets.io_utils import _warn_if_labels_follow_stored_pixels, decode_pil_image_bytes
 from rfdetr.datasets.kornia_transforms import is_gpu_postprocess, resolve_backend_for_build
+from rfdetr.datasets.webdataset._epoch import plan_worker_samples, worker_shard_ranges
+from rfdetr.datasets.webdataset._ranges import iter_shard_range
 from rfdetr.datasets.webdataset.index import (
     IMAGE_EXTENSIONS,
     WebDatasetSplitUnavailableError,
@@ -52,10 +54,10 @@ logger = get_logger()
 #: Samples held in the training reservoir shuffle buffer, on top of shard-order shuffling.
 DEFAULT_SHUFFLE_BUFFER = 1000
 
-#: Warn once per loader when the smallest worker's shard share falls this far below the average.
+#: Report an evaluation imbalance, legacy shard imbalance or training remainder above this fraction.
 SHARD_SKEW_WARN_FRACTION = 0.05
 
-#: Raise instead of warn when the smallest worker's shard share falls this far below the average.
+#: Reject a whole-shard training assignment this uneven when the index does not record sample counts.
 SHARD_SKEW_RAISE_FRACTION = 0.30
 
 #: Shards held in the training shard-order shuffle buffer.
@@ -153,16 +155,15 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
     through :class:`~rfdetr.datasets.coco.ConvertCoco` and the result through *transforms*, both inside the DataLoader
     worker that read the shard.
 
-    Sizing follows WebDataset's own convention and has two modes, chosen by :meth:`configure_epoch`:
+    The loader chooses between two epoch modes:
 
     - **Unplanned** (the default, and what evaluation uses): every worker drains its own shards exactly once, so the
       split is seen once per epoch with no sample repeated or dropped. The dataset is unsized — ``len()`` raises
       :class:`TypeError`, as it does for any un-lengthed iterable — because the per-worker batch tails make the batch
       count depend on how shards happen to divide across workers.
-    - **Planned** (what training uses): every worker yields exactly ``samples_per_worker`` samples, wrapping around
-      its own shards if that subset is shorter. The epoch length is then fixed and ``len()`` is exact, which is what
-      ``trainer.estimated_stepping_batches`` — and through it the LR schedule — needs. The trade-off is that a
-      worker holding fewer shards than average repeats some of its samples within the epoch.
+    - **Planned** (training): each worker reads a disjoint sample range of the packed split. Each rank gets the
+      same number of full accumulation windows, so ``len()`` gives the LR scheduler the exact epoch length.
+      Old indexes without per-shard sample counts use whole shards and can repeat samples to fill a worker's quota.
 
     Args:
         shard_dir: Directory holding the shards and the split's index file.
@@ -170,10 +171,9 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
         transforms: Transform pipeline applied to ``(image, target)`` after annotation conversion, or ``None``.
         include_masks: Decode polygon/RLE segmentation into binary mask tensors.
         cat2label: ``category_id`` to label-index mapping. ``None`` uses the mapping implied by the shard index.
-        shuffle_buffer: Reservoir size for within-shard shuffling; ``0`` disables it.
-        shard_shuffle: Shards held in the shard-order shuffle buffer; ``0`` visits shards in packing order.
-            Together with *shuffle_buffer* this is the streaming counterpart of ``shuffle=True`` on a map-style
-            loader — a local shuffle, not a global permutation.
+        shuffle_buffer: Number of encoded samples to buffer for shuffling inside a worker; ``0`` disables it.
+        shard_shuffle: A positive value shuffles the shards before training ranges are assigned. For whole-shard
+            iteration it also sets WebDataset's shard shuffle buffer. ``0`` keeps packing order.
         seed: Rank-independent base seed for shard order. The loader uses a dedicated generator so rank-local
             random draws cannot change the pre-split permutation; see :meth:`_epoch_seeds`.
         draft_size: Smallest source extent the transform pipeline can consume without upscaling, applied by
@@ -215,8 +215,7 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
         self.cat2label = self.index.cat2label() if cat2label is None else dict(cat2label)
         self.label2cat = None if self.cat2label is None else {label: cat_id for cat_id, label in self.cat2label.items()}
         self.prepare = ConvertCoco(include_masks=include_masks, cat2label=self.cat2label)
-        self._samples_per_worker: int | None = None
-        self._planned_workers = 1
+        self._worker_samples: tuple[int, ...] | None = None
         self._epoch_counter = -1
         self._rank: int | None = None
         self._world_size: int | None = None
@@ -242,28 +241,27 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
         return category_names_by_label(self._label_categories, self.cat2label)
 
     def configure_epoch(self, *, samples_per_worker: int, num_workers: int) -> None:
-        """Fix the epoch length so ``len()`` is exact.
+        """Set an explicit equal sample quota for each worker.
 
-        Args:
-            samples_per_worker: Samples each DataLoader worker yields per epoch.
-            num_workers: Workers the loader will run; ``0`` and ``1`` both mean one iterating process.
+        The training loader assigns quotas in whole batches.
+                Args:
+                    samples_per_worker: Samples each DataLoader worker yields per epoch.
+                    num_workers: Number of iterating processes; use ``1`` for main-process iteration.
 
-        Raises:
-            ValueError: If either argument is below one.
+                Raises:
+                    ValueError: If either argument is below one.
         """
         if samples_per_worker < 1:
             raise ValueError(f"samples_per_worker must be >= 1, got {samples_per_worker}.")
         if num_workers < 1:
             raise ValueError(f"num_workers must be >= 1, got {num_workers}.")
-        self._samples_per_worker = samples_per_worker
-        self._planned_workers = num_workers
+        self._worker_samples = (samples_per_worker,) * num_workers
 
     def configure_distribution(self, *, rank: int, world_size: int) -> None:
-        """Fix this dataset's node split to a *rank*/*world_size* resolved once, in the main process.
+        """Record the rank and world size before the DataLoader starts worker processes.
 
-        Not required for single-process use: :meth:`__iter__` falls back to ``webdataset.split_by_node``'s own
-        per-process resolution when this is never called. See :func:`_fixed_node_splitter` for why a distributed
-        loader should call this instead of relying on that per-process resolution.
+        Workers use the parent's rank for both sample ranges and whole-shard evaluation, even when spawned
+        workers do not have an initialized process group of their own.
 
         Args:
             rank: This process's rank.
@@ -278,13 +276,12 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
         Raises:
             TypeError: If no epoch was planned, matching how ``len()`` behaves on any un-lengthed iterable.
         """
-        if self._samples_per_worker is None:
+        if self._worker_samples is None:
             raise TypeError(
                 f"WebDatasetDetection({self._split!r}) has no planned epoch length. "
-                "Call configure_epoch() — build_webdataset_loader() does it for the training loader — "
-                "or treat the dataset as unsized."
+                "Build a training loader or call configure_epoch() first, or treat the dataset as unsized."
             )
-        return self._samples_per_worker * self._planned_workers
+        return sum(self._worker_samples)
 
     def _epoch_seeds(self) -> tuple[int, int]:
         """Return this epoch's ``(shard_order_seed, buffer_seed)``.
@@ -381,88 +378,43 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
         """
         return [_shard_url(resolve_within(self._shard_dir, shard)) for shard in self.index.shards]
 
-    def _check_shard_skew(self, shard_order: list[int], num_workers: int) -> None:
-        """Reject or report imbalance in the shard order workers will actually consume.
-
-        All ranks check every slot before any data is read, so an unsafe shuffled epoch fails consistently.
-        Missing per-shard counts retain the existing shard-count estimate.
-
-        Args:
-            shard_order: Index positions in the pre-split epoch order, shared by all ranks and workers.
-            num_workers: DataLoader workers per rank; zero means the main process.
-        """
-        ranks = self._world_size if self._world_size is not None else _distributed_world_size()
-        shards = len(shard_order)
-        slots = ranks * max(1, num_workers)
-        per_shard = self.index.samples_per_shard
-        if len(per_shard) == shards:
-            # Real per-shard sample counts are available: measure the worst slot's actual share instead of
-            # assuming every shard carries the same number of samples. Shards are cut by byte size, not sample
-            # count, so that assumption can be badly wrong when image sizes vary — a byte-balanced split can still
-            # leave one worker with far fewer samples than the count-based approximation below would suggest.
-            ordered_counts = [per_shard[position] for position in shard_order]
-            slot_totals = [sum(ordered_counts[position::slots]) for position in range(slots)]
-            worst = min(slot_totals)
-            average = self.total_samples / slots
-            deficit = 1.0 - (worst / average if average > 0 else 1.0)
-            measured = True
-        else:
-            # No per-shard counts on this index (e.g. one built by hand rather than by the packer): fall back to
-            # assuming every shard carries the same number of samples, which is only an approximation.
-            deficit = 1.0 - (shards // slots) / (shards / slots)
-            measured = False
-        if deficit > SHARD_SKEW_RAISE_FRACTION:
-            raise ValueError(
-                f"Split {self.index.split!r} has {shards} shard(s) for {ranks} rank(s) x "
-                f"{max(1, num_workers)} worker(s), so the worst-served worker holds "
-                f"{'' if measured else 'an estimated '}{deficit * 100:.0f}% fewer samples than the epoch asks of "
-                f"it — past {SHARD_SKEW_RAISE_FRACTION:.0%}, this is no longer a tuning nuisance worth a log "
-                "line nobody watches live. Re-pack with a smaller --max-shard-mb (aim for a shard count that "
-                "divides the rank/worker count, or simply many more shards than workers)."
-            )
-        if deficit > SHARD_SKEW_WARN_FRACTION:
-            logger.warning(
-                "Split %r has %d shards for %d rank(s) x %d worker(s), so the worst-served worker holds "
-                "%s%.0f%% fewer samples than the epoch asks of it: it repeats some of its own while "
-                "better-supplied workers leave some unseen, which measurably costs accuracy. Re-pack with a "
-                "smaller --max-shard-mb (aim for a shard count that divides %d, or simply many more shards than "
-                "workers).",
-                self.index.split,
-                shards,
-                ranks,
-                max(1, num_workers),
-                "" if measured else "an estimated ",
-                deficit * 100,
-                slots,
-            )
+    def _read_ranges(self, ranges: Iterator[tuple[int, int, int]]) -> Iterator[dict[str, Any]]:
+        """Read the raw samples in this worker's spans, opening one local archive at a time."""
+        for shard, start, stop in ranges:
+            path = resolve_within(self._shard_dir, self.index.shards[shard])
+            yield from iter_shard_range(path, _shard_url(path), start, stop, self.index.seek_point(shard, start))
 
     def __iter__(self) -> Iterator[tuple[Any, Any]]:
         """Iterate this worker's share of the split.
 
-        ``webdataset``'s own pipeline applies ``nodesplitter`` and ``workersplitter`` *before* its shard-order
-        shuffler (``compat.WebDataset.__init__``, checked against the installed ``webdataset==1.0.2`` source): the
-        node/worker split is a plain positional stride (``islice(src, rank, None, world_size)``, then the same
-        over workers) over whatever order the shard list already has, and only the surviving per-worker subset
-        gets shuffled afterwards. Passing ``shardshuffle=`` to :class:`webdataset.WebDataset` therefore never
-        changes *which* shards a worker owns — it only reorders shards the split already fixed for the entire
-        run, every epoch. Shuffling ``urls`` ourselves first, identically across every worker via the shared
-        epoch seed, changes the input to the stride split itself, so the shard-to-worker assignment actually
-        rotates every epoch instead of being frozen for the run.
+        A counted training index supplies sample ranges. An evaluation stream or an older index without counts
+        uses WebDataset's rank and worker splitters on whole shards. Those splitters run before WebDataset's own
+        shuffler, so shuffle the input URL list first when the assignment should change between epochs.
 
         Returns:
             Iterator over ``(image, target)`` pairs.
         """
         wds = _require_webdataset()
         shard_seed, buffer_seed = self._epoch_seeds()
+        quotas = self._worker_samples
+        if quotas is not None and self.index.samples_per_shard:
+            worker = torch.utils.data.get_worker_info()
+            rank = self._rank if self._rank is not None else wds.utils.pytorch_worker_info()[0]
+            ranges = worker_shard_ranges(
+                self.index.samples_per_shard,
+                quotas,
+                rank=rank,
+                worker_id=worker.id if worker is not None else 0,
+                seed=shard_seed if self._shard_shuffle > 0 else None,
+            )
+            raw = self._read_ranges(ranges)
+            if self._shuffle_buffer > 0:
+                raw = wds.shuffle(self._shuffle_buffer, seed=buffer_seed)(raw)
+            return map(self._decode, raw)
+
         urls = self._shard_urls()
         if self._shard_shuffle > 0:
-            # Only when shard-order shuffling was actually requested: shard_shuffle=0 (evaluation) keeps its
-            # documented contract of visiting shards in packing order, deterministic run to run.
-            shard_order = list(range(len(urls)))
-            random.Random(shard_seed).shuffle(shard_order)
-            urls = [urls[position] for position in shard_order]
-            if self._samples_per_worker is not None:
-                self._check_shard_skew(shard_order, self._planned_workers)
+            random.Random(shard_seed).shuffle(urls)
         nodesplitter = (
             wds.split_by_node
             if self._rank is None or self._world_size is None
@@ -483,8 +435,9 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
         if self._shuffle_buffer > 0:
             pipeline = pipeline.shuffle(self._shuffle_buffer, seed=buffer_seed)
         pipeline = pipeline.map(self._decode)
-        if self._samples_per_worker is not None:
-            pipeline = pipeline.with_epoch(self._samples_per_worker)
+        if quotas is not None:
+            # An index without per-shard counts can assign only whole shards and equal worker quotas.
+            pipeline = pipeline.with_epoch(quotas[0])
         iterator: Iterator[tuple[Any, Any]] = iter(pipeline)
         return iterator
 
@@ -492,7 +445,7 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
 def plan_samples_per_worker(
     total_samples: int, *, batch_size: int, num_workers: int, world_size: int = 1, grad_accum_steps: int = 1
 ) -> int:
-    """Return the per-worker epoch length that makes every emitted batch full.
+    """Return an equal worker quota for whole-shard training with an index that lacks per-shard counts.
 
     Each worker emits full micro-batches; accumulation windows belong to the rank, not each worker. Flooring to
     ``batch_size * grad_accum_steps / gcd(workers, grad_accum_steps)`` makes the aggregate rank batch count a
@@ -599,88 +552,87 @@ def build_webdataset_loader(
         rank: This process's rank. ``None`` reads it from the active process group. See
             :func:`_fixed_node_splitter` for why the loader resolves this once here rather than letting each
             DataLoader worker re-resolve it independently.
-        grad_accum_steps: Micro-batches accumulated per optimizer step. Only used when *fixed_epoch* is ``True``;
-            see :func:`plan_samples_per_worker`.
+        grad_accum_steps: Micro-batches accumulated per optimizer step. Only used for fixed training epochs.
 
     Returns:
         A ``DataLoader`` over *dataset*.
 
     Raises:
-        ValueError: If the split has fewer shards than distributed ranks, or if a planned epoch would leave a
-            worker with no shard to read.
+        ValueError: If training cannot fill one global accumulation window, evaluation would leave a rank empty,
+            or an index without sample counts cannot supply the requested whole-shard assignment.
     """
     _require_webdataset()
     ranks = _distributed_world_size() if world_size is None else world_size
     resolved_rank = _distributed_rank() if rank is None else rank
+    if not 0 <= resolved_rank < ranks:
+        raise ValueError(f"rank={resolved_rank} is outside world_size={ranks}.")
     dataset.configure_distribution(rank=resolved_rank, world_size=ranks)
+    if not fixed_epoch:
+        dataset._worker_samples = None
     shard_count = len(dataset.index.shards)
-    if ranks > shard_count:
-        # An empty DataLoader *worker* is harmless; an entirely empty *rank* is not. split_by_node would leave
-        # that rank with no batches, so it never enters validation_step/test_step while the populated ranks do —
-        # and their DDP forward and sync_dist=True logging then wait on a rank that never arrives. This applies
-        # to evaluation as much as to training, so it is checked before the fixed_epoch branch below.
+    if not fixed_epoch and ranks > shard_count:
         raise ValueError(
-            f"Split {dataset.index.split!r} has {shard_count} shard(s) for {ranks} rank(s): a rank with no shard "
-            "never reaches the step function while the others do, which deadlocks the process group. Re-pack "
-            "with a smaller --max-shard-mb so the split has at least one shard per rank."
+            f"Split {dataset.index.split!r} has {shard_count} shard(s) for {ranks} evaluation rank(s). "
+            "Pack at least one shard per rank so every rank enters the evaluation loop."
         )
     if fixed_epoch:
-        shards = shard_count
-        slots = ranks * max(1, num_workers)
-        if slots > shards:
-            raise ValueError(
-                f"Split {dataset.index.split!r} has {shards} shard(s), which cannot cover "
-                f"{ranks} rank(s) x {max(1, num_workers)} worker(s): a worker left with no shard would yield "
-                "nothing and silently shorten the epoch. Lower num_workers, or re-pack with a smaller "
-                "--max-shard-mb so the split has more shards."
-            )
-        if dataset._shard_shuffle == 0:
-            dataset._check_shard_skew(list(range(shards)), num_workers)
-        samples_per_worker = plan_samples_per_worker(
-            dataset.total_samples,
-            batch_size=batch_size,
-            num_workers=num_workers,
-            world_size=ranks,
-            grad_accum_steps=grad_accum_steps,
-        )
-        # Unconditional, at INFO: every degradation mode this loader can measure is otherwise silent past
-        # whichever warning threshold it happens to clear (or does not), so a run that stays under every
-        # threshold still leaves no record of what the plan actually was. This line is that record.
-        logger.info(
-            "Split %r: fixed training epoch plans %d sample(s)/worker x %d slot(s) = %d of %d total "
-            "sample(s) seen this epoch (batch_size=%d x grad_accum_steps=%d).",
-            dataset.index.split,
-            samples_per_worker,
-            slots,
-            samples_per_worker * slots,
-            dataset.total_samples,
-            batch_size,
-            grad_accum_steps,
-        )
-        seen = samples_per_worker * slots
-        # The map-style path (GradAccumAlignedDataset) pads to the same accumulation-window boundary this
-        # floors to, so it sees every sample; flooring instead means a worker never revisits the tail that does
-        # not fill a whole window, once per epoch, for the life of the run. The shard-skew warning above covers
-        # an uneven split leaving a worker short of the plan; this covers the plan itself asking for less than
-        # the split holds, which no per-worker skew measurement would catch.
-        floor_loss = 1.0 - (seen / dataset.total_samples if dataset.total_samples > 0 else 1.0)
-        if floor_loss > SHARD_SKEW_WARN_FRACTION:
-            logger.warning(
-                "Split %r has %d samples, but a fixed epoch of %d worker(s) x %d sample(s) sees only %d "
-                "(%.0f%% never seen this epoch): flooring to a whole accumulation window "
-                "(batch_size=%d x grad_accum_steps=%d) discards the remainder every epoch, unlike the "
-                "map-style loader's padding. Lower num_workers, batch_size or grad_accum_steps, or pack more "
-                "samples, to shrink the discarded remainder.",
-                dataset.index.split,
+        workers = max(1, num_workers)
+        if dataset.index.samples_per_shard:
+            quotas = plan_worker_samples(
                 dataset.total_samples,
-                slots,
-                samples_per_worker,
-                seen,
-                floor_loss * 100,
-                batch_size,
-                grad_accum_steps,
+                batch_size=batch_size,
+                num_workers=num_workers,
+                world_size=ranks,
+                grad_accum_steps=grad_accum_steps,
             )
-        dataset.configure_epoch(samples_per_worker=samples_per_worker, num_workers=max(1, num_workers))
+        else:
+            slots = ranks * workers
+            if shard_count < slots:
+                raise ValueError(
+                    f"Split {dataset.index.split!r} has {shard_count} shard(s), which cannot cover {slots} rank/worker "
+                    "slots with an index without samples_per_shard. Re-pack the split or use fewer ranks or workers."
+                )
+            deficit = 1 - (shard_count // slots) / (shard_count / slots)
+            if deficit > SHARD_SKEW_RAISE_FRACTION:
+                raise ValueError(
+                    f"Split {dataset.index.split!r}: the smallest worker gets {deficit:.0%} fewer shards than average. "
+                    "Re-pack the split to enable sample-range training."
+                )
+            if deficit > SHARD_SKEW_WARN_FRACTION:
+                logger.warning(
+                    "Split %r: the smallest worker gets %.0f%% fewer shards than average and may repeat samples. "
+                    "Re-pack to enable sample-range training.",
+                    dataset.index.split,
+                    100 * deficit,
+                )
+            quota = plan_samples_per_worker(
+                dataset.total_samples,
+                batch_size=batch_size,
+                num_workers=num_workers,
+                world_size=ranks,
+                grad_accum_steps=grad_accum_steps,
+            )
+            quotas = (quota,) * workers
+        dataset._worker_samples = quotas
+        rank_samples = sum(quotas)
+        seen = ranks * rank_samples
+        logger.info(
+            "Split %r: fixed training epoch plans %d of %d samples across %d rank(s), %d batches per rank.",
+            dataset.index.split,
+            seen,
+            dataset.total_samples,
+            ranks,
+            rank_samples // batch_size,
+        )
+        dropped = dataset.total_samples - seen
+        if dropped > SHARD_SKEW_WARN_FRACTION * dataset.total_samples:
+            logger.warning(
+                "Split %r: %d of %d samples are never seen this epoch because they do not fill "
+                "the last accumulation window. Reduce batch_size or grad_accum_steps to shorten the tail.",
+                dataset.index.split,
+                dropped,
+                dataset.total_samples,
+            )
     elif ranks > 1:
         # Every rank has at least one shard (checked above), so this alone cannot deadlock the way the
         # empty-rank case does — but an uneven split still gives ranks different per-rank batch counts, and a

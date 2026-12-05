@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
--
+- WebDataset training divides images, rather than whole archives, among workers and ranks. They can share a single training tar without repeating images or dropping any beyond the last incomplete optimizer step. Existing packs with per-shard sample counts work without repacking; new packs also record sparse byte offsets for seeking.
 
 ### Changed
 
