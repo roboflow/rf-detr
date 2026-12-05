@@ -14,6 +14,17 @@ You can apply all changes in one go; working through sections one release at a t
 
 ---
 
+## Unreleased: test-time augmentation fusion needs `supervision>=0.33.0`
+
+`rfdetr` now requires `supervision>=0.33.0`, up from 0.29.0. That release needs `pyDeprecate>=0.14`. If another package pins either one lower, upgrade it together with `rfdetr`.
+
+Test-time augmentation, `RFDETRInference.predict(..., tta=TTAConfig(...))`, now fuses the views with `supervision`'s Weighted Box Fusion. Prediction without `tta` does not use it.
+
+- A detection joins the group of its class whose running mean box it overlaps most, instead of being matched against the group's highest-scoring detection only, so some fused boxes and scores differ from 1.13.0. If you tuned `threshold` with `tta` on, check it again.
+- Only a detection above `threshold` may start a group, so the result at one threshold need no longer equal the filtered result of a lower one.
+
+---
+
 ## Upgrade 1.12 → 1.13
 
 ### Breaking changes

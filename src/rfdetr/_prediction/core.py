@@ -45,7 +45,6 @@ from rfdetr._prediction.tta import (
     map_to_image,
     place_view,
     view_count,
-    view_groups,
     vote_masks,
 )
 from rfdetr._prediction.types import _ImageInput, _PredictionInput, _ThresholdInput
@@ -1289,13 +1288,14 @@ def _fuse_shifted_image(
 
     detections = [candidates.detections for candidates in passes]
     seeds = _above_threshold(Detections.merge(detections), prepared.score_floor, thresholds)
-    fused = fuse_views(detections, can_seed=seeds)
+    # Only the mask vote reads the groups.
+    fused, groups = fuse_views(detections, can_seed=seeds, with_groups=mask_logits[0] is not None)
     keep = _above_threshold(fused, prepared.score_floor, thresholds)
     kept = cast("Detections", fused[keep])
     if mask_logits[0] is not None:
         source = np.repeat(np.arange(len(passes)), [len(candidates.queries) for candidates in passes])
         queries = np.concatenate([candidates.queries for candidates in passes])
-        kept_groups = [group for group, kept_group in zip(view_groups(detections, can_seed=seeds), keep) if kept_group]
+        kept_groups = [group for group, kept_group in zip(groups, keep) if kept_group]
         members = [[(int(source[j]), int(queries[j])) for j in group] for group in kept_groups]
         logits = cast("list[torch.Tensor]", mask_logits)
         kept.mask = vote_masks(logits, members, prepared.orig_sizes[index]).cpu().numpy()

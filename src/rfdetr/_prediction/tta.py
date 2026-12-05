@@ -359,14 +359,16 @@ def map_to_image(
     return mapped
 
 
-def fuse_views(passes: list[Detections], can_seed: np.ndarray[Any, Any] | None = None) -> Detections:
+def fuse_views(
+    passes: list[Detections], can_seed: np.ndarray[Any, Any] | None = None, *, with_groups: bool = True
+) -> tuple[Detections, list[list[int]]]:
     """Fuse the detections of several views of the same image with Weighted Box Fusion.
 
     Detections of different views that share a class and overlap the group's running mean box with IoU above 0.6 become
     one detection, which takes at most one detection per view. Its score is the sum of its members' scores divided by
     the number of views, so a view that missed the object counts as a score of 0. Its box is the mean box, and its class
     and ``data`` fields come from its highest-scoring member. Masks are not fused here: :func:`vote_masks` fuses them
-    from the mask logits, for the groups of :func:`view_groups` that the caller keeps.
+    from the mask logits, for the groups the caller keeps.
 
     Detections are visited highest score first. One that may not seed joins a group as above, or is left out, so a
     caller that keeps only groups scoring above a per-class threshold lets only the rows above their class's threshold
@@ -375,65 +377,41 @@ def fuse_views(passes: list[Detections], can_seed: np.ndarray[Any, Any] | None =
     Args:
         passes: One ``Detections`` per view, at least one, each with ``confidence`` and ``class_id``.
         can_seed: Per merged row, whether it may start a group. ``None`` lets every row start one.
+        with_groups: Whether to list the rows behind each detection. A caller that reads no groups passes ``False``,
+            which saves the time of building the lists and returns an empty list.
 
     Returns:
-        One detection per group, sorted by fused score, highest first. Boxes and scores keep the dtypes of the first
-        view. When every view is empty, a copy of the first one, which keeps the views' ``data`` keys and dtypes.
-
-    Examples:
-        >>> import supervision as sv
-        >>> a = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], np.float32), confidence=np.array([0.9], np.float32),
-        ...                   class_id=np.array([0]))
-        >>> b = sv.Detections(xyxy=np.array([[1, 1, 11, 11]], np.float32), confidence=np.array([0.5], np.float32),
-        ...                   class_id=np.array([0]))
-        >>> fused = fuse_views([a, b])
-        >>> fused.xyxy.tolist(), [round(float(c), 2) for c in fused.confidence]
-        ([[0.5, 0.5, 10.5, 10.5]], [0.7])
-    """
-    from supervision import Detections
-
-    if all(len(detections) == 0 for detections in passes):
-        # Fusing only empty inputs drops the views' data keys.
-        return copy.deepcopy(passes[0])
-    fused = Detections.fuse(*passes, threshold=_SAME_OBJECT_IOU, box_weights="uniform", can_seed=can_seed)
-    # Fusion widens to the common dtype with the integer class ids; the per-class thresholds are float32.
-    fused.xyxy = fused.xyxy.astype(passes[0].xyxy.dtype)
-    fused.confidence = np.asarray(fused.confidence, dtype=np.asarray(passes[0].confidence).dtype)
-    return fused
-
-
-def view_groups(passes: list[Detections], can_seed: np.ndarray[Any, Any] | None = None) -> list[list[int]]:
-    """Return the rows behind each detection of :func:`fuse_views`.
-
-    Rows are numbered as in ``Detections.merge(passes)``: the rows of every view, one view after another.
-
-    Args:
-        passes: One ``Detections`` per view, each with ``confidence`` and ``class_id``.
-        can_seed: Per merged row, whether it may start a group, as for :func:`fuse_views`.
-
-    Returns:
-        One list of rows per fused detection, in the order of ``fuse_views(passes, can_seed)``, the highest-scoring
-        member first. A row left out is in no list.
+        The fused detections and their groups. There is one detection per group, sorted by fused score, highest first;
+        boxes and scores keep the dtypes of the first view. Each group lists the rows behind the detection at the same
+        position, the highest-scoring member first, numbered as in ``Detections.merge(passes)``; a row left out is in no
+        group. When every view is empty, the detections are a copy of the first one, which keeps the views' ``data``
+        keys and dtypes, and there is no group.
 
     Examples:
         >>> import supervision as sv
         >>> a = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], np.float32), confidence=np.array([0.9], np.float32),
         ...                   class_id=np.array([0]))
         >>> b = sv.Detections(xyxy=np.array([[1, 1, 11, 11], [50, 50, 60, 60]], np.float32),
-        ...                   confidence=np.array([0.2, 0.6], np.float32), class_id=np.array([0, 0]))
-        >>> view_groups([a, b])
-        [[0, 1], [2]]
-        >>> view_groups([a, b], can_seed=np.array([True, False, False]))
+        ...                   confidence=np.array([0.5, 0.6], np.float32), class_id=np.array([0, 0]))
+        >>> fused, groups = fuse_views([a, b])
+        >>> fused.xyxy.tolist()[0], [round(float(c), 2) for c in fused.confidence], groups
+        ([0.5, 0.5, 10.5, 10.5], [0.7, 0.3], [[0, 1], [2]])
+        >>> fuse_views([a, b], can_seed=np.array([True, False, False]))[1]
         [[0, 1]]
     """
     from supervision import Detections
 
     if all(len(detections) == 0 for detections in passes):
-        return []
-    sources = np.repeat(np.arange(len(passes)), [len(detections) for detections in passes])
-    return Detections.merge(passes).fusion_groups(
-        threshold=_SAME_OBJECT_IOU, num_models=len(passes), sources=sources, box_weights="uniform", can_seed=can_seed
+        # Fusing only empty inputs drops the views' data keys.
+        return copy.deepcopy(passes[0]), []
+    result = Detections.fuse(
+        *passes, threshold=_SAME_OBJECT_IOU, box_weights="uniform", can_seed=can_seed, return_groups=with_groups
     )
+    fused, groups = result if isinstance(result, tuple) else (result, [])
+    # Fusion widens to the common dtype with the integer class ids; the per-class thresholds are float32.
+    fused.xyxy = fused.xyxy.astype(passes[0].xyxy.dtype)
+    fused.confidence = np.asarray(fused.confidence, dtype=np.asarray(passes[0].confidence).dtype)
+    return fused, groups
 
 
 def vote_masks(

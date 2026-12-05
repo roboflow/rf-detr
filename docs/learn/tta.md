@@ -54,6 +54,7 @@ A sweep over every released detection size, from Atto to 2XLarge, on all 5000 CO
 
 - **Accuracy:** box AP at confidence threshold 0.001, scored through `RFDETRInference.predict` and the stored predictions. The images are also split into 5 interleaved folds. The gain of a recipe over the plain prediction is paired, scored on the same images, and its error is the fold-to-fold standard error, so a gain well inside it is not a gain.
 - **Latency:** the median of 50 calls after 10 warm-up calls at threshold 0.5, in milliseconds, for two call shapes: `predict` with one image, and `predict` with a list of eight images. A call covers preprocessing, the forward pass, mapping back and fusing. The eight-image time is divided by 8, so both settings are the time per image.
+- **Fusion version:** the AP, latency, cost breakdown, memory and steadiness figures on this page were measured on `rfdetr` 1.13.0 and its development builds, before the [fusion](#turn-it-on) described above, and were not measured again with it. The cookbooks install `rfdetr` 1.13.0, so a rerun uses the earlier fusion too.
 - **Recipes:** the shift sweep covers all nine sizes with 1, 2, 4, 6 and 8 views. The zoom and shift + zoom recipes and the runtime switches were measured for Nano, Small and Large, and the cost breakdown and memory for Atto to 2XLarge.
 
 The [cookbook](../../cookbooks/tta-latency-accuracy/) reruns the shift sweep, the two zoom recipes and both figures on your hardware. The shift plus zoom recipes, the stage timers, memory and the runtime switches come from the extended version of the same notebook at commit `e0131796`.
@@ -177,6 +178,7 @@ TF32 matrix multiplies (`torch.set_float32_matmul_precision("high")`) sped the c
 ## What Is Not Established
 
 - Behavior on a CPU, where views are not batched, and on a GPU other than the RTX PRO 6000.
+- AP and latency with the current fusion. The figures above come from an earlier one, which matched each detection against the highest-scoring member of a group.
 - Zoom and shift + zoom recipes for XLarge and 2XLarge, and mask AP for segmentation sizes other than Medium.
 - Zoom scales above 1.5, and whether the default zooms are the best choice for Medium.
 - A comparison with the sequential shift implementation that `develop` had before batching, and a padded zero-offset control that separates the effect of the larger canvas from the effect of the shift.
