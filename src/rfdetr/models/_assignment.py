@@ -46,6 +46,7 @@ import sys
 from collections import defaultdict
 
 import torch
+import torch.nn.functional as F  # noqa: N812
 from torch import Tensor
 
 #: Padded target counts are rounded up to a multiple of this where the solver compiles one kernel per count.
@@ -160,20 +161,22 @@ def _stack_padded(
         >>> _stack_padded([torch.ones(2, 3)], [1, 2], 2, 1, 2).shape
         torch.Size([2, 2, 2])
     """
-    offsets = [0]
-    for size in sizes:
-        offsets.append(offsets[-1] + size)
-
-    # Filled directly in problem order (layer, image, group) so the trailing reshape is a free
-    # view. Building it as [queries, images, targets] and permuting instead would force a full
-    # contiguous copy of the whole batch.
-    stacked = cost_matrices[0].new_zeros(len(cost_matrices), len(sizes), group_detr, group_width, max_size)
-    for layer_index, cost_matrix in enumerate(cost_matrices):
-        for image_index, size in enumerate(sizes):
-            if size:
-                block = cost_matrix[:, offsets[image_index] : offsets[image_index] + size]
-                stacked[layer_index, image_index, :, :, :size] = block.view(group_detr, group_width, size)
-    return stacked.reshape(-1, group_width, max_size)
+    # For every (image, padded column) slot, the compact column it reads; a padding slot reads the
+    # zero column appended below. Built on the host from `sizes`, so nothing waits for the device.
+    size_per_image = torch.tensor(sizes, dtype=torch.int64).unsqueeze(1)
+    first_column_per_image = size_per_image.cumsum(0) - size_per_image
+    column_in_block = torch.arange(max_size).unsqueeze(0)
+    source_columns = (
+        torch.where(column_in_block < size_per_image, first_column_per_image + column_in_block, sum(sizes))
+        .flatten()
+        .to(cost_matrices[0].device, non_blocking=True)
+    )
+    # One gather covers every layer and image without a Python loop over either, and moving the result
+    # into problem order (layer, image, group) copies it once more. On one L4, with up to 16 images and
+    # 60 targets, this still ran faster than one slice assignment per layer and image.
+    gathered = F.pad(torch.stack(cost_matrices), (0, 1)).index_select(2, source_columns)
+    shaped = gathered.view(len(cost_matrices), group_detr, group_width, len(sizes), max_size)
+    return shaped.permute(0, 3, 1, 2, 4).reshape(-1, group_width, max_size)
 
 
 def _assign_padded(

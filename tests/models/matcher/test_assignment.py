@@ -158,8 +158,8 @@ class TestStackPadded:
     def test_leaves_zero_size_image_as_an_all_zero_block(self) -> None:
         """An image with zero targets occupies its batch slot as an all-zero-cost problem.
 
-        The ``if size:`` guard skips writing into that slot entirely, relying on the buffer's own zero-initialization --
-        this pins that the resulting problem stays shaped and present in the batch rather than being silently dropped.
+        All of its columns are padding -- this pins that the resulting problem stays shaped and present in the batch
+        rather than being silently dropped.
         """
         cost_matrix = torch.tensor([[9.0, 9.0]])
         sizes = [0, 2]
@@ -168,6 +168,35 @@ class TestStackPadded:
 
         assert stacked.shape == (2, 1, 2)
         assert torch.equal(stacked[0], torch.zeros(1, 2))
+
+    @pytest.mark.parametrize(
+        ("sizes", "group_width", "group_detr", "max_size", "dtype"),
+        [
+            pytest.param([3, 1], 4, 1, 3, torch.float32, id="one-group"),
+            pytest.param([2, 0, 5], 6, 3, 5, torch.float32, id="groups-and-empty-image"),
+            pytest.param([3, 9], 16, 2, 16, torch.float32, id="wider-than-largest-image"),
+            pytest.param([4, 2], 5, 2, 4, torch.float16, id="half-precision"),
+            pytest.param([1, 3], 4, 2, 3, torch.float64, id="double-precision"),
+            pytest.param([0, 0], 4, 2, 2, torch.float32, id="no-targets"),
+        ],
+    )
+    def test_matches_a_slice_by_slice_fill(
+        self, sizes: list[int], group_width: int, group_detr: int, max_size: int, dtype: torch.dtype
+    ) -> None:
+        """Every layer, image and group block equals its own slice of that layer's costs, with zeros after it."""
+        torch.manual_seed(23)
+        cost_matrices = [torch.rand(group_width * group_detr, sum(sizes), dtype=dtype) for _ in range(3)]
+        expected = torch.zeros(len(cost_matrices), len(sizes), group_detr, group_width, max_size, dtype=dtype)
+        for layer_index, cost_matrix in enumerate(cost_matrices):
+            for image_index, block in enumerate(cost_matrix.split(sizes, dim=1)):
+                for group_index, group_block in enumerate(block.split(group_width, dim=0)):
+                    expected[layer_index, image_index, group_index, :, : sizes[image_index]] = group_block
+
+        stacked = _assignment._stack_padded(cost_matrices, sizes, group_width, group_detr, max_size)
+
+        assert stacked.dtype == dtype
+        assert stacked.is_contiguous()
+        assert torch.equal(stacked, expected.reshape(-1, group_width, max_size))
 
 
 class TestAssignPadded:
