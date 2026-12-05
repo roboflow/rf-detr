@@ -13,6 +13,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - `pyDeprecate>=0.12,<0.17` is now required, so that RF-DETR can be installed beside supervision releases after 0.32.3, which need `pyDeprecate>=0.14`. If another package pins `pyDeprecate` below 0.12, upgrade it together with RF-DETR. `supervision` releases before 0.30.8 do not accept `pyDeprecate` 0.12, so an installer picks 0.30.8 or later.
+- `[train]` requires `torch-hungarian>=0.2.0,<0.3.0` instead of `>=0.1.0,<0.2.0`. The matcher takes index pairs straight from the solver and skips the solver's input checks, which repeat the matcher's own finite-cost check. ([#1798](https://github.com/roboflow/rf-detr/pull/1798))
+    - An environment that also holds `torch-linear-assignment` must drop both and reinstall, because the two distributions own the same files: `pip uninstall torch-linear-assignment torch-hungarian`, then `pip install "torch-hungarian>=0.2.0,<0.3.0"`.
+    - On supported GPUs the solver compiles a kernel for each new padded target count, as 0.1.0 did, but a 0.2.0 compile takes longer and its time rises with the count up to 64 (on one L4: about 0.8 s at 1 target and 9.5 s at 64, under 1 s above 64, against about 0.5 s on 0.1.0).
+    - On those GPUs the matcher now rounds the padded target count up to a multiple of 8, so nearby counts share one kernel. On the same L4, compiling every count from 1 to 90 took 41 s, against 293 s without rounding and 47 s on 0.1.0. Stacking and solving one step at the rounded width took up to 0.1 ms longer at batch 4 and 0.3 ms longer at batch 16.
+    - On CUDA, the matcher now builds the padded batch with one gather over all matched layers and images instead of one slice assignment per layer and image. On one L4, stacking and solving one step took 0.06 to 1.74 ms less than with the slice assignments, on 16 shapes with 3 or 5 matched layers, batch 4 or 16 and 4 to 60 targets per image; for Nano (3 layers) that is under 0.1% of a training step at batch 4 and about 0.2% to 0.3% at batch 16. The rounded-width times in the point above were measured with the slice assignments. The gather holds about one more output batch in memory for a moment (about 80 MB at 5 layers, batch 16 and a padded width of 64, worked out from the shapes, not measured).
 
 ### Removed
 
