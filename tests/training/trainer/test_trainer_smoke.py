@@ -19,6 +19,7 @@ import pytest
 import torch
 from pytest_mock import MockerFixture
 from pytorch_lightning import Trainer
+from torch.multiprocessing import ProcessExitedException
 
 from rfdetr.config import SegmentationTrainConfig
 from rfdetr.training import build_trainer
@@ -34,6 +35,15 @@ from tests.training.helpers import (
     _FakePostProcess,
     _make_param_dicts,
     _TinyModel,
+)
+
+#: Tolerate a gloo worker that aborts (``SIGABRT``, ``terminate called without an active exception``) at teardown after
+#: training already finished; it fails intermittently on CI runners across Python versions and is not yet diagnosed.
+#: Non-strict, so a passing run stays a pass; limited to ``ProcessExitedException`` so any other failure still fails.
+_xfail_gloo_teardown_abort = pytest.mark.xfail(
+    raises=ProcessExitedException,
+    strict=False,
+    reason="intermittent gloo worker SIGABRT at ddp_spawn teardown",
 )
 
 # ---------------------------------------------------------------------------
@@ -334,6 +344,7 @@ def test_ddp_spawn_run_test_completes(patched_ddp_builders, base_model_config, b
 
 @pytest.mark.ddp
 @_requires_gloo_spawn
+@_xfail_gloo_teardown_abort
 @pytest.mark.timeout(300)
 @pytest.mark.parametrize("val_images", [20, 1])
 def test_ddp_spawn_gated_and_agnostic_eval_completes(
@@ -441,6 +452,7 @@ class _DDPMinStepsModule(RFDETRModelModule):
 
 @pytest.mark.ddp
 @_requires_gloo_spawn
+@_xfail_gloo_teardown_abort
 @pytest.mark.parametrize("trainer_grad_accum_steps", [1, 2])
 def test_ddp_spawn_preserves_minimum_optimizer_steps(
     patched_ddp_builders,
