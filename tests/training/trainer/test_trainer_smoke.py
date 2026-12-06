@@ -12,6 +12,7 @@ real dataset or GPU is required.
 Chapter 1 gate: these must pass before Chapter 2 begins.
 """
 
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -38,12 +39,14 @@ from tests.training.helpers import (
 )
 
 #: Tolerate a gloo worker that aborts (``SIGABRT``, ``terminate called without an active exception``) at teardown after
-#: training already finished; it fails intermittently on CI runners across Python versions and is not yet diagnosed.
-#: Non-strict, so a passing run stays a pass; limited to ``ProcessExitedException`` so any other failure still fails.
+#: training already finished; it fails intermittently on CI runners and is not yet diagnosed. Limited to Python 3.10,
+#: which is being dropped, and to ``ProcessExitedException``, so any other failure still fails. Non-strict, so a passing
+#: run stays a pass.
 _xfail_gloo_teardown_abort = pytest.mark.xfail(
+    condition=sys.version_info[:2] == (3, 10),
     raises=ProcessExitedException,
     strict=False,
-    reason="intermittent gloo worker SIGABRT at ddp_spawn teardown",
+    reason="intermittent gloo worker SIGABRT at ddp_spawn teardown on Python 3.10",
 )
 
 # ---------------------------------------------------------------------------
