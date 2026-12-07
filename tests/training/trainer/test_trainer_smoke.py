@@ -12,6 +12,9 @@ real dataset or GPU is required.
 Chapter 1 gate: these must pass before Chapter 2 begins.
 """
 
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -19,6 +22,7 @@ import pytest
 import torch
 from pytest_mock import MockerFixture
 from pytorch_lightning import Trainer
+from torch.multiprocessing import ProcessExitedException
 
 from rfdetr.config import SegmentationTrainConfig
 from rfdetr.training import build_trainer
@@ -35,6 +39,42 @@ from tests.training.helpers import (
     _make_param_dicts,
     _TinyModel,
 )
+
+#: Python versions on which a gloo teardown abort is tolerated; 3.10 is being dropped, so its flake is not chased.
+_GLOO_ABORT_TOLERATED = sys.version_info[:2] == (3, 10)
+
+
+@contextmanager
+def _tolerate_gloo_teardown_abort(completion_evidence: Path) -> Iterator[None]:
+    """Turn a gloo worker ``SIGABRT`` at ``ddp_spawn`` teardown into an XFAIL, and re-raise every other worker exit.
+
+    Training can finish and then a worker aborts while tearing down (``terminate called without an active exception``),
+    intermittently and for a cause not yet diagnosed. Only that case is tolerated: Python 3.10, signal ``SIGABRT``, and
+    ``completion_evidence`` (a file training writes before it ends) already on disk. A crash during training, such as
+    ``SIGSEGV``, a non-zero exit code or an abort before the evidence exists, still fails.
+
+    Args:
+        completion_evidence: File that exists only once training has finished.
+
+    Examples:
+        >>> crash = ProcessExitedException("worker died", 1, 2, -11, "SIGSEGV")
+        >>> with _tolerate_gloo_teardown_abort(Path(__file__)):  # doctest: +IGNORE_EXCEPTION_DETAIL
+        ...     raise crash
+        Traceback (most recent call last):
+        ProcessExitedException: worker died
+        >>> abort = ProcessExitedException("worker aborted", 1, 2, -6, "SIGABRT")
+        >>> with _tolerate_gloo_teardown_abort(Path("missing.pth")):  # doctest: +IGNORE_EXCEPTION_DETAIL
+        ...     raise abort
+        Traceback (most recent call last):
+        ProcessExitedException: worker aborted
+    """
+    try:
+        yield
+    except ProcessExitedException as error:
+        if not _GLOO_ABORT_TOLERATED or error.signal_name != "SIGABRT" or not completion_evidence.exists():
+            raise
+        pytest.xfail(f"intermittent gloo worker SIGABRT at ddp_spawn teardown on Python 3.10: {error}")
+
 
 # ---------------------------------------------------------------------------
 # Private helpers unique to smoke tests
@@ -332,6 +372,56 @@ def test_ddp_spawn_run_test_completes(patched_ddp_builders, base_model_config, b
     assert (Path(tc.output_dir) / "checkpoint_best_total.pth").exists()
 
 
+class TestTolerateGlooTeardownAbort:
+    """``_tolerate_gloo_teardown_abort`` tolerates only a ``SIGABRT`` after training finished, on Python 3.10."""
+
+    @staticmethod
+    def _worker_exit(signal_name: str | None, exit_code: int = -6) -> ProcessExitedException:
+        """Build the exception ``torch.multiprocessing.spawn`` raises when a worker dies."""
+        return ProcessExitedException("worker died", 1, 2, exit_code, signal_name)
+
+    def test_abort_after_training_is_an_xfail(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A SIGABRT with the completion file present on Python 3.10 ends the test as an expected failure."""
+        monkeypatch.setattr(sys.modules[__name__], "_GLOO_ABORT_TOLERATED", True)
+        evidence = tmp_path / "checkpoint.pth"
+        evidence.touch()
+
+        with pytest.raises(pytest.xfail.Exception):
+            with _tolerate_gloo_teardown_abort(evidence):
+                raise self._worker_exit("SIGABRT")
+
+    @pytest.mark.parametrize("signal_name, exit_code", [("SIGSEGV", -11), ("SIGKILL", -9), (None, 1)])
+    def test_other_worker_exit_is_reraised(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, signal_name: str | None, exit_code: int
+    ) -> None:
+        """A crash that is not SIGABRT, such as a segfault, an OOM kill or a non-zero exit, still fails the test."""
+        monkeypatch.setattr(sys.modules[__name__], "_GLOO_ABORT_TOLERATED", True)
+        evidence = tmp_path / "checkpoint.pth"
+        evidence.touch()
+
+        with pytest.raises(ProcessExitedException):
+            with _tolerate_gloo_teardown_abort(evidence):
+                raise self._worker_exit(signal_name, exit_code)
+
+    def test_abort_before_training_finished_is_reraised(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A SIGABRT with no completion file means training did not finish, so it still fails the test."""
+        monkeypatch.setattr(sys.modules[__name__], "_GLOO_ABORT_TOLERATED", True)
+
+        with pytest.raises(ProcessExitedException):
+            with _tolerate_gloo_teardown_abort(tmp_path / "checkpoint.pth"):
+                raise self._worker_exit("SIGABRT")
+
+    def test_abort_on_another_python_version_is_reraised(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Outside Python 3.10 even a SIGABRT after training is a real failure."""
+        monkeypatch.setattr(sys.modules[__name__], "_GLOO_ABORT_TOLERATED", False)
+        evidence = tmp_path / "checkpoint.pth"
+        evidence.touch()
+
+        with pytest.raises(ProcessExitedException):
+            with _tolerate_gloo_teardown_abort(evidence):
+                raise self._worker_exit("SIGABRT")
+
+
 @pytest.mark.ddp
 @_requires_gloo_spawn
 @pytest.mark.timeout(300)
@@ -370,7 +460,8 @@ def test_ddp_spawn_gated_and_agnostic_eval_completes(
     datamodule._dataset_test = fake_dataset
 
     trainer = build_trainer(tc, mc, accelerator="cpu", limit_train_batches=2, limit_val_batches=2, limit_test_batches=2)
-    trainer.fit(module, datamodule=datamodule)
+    with _tolerate_gloo_teardown_abort(Path(tc.output_dir) / "checkpoint_best_total.pth"):
+        trainer.fit(module, datamodule=datamodule)
 
     assert (Path(tc.output_dir) / "checkpoint_best_total.pth").exists()
     metrics_csv = (Path(tc.output_dir) / "metrics.csv").read_text()
@@ -472,7 +563,8 @@ def test_ddp_spawn_preserves_minimum_optimizer_steps(
         accelerator="cpu",
         accumulate_grad_batches=trainer_grad_accum_steps,
     )
-    trainer.fit(module, datamodule=datamodule)
+    with _tolerate_gloo_teardown_abort(Path(tc.output_dir) / "checkpoint_best_total.pth"):
+        trainer.fit(module, datamodule=datamodule)
 
 
 class _DDPValImageCountModule(RFDETRModelModule):

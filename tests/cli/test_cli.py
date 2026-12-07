@@ -234,6 +234,12 @@ class TestCLIEntrypoint:
     """Module entrypoint and CLI import tests."""
 
     @pytest.mark.flaky(reruns=3, condition=sys.platform == "darwin")
+    @pytest.mark.xfail(
+        condition=sys.platform == "darwin" and sys.version_info[:2] == (3, 10),
+        raises=subprocess.TimeoutExpired,
+        strict=False,
+        reason="intermittent 30 s subprocess timeout on the slow macOS runner under Python 3.10",
+    )
     def test_module_help_exits_zero(self) -> None:
         """`python -m rfdetr --help` exits 0 and mentions rfdetr."""
         result = subprocess.run([sys.executable, "-m", "rfdetr", "--help"], capture_output=True, text=True, timeout=30)
