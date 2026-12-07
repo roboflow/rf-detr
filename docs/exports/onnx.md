@@ -182,6 +182,10 @@ The [latency cookbook](../../cookbooks/measure-latency/) times ONNX Runtime FP32
 
 On Intel CPUs, [OpenVINO](openvino.md#measured-latency-on-an-x86-cpu) is also a measured route.
 
+!!! note "Re-export Atto, Femto and Pico after upgrading to `rfdetr_plus` 1.3.1"
+
+    `rfdetr_plus` 1.3.1 changes the graph that `model.export()` writes for these three models, to one that `rfdetr_plus` reports as faster on several runtimes. A file keeps the graph it was exported with, so export your ONNX files again, and rebuild the TensorRT engines and OpenVINO models made from them. Checkpoints do not change, and neither does `export_cpu_onnx()`. The Atto, Femto and Pico x86 CPU timings quoted on this page were measured with `rfdetr_plus` 1.3.0.
+
 ### Compact PE models on CPU
 
 Install `pip install "rfdetr-plus[onnx]"` to export Atto, Femto or Pico with ONNX Runtime's CPU operators. Export a released detector or reload a fine-tuned checkpoint to retain its trained weights, class head and resolution.

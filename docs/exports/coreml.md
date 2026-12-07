@@ -8,6 +8,10 @@ description: Export RF-DETR models directly to native CoreML (`.mlpackage`) for 
 
     Native CoreML export is **experimental and work-in-progress**. `dynamic_batch=True` is not supported — fixed shapes are required for reliable ANE / GPU scheduling. Export one `.mlpackage` per batch size instead.
 
+!!! warning "fp16 Femto and Pico need a fixed RF-DETR with `rfdetr_plus` 1.3.1"
+
+    With `rfdetr_plus` 1.3.1 and an RF-DETR release up to 1.13.0, a `coreml_precision="float16"` export of `RFDETRFemto` or `RFDETRPico` fails under the default compute units (`device="auto"`) with `Failed to build the model execution plan ... error code: -5` (Apple M4 Max, macOS 27.2.1, coremltools 9.0). float32, the default precision, and `RFDETRAtto` are not affected. RF-DETR releases after 1.13.0 trace these two models with the earlier channel order, so export the package again after you upgrade. To keep a package you already have, load it with `device="cpu_and_gpu"`. This is not the slow Femto plan described under [Measured Latency](#measured-latency-on-apple-silicon), which was seen with `rfdetr_plus` 1.2.0.
+
 !!! note "Not the same as the ExecuTorch CoreML backend"
 
     `format="coreml"` exports directly via `torch.export` + `coremltools` to a native `.mlpackage` (mlprogram, iOS 15 / macOS 12 or later; an fp16 bundle returns float32 outputs) — no ONNX and no ExecuTorch runtime involved. This is distinct from [`format="executorch", backend="coreml"`](executorch.md#coreml-backend-apple-neural-engine-fp16), which produces a `.pte` file for the ExecuTorch runtime. Passing both `format="coreml"` and `backend="coreml"` together does not fall through to the ExecuTorch delegate — `backend` is ignored (with a warning) and the native `.mlpackage` path always runs.
