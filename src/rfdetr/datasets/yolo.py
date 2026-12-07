@@ -1006,12 +1006,8 @@ def _usable_split_dir(candidate: Path, root: Path) -> bool:
     return candidate.is_dir() and _within_root(candidate, root)
 
 
-def _declared_split_images(root: Path, data_file: Path, split: str) -> tuple[Path | None, _ResolutionNotes]:
-    """Resolve the image directory a YAML declares for ``split``, ignoring labels.
-
-    Holds the ``path:`` base and containment rules that apply to any declared split. Format
-    detection needs the declared images on their own, so deriving the matching labels
-    directory is left to :func:`_parse_yaml_split_dirs`.
+def _declared_split_path(root: Path, data_file: Path, split: str) -> tuple[Path | None, _ResolutionNotes]:
+    """Join the image path a YAML declares for ``split`` onto its ``path:`` base, without checking it.
 
     Raises:
         OSError: File I/O failure reading ``data_file``.
@@ -1025,8 +1021,8 @@ def _declared_split_images(root: Path, data_file: Path, split: str) -> tuple[Pat
         split: One of ``"train"``, ``"val"``, or ``"test"``.
 
     Returns:
-        ``(images_dir, notes)`` when the YAML declares a directory that exists inside *root*,
-        otherwise ``(None, notes)``.
+        ``(declared_path, notes)``, or ``(None, ())`` when the YAML declares nothing for the split. The path may lie
+        outside *root* or not exist.
     """
     data = _load_yaml_mapping(data_file)
     declared_base = data.get("path")
@@ -1062,7 +1058,34 @@ def _declared_split_images(root: Path, data_file: Path, split: str) -> tuple[Pat
     if raw_path is None:
         return None, ()  # nothing declared for this split, so the base was never used
 
-    split_images = yaml_base / raw_path
+    return yaml_base / raw_path, base_notes
+
+
+def _declared_split_images(root: Path, data_file: Path, split: str) -> tuple[Path | None, _ResolutionNotes]:
+    """Resolve the image directory a YAML declares for ``split``, ignoring labels.
+
+    Holds the ``path:`` base and containment rules that apply to any declared split. Format
+    detection needs the declared images on their own, so deriving the matching labels
+    directory is left to :func:`_parse_yaml_split_dirs`.
+
+    Raises:
+        OSError: File I/O failure reading ``data_file``.
+        ValueError: Unexpected value type inside the YAML mapping.
+        TypeError: Unexpected type inside the YAML mapping.
+        yaml.YAMLError: Malformed YAML content.
+
+    Args:
+        root: Dataset root directory.
+        data_file: Path to ``data.yaml`` or ``data.yml``.
+        split: One of ``"train"``, ``"val"``, or ``"test"``.
+
+    Returns:
+        ``(images_dir, notes)`` when the YAML declares a directory that exists inside *root*,
+        otherwise ``(None, notes)``.
+    """
+    split_images, base_notes = _declared_split_path(root, data_file, split)
+    if split_images is None:
+        return None, ()
     # Path traversal guard: reject yaml-declared paths that escape
     # the dataset root (e.g. "../../other_project/val/images").
     if not _within_root(split_images, root):
@@ -1226,7 +1249,7 @@ def _resolve_yolo_split_dirs_with_notes(
         :func:`_resolve_yolo_split_dirs` instead.
 
     Raises:
-        ValueError: If the YAML declares a ``test`` split that cannot be resolved.
+        ValueError: If the YAML declares a ``test`` split inside the dataset root that cannot be resolved.
     """
     if split == "test" and data_file.exists():
         try:
@@ -1235,9 +1258,16 @@ def _resolve_yolo_split_dirs_with_notes(
             declared_test_path = None
         if declared_test_path is not None:
             result, notes = _resolve_split_from_yaml(root, data_file, split)
-            if result is None:
+            if result is not None:
+                return result, notes
+            try:
+                declared_test_images, _ = _declared_split_path(root, data_file, split)
+            except (OSError, ValueError, TypeError, yaml.YAMLError):
+                declared_test_images = None
+            # A declaration outside the root is ignored for every split, so it leaves the test split to the
+            # directory convention as well. Roboflow exports declare ``test: ../test/images``.
+            if declared_test_images is None or _within_root(declared_test_images, root):
                 raise ValueError(f"YOLO test split declared in {data_file} could not be resolved")
-            return result, notes
 
     result, notes = _resolve_split_from_yaml(root, data_file, split)
     if result is not None:
