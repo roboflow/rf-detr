@@ -167,6 +167,22 @@ GEOMETRIC_TRANSFORMS = {
     "Pad",
 } | HFLIP_TRANSFORM_NAMES
 
+# Transforms that resize the image. Albumentations scales their keypoints from the image origin, which is already
+# RF-DETR's continuous frame; its other geometric transforms map keypoints in pixel-index coordinates.
+_RESIZING_TRANSFORMS = frozenset(
+    {
+        "Resize",
+        "SmallestMaxSize",
+        "LongestMaxSize",
+        "CappedLongestMaxSize",
+        "RandomScale",
+        "RandomSizedCrop",
+        "RandomResizedCrop",
+        "RandomSizedBBoxSafeCrop",
+        "CropAndPad",
+    }
+)
+
 # Albumentations container/meta transforms that hold nested transforms
 ALBUMENTATIONS_CONTAINERS = frozenset({"OneOf", "SomeOf", "Sequential"})
 
@@ -229,6 +245,27 @@ def _is_geometric_transform(transform: alb.BasicTransform) -> bool:
     if hasattr(transform, "transforms"):
         return any(_is_geometric_transform(t) for t in transform.transforms)
     return False
+
+
+def _resizes_image(transform: alb.BasicTransform) -> bool:
+    """Return True if transform (or any nested transform) is listed in ``_RESIZING_TRANSFORMS``.
+
+    Args:
+        transform: Albumentations transform or container to inspect.
+
+    Returns:
+        ``True`` if the transform scales keypoints from the image origin; ``False`` otherwise.
+
+    Examples:
+        >>> from albumentations import HorizontalFlip, OneOf, Resize
+        >>> _resizes_image(HorizontalFlip())
+        False
+        >>> _resizes_image(OneOf([HorizontalFlip(), Resize(height=8, width=8)]))
+        True
+    """
+    if type(transform).__name__ in _RESIZING_TRANSFORMS:
+        return True
+    return any(_resizes_image(child) for child in getattr(transform, "transforms", None) or [])
 
 
 def _build_albu_transform(name: str, params: dict[str, Any]) -> alb.BasicTransform:
@@ -493,6 +530,9 @@ class AlbumentationsWrapper:
         self._is_geometric = _is_geometric_transform(transform)
         self._keypoint_flip_pairs = list(keypoint_flip_pairs or [])
         self._uses_execution_log = False
+        # RF-DETR keypoints are continuous (a horizontal flip maps x to width - x); Albumentations uses pixel-index
+        # coordinates (width - 1 - x) except when resizing.
+        self._keypoint_shift = 0.0 if _resizes_image(transform) else 0.5
 
         if self._is_geometric:
             # Wrap geometric transform with bbox handling capabilities
@@ -786,6 +826,7 @@ class AlbumentationsWrapper:
         keypoints_np: NDArray[Any],
         flip_pairs: list[int] | None = None,
         did_flip: bool = False,
+        keypoint_shift: float = 0.0,
     ) -> Tensor:
         """Rebuild transformed keypoints and keep them synchronized with kept boxes.
 
@@ -798,6 +839,7 @@ class AlbumentationsWrapper:
                 ``(flip_pairs[i], flip_pairs[i+1])`` names two joints that are
                 left/right mirrors of each other (e.g., left_eye, right_eye).
             did_flip: Whether a horizontal flip was applied this step.
+            keypoint_shift: Offset added to the Albumentations keypoints to undo the shift applied before the transform.
 
         Returns:
             Keypoint tensor of shape ``(len(kept_idxs), K, 3)``.
@@ -812,23 +854,18 @@ class AlbumentationsWrapper:
             inst_ids = augmented.get("keypoint_instance_ids", [])
             pt_ids = augmented.get("keypoint_point_ids", [])
             visible = augmented.get("keypoint_visibility", [])
-            xy = np.asarray([(float(p[0]), float(p[1])) for p in albu_kps], dtype=np.float32)
+            xy = np.asarray([(float(p[0]), float(p[1])) for p in albu_kps], dtype=np.float32) + keypoint_shift
+            # A point on an image edge stays visible even when float32 rounding puts it just outside.
+            xy_inside = np.clip(xy, 0, [width, height])
+            inside = (np.abs(xy - xy_inside) < 1e-3).all(axis=1)
             inst = np.array([kept_position_by_idx.get(int(ii), -1) for ii in inst_ids], dtype=np.intp)
             ptid = np.array([int(p) for p in pt_ids], dtype=np.intp)
             vis = np.asarray([float(v) for v in visible], dtype=np.float32)
-            valid = (
-                (inst >= 0)
-                & (ptid >= 0)
-                & (ptid < num_keypoints)
-                & (vis > 0)
-                & (xy[:, 0] >= 0)
-                & (xy[:, 0] < width)
-                & (xy[:, 1] >= 0)
-                & (xy[:, 1] < height)
-            )
+            valid = (inst >= 0) & (ptid >= 0) & (ptid < num_keypoints) & (vis > 0) & inside
             valid_idx = np.where(valid)[0]
             if len(valid_idx) > 0:
-                keypoints_out[inst[valid_idx], ptid[valid_idx]] = np.column_stack([xy[valid_idx], vis[valid_idx]])
+                keypoints_out[inst[valid_idx], ptid[valid_idx], :2] = xy_inside[valid_idx]
+                keypoints_out[inst[valid_idx], ptid[valid_idx], 2] = vis[valid_idx]
 
         result = torch.as_tensor(keypoints_out, dtype=torch.float32)
 
@@ -880,6 +917,7 @@ class AlbumentationsWrapper:
             keypoints_np,
             flip_pairs=self._keypoint_flip_pairs,
             did_flip=did_flip,
+            keypoint_shift=self._keypoint_shift,
         )
 
     @staticmethod
@@ -1062,7 +1100,9 @@ class AlbumentationsWrapper:
         if masks_list is not None and len(masks_list) > 0:
             transform_kwargs["masks"] = masks_list
         if keypoints_np is not None:
-            transform_kwargs.update(self._build_albu_keypoints(keypoints_np, idxs))
+            transform_kwargs.update(
+                self._build_albu_keypoints(keypoints_np - [self._keypoint_shift, self._keypoint_shift, 0.0], idxs)
+            )
         else:
             transform_kwargs.update(
                 {

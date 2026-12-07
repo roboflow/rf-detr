@@ -152,7 +152,7 @@ class TestAlbumentationsWrapper:
         )
 
     def test_horizontal_flip_transforms_keypoint_coordinates(self):
-        """Horizontal flip mirrors keypoint coordinates using Albumentations geometry."""
+        """Horizontal flip mirrors keypoints in continuous coordinates, like the boxes."""
         import albumentations as alb
 
         wrapper = AlbumentationsWrapper(alb.HorizontalFlip(p=1.0))
@@ -173,10 +173,64 @@ class TestAlbumentationsWrapper:
         )
         torch.testing.assert_close(
             transformed["keypoints"],
-            torch.tensor([[[89.0, 5.0, 2.0], [69.0, 25.0, 2.0], [0.0, 0.0, 0.0]]]),
+            torch.tensor([[[90.0, 5.0, 2.0], [70.0, 25.0, 2.0], [0.0, 0.0, 0.0]]]),
             rtol=1e-4,
             atol=1e-6,
         )
+
+    @pytest.mark.parametrize(
+        "transform_name,transform_kwargs",
+        [
+            pytest.param("HorizontalFlip", {}, id="horizontal-flip"),
+            pytest.param("VerticalFlip", {}, id="vertical-flip"),
+            pytest.param("Transpose", {}, id="transpose"),
+            pytest.param("RandomRotate90", {}, id="rotate-90"),
+            pytest.param("Rotate", {"limit": (180, 180)}, id="rotate-180"),
+        ],
+    )
+    def test_keypoint_stays_on_pixel(self, transform_name: str, transform_kwargs: dict[str, Any]) -> None:
+        """A keypoint at the centre of a pixel stays at the centre of that pixel."""
+        import albumentations as alb
+
+        wrapper = AlbumentationsWrapper(getattr(alb, transform_name)(p=1.0, **transform_kwargs))
+        image = np.zeros((7, 10, 3), dtype=np.uint8)
+        image[2, 3] = 255
+        target = {
+            "boxes": torch.tensor([[3.0, 2.0, 4.0, 3.0]]),
+            "labels": torch.tensor([1]),
+            "keypoints": torch.tensor([[[3.5, 2.5, 2.0]]]),
+        }
+
+        transformed_image, transformed = wrapper(Image.fromarray(image), target)
+
+        rows, columns = np.nonzero(np.asarray(transformed_image)[..., 0] > 127)
+        expected = torch.tensor([[[columns.item() + 0.5, rows.item() + 0.5, 2.0]]])
+        torch.testing.assert_close(transformed["keypoints"], expected, rtol=0, atol=1e-4)
+
+    @pytest.mark.parametrize(
+        "transform_name,transform_kwargs,expected",
+        [
+            pytest.param("HorizontalFlip", {}, [[10.0, 0.0, 2.0], [0.0, 7.0, 2.0]], id="horizontal-flip"),
+            pytest.param("VerticalFlip", {}, [[0.0, 7.0, 2.0], [10.0, 0.0, 2.0]], id="vertical-flip"),
+            pytest.param("Resize", {"height": 11, "width": 23}, [[0.0, 0.0, 2.0], [23.0, 11.0, 2.0]], id="resize"),
+        ],
+    )
+    def test_keypoint_on_image_edge_stays_visible(
+        self, transform_name: str, transform_kwargs: dict[str, int], expected: list[list[float]]
+    ) -> None:
+        """Keypoints on the image corners stay visible."""
+        import albumentations as alb
+
+        wrapper = AlbumentationsWrapper(getattr(alb, transform_name)(p=1.0, **transform_kwargs))
+        target = {
+            "boxes": torch.tensor([[0.0, 0.0, 10.0, 7.0]]),
+            "labels": torch.tensor([1]),
+            "keypoints": torch.tensor([[[0.0, 0.0, 2.0], [10.0, 7.0, 2.0]]]),
+        }
+
+        _, transformed = wrapper(Image.new("RGB", (10, 7)), target)
+
+        torch.testing.assert_close(transformed["keypoints"], torch.tensor([expected]))
 
     @pytest.mark.parametrize("num_instances", [0, 1, 2])
     def test_horizontal_flip_with_keypoint_flip_pairs_handles_ndarray_bboxes(self, num_instances):
@@ -232,10 +286,10 @@ class TestAlbumentationsWrapper:
         _, transformed = wrapper(image, target)
 
         kp = transformed["keypoints"][0]  # shape [2, 3]
-        # After HFlip (W=100): kp0→x=89, kp1→x=19. After swap: slot0 gets kp1's flipped x=19,
-        # slot1 gets kp0's flipped x=89. Without swap the ordering would be inverted (89 > 19).
-        torch.testing.assert_close(kp[0, 0], torch.tensor(19.0), rtol=1e-4, atol=1e-6)
-        torch.testing.assert_close(kp[1, 0], torch.tensor(89.0), rtol=1e-4, atol=1e-6)
+        # After HFlip (W=100): kp0→x=90, kp1→x=20. After swap: slot0 gets kp1's flipped x=20,
+        # slot1 gets kp0's flipped x=90. Without swap the ordering would be inverted (90 > 20).
+        torch.testing.assert_close(kp[0, 0], torch.tensor(20.0), rtol=1e-4, atol=1e-6)
+        torch.testing.assert_close(kp[1, 0], torch.tensor(90.0), rtol=1e-4, atol=1e-6)
 
     @_requires_square_symmetry
     def test_square_symmetry_explicit_pairs_keeps_instances_aligned(self, monkeypatch):
@@ -288,8 +342,8 @@ class TestAlbumentationsWrapper:
             transformed["keypoints"],
             torch.tensor(
                 [
-                    [[71.0, 20.0, 2.0], [87.0, 10.0, 2.0], [0.0, 0.0, 0.0]],
-                    [[14.0, 35.0, 2.0], [34.0, 15.0, 2.0], [0.0, 0.0, 0.0]],
+                    [[72.0, 20.0, 2.0], [88.0, 10.0, 2.0], [0.0, 0.0, 0.0]],
+                    [[15.0, 35.0, 2.0], [35.0, 15.0, 2.0], [0.0, 0.0, 0.0]],
                 ]
             ),
         )
@@ -341,7 +395,7 @@ class TestAlbumentationsWrapper:
             expected_image = np.fliplr(image_array)
             expected_boxes = torch.tensor([[10.0, 5.0, 95.0, 45.0]])
             expected_keypoints = torch.tensor(
-                [[[19.0, 30.0, 1.0], [89.0, 10.0, 2.0], [0.0, 0.0, 0.0], [79.0, 15.0, 2.0], [49.0, 20.0, 2.0]]]
+                [[[20.0, 30.0, 1.0], [90.0, 10.0, 2.0], [0.0, 0.0, 0.0], [80.0, 15.0, 2.0], [50.0, 20.0, 2.0]]]
             )
         else:
             expected_image = image_array
@@ -380,7 +434,7 @@ class TestAlbumentationsWrapper:
 
         expected_image = np.flipud(image_array) if scenario == "vary-d4-elements" else image_array
         expected_keypoints = (
-            torch.tensor([[[10.0, 39.0, 2.0], [80.0, 19.0, 1.0], [0.0, 0.0, 0.0]]])
+            torch.tensor([[[10.0, 40.0, 2.0], [80.0, 20.0, 1.0], [0.0, 0.0, 0.0]]])
             if scenario == "vary-d4-elements"
             else target["keypoints"]
         )
@@ -422,7 +476,7 @@ class TestAlbumentationsWrapper:
         torch.testing.assert_close(transformed["boxes"], torch.tensor([[10.0, 5.0, 95.0, 45.0]]))
         torch.testing.assert_close(
             transformed["keypoints"],
-            torch.tensor([[[19.0, 30.0, 1.0], [89.0, 10.0, 2.0]]]),
+            torch.tensor([[[20.0, 30.0, 1.0], [90.0, 10.0, 2.0]]]),
             rtol=0,
             atol=0,
         )
@@ -454,7 +508,7 @@ class TestAlbumentationsWrapper:
         else:
             expected_image = np.fliplr(image_array)
             expected_boxes = torch.tensor([[10.0, 5.0, 95.0, 45.0]])
-            expected_keypoints = torch.tensor([[[19.0, 30.0, 1.0], [89.0, 10.0, 2.0], [0.0, 0.0, 0.0]]])
+            expected_keypoints = torch.tensor([[[20.0, 30.0, 1.0], [90.0, 10.0, 2.0], [0.0, 0.0, 0.0]]])
         np.testing.assert_array_equal(np.asarray(transformed_image), expected_image)
         torch.testing.assert_close(transformed["boxes"], expected_boxes)
         torch.testing.assert_close(transformed["labels"], target["labels"])
@@ -487,7 +541,7 @@ class TestAlbumentationsWrapper:
 
         torch.testing.assert_close(
             transformed["keypoints"],
-            torch.tensor([[[19.0, 19.0, 2.0], [89.0, 39.0, 2.0], [49.0, 29.0, 1.0]]]),
+            torch.tensor([[[20.0, 20.0, 2.0], [90.0, 40.0, 2.0], [50.0, 30.0, 1.0]]]),
             rtol=1e-4,
             atol=1e-6,
         )
@@ -504,7 +558,7 @@ class TestAlbumentationsWrapper:
             pytest.param(
                 "VerticalFlip",
                 {"p": 1.0},
-                torch.tensor([[[10.0, 39.0, 2.0], [80.0, 19.0, 2.0]]]),
+                torch.tensor([[[10.0, 40.0, 2.0], [80.0, 20.0, 2.0]]]),
                 id="vertical-flip",
             ),
             pytest.param(
