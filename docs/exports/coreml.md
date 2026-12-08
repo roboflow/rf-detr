@@ -10,7 +10,7 @@ description: Export RF-DETR models directly to native CoreML (`.mlpackage`) for 
 
 !!! warning "fp16 Femto and Pico need a fixed RF-DETR with `rfdetr_plus` 1.3.1"
 
-    With `rfdetr_plus` 1.3.1 and an RF-DETR release up to 1.13.0, a `coreml_precision="float16"` export of `RFDETRFemto` or `RFDETRPico` fails under the default compute units (`device="auto"`) with `Failed to build the model execution plan ... error code: -5` (Apple M4 Max, macOS 27.2.1, coremltools 9.0). float32, the default precision, and `RFDETRAtto` are not affected. RF-DETR releases after 1.13.0 trace these two models with the earlier channel order, so export the package again after you upgrade. To keep a package you already have, load it with `device="cpu_and_gpu"`. This is not the slow Femto plan described under [Measured Latency](#measured-latency-on-apple-silicon), which was seen on macOS 26.7.1 with `rfdetr_plus` 1.2.0.
+    With `rfdetr_plus` 1.3.1 and an RF-DETR release up to 1.13.0, a `coreml_precision="float16"` export of `RFDETRFemto` or `RFDETRPico` fails under the default compute units (`device="auto"`) with `Failed to build the model execution plan ... error code: -5` (Apple M4 Max, macOS 27.2.1, coremltools 9.0). float32, the default precision, and `RFDETRAtto` are not affected. RF-DETR 1.13.1 and later trace these two models with the earlier channel order, so export the package again after you upgrade. To keep a package you already have, load it with `device="cpu_and_gpu"`. This is not the slow Femto plan described under [Measured Latency](#measured-latency-on-apple-silicon), which was seen on macOS 26.7.1 with `rfdetr_plus` 1.2.0.
 
 !!! note "Not the same as the ExecuTorch CoreML backend"
 
@@ -68,7 +68,7 @@ model.export(format="coreml", coreml_precision="float16")
 
     RF-DETR's two-stage encoder picks its queries with a `topk` over the encoder tokens' class scores. CoreML's fp32 arithmetic differs from eager PyTorch's in the last bits — measured at up to 1e-5 on a ranking score — so when two neighbouring scores sit closer together than that, the two can rank them in opposite order and run the decoder on a slightly different set of queries. Every raw output then shifts, by ~1e0 on logits, on an export that otherwise tracks eager to ~1e-4. This repo's own parity tests require a 1e-4 gap between neighbouring top-k scores before they compare raw tensors at all.
 
-    This is a property of the ranking, not a conversion error, and it is not specific to `format="coreml"`: any runtime whose arithmetic differs from eager in the last bits can trip it, and fp16 — the ExecuTorch CoreML delegate, or `coreml_precision="float16"` — makes it more likely, not less. Detections comfortably above a confidence threshold survive it: on one pretrained `RFDETRSmall` image at threshold 0.5 (Apple M3 Pro, coremltools 9.0, default `ComputeUnit.ALL`) the two agree on every detection, within 1.1e-4 on scores and 0.005 px on boxes. A detection sitting *on* the threshold can still cross it, since a swap was measured to move post-processed scores by up to 1.2e-3. Compare **post-processed detections**, not raw tensors, when validating an export.
+    This is a property of the ranking, not a conversion error, and it is not specific to `format="coreml"`: any runtime whose arithmetic differs from eager in the last bits can trip it, and fp16 — the ExecuTorch CoreML delegate, or `coreml_precision="float16"` — makes it more likely, not less. On one pretrained `RFDETRSmall` image at threshold 0.5 (Apple M3 Pro, coremltools 9.0, default `ComputeUnit.ALL`) the two agree on every detection, within 1.1e-4 on scores and 0.005 px on boxes. A detection sitting *on* the threshold can still cross it, since a swap was measured to move post-processed scores by up to 1.2e-3. Compare **post-processed detections**, not raw tensors, when validating an export.
 
 ## Predict with RFDETRInference
 
@@ -173,7 +173,7 @@ On this M3 Pro, with this one model: **fp32 belongs on the GPU, fp16 on the ANE 
 
 The ANE pays for that at load: compiling an fp16 RFDETRNano for it takes about 5 s on first load, against about 0.5 s for the GPU or CPU path (subsequent loads of the same bundle are cached by the system). For a process that runs a handful of images and exits, the GPU is the better trade.
 
-**fp16 keeps the accuracy.** On COCO val2017 (all 5000 images, pretrained `RFDETRNano`, same decoding for all rows, Apple M3 Pro):
+**fp16 kept the accuracy of `RFDETRNano`.** On COCO val2017 (all 5000 images, pretrained `RFDETRNano`, same decoding for all rows, Apple M3 Pro):
 
 | Precision                   | mAP@[.5:.95] | mAP@.5 |
 | --------------------------- | ------------ | ------ |
@@ -183,6 +183,16 @@ The ANE pays for that at load: compiling an fp16 RFDETRNano for it takes about 5
 | Core ML fp16, `CPU_AND_GPU` | 48.0         | 67.1   |
 
 The fp16 bundle is an iOS 15 program on purpose. An iOS 16 program runs `resample` on the Neural Engine in fp16, and that moved mAP down by about 3 points (45.1) while the same bundle was fine on the GPU or CPU; as an iOS 15 program that op stays off the ANE. Validate an fp16 bundle on your own data before shipping it.
+
+**Not every size keeps it under the default compute units.** The [COCO accuracy cookbook](../../cookbooks/coco-accuracy/) scored `RFDETRAtto`, `RFDETRFemto` and `RFDETRPico` on all 5000 val2017 images. Against eager PyTorch fp32, fp16 with `device="auto"` lost 0.6 AP on Atto and 0.1 AP on Femto. With `device="cpu_and_gpu"` the same fp16 package stayed within 0.02 AP for all three sizes, and fp32 stayed within 0.01 AP with either setting.
+
+| Model | eager PyTorch fp32, mAP@[.5:.95] | Core ML fp16, `device="auto"`, mAP@[.5:.95] | Core ML fp16, `device="cpu_and_gpu"`, mAP@[.5:.95] |
+| ----- | -------------------------------- | ------------------------------------------- | -------------------------------------------------- |
+| Atto  | 30.7                             | 30.1                                        | 30.7                                               |
+| Femto | 37.6                             | 37.5                                        | 37.6                                               |
+| Pico  | 41.7                             | 41.7                                        | 41.7                                               |
+
+Apple M4 Max, macOS 27.2.1, `rfdetr` 1.13.0 with the FP16 Femto and Pico fix described at the top of this page, `rfdetr_plus` 1.3.1, `torch` 2.14.0, coremltools 9.0, faster-coco-eval 1.8.1, 2026-12-08 UTC. A second run gave the same values, and so did the fp16 Femto and Pico rows with `rfdetr_plus` 1.2.0.
 
 **The fallback boundary, at fp16.** An fp16 RF-DETR graph is almost entirely ANE-eligible. The exceptions are the two-stage query selection — `topk`, and the `expand_dims`/`tile`/`gather_along_axis` that consume its indices — plus the deformable-attention sampling (`resample`) with the `cast` ops beside it, which Core ML runs on the CPU. Measured with `MLComputePlan` under `CPU_AND_NE`:
 
