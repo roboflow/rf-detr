@@ -262,6 +262,12 @@ _MODULE_MOVE_LOCKS: WeakKeyDictionary[Any, threading.Lock] = WeakKeyDictionary()
 #: instead of silently ignoring them as other unknown keyword arguments.
 _SOURCE_PREDICT_OPTIONS = frozenset({"stream", "batch", "vid_stride", "stream_buffer"})
 
+#: Strategies whose ranks can agree on one ``batch_size="auto"`` value inside Lightning setup. A multi-GPU run with any
+#: other strategy is sized by the launching process before its workers start, without coordinating the ranks.
+_COORDINATED_AUTO_BATCH_STRATEGIES = frozenset(
+    {"auto", "ddp", "ddp_find_unused_parameters_true", "ddp_find_unused_parameters_false"}
+)
+
 
 def _rewrite_for_mps_prediction(model: torch.nn.Module, *, fold_layer_scales: bool) -> None:
     """Prepare a prediction-only model for MPS: fused deformable sampling and, optionally, folded LayerScale.
@@ -629,15 +635,17 @@ def _prepare_run_config(
         selected_devices = config.devices if _devices is None else _devices
         selected_accelerator = config.accelerator if _accelerator is None else _accelerator
         if config.num_nodes > 1 or _requests_multiple_devices(selected_devices, selected_accelerator):
-            if config.strategy.strip().lower() not in ("auto", "ddp"):
-                raise RuntimeError(
-                    "Distributed batch_size='auto' requires strategy='auto' or 'ddp'; "
-                    "for spawn or other strategies, set an explicit integer batch_size."
-                )
-            _require_cuda_auto_batch(selected_accelerator)
-            # Lightning must initialize DDP before ranks can agree on the probe result.
-            detector.model_config.model_name = type(detector).__name__
-            return config, _accelerator, _devices
+            if config.strategy.strip().lower() in _COORDINATED_AUTO_BATCH_STRATEGIES:
+                _require_cuda_auto_batch(selected_accelerator)
+                # Lightning must initialize DDP before ranks can agree on the probe result.
+                detector.model_config.model_name = type(detector).__name__
+                return config, _accelerator, _devices
+            logger.warning(
+                "[auto-batch] strategy=%r: sizing the batch without coordinating the ranks. Spawned workers all use "
+                "the size measured on the first selected GPU; ranks started by a launcher each measure their own and "
+                "can differ. Use strategy='auto' or 'ddp' to agree on one size, or set an integer batch_size.",
+                config.strategy,
+            )
         # The probe sizes the batch from one GPU's memory, so it runs on the GPU this process trains on: the run's
         # devices entry at this process's local rank. The current CUDA device is no guide, because Lightning switches
         # to the training GPU only inside trainer.fit(); here it is still cuda:0 in every process, so

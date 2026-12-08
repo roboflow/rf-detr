@@ -1408,7 +1408,9 @@ class KorniaPreResize:
         image_tensor = functional.to_dtype(functional.to_image(image), torch.float32, scale=True).unsqueeze(0)
         height, width = image_tensor.shape[-2:]
         boxes, valid = collate_boxes([target], image_tensor.device)
-        masks = collate_masks([target], image_tensor.device, valid.shape[1], height, width)
+        # A detection target has no masks, and a plane per box would cost a full-resolution float image each.
+        mask_count = valid.shape[1] if "masks" in target else 0
+        masks = collate_masks([target], image_tensor.device, mask_count, height, width)
         # Kornia needs at least one mask channel, even for detection or an empty image.
         padding = torch.zeros(1, 1, height, width, dtype=torch.float32, device=image_tensor.device)
         inputs = [image_tensor, boxes - 0.5, torch.cat((masks, padding), dim=1)]
