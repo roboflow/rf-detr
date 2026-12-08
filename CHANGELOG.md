@@ -20,6 +20,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- `plot_metrics` keeps per-class AP curves in the AP@0.50:0.95 panel. A class name containing a metric word such as `loss`, `F1`, `precision`, `recall` or `mAR` sent its `val/AP/<class name>` column to the loss, F1 or AR panel. ([#1813](https://github.com/roboflow/rf-detr/pull/1813))
+
 - `get_image_list`, `select_coco_val_ids` and `fetch_coco_val2017` read the COCO annotation file as UTF-8 instead of with the locale encoding of the host. A dataset with non-ASCII category or file names raised `UnicodeDecodeError` on a host whose locale is not UTF-8, or came back with the wrong characters in its file names on Windows. ([#1794](https://github.com/roboflow/rf-detr/pull/1794))
 
 - When a best checkpoint is produced, `model.train()` leaves its weights in memory, so `predict()`, `export()` and `evaluate()` right after training use the model the best validation metric describes. Without `run_test=True` they used the weights training ended with, by default the final EMA average, which after an early stop come from past the best epoch. The final EMA weights stay on disk as `last_ema.pth`. ([#1786](https://github.com/roboflow/rf-detr/pull/1786))
