@@ -51,7 +51,7 @@ def test_archived_page_gets_archived_wording(injector: ModuleType, gh_pages: Pat
 def test_develop_page_gets_develop_wording(injector: ModuleType, gh_pages: Path) -> None:
     injector.patch_tree(gh_pages)
     page = (gh_pages / "develop" / "index.html").read_text(encoding="utf-8")
-    assert "unreleased development version" in page
+    assert "in-development version" in page
 
 
 def test_latest_page_is_never_patched(injector: ModuleType, gh_pages: Path) -> None:

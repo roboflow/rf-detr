@@ -1283,31 +1283,51 @@ def test_distributed_auto_batch_reports_any_rank_failure(mocker: MockerFixture, 
     assert trainer.accumulate_grad_batches == 1
 
 
-@pytest.mark.parametrize("strategy", ["ddp_spawn", "ddp_notebook"])
-def test_auto_batch_rejects_spawned_multi_gpu_before_probe(
+@pytest.mark.parametrize("strategy", ["ddp_spawn", "ddp_notebook", "ddp_spawn_find_unused_parameters_true"])
+def test_auto_batch_sizes_spawned_multi_gpu_in_launching_process(
     mocker: MockerFixture, tmp_path: Path, strategy: str
 ) -> None:
-    """Spawn workers cannot measure their own GPU before their parent has resolved auto batch sizing."""
+    """A multi-GPU spawn run gets one batch size before its workers start, with a warning that ranks do not agree."""
     detector = MagicMock()
     detector.model_config = RFDETRBaseConfig(pretrain_weights=None, num_classes=3, device="cpu")
     detector.model = SimpleNamespace(model=torch.nn.Linear(1, 1))
-    detector.get_train_config.return_value = TrainConfig(
-        dataset_dir=None, output_dir=str(tmp_path), batch_size="auto", devices=2, strategy=strategy
-    )
+    config = TrainConfig(dataset_dir=None, output_dir=str(tmp_path), batch_size="auto", devices=2, strategy=strategy)
+    detector.get_train_config.return_value = config
     mocker.patch("torch.cuda.device_count", return_value=2)
-    probe = mocker.patch("rfdetr.training.auto_batch._auto_batch_probe_device", return_value=torch.device("cuda", 0))
+    mocker.patch("rfdetr.training.auto_batch._auto_batch_probe_device", return_value=torch.device("cuda", 0))
     mocker.patch("rfdetr.detr._locked_move")
     mocker.patch("torch.cuda.device")
-    mocker.patch("rfdetr.training.auto_batch.resolve_auto_batch_config")
+    resolve = mocker.patch("rfdetr.training.auto_batch.resolve_auto_batch_config")
+    resolve.return_value = AutoBatchResult(6, 2, 12, "GPU")
+    warning = mocker.patch("rfdetr.detr.logger.warning")
 
-    with pytest.raises(RuntimeError, match="spawn"):
-        _prepare_run_config(detector)
+    _prepare_run_config(detector)
 
-    probe.assert_not_called()
+    resolve.assert_called_once()
+    assert (config.batch_size, config.grad_accum_steps) == (6, 2)
+    assert "without coordinating" in warning.call_args.args[0]
+
+
+@pytest.mark.parametrize("strategy", ["ddp_find_unused_parameters_true", "ddp_find_unused_parameters_false"])
+def test_auto_batch_defers_ddp_flag_variants_to_lightning(mocker: MockerFixture, tmp_path: Path, strategy: str) -> None:
+    """A DDP strategy that only sets unused-parameter search leaves sizing to the ranks, like plain DDP."""
+    detector = MagicMock()
+    detector.model_config = RFDETRBaseConfig(pretrain_weights=None, num_classes=3, device="cpu")
+    config = TrainConfig(dataset_dir=None, output_dir=str(tmp_path), batch_size="auto", devices=2, strategy=strategy)
+    detector.get_train_config.return_value = config
+    mocker.patch("torch.cuda.is_available", return_value=True)
+    mocker.patch("pytorch_lightning.accelerators.XLAAccelerator.is_available", return_value=False)
+    mocker.patch("torch.cuda.device_count", return_value=2)
+    resolve = mocker.patch("rfdetr.training.auto_batch.resolve_auto_batch_config")
+
+    _prepare_run_config(detector)
+
+    resolve.assert_not_called()
+    assert config.batch_size == "auto"
 
 
 def test_auto_batch_allows_single_device_spawn(mocker: MockerFixture, tmp_path: Path) -> None:
-    """The spawn refusal leaves single-device automatic sizing available."""
+    """A single-device spawn run keeps automatic sizing in the launching process."""
     detector = MagicMock()
     detector.model_config = RFDETRBaseConfig(pretrain_weights=None, num_classes=3, device="cpu")
     detector.model = SimpleNamespace(model=torch.nn.Linear(1, 1))

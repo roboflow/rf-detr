@@ -105,7 +105,7 @@ The configuration with the lowest end-to-end latency for each size on an Apple M
 
 !!! warning "These Apple rows did not reproduce on macOS 27.2.1"
 
-    The table is from macOS 26.7.1 (2026-11-13). Reruns on the same M4 Max with macOS 27.2.1 (2026-12-08) gave slower PyTorch inductor times for Femto, Pico and Nano, lower CoreML and TorchScript times for Atto, lower CoreML FP32 and CoreML GPU times for Nano to Medium, and about 6 ms for Femto with CoreML FP16. The cause is not established and the table is due for a new measurement, so measure on your own device before you choose a configuration.
+    The table is from macOS 26.7.1 (2026-11-13). Reruns on the same M4 Max with macOS 27.2.1 (2026-12-08) gave slower PyTorch inductor times for Femto, Pico and Nano, lower CoreML and TorchScript times for Atto, lower CoreML FP32 and CoreML GPU times for Nano to Medium, and about 6 ms for Femto with CoreML FP16. The published CoreML times for Nano, Small and Medium were also higher than those of a second full run on macOS 26.7.1 the same day, so the macOS update does not explain all of the gap. The cause is not established and the table is due for a new measurement, so measure on your own device before you choose a configuration.
 
 <!-- COPIES: every number comes from the results table of docs/cookbooks/measure-latency.ipynb (HARDWARE = "apple", one run, provenance in docs/learn/run/latency.md). -->
 
