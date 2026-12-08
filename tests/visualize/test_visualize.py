@@ -138,6 +138,34 @@ def test_build_metric_groups_includes_detection_and_keypoint_metrics() -> None:
     assert groups["F1 / Precision / Recall"] == ["val/F1", "val/precision", "val/recall"]
 
 
+@pytest.mark.parametrize("class_name", ["blossom", "kp_marker", "F16", "recall_notice", "precision_tool", "mARker"])
+def test_build_metric_groups_keeps_per_class_ap_out_of_other_panels(class_name: str) -> None:
+    """A per-class AP column is grouped as AP only, whatever metric name its class name contains."""
+    metrics = _FakeDataFrame(
+        {
+            "epoch": [0, 1],
+            "train/loss": [2.0, 1.5],
+            "val/loss": [2.2, 1.6],
+            "val/mAP_50_95": [0.05, 0.1],
+            "val/mAR": [0.2, 0.3],
+            "val/F1": [0.4, 0.5],
+            "val/precision": [0.6, 0.7],
+            "val/recall": [0.3, 0.4],
+            f"val/AP/{class_name}": [0.05, 0.1],
+            f"val/ema_AP/{class_name}": [0.06, 0.11],
+        }
+    )
+
+    groups = _build_metric_groups(metrics)
+
+    assert groups == {
+        "Loss": ["train/loss", "val/loss"],
+        "Detection AP@0.50:0.95": ["val/mAP_50_95", f"val/AP/{class_name}"],
+        "Detection AR": ["val/mAR"],
+        "F1 / Precision / Recall": ["val/F1", "val/precision", "val/recall"],
+    }
+
+
 @_requires_seaborn_plotting
 def test_plot_metrics_writes_keypoint_metrics_figure(tmp_path: Path) -> None:
     """plot_metrics should write a figure for CSVLogger files containing keypoint metrics."""

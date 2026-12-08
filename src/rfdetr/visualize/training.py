@@ -30,6 +30,9 @@ if TYPE_CHECKING:
     from matplotlib.figure import Figure
 
 _AUXILIARY_LOSS_SUFFIX_RE = re.compile(r"_\d+$")
+# Per-class AP columns, ``<split>/AP/<class name>`` and ``<split>/ema_AP/<class name>``. What follows the prefix is a
+# class name the user chose, so it must not be matched against metric names.
+_PER_CLASS_AP_RE = re.compile(r"^(?:train|val|test)/(?:ema_)?AP/")
 _LEGEND_COLUMNS = 4
 
 
@@ -165,15 +168,22 @@ def _build_metric_groups(df: Any) -> dict[str, list[str]]:
     """
 
     def _split_cols(*patterns: str) -> list[str]:
-        """Return split-prefixed columns whose name contains any of the given patterns."""
+        """Return split-prefixed columns whose name contains any of the given patterns.
+
+        A per-class AP column only matches the ``"/AP/"`` pattern, never a pattern found in its class name.
+        """
         prefixes = ("train/", "val/", "test/")
-        return [
-            c for c in df.columns if c.startswith(prefixes) and any(p in c for p in patterns) and df[c].notna().any()
-        ]
+
+        def _matches(column: str) -> bool:
+            if _PER_CLASS_AP_RE.match(column):
+                return "/AP/" in patterns and "/AP/" in column
+            return any(p in column for p in patterns)
+
+        return [c for c in df.columns if c.startswith(prefixes) and _matches(c) and df[c].notna().any()]
 
     def _is_loss_col(name: str) -> bool:
         """Return whether a metric column is a loss scalar."""
-        if name in {"epoch", "step"}:
+        if name in {"epoch", "step"} or _PER_CLASS_AP_RE.match(name):
             return False
         leaf = name.rsplit("/", maxsplit=1)[-1].lower()
         if _AUXILIARY_LOSS_SUFFIX_RE.search(leaf):
@@ -183,9 +193,7 @@ def _build_metric_groups(df: Any) -> dict[str, list[str]]:
     loss_cols = [name for name in df.columns if _is_loss_col(str(name)) and df[name].notna().any()]
     detection_map_50 = [c for c in _split_cols("mAP_50", "ema_mAP_50") if "mAP_50_95" not in c and "mAP_75" not in c]
     detection_map_75 = _split_cols("mAP_75", "ema_mAP_75")
-    detection_map_50_95 = [
-        c for c in _split_cols("mAP_50_95", "ema_mAP_50_95", "/AP/") if "mAP_50" not in c or "mAP_50_95" in c
-    ]
+    detection_map_50_95 = _split_cols("mAP_50_95", "ema_mAP_50_95", "/AP/")
     detection_mar = [c for c in _split_cols("mAR", "ema_mAR") if "keypoint_" not in c]
     keypoint_map_50 = [
         c for c in _split_cols("keypoint_map_50", "ema_keypoint_map_50") if "map_50_95" not in c and "map_75" not in c
