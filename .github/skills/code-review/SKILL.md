@@ -67,7 +67,7 @@ Earlier automated reviews of merged PRs raised these far less often than they oc
 - **Migration and guidance files**
     - A new deprecation or the removal of a deprecated symbol needs an entry in `docs/getting-started/migration.md` (`CONTRIBUTING.md`).
     - An `AGENTS.md` update is needed when an architecture pattern or technical convention changes, and a `.github/copilot-instructions.md` update when high-level guidance changes (`AGENTS.md`).
-    - The `CHANGELOG.md` `[Unreleased]` section is the repository's practice, not a written rule: a missing entry for a user-visible change, or one linking a closed predecessor instead of this pull request, is Low.
+    - The `CHANGELOG.md` next-version section is the repository's practice, not a written rule: a missing entry for a user-visible change, or one linking a closed predecessor instead of this pull request, is Low.
     - Grep for the old claim: stale statements survive in other files.
 - **Claims versus code**
     - Docstrings, docs and changelog text must match the implementation (default failure mode, device or version conditions, "unchanged results").
@@ -95,7 +95,7 @@ Each verified finding gets exactly one severity. Apply the tiers in this order a
 Rules for the tiers:
 
 - **Critical mark:** mark a High **critical** when it is a security exposure or data loss on any path, or an unusable checkpoint or wrong results on the default path, and record the mark in the ledger.
-- **Low gate:** report a Low only with a cited repository rule, the changelog practice (cite the `[Unreleased]` heading for a missing entry) or a concrete wording error, and point a Low about code or text at a changed line.
+- **Low gate:** report a Low only with a cited repository rule, the changelog practice (cite the next-version heading for a missing entry) or a concrete wording error, and point a Low about code or text at a changed line.
 - **Must-fix** means any High or Medium finding.
 - Do not raise a severity because a pull request is large, nor lower one because it is old.
 - A pending, cancelled or unattributed check is a Limitation, never a finding.
