@@ -343,14 +343,16 @@ class RandomResize:
             size = int(round(max_size * min_original / max_original))
 
         if (width <= height and width == size) or (height <= width and height == size):
-            return height, width
-
-        if width < height:
+            new_height, new_width = height, width
+        elif width < height:
             new_width = size
             new_height = int(round(size * height / width))
         else:
             new_height = size
             new_width = int(round(size * width / height))
+        if max_size is not None:
+            # The capped short side is rounded, so the long side computed from it can land a pixel or two past the cap.
+            new_height, new_width = min(new_height, max_size), min(new_width, max_size)
         return new_height, new_width
 
 

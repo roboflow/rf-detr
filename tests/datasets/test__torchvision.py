@@ -526,6 +526,24 @@ class TestEdgeCaseCoverage:
         height, width = img_out.height, img_out.width
         assert max(height, width) <= 150, f"long side {max(height, width)} exceeds max_size=150"
 
+    @pytest.mark.parametrize(
+        ("width", "height", "size", "expected_size"),
+        [
+            (2189, 1034, 800, (1333, 630)),
+            (541, 2788, 512, (259, 1333)),
+            (444, 1334, 800, (444, 1333)),
+        ],
+    )
+    def test_random_resize_long_side_never_passes_max_size(
+        self, width: int, height: int, size: int, expected_size: tuple[int, int]
+    ) -> None:
+        """The long side stops at max_size when the rounded short side would carry it a pixel or two past."""
+        image = Image.new("RGB", (width, height))
+
+        img_out, _ = RandomResize([size], max_size=1333)(image, None)
+
+        assert img_out.size == expected_size
+
     def test_multi_scale_train_torchvision_produces_valid_shape(self) -> None:
         """make_coco_transforms with multi_scale=True produces a valid output tensor."""
         image = Image.new("RGB", (640, 480))
