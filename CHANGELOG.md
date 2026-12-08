@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- `format="coreml"` with `coreml_precision="float16"` builds a package that loads again for `RFDETRFemto` and `RFDETRPico` with `rfdetr_plus` 1.3.1. With the RoPE channel order that release introduced, the package failed under the default compute units with `Failed to build the model execution plan ... error code: -5`. The exporter now traces windowed PE-Core-T encoders with the earlier order for float16; float32 exports, Atto and other formats are unchanged. Export the package again.
+- `format="coreml"` with `coreml_precision="float16"` builds a package that loads again for `RFDETRFemto` and `RFDETRPico` with `rfdetr_plus` 1.3.1. With the RoPE channel order that release introduced, the package failed under the default compute units with `Failed to build the model execution plan ... error code: -5`. The exporter now traces windowed PE-Core-T encoders with the earlier order for float16; float32 exports, Atto and other formats are unchanged. Export the package again. ([#1814](https://github.com/roboflow/rf-detr/pull/1814))
 
 - `plot_metrics` keeps per-class AP curves in the AP@0.50:0.95 panel. A class name containing a metric word such as `loss`, `F1`, `precision`, `recall` or `mAR` sent its `val/AP/<class name>` column to the loss, F1 or AR panel. ([#1813](https://github.com/roboflow/rf-detr/pull/1813))
 
