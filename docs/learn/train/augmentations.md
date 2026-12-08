@@ -4,7 +4,7 @@ description: Configure RF-DETR data augmentations. Defaults use torchvision; cus
 
 # Augmentations
 
-RF-DETR uses torchvision-native default augmentations for training, validation, prediction, and export preprocessing. Omitting `aug_config` uses the default training augmentation stack: resize/crop scale jitter plus horizontal flip at 50%. Passing `aug_config={}` disables the horizontal flip while keeping required resizing and normalization.
+RF-DETR uses torchvision preprocessing for validation, prediction, and export. Training uses the torchvision-native default augmentations unless the default `augmentation_backend="cpu"` finds Albumentations installed, in which case the default augmentations run through Albumentations; pass `augmentation_backend="torchvision"` to pin torchvision. Omitting `aug_config` uses the default training augmentation stack: resize/crop scale jitter plus horizontal flip at 50%. Passing `aug_config={}` disables the horizontal flip while keeping required resizing and normalization.
 
 RF-DETR also supports advanced custom data augmentations via optional [Albumentations](https://albumentations.ai/), with automatic bounding box and mask handling for geometric transforms. Albumentations 1.4.24+ and 2.x are supported.
 
@@ -14,7 +14,7 @@ RF-DETR also supports advanced custom data augmentations via optional [Albumenta
 
 | Value              | Behavior                                                                                                                  |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------- |
-| `"cpu"` (default)  | Auto-picks the best *installed* CPU backend: Albumentations > Kornia (CPU) > torchvision.                                 |
+| `"cpu"` (default)  | Auto-picks the best *installed* CPU backend: Albumentations > Kornia (only when CUDA is available) > torchvision.         |
 | `"auto"`           | Same priority as `"cpu"`, but prefers GPU-side Kornia first when CUDA is available.                                       |
 | `"torchvision"`    | Forces the torchvision-native default pipeline, never auto-upgraded — use to pin behavior regardless of what's installed. |
 | `"albumentations"` | Forces the CPU Albumentations pipeline; requires `rfdetr[augment]`.                                                       |
@@ -129,7 +129,7 @@ RF-DETR automatically handles bounding boxes for **geometric transforms** (flips
 
     Be careful with aggressive rotations and crops on datasets where object orientation matters (e.g., text detection, oriented objects).
 
-- **Default path:** Uses torchvision-native transforms and does not require Albumentations.
+- **Default path:** Does not require Albumentations. Uses torchvision-native transforms, or Albumentations when it is installed (`augmentation_backend="torchvision"` pins torchvision).
 - **Custom CPU path:** Non-empty `aug_config` dictionaries use Albumentations and require `rfdetr[augment]`.
 - **GPU path:** `augmentation_backend="kornia"` uses Kornia and requires `rfdetr[augment]`.
 - **Pixel translation on Kornia:** `{"Affine": {"translate_px": {"x": (-4, 4), "y": (-4, 4)}, "p": 1.0}}` shifts images, boxes and masks by whole pixels; an offset may be any integer or an integral float such as `4.0`. This form supports pure translation with constant-zero or replicate borders. Options that cannot change a whole-pixel shift are accepted and have no effect: `interpolation` and `mask_interpolation` codes 0-4, `keep_ratio`, `balanced_scale`, `rotate_method`, a unit `scale` or zero `shear`, and `fill`/`fill_mask` with a replicate border. Building the pipeline raises for nonzero rotation or shear, nonunit scale (a missing axis in a per-axis `scale`/`shear` mapping counts as `1`, as on Albumentations, so `shear={"x": 0}` raises), `fit_output=True`, interpolation codes outside 0-4, border modes other than constant or replicate, a nonzero `fill`/`fill_mask` with a constant border, the deprecated Albumentations 1.x aliases `cval`, `cval_mask` and `mode` (use `fill`, `fill_mask` and `border_mode`), and boolean, fractional, reversed or out-of-64-bit-range offsets. Use the Albumentations backend for those combinations.

@@ -265,7 +265,7 @@ model = RFDETRKeypointPreview()
 key_points = model.predict("/path/to/people.jpg", threshold=0.5)
 key_points.xy  # (N, 17, 2) pixel coordinates, one row per person
 key_points.keypoint_confidence  # (N, 17) probability that each point is findable
-key_points.data["covariance"]  # (N, 17, 2, 2) uncertainty ellipses in pixels
+key_points.data["covariance"]  # (N, 17, 2, 2) per unit box area; times box area / image area gives pixels²
 ```
 
 Keypoint accuracy is measured with object keypoint similarity (OKS), the keypoint counterpart of box IoU: each predicted point scores by a Gaussian of its distance to the true point, scaled by the object's size and by a per-keypoint tolerance, since an eye must be placed more precisely than a hip. On COCO val2017 person keypoints, the preview model scores 71.8 AP50:95 at 9.7 ms on an NVIDIA T4 (TensorRT FP16, batch size 1); see [Run Keypoints](run/keypoints.md) for the comparison with YOLO pose models.

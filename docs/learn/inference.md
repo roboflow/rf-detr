@@ -75,7 +75,7 @@ Backbone-only artifacts contain features rather than predictions and cannot be l
 
 ## Predict images
 
-`predict()` accepts a file path (`str` or `os.PathLike[str]`), an HTTP(S) URL string, a PIL image, a NumPy array, a PyTorch tensor, or a list or tuple of these inputs. A list or tuple is one batch and returns one result per image. The runtime receives that batch in one execution; the API does not split or pad it. Each item must meet the source's channel, shape, and batch constraints.
+`predict()` accepts a file path (`str` or `os.PathLike[str]`), an HTTP(S) URL string, a PIL image, a NumPy array, a PyTorch tensor, or a list or tuple of these inputs. A list or tuple is one batch and returns one result per image. With the default `batch=None`, the runtime receives that batch in one execution; an integer `batch` splits it into smaller batches. The API never pads it. Each item must meet the source's channel, shape, and batch constraints.
 
 HTTP(S) URL strings are downloaded with `requests` using a 30-second connect and read timeout, which does not bound the total download time. Redirects are followed, and the whole response body is read into memory with no size limit or host restriction. Pass only URLs you trust; for untrusted URLs, download and validate the image yourself and pass the decoded image instead.
 
@@ -132,4 +132,4 @@ results = predictor.predict(Path("image.jpg"), threshold=0.4)
 
 `antialias=None` (the default) uses the artifact metadata's `resize_antialias` for exported sources and `False` for native sources. Pass `antialias=True` or `antialias=False` to override it and match the checkpoint's training resize. New exports record `resize_antialias=False` because training-time resize settings are not stored; for older artifacts without metadata, `metadata=` can supply `resize_antialias=True`.
 
-The public prediction keywords are `threshold`, `shape`, `patch_size`, `include_source_image`, and `antialias`. Unknown keywords raise `TypeError` before model execution. Constructor-only settings are `device`, `metadata`, `trust_checkpoint`, and `runtime_options`; runtime options are export-format-specific and reject unknown keys. See the [runtime options table](../exports/basics.md#predict-with-rfdetrinference) and the [format guides](../exports/index.md).
+The public prediction keywords are `threshold`, `shape`, `patch_size`, `include_source_image`, `antialias`, `stream`, `batch`, `vid_stride`, `stream_buffer`, and `tta`. Unknown keywords raise `TypeError` before model execution. Constructor-only settings are `device`, `metadata`, `trust_checkpoint`, and `runtime_options`; runtime options are export-format-specific and reject unknown keys. See the [runtime options table](../exports/basics.md#predict-with-rfdetrinference) and the [format guides](../exports/index.md).

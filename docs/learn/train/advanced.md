@@ -239,7 +239,7 @@ Epoch 11: <selected-metric> = 0.455 (best: 0.455) - counter: 0 (improved)
 Epoch 12: <selected-metric> = 0.454 (best: 0.455) - counter: 1 (no improvement)
 Epoch 13: <selected-metric> = 0.453 (best: 0.455) - counter: 2
 ...
-Epoch 22: <selected-metric> = 0.452 (best: 0.455) - counter: 10 → STOP
+Epoch 21: <selected-metric> = 0.452 (best: 0.455) - counter: 10 → STOP
 ```
 
 ---
@@ -369,7 +369,7 @@ For fine-grained control over strategy, sync batch norm, precision, and other di
 
 ## Custom Augmentations
 
-RF-DETR uses torchvision-native default augmentations during training. Passing a non-empty `aug_config` switches to one of two optional backends, selected by `augmentation_backend`:
+RF-DETR's default training augmentations run through torchvision, or through Albumentations when it is installed (`augmentation_backend="torchvision"` pins torchvision). Passing a non-empty `aug_config` switches to one of two optional backends, selected by `augmentation_backend`:
 
 - **CPU (default when `aug_config` is set):** [Albumentations](https://albumentations.ai/) integration, with access to over 70 image transformations optimized for object detection.
 - **GPU (`augmentation_backend="kornia"` or `"auto"` with CUDA):** [Kornia](https://kornia.readthedocs.io/) integration, applying augmentations on-batch on the GPU instead of per-sample on CPU workers.
@@ -694,7 +694,7 @@ RF-DETR applies built-in augmentations during training:
 - Random cropping
 - Horizontal flipping
 
-These defaults are implemented with torchvision and don't require manual setup. Color jitter and other advanced transforms are available through the optional Albumentations presets and custom `aug_config` dictionaries.
+These defaults don't require manual setup; they run through torchvision, or through Albumentations when it is installed. Color jitter and other advanced transforms are available through the optional Albumentations presets and custom `aug_config` dictionaries.
 
 ---
 
