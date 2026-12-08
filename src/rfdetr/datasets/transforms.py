@@ -17,8 +17,10 @@
 from __future__ import annotations
 
 import inspect
-from collections.abc import Sequence
-from functools import cache
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
+from functools import cache, partial
+from threading import RLock
 from typing import Any
 
 try:
@@ -167,9 +169,8 @@ GEOMETRIC_TRANSFORMS = {
     "Pad",
 } | HFLIP_TRANSFORM_NAMES
 
-# Transforms that resize the image. Albumentations scales their keypoints from the image origin, which is already
-# RF-DETR's continuous frame; its other geometric transforms map keypoints in pixel-index coordinates.
-_RESIZING_TRANSFORMS = frozenset(
+#: Transforms whose keypoints use the continuous image origin rather than pixel-index coordinates.
+_ORIGIN_KEYPOINT_TRANSFORMS = frozenset(
     {
         "Resize",
         "SmallestMaxSize",
@@ -180,8 +181,12 @@ _RESIZING_TRANSFORMS = frozenset(
         "RandomResizedCrop",
         "RandomSizedBBoxSafeCrop",
         "CropAndPad",
+        "RandomGridShuffle",
     }
 )
+
+#: Serialize temporary target dispatch changes across wrappers that share transform instances.
+_ALBU_KEYPOINT_LOCK = RLock()
 
 # Albumentations container/meta transforms that hold nested transforms
 ALBUMENTATIONS_CONTAINERS = frozenset({"OneOf", "SomeOf", "Sequential"})
@@ -247,25 +252,43 @@ def _is_geometric_transform(transform: alb.BasicTransform) -> bool:
     return False
 
 
-def _resizes_image(transform: alb.BasicTransform) -> bool:
-    """Return True if transform (or any nested transform) is listed in ``_RESIZING_TRANSFORMS``.
+def _apply_in_pixel_coordinates(
+    keypoints: NDArray[Any], *, apply: Callable[..., NDArray[Any]], **params: Any
+) -> NDArray[Any]:
+    """Apply one Albumentations transform in its pixel-index coordinate frame."""
+    if keypoints.size == 0:
+        return apply(keypoints, **params)
+    shifted = keypoints.copy()
+    shifted[:, :2] -= 0.5
+    transformed = apply(shifted, **params)
+    transformed[:, :2] += 0.5
+    return transformed
 
-    Args:
-        transform: Albumentations transform or container to inspect.
 
-    Returns:
-        ``True`` if the transform scales keypoints from the image origin; ``False`` otherwise.
+@contextmanager
+def _align_albu_keypoint_transforms(transform: alb.BasicTransform) -> Iterator[None]:
+    """Adapt executed geometric leaves and restore the caller's transforms after the batch."""
+    adapted: list[tuple[dict[str, Any], Callable[..., Any]]] = []
 
-    Examples:
-        >>> from albumentations import HorizontalFlip, OneOf, Resize
-        >>> _resizes_image(HorizontalFlip())
-        False
-        >>> _resizes_image(OneOf([HorizontalFlip(), Resize(height=8, width=8)]))
-        True
-    """
-    if type(transform).__name__ in _RESIZING_TRANSFORMS:
-        return True
-    return any(_resizes_image(child) for child in getattr(transform, "transforms", None) or [])
+    def adapt(node: alb.BasicTransform) -> None:
+        children = getattr(node, "transforms", None)
+        if children is not None:
+            for child in children:
+                adapt(child)
+        elif type(node).__name__ in GEOMETRIC_TRANSFORMS - _ORIGIN_KEYPOINT_TRANSFORMS:
+            targets = node._key2func
+            if "keypoints" in targets and not any(targets is prior for prior, _ in adapted):
+                original = targets["keypoints"]
+                adapted.append((targets, original))
+                targets["keypoints"] = partial(_apply_in_pixel_coordinates, apply=original)
+
+    with _ALBU_KEYPOINT_LOCK:
+        try:
+            adapt(transform)
+            yield
+        finally:
+            for targets, original in adapted:
+                targets["keypoints"] = original
 
 
 def _build_albu_transform(name: str, params: dict[str, Any]) -> alb.BasicTransform:
@@ -530,9 +553,6 @@ class AlbumentationsWrapper:
         self._is_geometric = _is_geometric_transform(transform)
         self._keypoint_flip_pairs = list(keypoint_flip_pairs or [])
         self._uses_execution_log = False
-        # RF-DETR keypoints are continuous (a horizontal flip maps x to width - x); Albumentations uses pixel-index
-        # coordinates (width - 1 - x) except when resizing.
-        self._keypoint_shift = 0.0 if _resizes_image(transform) else 0.5
 
         if self._is_geometric:
             # Wrap geometric transform with bbox handling capabilities
@@ -826,7 +846,6 @@ class AlbumentationsWrapper:
         keypoints_np: NDArray[Any],
         flip_pairs: list[int] | None = None,
         did_flip: bool = False,
-        keypoint_shift: float = 0.0,
     ) -> Tensor:
         """Rebuild transformed keypoints and keep them synchronized with kept boxes.
 
@@ -839,7 +858,6 @@ class AlbumentationsWrapper:
                 ``(flip_pairs[i], flip_pairs[i+1])`` names two joints that are
                 left/right mirrors of each other (e.g., left_eye, right_eye).
             did_flip: Whether a horizontal flip was applied this step.
-            keypoint_shift: Offset added to the Albumentations keypoints to undo the shift applied before the transform.
 
         Returns:
             Keypoint tensor of shape ``(len(kept_idxs), K, 3)``.
@@ -854,7 +872,7 @@ class AlbumentationsWrapper:
             inst_ids = augmented.get("keypoint_instance_ids", [])
             pt_ids = augmented.get("keypoint_point_ids", [])
             visible = augmented.get("keypoint_visibility", [])
-            xy = np.asarray([(float(p[0]), float(p[1])) for p in albu_kps], dtype=np.float32) + keypoint_shift
+            xy = np.asarray([(float(p[0]), float(p[1])) for p in albu_kps], dtype=np.float32)
             # A point on an image edge stays visible even when float32 rounding puts it just outside.
             xy_inside = np.clip(xy, 0, [width, height])
             inside = (np.abs(xy - xy_inside) < 1e-3).all(axis=1)
@@ -917,7 +935,6 @@ class AlbumentationsWrapper:
             keypoints_np,
             flip_pairs=self._keypoint_flip_pairs,
             did_flip=did_flip,
-            keypoint_shift=self._keypoint_shift,
         )
 
     @staticmethod
@@ -1100,9 +1117,7 @@ class AlbumentationsWrapper:
         if masks_list is not None and len(masks_list) > 0:
             transform_kwargs["masks"] = masks_list
         if keypoints_np is not None:
-            transform_kwargs.update(
-                self._build_albu_keypoints(keypoints_np - [self._keypoint_shift, self._keypoint_shift, 0.0], idxs)
-            )
+            transform_kwargs.update(self._build_albu_keypoints(keypoints_np, idxs))
         else:
             transform_kwargs.update(
                 {
@@ -1112,7 +1127,12 @@ class AlbumentationsWrapper:
                     "keypoint_visibility": [],
                 }
             )
-        augmented = self.transform(**transform_kwargs)
+        if keypoints_np is None:
+            augmented = self.transform(**transform_kwargs)
+        else:
+            # Adapt selected leaves without changing image or box geometry.
+            with _align_albu_keypoint_transforms(self.transform):
+                augmented = self.transform(**transform_kwargs)
         target_out: dict[str, Any] = target.copy()
         bboxes_aug = augmented["bboxes"]
         category_ids = augmented["category_ids"]

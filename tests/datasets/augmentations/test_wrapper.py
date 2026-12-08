@@ -232,6 +232,132 @@ class TestAlbumentationsWrapper:
 
         torch.testing.assert_close(transformed["keypoints"], torch.tensor([expected]))
 
+    @pytest.mark.parametrize("container_name", ["Sequential", "OneOf"])
+    def test_flip_in_container_with_resize_preserves_alignment(self, container_name: str) -> None:
+        """A selected flip aligns keypoints when a resize sibling is skipped."""
+        import albumentations as alb
+
+        flip = alb.HorizontalFlip(p=1.0)
+        resize = alb.Resize(height=7, width=10, p=0.0)
+        transform = getattr(alb, container_name)([flip, resize], p=1.0)
+        target = {
+            "boxes": torch.tensor([[0.0, 0.0, 10.0, 7.0]]),
+            "labels": torch.tensor([1]),
+            "keypoints": torch.tensor([[[3.5, 2.5, 2.0]]]),
+        }
+
+        _, transformed = AlbumentationsWrapper(transform)(Image.new("RGB", (10, 7)), target)
+
+        torch.testing.assert_close(transformed["keypoints"], torch.tensor([[[6.5, 2.5, 2.0]]]))
+
+    @pytest.mark.parametrize("resize_first", [True, False])
+    def test_flip_and_resize_sequence_aligns_keypoints(self, resize_first: bool) -> None:
+        """A flip and resize preserve continuous coordinates in either order."""
+        import albumentations as alb
+
+        flip = alb.HorizontalFlip(p=1.0)
+        resize = alb.Resize(height=14, width=20, p=1.0)
+        transforms = [resize, flip] if resize_first else [flip, resize]
+        target = {
+            "boxes": torch.tensor([[0.0, 0.0, 10.0, 7.0]]),
+            "labels": torch.tensor([1]),
+            "keypoints": torch.tensor([[[3.5, 2.5, 2.0]]]),
+        }
+
+        _, transformed = AlbumentationsWrapper(alb.Sequential(transforms, p=1.0))(Image.new("RGB", (10, 7)), target)
+
+        torch.testing.assert_close(transformed["keypoints"], torch.tensor([[[13.0, 5.0, 2.0]]]))
+
+    def test_transform_keypoint_dispatch_restored_after_call(self) -> None:
+        """A shared transform retains its original keypoint dispatch after augmentation."""
+        import albumentations as alb
+
+        transform = alb.HorizontalFlip(p=1.0)
+        wrapper = AlbumentationsWrapper(transform)
+        original = transform._key2func["keypoints"]
+        target = {
+            "boxes": torch.tensor([[0.0, 0.0, 10.0, 7.0]]),
+            "labels": torch.tensor([1]),
+            "keypoints": torch.tensor([[[3.5, 2.5, 2.0]]]),
+        }
+
+        wrapper(Image.new("RGB", (10, 7)), target)
+
+        assert transform._key2func["keypoints"] is original
+
+    def test_concurrent_calls_restore_shared_transform(self, mocker) -> None:
+        """Concurrent wrappers sharing a transform preserve aligned points and restore dispatch."""
+        import concurrent.futures
+        import threading
+
+        import albumentations as alb
+
+        transform = alb.HorizontalFlip(p=1.0)
+        first = AlbumentationsWrapper(transform)
+        second = AlbumentationsWrapper(transform)
+        original = transform._key2func["keypoints"]
+        entered = threading.Event()
+        release = threading.Event()
+        second_started = threading.Event()
+        second_entered = threading.Event()
+        real_get_params = transform.get_params
+
+        def wait_for_release():
+            entered.set()
+            assert release.wait(timeout=5)
+            return real_get_params()
+
+        def signal_second():
+            second_entered.set()
+            return real_get_params()
+
+        callbacks = iter([wait_for_release, signal_second])
+        mocker.patch.object(transform, "get_params", side_effect=lambda: next(callbacks)())
+        target = {
+            "boxes": torch.tensor([[0.0, 0.0, 10.0, 7.0]]),
+            "labels": torch.tensor([1]),
+            "keypoints": torch.tensor([[[3.5, 2.5, 2.0]]]),
+        }
+
+        def predict_second():
+            second_started.set()
+            return second(Image.new("RGB", (10, 7)), target)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            first_result = pool.submit(first, Image.new("RGB", (10, 7)), target)
+            assert entered.wait(timeout=5)
+            second_result = pool.submit(predict_second)
+            assert second_started.wait(timeout=5)
+            blocked = not second_entered.wait(timeout=0.2)
+            release.set()
+            _, first_target = first_result.result(timeout=5)
+            _, second_target = second_result.result(timeout=5)
+
+        assert blocked
+        torch.testing.assert_close(first_target["keypoints"], torch.tensor([[[6.5, 2.5, 2.0]]]))
+        torch.testing.assert_close(second_target["keypoints"], torch.tensor([[[6.5, 2.5, 2.0]]]))
+        assert transform._key2func["keypoints"] is original
+
+    def test_grid_shuffle_keeps_keypoint_in_selected_tile(self, mocker) -> None:
+        """Grid shuffle moves a point across the correct side of a tile boundary."""
+        import albumentations as alb
+
+        transform = alb.RandomGridShuffle(grid=(1, 2), p=1.0)
+        mocker.patch.object(
+            transform,
+            "get_params_dependent_on_data",
+            return_value={"tiles": np.array([[0, 0, 7, 5], [0, 5, 7, 10]]), "mapping": np.array([1, 0])},
+        )
+        target = {
+            "boxes": torch.tensor([[0.0, 0.0, 10.0, 7.0]]),
+            "labels": torch.tensor([1]),
+            "keypoints": torch.tensor([[[5.25, 2.5, 2.0]]]),
+        }
+
+        _, transformed = AlbumentationsWrapper(transform)(Image.new("RGB", (10, 7)), target)
+
+        torch.testing.assert_close(transformed["keypoints"], torch.tensor([[[0.25, 2.5, 2.0]]]))
+
     @pytest.mark.parametrize("num_instances", [0, 1, 2])
     def test_horizontal_flip_with_keypoint_flip_pairs_handles_ndarray_bboxes(self, num_instances):
         """Regression test for #1125.
