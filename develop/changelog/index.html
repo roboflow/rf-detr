@@ -3308,6 +3308,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
+<p><code>plot_metrics</code> keeps per-class AP curves in the AP@0.50:0.95 panel. A class name containing a metric word such as <code>loss</code>, <code>F1</code>, <code>precision</code>, <code>recall</code> or <code>mAR</code> sent its <code>val/AP/&lt;class name&gt;</code> column to the loss, F1 or AR panel. (<a href="https://github.com/roboflow/rf-detr/pull/1813">#1813</a>)</p>
+</li>
+<li>
 <p><code>get_image_list</code>, <code>select_coco_val_ids</code> and <code>fetch_coco_val2017</code> read the COCO annotation file as UTF-8 instead of with the locale encoding of the host. A dataset with non-ASCII category or file names raised <code>UnicodeDecodeError</code> on a host whose locale is not UTF-8, or came back with the wrong characters in its file names on Windows. (<a href="https://github.com/roboflow/rf-detr/pull/1794">#1794</a>)</p>
 </li>
 <li>
