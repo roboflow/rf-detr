@@ -160,7 +160,7 @@ def test_build_metric_groups_keeps_per_class_ap_out_of_other_panels(class_name: 
 
     assert groups == {
         "Loss": ["train/loss", "val/loss"],
-        "Detection AP@0.50:0.95": ["val/mAP_50_95", f"val/AP/{class_name}"],
+        "Detection AP@0.50:0.95": ["val/mAP_50_95", f"val/AP/{class_name}", f"val/ema_AP/{class_name}"],
         "Detection AR": ["val/mAR"],
         "F1 / Precision / Recall": ["val/F1", "val/precision", "val/recall"],
     }

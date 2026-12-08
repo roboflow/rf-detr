@@ -30,8 +30,8 @@ if TYPE_CHECKING:
     from matplotlib.figure import Figure
 
 _AUXILIARY_LOSS_SUFFIX_RE = re.compile(r"_\d+$")
-# Per-class AP columns, ``<split>/AP/<class name>`` and ``<split>/ema_AP/<class name>``. What follows the prefix is a
-# class name the user chose, so it must not be matched against metric names.
+#: Per-class AP columns, ``<split>/AP/<class name>`` and ``<split>/ema_AP/<class name>``. What follows the prefix is a
+#: class name the user chose, so it must not be matched against metric names.
 _PER_CLASS_AP_RE = re.compile(r"^(?:train|val|test)/(?:ema_)?AP/")
 _LEGEND_COLUMNS = 4
 
@@ -176,7 +176,7 @@ def _build_metric_groups(df: Any) -> dict[str, list[str]]:
 
         def _matches(column: str) -> bool:
             if _PER_CLASS_AP_RE.match(column):
-                return "/AP/" in patterns and "/AP/" in column
+                return "/AP/" in patterns
             return any(p in column for p in patterns)
 
         return [c for c in df.columns if c.startswith(prefixes) and _matches(c) and df[c].notna().any()]
