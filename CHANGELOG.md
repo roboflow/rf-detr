@@ -22,6 +22,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `format="coreml"` with `coreml_precision="float16"` builds a package that loads again for `RFDETRFemto` and `RFDETRPico` with `rfdetr_plus` 1.3.1. With the RoPE channel order that release introduced, the package failed under the default compute units with `Failed to build the model execution plan ... error code: -5`. The exporter now traces windowed PE-Core-T encoders with the earlier order for float16; float32 exports, Atto and other formats are unchanged. Export the package again.
 
+- `plot_metrics` keeps per-class AP curves in the AP@0.50:0.95 panel. A class name containing a metric word such as `loss`, `F1`, `precision`, `recall` or `mAR` sent its `val/AP/<class name>` column to the loss, F1 or AR panel. ([#1813](https://github.com/roboflow/rf-detr/pull/1813))
+
 - `get_image_list`, `select_coco_val_ids` and `fetch_coco_val2017` read the COCO annotation file as UTF-8 instead of with the locale encoding of the host. A dataset with non-ASCII category or file names raised `UnicodeDecodeError` on a host whose locale is not UTF-8, or came back with the wrong characters in its file names on Windows. ([#1794](https://github.com/roboflow/rf-detr/pull/1794))
 
 - When a best checkpoint is produced, `model.train()` leaves its weights in memory, so `predict()`, `export()` and `evaluate()` right after training use the model the best validation metric describes. Without `run_test=True` they used the weights training ended with, by default the final EMA average, which after an early stop come from past the best epoch. The final EMA weights stay on disk as `last_ema.pth`. ([#1786](https://github.com/roboflow/rf-detr/pull/1786))
@@ -31,6 +33,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `NestedTensor.to()` converts only the image tensor and moves the padding mask to that tensor's device, so the mask stays boolean. Previously every argument was also forwarded to the mask: `to(device, dtype=torch.float16)`, `to(torch.float16)`, or `to(other_tensor)` turned it into floats, so `~mask` raised `TypeError`, and `to(device, memory_format=torch.channels_last)` raised `RuntimeError` on the 3-D mask. `non_blocking` and `copy` still apply to the mask. ([#1775](https://github.com/roboflow/rf-detr/pull/1775))
 
 - Segmentation training on the torchvision augmentation pipeline (`augmentation_backend="cpu"` when Albumentations is not installed, `augmentation_backend="torchvision"`, or `aug_config={}`) clipped each box to the crop rectangle in the random-crop branch of the scale jitter, while the mask kept only its visible pixels, so a box could reach far past the mask it labels. The crop now takes the box of every instance that has a mask from the cropped mask, as the Albumentations and Kornia paths already do; box-only instances keep the clipped box. ([#1792](https://github.com/roboflow/rf-detr/pull/1792))
+
+- Keypoints augmented by Albumentations now land where the augmented image content is, as on the torchvision and Kornia paths. Flips and 90-degree rotations moved them by up to 1 px, because Albumentations mirrors keypoints with `width - 1 - x` while RF-DETR keypoints are continuous. A keypoint exactly on the right or bottom image edge now stays visible; before, it was cleared. ([#1810](https://github.com/roboflow/rf-detr/pull/1810))
 
 ---
 

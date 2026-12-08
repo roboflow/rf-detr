@@ -17,8 +17,10 @@
 from __future__ import annotations
 
 import inspect
-from collections.abc import Sequence
-from functools import cache
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
+from functools import cache, partial
+from threading import RLock
 from typing import Any
 
 try:
@@ -167,6 +169,25 @@ GEOMETRIC_TRANSFORMS = {
     "Pad",
 } | HFLIP_TRANSFORM_NAMES
 
+#: Transforms whose keypoints use the continuous image origin rather than pixel-index coordinates.
+_ORIGIN_KEYPOINT_TRANSFORMS = frozenset(
+    {
+        "Resize",
+        "SmallestMaxSize",
+        "LongestMaxSize",
+        "CappedLongestMaxSize",
+        "RandomScale",
+        "RandomSizedCrop",
+        "RandomResizedCrop",
+        "RandomSizedBBoxSafeCrop",
+        "CropAndPad",
+        "RandomGridShuffle",
+    }
+)
+
+#: Serialize temporary target dispatch changes across wrappers that share transform instances.
+_ALBU_KEYPOINT_LOCK = RLock()
+
 # Albumentations container/meta transforms that hold nested transforms
 ALBUMENTATIONS_CONTAINERS = frozenset({"OneOf", "SomeOf", "Sequential"})
 
@@ -229,6 +250,45 @@ def _is_geometric_transform(transform: alb.BasicTransform) -> bool:
     if hasattr(transform, "transforms"):
         return any(_is_geometric_transform(t) for t in transform.transforms)
     return False
+
+
+def _apply_in_pixel_coordinates(
+    keypoints: NDArray[Any], *, apply: Callable[..., NDArray[Any]], **params: Any
+) -> NDArray[Any]:
+    """Apply one Albumentations transform in its pixel-index coordinate frame."""
+    if keypoints.size == 0:
+        return apply(keypoints, **params)
+    shifted = keypoints.copy()
+    shifted[:, :2] -= 0.5
+    transformed = apply(shifted, **params)
+    transformed[:, :2] += 0.5
+    return transformed
+
+
+@contextmanager
+def _align_albu_keypoint_transforms(transform: alb.BasicTransform) -> Iterator[None]:
+    """Adapt executed geometric leaves and restore the caller's transforms after the batch."""
+    adapted: list[tuple[dict[str, Any], Callable[..., Any]]] = []
+
+    def adapt(node: alb.BasicTransform) -> None:
+        children = getattr(node, "transforms", None)
+        if children is not None:
+            for child in children:
+                adapt(child)
+        elif type(node).__name__ in GEOMETRIC_TRANSFORMS - _ORIGIN_KEYPOINT_TRANSFORMS:
+            targets = node._key2func
+            if "keypoints" in targets and not any(targets is prior for prior, _ in adapted):
+                original = targets["keypoints"]
+                adapted.append((targets, original))
+                targets["keypoints"] = partial(_apply_in_pixel_coordinates, apply=original)
+
+    with _ALBU_KEYPOINT_LOCK:
+        try:
+            adapt(transform)
+            yield
+        finally:
+            for targets, original in adapted:
+                targets["keypoints"] = original
 
 
 def _build_albu_transform(name: str, params: dict[str, Any]) -> alb.BasicTransform:
@@ -813,22 +873,17 @@ class AlbumentationsWrapper:
             pt_ids = augmented.get("keypoint_point_ids", [])
             visible = augmented.get("keypoint_visibility", [])
             xy = np.asarray([(float(p[0]), float(p[1])) for p in albu_kps], dtype=np.float32)
+            # A point on an image edge stays visible even when float32 rounding puts it just outside.
+            xy_inside = np.clip(xy, 0, [width, height])
+            inside = (np.abs(xy - xy_inside) < 1e-3).all(axis=1)
             inst = np.array([kept_position_by_idx.get(int(ii), -1) for ii in inst_ids], dtype=np.intp)
             ptid = np.array([int(p) for p in pt_ids], dtype=np.intp)
             vis = np.asarray([float(v) for v in visible], dtype=np.float32)
-            valid = (
-                (inst >= 0)
-                & (ptid >= 0)
-                & (ptid < num_keypoints)
-                & (vis > 0)
-                & (xy[:, 0] >= 0)
-                & (xy[:, 0] < width)
-                & (xy[:, 1] >= 0)
-                & (xy[:, 1] < height)
-            )
+            valid = (inst >= 0) & (ptid >= 0) & (ptid < num_keypoints) & (vis > 0) & inside
             valid_idx = np.where(valid)[0]
             if len(valid_idx) > 0:
-                keypoints_out[inst[valid_idx], ptid[valid_idx]] = np.column_stack([xy[valid_idx], vis[valid_idx]])
+                keypoints_out[inst[valid_idx], ptid[valid_idx], :2] = xy_inside[valid_idx]
+                keypoints_out[inst[valid_idx], ptid[valid_idx], 2] = vis[valid_idx]
 
         result = torch.as_tensor(keypoints_out, dtype=torch.float32)
 
@@ -1072,7 +1127,12 @@ class AlbumentationsWrapper:
                     "keypoint_visibility": [],
                 }
             )
-        augmented = self.transform(**transform_kwargs)
+        if keypoints_np is None:
+            augmented = self.transform(**transform_kwargs)
+        else:
+            # Adapt selected leaves without changing image or box geometry.
+            with _align_albu_keypoint_transforms(self.transform):
+                augmented = self.transform(**transform_kwargs)
         target_out: dict[str, Any] = target.copy()
         bboxes_aug = augmented["bboxes"]
         category_ids = augmented["category_ids"]
