@@ -173,18 +173,18 @@ Colab x86-64 host, AMD EPYC 7B12 with 4 physical cores (8 logical), Linux 6.6, `
 - The default INT8 export runs at the speed of the [OpenVINO fp32 IR](openvino.md#measured-latency-on-an-x86-cpu) (246.8 ms) on the same host, which keeps the full accuracy.
 - `RFDETRInference`'s ONNX path took 335.9 ms against 314.8 ± 62.4 ms for the same model through `inference-models` on the same ONNX Runtime, a 7% gap inside that package's noise. An earlier run had measured a 39% gap that was never explained.
 
-The [latency cookbook](../../cookbooks/measure-latency/) times ONNX Runtime FP32 and INT8 on a Colab x86 CPU (AMD EPYC 7B12, 8 logical cores, ONNX Runtime 1.32.0, `rfdetr` 1.13.0.dev0) for every pretrained size, as the median of 200 images at batch 1, with the thread count set to the 8 logical cores through the `num_threads` runtime option. The tables are on the Run pages for [detection](../learn/run/detection.md#fastest-configuration-on-an-x86-cpu), [segmentation](../learn/run/segmentation.md#fastest-configuration-on-an-x86-cpu) and [keypoints](../learn/run/keypoints.md#fastest-configuration-on-an-x86-cpu), next to PyTorch TorchScript and OpenVINO. In them:
+The [latency cookbook](../../cookbooks/measure-latency/) times ONNX Runtime FP32 and INT8 on a Colab x86 CPU (AMD EPYC 7B12, 8 logical cores, ONNX Runtime 1.32.0, `rfdetr` 1.13.0.dev0, or 1.13.0 for Atto, Femto and Pico) for every pretrained size, as the median of 200 images at batch 1, with the thread count set to the 8 logical cores through the `num_threads` runtime option. The tables are on the Run pages for [detection](../learn/run/detection.md#fastest-configuration-on-an-x86-cpu), [segmentation](../learn/run/segmentation.md#fastest-configuration-on-an-x86-cpu) and [keypoints](../learn/run/keypoints.md#fastest-configuration-on-an-x86-cpu), next to PyTorch TorchScript and OpenVINO. In them:
 
 - ONNX INT8 takes 64% to 80% of the ONNX FP32 time at every size it was timed for.
 - ONNX INT8 is among the fastest of the six configurations for 10 of the 16 models (the three PE sizes have no INT8 configuration, and Nano, Seg Nano and Seg Small are faster in another configuration). ONNX FP32 is never among them: it is slower than PyTorch TorchScript FP32 at every size.
-- ONNX compact, timed for Atto, Femto and Pico only, takes 70% to 73% of the ONNX FP32 time, tied with PyTorch TorchScript FP32 on all three and with OpenVINO FP32 on Femto and Pico.
+- ONNX compact, timed for Atto, Femto and Pico only, takes 75% to 78% of the ONNX FP32 time. It is tied for fastest with PyTorch TorchScript FP32 on Atto; on Femto and Pico OpenVINO is faster.
 - No accuracy was scored for the latency cookbook's rows; the INT8 accuracy cost on `RFDETRSmall` is in the table above.
 
 On Intel CPUs, [OpenVINO](openvino.md#measured-latency-on-an-x86-cpu) is also a measured route.
 
 !!! note "Re-export Atto, Femto and Pico after upgrading to `rfdetr_plus` 1.3.1"
 
-    `rfdetr_plus` 1.3.1 changes the graph that `model.export()` writes for these three models, to one that `rfdetr_plus` reports as faster on several runtimes. A file keeps the graph it was exported with, so export your ONNX files again, and rebuild the TensorRT engines and OpenVINO models made from them. Checkpoints do not change, and neither does `export_cpu_onnx()`. The Atto, Femto and Pico x86 CPU timings quoted on this page were measured with `rfdetr_plus` 1.3.0.
+    `rfdetr_plus` 1.3.1 changes the graph that `model.export()` writes for these three models, to one that `rfdetr_plus` reports as faster on several runtimes. A file keeps the graph it was exported with, so export your ONNX files again, and rebuild the TensorRT engines and OpenVINO models made from them. Checkpoints do not change, and neither does `export_cpu_onnx()`. The Atto, Femto and Pico x86 CPU timings quoted on this page were measured with `rfdetr_plus` 1.3.1.
 
 ### Compact PE models on CPU
 
