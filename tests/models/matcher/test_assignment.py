@@ -14,9 +14,14 @@ the two solve paths, and the all-empty-batch branch neither of those matcher-lev
 
 from __future__ import annotations
 
+import sys
+from types import SimpleNamespace
+
 import pytest
 import torch
+from pytest_mock import MockerFixture
 from scipy.optimize import linear_sum_assignment
+from torch.torch_version import TorchVersion
 
 from rfdetr.models import _assignment
 from rfdetr.models.matcher import HungarianMatcher
@@ -71,7 +76,7 @@ def _index_pairs(rows: torch.Tensor, cols: torch.Tensor) -> set[tuple[int, int]]
 
 
 class TestSolveToIndices:
-    """``_solve_to_indices`` must recover the same assignment SciPy would, as static-shaped indices."""
+    """``_solve_to_indices`` must return the same index pairs SciPy would, as host tensors of a fixed shape."""
 
     def test_matches_scipy_linear_sum_assignment(self) -> None:
         """A single non-square problem's recovered indices equal SciPy's optimal assignment.
@@ -82,7 +87,7 @@ class TestSolveToIndices:
         cost = torch.tensor([[4.0, 1.0], [2.0, 0.5], [3.0, 3.0]])
         stacked = cost.unsqueeze(0)
 
-        rows, cols = _assignment._solve_to_indices(stacked, num_matches=2)
+        rows, cols = _assignment._solve_to_indices(stacked)
 
         expected_rows, expected_cols = linear_sum_assignment(cost.numpy())
         assert _index_pairs(rows[0], cols[0]) == _index_pairs(
@@ -99,10 +104,41 @@ class TestSolveToIndices:
         cost_b = torch.tensor([[1.0, 0.0], [0.0, 1.0]])
         stacked = torch.stack([cost_a, cost_b])
 
-        rows, cols = _assignment._solve_to_indices(stacked, num_matches=2)
+        rows, cols = _assignment._solve_to_indices(stacked)
 
         assert _index_pairs(rows[0], cols[0]) == {(0, 0), (1, 1)}
         assert _index_pairs(rows[1], cols[1]) == {(0, 1), (1, 0)}
+
+    @pytest.mark.parametrize(
+        ("workers", "targets"),
+        [
+            pytest.param(7, 3, id="more-queries-than-targets"),
+            pytest.param(3, 7, id="more-targets-than-queries"),
+        ],
+    )
+    def test_returns_pairs_in_scipy_row_order(self, workers: int, targets: int) -> None:
+        """Random problems come back as exactly SciPy's ``(rows, cols)``, with rows ascending."""
+        torch.manual_seed(15)
+        stacked = torch.rand(5, workers, targets)
+
+        rows, cols = _assignment._solve_to_indices(stacked)
+
+        assert rows.shape == cols.shape == (5, min(workers, targets))
+        for problem, problem_rows, problem_cols in zip(stacked, rows, cols):
+            expected_rows, expected_cols = linear_sum_assignment(problem.numpy())
+            assert problem_rows.tolist() == expected_rows.tolist()
+            assert problem_cols.tolist() == expected_cols.tolist()
+
+    def test_skips_the_solvers_input_checks(self, mocker: MockerFixture) -> None:
+        """The solve asks for ``validate="off"``, because callers already checked the costs are finite."""
+        # Optional-dependency boundary: the solver ships in the ``train`` extra.
+        import torch_linear_assignment
+
+        spy = mocker.spy(torch_linear_assignment, "batch_linear_assignment_indices")
+
+        _assignment._solve_to_indices(torch.rand(2, 4, 3))
+
+        assert spy.call_args.kwargs == {"validate": "off"}
 
 
 class TestStackPadded:
@@ -122,8 +158,8 @@ class TestStackPadded:
     def test_leaves_zero_size_image_as_an_all_zero_block(self) -> None:
         """An image with zero targets occupies its batch slot as an all-zero-cost problem.
 
-        The ``if size:`` guard skips writing into that slot entirely, relying on the buffer's own zero-initialization --
-        this pins that the resulting problem stays shaped and present in the batch rather than being silently dropped.
+        All of its columns are padding -- this pins that the resulting problem stays shaped and present in the batch
+        rather than being silently dropped.
         """
         cost_matrix = torch.tensor([[9.0, 9.0]])
         sizes = [0, 2]
@@ -132,6 +168,35 @@ class TestStackPadded:
 
         assert stacked.shape == (2, 1, 2)
         assert torch.equal(stacked[0], torch.zeros(1, 2))
+
+    @pytest.mark.parametrize(
+        ("sizes", "group_width", "group_detr", "max_size", "dtype"),
+        [
+            pytest.param([3, 1], 4, 1, 3, torch.float32, id="one-group"),
+            pytest.param([2, 0, 5], 6, 3, 5, torch.float32, id="groups-and-empty-image"),
+            pytest.param([3, 9], 16, 2, 16, torch.float32, id="wider-than-largest-image"),
+            pytest.param([4, 2], 5, 2, 4, torch.float16, id="half-precision"),
+            pytest.param([1, 3], 4, 2, 3, torch.float64, id="double-precision"),
+            pytest.param([0, 0], 4, 2, 2, torch.float32, id="no-targets"),
+        ],
+    )
+    def test_matches_a_slice_by_slice_fill(
+        self, sizes: list[int], group_width: int, group_detr: int, max_size: int, dtype: torch.dtype
+    ) -> None:
+        """Every layer, image and group block equals its own slice of that layer's costs, with zeros after it."""
+        torch.manual_seed(23)
+        cost_matrices = [torch.rand(group_width * group_detr, sum(sizes), dtype=dtype) for _ in range(3)]
+        expected = torch.zeros(len(cost_matrices), len(sizes), group_detr, group_width, max_size, dtype=dtype)
+        for layer_index, cost_matrix in enumerate(cost_matrices):
+            for image_index, block in enumerate(cost_matrix.split(sizes, dim=1)):
+                for group_index, group_block in enumerate(block.split(group_width, dim=0)):
+                    expected[layer_index, image_index, group_index, :, : sizes[image_index]] = group_block
+
+        stacked = _assignment._stack_padded(cost_matrices, sizes, group_width, group_detr, max_size)
+
+        assert stacked.dtype == dtype
+        assert stacked.is_contiguous()
+        assert torch.equal(stacked, expected.reshape(-1, group_width, max_size))
 
 
 class TestAssignPadded:
@@ -166,6 +231,94 @@ class TestAssignPadded:
             assert _index_pairs(rows, cols) == _index_pairs(exp_rows, exp_cols)
 
 
+class TestSolverCompilesKernels:
+    """``_solver_compiles_kernels`` must repeat the solver's rule for compiling a GPU kernel."""
+
+    @pytest.mark.parametrize(
+        ("override", "expected"),
+        [
+            pytest.param({}, True, id="oldest-supported-gpu"),
+            pytest.param({"capability": (7, 5)}, False, id="t4"),
+            pytest.param({"platform": "win32"}, False, id="windows"),
+            pytest.param({"cuda_build": None}, False, id="non-nvidia-build"),
+            pytest.param({"torch_version": "2.3.1"}, False, id="torch-below-2.4"),
+            pytest.param({"torch_version": "2.10.0"}, True, id="torch-two-digit-minor"),
+            pytest.param({"is_cuda": False}, False, id="host-tensor"),
+        ],
+    )
+    def test_follows_the_solvers_route_rule(
+        self, monkeypatch: pytest.MonkeyPatch, override: dict[str, object], expected: bool
+    ) -> None:
+        """A Linux NVIDIA GPU of capability 8.0 on Torch 2.4 compiles kernels; changing any one of those does not."""
+        host = {
+            "is_cuda": True,
+            "platform": "linux",
+            "cuda_build": "12.8",
+            "torch_version": "2.4.0",
+            "capability": (8, 0),
+        } | override
+        monkeypatch.setattr(sys, "platform", host["platform"])
+        monkeypatch.setattr(torch.version, "cuda", host["cuda_build"])
+        monkeypatch.setattr(torch, "__version__", TorchVersion(host["torch_version"]))
+        monkeypatch.setattr(torch.cuda, "get_device_capability", lambda device=None: host["capability"])
+        # A stand-in, because a real CUDA tensor cannot be made on a host without a GPU.
+        cost = SimpleNamespace(is_cuda=host["is_cuda"], device=torch.device("cuda"))
+
+        assert _assignment._solver_compiles_kernels(cost) is expected
+
+
+class TestPaddedTargetCount:
+    """``_assign_padded`` must round the target width up only where each new width costs a kernel compile."""
+
+    @pytest.mark.parametrize(
+        ("sizes", "group_width", "expected_width"),
+        [
+            pytest.param([3, 1], 300, 8, id="rounds-up"),
+            pytest.param([8, 2], 300, 8, id="already-a-multiple"),
+            pytest.param([9, 1], 300, 16, id="next-multiple"),
+            pytest.param([5, 2], 6, 6, id="capped-at-group-width"),
+        ],
+    )
+    def test_rounds_the_solved_width_where_kernels_compile(
+        self, mocker: MockerFixture, sizes: list[int], group_width: int, expected_width: int
+    ) -> None:
+        """Different per-step maxima inside one multiple of eight reach the solver with the same width."""
+        mocker.patch.object(_assignment, "_solver_compiles_kernels", autospec=True, return_value=True)
+        spy = mocker.spy(_assignment, "_solve_to_indices")
+
+        _assignment._assign_padded([torch.rand(group_width, sum(sizes))], sizes, group_width, group_detr=1)
+
+        assert spy.call_args.args[0].shape[-1] == expected_width
+
+    def test_keeps_the_real_width_where_nothing_compiles(self, mocker: MockerFixture) -> None:
+        """On the SciPy route extra columns only add work, so the width stays at the largest target count."""
+        mocker.patch.object(_assignment, "_solver_compiles_kernels", autospec=True, return_value=False)
+        spy = mocker.spy(_assignment, "_solve_to_indices")
+
+        _assignment._assign_padded([torch.rand(300, 4)], [3, 1], group_width=300, group_detr=1)
+
+        assert spy.call_args.args[0].shape[-1] == 3
+
+    @pytest.mark.parametrize(
+        "sizes",
+        [
+            pytest.param([3, 1], id="below-first-multiple"),
+            pytest.param([0, 11], id="image-without-targets"),
+            pytest.param([30, 9], id="capped-at-group-width"),
+        ],
+    )
+    def test_rounded_width_keeps_scipy_assignments(self, mocker: MockerFixture, sizes: list[int]) -> None:
+        """Extra zero-cost columns leave every layer's assignment equal to SciPy's, with negative costs too."""
+        mocker.patch.object(_assignment, "_solver_compiles_kernels", autospec=True, return_value=True)
+        torch.manual_seed(17)
+        cost_matrices = [torch.randn(60, sum(sizes)), torch.randn(60, sum(sizes))]
+
+        first_layer, second_layer = _assignment._assign_padded(cost_matrices, sizes, group_width=30, group_detr=2)
+
+        _assert_same_indices(first_layer, HungarianMatcher._assign_compact_cost_matrix(cost_matrices[0], sizes, 2))
+        _assert_same_indices(second_layer, HungarianMatcher._assign_compact_cost_matrix(cost_matrices[1], sizes, 2))
+
+
 class TestAssignBucketedBySize:
     """``_assign_bucketed_by_size`` must batch by distinct problem shape and reassemble per layer."""
 
@@ -193,6 +346,18 @@ class TestAssignBucketedBySize:
         for actual_layer, expected_layer in zip(actual, expected):
             for (rows, cols), (exp_rows, exp_cols) in zip(actual_layer, expected_layer):
                 assert _index_pairs(rows, cols) == _index_pairs(exp_rows, exp_cols)
+
+    def test_image_without_targets_gets_empty_pairs(self) -> None:
+        """An image with zero targets forms its own zero-column bucket and comes back with no pairs."""
+        torch.manual_seed(16)
+        cost_matrices = [torch.rand(4, 3), torch.rand(8, 3)]
+
+        result = _assignment._assign_bucketed_by_size(cost_matrices, [0, 3], group_widths=[2, 4], group_detr=2)
+
+        for layer_result in result:
+            empty_rows, empty_cols = layer_result[0]
+            assert empty_rows.tolist() == []
+            assert empty_cols.tolist() == []
 
 
 class TestAssignManyBucketedRouting:
