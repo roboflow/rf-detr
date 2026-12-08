@@ -3308,6 +3308,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
+<p><code>format="coreml"</code> with <code>coreml_precision="float16"</code> builds a package that loads again for <code>RFDETRFemto</code> and <code>RFDETRPico</code> with <code>rfdetr_plus</code> 1.3.1. With the RoPE channel order that release introduced, the package failed under the default compute units with <code>Failed to build the model execution plan ... error code: -5</code>. The exporter now traces windowed PE-Core-T encoders with the earlier order for float16; float32 exports, Atto and other formats are unchanged. Export the package again.</p>
+</li>
+<li>
 <p><code>plot_metrics</code> keeps per-class AP curves in the AP@0.50:0.95 panel. A class name containing a metric word such as <code>loss</code>, <code>F1</code>, <code>precision</code>, <code>recall</code> or <code>mAR</code> sent its <code>val/AP/&lt;class name&gt;</code> column to the loss, F1 or AR panel. (<a href="https://github.com/roboflow/rf-detr/pull/1813">#1813</a>)</p>
 </li>
 <li>
