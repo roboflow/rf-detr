@@ -3322,6 +3322,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li>
 <p>Segmentation training on the torchvision augmentation pipeline (<code>augmentation_backend="cpu"</code> when Albumentations is not installed, <code>augmentation_backend="torchvision"</code>, or <code>aug_config={}</code>) clipped each box to the crop rectangle in the random-crop branch of the scale jitter, while the mask kept only its visible pixels, so a box could reach far past the mask it labels. The crop now takes the box of every instance that has a mask from the cropped mask, as the Albumentations and Kornia paths already do; box-only instances keep the clipped box. (<a href="https://github.com/roboflow/rf-detr/pull/1792">#1792</a>)</p>
 </li>
+<li>
+<p>Keypoints augmented by Albumentations now land where the augmented image content is, as on the torchvision and Kornia paths. Flips and 90-degree rotations moved them by up to 1 px, because Albumentations mirrors keypoints with <code>width - 1 - x</code> while RF-DETR keypoints are continuous. A keypoint exactly on the right or bottom image edge now stays visible; before, it was cleared. (<a href="https://github.com/roboflow/rf-detr/pull/1810">#1810</a>)</p>
+</li>
 </ul>
 <hr />
 <h2 id="1130-2026-12-04">[1.13.0] — 2026-12-04<a class="headerlink" href="#1130-2026-12-04" title="Permanent link">&para;</a></h2>
