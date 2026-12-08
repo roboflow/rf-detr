@@ -198,7 +198,7 @@ During training, multiple model checkpoints are saved to the output directory:
 
 - `checkpoint_best_regular.pth` – best checkpoint based on validation score, using the raw (non-EMA) model weights.
 
-- `checkpoint_best_total.pth` – final checkpoint selected for inference and benchmarking. It contains model weights, the model config (so `RFDETR.from_checkpoint()` rebuilds the trained resolution and architecture), epoch/PTL metadata, and callback state when available, but no optimizer or scheduler state. It is chosen as the better of the EMA and non-EMA models based on validation performance.
+- `checkpoint_best_total.pth` – final checkpoint selected for inference and benchmarking. It contains model weights, the model config (so `RFDETR.from_checkpoint()` rebuilds the trained resolution and architecture), epoch/PTL metadata, and callback state when available, but no optimizer or scheduler state. It is chosen as the better of the EMA and non-EMA models based on validation performance. When a best checkpoint is produced, `model.train()` loads these weights into the model before it returns, so `predict()`, `export()` and `evaluate()` on the same object use them, not the final epoch's.
 
 - `last_ema.pth` – final EMA weights, written at the end of training when EMA is enabled (the default). Mirrors `last.ckpt` for the EMA model.
 
@@ -242,7 +242,7 @@ The output directory also holds `training_config.json`, a record of how the run 
 
 ## Evaluate a Fine-Tuned Model
 
-`model.evaluate()` runs a single evaluation pass over a dataset split and returns (and prints) the COCO metrics — mAP, mAR, and the macro-F1 sweep. It works both right after `model.train()` and on a model loaded from a checkpoint; the weights already in memory are evaluated, so no checkpoint file is re-loaded.
+`model.evaluate()` runs a single evaluation pass over a dataset split and returns (and prints) the COCO metrics — mAP, mAR, and the macro-F1 sweep. It works both right after `model.train()` and on a model loaded from a checkpoint; the weights already in memory are evaluated, so no checkpoint file is re-loaded. Right after `model.train()`, those are the weights of `checkpoint_best_total.pth` when a best checkpoint was produced; otherwise the model retains the weights training ended with.
 
 ```python
 from rfdetr import RFDETRMedium
@@ -264,3 +264,5 @@ After training your model, you can:
 
 - [Export your model to ONNX](../../exports/index.md) for deployment with various inference frameworks
 - [Deploy to Roboflow](../deploy.md) for cloud-based inference and workflow integration
+
+To understand where training time goes and how to measure it on your own GPU, read the articles [Closing the training gap between DETR and YOLO](https://levelup.gitconnected.com/closing-the-training-gap-between-detr-and-yolo-12-faster-from-engineering-not-a-new-architecture-1e91b84bf70e) and [Busy is not the same as productive](https://aiadvances.org/busy-is-not-the-same-as-productive-rf-detr-now-trains-9-faster-on-the-same-gpu-07c720cc54c0).

@@ -12,12 +12,13 @@ Tests for best-metric tracking in ``rfdetr.training.model_ema``.
 from __future__ import annotations
 
 import copy
+import inspect
 import io
 import os
 import subprocess
 import sys
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import Any, Literal
 
 import pytest
@@ -405,7 +406,7 @@ def test_rejects_adamw_modes_not_implemented_by_combined_kernel() -> None:
     assert "amsgrad" in str(exc_info.value)
 
 
-def test_rejects_a_second_ema_owner() -> None:
+def test_rejects_second_ema_owner() -> None:
     """Two EMA callbacks cannot silently redirect one optimizer's fused writes."""
     model = nn.Linear(2, 1)
     first = AveragedModel(model)
@@ -433,7 +434,7 @@ def test_cpu_step_falls_back_to_standard_adamw() -> None:
     assert int(average_model.n_averaged) == 0
 
 
-def test_checkpoint_marks_groups_fused_like_the_standard_route_without_changing_the_live_groups() -> None:
+def test_checkpoint_marks_groups_fused_like_standard_route_without_changing_live_groups() -> None:
     """The checkpoint carries the ``fused`` option the standard route writes; the live groups stay unfused."""
     model = nn.Linear(2, 1)
     optimizer = _optimizer(model, AveragedModel(model))
@@ -445,7 +446,7 @@ def test_checkpoint_marks_groups_fused_like_the_standard_route_without_changing_
 
 
 @pytest.mark.parametrize("saved_fused", [True, False])
-def test_resumed_groups_stay_unfused_whichever_route_wrote_the_checkpoint(saved_fused: bool) -> None:
+def test_resumed_groups_stay_unfused_whichever_route_wrote_checkpoint(saved_fused: bool) -> None:
     """A fallback step after a resume keeps the unfused update, even from a checkpoint saved with ``fused=True``."""
     model = nn.Linear(2, 1)
     optimizer = _optimizer(model, AveragedModel(model))
@@ -460,7 +461,7 @@ def test_resumed_groups_stay_unfused_whichever_route_wrote_the_checkpoint(saved_
 
 @pytest.mark.gpu
 @_requires_cuda
-def test_combined_checkpoint_resumes_on_the_standard_route_with_fused_adamw() -> None:
+def test_combined_checkpoint_resumes_on_standard_route_with_fused_adamw() -> None:
     """A checkpoint written by the combined route keeps the standard route's fused AdamW on when resumed there."""
     model = nn.Linear(4, 2).cuda()
     callback = RFDETREMACallback()
@@ -528,7 +529,7 @@ def test_fallback_step_keeps_gradient_clipping(attach_ema: bool) -> None:
 
 @pytest.mark.gpu
 @_requires_cuda
-def test_fallback_step_matches_the_standard_clip_then_fused_adamw_route() -> None:
+def test_fallback_step_matches_standard_clip_then_fused_adamw_route() -> None:
     """A fallback step gives the update of the route it replaces, ``clip_grad_norm_`` then ``AdamW(fused=True)``.
 
     A ``channels_last`` weight is a layout fused AdamW accepts and the combined kernels decline, so both routes can take
@@ -978,33 +979,19 @@ class TestBestMetricSingle:
         assert "'better' must be 'large' or 'small'" in str(exc_info.value)
 
     def test_rejects_invalid_better_under_optimized_mode(self) -> None:
-        """The check must not rely on ``assert``, which ``python -O`` strips."""
-        source_root = Path(__file__).parents[3] / "src"
-        code = "\n".join(
-            [
-                "import sys",
-                "if not sys.flags.optimize:",
-                "    raise SystemExit('python -O was not applied')",
-                "from rfdetr.training.model_ema import BestMetricSingle",
-                "try:",
-                "    BestMetricSingle(better='invalid')",
-                "except ValueError:",
-                "    print('raised')",
-            ]
-        )
-        environment = os.environ.copy()
-        # The child does not inherit pytest's ``pythonpath``; pin it to the tree under test, not an installed copy.
-        environment["PYTHONPATH"] = os.pathsep.join(filter(None, (str(source_root), environment.get("PYTHONPATH"))))
-        result = subprocess.run(
-            [sys.executable, "-O", "-c", code],
-            check=False,
-            text=True,
-            capture_output=True,
-            timeout=60,
-            env=environment,
-        )
-        assert result.returncode == 0, result.stderr
-        assert result.stdout.strip() == "raised"
+        """The check must not rely on ``assert``, which ``python -O`` strips.
+
+        Only ``model_ema.py`` is compiled the way ``python -O`` compiles it. A real ``-O`` interpreter with no optimized
+        bytecode cached compiles every imported package first, which can take more than a minute on slow CI runners.
+        """
+        source_path = Path(inspect.getfile(BestMetricSingle))
+        # The appended ``assert`` fails the ``exec`` below if the optimization level ever stops stripping assertions.
+        source = source_path.read_text(encoding="utf-8") + "\nassert False, 'assertions were not stripped'\n"
+        optimized = ModuleType("optimized_model_ema")
+        exec(compile(source, str(source_path), "exec", dont_inherit=True, optimize=1), optimized.__dict__)
+
+        with pytest.raises(ValueError, match="'better' must be 'large' or 'small'"):
+            optimized.BestMetricSingle(better="invalid")
 
     @pytest.mark.parametrize(("better", "expected"), [("large", True), ("small", False)])
     def test_accepts_valid_better(self, better: Literal["large", "small"], expected: bool) -> None:

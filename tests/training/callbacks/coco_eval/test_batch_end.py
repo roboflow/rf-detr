@@ -141,9 +141,9 @@ class TestSetup:
     def test_constructor_parameter_order_is_append_only(self) -> None:
         """New constructor parameters must be appended, never inserted among the existing ones.
 
-        None of the parameters are keyword-only and ``eval_ema_only`` documents positional support, so inserting
-        a parameter rebinds every argument after it: a caller passing ``keypoint_oks_sigmas`` positionally would
-        hand a list of OKS sigmas to whatever took its slot, with no error at the call site.
+        None of the parameters are keyword-only, so inserting a parameter rebinds every argument after it: a caller
+        passing ``keypoint_oks_sigmas`` positionally would hand a list of OKS sigmas to whatever took its slot, with no
+        error at the call site.
         """
         assert list(inspect.signature(COCOEvalCallback.__init__).parameters)[1:] == [
             "max_dets",
@@ -152,7 +152,6 @@ class TestSetup:
             "log_per_class_metrics",
             "keypoint_oks_sigmas",
             "in_notebook",
-            "eval_ema_only",
             "eval_base_model",
             "eval_backend",
             "min_class_support",

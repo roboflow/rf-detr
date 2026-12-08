@@ -636,7 +636,7 @@ class TestRFDETREarlyStopping:
     def test_single_available_metric_is_tracked(self, metrics: dict, expected_best: float) -> None:
         """When only the regular or only the EMA monitor key is logged, that metric alone sets the baseline.
 
-        Only-EMA is the shape ``eval_ema_only`` produces (``val/mAP_50_95`` never populated, see #1285). Unlike
+        Only-EMA is the shape EMA-only evaluation produces (``val/mAP_50_95`` never populated, see #1285). Unlike
         ``BestModelCallback.on_validation_end``, where that shape was an outright bug (see
         ``test_ema_checkpoint_saved_when_regular_monitor_absent``), this callback's ``regular_val is None`` branching
         already handled it; this case locks that in.

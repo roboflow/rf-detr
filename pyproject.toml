@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rfdetr"
-version = "1.13.0.dev"
+version = "1.13.0"
 description = "RF-DETR: real-time transformer for object detection, instance segmentation and keypoint detection"
 readme = "README.md"
 authors = [
@@ -51,7 +51,7 @@ dependencies = [
     "pydantic>=2.0,<3",               # ModelConfig / TrainConfig validation
     "supervision>=0.29.0",       # inference output (Detections, Masks)
     "pillow>=11.0",                    # image decoding; 11.0 gives a tagged TIFF its upright size on open
-    "pyDeprecate>=0.9,<0.10",             # deprecation warnings for legacy APIs; >=0.6 for deprecated_class
+    "pyDeprecate>=0.12,<0.17",             # deprecation warnings for legacy APIs; >=0.12 for message_template
 ]
 
 [project.optional-dependencies]
@@ -105,7 +105,7 @@ train = [
     # falls back internally to the same SciPy solve the matcher would have called, so only speed
     # differs. Measurement evidence: .plans/active/plan-native-linear-assignment.md Phase M3 Item 2.
     # The `>=0.1.0` floor excludes the 0.0.x line, whose sdist compiled against nvcc.
-    "torch-linear-assignment>=0.1.0,<0.2.0",
+    "torch-hungarian>=0.1.0,<0.2.0",
     "roboflow",
 ]
 # Transformer Engine's PyTorch extension needs NVIDIA CUDA and a Linux x86-64 build environment.
@@ -573,6 +573,7 @@ overrides = [
     "matplotlib", "matplotlib.*",
     "pandas", "pandas.*",
     "requests", "requests.*",
+    "scipy", "scipy.*",
     "seaborn", "seaborn.*",
     "tqdm", "tqdm.*",
     "kornia", "kornia.*",

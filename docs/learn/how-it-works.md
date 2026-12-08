@@ -16,6 +16,10 @@ description: A visual, intuition-first explanation of how RF-DETR works, why it 
 
 This page builds the idea up from scratch, one picture at a time. No prior knowledge of transformers is assumed. If you only want numbers, go to [Benchmarks](benchmarks.md); if you want to train, go to [Train Model](train/index.md).
 
+Prefer to watch? The video version walks through the same ideas, from detection to segmentation and keypoints.
+
+[![How RF-DETR works: a visual walkthrough of detection, segmentation and keypoints. Click to watch on YouTube.](../assets/how-it-works/thumbnail_how_it_works.jpg){ width="1280" height="720" loading="lazy" }](https://www.youtube.com/watch?v=v8TolAE2Tcg)
+
 ## A question to start with
 
 Look at a photo of a street. You see a cyclist, two cars, and a dog. You did not consider ten thousand possible boxes and then throw most of them away. You just *saw* four things.
@@ -337,3 +341,4 @@ The closest relative is **LW-DETR**, which RF-DETR builds on. The paper lists wh
 - [Train Model](train/index.md): fine-tune on your own dataset
 - [Export Model](../exports/index.md): deploy to ONNX, TensorRT, CoreML, and other runtimes
 - [RF-DETR paper](https://arxiv.org/abs/2511.09554): the full method and ablations
+- Illustrated article walkthroughs of the same street: [detection](https://pub.towardsai.net/300-questions-not-8-400-guesses-how-a-detection-transformer-sees-a-street-cd1123b2fcea), [segmentation](https://pub.towardsai.net/pixels-not-boxes-how-a-detection-transformer-paints-a-street-0e1cdb938925) and [keypoints](https://pub.towardsai.net/where-the-knees-are-how-a-detection-transformer-reads-poses-on-a-street-de2baccd3a96)

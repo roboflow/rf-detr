@@ -15,17 +15,22 @@ before logging).
 
 from __future__ import annotations
 
+import io
 from pathlib import Path
+from typing import Any, TextIO
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
 import pytest
 import torch
+from pytest_mock import MockerFixture
+from pytorch_lightning.loggers import CSVLogger
 
 from rfdetr.config import RFDETRBaseConfig, TrainConfig
 from rfdetr.training import build_trainer
 from rfdetr.training.module_data import RFDETRDataModule
 from rfdetr.training.module_model import RFDETRModelModule
+from rfdetr.training.trainer import _preserve_csv_history_across_resume
 from tests.training.helpers import _fake_postprocess, _FakeCriterion, _FakeDataset, _make_param_dicts, _TinyModel
 
 # ---------------------------------------------------------------------------
@@ -242,6 +247,31 @@ class TestMetricsCSVResume:
             rows_after_resume.loc[: len(rows_before_resume) - 1, rows_before_resume.columns].reset_index(drop=True),
             check_dtype=False,
         )
+
+    def test_resume_preserves_non_utf8_metric_headers(self, tmp_path: Path, mocker: MockerFixture) -> None:
+        """Resume preserves and extends a CSV written using a non-UTF-8 system encoding."""
+        first_logger = CSVLogger(save_dir=tmp_path, name="", version="")
+        resumed_logger = CSVLogger(save_dir=tmp_path, name="", version="")
+        metric_name = "val/AP/café"
+
+        def open_with_legacy_default(path: str | Path, mode: str = "r", **options: Any) -> TextIO:
+            """Simulate a Windows locale while honoring explicitly requested encodings."""
+            options.setdefault("encoding", "cp1252")
+            return io.open(path, mode, **options)
+
+        # Both Lightning's filesystem and Path.open defer to the interpreter's text default.
+        mocker.patch.object(first_logger.experiment._fs, "open", side_effect=open_with_legacy_default)
+        mocker.patch.object(Path, "open", autospec=True, side_effect=open_with_legacy_default)
+        first_logger.log_metrics({metric_name: 0.5}, step=0)
+        first_logger.save()
+
+        _preserve_csv_history_across_resume(resumed_logger, tmp_path)
+        resumed_logger.log_metrics({metric_name: 0.75}, step=1)
+        resumed_logger.save()
+
+        metrics = pd.read_csv(tmp_path / "metrics.csv", encoding="cp1252")
+        assert list(metrics.columns) == ["step", metric_name]
+        assert metrics.to_dict("records") == [{"step": 0, metric_name: 0.5}, {"step": 1, metric_name: 0.75}]
 
     @pytest.mark.parametrize("resume", [None, ""])
     def test_reused_output_dir_without_resume_resets_history(self, base_model_config, base_train_config, resume):
