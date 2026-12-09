@@ -1379,7 +1379,8 @@ class TrainConfig(BaseConfig):
             "confidence-threshold sweep maximises. With log_per_class_metrics=True, classes below the floor are still "
             "reported per class (table rows with a Support column, and AP keys). When above "
             "0 and best_model_metric='map', best-checkpoint selection and early stopping monitor the gated metric, "
-            "so a class with a handful of instances cannot swing model selection. 0 disables gating."
+            "so a class with a handful of instances cannot swing model selection; keypoint models keep their ungated "
+            "OKS monitor. 0 disables gating."
         ),
     )
     class_agnostic_eval: bool = Field(
