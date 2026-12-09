@@ -1037,10 +1037,14 @@ _UPRIGHT_BOX = [10.0, 100.0, 50.0, 40.0]
 _TURNED_FRAME_BOX = [10.0, 110.0, 20.0, 30.0]
 
 
+#: Right edge at 160, the stored right edge of a 160 x 97 photo: past its upright width of 97.
+_DRAFTED_STORED_EDGE_BOX = [100.0, 10.0, 60.0, 30.0]
+
+
 def _write_tagged_coco_split(
-    root: Path, orientation: int, bbox: list[float], count: int = 2, extension: str = "jpg"
+    root: Path, orientation: int, bbox: list[float], count: int = 2, extension: str = "jpg", height: int = 100
 ) -> tuple[Path, Path]:
-    """Write ``count`` photos stored 160 x 100 and tagged ``orientation``, each with one box, as a COCO split.
+    """Write ``count`` photos stored 160 x ``height`` and tagged ``orientation``, each with one box, as a COCO split.
 
     Args:
         root: Directory to write the ``images`` folder and ``annotations.json`` into.
@@ -1048,6 +1052,7 @@ def _write_tagged_coco_split(
         bbox: COCO ``[x, y, width, height]`` box of every photo.
         count: Number of photos.
         extension: File format of the photos, by suffix.
+        height: Stored height of the photos in pixels.
 
     Returns:
         The image directory and the annotation file.
@@ -1065,8 +1070,8 @@ def _write_tagged_coco_split(
     annotations: list[dict[str, Any]] = []
     for index in range(count):
         name = f"photo_{index}.{extension}"
-        write_oriented_photo(image_dir / name, orientation, width=160, height=100)
-        images.append({"id": index + 1, "file_name": name, "width": 160, "height": 100})
+        write_oriented_photo(image_dir / name, orientation, width=160, height=height)
+        images.append({"id": index + 1, "file_name": name, "width": 160, "height": height})
         annotations.append(
             {
                 "id": index + 1,
@@ -1114,6 +1119,29 @@ class TestStoredFrameLabelWarning:
         messages = [str(warning.message) for warning in record if _STORED_FRAME_WARNING in str(warning.message)]
         assert len(messages) == 1
         assert "photo_0.jpg" in messages[0]
+
+    def test_coco_drafted_labels_on_stored_pixels_warn(self, tmp_path: Path) -> None:
+        """A draft decode that rounds the stored axes up still warns for a box reaching the stored right edge.
+
+        Stored 160 x 97 with a draft by 8 decodes to 20 x 13, turned 13 x 20; scaled by the upright decode scales, the
+        right edge lands at 21.4, past the 20 + 1 a turned frame allows, though at full size it fits exactly.
+        """
+        image_dir, ann_file = _write_tagged_coco_split(tmp_path, 6, _DRAFTED_STORED_EDGE_BOX, height=97)
+        dataset = CocoDetection(image_dir, ann_file, transforms=None, remap_category_ids=True, draft_size=12)
+
+        with pytest.warns(UserWarning, match=_STORED_FRAME_WARNING):
+            dataset[0]
+
+    @_requires_webdataset
+    def test_webdataset_drafted_labels_on_stored_pixels_warn(self, tmp_path: Path) -> None:
+        """A packed split decoded with the same draft warns the same way."""
+        image_dir, ann_file = _write_tagged_coco_split(tmp_path, 6, _DRAFTED_STORED_EDGE_BOX, height=97)
+        shard_dir = tmp_path / "shards"
+        pack_coco_to_shards(image_dir, ann_file, shard_dir, split="train")
+        dataset = WebDatasetDetection(shard_dir, "train", transforms=None, draft_size=12)
+
+        with pytest.warns(UserWarning, match=_STORED_FRAME_WARNING):
+            list(dataset)
 
     def test_coco_tiff_labels_on_stored_pixels_warn(self, tmp_path: Path) -> None:
         """A TIFF Pillow turns a quarter by its orientation tag warns like a JPEG for boxes on its stored pixels."""

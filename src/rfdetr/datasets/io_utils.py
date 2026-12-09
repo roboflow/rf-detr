@@ -1009,8 +1009,9 @@ def _warn_if_labels_follow_stored_pixels(
 
     Args:
         source: Image file path, or the encoded bytes.
-        annotations: The sample's COCO annotations, in the pixels of the decoded image.
-        size: Width and height of the decoded, upright image.
+        annotations: The sample's COCO annotations, in the pixels of the full-resolution upright image.
+        size: Width and height of the upright image at full resolution, before any draft reduction: a draft rounds
+            each axis up on its own, which can move a box on the stored edge past the tolerance once it is scaled.
         label: How the warning names the image.
         max_image_pixels: Per-decode limit, see :func:`_pixel_limit`.
 

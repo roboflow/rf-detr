@@ -830,13 +830,16 @@ class CocoDetection(torchvision.datasets.CocoDetection):  # type: ignore[misc]
             image_id = self.ids[idx]
             img, (x_scale, y_scale) = self._decode_image(image_id)
         annotations = self._load_target(image_id)
-        if (x_scale, y_scale) != (1.0, 1.0):
-            annotations = [scale_coco_annotation(annotation, x_scale, y_scale) for annotation in annotations]
         if not self._warned_stored_frame_labels:
             path = self._image_path(image_id)
+            # Checked at full resolution, where the boxes were drawn: a draft rounds each axis up on its own, which can
+            # push a box on the stored edge past what the turned frame allows once it is scaled.
+            full_size = (round(img.width / x_scale), round(img.height / y_scale))
             self._warned_stored_frame_labels = _warn_if_labels_follow_stored_pixels(
-                path, annotations, img.size, label=str(path), max_image_pixels=self._max_image_pixels
+                path, annotations, full_size, label=str(path), max_image_pixels=self._max_image_pixels
             )
+        if (x_scale, y_scale) != (1.0, 1.0):
+            annotations = [scale_coco_annotation(annotation, x_scale, y_scale) for annotation in annotations]
         target = {"image_id": image_id, "annotations": annotations}
         img, target = self.prepare(img, target)
         if self._transforms is not None:

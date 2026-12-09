@@ -44,6 +44,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The COCO and WebDataset warning for boxes drawn on the stored pixels of a photo turned a quarter by its orientation now fires for TIFF files too. Pillow turns a TIFF upright itself, so the check took every TIFF as unturned and stayed silent.
 
+- The same warning is no longer missed for a JPEG decoded with a draft reduction (`draft_size`, set for training splits). The check compared the boxes after scaling them to the reduced image, whose axes the draft rounds up one by one, so a box on the stored edge could overshoot the turned frame by more than the 1-pixel tolerance. It now compares the boxes at full resolution.
+
 ## [1.13.1] — 2026-12-08
 
 ### Changed
