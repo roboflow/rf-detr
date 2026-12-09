@@ -46,6 +46,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The same warning is no longer missed for a JPEG decoded with a draft reduction (`draft_size`, set for training splits). The check compared the boxes after scaling them to the reduced image, whose axes the draft rounds up one by one, so a box on the stored edge could overshoot the turned frame by more than the 1-pixel tolerance. It now compares the boxes at full resolution.
 
+- A PNG whose eXIf chunk comes after the pixel data and holds its orientation more than 1 MiB into the chunk is read as stored by every decoder. The separate decoding process used for a raised pixel limit (Objects365, `CocoDetection(max_image_pixels=...)`) read the whole chunk and turned the image, while the YOLO header read, the in-process decoder and `predict()` read only its first 1 MiB and kept the stored order.
+
 ## [1.13.1] — 2026-12-08
 
 ### Changed

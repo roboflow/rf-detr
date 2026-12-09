@@ -38,7 +38,7 @@ from rfdetr.datasets.o365 import O365_MAX_IMAGE_PIXELS
 from rfdetr.datasets.webdataset.load import WebDatasetDetection
 from rfdetr.datasets.webdataset.pack import pack_coco_to_shards
 from rfdetr.utilities.imports import _IS_WEBDATASET_INSTALLED
-from tests._exif import move_exif_after_pixels
+from tests._exif import exif_with_distant_orientation, move_exif_after_pixels
 from tests._markers import _requires_simplejpeg
 from tests._oriented_photo import write_oriented_photo, write_turned_tiff
 from tests.datasets._memory import peak_traced_bytes
@@ -923,6 +923,26 @@ class TestDecodeExifOrientation:
 
         np.testing.assert_array_equal(np.array(image), expected)
         assert scales == (1.0, 1.0)
+
+    def test_trailing_exif_past_read_cap_decodes_alike_in_both_processes(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+    ) -> None:
+        """An orientation stored more than 1 MiB into a trailing eXIf chunk is ignored by the worker process too.
+
+        Every decoder reads at most 1 MiB of such a chunk, so the worker, used for a raised pixel limit, must not turn a
+        photo that the in-process decode and the YOLO header read keep as stored.
+        """
+        path = tmp_path / "photo.png"
+        Image.new("RGB", (64, 32), (10, 20, 30)).save(path, exif=exif_with_distant_orientation(6, 3 << 19))
+        path.write_bytes(move_exif_after_pixels(path.read_bytes()))
+        expected, expected_scales = decode_pil_image(path)
+        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)
+        worker = mocker.spy(io_utils.subprocess, "run")
+
+        image, scales = decode_pil_image(path, max_image_pixels=5000)
+
+        assert worker.call_count == 1
+        assert (image.size, scales) == (expected.size, expected_scales)
 
     def test_unusable_orientation_keeps_the_stored_pixels(self, tmp_path: Path) -> None:
         """A tag outside 1 to 8 names no turn, so the photo decodes as stored, exactly as before."""

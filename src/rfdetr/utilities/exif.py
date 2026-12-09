@@ -136,8 +136,9 @@ def load_with_orientation(image: Image.Image) -> int:
     image.load()
     still_png = isinstance(image, PngImagePlugin.PngImageFile) and not image.is_animated
     if orientation is None and still_png and not read_on_open and "exif" in image.info:
-        # Pillow stores an eXIf chunk it meets after the pixels in ``info`` while decoding them.
-        orientation = _block_orientation(image.info["exif"])
+        # Pillow stores an eXIf chunk it meets after the pixels in ``info`` while decoding them, after a six-byte
+        # ``Exif`` header; only as much of it is read as :func:`_png_exif_chunk` reads.
+        orientation = _block_orientation(image.info["exif"][: len(b"Exif\x00\x00") + _MAX_PNG_EXIF_BYTES])
     return _turn_or_upright(orientation)
 
 
