@@ -13,9 +13,10 @@ import json
 import sys
 import threading
 from collections.abc import Callable
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
+from functools import partial
 from pathlib import Path
-from types import SimpleNamespace
+from types import CodeType, SimpleNamespace
 from typing import Any
 from unittest.mock import Mock, call
 
@@ -1113,3 +1114,255 @@ class TestCookbookCocoFileNames:
             exec(sources[cell], scope)
 
         assert all(Path(call_args.args[1]).name != "escaped.jpg" for call_args in download.call_args_list)
+
+
+_CUDA_COOKBOOK = Path(__file__).resolve().parents[3] / "docs/cookbooks/export-cuda.ipynb"
+#: Section 6 cells that build and time the managed `inference-models` TensorRT engines.
+_MANAGED_ENGINE_CELLS = ("ad466743", "627feba1", "1d1b1c14")
+#: The `map_results` keys of the `rfdetr` rows, which the GPU-only cells of Sections 4 to 7 would score.
+_RFDETR_MAP_KEYS = (
+    "PyTorch predict() fp32",
+    "PyTorch inference() fp16+JIT",
+    "ONNX CUDA EP",
+    "TensorRT (raw .trt engine) RFDETRInference, fp16",
+)
+_MANAGED_ROWS = {("TensorRT", "inference-models", "auto"), ("TensorRT", "inference-models", "fp32")}
+_RAW_ENGINE_ROW = ("TensorRT", ".trt engine", "fp16")
+
+
+def _with_settings(source: str, settings: dict[str, Any]) -> CodeType:
+    r"""Compile a notebook cell with some top-level settings set to new values, the way a reader edits them.
+
+    Every line the cell derives from a setting still runs, so a test exercises the cell's own checks.
+
+    Args:
+        source: Code of one notebook cell.
+        settings: New literal value by setting name.
+
+    Returns:
+        The compiled cell.
+
+    Raises:
+        KeyError: If the cell does not assign one of the settings at its top level, so a test would run on its default.
+
+    Examples:
+        >>> scope = {}
+        >>> exec(_with_settings('SIZE = "small"\nMODEL_ID = f"rfdetr-{SIZE}"', {"SIZE": "atto"}), scope)
+        >>> scope["MODEL_ID"]
+        'rfdetr-atto'
+    """
+    tree = ast.parse(source)
+    missing = set(settings)
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            name = node.targets[0].id
+            if name in settings:
+                node.value = ast.Constant(settings[name])
+                missing.discard(name)
+    if missing:
+        raise KeyError(f"The cell assigns no {sorted(missing)} at its top level.")
+    return compile(ast.fix_missing_locations(tree), "export-cuda notebook", "exec")
+
+
+class TestCudaCookbook:
+    """Run the CUDA cookbook's setup, managed-engine, scoring and table cells on the CPU with the GPU work stubbed."""
+
+    @staticmethod
+    def _cells() -> dict[str, str]:
+        """Read the code of every cell by its id."""
+        cells = json.loads(_CUDA_COOKBOOK.read_text(encoding="utf-8"))["cells"]
+        return {cell.get("id"): "".join(cell["source"]) for cell in cells}
+
+    @classmethod
+    def _run_settings(
+        cls, settings: dict[str, Any], mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> dict[str, Any]:
+        """Run the Section 2 setup cell on a pretend CUDA host with the given reader settings and return its
+        namespace."""
+        mocker.patch("torch.cuda.is_available", return_value=True)
+        mocker.patch("torch.cuda.get_device_name", return_value="test GPU")
+        # The cell creates its export folder in the working directory.
+        monkeypatch.chdir(tmp_path)
+        scope: dict[str, Any] = {}
+        exec(_with_settings(cls._cells()["f885262e"], settings), scope)
+        return scope
+
+    @classmethod
+    def _run_benchmarks_and_tables(
+        cls,
+        managed_engine: bool,
+        mocker: MockerFixture,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        skip_managed_cells: bool = False,
+    ) -> tuple[dict[str, Any], Mock]:
+        """Run Sections 6, 6.1 and 7 and the results table with stubbed runtimes; return the namespace and
+        ``AutoModel``.
+
+        Each `inference-models` model is a mock that records its backend, so a test can tell which engines were built
+        and which ones reached ``im_predict``. The GPU-only `rfdetr` rows are seeded with one stub latency and mAP each.
+        """
+        auto_model = Mock()
+        prediction = Mock(to_supervision=Mock(return_value=sv.Detections.empty()))
+        auto_model.from_pretrained.side_effect = lambda model_id, backend, **kwargs: Mock(
+            backend=backend, return_value=[prediction]
+        )
+        backend_type = SimpleNamespace(TRT="trt", ONNX="onnx", TORCH="torch")
+        monkeypatch.setitem(
+            sys.modules, "inference_models", SimpleNamespace(AutoModel=auto_model, BackendType=backend_type)
+        )
+        # IPython is not installed in the CPU test job; the table cells only need its `display`.
+        display_module = SimpleNamespace(display=Mock())
+        monkeypatch.setitem(sys.modules, "IPython", SimpleNamespace(display=display_module))
+        monkeypatch.setitem(sys.modules, "IPython.display", display_module)
+        scope = cls._run_settings({"MANAGED_ENGINE": managed_engine}, mocker, monkeypatch, tmp_path)
+        image = Image.new("RGB", (8, 8))
+        latency = {batch: BenchmarkResult("stub", 10.0, 1.0) for batch in scope["BATCH_SIZES"]}
+        memory = dict.fromkeys(scope["BATCH_SIZES"], 1.0)
+        coco_result = SimpleNamespace(map50_95=0.5, map50=0.7, n_images=1)
+
+        def evaluate_coco_map(run: Callable[[Image.Image], Any], subset: object) -> SimpleNamespace:
+            """Send one image through the row's predict call, as scoring does, and return a fixed mAP."""
+            run(image)
+            return coco_result
+
+        scope.update(
+            # Imported by the Section 4 cell, which needs a GPU.
+            partial=partial,
+            measure_memory=Mock(return_value=nullcontext(SimpleNamespace(delta_mb=1.0))),
+            measure_latency=Mock(return_value=BenchmarkResult("stub", 10.0, 1.0)),
+            im_predict=Mock(side_effect=lambda model, images, threshold: [sv.Detections.empty() for _ in images]),
+            visualize_detections=Mock(),
+            evaluate_coco_map=evaluate_coco_map,
+            image=image,
+            frame=np.zeros((8, 8, 3), dtype=np.uint8),
+            coco_subset=SimpleNamespace(),
+            map_results=dict.fromkeys(_RFDETR_MAP_KEYS, coco_result),
+            pytorch_fp32_results=latency,
+            pytorch_fp16_jit_results=latency,
+            pytorch_fp16_jit_memory_mb=memory,
+            pytorch_fp16_cudagraph_results=latency,
+            pytorch_fp16_cudagraph_memory_mb=memory,
+            onnx_end2end_results=latency,
+            onnx_memory_by_batch=memory,
+            onnx_size_mb=10.0,
+            trt_raw_end2end_results=latency,
+            trt_raw_memory_mb=memory,
+            trt_raw_engine_size_mb=10.0,
+        )
+        cells = cls._cells()
+        managed_cells = () if skip_managed_cells else _MANAGED_ENGINE_CELLS
+        for cell_id in (*managed_cells, "6a699ef6", "2e89bccf", "7aefc19f", "ebcd3f5b", "420fb2d4"):
+            exec(cells[cell_id], scope)
+        return scope, auto_model
+
+    def test_plus_size_without_license_is_refused(
+        self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """A Plus detection size stops the setup cell until the reader accepts its license."""
+        with pytest.raises(ValueError, match="ACCEPT_PLATFORM_MODEL_LICENSE"):
+            self._run_settings(
+                {"MODEL_SIZE": "atto", "TASK": "detection", "ACCEPT_PLATFORM_MODEL_LICENSE": False},
+                mocker,
+                monkeypatch,
+                tmp_path,
+            )
+
+    @pytest.mark.parametrize(
+        ("model_size", "task"), [("Atto", "detection"), ("ATTO", "detection"), ("xlarge", "Detection")]
+    )
+    def test_setting_in_other_letter_case_is_refused(
+        self, model_size: str, task: str, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """A size or task typed in another letter case stops the setup cell instead of skipping the license check."""
+        with pytest.raises(ValueError, match="must be"):
+            self._run_settings(
+                {"MODEL_SIZE": model_size, "TASK": task, "ACCEPT_PLATFORM_MODEL_LICENSE": False},
+                mocker,
+                monkeypatch,
+                tmp_path,
+            )
+
+    @pytest.mark.parametrize(
+        ("model_size", "task", "accepted", "model_class", "model_kwargs"),
+        [
+            pytest.param("small", "detection", False, "RFDETRSmall", {}, id="apache-detection"),
+            pytest.param(
+                "xlarge",
+                "detection",
+                True,
+                "RFDETRXLarge",
+                {"accept_platform_model_license": True},
+                id="plus-detection-accepted",
+            ),
+            pytest.param("xlarge", "segmentation", False, "RFDETRSegXLarge", {}, id="apache-segmentation"),
+        ],
+    )
+    def test_listed_setting_picks_class_and_license_keyword(
+        self,
+        model_size: str,
+        task: str,
+        accepted: bool,
+        model_class: str,
+        model_kwargs: dict[str, bool],
+        mocker: MockerFixture,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+    ) -> None:
+        """A listed size and task name the `rfdetr` class, and only a Plus detection size passes the license keyword."""
+        scope = self._run_settings(
+            {"MODEL_SIZE": model_size, "TASK": task, "ACCEPT_PLATFORM_MODEL_LICENSE": accepted},
+            mocker,
+            monkeypatch,
+            tmp_path,
+        )
+        assert (scope["MODEL_CLASS"], scope["MODEL_KWARGS"]) == (model_class, model_kwargs)
+
+    @pytest.mark.parametrize("managed_engine", [True, False])
+    def test_managed_engine_is_built_only_when_enabled(
+        self, managed_engine: bool, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """Running every cell builds the two managed TensorRT engines only with ``MANAGED_ENGINE = True``."""
+        _, auto_model = self._run_benchmarks_and_tables(managed_engine, mocker, monkeypatch, tmp_path)
+        backends = [call_args.kwargs["backend"] for call_args in auto_model.from_pretrained.call_args_list]
+        assert backends.count("trt") == (2 if managed_engine else 0)
+
+    @pytest.mark.parametrize("managed_engine", [True, False])
+    def test_coco_table_lists_managed_rows_only_when_enabled(
+        self, managed_engine: bool, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """The COCO table keeps the raw ``.trt`` row and lists managed engines only with ``MANAGED_ENGINE = True``."""
+        scope, _ = self._run_benchmarks_and_tables(managed_engine, mocker, monkeypatch, tmp_path)
+        rows = {(format_label, config.runtime, config.precision) for format_label, config, _ in scope["map_rows"]}
+        assert _RAW_ENGINE_ROW in rows
+        assert rows & _MANAGED_ROWS == (_MANAGED_ROWS if managed_engine else set())
+
+    @pytest.mark.parametrize("managed_engine", [True, False])
+    def test_results_table_lists_managed_rows_only_when_enabled(
+        self, managed_engine: bool, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """The results table keeps the raw ``.trt`` row and has managed engines only with ``MANAGED_ENGINE = True``."""
+        scope, _ = self._run_benchmarks_and_tables(managed_engine, mocker, monkeypatch, tmp_path)
+        rows = {index[:3] for index in scope["decision"].index}
+        assert _RAW_ENGINE_ROW in rows
+        assert rows & _MANAGED_ROWS == (_MANAGED_ROWS if managed_engine else set())
+
+    def test_inference_models_section_runs_when_managed_cells_are_skipped(
+        self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """With ``MANAGED_ENGINE = False`` the managed cells can be skipped and Section 6.1 still loads its models."""
+        _, auto_model = self._run_benchmarks_and_tables(False, mocker, monkeypatch, tmp_path, skip_managed_cells=True)
+        backends = [call_args.kwargs["backend"] for call_args in auto_model.from_pretrained.call_args_list]
+        assert backends == ["onnx", "torch"]
+
+    def test_rescoring_after_opt_out_skips_managed_engines(
+        self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """Scoring again after switching ``MANAGED_ENGINE`` to False sends no image to an engine an earlier run
+        built."""
+        scope, _ = self._run_benchmarks_and_tables(True, mocker, monkeypatch, tmp_path)
+        scope["MANAGED_ENGINE"] = False
+        scope["im_predict"].reset_mock()
+        exec(self._cells()["7aefc19f"], scope)
+        backends = {call_args.args[0].backend for call_args in scope["im_predict"].call_args_list}
+        assert backends == {"onnx", "torch"}

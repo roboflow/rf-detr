@@ -58,7 +58,7 @@ Put the assignment at module level, not inside an `if __name__ == "__main__":` b
 
 #### ONNX Runtime on the CPU uses every logical core
 
-`RFDETRInference` on an ONNX file with ONNX Runtime's CPU provider used to leave the size of the intra-op thread pool to ONNX Runtime, which uses the physical cores. When `runtime_options` sets no `num_threads`, the pool is now sized to every logical core the process may use; where the platform supports CPU affinity, such as Linux, that excludes cores the process cannot run on (`taskset`, container CPU sets). The CUDA provider keeps ONNX Runtime's own default.
+`RFDETRInference` on an ONNX file with ONNX Runtime's CPU provider used to leave the size of the intra-op thread pool to ONNX Runtime, which uses the physical cores. When `runtime_options` sets no `num_threads`, the pool is now sized to the logical cores. Where Python can read the process's CPU affinity (`os.sched_getaffinity`, as on Linux), that is the cores the process may run on, so cores removed by `taskset` or a container CPU set are left out. Elsewhere, such as on Windows and macOS, it is every logical core of the machine, even when the process is restricted to fewer. The CUDA provider keeps ONNX Runtime's own default.
 
 To cap the pool, for example to keep the previous size or to leave cores for other work in the process, pass the thread count:
 
