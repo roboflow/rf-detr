@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-11-27T11:08:29">
+  <meta property="article:modified_time" content="2026-12-09T22:32:40">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-11-27T11:08:29",
+    "dateModified": "2026-12-09T22:32:40",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4099,7 +4099,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <div class="admonition note">
 <p class="admonition-title">Not comparable with other figures</p>
 <p>These times include preprocessing and postprocessing on the host. They are not the engine-only times of the INT8 results above, and not the 8.3 ms TensorRT and 12.9 ms ONNX figures on Roboflow's model page, whose timing scope is not stated.</p>
-<p>The managed engine row needs <code>inference-models</code>: version 0.39.8 selected no engine for any size on the A100 and RTX PRO 6000 (<code>NoModelPackagesAvailableError</code>), so those cells are empty.</p>
+<p>The managed engine row needs <code>inference-models</code>: version 0.39.8 selected no engine for any size on the A100 and RTX PRO 6000 (<code>NoModelPackagesAvailableError</code>), so those cells are empty. On such a GPU, set <code>MANAGED_ENGINE = False</code> in the <a href="../../cookbooks/export-cuda/">CUDA cookbook</a> to skip the managed engine and still run its <code>.trt</code> sections.</p>
 </div>
 <h3 id="instance-segmentation">Instance Segmentation<a class="headerlink" href="#instance-segmentation" title="Permanent link">&para;</a></h3>
 <p>The same measurement for the four instance segmentation sizes (<code>RFDETRSeg*</code>) on the same four GPUs, one run per GPU with 20 warmup and 100 timed runs. The A100 here is the 40 GB part, and the RTX PRO 6000 ran PyTorch 2.14.1 with CUDA 13.0; the other GPUs ran PyTorch 2.15.0 with CUDA 13.2. Each call returns masks, so the times include decoding them on the host and are not comparable with the detection tables above. Latency only: no mask AP was scored. Cells and the INT8 speedup read as in the detection tabs above.</p>
@@ -4469,7 +4469,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="November 27, 2026 11:08:29 UTC">2026-11-27 11:08:29</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 9, 2026 22:32:40 UTC">2026-12-09 22:32:40</span>
   </span>
 
     

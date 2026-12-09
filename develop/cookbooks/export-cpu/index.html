@@ -101,7 +101,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-08T22:59:43">
+  <meta property="article:modified_time" content="2026-12-09T22:32:40">
   
   <script type="application/ld+json">
   {
@@ -116,7 +116,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-08T22:59:43",
+    "dateModified": "2026-12-09T22:32:40",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4384,9 +4384,9 @@ at all, let alone without checking precision, batch size, and scope.</p>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="1-install">1. Install<a class="anchor-link" href="#1-install">¶</a></h2><p><code>RFDETR_SPEC</code> holds the install source and pins the 1.13.0 release from PyPI. <code>RFDETRInference</code> and the
-<code>rfdetr.export.benchmark</code> helpers this notebook imports ship in 1.12; the commented <code>&gt;=1.12,&lt;2</code> line installs
-the newest release in that range instead.
+<h2 id="1-install">1. Install<a class="anchor-link" href="#1-install">¶</a></h2><p><code>RFDETR_SPEC</code> holds the install source and pins the 1.13.1 release from PyPI. The <code>BenchmarkConfig</code> and <code>BenchmarkRows</code>
+helpers this notebook imports and the <code>int8_keep_mlp_float</code> export option are not in 1.12; the commented <code>&gt;=1.13.1,&lt;2</code>
+line installs the newest release in that range instead.
 No CUDA-specific packages needed.
 <code>WITH_INFERENCE_MODELS</code> picks between two installs that cannot share one environment: <code>inference-models</code> for the side-by-side comparison of Section 9, which caps ONNX Runtime below 1.23, or <code>rfdetr_plus[onnx]</code> for the compact export of Atto, Femto and Pico, which needs ONNX Runtime 1.23.2 or newer. With <code>False</code>, Section 9 is skipped and the ONNX rows, INT8 included, run on the newest ONNX Runtime; the Host cell prints the version either way.
 The last line of the cell puts Pillow back to the version Colab already loaded: <code>inference-models</code> asks for a newer Pillow, and pip replacing it under a running kernel leaves a mix of old and new files that fails with <code>ImportError: cannot import name '_Ink' from 'PIL._typing'</code> on <code>import rfdetr</code>.</p>
@@ -4413,7 +4413,7 @@ The last line of the cell puts Pillow back to the version Colab already loaded: 
 </clipboard-copy>
 </div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="n">RFDETR_SPEC</span> <span class="o">=</span> <span class="s2">"rfdetr[onnx,openvino,plus]==1.13.1"</span>
-<span class="c1"># RFDETR_SPEC = "rfdetr[onnx,openvino,plus]&gt;=1.12,&lt;2"</span>
+<span class="c1"># RFDETR_SPEC = "rfdetr[onnx,openvino,plus]&gt;=1.13.1,&lt;2"</span>
 <span class="c1">#: Section 9 needs `inference-models`, which caps onnxruntime below 1.23; the compact export of Atto, Femto and Pico</span>
 <span class="c1">#: needs `rfdetr_plus[onnx]`, which requires onnxruntime 1.23.2 or newer, so one install cannot hold both.</span>
 <span class="c1">#: False skips Section 9 and installs the newest ONNX Runtime; Atto, Femto and Pico need False.</span>
@@ -4421,11 +4421,11 @@ The last line of the cell puts Pillow back to the version Colab already loaded: 
 <span class="n">SIDE_PACKAGES</span> <span class="o">=</span> <span class="p">(</span>
     <span class="s1">'"inference-models[onnx-cpu]" "rfdetr_plus&gt;=1.3,&lt;2"'</span> <span class="k">if</span> <span class="n">WITH_INFERENCE_MODELS</span> <span class="k">else</span> <span class="s1">'"rfdetr_plus[onnx]&gt;=1.3,&lt;2"'</span>
 <span class="p">)</span>
-<span class="err">!</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="s2">"</span><span class="si">{RFDETR_SPEC}</span><span class="s2">"</span> <span class="p">{</span><span class="n">SIDE_PACKAGES</span><span class="p">}</span> <span class="n">nncf</span> <span class="n">psutil</span> <span class="n">supervision</span> <span class="n">pandas</span> <span class="n">tabulate</span> <span class="n">faster</span><span class="o">-</span><span class="n">coco</span><span class="o">-</span><span class="nb">eval</span>
-<span class="err">!</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="o">--</span><span class="n">force</span><span class="o">-</span><span class="n">reinstall</span> <span class="o">--</span><span class="n">no</span><span class="o">-</span><span class="n">deps</span> <span class="s2">"pillow==11.3.0"</span>
+<span class="o">%</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="s2">"</span><span class="si">{RFDETR_SPEC}</span><span class="s2">"</span> <span class="p">{</span><span class="n">SIDE_PACKAGES</span><span class="p">}</span> <span class="n">nncf</span> <span class="n">psutil</span> <span class="n">supervision</span> <span class="n">pandas</span> <span class="n">tabulate</span> <span class="n">faster</span><span class="o">-</span><span class="n">coco</span><span class="o">-</span><span class="nb">eval</span>
+<span class="o">%</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="o">--</span><span class="n">force</span><span class="o">-</span><span class="n">reinstall</span> <span class="o">--</span><span class="n">no</span><span class="o">-</span><span class="n">deps</span> <span class="s2">"pillow==11.3.0"</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-1">RFDETR_SPEC = "rfdetr[onnx,openvino,plus]==1.13.1"
-# RFDETR_SPEC = "rfdetr[onnx,openvino,plus]&gt;=1.12,&lt;2"
+# RFDETR_SPEC = "rfdetr[onnx,openvino,plus]&gt;=1.13.1,&lt;2"
 #: Section 9 needs `inference-models`, which caps onnxruntime below 1.23; the compact export of Atto, Femto and Pico
 #: needs `rfdetr_plus[onnx]`, which requires onnxruntime 1.23.2 or newer, so one install cannot hold both.
 #: False skips Section 9 and installs the newest ONNX Runtime; Atto, Femto and Pico need False.
@@ -4433,8 +4433,8 @@ WITH_INFERENCE_MODELS = True
 SIDE_PACKAGES = (
     '"inference-models[onnx-cpu]" "rfdetr_plus&gt;=1.3,&lt;2"' if WITH_INFERENCE_MODELS else '"rfdetr_plus[onnx]&gt;=1.3,&lt;2"'
 )
-!pip install -q "{RFDETR_SPEC}" {SIDE_PACKAGES} nncf psutil supervision pandas tabulate faster-coco-eval
-!pip install -q --force-reinstall --no-deps "pillow==11.3.0"</div>
+%pip install -q "{RFDETR_SPEC}" {SIDE_PACKAGES} nncf psutil supervision pandas tabulate faster-coco-eval
+%pip install -q --force-reinstall --no-deps "pillow==11.3.0"</div>
 </div>
 </div>
 </div>
@@ -4669,7 +4669,7 @@ not formats. <code>RFDETRInference</code> sizes the ONNX Runtime CPU pool to eve
 says otherwise, and OpenVINO and PyTorch pick the physical cores. So <code>CPU_THREADS</code> is the physical-core count, the
 protocol of the published tables below: it is applied to PyTorch here, to ONNX Runtime through <code>ONNX_OPTIONS</code>
 (<code>runtime_options={"num_threads": ...}</code>) and to OpenVINO through its <code>INFERENCE_NUM_THREADS</code> compile property
-(<code>runtime_options={"config": ...}</code>), and each runtime's effective value is printed right after it is created. On a host where <code>psutil</code> cannot tell physical cores apart, it falls
+(<code>runtime_options={"config": ...}</code>). These are requests: the Host cell prints the count PyTorch uses, but <code>runtime_info</code> reports only the backend, device and task, so the pools ONNX Runtime and OpenVINO build are not printed, and OpenVINO's CPU plugin may use fewer threads than requested. On a host where <code>psutil</code> cannot tell physical cores apart, <code>CPU_THREADS</code> falls
 back to <code>os.cpu_count()</code>.</p>
 </div>
 </div>
@@ -4746,7 +4746,7 @@ static INT8 accuracy depends on all of them.</p>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Machine: </span><span class="si">{</span><span class="n">platform</span><span class="o">.</span><span class="n">machine</span><span class="p">()</span><span class="si">}</span><span class="s2">  (</span><span class="si">{</span><span class="n">cpu_brand</span><span class="p">()</span><span class="si">}</span><span class="s2">)"</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"OS: </span><span class="si">{</span><span class="n">platform</span><span class="o">.</span><span class="n">system</span><span class="p">()</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">platform</span><span class="o">.</span><span class="n">release</span><span class="p">()</span><span class="si">}</span><span class="s2"> (macOS </span><span class="si">{</span><span class="n">platform</span><span class="o">.</span><span class="n">mac_ver</span><span class="p">()[</span><span class="mi">0</span><span class="p">]</span><span class="w"> </span><span class="ow">or</span><span class="w"> </span><span class="s1">'n/a'</span><span class="si">}</span><span class="s2">)"</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Cores: </span><span class="si">{</span><span class="n">psutil</span><span class="o">.</span><span class="n">cpu_count</span><span class="p">(</span><span class="n">logical</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span><span class="si">}</span><span class="s2"> physical, </span><span class="si">{</span><span class="n">os</span><span class="o">.</span><span class="n">cpu_count</span><span class="p">()</span><span class="si">}</span><span class="s2"> logical"</span><span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"CPU threads: </span><span class="si">{</span><span class="n">CPU_THREADS</span><span class="si">}</span><span class="s2"> pinned (PyTorch effective: </span><span class="si">{</span><span class="n">torch</span><span class="o">.</span><span class="n">get_num_threads</span><span class="p">()</span><span class="si">}</span><span class="s2">)"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"CPU threads: </span><span class="si">{</span><span class="n">CPU_THREADS</span><span class="si">}</span><span class="s2"> requested (PyTorch effective: </span><span class="si">{</span><span class="n">torch</span><span class="o">.</span><span class="n">get_num_threads</span><span class="p">()</span><span class="si">}</span><span class="s2">)"</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"rfdetr: </span><span class="si">{</span><span class="n">importlib</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">version</span><span class="p">(</span><span class="s1">'rfdetr'</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"onnxruntime: </span><span class="si">{</span><span class="n">importlib</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">version</span><span class="p">(</span><span class="s1">'onnxruntime'</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"openvino: </span><span class="si">{</span><span class="n">importlib</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">version</span><span class="p">(</span><span class="s1">'openvino'</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
@@ -4761,7 +4761,7 @@ static INT8 accuracy depends on all of them.</p>
 print(f"Machine: {platform.machine()}  ({cpu_brand()})")
 print(f"OS: {platform.system()} {platform.release()} (macOS {platform.mac_ver()[0] or 'n/a'})")
 print(f"Cores: {psutil.cpu_count(logical=False)} physical, {os.cpu_count()} logical")
-print(f"CPU threads: {CPU_THREADS} pinned (PyTorch effective: {torch.get_num_threads()})")
+print(f"CPU threads: {CPU_THREADS} requested (PyTorch effective: {torch.get_num_threads()})")
 print(f"rfdetr: {importlib.metadata.version('rfdetr')}")
 print(f"onnxruntime: {importlib.metadata.version('onnxruntime')}")
 print(f"openvino: {importlib.metadata.version('openvino')}")
@@ -5155,8 +5155,8 @@ through whichever of those runtimes fits the target machine, CPU or GPU, without
 See the <a href="https://rfdetr.roboflow.com/exports/onnx/">ONNX export docs</a>.</p>
 <h3 id="export-and-benchmark">Export and benchmark<a class="anchor-link" href="#export-and-benchmark">¶</a></h3><p><code>model.export()</code> defaults to ONNX. <code>dynamic_batch=True</code> bakes a dynamic batch axis into the graph
 (<code>registry.py</code> marks ONNX <code>supports_dynamic_batch=True</code>) — one exported <code>.onnx</code> file serves every
-batch size in <code>BATCH_SIZES</code>. <code>device="cpu"</code> pins the CPU execution provider; ONNX Runtime keeps its default
-intra-op pool of physical cores, which is what <code>CPU_THREADS</code> is set to.</p>
+batch size in <code>BATCH_SIZES</code>. <code>device="cpu"</code> pins the CPU execution provider, and <code>ONNX_OPTIONS</code> asks for an
+intra-op pool of <code>CPU_THREADS</code>, the physical-core count; without it <code>RFDETRInference</code> would use every logical core the process may use.</p>
 </div>
 </div>
 </div>
@@ -5210,7 +5210,7 @@ keeps the IR at full precision for tight parity with the fp32 ONNX/PyTorch basel
 for a smaller file. The IR accepts variable batches at the traced spatial resolution, including overrides set
 with <code>shape</code>. Set <code>openvino_static_shape=True</code> to export a fixed batch. This loop exports
 one IR per batch size for the corresponding benchmark row.</p>
-<p><code>runtime_options={"config": {"INFERENCE_NUM_THREADS": CPU_THREADS}}</code> pins OpenVINO's thread pool to the same count as
+<p><code>runtime_options={"config": {"INFERENCE_NUM_THREADS": CPU_THREADS}}</code> asks OpenVINO for the same thread count as
 every other runtime here. <code>RFDETRInference</code> computes OpenVINO in f32 by default (<code>inference_precision</code>), because earlier
 <code>rfdetr</code> versions compiled at the device's default precision instead — f16 on ARM, likely bf16 on x86 CPUs with AMX —
 which collapsed RF-DETR's logits (0 detections against 3 on this sample). The printed <code>runtime_info</code> and the mAP row
@@ -5435,6 +5435,7 @@ print(f"COCO val2017 images to score: {len(coco_subset.image_ids)}")</div>
 </clipboard-copy>
 </div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">shutil</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">tempfile</span><span class="w"> </span><span class="kn">import</span> <span class="n">TemporaryDirectory</span>
 
 <span class="c1"># With FULL_VAL every val2017 image is scored, so none is left over to calibrate on.</span>
 <span class="k">assert</span> <span class="ow">not</span> <span class="n">FULL_VAL</span><span class="p">,</span> <span class="s2">"Set FULL_VAL = False, or point CALIBRATION_DIR at your own held-out images."</span>
@@ -5445,14 +5446,17 @@ print(f"COCO val2017 images to score: {len(coco_subset.image_ids)}")</div>
 <span class="n">calibration_ids</span> <span class="o">=</span> <span class="p">[</span><span class="n">image_id</span> <span class="k">for</span> <span class="n">image_id</span> <span class="ow">in</span> <span class="n">calibration_pool</span><span class="o">.</span><span class="n">image_ids</span> <span class="k">if</span> <span class="n">image_id</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">eval_ids</span><span class="p">][:</span><span class="n">N_CALIB</span><span class="p">]</span>
 <span class="k">assert</span> <span class="nb">len</span><span class="p">(</span><span class="n">calibration_ids</span><span class="p">)</span> <span class="o">==</span> <span class="n">N_CALIB</span> <span class="ow">and</span> <span class="n">eval_ids</span><span class="o">.</span><span class="n">isdisjoint</span><span class="p">(</span><span class="n">calibration_ids</span><span class="p">)</span>
 
-<span class="n">CALIBRATION_DIR</span> <span class="o">=</span> <span class="n">EXPORT_DIR</span> <span class="o">/</span> <span class="s2">"calibration_images"</span>
-<span class="n">CALIBRATION_DIR</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="c1"># A fresh folder on every run: the exporters read the first 100 images by file name, so files left by an earlier run</span>
+<span class="c1"># with another seed would join the calibration set and could overlap the eval subset.</span>
+<span class="n">calibration_workspace</span> <span class="o">=</span> <span class="n">TemporaryDirectory</span><span class="p">(</span><span class="n">prefix</span><span class="o">=</span><span class="s2">"rfdetr-calibration-"</span><span class="p">)</span>
+<span class="n">CALIBRATION_DIR</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">calibration_workspace</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
 <span class="k">for</span> <span class="n">image_id</span> <span class="ow">in</span> <span class="n">calibration_ids</span><span class="p">:</span>
     <span class="n">image_path</span> <span class="o">=</span> <span class="n">calibration_pool</span><span class="o">.</span><span class="n">images_dir</span> <span class="o">/</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">image_id</span><span class="si">:</span><span class="s2">012d</span><span class="si">}</span><span class="s2">.jpg"</span>
     <span class="n">shutil</span><span class="o">.</span><span class="n">copy</span><span class="p">(</span><span class="n">image_path</span><span class="p">,</span> <span class="n">CALIBRATION_DIR</span> <span class="o">/</span> <span class="n">image_path</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Calibration images: </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">calibration_ids</span><span class="p">)</span><span class="si">}</span><span class="s2"> in </span><span class="si">{</span><span class="n">CALIBRATION_DIR</span><span class="si">}</span><span class="s2">, disjoint from the </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">eval_ids</span><span class="p">)</span><span class="si">}</span><span class="s2"> eval images"</span><span class="p">)</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-15">import shutil
+from tempfile import TemporaryDirectory
 
 # With FULL_VAL every val2017 image is scored, so none is left over to calibrate on.
 assert not FULL_VAL, "Set FULL_VAL = False, or point CALIBRATION_DIR at your own held-out images."
@@ -5463,8 +5467,10 @@ eval_ids = set(coco_subset.image_ids)
 calibration_ids = [image_id for image_id in calibration_pool.image_ids if image_id not in eval_ids][:N_CALIB]
 assert len(calibration_ids) == N_CALIB and eval_ids.isdisjoint(calibration_ids)
 
-CALIBRATION_DIR = EXPORT_DIR / "calibration_images"
-CALIBRATION_DIR.mkdir(exist_ok=True)
+# A fresh folder on every run: the exporters read the first 100 images by file name, so files left by an earlier run
+# with another seed would join the calibration set and could overlap the eval subset.
+calibration_workspace = TemporaryDirectory(prefix="rfdetr-calibration-")
+CALIBRATION_DIR = Path(calibration_workspace.name)
 for image_id in calibration_ids:
     image_path = calibration_pool.images_dir / f"{image_id:012d}.jpg"
     shutil.copy(image_path, CALIBRATION_DIR / image_path.name)
@@ -5886,7 +5892,7 @@ full-val2017 number on the <a href="https://rfdetr.roboflow.com/latest/learn/ben
 Set <code>FULL_VAL = True</code> to score all 5000 images. Each row costs roughly its batch-1 <code>end2end</code>
 latency times the number of images, so eight rows at a few hundred milliseconds each take on the order of
 25 minutes on a small x86 host (about ten times that with <code>FULL_VAL</code>).</p>
-<p>Every row is scored the same way: <code>evaluate_coco_map</code> calls <code>predict(image, threshold=0.001)</code> and reads the returned
+<p>Every row is scored the same way: <code>evaluate_coco_map</code> calls the function it is given on each image. Each row passes its <code>predict</code> with <code>threshold=0.001</code> bound by <code>partial</code>, because <code>predict</code> alone keeps its 0.5 default, and the helper reads the returned
 <code>sv.Detections</code>, whose <code>class_id</code> values are COCO category IDs for the pretrained checkpoint, with a 0.001 score floor
 that keeps the whole precision-recall curve. No per-format decoding is involved, so an exported row differs from the
 PyTorch row only by what the export itself changed.</p>
@@ -6049,7 +6055,7 @@ from the images scored here, so a drop from the fp32 row is the quantization its
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="11-throughput-on-a-folder">11. Throughput on a folder<a class="anchor-link" href="#11-throughput-on-a-folder">¶</a></h2><p>The batch rows call <code>predict()</code> on one image repeated. A real job predicts a folder: <code>predict(folder)</code> reads and decodes images on worker threads ahead of the model and runs them in batches. A runtime with a dynamic batch axis runs up to eight images per call, a fixed batch-1 artifact runs one, and a compiled or fixed-batch-8 runtime takes <code>batch=8</code>. <code>include_source_image=False</code> skips keeping the decoded image with each result.</p>
+<h2 id="11-throughput-on-a-folder">11. Throughput on a folder<a class="anchor-link" href="#11-throughput-on-a-folder">¶</a></h2><p>The batch rows call <code>predict()</code> on one image repeated. A real job predicts a folder: <code>predict(folder)</code> reads and decodes images on worker threads ahead of the model and runs them in batches. A runtime with a dynamic batch axis runs up to eight images per call, a fixed batch-1 artifact runs one, and the predictor compiled for batch 8 runs eight, its compiled batch size, with no <code>batch</code> argument. <code>include_source_image=False</code> skips keeping the decoded image with each result.</p>
 <p><code>N_FOLDER</code> eval images are copied into one folder and the median of <code>FOLDER_REPS</code> timed passes (after one warm-up pass) gives images per second over the whole call: decode, preprocessing, model, postprocessing.</p>
 </div>
 </div>
@@ -6108,7 +6114,7 @@ from the images scored here, so a drop from the fp32 row is the quantization its
 
 
 <span class="n">predictor</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">inference</span><span class="p">(</span><span class="n">batch_size</span><span class="o">=</span><span class="mi">8</span><span class="p">)</span>
-<span class="n">measure_folder</span><span class="p">(</span><span class="s2">"PyTorch"</span><span class="p">,</span> <span class="n">BenchmarkConfig</span><span class="p">(</span><span class="s2">"inference() JIT"</span><span class="p">,</span> <span class="s2">"fp32"</span><span class="p">),</span> <span class="n">predictor</span><span class="p">,</span> <span class="n">batch</span><span class="o">=</span><span class="mi">8</span><span class="p">)</span>
+<span class="n">measure_folder</span><span class="p">(</span><span class="s2">"PyTorch"</span><span class="p">,</span> <span class="n">BenchmarkConfig</span><span class="p">(</span><span class="s2">"inference() JIT"</span><span class="p">,</span> <span class="s2">"fp32"</span><span class="p">),</span> <span class="n">predictor</span><span class="p">)</span>
 <span class="k">del</span> <span class="n">predictor</span>
 <span class="k">for</span> <span class="p">(</span><span class="n">format_label</span><span class="p">,</span> <span class="n">config</span><span class="p">),</span> <span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">runtime_options</span><span class="p">)</span> <span class="ow">in</span> <span class="n">tqdm</span><span class="p">(</span><span class="n">artifacts</span><span class="o">.</span><span class="n">items</span><span class="p">(),</span> <span class="n">desc</span><span class="o">=</span><span class="s2">"Folder throughput"</span><span class="p">):</span>
     <span class="n">predictor</span> <span class="o">=</span> <span class="n">RFDETRInference</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="s2">"cpu"</span><span class="p">,</span> <span class="n">runtime_options</span><span class="o">=</span><span class="n">runtime_options</span><span class="p">)</span>
@@ -6150,7 +6156,7 @@ def measure_folder(format_label: str, config: BenchmarkConfig, predictor, **pred
 
 
 predictor = model.inference(batch_size=8)
-measure_folder("PyTorch", BenchmarkConfig("inference() JIT", "fp32"), predictor, batch=8)
+measure_folder("PyTorch", BenchmarkConfig("inference() JIT", "fp32"), predictor)
 del predictor
 for (format_label, config), (path, runtime_options) in tqdm(artifacts.items(), desc="Folder throughput"):
     predictor = RFDETRInference(path, device="cpu", runtime_options=runtime_options)
@@ -6168,7 +6174,7 @@ for (format_label, config), (path, runtime_options) in tqdm(artifacts.items(), d
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="12-results">12. Results<a class="anchor-link" href="#12-results">¶</a></h2><p>The last cell prints a decision table (one row per format and config: batch-1 latency, speed against PyTorch <code>predict()</code>, size, mAP@50:95 and FPS at each batch size) and a detail table with <code>± std</code> and memory growth. Every latency is the end-to-end <code>predict()</code> call, and <code>mAP@50:95</code> is scored on the same batch-1 artifact that was timed. Thread pools are pinned to the physical-core count for PyTorch and OpenVINO and left at ONNX Runtime's default, which is the same number. On a shared vCPU, differences smaller than one standard deviation are noise, not a ranking.</p>
+<h2 id="12-results">12. Results<a class="anchor-link" href="#12-results">¶</a></h2><p>The last cell prints a decision table (one row per format and config: batch-1 latency, speed against PyTorch <code>predict()</code>, size, mAP@50:95 and FPS at each batch size) and a detail table with <code>± std</code> and memory growth. Every latency is the end-to-end <code>predict()</code> call, and <code>mAP@50:95</code> is scored on the same batch-1 artifact that was timed. PyTorch, ONNX Runtime and OpenVINO are each asked for <code>CPU_THREADS</code> threads, the physical-core count (Section 2); <code>inference-models</code> gets no thread setting, so its ONNX Runtime rows run at that package's default. On a shared vCPU, differences smaller than one standard deviation are noise, not a ranking.</p>
 <p>The numbers from the last Colab run, with their notes, are kept on the <a href="https://rfdetr.roboflow.com/latest/exports/openvino/#measured-latency-on-an-x86-cpu">OpenVINO export page</a> so this notebook stays short. After a rerun, update that page from the printed table.</p>
 </div>
 </div>
@@ -6438,7 +6444,7 @@ option.</li>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 8, 2026 22:59:43 UTC">2026-12-08 22:59:43</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 9, 2026 22:32:40 UTC">2026-12-09 22:32:40</span>
   </span>
 
     

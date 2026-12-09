@@ -101,7 +101,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-08T22:59:43">
+  <meta property="article:modified_time" content="2026-12-09T22:32:40">
   
   <script type="application/ld+json">
   {
@@ -116,7 +116,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-08T22:59:43",
+    "dateModified": "2026-12-09T22:32:40",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4465,18 +4465,7 @@ Roboflow's model page.</p>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="1-install">1. Install<a class="anchor-link" href="#1-install">¶</a></h2><p><code>RFDETR_SPEC</code> pins the RF-DETR <code>1.13.0</code> release from PyPI, which has the <code>quantization="int8"</code> TensorRT export of
-Sections 8 and 8.1 (detection, segmentation and keypoint models) and
-<code>runtime_options={"cuda_graph": True}</code>.
-Colab ships mutually inconsistent
-preinstalled packages that otherwise crash <code>import rfdetr</code>, so two are aligned: <code>torchaudio</code> is
-uninstalled (RF-DETR never uses it, but <code>transformers</code> imports it when present and a
-<code>torch</code>/<code>torchaudio</code> CUDA-version mismatch then errors), and <code>pillow</code> is force-reinstalled to a
-clean version (a half-upgraded PIL breaks <code>torchvision</code>'s import with <code>cannot import name '_Ink'</code>).
-The default PyPI <code>onnxruntime-gpu</code> wheel targets CUDA 11.8 and silently falls back to CPU on
-modern GPUs, so it is reinstalled from the CUDA-12 package index — <code>--force-reinstall</code> is
-required here: <code>rfdetr[tensorrt]</code> already pulls a plain <code>onnxruntime-gpu</code> wheel, and without it
-pip sees the requirement as already satisfied and skips the CUDA-12 build entirely.</p>
+<h2 id="1-install">1. Install<a class="anchor-link" href="#1-install">¶</a></h2><p><code>RFDETR_SPEC</code> pins the RF-DETR <code>1.13.1</code> release from PyPI, which has the <code>quantization="int8"</code> TensorRT export of Sections 8 and 8.1 (detection, segmentation and keypoint models) and <code>runtime_options={"cuda_graph": True}</code>. <code>rfdetr_plus</code> is installed too, so a Plus <code>MODEL_SIZE</code> can load; Section 2 still asks you to accept its license. Colab ships mutually inconsistent preinstalled packages, so two are aligned: <code>pillow</code> is force-reinstalled to a clean version (a half-upgraded PIL breaks the import of <code>torchvision</code>, and with it <code>import rfdetr</code>, with <code>cannot import name '_Ink'</code>), and <code>torchaudio</code> is uninstalled. Nothing in this notebook uses <code>torchaudio</code>. The uninstall dates from before 1.13, when RF-DETR itself imported <code>transformers</code>; it stays as a precaution because the <code>inference-models</code> PyTorch model of Section 6.1 still imports <code>transformers</code>. The default PyPI <code>onnxruntime-gpu</code> wheel targets CUDA 11.8 and silently falls back to CPU on modern GPUs, so it is reinstalled from the CUDA-12 package index — <code>--force-reinstall</code> is required here: <code>rfdetr[tensorrt]</code> already pulls a plain <code>onnxruntime-gpu</code> wheel, and without it pip sees the requirement as already satisfied and skips the CUDA-12 build entirely.</p>
 <blockquote>
 <p><strong>Colab</strong>: select a GPU runtime (<strong>Runtime → Change runtime type → GPU</strong>), and after this cell
 <strong>Runtime → Restart session</strong> before running the next cell — Colab keeps old package versions
@@ -4505,18 +4494,18 @@ loaded until a restart.</p>
 </clipboard-copy>
 </div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="n">RFDETR_SPEC</span> <span class="o">=</span> <span class="s2">"rfdetr[onnx,tensorrt]==1.13.1"</span>
-<span class="err">!</span><span class="n">pip</span> <span class="n">uninstall</span> <span class="o">-</span><span class="n">q</span> <span class="o">-</span><span class="n">y</span> <span class="n">onnxruntime</span> <span class="n">onnxruntime</span><span class="o">-</span><span class="n">gpu</span>
-<span class="err">!</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="s2">"</span><span class="si">{RFDETR_SPEC}</span><span class="s2">"</span> <span class="s2">"inference-models[trt10,onnx-cu12]"</span> <span class="n">supervision</span> <span class="n">pandas</span> <span class="n">tabulate</span> <span class="n">faster</span><span class="o">-</span><span class="n">coco</span><span class="o">-</span><span class="nb">eval</span> <span class="s2">"hotcoco&gt;=1.2.1,&lt;1.3"</span>
-<span class="err">!</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="o">--</span><span class="n">force</span><span class="o">-</span><span class="n">reinstall</span> <span class="o">--</span><span class="n">no</span><span class="o">-</span><span class="n">deps</span> <span class="n">onnxruntime</span><span class="o">-</span><span class="n">gpu</span> <span class="o">--</span><span class="n">extra</span><span class="o">-</span><span class="n">index</span><span class="o">-</span><span class="n">url</span> <span class="n">https</span><span class="p">:</span><span class="o">//</span><span class="n">aiinfra</span><span class="o">.</span><span class="n">pkgs</span><span class="o">.</span><span class="n">visualstudio</span><span class="o">.</span><span class="n">com</span><span class="o">/</span><span class="n">PublicPackages</span><span class="o">/</span><span class="n">_packaging</span><span class="o">/</span><span class="n">onnxruntime</span><span class="o">-</span><span class="n">cuda</span><span class="o">-</span><span class="mi">12</span><span class="o">/</span><span class="n">pypi</span><span class="o">/</span><span class="n">simple</span><span class="o">/</span>
-<span class="err">!</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="o">--</span><span class="n">force</span><span class="o">-</span><span class="n">reinstall</span> <span class="o">--</span><span class="n">no</span><span class="o">-</span><span class="n">deps</span> <span class="s2">"pillow==11.3.0"</span>
-<span class="err">!</span><span class="n">pip</span> <span class="n">uninstall</span> <span class="o">-</span><span class="n">q</span> <span class="o">-</span><span class="n">y</span> <span class="n">torchaudio</span>
+<span class="o">%</span><span class="n">pip</span> <span class="n">uninstall</span> <span class="o">-</span><span class="n">q</span> <span class="o">-</span><span class="n">y</span> <span class="n">onnxruntime</span> <span class="n">onnxruntime</span><span class="o">-</span><span class="n">gpu</span>
+<span class="o">%</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="s2">"</span><span class="si">{RFDETR_SPEC}</span><span class="s2">"</span> <span class="s2">"rfdetr_plus&gt;=1.2.0"</span> <span class="s2">"inference-models[trt10,onnx-cu12]"</span> <span class="n">supervision</span> <span class="n">pandas</span> <span class="n">tabulate</span> <span class="n">faster</span><span class="o">-</span><span class="n">coco</span><span class="o">-</span><span class="nb">eval</span> <span class="s2">"hotcoco&gt;=1.2.1,&lt;1.3"</span>
+<span class="o">%</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="o">--</span><span class="n">force</span><span class="o">-</span><span class="n">reinstall</span> <span class="o">--</span><span class="n">no</span><span class="o">-</span><span class="n">deps</span> <span class="n">onnxruntime</span><span class="o">-</span><span class="n">gpu</span> <span class="o">--</span><span class="n">extra</span><span class="o">-</span><span class="n">index</span><span class="o">-</span><span class="n">url</span> <span class="n">https</span><span class="p">:</span><span class="o">//</span><span class="n">aiinfra</span><span class="o">.</span><span class="n">pkgs</span><span class="o">.</span><span class="n">visualstudio</span><span class="o">.</span><span class="n">com</span><span class="o">/</span><span class="n">PublicPackages</span><span class="o">/</span><span class="n">_packaging</span><span class="o">/</span><span class="n">onnxruntime</span><span class="o">-</span><span class="n">cuda</span><span class="o">-</span><span class="mi">12</span><span class="o">/</span><span class="n">pypi</span><span class="o">/</span><span class="n">simple</span><span class="o">/</span>
+<span class="o">%</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="o">--</span><span class="n">force</span><span class="o">-</span><span class="n">reinstall</span> <span class="o">--</span><span class="n">no</span><span class="o">-</span><span class="n">deps</span> <span class="s2">"pillow==11.3.0"</span>
+<span class="o">%</span><span class="n">pip</span> <span class="n">uninstall</span> <span class="o">-</span><span class="n">q</span> <span class="o">-</span><span class="n">y</span> <span class="n">torchaudio</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-1">RFDETR_SPEC = "rfdetr[onnx,tensorrt]==1.13.1"
-!pip uninstall -q -y onnxruntime onnxruntime-gpu
-!pip install -q "{RFDETR_SPEC}" "inference-models[trt10,onnx-cu12]" supervision pandas tabulate faster-coco-eval "hotcoco&gt;=1.2.1,&lt;1.3"
-!pip install -q --force-reinstall --no-deps onnxruntime-gpu --extra-index-url https://aiinfra.pkgs.visualstudio.com/PublicPackages/_packaging/onnxruntime-cuda-12/pypi/simple/
-!pip install -q --force-reinstall --no-deps "pillow==11.3.0"
-!pip uninstall -q -y torchaudio</div>
+%pip uninstall -q -y onnxruntime onnxruntime-gpu
+%pip install -q "{RFDETR_SPEC}" "rfdetr_plus&gt;=1.2.0" "inference-models[trt10,onnx-cu12]" supervision pandas tabulate faster-coco-eval "hotcoco&gt;=1.2.1,&lt;1.3"
+%pip install -q --force-reinstall --no-deps onnxruntime-gpu --extra-index-url https://aiinfra.pkgs.visualstudio.com/PublicPackages/_packaging/onnxruntime-cuda-12/pypi/simple/
+%pip install -q --force-reinstall --no-deps "pillow==11.3.0"
+%pip uninstall -q -y torchaudio</div>
 </div>
 </div>
 </div>
@@ -4543,7 +4532,8 @@ loaded with <code>RFDETRInference</code>, so it runs the same preprocessing, pos
 PyTorch rows. The installed <code>rfdetr</code> version is printed so the Results header can be filled from it.</p>
 <p>Every timed <code>rfdetr</code> <code>predict()</code> call passes <code>include_source_image=False</code>. <code>inference-models</code> returns no copy of the input image in its results, so <code>rfdetr</code> is timed without one too; with the default <code>True</code> it also copies each image into its results.</p>
 <p>Every timed call takes the same decoded RGB array, <code>frame</code>, as a camera or video decoder delivers it, so no row pays a JPEG decode or a PIL-to-array copy.</p>
-<p><code>MODEL_SIZE</code> (nano, small, medium or large; atto, femto, pico, xlarge and 2xlarge are Plus detection models and load only with <code>ACCEPT_PLATFORM_MODEL_LICENSE = True</code> after you accept PML 1.0) and <code>TASK</code> (detection or segmentation) pick the model every row measures. A segmentation call also decodes masks on the host, so its latencies are not comparable with detection, and the mAP rows stay box mAP for both tasks.</p>
+<p><code>MODEL_SIZE</code> (nano, small, medium or large; atto, femto, pico, xlarge and 2xlarge are Plus detection models and load only with <code>ACCEPT_PLATFORM_MODEL_LICENSE = True</code> after you accept PML 1.0) and <code>TASK</code> (detection or segmentation) pick the model every row measures. Type both in lower case as listed: any other value stops the cell with a <code>ValueError</code>, because the class name, the <code>inference-models</code> id and the license check read them as typed. A segmentation call also decodes masks on the host, so its latencies are not comparable with detection, and the mAP rows stay box mAP for both tasks.</p>
+<p><code>MANAGED_ENGINE = True</code> runs the managed <code>inference-models</code> TensorRT engine of Section 6 and scores it. Set it to <code>False</code> on a GPU for which <code>inference-models</code> has no prebuilt engine: version 0.39.8 raised <code>NoModelPackagesAvailableError</code> for every size on the A100 and RTX PRO 6000, which stops the notebook before the <code>.trt</code> engines of Section 8. The managed rows are then left out of the COCO and results tables.</p>
 </div>
 </div>
 </div>
@@ -4604,13 +4594,19 @@ PyTorch rows. The installed <code>rfdetr</code> version is printed so the Result
 <span class="c1">#: The Plus detection sizes need `rfdetr_plus` and PML 1.0 acceptance; every Seg size and the other detection sizes are Apache 2.0.</span>
 <span class="n">PLUS_SIZES</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"atto"</span><span class="p">,</span> <span class="s2">"femto"</span><span class="p">,</span> <span class="s2">"pico"</span><span class="p">,</span> <span class="s2">"xlarge"</span><span class="p">,</span> <span class="s2">"2xlarge"</span><span class="p">)</span>
 <span class="n">ACCEPT_PLATFORM_MODEL_LICENSE</span> <span class="o">=</span> <span class="kc">False</span>
+<span class="c1">#: Every size, in the letter case the class name, the `inference-models` id and the license check expect.</span>
+<span class="n">MODEL_SIZES</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"nano"</span><span class="p">,</span> <span class="s2">"small"</span><span class="p">,</span> <span class="s2">"medium"</span><span class="p">,</span> <span class="s2">"large"</span><span class="p">,</span> <span class="o">*</span><span class="n">PLUS_SIZES</span><span class="p">)</span>
+<span class="k">if</span> <span class="n">MODEL_SIZE</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">MODEL_SIZES</span><span class="p">:</span>
+    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"MODEL_SIZE must be one of </span><span class="si">{</span><span class="n">MODEL_SIZES</span><span class="si">}</span><span class="s2">, not </span><span class="si">{</span><span class="n">MODEL_SIZE</span><span class="si">!r}</span><span class="s2">."</span><span class="p">)</span>
+<span class="k">if</span> <span class="n">TASK</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"detection"</span><span class="p">,</span> <span class="s2">"segmentation"</span><span class="p">):</span>
+    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"TASK must be 'detection' or 'segmentation', not </span><span class="si">{</span><span class="n">TASK</span><span class="si">!r}</span><span class="s2">."</span><span class="p">)</span>
 <span class="n">IS_PLUS</span> <span class="o">=</span> <span class="n">TASK</span> <span class="o">==</span> <span class="s2">"detection"</span> <span class="ow">and</span> <span class="n">MODEL_SIZE</span> <span class="ow">in</span> <span class="n">PLUS_SIZES</span>
-<span class="k">assert</span> <span class="n">ACCEPT_PLATFORM_MODEL_LICENSE</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">IS_PLUS</span><span class="p">,</span> <span class="p">(</span>
-    <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">MODEL_SIZE</span><span class="si">}</span><span class="s2"> is a Plus model: set ACCEPT_PLATFORM_MODEL_LICENSE = True after accepting PML 1.0."</span>
-<span class="p">)</span>
+<span class="c1"># A raise, not an assert: `python -O` drops asserts.</span>
+<span class="k">if</span> <span class="n">IS_PLUS</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">ACCEPT_PLATFORM_MODEL_LICENSE</span><span class="p">:</span>
+    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">MODEL_SIZE</span><span class="si">}</span><span class="s2"> is a Plus model: set ACCEPT_PLATFORM_MODEL_LICENSE = True after accepting PML 1.0."</span><span class="p">)</span>
 <span class="k">assert</span> <span class="n">TASK</span> <span class="o">==</span> <span class="s2">"detection"</span> <span class="ow">or</span> <span class="n">MODEL_SIZE</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"atto"</span><span class="p">,</span> <span class="s2">"femto"</span><span class="p">,</span> <span class="s2">"pico"</span><span class="p">),</span> <span class="s2">"Atto, Femto and Pico are detection models."</span>
 <span class="c1"># The license keyword exists only on the Plus constructors.</span>
-<span class="n">MODEL_KWARGS</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"accept_platform_model_license"</span><span class="p">:</span> <span class="kc">True</span><span class="p">}</span> <span class="k">if</span> <span class="n">IS_PLUS</span> <span class="k">else</span> <span class="p">{}</span>
+<span class="n">MODEL_KWARGS</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"accept_platform_model_license"</span><span class="p">:</span> <span class="n">ACCEPT_PLATFORM_MODEL_LICENSE</span><span class="p">}</span> <span class="k">if</span> <span class="n">IS_PLUS</span> <span class="k">else</span> <span class="p">{}</span>
 
 <span class="n">EXPORT_DIR</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"export_cuda"</span><span class="p">)</span>
 <span class="n">EXPORT_DIR</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
@@ -4618,6 +4614,8 @@ PyTorch rows. The installed <code>rfdetr</code> version is printed so the Result
 <span class="n">WARMUP_RUNS</span> <span class="o">=</span> <span class="mi">20</span>
 <span class="n">MEASURE_RUNS</span> <span class="o">=</span> <span class="mi">100</span>
 <span class="n">BATCH_SIZES</span> <span class="o">=</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">8</span><span class="p">)</span>
+<span class="c1">#: False skips the managed `inference-models` TensorRT engine of Section 6, for a GPU it has no prebuilt engine for.</span>
+<span class="n">MANAGED_ENGINE</span> <span class="o">=</span> <span class="kc">True</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-2">import importlib.metadata
 import warnings
@@ -4657,20 +4655,28 @@ MODEL_ID = f"rfdetr-{'seg-' if TASK == 'segmentation' else ''}{MODEL_SIZE}"  # `
 #: The Plus detection sizes need `rfdetr_plus` and PML 1.0 acceptance; every Seg size and the other detection sizes are Apache 2.0.
 PLUS_SIZES = ("atto", "femto", "pico", "xlarge", "2xlarge")
 ACCEPT_PLATFORM_MODEL_LICENSE = False
+#: Every size, in the letter case the class name, the `inference-models` id and the license check expect.
+MODEL_SIZES = ("nano", "small", "medium", "large", *PLUS_SIZES)
+if MODEL_SIZE not in MODEL_SIZES:
+    raise ValueError(f"MODEL_SIZE must be one of {MODEL_SIZES}, not {MODEL_SIZE!r}.")
+if TASK not in ("detection", "segmentation"):
+    raise ValueError(f"TASK must be 'detection' or 'segmentation', not {TASK!r}.")
 IS_PLUS = TASK == "detection" and MODEL_SIZE in PLUS_SIZES
-assert ACCEPT_PLATFORM_MODEL_LICENSE or not IS_PLUS, (
-    f"{MODEL_SIZE} is a Plus model: set ACCEPT_PLATFORM_MODEL_LICENSE = True after accepting PML 1.0."
-)
+# A raise, not an assert: `python -O` drops asserts.
+if IS_PLUS and not ACCEPT_PLATFORM_MODEL_LICENSE:
+    raise ValueError(f"{MODEL_SIZE} is a Plus model: set ACCEPT_PLATFORM_MODEL_LICENSE = True after accepting PML 1.0.")
 assert TASK == "detection" or MODEL_SIZE not in ("atto", "femto", "pico"), "Atto, Femto and Pico are detection models."
 # The license keyword exists only on the Plus constructors.
-MODEL_KWARGS = {"accept_platform_model_license": True} if IS_PLUS else {}
+MODEL_KWARGS = {"accept_platform_model_license": ACCEPT_PLATFORM_MODEL_LICENSE} if IS_PLUS else {}
 
 EXPORT_DIR = Path("export_cuda")
 EXPORT_DIR.mkdir(exist_ok=True)
 CONFIDENCE_THRESHOLD = 0.5
 WARMUP_RUNS = 20
 MEASURE_RUNS = 100
-BATCH_SIZES = (1, 4, 8)</div>
+BATCH_SIZES = (1, 4, 8)
+#: False skips the managed `inference-models` TensorRT engine of Section 6, for a GPU it has no prebuilt engine for.
+MANAGED_ENGINE = True</div>
 </div>
 </div>
 </div>
@@ -5219,6 +5225,7 @@ decoded RGB arrays, and <code>confidence=</code> so its threshold is the one <co
 once and fed every batch size below through its documented <code>List[np.ndarray]</code> call signature —
 what it does per batch internally is not part of this repository and not something this
 notebook can verify, only measure.</p>
+<p>With <code>MANAGED_ENGINE = False</code> (Section 2) the managed-engine cells of this section run nothing.</p>
 </div>
 </div>
 </div>
@@ -5243,29 +5250,31 @@ notebook can verify, only measure.</p>
 </div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">inference_models</span><span class="w"> </span><span class="kn">import</span> <span class="n">AutoModel</span><span class="p">,</span> <span class="n">BackendType</span>
 
-<span class="k">with</span> <span class="n">measure_memory</span><span class="p">(</span><span class="n">device</span><span class="o">=</span><span class="s2">"cuda"</span><span class="p">)</span> <span class="k">as</span> <span class="n">mem</span><span class="p">:</span>
-    <span class="n">trt_model</span> <span class="o">=</span> <span class="n">AutoModel</span><span class="o">.</span><span class="n">from_pretrained</span><span class="p">(</span><span class="n">MODEL_ID</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="n">BackendType</span><span class="o">.</span><span class="n">TRT</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-    <span class="n">trt_predictions</span> <span class="o">=</span> <span class="n">trt_model</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">image</span><span class="p">),</span> <span class="n">confidence</span><span class="o">=</span><span class="n">CONFIDENCE_THRESHOLD</span><span class="p">,</span> <span class="n">input_color_format</span><span class="o">=</span><span class="s2">"rgb"</span><span class="p">)</span>
-<span class="n">trt_memory_mb</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="n">BATCH_SIZES</span><span class="p">[</span><span class="mi">0</span><span class="p">]:</span> <span class="n">mem</span><span class="o">.</span><span class="n">delta_mb</span><span class="p">}</span>
+<span class="k">if</span> <span class="n">MANAGED_ENGINE</span><span class="p">:</span>
+    <span class="k">with</span> <span class="n">measure_memory</span><span class="p">(</span><span class="n">device</span><span class="o">=</span><span class="s2">"cuda"</span><span class="p">)</span> <span class="k">as</span> <span class="n">mem</span><span class="p">:</span>
+        <span class="n">trt_model</span> <span class="o">=</span> <span class="n">AutoModel</span><span class="o">.</span><span class="n">from_pretrained</span><span class="p">(</span><span class="n">MODEL_ID</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="n">BackendType</span><span class="o">.</span><span class="n">TRT</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="n">trt_predictions</span> <span class="o">=</span> <span class="n">trt_model</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">image</span><span class="p">),</span> <span class="n">confidence</span><span class="o">=</span><span class="n">CONFIDENCE_THRESHOLD</span><span class="p">,</span> <span class="n">input_color_format</span><span class="o">=</span><span class="s2">"rgb"</span><span class="p">)</span>
+    <span class="n">trt_memory_mb</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="n">BATCH_SIZES</span><span class="p">[</span><span class="mi">0</span><span class="p">]:</span> <span class="n">mem</span><span class="o">.</span><span class="n">delta_mb</span><span class="p">}</span>
 
-<span class="n">trt_detections</span> <span class="o">=</span> <span class="n">trt_predictions</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">to_supervision</span><span class="p">()</span>
-<span class="n">trt_detections</span> <span class="o">=</span> <span class="n">trt_detections</span><span class="p">[</span><span class="n">trt_detections</span><span class="o">.</span><span class="n">confidence</span> <span class="o">&gt;</span> <span class="n">CONFIDENCE_THRESHOLD</span><span class="p">]</span>
-<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"TensorRT: </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">trt_detections</span><span class="p">)</span><span class="si">}</span><span class="s2"> detections above </span><span class="si">{</span><span class="n">CONFIDENCE_THRESHOLD</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-<span class="c1"># No parity line: `inference-models` returns decoded predictions, not raw `dets`/`labels` arrays.</span>
-<span class="n">visualize_detections</span><span class="p">(</span><span class="n">trt_detections</span><span class="p">,</span> <span class="n">image</span><span class="p">,</span> <span class="n">EXPORT_DIR</span> <span class="o">/</span> <span class="s2">"annotated_tensorrt.jpg"</span><span class="p">)</span>
+    <span class="n">trt_detections</span> <span class="o">=</span> <span class="n">trt_predictions</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">to_supervision</span><span class="p">()</span>
+    <span class="n">trt_detections</span> <span class="o">=</span> <span class="n">trt_detections</span><span class="p">[</span><span class="n">trt_detections</span><span class="o">.</span><span class="n">confidence</span> <span class="o">&gt;</span> <span class="n">CONFIDENCE_THRESHOLD</span><span class="p">]</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"TensorRT: </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">trt_detections</span><span class="p">)</span><span class="si">}</span><span class="s2"> detections above </span><span class="si">{</span><span class="n">CONFIDENCE_THRESHOLD</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="c1"># No parity line: `inference-models` returns decoded predictions, not raw `dets`/`labels` arrays.</span>
+    <span class="n">visualize_detections</span><span class="p">(</span><span class="n">trt_detections</span><span class="p">,</span> <span class="n">image</span><span class="p">,</span> <span class="n">EXPORT_DIR</span> <span class="o">/</span> <span class="s2">"annotated_tensorrt.jpg"</span><span class="p">)</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-10">from inference_models import AutoModel, BackendType
 
-with measure_memory(device="cuda") as mem:
-    trt_model = AutoModel.from_pretrained(MODEL_ID, backend=BackendType.TRT, verbose=True)
-    trt_predictions = trt_model(np.array(image), confidence=CONFIDENCE_THRESHOLD, input_color_format="rgb")
-trt_memory_mb: dict[int, float] = {BATCH_SIZES[0]: mem.delta_mb}
+if MANAGED_ENGINE:
+    with measure_memory(device="cuda") as mem:
+        trt_model = AutoModel.from_pretrained(MODEL_ID, backend=BackendType.TRT, verbose=True)
+        trt_predictions = trt_model(np.array(image), confidence=CONFIDENCE_THRESHOLD, input_color_format="rgb")
+    trt_memory_mb: dict[int, float] = {BATCH_SIZES[0]: mem.delta_mb}
 
-trt_detections = trt_predictions[0].to_supervision()
-trt_detections = trt_detections[trt_detections.confidence &gt; CONFIDENCE_THRESHOLD]
-print(f"TensorRT: {len(trt_detections)} detections above {CONFIDENCE_THRESHOLD}")
-# No parity line: `inference-models` returns decoded predictions, not raw `dets`/`labels` arrays.
-visualize_detections(trt_detections, image, EXPORT_DIR / "annotated_tensorrt.jpg")</div>
+    trt_detections = trt_predictions[0].to_supervision()
+    trt_detections = trt_detections[trt_detections.confidence &gt; CONFIDENCE_THRESHOLD]
+    print(f"TensorRT: {len(trt_detections)} detections above {CONFIDENCE_THRESHOLD}")
+    # No parity line: `inference-models` returns decoded predictions, not raw `dets`/`labels` arrays.
+    visualize_detections(trt_detections, image, EXPORT_DIR / "annotated_tensorrt.jpg")</div>
 </div>
 </div>
 </div>
@@ -5304,39 +5313,41 @@ only an end-to-end number is reported here — the same limitation as the PyTorc
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">trt_end2end_results</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">BenchmarkResult</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
-<span class="k">for</span> <span class="n">batch</span> <span class="ow">in</span> <span class="n">BATCH_SIZES</span><span class="p">:</span>
-    <span class="n">images_batch</span> <span class="o">=</span> <span class="p">[</span><span class="n">frame</span><span class="p">]</span> <span class="o">*</span> <span class="n">batch</span>
-    <span class="k">if</span> <span class="n">batch</span> <span class="o">!=</span> <span class="n">BATCH_SIZES</span><span class="p">[</span><span class="mi">0</span><span class="p">]:</span>
-        <span class="k">with</span> <span class="n">measure_memory</span><span class="p">(</span><span class="n">device</span><span class="o">=</span><span class="s2">"cuda"</span><span class="p">)</span> <span class="k">as</span> <span class="n">mem</span><span class="p">:</span>
-            <span class="n">im_predict</span><span class="p">(</span><span class="n">trt_model</span><span class="p">,</span> <span class="n">images_batch</span><span class="p">,</span> <span class="n">CONFIDENCE_THRESHOLD</span><span class="p">)</span>
-        <span class="n">trt_memory_mb</span><span class="p">[</span><span class="n">batch</span><span class="p">]</span> <span class="o">=</span> <span class="n">mem</span><span class="o">.</span><span class="n">delta_mb</span>
-    <span class="n">trt_end2end_results</span><span class="p">[</span><span class="n">batch</span><span class="p">]</span> <span class="o">=</span> <span class="n">measure_latency</span><span class="p">(</span>
-        <span class="n">partial</span><span class="p">(</span><span class="n">im_predict</span><span class="p">,</span> <span class="n">trt_model</span><span class="p">,</span> <span class="n">images_batch</span><span class="p">,</span> <span class="n">CONFIDENCE_THRESHOLD</span><span class="p">),</span>
-        <span class="n">label</span><span class="o">=</span><span class="sa">f</span><span class="s2">"TensorRT (inference-models, managed engine) auto end2end batch=</span><span class="si">{</span><span class="n">batch</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
-        <span class="n">device</span><span class="o">=</span><span class="s2">"cuda"</span><span class="p">,</span>
-        <span class="n">warmup</span><span class="o">=</span><span class="n">WARMUP_RUNS</span><span class="p">,</span>
-        <span class="n">runs</span><span class="o">=</span><span class="n">MEASURE_RUNS</span><span class="p">,</span>
-    <span class="p">)</span>
-    <span class="n">r</span> <span class="o">=</span> <span class="n">trt_end2end_results</span><span class="p">[</span><span class="n">batch</span><span class="p">]</span>
-    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  batch=</span><span class="si">{</span><span class="n">batch</span><span class="si">}</span><span class="s2">  </span><span class="si">{</span><span class="n">r</span><span class="o">.</span><span class="n">mean_ms</span><span class="si">:</span><span class="s2">6.2f</span><span class="si">}</span><span class="s2"> ms ± </span><span class="si">{</span><span class="n">r</span><span class="o">.</span><span class="n">std_ms</span><span class="si">:</span><span class="s2">5.2f</span><span class="si">}</span><span class="s2">   (</span><span class="si">{</span><span class="n">batch</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">r</span><span class="o">.</span><span class="n">fps</span><span class="si">:</span><span class="s2">6.1f</span><span class="si">}</span><span class="s2"> FPS)"</span><span class="p">)</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="k">if</span> <span class="n">MANAGED_ENGINE</span><span class="p">:</span>
+    <span class="n">trt_end2end_results</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">BenchmarkResult</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
+    <span class="k">for</span> <span class="n">batch</span> <span class="ow">in</span> <span class="n">BATCH_SIZES</span><span class="p">:</span>
+        <span class="n">images_batch</span> <span class="o">=</span> <span class="p">[</span><span class="n">frame</span><span class="p">]</span> <span class="o">*</span> <span class="n">batch</span>
+        <span class="k">if</span> <span class="n">batch</span> <span class="o">!=</span> <span class="n">BATCH_SIZES</span><span class="p">[</span><span class="mi">0</span><span class="p">]:</span>
+            <span class="k">with</span> <span class="n">measure_memory</span><span class="p">(</span><span class="n">device</span><span class="o">=</span><span class="s2">"cuda"</span><span class="p">)</span> <span class="k">as</span> <span class="n">mem</span><span class="p">:</span>
+                <span class="n">im_predict</span><span class="p">(</span><span class="n">trt_model</span><span class="p">,</span> <span class="n">images_batch</span><span class="p">,</span> <span class="n">CONFIDENCE_THRESHOLD</span><span class="p">)</span>
+            <span class="n">trt_memory_mb</span><span class="p">[</span><span class="n">batch</span><span class="p">]</span> <span class="o">=</span> <span class="n">mem</span><span class="o">.</span><span class="n">delta_mb</span>
+        <span class="n">trt_end2end_results</span><span class="p">[</span><span class="n">batch</span><span class="p">]</span> <span class="o">=</span> <span class="n">measure_latency</span><span class="p">(</span>
+            <span class="n">partial</span><span class="p">(</span><span class="n">im_predict</span><span class="p">,</span> <span class="n">trt_model</span><span class="p">,</span> <span class="n">images_batch</span><span class="p">,</span> <span class="n">CONFIDENCE_THRESHOLD</span><span class="p">),</span>
+            <span class="n">label</span><span class="o">=</span><span class="sa">f</span><span class="s2">"TensorRT (inference-models, managed engine) auto end2end batch=</span><span class="si">{</span><span class="n">batch</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
+            <span class="n">device</span><span class="o">=</span><span class="s2">"cuda"</span><span class="p">,</span>
+            <span class="n">warmup</span><span class="o">=</span><span class="n">WARMUP_RUNS</span><span class="p">,</span>
+            <span class="n">runs</span><span class="o">=</span><span class="n">MEASURE_RUNS</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="n">r</span> <span class="o">=</span> <span class="n">trt_end2end_results</span><span class="p">[</span><span class="n">batch</span><span class="p">]</span>
+        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  batch=</span><span class="si">{</span><span class="n">batch</span><span class="si">}</span><span class="s2">  </span><span class="si">{</span><span class="n">r</span><span class="o">.</span><span class="n">mean_ms</span><span class="si">:</span><span class="s2">6.2f</span><span class="si">}</span><span class="s2"> ms ± </span><span class="si">{</span><span class="n">r</span><span class="o">.</span><span class="n">std_ms</span><span class="si">:</span><span class="s2">5.2f</span><span class="si">}</span><span class="s2">   (</span><span class="si">{</span><span class="n">batch</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">r</span><span class="o">.</span><span class="n">fps</span><span class="si">:</span><span class="s2">6.1f</span><span class="si">}</span><span class="s2"> FPS)"</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-11">trt_end2end_results: dict[int, BenchmarkResult] = {}
-for batch in BATCH_SIZES:
-    images_batch = [frame] * batch
-    if batch != BATCH_SIZES[0]:
-        with measure_memory(device="cuda") as mem:
-            im_predict(trt_model, images_batch, CONFIDENCE_THRESHOLD)
-        trt_memory_mb[batch] = mem.delta_mb
-    trt_end2end_results[batch] = measure_latency(
-        partial(im_predict, trt_model, images_batch, CONFIDENCE_THRESHOLD),
-        label=f"TensorRT (inference-models, managed engine) auto end2end batch={batch}",
-        device="cuda",
-        warmup=WARMUP_RUNS,
-        runs=MEASURE_RUNS,
-    )
-    r = trt_end2end_results[batch]
-    print(f"  batch={batch}  {r.mean_ms:6.2f} ms ± {r.std_ms:5.2f}   ({batch * r.fps:6.1f} FPS)")</div>
+<div class="clipboard-copy-txt" id="cell-11">if MANAGED_ENGINE:
+    trt_end2end_results: dict[int, BenchmarkResult] = {}
+    for batch in BATCH_SIZES:
+        images_batch = [frame] * batch
+        if batch != BATCH_SIZES[0]:
+            with measure_memory(device="cuda") as mem:
+                im_predict(trt_model, images_batch, CONFIDENCE_THRESHOLD)
+            trt_memory_mb[batch] = mem.delta_mb
+        trt_end2end_results[batch] = measure_latency(
+            partial(im_predict, trt_model, images_batch, CONFIDENCE_THRESHOLD),
+            label=f"TensorRT (inference-models, managed engine) auto end2end batch={batch}",
+            device="cuda",
+            warmup=WARMUP_RUNS,
+            runs=MEASURE_RUNS,
+        )
+        r = trt_end2end_results[batch]
+        print(f"  batch={batch}  {r.mean_ms:6.2f} ms ± {r.std_ms:5.2f}   ({batch * r.fps:6.1f} FPS)")</div>
 </div>
 </div>
 </div>
@@ -5373,61 +5384,67 @@ numeric-parity anchor against the auto-selected (typically fp16 on a capable GPU
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="k">with</span> <span class="n">measure_memory</span><span class="p">(</span><span class="n">device</span><span class="o">=</span><span class="s2">"cuda"</span><span class="p">)</span> <span class="k">as</span> <span class="n">mem</span><span class="p">:</span>
-    <span class="n">trt_fp32_model</span> <span class="o">=</span> <span class="n">AutoModel</span><span class="o">.</span><span class="n">from_pretrained</span><span class="p">(</span><span class="n">MODEL_ID</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="n">BackendType</span><span class="o">.</span><span class="n">TRT</span><span class="p">,</span> <span class="n">quantization</span><span class="o">=</span><span class="s2">"fp32"</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-    <span class="n">trt_fp32_predictions</span> <span class="o">=</span> <span class="n">trt_fp32_model</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">image</span><span class="p">),</span> <span class="n">confidence</span><span class="o">=</span><span class="n">CONFIDENCE_THRESHOLD</span><span class="p">,</span> <span class="n">input_color_format</span><span class="o">=</span><span class="s2">"rgb"</span><span class="p">)</span>
-<span class="n">trt_fp32_memory_mb</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="n">BATCH_SIZES</span><span class="p">[</span><span class="mi">0</span><span class="p">]:</span> <span class="n">mem</span><span class="o">.</span><span class="n">delta_mb</span><span class="p">}</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="k">if</span> <span class="n">MANAGED_ENGINE</span><span class="p">:</span>
+    <span class="k">with</span> <span class="n">measure_memory</span><span class="p">(</span><span class="n">device</span><span class="o">=</span><span class="s2">"cuda"</span><span class="p">)</span> <span class="k">as</span> <span class="n">mem</span><span class="p">:</span>
+        <span class="n">trt_fp32_model</span> <span class="o">=</span> <span class="n">AutoModel</span><span class="o">.</span><span class="n">from_pretrained</span><span class="p">(</span><span class="n">MODEL_ID</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="n">BackendType</span><span class="o">.</span><span class="n">TRT</span><span class="p">,</span> <span class="n">quantization</span><span class="o">=</span><span class="s2">"fp32"</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="n">trt_fp32_predictions</span> <span class="o">=</span> <span class="n">trt_fp32_model</span><span class="p">(</span>
+            <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">image</span><span class="p">),</span> <span class="n">confidence</span><span class="o">=</span><span class="n">CONFIDENCE_THRESHOLD</span><span class="p">,</span> <span class="n">input_color_format</span><span class="o">=</span><span class="s2">"rgb"</span>
+        <span class="p">)</span>
+    <span class="n">trt_fp32_memory_mb</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="n">BATCH_SIZES</span><span class="p">[</span><span class="mi">0</span><span class="p">]:</span> <span class="n">mem</span><span class="o">.</span><span class="n">delta_mb</span><span class="p">}</span>
 
-<span class="n">trt_fp32_detections</span> <span class="o">=</span> <span class="n">trt_fp32_predictions</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">to_supervision</span><span class="p">()</span>
-<span class="n">trt_fp32_detections</span> <span class="o">=</span> <span class="n">trt_fp32_detections</span><span class="p">[</span><span class="n">trt_fp32_detections</span><span class="o">.</span><span class="n">confidence</span> <span class="o">&gt;</span> <span class="n">CONFIDENCE_THRESHOLD</span><span class="p">]</span>
-<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"TensorRT fp32: </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">trt_fp32_detections</span><span class="p">)</span><span class="si">}</span><span class="s2"> detections above </span><span class="si">{</span><span class="n">CONFIDENCE_THRESHOLD</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-<span class="c1"># No parity line: `inference-models` returns decoded predictions, not raw `dets`/`labels` arrays.</span>
-<span class="n">visualize_detections</span><span class="p">(</span><span class="n">trt_fp32_detections</span><span class="p">,</span> <span class="n">image</span><span class="p">,</span> <span class="n">EXPORT_DIR</span> <span class="o">/</span> <span class="s2">"annotated_tensorrt_fp32.jpg"</span><span class="p">)</span>
+    <span class="n">trt_fp32_detections</span> <span class="o">=</span> <span class="n">trt_fp32_predictions</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">to_supervision</span><span class="p">()</span>
+    <span class="n">trt_fp32_detections</span> <span class="o">=</span> <span class="n">trt_fp32_detections</span><span class="p">[</span><span class="n">trt_fp32_detections</span><span class="o">.</span><span class="n">confidence</span> <span class="o">&gt;</span> <span class="n">CONFIDENCE_THRESHOLD</span><span class="p">]</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"TensorRT fp32: </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">trt_fp32_detections</span><span class="p">)</span><span class="si">}</span><span class="s2"> detections above </span><span class="si">{</span><span class="n">CONFIDENCE_THRESHOLD</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="c1"># No parity line: `inference-models` returns decoded predictions, not raw `dets`/`labels` arrays.</span>
+    <span class="n">visualize_detections</span><span class="p">(</span><span class="n">trt_fp32_detections</span><span class="p">,</span> <span class="n">image</span><span class="p">,</span> <span class="n">EXPORT_DIR</span> <span class="o">/</span> <span class="s2">"annotated_tensorrt_fp32.jpg"</span><span class="p">)</span>
 
-<span class="n">trt_fp32_end2end_results</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">BenchmarkResult</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
-<span class="k">for</span> <span class="n">batch</span> <span class="ow">in</span> <span class="n">BATCH_SIZES</span><span class="p">:</span>
-    <span class="n">images_batch</span> <span class="o">=</span> <span class="p">[</span><span class="n">frame</span><span class="p">]</span> <span class="o">*</span> <span class="n">batch</span>
-    <span class="k">if</span> <span class="n">batch</span> <span class="o">!=</span> <span class="n">BATCH_SIZES</span><span class="p">[</span><span class="mi">0</span><span class="p">]:</span>
-        <span class="k">with</span> <span class="n">measure_memory</span><span class="p">(</span><span class="n">device</span><span class="o">=</span><span class="s2">"cuda"</span><span class="p">)</span> <span class="k">as</span> <span class="n">mem</span><span class="p">:</span>
-            <span class="n">im_predict</span><span class="p">(</span><span class="n">trt_fp32_model</span><span class="p">,</span> <span class="n">images_batch</span><span class="p">,</span> <span class="n">CONFIDENCE_THRESHOLD</span><span class="p">)</span>
-        <span class="n">trt_fp32_memory_mb</span><span class="p">[</span><span class="n">batch</span><span class="p">]</span> <span class="o">=</span> <span class="n">mem</span><span class="o">.</span><span class="n">delta_mb</span>
-    <span class="n">trt_fp32_end2end_results</span><span class="p">[</span><span class="n">batch</span><span class="p">]</span> <span class="o">=</span> <span class="n">measure_latency</span><span class="p">(</span>
-        <span class="n">partial</span><span class="p">(</span><span class="n">im_predict</span><span class="p">,</span> <span class="n">trt_fp32_model</span><span class="p">,</span> <span class="n">images_batch</span><span class="p">,</span> <span class="n">CONFIDENCE_THRESHOLD</span><span class="p">),</span>
-        <span class="n">label</span><span class="o">=</span><span class="sa">f</span><span class="s2">"TensorRT (inference-models, managed engine) fp32 end2end batch=</span><span class="si">{</span><span class="n">batch</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
-        <span class="n">device</span><span class="o">=</span><span class="s2">"cuda"</span><span class="p">,</span>
-        <span class="n">warmup</span><span class="o">=</span><span class="n">WARMUP_RUNS</span><span class="p">,</span>
-        <span class="n">runs</span><span class="o">=</span><span class="n">MEASURE_RUNS</span><span class="p">,</span>
-    <span class="p">)</span>
-    <span class="n">r</span> <span class="o">=</span> <span class="n">trt_fp32_end2end_results</span><span class="p">[</span><span class="n">batch</span><span class="p">]</span>
-    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  batch=</span><span class="si">{</span><span class="n">batch</span><span class="si">}</span><span class="s2">  </span><span class="si">{</span><span class="n">r</span><span class="o">.</span><span class="n">mean_ms</span><span class="si">:</span><span class="s2">6.2f</span><span class="si">}</span><span class="s2"> ms ± </span><span class="si">{</span><span class="n">r</span><span class="o">.</span><span class="n">std_ms</span><span class="si">:</span><span class="s2">5.2f</span><span class="si">}</span><span class="s2">   (</span><span class="si">{</span><span class="n">batch</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">r</span><span class="o">.</span><span class="n">fps</span><span class="si">:</span><span class="s2">6.1f</span><span class="si">}</span><span class="s2"> FPS)"</span><span class="p">)</span>
+    <span class="n">trt_fp32_end2end_results</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">BenchmarkResult</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
+    <span class="k">for</span> <span class="n">batch</span> <span class="ow">in</span> <span class="n">BATCH_SIZES</span><span class="p">:</span>
+        <span class="n">images_batch</span> <span class="o">=</span> <span class="p">[</span><span class="n">frame</span><span class="p">]</span> <span class="o">*</span> <span class="n">batch</span>
+        <span class="k">if</span> <span class="n">batch</span> <span class="o">!=</span> <span class="n">BATCH_SIZES</span><span class="p">[</span><span class="mi">0</span><span class="p">]:</span>
+            <span class="k">with</span> <span class="n">measure_memory</span><span class="p">(</span><span class="n">device</span><span class="o">=</span><span class="s2">"cuda"</span><span class="p">)</span> <span class="k">as</span> <span class="n">mem</span><span class="p">:</span>
+                <span class="n">im_predict</span><span class="p">(</span><span class="n">trt_fp32_model</span><span class="p">,</span> <span class="n">images_batch</span><span class="p">,</span> <span class="n">CONFIDENCE_THRESHOLD</span><span class="p">)</span>
+            <span class="n">trt_fp32_memory_mb</span><span class="p">[</span><span class="n">batch</span><span class="p">]</span> <span class="o">=</span> <span class="n">mem</span><span class="o">.</span><span class="n">delta_mb</span>
+        <span class="n">trt_fp32_end2end_results</span><span class="p">[</span><span class="n">batch</span><span class="p">]</span> <span class="o">=</span> <span class="n">measure_latency</span><span class="p">(</span>
+            <span class="n">partial</span><span class="p">(</span><span class="n">im_predict</span><span class="p">,</span> <span class="n">trt_fp32_model</span><span class="p">,</span> <span class="n">images_batch</span><span class="p">,</span> <span class="n">CONFIDENCE_THRESHOLD</span><span class="p">),</span>
+            <span class="n">label</span><span class="o">=</span><span class="sa">f</span><span class="s2">"TensorRT (inference-models, managed engine) fp32 end2end batch=</span><span class="si">{</span><span class="n">batch</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
+            <span class="n">device</span><span class="o">=</span><span class="s2">"cuda"</span><span class="p">,</span>
+            <span class="n">warmup</span><span class="o">=</span><span class="n">WARMUP_RUNS</span><span class="p">,</span>
+            <span class="n">runs</span><span class="o">=</span><span class="n">MEASURE_RUNS</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="n">r</span> <span class="o">=</span> <span class="n">trt_fp32_end2end_results</span><span class="p">[</span><span class="n">batch</span><span class="p">]</span>
+        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  batch=</span><span class="si">{</span><span class="n">batch</span><span class="si">}</span><span class="s2">  </span><span class="si">{</span><span class="n">r</span><span class="o">.</span><span class="n">mean_ms</span><span class="si">:</span><span class="s2">6.2f</span><span class="si">}</span><span class="s2"> ms ± </span><span class="si">{</span><span class="n">r</span><span class="o">.</span><span class="n">std_ms</span><span class="si">:</span><span class="s2">5.2f</span><span class="si">}</span><span class="s2">   (</span><span class="si">{</span><span class="n">batch</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">r</span><span class="o">.</span><span class="n">fps</span><span class="si">:</span><span class="s2">6.1f</span><span class="si">}</span><span class="s2"> FPS)"</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-12">with measure_memory(device="cuda") as mem:
-    trt_fp32_model = AutoModel.from_pretrained(MODEL_ID, backend=BackendType.TRT, quantization="fp32", verbose=True)
-    trt_fp32_predictions = trt_fp32_model(np.array(image), confidence=CONFIDENCE_THRESHOLD, input_color_format="rgb")
-trt_fp32_memory_mb: dict[int, float] = {BATCH_SIZES[0]: mem.delta_mb}
+<div class="clipboard-copy-txt" id="cell-12">if MANAGED_ENGINE:
+    with measure_memory(device="cuda") as mem:
+        trt_fp32_model = AutoModel.from_pretrained(MODEL_ID, backend=BackendType.TRT, quantization="fp32", verbose=True)
+        trt_fp32_predictions = trt_fp32_model(
+            np.array(image), confidence=CONFIDENCE_THRESHOLD, input_color_format="rgb"
+        )
+    trt_fp32_memory_mb: dict[int, float] = {BATCH_SIZES[0]: mem.delta_mb}
 
-trt_fp32_detections = trt_fp32_predictions[0].to_supervision()
-trt_fp32_detections = trt_fp32_detections[trt_fp32_detections.confidence &gt; CONFIDENCE_THRESHOLD]
-print(f"TensorRT fp32: {len(trt_fp32_detections)} detections above {CONFIDENCE_THRESHOLD}")
-# No parity line: `inference-models` returns decoded predictions, not raw `dets`/`labels` arrays.
-visualize_detections(trt_fp32_detections, image, EXPORT_DIR / "annotated_tensorrt_fp32.jpg")
+    trt_fp32_detections = trt_fp32_predictions[0].to_supervision()
+    trt_fp32_detections = trt_fp32_detections[trt_fp32_detections.confidence &gt; CONFIDENCE_THRESHOLD]
+    print(f"TensorRT fp32: {len(trt_fp32_detections)} detections above {CONFIDENCE_THRESHOLD}")
+    # No parity line: `inference-models` returns decoded predictions, not raw `dets`/`labels` arrays.
+    visualize_detections(trt_fp32_detections, image, EXPORT_DIR / "annotated_tensorrt_fp32.jpg")
 
-trt_fp32_end2end_results: dict[int, BenchmarkResult] = {}
-for batch in BATCH_SIZES:
-    images_batch = [frame] * batch
-    if batch != BATCH_SIZES[0]:
-        with measure_memory(device="cuda") as mem:
-            im_predict(trt_fp32_model, images_batch, CONFIDENCE_THRESHOLD)
-        trt_fp32_memory_mb[batch] = mem.delta_mb
-    trt_fp32_end2end_results[batch] = measure_latency(
-        partial(im_predict, trt_fp32_model, images_batch, CONFIDENCE_THRESHOLD),
-        label=f"TensorRT (inference-models, managed engine) fp32 end2end batch={batch}",
-        device="cuda",
-        warmup=WARMUP_RUNS,
-        runs=MEASURE_RUNS,
-    )
-    r = trt_fp32_end2end_results[batch]
-    print(f"  batch={batch}  {r.mean_ms:6.2f} ms ± {r.std_ms:5.2f}   ({batch * r.fps:6.1f} FPS)")</div>
+    trt_fp32_end2end_results: dict[int, BenchmarkResult] = {}
+    for batch in BATCH_SIZES:
+        images_batch = [frame] * batch
+        if batch != BATCH_SIZES[0]:
+            with measure_memory(device="cuda") as mem:
+                im_predict(trt_fp32_model, images_batch, CONFIDENCE_THRESHOLD)
+            trt_fp32_memory_mb[batch] = mem.delta_mb
+        trt_fp32_end2end_results[batch] = measure_latency(
+            partial(im_predict, trt_fp32_model, images_batch, CONFIDENCE_THRESHOLD),
+            label=f"TensorRT (inference-models, managed engine) fp32 end2end batch={batch}",
+            device="cuda",
+            warmup=WARMUP_RUNS,
+            runs=MEASURE_RUNS,
+        )
+        r = trt_fp32_end2end_results[batch]
+        print(f"  batch={batch}  {r.mean_ms:6.2f} ms ± {r.std_ms:5.2f}   ({batch * r.fps:6.1f} FPS)")</div>
 </div>
 </div>
 </div>
@@ -5652,7 +5669,10 @@ for batch in BATCH_SIZES:
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="c1">#: `inference-models` models by the key of their `map_results` entry, kept for the COCO section.</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="c1"># Imported again here, so this section also runs when the managed-engine cells of Section 6 are skipped.</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">inference_models</span><span class="w"> </span><span class="kn">import</span> <span class="n">AutoModel</span><span class="p">,</span> <span class="n">BackendType</span>
+
+<span class="c1">#: `inference-models` models by the key of their `map_results` entry, kept for the COCO section.</span>
 <span class="n">im_models</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
 <span class="n">im_results</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">BenchmarkResult</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{}</span>
 <span class="n">im_memory_mb</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{}</span>
@@ -5681,7 +5701,10 @@ for batch in BATCH_SIZES:
         <span class="n">r</span> <span class="o">=</span> <span class="n">im_results</span><span class="p">[</span><span class="n">key</span><span class="p">][</span><span class="n">batch</span><span class="p">]</span>
         <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  batch=</span><span class="si">{</span><span class="n">batch</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">r</span><span class="o">.</span><span class="n">mean_ms</span><span class="si">:</span><span class="s2">6.2f</span><span class="si">}</span><span class="s2"> ms ± </span><span class="si">{</span><span class="n">r</span><span class="o">.</span><span class="n">std_ms</span><span class="si">:</span><span class="s2">5.2f</span><span class="si">}</span><span class="s2">   (</span><span class="si">{</span><span class="n">batch</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">r</span><span class="o">.</span><span class="n">fps</span><span class="si">:</span><span class="s2">6.1f</span><span class="si">}</span><span class="s2"> FPS)"</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-16">#: `inference-models` models by the key of their `map_results` entry, kept for the COCO section.
+<div class="clipboard-copy-txt" id="cell-16"># Imported again here, so this section also runs when the managed-engine cells of Section 6 are skipped.
+from inference_models import AutoModel, BackendType
+
+#: `inference-models` models by the key of their `map_results` entry, kept for the COCO section.
 im_models: dict[str, object] = {}
 im_results: dict[str, dict[int, BenchmarkResult]] = {}
 im_memory_mb: dict[str, dict[int, float]] = {}
@@ -5767,7 +5790,7 @@ full-val2017 number on the <a href="https://rfdetr.roboflow.com/latest/learn/ben
 Set <code>FULL_VAL = True</code> to score all 5000 images. Each row costs roughly its batch-1 <code>end2end</code>
 latency times the number of images. On the L4 that is ~20 ms × 500 ≈ 10 s for the slowest row
 (PyTorch <code>predict()</code> fp32), plus JPEG decoding.</p>
-<p>Every row is scored the same way: <code>evaluate_coco_map</code> calls <code>predict(image, threshold=0.001)</code> and reads the returned
+<p>Every row is scored the same way: <code>evaluate_coco_map</code> hands each image, upright for its EXIF orientation, to the row's <code>predict</code>, which the cells below call with <code>threshold=0.001</code>, and reads the returned
 <code>sv.Detections</code>, whose <code>class_id</code> values are COCO category IDs for the pretrained checkpoint, at a 0.001 score floor that
 keeps the whole precision-recall curve. No per-format decoding is involved, so an exported row differs from the PyTorch row
 only by what the export itself changed.</p>
@@ -6155,17 +6178,23 @@ pytorch_predict_run = partial(predictor.predict, threshold=0.001)</div>
 </div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">tqdm.auto</span><span class="w"> </span><span class="kn">import</span> <span class="n">tqdm</span>
 
-<span class="n">im_models</span><span class="p">[</span><span class="s2">"TensorRT inference-models auto"</span><span class="p">]</span> <span class="o">=</span> <span class="n">trt_model</span>
-<span class="n">im_models</span><span class="p">[</span><span class="s2">"TensorRT inference-models fp32"</span><span class="p">]</span> <span class="o">=</span> <span class="n">trt_fp32_model</span>
-<span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">im_model</span> <span class="ow">in</span> <span class="n">tqdm</span><span class="p">(</span><span class="n">im_models</span><span class="o">.</span><span class="n">items</span><span class="p">(),</span> <span class="n">desc</span><span class="o">=</span><span class="s2">"COCO mAP, inference-models"</span><span class="p">):</span>
+<span class="c1"># A new mapping on every run: switching MANAGED_ENGINE off and scoring again leaves the managed engines out.</span>
+<span class="n">scored_models</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">im_models</span><span class="p">)</span>
+<span class="k">if</span> <span class="n">MANAGED_ENGINE</span><span class="p">:</span>
+    <span class="n">scored_models</span><span class="p">[</span><span class="s2">"TensorRT inference-models auto"</span><span class="p">]</span> <span class="o">=</span> <span class="n">trt_model</span>
+    <span class="n">scored_models</span><span class="p">[</span><span class="s2">"TensorRT inference-models fp32"</span><span class="p">]</span> <span class="o">=</span> <span class="n">trt_fp32_model</span>
+<span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">im_model</span> <span class="ow">in</span> <span class="n">tqdm</span><span class="p">(</span><span class="n">scored_models</span><span class="o">.</span><span class="n">items</span><span class="p">(),</span> <span class="n">desc</span><span class="o">=</span><span class="s2">"COCO mAP, inference-models"</span><span class="p">):</span>
     <span class="n">map_results</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="n">evaluate_coco_map</span><span class="p">(</span><span class="k">lambda</span> <span class="n">img</span><span class="p">,</span> <span class="n">m</span><span class="o">=</span><span class="n">im_model</span><span class="p">:</span> <span class="n">im_predict</span><span class="p">(</span><span class="n">m</span><span class="p">,</span> <span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">img</span><span class="p">)],</span> <span class="mf">0.001</span><span class="p">)[</span><span class="mi">0</span><span class="p">],</span> <span class="n">coco_subset</span><span class="p">)</span>
     <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  </span><span class="si">{</span><span class="n">key</span><span class="si">}</span><span class="s2">: mAP@50:95 </span><span class="si">{</span><span class="mi">100</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">map_results</span><span class="p">[</span><span class="n">key</span><span class="p">]</span><span class="o">.</span><span class="n">map50_95</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2"> %"</span><span class="p">)</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-27">from tqdm.auto import tqdm
 
-im_models["TensorRT inference-models auto"] = trt_model
-im_models["TensorRT inference-models fp32"] = trt_fp32_model
-for key, im_model in tqdm(im_models.items(), desc="COCO mAP, inference-models"):
+# A new mapping on every run: switching MANAGED_ENGINE off and scoring again leaves the managed engines out.
+scored_models = dict(im_models)
+if MANAGED_ENGINE:
+    scored_models["TensorRT inference-models auto"] = trt_model
+    scored_models["TensorRT inference-models fp32"] = trt_fp32_model
+for key, im_model in tqdm(scored_models.items(), desc="COCO mAP, inference-models"):
     map_results[key] = evaluate_coco_map(lambda img, m=im_model: im_predict(m, [np.array(img)], 0.001)[0], coco_subset)
     print(f"  {key}: mAP@50:95 {100 * map_results[key].map50_95:.1f} %")</div>
 </div>
@@ -6219,9 +6248,12 @@ problem, not a faster model.</p>
     <span class="p">),</span>
     <span class="p">(</span><span class="s2">"PyTorch"</span><span class="p">,</span> <span class="n">BenchmarkConfig</span><span class="p">(</span><span class="s2">"inference-models"</span><span class="p">,</span> <span class="s2">"fp32"</span><span class="p">),</span> <span class="n">map_results</span><span class="p">[</span><span class="s2">"PyTorch inference-models"</span><span class="p">]),</span>
     <span class="p">(</span><span class="s2">"ONNX"</span><span class="p">,</span> <span class="n">BenchmarkConfig</span><span class="p">(</span><span class="s2">"inference-models CUDA EP"</span><span class="p">,</span> <span class="s2">"fp32"</span><span class="p">),</span> <span class="n">map_results</span><span class="p">[</span><span class="s2">"ONNX inference-models CUDA EP"</span><span class="p">]),</span>
-    <span class="p">(</span><span class="s2">"TensorRT"</span><span class="p">,</span> <span class="n">BenchmarkConfig</span><span class="p">(</span><span class="s2">"inference-models"</span><span class="p">,</span> <span class="s2">"auto"</span><span class="p">),</span> <span class="n">map_results</span><span class="p">[</span><span class="s2">"TensorRT inference-models auto"</span><span class="p">]),</span>
-    <span class="p">(</span><span class="s2">"TensorRT"</span><span class="p">,</span> <span class="n">BenchmarkConfig</span><span class="p">(</span><span class="s2">"inference-models"</span><span class="p">,</span> <span class="s2">"fp32"</span><span class="p">),</span> <span class="n">map_results</span><span class="p">[</span><span class="s2">"TensorRT inference-models fp32"</span><span class="p">]),</span>
 <span class="p">]</span>
+<span class="k">if</span> <span class="n">MANAGED_ENGINE</span><span class="p">:</span>
+    <span class="n">map_rows</span> <span class="o">+=</span> <span class="p">[</span>
+        <span class="p">(</span><span class="s2">"TensorRT"</span><span class="p">,</span> <span class="n">BenchmarkConfig</span><span class="p">(</span><span class="s2">"inference-models"</span><span class="p">,</span> <span class="s2">"auto"</span><span class="p">),</span> <span class="n">map_results</span><span class="p">[</span><span class="s2">"TensorRT inference-models auto"</span><span class="p">]),</span>
+        <span class="p">(</span><span class="s2">"TensorRT"</span><span class="p">,</span> <span class="n">BenchmarkConfig</span><span class="p">(</span><span class="s2">"inference-models"</span><span class="p">,</span> <span class="s2">"fp32"</span><span class="p">),</span> <span class="n">map_results</span><span class="p">[</span><span class="s2">"TensorRT inference-models fp32"</span><span class="p">]),</span>
+    <span class="p">]</span>
 <span class="n">display</span><span class="p">(</span>
     <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span>
         <span class="p">[</span>
@@ -6252,9 +6284,12 @@ map_rows = [
     ),
     ("PyTorch", BenchmarkConfig("inference-models", "fp32"), map_results["PyTorch inference-models"]),
     ("ONNX", BenchmarkConfig("inference-models CUDA EP", "fp32"), map_results["ONNX inference-models CUDA EP"]),
-    ("TensorRT", BenchmarkConfig("inference-models", "auto"), map_results["TensorRT inference-models auto"]),
-    ("TensorRT", BenchmarkConfig("inference-models", "fp32"), map_results["TensorRT inference-models fp32"]),
 ]
+if MANAGED_ENGINE:
+    map_rows += [
+        ("TensorRT", BenchmarkConfig("inference-models", "auto"), map_results["TensorRT inference-models auto"]),
+        ("TensorRT", BenchmarkConfig("inference-models", "fp32"), map_results["TensorRT inference-models fp32"]),
+    ]
 display(
     pd.DataFrame(
         [
@@ -7536,7 +7571,7 @@ the one <code>predict()</code> uses, so a box, mask or keypoint is scored as the
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">faster_coco_eval</span><span class="w"> </span><span class="kn">import</span> <span class="n">COCO</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.evaluation.coco_eval</span><span class="w"> </span><span class="kn">import</span> <span class="n">CocoEvaluator</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.export.benchmark</span><span class="w"> </span><span class="kn">import</span> <span class="n">infer_transforms</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.export.benchmark</span><span class="w"> </span><span class="kn">import</span> <span class="n">infer_transforms</span><span class="p">,</span> <span class="n">load_image</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.models.postprocess</span><span class="w"> </span><span class="kn">import</span> <span class="n">PostProcess</span>
 
 
@@ -7553,8 +7588,8 @@ the one <code>predict()</code> uses, so a box, mask or keypoint is scored as the
     <span class="n">extra_outputs</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"segm"</span><span class="p">:</span> <span class="p">(</span><span class="s2">"pred_masks"</span><span class="p">,</span> <span class="s2">"masks"</span><span class="p">),</span> <span class="s2">"keypoints"</span><span class="p">:</span> <span class="p">(</span><span class="s2">"pred_keypoints"</span><span class="p">,</span> <span class="s2">"keypoints"</span><span class="p">)}</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">kind</span><span class="p">)</span>
     <span class="n">evaluators</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span><span class="p">:</span> <span class="n">CocoEvaluator</span><span class="p">(</span><span class="n">COCO</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">BENCH_ANNOTATIONS</span><span class="p">[</span><span class="n">kind</span><span class="p">])),</span> <span class="n">iou_types</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">runners</span><span class="p">}</span>
     <span class="k">for</span> <span class="n">record</span> <span class="ow">in</span> <span class="n">images</span><span class="p">:</span>
-        <span class="k">with</span> <span class="n">Image</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">_coco_image_path</span><span class="p">(</span><span class="n">COCO_ROOT</span> <span class="o">/</span> <span class="s2">"val2017"</span><span class="p">,</span> <span class="n">record</span><span class="p">[</span><span class="s2">"file_name"</span><span class="p">]))</span> <span class="k">as</span> <span class="n">opened</span><span class="p">:</span>
-            <span class="n">rgb</span> <span class="o">=</span> <span class="n">opened</span><span class="o">.</span><span class="n">convert</span><span class="p">(</span><span class="s2">"RGB"</span><span class="p">)</span>
+        <span class="c1"># Upright for its EXIF orientation, as predict() reads a path and Section 7 scores an image.</span>
+        <span class="n">rgb</span> <span class="o">=</span> <span class="n">load_image</span><span class="p">(</span><span class="n">_coco_image_path</span><span class="p">(</span><span class="n">COCO_ROOT</span> <span class="o">/</span> <span class="s2">"val2017"</span><span class="p">,</span> <span class="n">record</span><span class="p">[</span><span class="s2">"file_name"</span><span class="p">]))</span>
         <span class="n">sample</span> <span class="o">=</span> <span class="n">transforms</span><span class="p">(</span><span class="n">rgb</span><span class="p">,</span> <span class="kc">None</span><span class="p">)[</span><span class="mi">0</span><span class="p">][</span><span class="kc">None</span><span class="p">]</span><span class="o">.</span><span class="n">cuda</span><span class="p">()</span>
         <span class="n">target</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">tensor</span><span class="p">([[</span><span class="n">rgb</span><span class="o">.</span><span class="n">height</span><span class="p">,</span> <span class="n">rgb</span><span class="o">.</span><span class="n">width</span><span class="p">]],</span> <span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="s2">"cuda"</span><span class="p">)</span>
         <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">runner</span> <span class="ow">in</span> <span class="n">runners</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
@@ -7582,7 +7617,7 @@ the one <code>predict()</code> uses, so a box, mask or keypoint is scored as the
 <div class="clipboard-copy-txt" id="cell-40">from faster_coco_eval import COCO
 
 from rfdetr.evaluation.coco_eval import CocoEvaluator
-from rfdetr.export.benchmark import infer_transforms
+from rfdetr.export.benchmark import infer_transforms, load_image
 from rfdetr.models.postprocess import PostProcess
 
 
@@ -7599,8 +7634,8 @@ def bench_coco_ap(model_name: str) -&gt; dict[str, dict[str, float]]:
     extra_outputs = {"segm": ("pred_masks", "masks"), "keypoints": ("pred_keypoints", "keypoints")}.get(kind)
     evaluators = {name: CocoEvaluator(COCO(str(BENCH_ANNOTATIONS[kind])), iou_types) for name in runners}
     for record in images:
-        with Image.open(_coco_image_path(COCO_ROOT / "val2017", record["file_name"])) as opened:
-            rgb = opened.convert("RGB")
+        # Upright for its EXIF orientation, as predict() reads a path and Section 7 scores an image.
+        rgb = load_image(_coco_image_path(COCO_ROOT / "val2017", record["file_name"]))
         sample = transforms(rgb, None)[0][None].cuda()
         target = torch.tensor([[rgb.height, rgb.width]], dtype=torch.float32, device="cuda")
         for name, runner in runners.items():
@@ -7963,22 +7998,27 @@ for kept in (True, False):
         <span class="kc">None</span><span class="p">,</span>
         <span class="s2">"ONNX inference-models CUDA EP"</span><span class="p">,</span>
     <span class="p">),</span>
-    <span class="p">(</span>
-        <span class="s2">"TensorRT"</span><span class="p">,</span>
-        <span class="n">BenchmarkConfig</span><span class="p">(</span><span class="s2">"inference-models"</span><span class="p">,</span> <span class="s2">"auto"</span><span class="p">),</span>
-        <span class="n">trt_end2end_results</span><span class="p">,</span>
-        <span class="n">trt_memory_mb</span><span class="p">,</span>
-        <span class="kc">None</span><span class="p">,</span>
-        <span class="s2">"TensorRT inference-models auto"</span><span class="p">,</span>
-    <span class="p">),</span>
-    <span class="p">(</span>
-        <span class="s2">"TensorRT"</span><span class="p">,</span>
-        <span class="n">BenchmarkConfig</span><span class="p">(</span><span class="s2">"inference-models"</span><span class="p">,</span> <span class="s2">"fp32"</span><span class="p">),</span>
-        <span class="n">trt_fp32_end2end_results</span><span class="p">,</span>
-        <span class="n">trt_fp32_memory_mb</span><span class="p">,</span>
-        <span class="kc">None</span><span class="p">,</span>
-        <span class="s2">"TensorRT inference-models fp32"</span><span class="p">,</span>
-    <span class="p">),</span>
+<span class="p">]</span>
+<span class="k">if</span> <span class="n">MANAGED_ENGINE</span><span class="p">:</span>
+    <span class="n">entries</span> <span class="o">+=</span> <span class="p">[</span>
+        <span class="p">(</span>
+            <span class="s2">"TensorRT"</span><span class="p">,</span>
+            <span class="n">BenchmarkConfig</span><span class="p">(</span><span class="s2">"inference-models"</span><span class="p">,</span> <span class="s2">"auto"</span><span class="p">),</span>
+            <span class="n">trt_end2end_results</span><span class="p">,</span>
+            <span class="n">trt_memory_mb</span><span class="p">,</span>
+            <span class="kc">None</span><span class="p">,</span>
+            <span class="s2">"TensorRT inference-models auto"</span><span class="p">,</span>
+        <span class="p">),</span>
+        <span class="p">(</span>
+            <span class="s2">"TensorRT"</span><span class="p">,</span>
+            <span class="n">BenchmarkConfig</span><span class="p">(</span><span class="s2">"inference-models"</span><span class="p">,</span> <span class="s2">"fp32"</span><span class="p">),</span>
+            <span class="n">trt_fp32_end2end_results</span><span class="p">,</span>
+            <span class="n">trt_fp32_memory_mb</span><span class="p">,</span>
+            <span class="kc">None</span><span class="p">,</span>
+            <span class="s2">"TensorRT inference-models fp32"</span><span class="p">,</span>
+        <span class="p">),</span>
+    <span class="p">]</span>
+<span class="n">entries</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
     <span class="p">(</span>
         <span class="s2">"TensorRT"</span><span class="p">,</span>
         <span class="n">BenchmarkConfig</span><span class="p">(</span><span class="s2">".trt engine"</span><span class="p">,</span> <span class="s2">"fp16"</span><span class="p">),</span>
@@ -7986,8 +8026,8 @@ for kept in (True, False):
         <span class="n">trt_raw_memory_mb</span><span class="p">,</span>
         <span class="n">trt_raw_engine_size_mb</span><span class="p">,</span>
         <span class="s2">"TensorRT (raw .trt engine) RFDETRInference, fp16"</span><span class="p">,</span>
-    <span class="p">),</span>
-<span class="p">]</span>
+    <span class="p">)</span>
+<span class="p">)</span>
 <span class="n">rows</span> <span class="o">=</span> <span class="p">[]</span>
 <span class="k">for</span> <span class="n">format_label</span><span class="p">,</span> <span class="n">config</span><span class="p">,</span> <span class="n">results</span><span class="p">,</span> <span class="n">memory</span><span class="p">,</span> <span class="n">size</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">entries</span><span class="p">:</span>
     <span class="k">for</span> <span class="n">batch</span><span class="p">,</span> <span class="n">result</span> <span class="ow">in</span> <span class="n">results</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
@@ -8074,22 +8114,27 @@ entries = [
         None,
         "ONNX inference-models CUDA EP",
     ),
-    (
-        "TensorRT",
-        BenchmarkConfig("inference-models", "auto"),
-        trt_end2end_results,
-        trt_memory_mb,
-        None,
-        "TensorRT inference-models auto",
-    ),
-    (
-        "TensorRT",
-        BenchmarkConfig("inference-models", "fp32"),
-        trt_fp32_end2end_results,
-        trt_fp32_memory_mb,
-        None,
-        "TensorRT inference-models fp32",
-    ),
+]
+if MANAGED_ENGINE:
+    entries += [
+        (
+            "TensorRT",
+            BenchmarkConfig("inference-models", "auto"),
+            trt_end2end_results,
+            trt_memory_mb,
+            None,
+            "TensorRT inference-models auto",
+        ),
+        (
+            "TensorRT",
+            BenchmarkConfig("inference-models", "fp32"),
+            trt_fp32_end2end_results,
+            trt_fp32_memory_mb,
+            None,
+            "TensorRT inference-models fp32",
+        ),
+    ]
+entries.append(
     (
         "TensorRT",
         BenchmarkConfig(".trt engine", "fp16"),
@@ -8097,8 +8142,8 @@ entries = [
         trt_raw_memory_mb,
         trt_raw_engine_size_mb,
         "TensorRT (raw .trt engine) RFDETRInference, fp16",
-    ),
-]
+    )
+)
 rows = []
 for format_label, config, results, memory, size, _ in entries:
     for batch, result in results.items():
@@ -8326,7 +8371,7 @@ option.</li>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 8, 2026 22:59:43 UTC">2026-12-08 22:59:43</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 9, 2026 22:32:40 UTC">2026-12-09 22:32:40</span>
   </span>
 
     
