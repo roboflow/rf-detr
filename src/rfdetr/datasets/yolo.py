@@ -274,7 +274,12 @@ def _parse_yolo_label_line(
     # Report float32 conversion and scaling overflow with the source label location.
     with np.errstate(over="ignore", invalid="ignore"):
         if len(values) == 5:
-            box = _parse_yolo_box(values[1:])
+            try:
+                box = _parse_yolo_box(values[1:])
+            except ValueError as exc:
+                raise ValueError(
+                    f"Malformed label in {str(label_path)!r} at line {line_num}: could not parse box values as floats."
+                ) from exc
             # Skip polygon creation on the detection path — only the bbox is needed.
             polygon: NDArray[np.float32] | None = _box_to_polygon(box) if parse_polygons else None
         else:

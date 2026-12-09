@@ -630,6 +630,31 @@ class TestYoloDetectionLazyMasks:
         assert "line 2" in message
         assert "non-finite" in message
 
+    @pytest.mark.parametrize("include_masks", [False, True])
+    def test_non_numeric_box_names_file_and_line(self, tmp_path: Path, include_masks: bool) -> None:
+        """A box coordinate that is not a number raises an error naming the label file and its line."""
+        paths = _write_yolo_detection_dataset(tmp_path, "0 0.5 0.5 0.5 0.5\n\n0 0.5 abc 0.2 0.2\n")
+
+        with pytest.raises(ValueError) as exc_info:
+            _build_yolo_dataset(paths, include_masks=include_masks)
+
+        message = str(exc_info.value)
+        assert repr(str(paths[1] / "sample.txt")) in message
+        assert "line 3" in message
+
+    def test_pose_non_numeric_box_names_file_and_line(self, tmp_path: Path) -> None:
+        """A pose row whose box coordinate is not a number raises an error naming the label file and its line."""
+        paths = _write_yolo_pose_dataset(tmp_path)
+        label = paths[1] / "sample.txt"
+        label.write_text("\n0 0.5 abc 0.5 0.5 0.25 0.25 2 0 0 0\n", encoding="utf-8")
+
+        with pytest.raises(ValueError) as exc_info:
+            _build_yolo_dataset(paths, include_keypoints=True)
+
+        message = str(exc_info.value)
+        assert repr(str(label)) in message
+        assert "line 2" in message
+
     def test_finite_out_of_bounds_box_keeps_existing_clipping(self, tmp_path: Path) -> None:
         """Finite boxes may extend beyond the image and still load."""
         paths = _write_yolo_detection_dataset(tmp_path, "\n0 0.125 0.5 0.5 0.5\n\n")

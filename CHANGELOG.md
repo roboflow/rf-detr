@@ -34,6 +34,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A YOLO training dataset built with `skip_unreadable_images=True` no longer marks a healthy image unreadable for the whole run when its header read fails because the process ran out of file descriptors, memory or processes (`EMFILE`, `ENFILE`, `ENOMEM`, `EAGAIN`). The build retries such a read and then raises the error, as a read during training already does. Before, the sample was replaced by a neighbouring one and its labels were dropped until the run ended.
 
+- A YOLO detection or pose label whose box coordinate is not a number, such as `0 0.5 abc 0.2 0.2`, raises `ValueError: Malformed label in '<label file>' at line <n>: could not parse box values as floats.`, as a malformed polygon already did. The error was Python's bare `could not convert string to float: 'abc'`, which named neither the file nor the line.
+
 ## [1.13.1] — 2026-12-08
 
 ### Changed
