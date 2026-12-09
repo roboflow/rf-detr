@@ -11,11 +11,14 @@ Import with an absolute import::
     from tests.training.helpers import _FakeCriterion, _FakeDataset, _TinyModel
 
 ``_build_module`` and its config/fake builders serve ``tests/training/model/``; ``_build_datamodule``,
-``_datamodule_train_config`` and ``_fake_dataset`` serve ``tests/training/datamodule/``.
+``_datamodule_train_config`` and ``_fake_dataset`` serve ``tests/training/datamodule/``; ``_cookbook_cell`` reads one
+cell of a cookbook notebook for the tests that run it.
 """
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import torch
@@ -305,6 +308,18 @@ def _attach_trainer(module, **attributes):
     module._trainer = trainer
     type(module).trainer = property(lambda self: self._trainer)
     return trainer
+
+
+def _cookbook_cell(notebook: str, cell_id: str) -> str:
+    """Return the source of one cell of a notebook in ``docs/cookbooks``.
+
+    Examples:
+        >>> "trainer.fit(" in _cookbook_cell("fine-tune_detection.ipynb", "8c78f17f")
+        True
+    """
+    path = Path(__file__).resolve().parents[2] / "docs" / "cookbooks" / notebook
+    cells = json.loads(path.read_text(encoding="utf-8"))["cells"]
+    return "".join(next(cell for cell in cells if cell.get("id") == cell_id)["source"])
 
 
 def _datamodule_train_config(tmp_path=None, **overrides):
