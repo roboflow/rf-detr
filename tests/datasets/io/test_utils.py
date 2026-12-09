@@ -34,6 +34,7 @@ from rfdetr.datasets.io_utils import (
     decode_pil_image,
     decode_pil_image_bytes,
 )
+from rfdetr.datasets.o365 import O365_MAX_IMAGE_PIXELS
 from rfdetr.datasets.webdataset.load import WebDatasetDetection
 from rfdetr.datasets.webdataset.pack import pack_coco_to_shards
 from rfdetr.utilities.imports import _IS_WEBDATASET_INSTALLED
@@ -455,6 +456,41 @@ class TestDecodePilImagePixelLimit:
 
         assert image.size == (64, 32)
 
+    @pytest.mark.parametrize("source_kind", ["path", "bytes"])
+    @pytest.mark.parametrize("extension", ["png", "tif"])
+    def test_image_within_process_limit_decodes_without_worker_process(
+        self, tmp_path: Path, mocker: MockerFixture, source_kind: str, extension: str
+    ) -> None:
+        """An image Pillow's own limit admits decodes in this process even under the Objects365 per-image limit."""
+        decode_pil, _ = _ENTRY_POINTS[source_kind]
+        image_path = tmp_path / f"img.{extension}"
+        _write_test_image(image_path, 64, 32)
+        source = image_path.read_bytes() if source_kind == "bytes" else image_path
+        expected, expected_scales = decode_pil(source)
+        worker = mocker.spy(io_utils.subprocess, "run")
+
+        image, scales = decode_pil(source, max_image_pixels=O365_MAX_IMAGE_PIXELS)
+
+        assert worker.call_count == 0
+        np.testing.assert_array_equal(np.asarray(image), np.asarray(expected))
+        assert scales == expected_scales
+
+    @pytest.mark.parametrize("source_kind", ["path", "bytes"])
+    def test_warning_tier_warns_once(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source_kind: str) -> None:
+        """An image between the per-call limit and twice it warns exactly once, though it decodes in another process."""
+        decode_pil, _ = _ENTRY_POINTS[source_kind]
+        image_path = tmp_path / "img.png"
+        _write_test_image(image_path, 64, 32)
+        source = image_path.read_bytes() if source_kind == "bytes" else image_path
+        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)  # 2048 pixels fall in the warning tier of a 1500 limit
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            image, _ = decode_pil(source, max_image_pixels=1500)
+
+        bomb_warnings = [warning for warning in caught if warning.category is Image.DecompressionBombWarning]
+        assert (len(bomb_warnings), image.size) == (1, (64, 32))
+
     def test_gif_disposal_uses_per_image_limit(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """A GIF disposal buffer admitted by the per-image limit decodes under a lower process limit."""
         encoded = io.BytesIO()
@@ -465,6 +501,22 @@ class TestDecodePilImagePixelLimit:
 
         assert image.size == (64, 32)
         assert Image.MAX_IMAGE_PIXELS == 1000
+
+    def test_gif_in_process_warning_tier_decodes_without_warning(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A GIF whose disposal area Pillow's open would warn about under the process limit decodes silently.
+
+        Pillow's GIF plugin checks that area against the process limit while it opens the file, so the per-image limit,
+        which admits it, must be applied by the worker process from the start.
+        """
+        encoded = io.BytesIO()
+        Image.new("RGB", (64, 32), "red").save(encoded, format="GIF", disposal=2)
+        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1500)  # 2048 pixels fall in the warning tier of this limit
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            image, _ = decode_pil_image_bytes(encoded.getvalue(), max_image_pixels=5000)
+
+        assert image.size == (64, 32)
 
     def test_rejected_header_does_not_read_entire_file(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """Reject an oversized image before reading its trailing encoded payload."""

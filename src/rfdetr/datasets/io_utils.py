@@ -63,6 +63,10 @@ _MAX_SUBSTITUTIONS = 10
 # reads is no less healthy, so it is retried and never substituted.
 _PROCESS_RESOURCE_ERRNOS = frozenset({errno.EMFILE, errno.ENFILE, errno.ENOMEM, errno.EAGAIN})
 
+#: Pillow formats whose plugin compares a size with ``PIL.Image.MAX_IMAGE_PIXELS`` while it opens the file, before
+#: :func:`_open_image` can apply a per-decode limit: GIF its first frame's disposal area, GBR its brush size.
+_FORMATS_CHECKING_LIMIT_ON_OPEN = ("GIF", "GBR")
+
 #: Pixels a COCO box may run past the decoded image before it counts as drawn in another frame.  Annotation tools round
 #: box corners, and ``ConvertCoco`` clamps such small overruns without comment.
 _BOX_OVERRUN_TOLERANCE = 1.0
@@ -273,6 +277,12 @@ def _decode_with_pillow(
     type, in this process and in the decoder process alike.  The ``ValueError`` for a channel count the file cannot
     supply is raised before any pixel is decoded and stays a ``ValueError``.
 
+    The header is read in this process, which applies the per-decode limit to its size.  An image larger than
+    ``PIL.Image.MAX_IMAGE_PIXELS`` that ``max_image_pixels`` admits is decoded in a separate process with the raised
+    limit (see :func:`_decode_in_worker_process`), and so is every image whose Pillow plugin checks that limit while
+    opening the file (see :func:`_checks_process_limit_on_open`).  Every other image is decoded here, so a per-decode
+    limit set for a few large images costs nothing for the rest.
+
     Args:
         source: Image file path, or a binary stream positioned at the start of the encoded bytes.
         draft_size: Smallest extent the caller can consume without upscaling, or ``None`` for full resolution.
@@ -296,71 +306,173 @@ def _decode_with_pillow(
         ('RGB', (32, 16), (0.5, 0.5))
     """
     mode = image_mode(num_channels)
-    process_limit = Image.MAX_IMAGE_PIXELS
-    if max_image_pixels is not None and process_limit is not None and max_image_pixels > process_limit:
-        # Pillow plugins may check the global limit while opening or loading; isolate those checks per decode.
-        command = [
-            sys.executable,
-            "-B",
-            str(Path(__file__).with_name("_pillow_worker.py")),
-            str(max_image_pixels),
-            str(draft_size or 0),
-            mode,
-        ]
-        command.append("strict")
-        data = None
-        if isinstance(source, Path):
-            command.append(str(source))
-        else:
-            data = source.read()
-        while True:
-            result = subprocess.run(command, input=data, capture_output=True, check=False)
-            if result.returncode:
-                raise RuntimeError(f"Pillow decoder process failed: {result.stderr.decode(errors='replace')}")
-            header_bytes, separator, pixels = result.stdout.partition(b"\n")
-            if not separator:
-                raise RuntimeError("Pillow decoder process returned an invalid response")
-            header = json.loads(header_bytes)
-            if "warning" not in header:
-                break
-            warnings.warn(header["warning"], Image.DecompressionBombWarning, stacklevel=2)
-            command[6] = "allow"
-        if "error" in header:
-            errors = {
-                "DecompressionBombError": Image.DecompressionBombError,
-                "UnidentifiedImageError": UnidentifiedImageError,
-                # The worker already reports a corrupt file Pillow rejects while opening or loading as an ``OSError``
-                # type; a ``SyntaxError`` from anywhere else is a corrupt file too.
-                "SyntaxError": OSError,
-                # Only the channel-count refusal of ``convert_image``, which must not pass for a corrupt file.
-                "ValueError": ValueError,
-            }
-            error_type = errors.get(header["error"])
-            if error_type is None:
-                # Built-in ``OSError`` subclasses keep their type, so callers that catch ``OSError`` see them.
-                builtin = getattr(builtins, header["error"], None)
-                error_type = builtin if isinstance(builtin, type) and issubclass(builtin, OSError) else RuntimeError
-            error = error_type(header["message"])
-            if isinstance(error, OSError):
-                # Kept so that callers can tell a process out of resources from an unreadable file.
-                error.errno = header.get("errno")
-            raise error
-        warning_categories = {
-            "DecompressionBombWarning": Image.DecompressionBombWarning,
-            "RuntimeWarning": RuntimeWarning,
-        }
-        for message, category in header["warnings"]:
-            warnings.warn(message, warning_categories.get(category, UserWarning), stacklevel=2)
-        image = Image.frombytes(mode, tuple(header["size"]), pixels)
-        return _upright_decode(image, tuple(header["scales"]), header["orientation"])
-
+    process_limit = _process_limit_below(max_image_pixels)
+    if process_limit is not None and _checks_process_limit_on_open(source):
+        # Opening this format here would apply Pillow's own limit to it, not ``max_image_pixels``.
+        return _decode_in_worker_process(source, draft_size, max_image_pixels, mode, warned=False)
     with _open_image(source, max_image_pixels) as image:
         full_width, full_height = image.size
-        if draft_size is not None:
-            image.draft("RGB", (draft_size, draft_size))
-        orientation = exif_orientation(image)
-        rgb_image = convert_image(image, mode, str(source) if isinstance(source, Path) else "The image")
-    return _upright_decode(rgb_image, (rgb_image.width / full_width, rgb_image.height / full_height), orientation)
+        if process_limit is None or full_width * full_height <= process_limit:
+            if draft_size is not None:
+                image.draft("RGB", (draft_size, draft_size))
+            orientation = exif_orientation(image)
+            rgb_image = convert_image(image, mode, str(source) if isinstance(source, Path) else "The image")
+            return _upright_decode(
+                rgb_image, (rgb_image.width / full_width, rgb_image.height / full_height), orientation
+            )
+    # ``_open_image`` already warned for a size above the per-decode limit, so the worker process need not warn again.
+    pixel_limit = _pixel_limit(max_image_pixels)
+    warned = pixel_limit is not None and full_width * full_height > pixel_limit
+    return _decode_in_worker_process(source, draft_size, max_image_pixels, mode, warned=warned)
+
+
+def _process_limit_below(max_image_pixels: int | None) -> int | None:
+    """Return ``PIL.Image.MAX_IMAGE_PIXELS`` when ``max_image_pixels`` raises it, else ``None``.
+
+    Pillow plugins may compare a size with that global limit while they open or load an image, so an image above it
+    that ``max_image_pixels`` admits cannot be decoded in this process without raising the limit for every thread.
+
+    Args:
+        max_image_pixels: Per-decode limit, see :func:`_pixel_limit`.
+
+    Returns:
+        The process limit, or ``None`` when ``max_image_pixels`` is ``None``, not above it, or the guard is disabled.
+
+    Examples:
+        >>> _process_limit_below(4 * Image.MAX_IMAGE_PIXELS) == Image.MAX_IMAGE_PIXELS
+        True
+        >>> _process_limit_below(None), _process_limit_below(1)
+        (None, None)
+    """
+    process_limit = Image.MAX_IMAGE_PIXELS
+    if max_image_pixels is None or process_limit is None or max_image_pixels <= process_limit:
+        return None
+    return process_limit
+
+
+def _checks_process_limit_on_open(source: Path | IO[bytes]) -> bool:
+    """Return whether the Pillow plugin of an image compares a size with ``PIL.Image.MAX_IMAGE_PIXELS`` on opening it.
+
+    The plugin is recognised from the first bytes, as :func:`_open_image` recognises it, before any plugin runs.  Only
+    the formats in ``_FORMATS_CHECKING_LIMIT_ON_OPEN`` do so; the others check at most while loading the pixels, a size
+    no larger than the header's.
+
+    Args:
+        source: Image file path, or a binary stream positioned at the start of the encoded bytes; it is put back there.
+
+    Returns:
+        ``True`` for an image of those formats.
+
+    Examples:
+        >>> encoded = io.BytesIO()
+        >>> Image.new("RGB", (4, 2)).save(encoded, format="GIF")
+        >>> _checks_process_limit_on_open(encoded), encoded.tell()
+        (True, 0)
+        >>> _checks_process_limit_on_open(io.BytesIO(b"\\x89PNG\\r\\n\\x1a\\n"))
+        False
+    """
+    if isinstance(source, Path):
+        with source.open("rb") as stream:
+            prefix = stream.read(16)
+    else:
+        source.seek(0)
+        prefix = source.read(16)
+        source.seek(0)
+    Image.init()
+    for image_format in _FORMATS_CHECKING_LIMIT_ON_OPEN:
+        _, accept = Image.OPEN.get(image_format, (None, None))
+        accepted = accept is not None and accept(prefix)
+        if accepted and not isinstance(accepted, str):
+            return True
+    return False
+
+
+def _decode_in_worker_process(
+    source: Path | IO[bytes], draft_size: int | None, max_image_pixels: int | None, mode: str, *, warned: bool
+) -> tuple[Image.Image, tuple[float, float]]:
+    """Decode an image in a separate Pillow process whose ``PIL.Image.MAX_IMAGE_PIXELS`` is ``max_image_pixels``.
+
+    The pixels come back in stored order with the orientation the worker read, and are turned upright here, as
+    :func:`_decode_with_pillow` turns the ones it decodes itself.
+
+    Args:
+        source: Image file path, or a binary stream holding the encoded bytes; it is read from the start.
+        draft_size: Smallest extent the caller can consume without upscaling, or ``None`` for full resolution.
+        max_image_pixels: Per-decode limit, see :func:`_pixel_limit`.
+        mode: PIL mode to decode to.
+        warned: Whether the caller already issued the decompression-bomb warning for this image's size, so that the
+            worker does not report it a second time.
+
+    Returns:
+        Decoded image and its horizontal/vertical decode scales.
+
+    Raises:
+        ValueError: If ``num_channels=4`` was requested and the image stores no fourth channel.
+        OSError: If the file is missing, truncated, unidentifiable or corrupt.
+        PIL.Image.DecompressionBombError: If the image has more than twice the effective pixel limit.
+        RuntimeError: If the decoder process fails or returns an invalid response.
+
+    Examples:
+        >>> encoded = io.BytesIO()
+        >>> Image.new("RGB", (4, 2)).save(encoded, format="PNG")
+        >>> _decode_in_worker_process(encoded, None, 100, "RGB", warned=False)[0].size
+        (4, 2)
+    """
+    command = [
+        sys.executable,
+        "-B",
+        str(Path(__file__).with_name("_pillow_worker.py")),
+        str(max_image_pixels),
+        str(draft_size or 0),
+        mode,
+    ]
+    command.append("allow" if warned else "strict")
+    data = None
+    if isinstance(source, Path):
+        command.append(str(source))
+    else:
+        source.seek(0)
+        data = source.read()
+    while True:
+        result = subprocess.run(command, input=data, capture_output=True, check=False)
+        if result.returncode:
+            raise RuntimeError(f"Pillow decoder process failed: {result.stderr.decode(errors='replace')}")
+        header_bytes, separator, pixels = result.stdout.partition(b"\n")
+        if not separator:
+            raise RuntimeError("Pillow decoder process returned an invalid response")
+        header = json.loads(header_bytes)
+        if "warning" not in header:
+            break
+        warnings.warn(header["warning"], Image.DecompressionBombWarning, stacklevel=3)
+        command[6] = "allow"
+    if "error" in header:
+        errors = {
+            "DecompressionBombError": Image.DecompressionBombError,
+            "UnidentifiedImageError": UnidentifiedImageError,
+            # The worker already reports a corrupt file Pillow rejects while opening or loading as an ``OSError``
+            # type; a ``SyntaxError`` from anywhere else is a corrupt file too.
+            "SyntaxError": OSError,
+            # Only the channel-count refusal of ``convert_image``, which must not pass for a corrupt file.
+            "ValueError": ValueError,
+        }
+        error_type = errors.get(header["error"])
+        if error_type is None:
+            # Built-in ``OSError`` subclasses keep their type, so callers that catch ``OSError`` see them.
+            builtin = getattr(builtins, header["error"], None)
+            error_type = builtin if isinstance(builtin, type) and issubclass(builtin, OSError) else RuntimeError
+        error = error_type(header["message"])
+        if isinstance(error, OSError):
+            # Kept so that callers can tell a process out of resources from an unreadable file.
+            error.errno = header.get("errno")
+        raise error
+    warning_categories = {
+        "DecompressionBombWarning": Image.DecompressionBombWarning,
+        "RuntimeWarning": RuntimeWarning,
+    }
+    for message, category in header["warnings"]:
+        warnings.warn(message, warning_categories.get(category, UserWarning), stacklevel=3)
+    image = Image.frombytes(mode, tuple(header["size"]), pixels)
+    return _upright_decode(image, tuple(header["scales"]), header["orientation"])
 
 
 def _decode_with_simplejpeg(

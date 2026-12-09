@@ -38,6 +38,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A 16-bit grayscale image is read as `predict()` reads it, scaled to 8 bits, by the export sample image (`export(infer_dir=...)`), `rfdetr.export.benchmark.load_image`, the COCO scoring helpers `evaluate_coco_ap` and `evaluate_coco_map`, and the TFLite calibration images. Those loaders converted it to RGB directly, which clipped every value above 255 to white, so they saw other pixels than `predict()` on the same file. 8-bit images, such as COCO val2017, are read as before.
 
+- Objects365 training, and `CocoDetection(max_image_pixels=...)` above Pillow's own limit, decode an image that Pillow's limit admits in the data-loading process again. Since 1.13.0 every image that Pillow decodes, such as a PNG, a JPEG with an EXIF orientation, or any JPEG without `simplejpeg` installed, was sent to a separate Python process for the raised limit, which made each such decode many times slower. Only an image larger than `PIL.Image.MAX_IMAGE_PIXELS`, and every GIF or GIMP brush file, whose Pillow plugins check that limit while opening the file, still uses the separate process.
+
 ## [1.13.1] — 2026-12-08
 
 ### Changed
