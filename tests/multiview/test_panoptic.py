@@ -58,6 +58,25 @@ def _fail_save(output: BinaryIO, **arrays: NDArray[Any]) -> None:
     raise OSError("interrupted")
 
 
+def _square_box_at(box: NDArray[np.floating], side: int) -> NDArray[np.floating]:
+    """A square box of ``side`` pixels on the rounded centre of ``box``, so its area is exactly ``side**2``.
+
+    Examples:
+        >>> _square_box_at(np.array([0.0, 0.0, 10.0, 22.6]), 4)
+        array([ 3.,  9.,  7., 13.])
+    """
+    centre = np.round((box[:2] + box[2:]) / 2)
+    return np.concatenate([centre - side / 2, centre + side / 2]).astype(box.dtype)
+
+
+#: Rank-one per-unit-area covariances with a square box size and dtype for which the rescaled determinant was seen to
+#: round above zero, so a determinant sign check kept them.
+_RANK_ONE_CASES = [
+    pytest.param([[1.0, 3.0], [3.0, 9.0]], 144, np.float64, id="box_144_float64"),
+    pytest.param([[225.0, 360.0], [360.0, 576.0]], 100, np.float32, id="box_100_float32"),
+]
+
+
 class TestLoadCameras:
     """Reading the Panoptic camera calibration file."""
 
@@ -338,6 +357,70 @@ class TestBuildProblems:
         field_name = "pixels" if field == "xy" else field
         assert all(np.isfinite(getattr(problem, field_name)).all() for problem in problems)
 
+    @pytest.mark.parametrize(
+        "covariance",
+        [
+            pytest.param([[4.0, 2.0], [2.0, 1.0]], id="singular"),
+            pytest.param([[1.0, 2.0], [2.0, 1.0]], id="indefinite"),
+        ],
+    )
+    def test_excludes_covariance_not_positive_definite(
+        self, camera: Camera, scene: _Scene, covariance: list[list[float]]
+    ) -> None:
+        """A finite covariance that is singular or indefinite is dropped, so no row or check has to invert it."""
+        frames, det = scene
+        det["covariance"][0, 0] = covariance
+        problems = panoptic.build_problems(frames, camera, det, window=1)
+        assert [len(problem.points) for problem in problems] == [33, 34, 34, 34]
+        assert all(np.linalg.det(problem.covariance).min() > 0 for problem in problems)
+
+    @pytest.mark.parametrize(("covariance", "side", "dtype"), _RANK_ONE_CASES)
+    def test_excludes_rescaled_rank_one_covariance(
+        self, camera: Camera, scene: _Scene, covariance: list[list[float]], side: int, dtype: type[np.floating]
+    ) -> None:
+        """A rescaled rank-one covariance is dropped, even where rounding leaves its determinant above zero."""
+        frames, det = scene
+        det = {key: value.astype(dtype) if key in ("covariance", "box") else value for key, value in det.items()}
+        det["box"][0] = _square_box_at(det["box"][0], side)
+        det["covariance"][0, 0] = covariance
+        problems = panoptic.build_problems(frames, camera, det, window=1, min_iou=0.3)
+        assert [len(problem.points) for problem in problems] == [33, 34, 34, 34]
+
+    @pytest.mark.parametrize(("covariance", "side", "dtype"), _RANK_ONE_CASES)
+    def test_kept_covariance_inverts_per_unit_area(
+        self, camera: Camera, scene: _Scene, covariance: list[list[float]], side: int, dtype: type[np.floating]
+    ) -> None:
+        """Every kept covariance, divided back by its box area fraction as the calibration cell does, has an inverse."""
+        frames, det = scene
+        det = {key: value.astype(dtype) if key in ("covariance", "box") else value for key, value in det.items()}
+        det["box"][0] = _square_box_at(det["box"][0], side)
+        det["covariance"][0, 0] = covariance
+        problems = panoptic.build_problems(frames, camera, det, window=1, min_iou=0.3)
+        scaled, area = (
+            np.concatenate([getattr(problem, name) for problem in problems]) for name in ("covariance", "area")
+        )
+        unit = scaled / (area / np.prod(panoptic.IMAGE_SIZE))[:, None, None]
+        assert np.isfinite(np.linalg.inv(unit)).all()
+
+    def test_excludes_every_float32_rounded_rank_one_covariance(self, camera: Camera, scene: _Scene) -> None:
+        """Rank-one covariances rounded to float32 are all dropped, whatever sign rounding gives their determinants."""
+        frames, det = scene
+        rng = np.random.default_rng(1)
+        angle = rng.uniform(0.0, np.pi, 17)
+        direction = np.stack([np.cos(angle), np.sin(angle)], axis=-1)
+        scale = 10 ** rng.uniform(-2.0, 4.0, 17)
+        det["covariance"][0] = (scale[:, None, None] * direction[:, :, None] * direction[:, None, :]).astype(np.float32)
+        problems = panoptic.build_problems(frames, camera, det, window=1)
+        assert [len(problem.points) for problem in problems] == [17, 34, 34, 34]
+
+    def test_keeps_elongated_covariance(self, camera: Camera, scene: _Scene) -> None:
+        """A float32 covariance with 100,000 times more variance along one axis than across it is kept."""
+        frames, det = scene
+        along, across = np.array([np.cos(0.7), np.sin(0.7)]), np.array([-np.sin(0.7), np.cos(0.7)])
+        det["covariance"][0, 0] = (np.outer(along, along) + 1e-5 * np.outer(across, across)).astype(np.float32)
+        problems = panoptic.build_problems(frames, camera, det, window=1)
+        assert [len(problem.points) for problem in problems] == [34] * 4
+
     def test_window_pools_consecutive_frames(self, camera: Camera, scene: _Scene) -> None:
         """A window of 2 pools the people of two consecutive frames into one problem."""
         frames, det = scene
@@ -442,6 +525,13 @@ class TestBuildObservations:
         observations = panoptic.build_observations(frames, cameras, views)
         assert len(observations) == 17 * 2 + 17 - 1
         assert np.isfinite(observations.covariance[observations.mask]).all()
+
+    def test_singular_covariance_counts_as_not_seen(self, rig: _Rig) -> None:
+        """A keypoint whose finite covariance is singular is dropped like a nonfinite one."""
+        cameras, frames, views = rig
+        views[1]["covariance"][0, 0] = [[4.0, 2.0], [2.0, 1.0]]
+        observations = panoptic.build_observations(frames, cameras, views)
+        assert len(observations) == 17 * 2 + 17 - 1
 
     @pytest.mark.parametrize("field", ["xy", "confidence"])
     def test_nonfinite_prediction_does_not_count_as_seen(self, rig: _Rig, field: str) -> None:

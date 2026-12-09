@@ -27,6 +27,7 @@ from scipy.spatial.transform import Rotation
 from tqdm.auto import tqdm
 
 from rfdetr._multiview.common import (
+    ERROR_FLOOR,
     WEIGHTINGS,
     Camera,
     normalized_precision,
@@ -314,7 +315,7 @@ def fit_nu(
         poses = [robust(*data, *pose, nu) for data, pose in zip(inputs, base)]
         rotations, translations = zip(*poses)
         _, centres = pose_errors(np.stack(rotations), np.stack(translations), camera)
-        return float(np.mean(np.log10(np.clip(centres, 1e-6, None))))
+        return float(np.mean(np.log10(np.clip(centres, ERROR_FLOOR, None))))
 
     return min(tqdm(nus, desc=f"fit nu, {weighting}", leave=False), key=score)
 
