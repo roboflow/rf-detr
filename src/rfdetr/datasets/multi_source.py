@@ -14,8 +14,10 @@ keeps the gradient signal from a small high-quality source from being drowned ou
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
+from decimal import Decimal
+from fractions import Fraction
 from itertools import pairwise
-from math import ceil, frexp, isfinite, ldexp
+from math import ceil, isfinite
 from typing import Any, Literal, TypeAlias
 
 import torch
@@ -29,28 +31,35 @@ logger = get_logger()
 #: Which source defines the length of an epoch — the two named strategies, or the index of a specific source.
 EpochLength: TypeAlias = Literal["largest", "smallest"] | int
 
-# Weights are converted to integers on this scale so the largest-remainder allocation below is exact. Float remainders
-# would make ties resolve by rounding error (e.g. ``0.6 * 16 - 9`` compares as slightly less than ``0.1 * 16 - 1``).
-_WEIGHT_SCALE = 1_000_000
+# Weights are converted to integers so the largest-remainder allocation below is exact. Float remainders would make
+# ties resolve by rounding error (e.g. ``0.6 * 16 - 9`` compares as slightly less than ``0.1 * 16 - 1``). The largest
+# weight keeps this many significant decimal digits and every other weight is put on the same scale, so only the ratios
+# matter. The scale is a power of ten rather than the largest weight itself: dividing by 0.6 would turn 0.1 into a
+# rounded 1/6 and break the exact 6:3:1 ratio of weights such as ``[0.6, 0.3, 0.1]``.
+_WEIGHT_DIGITS = 7
 
 
 def _validate_and_scale_weights(batch_size: int, weights: Sequence[float]) -> list[int]:
-    """Check the allocation inputs and convert the weights to the internal integer scale.
+    """Check the allocation inputs and convert the weights to integers in the same ratio.
 
     Args:
         batch_size: Number of samples in one batch.
         weights: Relative sampling weight per source.
 
     Returns:
-        The weights on the ``_WEIGHT_SCALE`` integer scale, in the same order as ``weights``.
+        The weights scaled by one power of ten so that the largest has ``_WEIGHT_DIGITS`` digits, rounded to integers,
+        in the same order as ``weights``. Scaling every weight by the same factor gives the same integers.
 
     Raises:
         ValueError: If ``batch_size`` is not positive, ``weights`` is empty, any weight is not finite and strictly
-            positive, or any weight rounds to zero at 1e-6 precision.
+            positive, or any weight rounds to zero on that scale, which a weight below one millionth of the largest
+            can.
 
     Example:
         >>> _validate_and_scale_weights(8, [0.6, 0.4])
-        [600000, 400000]
+        [6000000, 4000000]
+        >>> _validate_and_scale_weights(8, [6e-9, 4e-9])
+        [6000000, 4000000]
     """
     if batch_size < 1:
         raise ValueError(f"batch_size must be >= 1, got {batch_size}")
@@ -64,23 +73,18 @@ def _validate_and_scale_weights(batch_size: int, weights: Sequence[float]) -> li
         )
 
     values = [float(weight) for weight in weights]
-    largest = max(values)
-    if largest * _WEIGHT_SCALE == float("inf"):
-        # A finite weight can still overflow the integer scale (1e308 * 1e6 is inf), which would surface as a bare
-        # OverflowError from round(). Only ratios matter, so divide every weight by a power of two large enough to
-        # bring the largest back in range. Halving is exact in binary floating point, so the ratios survive
-        # unchanged, and the rescale is skipped entirely for weights that never threatened to overflow.
-        shift = frexp(largest)[1] - 1
-        values = [ldexp(value, -shift) for value in values]
-    scaled = [round(value * _WEIGHT_SCALE) for value in values]
+    # Decimal and Fraction convert a float exactly, so the scaling adds no rounding of its own and cannot overflow, even
+    # for weights near the float maximum. Decimal.adjusted() is the power of ten of the largest weight's leading digit.
+    scale = Fraction(10) ** (_WEIGHT_DIGITS - 1 - Decimal(max(values)).adjusted())
+    scaled = [round(Fraction(value) * scale) for value in values]
     # A weight that survives the positivity check can still round to zero, which the allocation below would silently
     # turn into a full guaranteed slot — the opposite of what such a weight asks for.
     underflowed = [(index, weights[index]) for index, value in enumerate(scaled) if value == 0]
     if underflowed:
         raise ValueError(
-            f"weights are too small to be represented at 1e-6 precision, at (index, value): {underflowed}. "
-            "A weight is measured relative to the largest one, so this also fires for a weight that is merely "
-            "negligible beside its peers. To exclude a source, drop it from the sampler instead of giving it a "
+            f"weights are too small to be represented next to the largest one, at (index, value): {underflowed}. "
+            f"Weights are compared at {_WEIGHT_DIGITS} significant digits of the largest weight, so a weight below one "
+            "millionth of it can round to zero. To exclude a source, drop it from the sampler instead of giving it a "
             "negligible weight."
         )
     return scaled
@@ -98,7 +102,7 @@ def _rebalance_counts(counts: list[int], remainders: list[int], scaled: list[int
     Args:
         counts: Per-source slot counts, over-allocated by ``-shortfall`` slots.
         remainders: Largest-remainder tie-breaker per source, in the same order as ``counts``.
-        scaled: Weights on the ``_WEIGHT_SCALE`` integer scale, in the same order as ``counts``.
+        scaled: Integer weights from :func:`_validate_and_scale_weights`, in the same order as ``counts``.
         shortfall: Negative number of slots that have to be handed back.
 
     Returns:
@@ -131,16 +135,17 @@ def compute_source_batch_sizes(batch_size: int, weights: Sequence[float]) -> lis
 
     Args:
         batch_size: Number of samples in one batch.
-        weights: Relative sampling weight per source. Weights need not sum to 1; they are normalised internally. All
-            weights must be finite, strictly positive, and no smaller than ``1e-6``, which is the precision the
-            allocation works at.
+        weights: Relative sampling weight per source. Weights need not sum to 1, and only their ratios matter:
+            multiplying every weight by the same factor gives the same counts. All weights must be finite, strictly
+            positive, and at least one millionth of the largest weight, since the allocation works at seven
+            significant digits of the largest weight.
 
     Returns:
         Per-source sample counts, in the same order as ``weights``, summing to ``batch_size``.
 
     Raises:
         ValueError: If ``batch_size`` is not positive, ``weights`` is empty, any weight is not finite and strictly
-            positive, or any weight rounds to zero at 1e-6 precision.
+            positive, or any weight is too small to represent next to the largest one.
 
     Example:
         >>> compute_source_batch_sizes(16, [0.6, 0.3, 0.1])

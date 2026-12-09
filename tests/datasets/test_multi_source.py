@@ -200,8 +200,18 @@ class TestComputeSourceBatchSizes:
             compute_source_batch_sizes(8, [])
 
     def test_rejects_weights_below_representable_precision(self) -> None:
+        """A weight a billion times smaller than the largest cannot be told apart from zero."""
         with pytest.raises(ValueError, match="too small to be represented"):
-            compute_source_batch_sizes(8, [1e-9, 1e-9])
+            compute_source_batch_sizes(8, [1.0, 1e-9])
+
+    @pytest.mark.parametrize("scale", [1e-6, 1.0, 1e6])
+    def test_allocation_ignores_weight_scale(self, scale: float) -> None:
+        """Multiplying every weight by the same factor leaves the slot counts unchanged."""
+        assert compute_source_batch_sizes(3, [1.0 * scale, 1.4 * scale]) == [1, 2]
+
+    def test_equal_tiny_weights_split_evenly(self) -> None:
+        """Weights are relative, so two equal weights far below 1e-6 still share the batch evenly."""
+        assert compute_source_batch_sizes(8, [1e-9, 1e-9]) == [4, 4]
 
     def test_allocates_very_large_unnormalised_weights(self) -> None:
         # Weights are documented as relative, so a 2:1 ratio must allocate the same whatever its absolute magnitude.
@@ -610,6 +620,11 @@ class TestRatioDivergenceWarning:
         """
         sampler = WeightedMultiSourceBatchSampler([50, 50], [1e308, 1e308], batch_size=8)
         assert sampler.source_batch_sizes == [4, 4]
+
+    def test_weight_ratio_beyond_float_range_raises_valueerror_not_overflow(self) -> None:
+        """A weight ratio past float range is refused as too small, not left to overflow the batch-size hint."""
+        with pytest.raises(ValueError, match="too small to be represented"):
+            WeightedMultiSourceBatchSampler([10, 10], [0.51e-6, 1.7e302], batch_size=8)
 
 
 class TestShufflingDeterminism:
