@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- A Core ML model exported with `coreml_neural_engine=True` returns correct detections on the Neural Engine of the iPhone 17 Pro (A19 Pro). The query selection built its one-hot matrix with a subtraction and a `relu`, which that Neural Engine evaluates wrongly. The matrix now comes from an equality test. Models that an earlier version exported with the flag need a new export.
+- A Core ML model exported with `coreml_neural_engine=True` returns correct detections on the Neural Engine of the iPhone 15 Pro, 16 Pro, 17 and 17 Pro (A17 Pro to A19 Pro). The query selection built its one-hot matrix with a subtraction and a `relu`, which these Neural Engines evaluate wrongly. The matrix now comes from an equality test. Models that an earlier version exported with the flag need a new export.
 
 - `RFDETRInference.predict(..., tta=TTAConfig(...))` no longer triggers a deprecation warning with `supervision` 0.33.0.
 
