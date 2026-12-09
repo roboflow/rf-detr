@@ -14,7 +14,7 @@ import json
 import sys
 import threading
 from collections.abc import Callable
-from contextlib import contextmanager, redirect_stdout
+from contextlib import contextmanager, redirect_stdout, suppress
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -29,6 +29,7 @@ from pytest_mock import MockerFixture
 
 from rfdetr.assets.coco_classes import COCO_CLASSES
 from rfdetr.export._benchmark import (
+    _UNKNOWN_CPU_BRAND,
     BenchmarkConfig,
     BenchmarkResult,
     BenchmarkRows,
@@ -868,6 +869,31 @@ class TestExportCached:
             export_cached(model, tmp_path, "*_int8.trt")
 
 
+def _killed_rewrite(path: Path, *args: Any, **kwargs: Any) -> None:
+    """Stand in for ``Path.write_text`` in a kernel killed mid-write: truncate ``path``, then stop before writing.
+
+    Args:
+        path: The file being rewritten.
+        args: The text and any other positional arguments of ``write_text``, ignored.
+        kwargs: The keyword arguments of ``write_text``, ignored.
+
+    Raises:
+        KeyboardInterrupt: Always, after the truncation.
+
+    Examples:
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as folder:
+        ...     path = Path(folder) / "rows.jsonl"
+        ...     _ = path.write_text("row\\n")
+        ...     with suppress(KeyboardInterrupt):
+        ...         _killed_rewrite(path, "new\\n")
+        ...     path.read_text()
+        ''
+    """
+    path.open("w").close()
+    raise KeyboardInterrupt
+
+
 class TestLatencyCookbook:
     """Check the latency notebook's cache and result identity against real input changes."""
 
@@ -916,6 +942,34 @@ class TestLatencyCookbook:
 
         assert before != after_calibration
         assert after_calibration != fingerprint(model)
+
+    def test_cache_signature_ignores_runtime_options(self, tmp_path: Path) -> None:
+        """A predictor option such as OpenVINO hyper-threading keeps the cached exports, which do not depend on it."""
+        source = tmp_path / "__init__.py"
+        source.write_text("value = 1")
+        package_module = SimpleNamespace(__file__=str(source))
+        model = SimpleNamespace(model=SimpleNamespace(model=torch.nn.Linear(2, 1)))
+        scope = {
+            "RFDETR": object,
+            "hashlib": hashlib,
+            "json": json,
+            "Path": Path,
+            "torch": torch,
+            "rfdetr": package_module,
+            "rfdetr_plus": package_module,
+            "provenance": {"torch_version": "test", "runtime_options": '{"openvino": {"num_threads": 8}}'},
+            "NUM_CALIB": 1,
+            "NUM_WARMUP": 50,
+            "CALIBRATION_DIR": tmp_path / "missing",
+            "EXPORTS": {"onnx": ("*.onnx", {})},
+        }
+        tree = ast.parse(self._cell("6d35247d"))
+        definition = next(node for node in tree.body if isinstance(node, ast.FunctionDef))
+        exec(compile(ast.Module(body=[definition], type_ignores=[]), "latency notebook", "exec"), scope)
+        before = scope["artifact_signature"](model)
+        scope["provenance"] = {**scope["provenance"], "runtime_options": '{"openvino": {"num_threads": 4}}'}
+
+        assert scope["artifact_signature"](model) == before
 
     def test_resume_identity_changes_with_runtime_version(self) -> None:
         """A runtime upgrade cannot reuse a measurement attributed to an older version."""
@@ -973,24 +1027,74 @@ class TestLatencyCookbook:
         """The same GPU model in a host with another CPU cannot reuse an end-to-end CUDA measurement."""
         assert self._resume_key(HARDWARE="cuda", cpu="Host A") != self._resume_key(HARDWARE="cuda", cpu="Host B")
 
+    @staticmethod
+    def _load_saved(results: Path, cpu: str = "Test CPU") -> dict[str, Any]:
+        """Run the cell that repairs and loads ``results`` on a host whose CPU is ``cpu``.
+
+        Args:
+            results: The ``results.jsonl`` file to load; its folder stands in for the work directory.
+            cpu: The host CPU name the notebook read from ``cpu_brand``.
+
+        Returns:
+            The notebook globals after the cell, with ``rows`` and ``completed`` keyed by each row's ``model``.
+
+        Examples:
+            >>> import tempfile
+            >>> with tempfile.TemporaryDirectory() as folder:
+            ...     results = Path(folder) / "results.jsonl"
+            ...     _ = results.write_text('{"model": "a"}\\n', encoding="utf-8")
+            ...     sorted(TestLatencyCookbook._load_saved(results)["completed"])
+            ['a']
+        """
+        scope = {
+            "json": json,
+            "WORK_DIR": results.parent,
+            "RESULTS_PATH": results,
+            "resume_key": lambda row: row["model"],
+            "cpu": cpu,
+            "_UNKNOWN_CPU_BRAND": _UNKNOWN_CPU_BRAND,
+        }
+        with redirect_stdout(io.StringIO()):
+            exec(TestLatencyCookbook._cell("fb5adc5e"), scope)
+        return scope
+
     def test_saved_rows_resume_unchanged(self, tmp_path: Path) -> None:
         """A results file whose rows all end with a newline loads every row and is left as it was."""
         results = tmp_path / "results.jsonl"
         text = '{"model": "a"}\n{"model": "b"}\n'
         results.write_text(text, encoding="utf-8")
-        scope = {"json": json, "WORK_DIR": tmp_path, "RESULTS_PATH": results, "resume_key": lambda row: row["model"]}
-        exec(self._cell("fb5adc5e"), scope)
-        assert scope["completed"] == {"a", "b"}
+        assert self._load_saved(results)["completed"] == {"a", "b"}
         assert results.read_text(encoding="utf-8") == text
 
     def test_unfinished_last_row_is_dropped_before_resume(self, tmp_path: Path) -> None:
         """A last row cut short by a killed kernel is removed from the file, and the complete rows still resume."""
         results = tmp_path / "results.jsonl"
         results.write_text('{"model": "a"}\n{"model": "b"}\n{"mod', encoding="utf-8")
-        scope = {"json": json, "WORK_DIR": tmp_path, "RESULTS_PATH": results, "resume_key": lambda row: row["model"]}
-        exec(self._cell("fb5adc5e"), scope)
-        assert scope["completed"] == {"a", "b"}
+        assert self._load_saved(results)["completed"] == {"a", "b"}
         assert results.read_text(encoding="utf-8") == '{"model": "a"}\n{"model": "b"}\n'
+
+    def test_complete_last_row_without_newline_is_kept(self, tmp_path: Path) -> None:
+        """A whole last row whose newline was never written resumes, and the file gets the newline it lacked."""
+        results = tmp_path / "results.jsonl"
+        results.write_text('{"model": "a"}\n{"model": "b"}', encoding="utf-8")
+        assert self._load_saved(results)["completed"] == {"a", "b"}
+        assert results.read_text(encoding="utf-8") == '{"model": "a"}\n{"model": "b"}\n'
+
+    def test_interrupted_repair_keeps_complete_rows(self, tmp_path: Path, mocker: MockerFixture) -> None:
+        """A repair stopped part way, here by a kernel killed while rewriting, still leaves every complete row on
+        disk."""
+        results = tmp_path / "results.jsonl"
+        results.write_text('{"model": "a"}\n{"model": "b"}\n{"mod', encoding="utf-8")
+        mocker.patch.object(Path, "write_text", _killed_rewrite)
+        with suppress(KeyboardInterrupt):
+            self._load_saved(results)
+        assert results.read_text(encoding="utf-8").startswith('{"model": "a"}\n{"model": "b"}\n')
+
+    def test_unknown_host_cpu_resumes_no_saved_row(self, tmp_path: Path) -> None:
+        """A CUDA host that does not name its CPU cannot tell its rows from another host's, so it resumes none."""
+        results = tmp_path / "results.jsonl"
+        results.write_text('{"model": "a"}\n', encoding="utf-8")
+        assert self._load_saved(results, cpu=_UNKNOWN_CPU_BRAND)["completed"] == set()
 
     def test_graph_configuration_keeps_precision(self) -> None:
         """Graph replay retains the underlying TensorRT precision in the output table."""
@@ -1002,6 +1106,20 @@ class TestLatencyCookbook:
         assert scope["current"]["engine"].tolist() == ["tensorrt-graph", "onnx"]
 
 
+#: Provenance of one accuracy-cookbook run with every field the notebook records, for the resume tests.
+_COCO_PROVENANCE = {
+    "rfdetr_version": "1.0",
+    "commit": None,
+    "torch_version": "2.0",
+    "faster_coco_eval_version": "1.0",
+    "rfdetr_plus_version": "1.0",
+    "tensorrt_version": "10.0",
+    "onnxruntime_version": "1.20",
+    "device": "cuda: Test GPU",
+    "annotation_sha256": {"instances_val2017.json": "a", "person_keypoints_val2017.json": "b"},
+}
+
+
 class TestCocoAccuracyCookbook:
     """Check that the accuracy notebook invalidates scores and exports on package upgrades."""
 
@@ -1011,11 +1129,107 @@ class TestCocoAccuracyCookbook:
         notebook = Path(__file__).resolve().parents[3] / "docs/cookbooks/coco-accuracy.ipynb"
         return {cell.get("id"): "".join(cell["source"]) for cell in json.loads(notebook.read_text())["cells"]}
 
+    @classmethod
+    def _settings(cls) -> dict[str, Any]:
+        """Run the notebook's settings cell and return the names it defines.
+
+        Returns:
+            The notebook globals after the settings cell, such as ``ARMS`` and ``ONNXRUNTIME_ARMS``.
+
+        Examples:
+            >>> TestCocoAccuracyCookbook._settings()["ONNXRUNTIME_ARMS"]
+            ('tensorrt-int8', 'onnx-compact')
+        """
+        scope: dict[str, Any] = {"Path": Path}
+        exec(cls._cells()["cdab3796"], scope)
+        return scope
+
+    @classmethod
+    def _pending(cls, saved: dict[str, Any], current: dict[str, Any]) -> list[tuple[str, str]]:
+        """Return the runs the notebook scores again when every run was saved under ``saved`` and the host has
+        ``current``.
+
+        The runs are Nano and the Plus model Atto on every arm of the notebook; ``onnx-compact`` exists for Atto only.
+
+        Args:
+            saved: Provenance recorded with every saved row.
+            current: Provenance of this session.
+
+        Returns:
+            The model and arm pairs still to score, in the order the notebook scores them.
+
+        Examples:
+            >>> TestCocoAccuracyCookbook._pending(_COCO_PROVENANCE, _COCO_PROVENANCE)
+            []
+        """
+        cells = cls._cells()
+        scope = {**cls._settings(), "Any": Any, "MODELS": ("RFDETRNano", "RFDETRAtto"), "provenance": current}
+        exec(cells["a357d2ad"], scope)
+        scope["completed"] = set()
+        with redirect_stdout(io.StringIO()):
+            exec(cells["c3a07f58"], scope)
+            scope["completed"] = {
+                scope["resume_key"]({**saved, "model": name, "arm": arm}) for name, arm in scope["pairs"]
+            }
+            exec(cells["c3a07f58"], scope)
+        return scope["pending"]
+
+    def test_tensorrt_upgrade_rescores_only_tensorrt_arms(self) -> None:
+        """A TensorRT upgrade scores both TensorRT engines again and keeps the PyTorch and compact ONNX scores."""
+        current = {**_COCO_PROVENANCE, "tensorrt_version": "11.0"}
+        assert self._pending(_COCO_PROVENANCE, current) == [
+            ("RFDETRNano", "tensorrt-fp16"),
+            ("RFDETRNano", "tensorrt-int8"),
+            ("RFDETRAtto", "tensorrt-fp16"),
+            ("RFDETRAtto", "tensorrt-int8"),
+        ]
+
+    def test_onnxruntime_upgrade_rescores_only_onnxruntime_arms(self) -> None:
+        """An ONNX Runtime upgrade scores the INT8 engines and the compact ONNX file again and keeps the other
+        scores."""
+        current = {**_COCO_PROVENANCE, "onnxruntime_version": "1.21"}
+        assert self._pending(_COCO_PROVENANCE, current) == [
+            ("RFDETRNano", "tensorrt-int8"),
+            ("RFDETRAtto", "tensorrt-int8"),
+            ("RFDETRAtto", "onnx-compact"),
+        ]
+
+    def test_rows_without_onnxruntime_version_rescore_only_onnxruntime_arms(self) -> None:
+        """Rows saved before the ONNX Runtime version was recorded miss for the arms that use it and resume
+        otherwise."""
+        saved = {field: value for field, value in _COCO_PROVENANCE.items() if field != "onnxruntime_version"}
+        assert self._pending(saved, _COCO_PROVENANCE) == [
+            ("RFDETRNano", "tensorrt-int8"),
+            ("RFDETRAtto", "tensorrt-int8"),
+            ("RFDETRAtto", "onnx-compact"),
+        ]
+
+    def test_annotation_change_rescores_every_run(self) -> None:
+        """A changed annotation file scores every model and arm again."""
+        hashes = {**_COCO_PROVENANCE["annotation_sha256"], "instances_val2017.json": "changed"}
+        current = {**_COCO_PROVENANCE, "annotation_sha256": hashes}
+        assert self._pending(_COCO_PROVENANCE, current) == [
+            ("RFDETRNano", "pytorch-fp32"),
+            ("RFDETRNano", "tensorrt-fp16"),
+            ("RFDETRNano", "tensorrt-int8"),
+            ("RFDETRAtto", "pytorch-fp32"),
+            ("RFDETRAtto", "tensorrt-fp16"),
+            ("RFDETRAtto", "tensorrt-int8"),
+            ("RFDETRAtto", "onnx-compact"),
+        ]
+
+    def test_annotation_hash_order_resumes_every_run(self) -> None:
+        """The same annotation hashes listed in the other order resume every saved score."""
+        reordered = dict(reversed(list(_COCO_PROVENANCE["annotation_sha256"].items())))
+        current = {**_COCO_PROVENANCE, "annotation_sha256": reordered}
+        assert self._pending(_COCO_PROVENANCE, current) == []
+
     def test_plus_upgrade_rescores_only_plus_models(self) -> None:
         """A Plus upgrade keeps core scores and rescores Plus while unchanged versions resume."""
         cells = self._cells()
         provenance = {"rfdetr_version": "1.0", "commit": None, "rfdetr_plus_version": "1.0", "device": "cpu"}
         scope = {
+            **self._settings(),
             "Any": Any,
             "PLUS_MODELS": ("RFDETRAtto",),
             "COMPACT_MODELS": (),
@@ -1035,19 +1249,31 @@ class TestCocoAccuracyCookbook:
         assert scope["pending"] == [("RFDETRAtto", "pytorch-fp32")]
 
     @pytest.mark.parametrize(
-        ("cell_id", "builder", "arm", "pattern"),
+        ("cell_id", "builder", "arm", "pattern", "runtime_suffix"),
         [
-            pytest.param("04ce324a", "build_tensorrt_fp16", "tensorrt-fp16", "*.trt", id="fp16"),
-            pytest.param("07bea927", "build_tensorrt_int8", "tensorrt-int8", "*_int8.trt", id="int8"),
-            pytest.param("f87f65be", "build_onnx_compact", "onnx-compact", "*.onnx", id="onnx"),
+            pytest.param("04ce324a", "build_tensorrt_fp16", "tensorrt-fp16", "*.trt", "", id="fp16"),
+            pytest.param("07bea927", "build_tensorrt_int8", "tensorrt-int8", "*_int8.trt", "-ort-1.20", id="int8"),
+            pytest.param("f87f65be", "build_onnx_compact", "onnx-compact", "*.onnx", "-ort-1.20", id="onnx"),
         ],
     )
     def test_export_cache_tracks_package_versions(
-        self, tmp_path: Path, mocker: MockerFixture, cell_id: str, builder: str, arm: str, pattern: str
+        self,
+        tmp_path: Path,
+        mocker: MockerFixture,
+        cell_id: str,
+        builder: str,
+        arm: str,
+        pattern: str,
+        runtime_suffix: str,
     ) -> None:
         """Each builder ignores legacy exports and invalidates caches when the relevant package changes."""
         cells = self._cells()
-        provenance = {"rfdetr_version": "1.0", "commit": "a" * 40, "rfdetr_plus_version": "1.0"}
+        provenance = {
+            "rfdetr_version": "1.0",
+            "commit": "a" * 40,
+            "rfdetr_plus_version": "1.0",
+            "onnxruntime_version": "1.20",
+        }
         model_name = "RFDETRAtto"
         legacy = tmp_path / model_name / arm / pattern.replace("*", "legacy")
         legacy.parent.mkdir(parents=True)
@@ -1055,6 +1281,7 @@ class TestCocoAccuracyCookbook:
         export = mocker.Mock(side_effect=lambda model, directory, glob, **kwargs: directory / glob.replace("*", "new"))
         compact_export = mocker.Mock(side_effect=lambda directory: directory / "new.onnx")
         scope = {
+            **self._settings(),
             "Path": Path,
             "RFDETR": object,
             "RFDETRInference": lambda path, **kwargs: path,
@@ -1070,7 +1297,8 @@ class TestCocoAccuracyCookbook:
         exec(cells[cell_id], scope)
         original = scope[builder](None, model_name)
         assert original != legacy
-        assert original.parent == tmp_path / model_name / ("rfdetr-1.0-" + "a" * 12 + "-plus-1.0") / arm
+        versions = "rfdetr-1.0-" + "a" * 12 + "-plus-1.0" + runtime_suffix
+        assert original.parent == tmp_path / model_name / versions / arm
 
         provenance["rfdetr_plus_version"] = "2.0"
         plus_upgrade = scope[builder](None, model_name)
@@ -1084,6 +1312,108 @@ class TestCocoAccuracyCookbook:
         core_before = scope["artifact_dir"]("RFDETRNano", arm)
         provenance["rfdetr_plus_version"] = "3.0"
         assert scope["artifact_dir"]("RFDETRNano", arm) == core_before
+
+    @pytest.mark.parametrize(
+        ("arm", "moves"), [("tensorrt-fp16", False), ("tensorrt-int8", True), ("onnx-compact", True)]
+    )
+    def test_onnxruntime_upgrade_moves_only_onnxruntime_exports(self, arm: str, moves: bool) -> None:
+        """An ONNX Runtime upgrade exports the INT8 engine and the compact ONNX file again and keeps the FP16 engine."""
+        scope = {**self._settings(), "ENGINE_DIR": Path("engines"), "provenance": {**_COCO_PROVENANCE}}
+        exec(self._cells()["artifact-dir"], scope)
+        before = scope["artifact_dir"]("RFDETRAtto", arm)
+        scope["provenance"]["onnxruntime_version"] = "1.21"
+        assert (scope["artifact_dir"]("RFDETRAtto", arm) != before) is moves
+
+
+#: The TTA cookbooks, each with the cell that sets up its experiment and the cell that saves a result row.
+_TTA_NOTEBOOKS = [
+    pytest.param(
+        "tta-latency-accuracy.ipynb",
+        "33b0902fd34d4ace834912fa1002cf8e",
+        "f5a1fa73e5044315a093ec459c9be902",
+        id="latency-accuracy",
+    ),
+    pytest.param(
+        "tta-ablation-study.ipynb",
+        "28d3efd5258a48a79c179ea5c6759f01",
+        "0e382214b5f147d187d36a2058b9c724",
+        id="ablation-study",
+    ),
+]
+
+
+class TestTtaCookbookResults:
+    """Check that kernels saving rows of the same TTA experiment keep each other's rows."""
+
+    @staticmethod
+    def _kernel(notebook: str, setup_cell: str, record_cell: str, results: Path) -> dict[str, Any]:
+        """Run a TTA notebook's ``record`` cell as one kernel does after it loaded ``results`` while it was empty.
+
+        The row key and the lock come from the notebook itself: ``KEY`` from its setup cell and ``FileLock`` from its
+        imports, so a cell that uses either without defining or importing it fails here.
+
+        Args:
+            notebook: File name of the cookbook in ``docs/cookbooks``.
+            setup_cell: Id of the cell that defines ``KEY``.
+            record_cell: Id of the cell that defines ``record``.
+            results: The shared ``results.jsonl`` file.
+
+        Returns:
+            The kernel's globals, with its own ``saved_rows``, ``done`` and ``record``.
+
+        Examples:
+            >>> import tempfile
+            >>> with tempfile.TemporaryDirectory() as folder:
+            ...     kernel = TestTtaCookbookResults._kernel(
+            ...         "tta-latency-accuracy.ipynb",
+            ...         "33b0902fd34d4ace834912fa1002cf8e",
+            ...         "f5a1fa73e5044315a093ec459c9be902",
+            ...         Path(folder) / "results.jsonl",
+            ...     )
+            ...     kernel["KEY"][0]
+            'kind'
+        """
+        notebook_path = Path(__file__).resolve().parents[3] / "docs/cookbooks" / notebook
+        cells = json.loads(notebook_path.read_text(encoding="utf-8"))["cells"]
+        sources = {cell.get("id"): "".join(cell["source"]) for cell in cells}
+        # The imports cell starts with IPython magics, which are not Python.
+        import_lines = sources["72eea5119410473aa328ad9291626812"].splitlines()
+        imports = [
+            node
+            for node in ast.parse("\n".join(line for line in import_lines if not line.startswith("%"))).body
+            if isinstance(node, ast.ImportFrom) and node.module == "filelock"
+        ]
+        key = [
+            node
+            for node in ast.parse(sources[setup_cell]).body
+            if isinstance(node, ast.Assign) and any(getattr(target, "id", None) == "KEY" for target in node.targets)
+        ]
+        scope = {
+            "json": json,
+            "Arm": object,
+            "experiment_id": "experiment",
+            "provenance": {},
+            "RESULTS_PATH": results,
+            "saved_rows": [],
+            "done": set(),
+        }
+        exec(compile(ast.Module(body=[*imports, *key], type_ignores=[]), notebook, "exec"), scope)
+        exec(sources[record_cell], scope)
+        return scope
+
+    @pytest.mark.parametrize(("notebook", "setup_cell", "record_cell"), _TTA_NOTEBOOKS)
+    def test_second_kernel_keeps_rows_first_kernel_saved(
+        self, notebook: str, setup_cell: str, record_cell: str, tmp_path: Path
+    ) -> None:
+        """Two kernels that loaded the experiment before either saved a row leave both rows in the results file."""
+        results = tmp_path / "results.jsonl"
+        first = self._kernel(notebook, setup_cell, record_cell, results)
+        second = self._kernel(notebook, setup_cell, record_cell, results)
+        arm = SimpleNamespace(recipe="shift", name="plain", views=1, antialias=False)
+        first["record"]("accuracy", "RFDETRNano", arm, box_ap=0.5)
+        second["record"]("accuracy", "RFDETRSmall", arm, box_ap=0.6)
+        saved = [json.loads(line) for line in results.read_text(encoding="utf-8").splitlines()]
+        assert [row["model"] for row in saved] == ["RFDETRNano", "RFDETRSmall"]
 
 
 class TestCookbookCocoFileNames:
