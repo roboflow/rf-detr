@@ -177,8 +177,8 @@ class COCOEvalCallback(Callback):
             ``"vernier"`` is the default and computes fastest, ``"faster_coco_eval"`` is the previous
             evaluator, ``"ufcoco"`` selects ultrafast-pycocotools and ``"hotcoco_streaming"`` matches each batch as
             it arrives; all of them ship with ``rfdetr[train]`` and return identical metrics.
-            Appended after the existing parameters rather than grouped with the other evaluation knobs, so that
-            positional callers keep binding the arguments they always did.
+            The arguments after ``in_notebook`` moved up one position in v1.13, when ``eval_ema_only`` was removed, so
+            a positional call written for v1.12 binds them to different parameters; pass them by keyword.
         min_class_support: Minimum ground-truth instances a class needs before it counts toward the gated headline
             ``<split>/mAP_50_95_gated`` (``segm_mAP_50_95_gated`` too for segmentation, and the ``ema_`` variants)
             and toward the macro-F1 the threshold sweep maximises. Classes below the floor still appear in the
