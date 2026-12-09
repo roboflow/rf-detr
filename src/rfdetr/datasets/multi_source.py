@@ -271,8 +271,12 @@ class WeightedMultiSourceBatchSampler(Sampler[list[int]]):
         per source, in the same order. Ranks exchange nothing; each one replays the whole global batch stream from
         ``source_sizes``, ``weights``, ``seed`` and the epoch, and yields only its own stride of it. A rank that
         disagrees about the source layout therefore builds a *different* stream rather than a disjoint share of one
-        stream, and the mismatch is silent — no error, no hang. Deriving the sources from an unsorted directory
-        listing, a rank-dependent subsample, or a size limit applied only on rank 0 breaks this assumption.
+        stream, and nothing checks for it. A mismatch that keeps the epoch length is silent: ranks train on overlapping
+        or missing samples. A mismatch that changes it gives the ranks different step counts (two equal sources of 100
+        samples give 25 batches per rank at ``batch_size=4`` and ``num_replicas=2``, two of 80 give 20), so the rank
+        with more steps can hang in the gradient all-reduce or fail with a collective mismatch. Deriving the sources
+        from an unsorted directory listing, a rank-dependent subsample, or a size limit applied only on rank 0 breaks
+        this assumption.
 
     Args:
         source_sizes: Number of samples in each source, in ``ConcatDataset`` order. Every source must be non-empty.
