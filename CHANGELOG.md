@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
--
+- `fetch_coco_val2017` and the internal COCO downloader fetch over HTTPS from `s3.amazonaws.com/images.cocodataset.org` instead of plain HTTP from `images.cocodataset.org`, and check the SHA-256 of each COCO 2017 archive before extracting it. A proxy or firewall allow-list needs the new host.
 
 ### Removed
 
@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
--
+- COCO accuracy cookbook: upgrading only `rfdetr_plus` now scores the Plus models again and exports their engines and ONNX files again, instead of reusing the old scores and files. Engines cached by an earlier copy of the notebook are rebuilt on the next run that needs them.
 
 ## [1.13.1] — 2026-12-08
 
