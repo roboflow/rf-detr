@@ -934,6 +934,90 @@ class TestLatencyCookbook:
         assert scope["current"]["engine"].tolist() == ["tensorrt-graph", "onnx"]
 
 
+class TestCocoAccuracyCookbook:
+    """Check that the accuracy notebook invalidates scores and exports on package upgrades."""
+
+    @staticmethod
+    def _cells() -> dict[str, str]:
+        """Read the notebook cells that define cache and resume behavior."""
+        notebook = Path(__file__).resolve().parents[3] / "docs/cookbooks/coco-accuracy.ipynb"
+        return {cell.get("id"): "".join(cell["source"]) for cell in json.loads(notebook.read_text())["cells"]}
+
+    def test_plus_upgrade_rescores_only_plus_models(self) -> None:
+        """A Plus upgrade keeps core scores and rescores Plus while unchanged versions resume."""
+        cells = self._cells()
+        provenance = {"rfdetr_version": "1.0", "commit": None, "rfdetr_plus_version": "1.0", "device": "cpu"}
+        scope = {
+            "Any": Any,
+            "PLUS_MODELS": ("RFDETRAtto",),
+            "COMPACT_MODELS": (),
+            "MODELS": ("RFDETRNano", "RFDETRAtto"),
+            "ARMS": ("pytorch-fp32",),
+            "provenance": provenance,
+        }
+        exec(cells["a357d2ad"], scope)
+        scope["completed"] = {
+            scope["resume_key"]({**provenance, "model": name, "arm": "pytorch-fp32"}) for name in scope["MODELS"]
+        }
+        exec(cells["c3a07f58"], scope)
+        assert scope["pending"] == []
+
+        provenance["rfdetr_plus_version"] = "2.0"
+        exec(cells["c3a07f58"], scope)
+        assert scope["pending"] == [("RFDETRAtto", "pytorch-fp32")]
+
+    @pytest.mark.parametrize(
+        ("cell_id", "builder", "arm", "pattern"),
+        [
+            pytest.param("04ce324a", "build_tensorrt_fp16", "tensorrt-fp16", "*.trt", id="fp16"),
+            pytest.param("07bea927", "build_tensorrt_int8", "tensorrt-int8", "*_int8.trt", id="int8"),
+            pytest.param("f87f65be", "build_onnx_compact", "onnx-compact", "*.onnx", id="onnx"),
+        ],
+    )
+    def test_export_cache_tracks_package_versions(
+        self, tmp_path: Path, mocker: MockerFixture, cell_id: str, builder: str, arm: str, pattern: str
+    ) -> None:
+        """Each builder ignores legacy exports and invalidates caches when the relevant package changes."""
+        cells = self._cells()
+        provenance = {"rfdetr_version": "1.0", "commit": "a" * 40, "rfdetr_plus_version": "1.0"}
+        model_name = "RFDETRAtto"
+        legacy = tmp_path / model_name / arm / pattern.replace("*", "legacy")
+        legacy.parent.mkdir(parents=True)
+        legacy.touch()
+        export = mocker.Mock(side_effect=lambda model, directory, glob, **kwargs: directory / glob.replace("*", "new"))
+        compact_export = mocker.Mock(side_effect=lambda directory: directory / "new.onnx")
+        scope = {
+            "Path": Path,
+            "RFDETR": object,
+            "RFDETRInference": lambda path, **kwargs: path,
+            "PLUS_MODELS": (model_name,),
+            "ENGINE_DIR": tmp_path,
+            "provenance": provenance,
+            "export_cached": export,
+            "CALIBRATION_DIR": tmp_path,
+            "N_CALIB": 2,
+            "rfdetr": SimpleNamespace(RFDETRAtto=lambda **kwargs: SimpleNamespace(export_cpu_onnx=compact_export)),
+        }
+        exec(cells["artifact-dir"], scope)
+        exec(cells[cell_id], scope)
+        original = scope[builder](None, model_name)
+        assert original != legacy
+        assert original.parent == tmp_path / model_name / ("rfdetr-1.0-" + "a" * 12 + "-plus-1.0") / arm
+
+        provenance["rfdetr_plus_version"] = "2.0"
+        plus_upgrade = scope[builder](None, model_name)
+        assert plus_upgrade != original
+        provenance["rfdetr_version"] = "2.0"
+        package_upgrade = scope[builder](None, model_name)
+        assert package_upgrade != plus_upgrade
+        provenance["commit"] = "b" * 40
+        assert scope[builder](None, model_name) != package_upgrade
+
+        core_before = scope["artifact_dir"]("RFDETRNano", arm)
+        provenance["rfdetr_plus_version"] = "3.0"
+        assert scope["artifact_dir"]("RFDETRNano", arm) == core_before
+
+
 class TestCookbookCocoFileNames:
     """Check that the cookbooks refuse a COCO annotation ``file_name`` that would leave its image directory."""
 

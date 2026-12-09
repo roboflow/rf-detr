@@ -17,6 +17,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from pytest_mock import MockerFixture
 
 from rfdetr.datasets._develop import (
     _COCO_SHA256,
@@ -255,6 +256,7 @@ class TestConcurrentDownloadSafety:
 class TestPinnedDigest:
     """A URL with a pinned SHA-256 is extracted only when the downloaded bytes match the pin."""
 
+    #: Synthetic URL whose expected digest is supplied by each test.
     _URL = "https://example.com/pinned.zip"
 
     @pytest.fixture
@@ -271,7 +273,7 @@ class TestPinnedDigest:
             zf.writestr("member.txt", "payload")
         return buf.getvalue()
 
-    def test_matching_digest_extracts(self, tmp_path: Path, mocker, archive: bytes) -> None:
+    def test_matching_digest_extracts(self, tmp_path: Path, mocker: MockerFixture, archive: bytes) -> None:
         """An archive whose SHA-256 equals the pin is extracted."""
         mocker.patch.dict(_COCO_SHA256, {self._URL: hashlib.sha256(archive).hexdigest()})
         mocker.patch("rfdetr.datasets._develop.urlretrieve", side_effect=_urlretrieve_writing(archive))
@@ -280,7 +282,9 @@ class TestPinnedDigest:
 
         assert (tmp_path / "member.txt").read_text() == "payload"
 
-    def test_mismatch_raises_once_and_extracts_nothing(self, tmp_path: Path, mocker, archive: bytes) -> None:
+    def test_mismatch_raises_once_and_extracts_nothing(
+        self, tmp_path: Path, mocker: MockerFixture, archive: bytes
+    ) -> None:
         """A full-length archive with other bytes fails without a retry and leaves no member or archive behind."""
         mocker.patch.dict(_COCO_SHA256, {self._URL: "0" * 64})
         urlretrieve = mocker.patch("rfdetr.datasets._develop.urlretrieve", side_effect=_urlretrieve_writing(archive))
