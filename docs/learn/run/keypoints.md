@@ -72,7 +72,7 @@ The configuration with the lowest end-to-end latency on an Apple M4 Max, batch 1
 | :----------------: | :------------------------: | :------------------------: | :---------------------------: | :--------------------------: | :--------------: | :------------------: | :------------------: |
 | Keypoint (Preview) |       30.38 (31.52)        |       28.12 (29.10)        |         29.41 (30.14)         | 26.49 (27.35)<br>25.11–26.75 |  72.62 (77.55)   |    24.71 (25.40)     |  **21.64 (22.32)**   |
 
-Cells are median ms (95th percentile) over three runs, lower is better. A second line gives the lowest and highest median of the three runs, shown where they differ by more than 5%. Bold marks a configuration within 5% of the fastest median of its row in every run. [How the numbers were measured](latency.md#apple-silicon).
+Cells are median ms (95th percentile) over three runs, lower is better. A second line gives the lowest and highest median of the three runs, shown where they differ by more than 5%. Bold marks a configuration within 5% of the fastest median of its row in every run. [How the numbers were measured](latency.md#apple-silicon). Run on an Apple M4 Max (16-core CPU, 40-core GPU) with macOS 27.2.1, `rfdetr` 1.13.0 with the FP16 CoreML fix released in 1.13.1, PyTorch 2.14.0 and coremltools 9.0, from 2026-12-08 19:49 to 2026-12-09 02:17 UTC.
 
 CoreML GPU FP16 is fastest (21.64 ms). The next fastest, CoreML GPU FP32, takes 14% longer (24.71 ms).
 

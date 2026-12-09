@@ -41,19 +41,19 @@ For detailed installation, examples, and inference code per format, see the form
 
 Which format is fastest depends on the hardware you deploy to. Four per-hardware cookbooks export every format for one class of device, run inference through `RFDETRInference`, and benchmark it against the PyTorch model on the same machine. This page keeps only numbers measured through `RFDETRInference` (and the `model.inference()` snapshot it builds); each format page holds its own per-configuration table.
 
-All numbers are batch 1 unless stated, `RFDETRSmall`, `rfdetr` `develop`, end to end (preprocessing, forward, postprocessing). Compare *within* a row group, never across machines.
+All numbers are batch 1 unless stated, `RFDETRSmall`, end to end (preprocessing, forward, postprocessing), with `rfdetr` `develop` for the NVIDIA and x86 rows and `rfdetr` 1.13.1 for Apple. Compare *within* a row group, never across machines.
 
 <!-- COPIES: the "NVIDIA L4" row repeats docs/exports/tensorrt.md, "Latency Across NVIDIA GPUs" (L4, Small, .trt INT8), and "Fastest route across NVIDIA GPUs" below uses the same source. Update them together. -->
 
 | Hardware                             | Fastest route          | Precision | end2end [ms] | FPS [img/s] | mAP@50:95 [%] | Full table                                                                           |
 | ------------------------------------ | ---------------------- | --------- | ------------ | ----------- | ------------- | ------------------------------------------------------------------------------------ |
 | NVIDIA L4                            | TensorRT `.trt` engine | int8      | 3.45         | 290         | —             | [TensorRT](tensorrt.md#latency-across-nvidia-gpus)                                   |
-| Apple M4 Max (40-core GPU)           | `inference()` inductor | fp16      | 10.3         | 97.4        | 56.4          | [Baseline](#pytorch-baseline), [CoreML](coreml.md#measured-latency-on-apple-silicon) |
+| Apple M4 Max (40-core GPU)           | CoreML `.mlpackage`    | fp32      | 11.0 / 11.7  | 90.6 / 85.4 | 56.5          | [CoreML](coreml.md#measured-latency-on-apple-silicon), [Baseline](#pytorch-baseline) |
 | x86 CPU (Colab, 4 cores / 8 threads) | OpenVINO IR            | fp32      | 246.8 ± 17.3 | 4.1         | 56.5          | [OpenVINO](openvino.md#measured-latency-on-an-x86-cpu)                               |
 
-- Warmup and timed runs differ per cookbook (GPU 20 + 100, CPU 15 + 50, Apple 5 + 30). The rows come from a Colab L4 host, a Colab x86 host and one Apple M4 Max (macOS 26.7.1).
+- Warmup and timed runs differ per cookbook (GPU 20 + 100, CPU 15 + 50, Apple 5 + 30). The rows come from a Colab L4 host, a Colab x86 host and one Apple M4 Max (macOS 27.2.1). The Apple row is from two runs on 2026-12-09 UTC and shows both where they differ by more than 5%.
 - On the x86 host (AMD EPYC 7B12) the standard deviation is 6 to 11% of the mean at batch 1. OpenVINO fp32 is the fastest full-accuracy route listed, ahead of eager PyTorch (329.0 ms) and TorchScript (318.5 ms) by more than three standard deviations. The default ONNX INT8 export is level with it (245.9 ms) at 0.8 mAP less.
-- The Apple row is one size, `RFDETRSmall`. Every pretrained size has its own fastest configuration on the M4 Max, timed over three runs of 500 images, on the Run pages for [detection](../learn/run/detection.md#fastest-configuration-on-apple-silicon), [segmentation](../learn/run/segmentation.md#fastest-configuration-on-apple-silicon) and [keypoints](../learn/run/keypoints.md#fastest-configuration-on-apple-silicon). For `RFDETRSmall` the fastest there is Core ML in fp16 with `device="cpu_and_gpu"` (9.63 ms), a different route from this row; the two tables also differ in timing method.
+- The Apple row is one size, `RFDETRSmall`. Every pretrained size has its own fastest configuration on the M4 Max, timed over three runs of 500 images, on the Run pages for [detection](../learn/run/detection.md#fastest-configuration-on-apple-silicon), [segmentation](../learn/run/segmentation.md#fastest-configuration-on-apple-silicon) and [keypoints](../learn/run/keypoints.md#fastest-configuration-on-apple-silicon). For `RFDETRSmall` the fastest there is Core ML in fp16 with `device="cpu_and_gpu"` (9.63 ms). The export cookbook behind this row does not time that setting, only Core ML under the default compute units, and the two tables also differ in timing method.
 - The NVIDIA L4 row is one size, `RFDETRSmall`, from the CUDA cookbook. Every pretrained size on the T4, L4, A100 and RTX PRO 6000 is timed as the median of 500 images, at batch 1 only and with a different TensorRT version, on the Run pages for [detection](../learn/run/detection.md#fastest-configuration-on-nvidia-gpus), [segmentation](../learn/run/segmentation.md#fastest-configuration-on-nvidia-gpus) and [keypoints](../learn/run/keypoints.md#fastest-configuration-on-nvidia-gpus); compare numbers only within one set.
 - The x86 CPU row is one size, `RFDETRSmall`, from the CPU cookbook. Every pretrained size is timed as the median of 200 images, at batch 1 on a Colab AMD EPYC 7B12 with all 8 logical cores used by every runtime and a newer ONNX Runtime, on the Run pages for [detection](../learn/run/detection.md#fastest-configuration-on-an-x86-cpu), [segmentation](../learn/run/segmentation.md#fastest-configuration-on-an-x86-cpu) and [keypoints](../learn/run/keypoints.md#fastest-configuration-on-an-x86-cpu); compare numbers only within one set. For `RFDETRSmall` those tables have OpenVINO fp32 at 258.05 ms and ONNX INT8 at 259.15 ms, against 246.8 ms and 245.9 ms in the CPU cookbook.
 - No mobile or edge CPU row is listed: the TFLite, LiteRT and ExecuTorch tables are pending a rerun with a pinned thread count.
@@ -103,14 +103,15 @@ The PyTorch rows every cookbook measures, per machine. `predict()` is the eager 
 
 === "Apple M4 Max"
 
-    | Runtime                 | Precision | b1 [ms] | mAP@50:95 [%] | FPS b1 | FPS b4 | FPS b8 |
-    | ----------------------- | --------- | ------- | ------------- | ------ | ------ | ------ |
-    | predict() eager         | fp32      | 20.0    | 56.5          | 50.0   | 83.6   | 93.0   |
-    | inference() TorchScript | fp16      | 12.2    | 56.5          | 81.9   | 131.3  | 143.5  |
-    | inference() inductor    | fp32      | 11.1    | 56.5          | 90.4   | 101.2  | 120.8  |
-    | inference() inductor    | fp16      | 10.3    | 56.4          | 97.4   | 127.0  | 141.6  |
+    | Runtime                 | Precision | b1 [ms]     | mAP@50:95 [%] | FPS b1      | FPS b4 | FPS b8 |
+    | ----------------------- | --------- | ----------- | ------------- | ----------- | ------ | ------ |
+    | predict() eager         | fp32      | 20.9        | 56.5          | 47.8        | 82.0   | 97.2   |
+    | inference() TorchScript | fp16      | 13.6        | 56.6          | 73.6        | 130.7  | 148.1  |
+    | inference() inductor    | fp32      | 13.7        | 56.5          | 73.0        | 104.3  | 118.7  |
+    | inference() inductor    | fp16      | 12.9 / 14.4 | 56.5          | 77.2 / 69.5 | 119.4  | 140.5  |
 
-    - These rows come from a busy machine (load average above 10): treat gaps under about 15% as noise.
+    - At batch 1 the two runs do not show which of the three `inference()` rows is fastest. At batch 4 and 8, TorchScript in fp16 was fastest in both.
+    - Each value is the mean of two runs of the cookbook; `a / b` gives run 1 and run 2 where they differ by more than 5% of their mean. Run on an Apple M4 Max (16-core CPU, 40-core GPU) with macOS 27.2.1, `rfdetr` 1.13.1, PyTorch 2.15.0, coremltools 9.0, coreai-torch 0.4.3, ExecuTorch 1.5.1 and ONNX Runtime 1.22.1, on 2026-12-09 UTC. The median one-minute load was 6.5 and 9.1 in the two runs.
 
 === "x86 CPU (Colab)"
 
@@ -135,7 +136,7 @@ The PyTorch rows every cookbook measures, per machine. `predict()` is the eager 
 
     - **GPU: large win.** TensorRT fp16 engines and PyTorch `inference(dtype=torch.float16)` on CUDA are the fast routes; see the [TensorRT latency tables](tensorrt.md#latency-across-nvidia-gpus).
     - **CPU: no measured win.** A CPU without native fp16 kernels computes in fp32, so fp16 saves disk and bandwidth, not arithmetic (OpenVINO fp16 268.1 ms against 246.8 ms fp32 on the Colab host, at half the size). INT8 changes CPU arithmetic but not consistently: in the CPU cookbook OpenVINO INT8 was no faster than its fp32 IR, and in the [Run page CPU tables](../learn/run/detection.md#fastest-configuration-on-an-x86-cpu) it takes 0.86 to 1.09 times the OpenVINO fp32 time depending on size, while ONNX INT8 takes 0.64 to 0.80 times the ONNX fp32 time at every size. See [OpenVINO](openvino.md#measured-latency-on-an-x86-cpu) and [ONNX](onnx.md#on-an-x86-cpu). The TFLite rows are pending a rerun (they ran at the interpreter's default thread count).
-    - **Apple: runtime-dependent.** On the M4 Max, CoreML fp16 was *slower* than its fp32 default (23.6 against 12.0 ms) at half the size, and ExecuTorch's CoreML backend (fp16 only) matched CoreML fp16. An earlier macOS 27.0 run had Core AI fp16 faster than fp32 (13.53 against 14.62 ms); Core AI runs on the CPU only on older macOS. Measure per runtime. See [CoreML](coreml.md#measured-latency-on-apple-silicon) and [ExecuTorch](executorch.md#measured-latency-on-apple-silicon).
+    - **Apple: runtime-dependent.** On the M4 Max with `RFDETRSmall`, CoreML fp16 was *slower* than its fp32 default (24.0 against 11.0 and 11.7 ms) at half the size, and ExecuTorch's CoreML backend (fp16 only) was level with CoreML fp16. Core AI fp16 took 12.8 and 15.7 ms in two runs against 14.4 ms in fp32, so neither precision came out ahead. Measure per runtime. See [CoreML](coreml.md#measured-latency-on-apple-silicon) and [ExecuTorch](executorch.md#measured-latency-on-apple-silicon).
 
 ## Per-Format Guides
 

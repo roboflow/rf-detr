@@ -93,7 +93,7 @@ The configuration with the lowest end-to-end latency for each size on an Apple M
 |  XLarge (XL)  |        34.89 (35.94)         |      **31.32 (32.52)**       |       **31.62 (32.85)**       |        36.01 (37.34)         |       123.50 (131.11)        |        35.51 (36.59)         |        **30.38 (31.31)**         |
 | 2XLarge (2XL) | 55.23 (57.95)<br>53.88–57.01 | 50.52 (52.23)<br>49.47–52.93 |       **47.81 (49.93)**       | 59.50 (62.67)<br>56.97–61.64 |       218.37 (227.55)        | 59.22 (64.32)<br>57.27–62.61 |          51.20 (56.37)           |
 
-Cells are median ms (95th percentile) over three runs, lower is better. A second line gives the lowest and highest median of the three runs, shown where they differ by more than 5%. Bold marks a configuration within 5% of the fastest median of its row in every run. [How the numbers were measured](latency.md#apple-silicon).
+Cells are median ms (95th percentile) over three runs, lower is better. A second line gives the lowest and highest median of the three runs, shown where they differ by more than 5%. Bold marks a configuration within 5% of the fastest median of its row in every run. [How the numbers were measured](latency.md#apple-silicon). Run on an Apple M4 Max (16-core CPU, 40-core GPU) with macOS 27.2.1, `rfdetr` 1.13.0 with the FP16 CoreML fix released in 1.13.1, PyTorch 2.14.0 and coremltools 9.0, from 2026-12-08 19:49 to 2026-12-09 02:17 UTC.
 
 - From Nano to Large, CoreML GPU FP16 is the only bold cell.
 - XLarge is a three-way tie of PyTorch inductor FP16, PyTorch TorchScript FP16 and CoreML GPU FP16. 2XLarge is fastest with PyTorch TorchScript FP16 (47.81 ms).
