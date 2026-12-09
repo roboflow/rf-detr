@@ -317,6 +317,9 @@ def _decode_with_pillow(
                 image.draft("RGB", (draft_size, draft_size))
             orientation = exif_orientation(image)
             rgb_image = convert_image(image, mode, str(source) if isinstance(source, Path) else "The image")
+            if image.format == "TIFF":
+                # Pillow never reduces a TIFF but may turn it while loading, after its size was read above.
+                full_width, full_height = rgb_image.size
             return _upright_decode(
                 rgb_image, (rgb_image.width / full_width, rgb_image.height / full_height), orientation
             )

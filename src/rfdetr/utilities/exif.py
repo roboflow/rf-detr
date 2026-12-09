@@ -284,6 +284,61 @@ def _png_exif_chunk(image: PngImagePlugin.PngImageFile) -> bytes | None:
         stream.seek(position)
 
 
+def tiff_orientation(image: Image.Image) -> int:
+    """Return the EXIF orientation Pillow turns a TIFF by while it loads the pixels, or ``1`` for any other format.
+
+    Pillow turns a TIFF upright itself, which is why :func:`exif_orientation` returns ``1`` for it. It reads the
+    orientation as ``PIL.Image.Image.getexif`` does: the TIFF orientation tag, or, when the file has none, from Pillow
+    11.2 on, ``tiff:Orientation`` in the XMP packet. That method is read here, so the answer follows the installed
+    Pillow. Reads metadata only.
+
+    Args:
+        image: Image opened with Pillow; its pixels need not be loaded.
+
+    Returns:
+        The orientation, from 1 to 8.
+
+    Examples:
+        >>> import io
+        >>> from PIL import TiffImagePlugin
+        >>> tags = TiffImagePlugin.ImageFileDirectory_v2()
+        >>> tags[_ORIENTATION_TAG] = 6
+        >>> encoded = io.BytesIO()
+        >>> Image.new("RGB", (4, 2)).save(encoded, format="TIFF", tiffinfo=tags)
+        >>> tiff_orientation(Image.open(encoded)), tiff_orientation(Image.new("RGB", (4, 2)))
+        (6, 1)
+    """
+    if image.format != "TIFF":
+        return 1
+    return _turn_or_upright(_opened_orientation(image))
+
+
+def swaps_axes_on_load(image: Image.Image) -> bool:
+    """Return whether Pillow swaps an opened image's width and height when it loads the pixels.
+
+    Pillow reports the size of a TIFF turned a quarter by its orientation tag already turned when it opens the file,
+    but one turned only by ``tiff:Orientation`` in its XMP packet in stored order until it loads the pixels.
+
+    Args:
+        image: Image opened with Pillow whose pixels are not loaded yet.
+
+    Returns:
+        ``True`` for a TIFF that :func:`tiff_orientation` turns a quarter and that has no orientation tag.
+
+    Examples:
+        >>> import io
+        >>> from PIL import TiffImagePlugin
+        >>> tags = TiffImagePlugin.ImageFileDirectory_v2()
+        >>> tags[_ORIENTATION_TAG] = 6
+        >>> encoded = io.BytesIO()
+        >>> Image.new("RGB", (4, 2)).save(encoded, format="TIFF", tiffinfo=tags)
+        >>> image = Image.open(encoded)
+        >>> image.size, swaps_axes_on_load(image)
+        ((2, 4), False)
+    """
+    return swaps_axes(tiff_orientation(image)) and _ORIENTATION_TAG not in getattr(image, "tag_v2", {})
+
+
 def swaps_axes(orientation: int) -> bool:
     """Return whether turning an image upright for ``orientation`` swaps its width and height.
 

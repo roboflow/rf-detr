@@ -216,6 +216,9 @@ def main() -> None:
                 except Exception:
                     orientation = 1  # EXIF is optional metadata; an unparsable block must not stop the decode
                 rgb = convert_image(image, mode, str(source) if isinstance(source, Path) else "The image")
+                if image.format == "TIFF":
+                    # Pillow never reduces a TIFF but may turn it while loading, after its size was read above.
+                    full_width, full_height = rgb.size
                 still_png = isinstance(image, PngImagePlugin.PngImageFile) and not image.is_animated
                 if orientation is None and still_png and not read_on_open and "exif" in image.info:
                     try:

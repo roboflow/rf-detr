@@ -40,7 +40,7 @@ from rfdetr.datasets.webdataset.pack import pack_coco_to_shards
 from rfdetr.utilities.imports import _IS_WEBDATASET_INSTALLED
 from tests._exif import move_exif_after_pixels
 from tests._markers import _requires_simplejpeg
-from tests._oriented_photo import write_oriented_photo
+from tests._oriented_photo import write_oriented_photo, write_turned_tiff
 from tests.datasets._memory import peak_traced_bytes
 
 
@@ -875,6 +875,27 @@ class TestDecodeExifOrientation:
 
         np.testing.assert_array_equal(np.array(image), np.array(expected))
         assert scales == expected_scales
+
+    @pytest.mark.parametrize("raised_limit", [False, True])
+    def test_xmp_turned_tiff_decodes_with_unit_scales(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, raised_limit: bool
+    ) -> None:
+        """A TIFF Pillow turns by its XMP packet while loading comes back undrafted, in this or the worker process.
+
+        A COCO reader rescales its boxes by these scales, so anything but 1 moves every box of the image.
+        """
+        path = tmp_path / "turned.tif"
+        write_turned_tiff(path, xmp_only=True)
+        expected = _upright_reference(path)
+        max_image_pixels = None
+        if raised_limit:
+            monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)
+            max_image_pixels = 5000
+
+        image, scales = decode_pil_image(path, max_image_pixels=max_image_pixels)
+
+        np.testing.assert_array_equal(np.array(image), expected)
+        assert scales == (1.0, 1.0)
 
     def test_png_tag_after_the_pixels_is_upright(self, tmp_path: Path) -> None:
         """A PNG that stores its eXIf chunk after the pixel data is turned as ``ImageOps.exif_transpose`` turns it."""

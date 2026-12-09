@@ -43,7 +43,7 @@ from rfdetr.datasets.io_utils import (
     read_image_with_retries,
 )
 from rfdetr.datasets.kornia_transforms import is_gpu_postprocess, resolve_backend_for_build
-from rfdetr.utilities.exif import exif_orientation, swaps_axes
+from rfdetr.utilities.exif import exif_orientation, swaps_axes, swaps_axes_on_load
 from rfdetr.utilities.logger import get_logger
 
 logger = get_logger()
@@ -399,8 +399,9 @@ def _read_image_size(image_path: str) -> tuple[int, int]:
     """Return the upright ``(width, height)`` from an image header without decoding its pixels."""
     with Image.open(image_path) as image:
         width, height = image.size
-        # YOLO coordinates are relative to the photo as shown upright, which is how decode_image returns it.
-        if swaps_axes(exif_orientation(image)):
+        # YOLO coordinates are relative to the photo as shown upright, which is how decode_image returns it. Pillow
+        # turns a TIFF itself, but swaps the size of one turned only by its XMP packet when it loads the pixels.
+        if swaps_axes(exif_orientation(image)) or swaps_axes_on_load(image):
             width, height = height, width
     return width, height
 
