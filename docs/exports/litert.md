@@ -70,15 +70,16 @@ The file has one input (NCHW float32, ImageNet-normalized like `predict()`) and 
 import numpy as np
 import torchvision.transforms.functional as F
 from ai_edge_litert.interpreter import Interpreter
-from PIL import Image
+from PIL import Image, ImageOps
 
 interpreter = Interpreter(model_path="output/rfdetr-small.tflite")
 interpreter.allocate_tensors()
 (input_detail,) = interpreter.get_input_details()
 _, _, height, width = input_detail["shape"]
 
-# Same preprocessing as predict(): antialias-free bilinear resize, then ImageNet normalization
-image = Image.open("image.jpg").convert("RGB")
+# Same preprocessing as predict() on a file path: turn the photo upright for its EXIF orientation,
+# antialias-free bilinear resize, then ImageNet normalization
+image = ImageOps.exif_transpose(Image.open("image.jpg")).convert("RGB")
 image_tensor = F.to_tensor(image)
 image_tensor = F.resize(image_tensor, [height, width], antialias=False)
 image_tensor = F.normalize(image_tensor, [0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
