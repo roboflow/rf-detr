@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
--
+- `RFDETRInference.predict(..., tta=TTAConfig(...))` no longer triggers a deprecation warning with `supervision` 0.33.0.
 
 ## [1.13.1] — 2026-12-08
 
