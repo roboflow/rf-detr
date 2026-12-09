@@ -1249,7 +1249,7 @@ def _resolve_yolo_split_dirs_with_notes(
         :func:`_resolve_yolo_split_dirs` instead.
 
     Raises:
-        ValueError: If the YAML declares a ``test`` split inside the dataset root that cannot be resolved.
+        ValueError: If a declared ``test`` split cannot be resolved, unless its path resolves outside the dataset root.
     """
     if split == "test" and data_file.exists():
         try:
@@ -1262,11 +1262,15 @@ def _resolve_yolo_split_dirs_with_notes(
                 return result, notes
             try:
                 declared_test_images, _ = _declared_split_path(root, data_file, split)
-            except (OSError, ValueError, TypeError, yaml.YAMLError):
-                declared_test_images = None
+                if declared_test_images is None:
+                    raise ValueError("No declared test path")
+                resolved_test_images = declared_test_images.resolve()
+                resolved_root = root.resolve()
+            except (OSError, RuntimeError, ValueError, TypeError, yaml.YAMLError) as exc:
+                raise ValueError(f"YOLO test split declared in {data_file} could not be resolved") from exc
             # A declaration outside the root is ignored for every split, so it leaves the test split to the
             # directory convention as well. Roboflow exports declare ``test: ../test/images``.
-            if declared_test_images is None or _within_root(declared_test_images, root):
+            if resolved_test_images.is_relative_to(resolved_root):
                 raise ValueError(f"YOLO test split declared in {data_file} could not be resolved")
 
     result, notes = _resolve_split_from_yaml(root, data_file, split)

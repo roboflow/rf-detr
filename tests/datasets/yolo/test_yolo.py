@@ -13,6 +13,7 @@ import torch
 import yaml
 from PIL import Image
 from pycocotools.coco import COCO
+from pytest_mock import MockerFixture
 
 from rfdetr.config import KeypointTrainConfig, RFDETRKeypointPreviewConfig
 from rfdetr.datasets import build_dataset
@@ -1078,7 +1079,25 @@ class TestBuildRoboflowFromYoloUltralytics:
         with pytest.raises(ValueError, match="test split declared"):
             build_roboflow_from_yolo("test", args, resolution=64)
 
-    def test_roboflow_parent_relative_test_path_builds_conventional_split(self, mocker, tmp_path: Path) -> None:
+    @pytest.mark.parametrize("conventional_present", [False, True])
+    def test_declared_test_path_with_nul_raises(self, tmp_path: Path, conventional_present: bool) -> None:
+        """An invalid declared path raises instead of signaling a missing test split."""
+        self._write_yolo_dataset(
+            tmp_path,
+            images=conventional_present,
+            labels=conventional_present,
+            create_test_images_dir=conventional_present,
+            label_content="0 0.5 0.5 0.5 0.5\n",
+        )
+        (tmp_path / "data.yaml").write_text('test: "custom/\\0/images"\nnames: [person]\n', encoding="utf-8")
+        args = self._make_args(str(tmp_path))
+
+        with pytest.raises(ValueError, match="test split declared"):
+            build_roboflow_from_yolo("test", args, resolution=64)
+
+    def test_roboflow_parent_relative_test_path_builds_conventional_split(
+        self, mocker: MockerFixture, tmp_path: Path
+    ) -> None:
         """A Roboflow ``test: ../test/images`` declaration builds the dataset from ``test/images``, as val does."""
         mocker.patch("rfdetr.datasets.yolo.make_coco_transforms", return_value=None)
         self._write_yolo_dataset(tmp_path, label_content="0 0.5 0.5 0.5 0.5\n")
