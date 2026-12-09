@@ -42,6 +42,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A TIFF whose orientation is recorded only as `tiff:Orientation` in its XMP metadata, which Pillow 11.2 and later turn upright while loading the pixels, is sized as it decodes. A YOLO dataset indexed such a file by its stored width and height, so its relative labels were scaled to the wrong axes. COCO and WebDataset readers rescaled its boxes by a width ratio and a height ratio of the stored and turned sizes, such as 0.5 and 2.0, as if the image had been reduced.
 
+- The COCO and WebDataset warning for boxes drawn on the stored pixels of a photo turned a quarter by its orientation now fires for TIFF files too. Pillow turns a TIFF upright itself, so the check took every TIFF as unturned and stayed silent.
+
 ## [1.13.1] — 2026-12-08
 
 ### Changed

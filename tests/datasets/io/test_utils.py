@@ -1037,14 +1037,17 @@ _UPRIGHT_BOX = [10.0, 100.0, 50.0, 40.0]
 _TURNED_FRAME_BOX = [10.0, 110.0, 20.0, 30.0]
 
 
-def _write_tagged_coco_split(root: Path, orientation: int, bbox: list[float], count: int = 2) -> tuple[Path, Path]:
-    """Write ``count`` JPEG photos stored 160 x 100 and tagged ``orientation``, each with one box, as a COCO split.
+def _write_tagged_coco_split(
+    root: Path, orientation: int, bbox: list[float], count: int = 2, extension: str = "jpg"
+) -> tuple[Path, Path]:
+    """Write ``count`` photos stored 160 x 100 and tagged ``orientation``, each with one box, as a COCO split.
 
     Args:
         root: Directory to write the ``images`` folder and ``annotations.json`` into.
         orientation: EXIF orientation of every photo.
         bbox: COCO ``[x, y, width, height]`` box of every photo.
         count: Number of photos.
+        extension: File format of the photos, by suffix.
 
     Returns:
         The image directory and the annotation file.
@@ -1061,7 +1064,7 @@ def _write_tagged_coco_split(root: Path, orientation: int, bbox: list[float], co
     images: list[dict[str, Any]] = []
     annotations: list[dict[str, Any]] = []
     for index in range(count):
-        name = f"photo_{index}.jpg"
+        name = f"photo_{index}.{extension}"
         write_oriented_photo(image_dir / name, orientation, width=160, height=100)
         images.append({"id": index + 1, "file_name": name, "width": 160, "height": 100})
         annotations.append(
@@ -1111,6 +1114,23 @@ class TestStoredFrameLabelWarning:
         messages = [str(warning.message) for warning in record if _STORED_FRAME_WARNING in str(warning.message)]
         assert len(messages) == 1
         assert "photo_0.jpg" in messages[0]
+
+    def test_coco_tiff_labels_on_stored_pixels_warn(self, tmp_path: Path) -> None:
+        """A TIFF Pillow turns a quarter by its orientation tag warns like a JPEG for boxes on its stored pixels."""
+        image_dir, ann_file = _write_tagged_coco_split(tmp_path, 6, _STORED_FRAME_BOX, extension="tif")
+        dataset = CocoDetection(image_dir, ann_file, transforms=None, remap_category_ids=True)
+
+        with pytest.warns(UserWarning, match=_STORED_FRAME_WARNING):
+            dataset[0]
+
+    def test_coco_tiff_upright_labels_do_not_warn(self, tmp_path: Path, recwarn: pytest.WarningsRecorder) -> None:
+        """Boxes drawn on the upright view of a turned TIFF fit it, so the reader says nothing."""
+        image_dir, ann_file = _write_tagged_coco_split(tmp_path, 6, _UPRIGHT_BOX, extension="tif")
+        dataset = CocoDetection(image_dir, ann_file, transforms=None, remap_category_ids=True)
+
+        dataset[0]
+
+        assert not [warning for warning in recwarn if _STORED_FRAME_WARNING in str(warning.message)]
 
     def test_coco_upright_labels_do_not_warn(self, tmp_path: Path, recwarn: pytest.WarningsRecorder) -> None:
         """Boxes drawn on the upright photo fit it, so the reader reads no header and says nothing."""

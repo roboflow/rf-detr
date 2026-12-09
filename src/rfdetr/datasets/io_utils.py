@@ -43,7 +43,7 @@ except ImportError:  # optional (``rfdetr[train]``); JPEG decoding falls back to
 from PIL import Image, JpegImagePlugin, UnidentifiedImageError
 
 from rfdetr.datasets._pillow_worker import convert_image, image_mode, open_image
-from rfdetr.utilities.exif import exif_orientation, swaps_axes, upright_image
+from rfdetr.utilities.exif import exif_orientation, swaps_axes, tiff_orientation, upright_image
 from rfdetr.utilities.logger import get_logger
 
 logger = get_logger()
@@ -982,7 +982,8 @@ def _turned_a_quarter(source: Path | bytes, max_image_pixels: int | None) -> boo
     stream: Path | IO[bytes] = io.BytesIO(source) if isinstance(source, bytes) else source
     try:
         with _open_image(stream, max_image_pixels) as header:
-            return swaps_axes(exif_orientation(header))
+            # Pillow turns a TIFF itself, so its orientation is not one still to apply, but the decode turned it.
+            return swaps_axes(exif_orientation(header)) or swaps_axes(tiff_orientation(header))
     except (OSError, ValueError, Image.DecompressionBombError):
         return False  # the decode already read this file; a header that fails now gives no evidence either way
 
