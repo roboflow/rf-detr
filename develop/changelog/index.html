@@ -3304,7 +3304,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="removed">Removed<a class="headerlink" href="#removed" title="Permanent link">&para;</a></h3>
 <p>-</p>
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
-<p>-</p>
+<ul>
+<li><code>RandomResize</code> in the torchvision augmentation pipeline keeps the long side within <code>max_size</code>. The long side was worked out from the rounded short side, so a 1333 cap could come back as 1334 or 1335, and an image whose short side already matched the requested size skipped the cap. (<a href="https://github.com/roboflow/rf-detr/pull/1816">#1816</a>)</li>
+</ul>
 <h2 id="1131-2026-12-08">[1.13.1] — 2026-12-08<a class="headerlink" href="#1131-2026-12-08" title="Permanent link">&para;</a></h2>
 <h3 id="changed_1">Changed<a class="headerlink" href="#changed_1" title="Permanent link">&para;</a></h3>
 <ul>
