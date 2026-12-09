@@ -20,9 +20,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The multi-view helpers (`rfdetr._multiview`) no longer stop on a singular covariance or an exact zero error. `build_problems` and `build_observations` drop a keypoint whose covariance is not positive definite to float32 precision (its smaller eigenvalue at most `panoptic.MIN_EIGENVALUE_RATIO` times the larger), which float32 rounding can cause whatever the sign of the rounded determinant. The log-scale summaries and the paired bootstrap clip errors at the new `common.ERROR_FLOOR` (1e-6), so a perfect fit keeps a finite logarithm and two perfect fits tie.
+
+- A Core ML model exported with `coreml_neural_engine=True` returns correct detections on the Neural Engine of the iPhone 14 Pro Max, 15 Pro, 16 Pro, 17 and 17 Pro (A16 to A19 Pro). The query selection built its one-hot matrix with a subtraction and a `relu`, which these Neural Engines evaluate wrongly. The matrix now comes from an equality test. Models that an earlier version exported with the flag need a new export.
+
 - `RFDETRInference.predict(..., tta=TTAConfig(...))` no longer triggers a deprecation warning with `supervision` 0.33.0.
 
 - `RandomResize` in the torchvision augmentation pipeline keeps the long side within `max_size`. The long side was worked out from the rounded short side, so a 1333 cap could come back as 1334 or 1335, and an image whose short side already matched the requested size skipped the cap. ([#1816](https://github.com/roboflow/rf-detr/pull/1816))
+
+- A YOLO dataset whose `data.yaml` declares `test: ../test/images`, as Roboflow exports do, builds its test split from `test/images`. The declaration resolves outside the dataset root, so it was ignored and the split could not be built: `evaluate(split="test")` and `train(run_test=True)` raised `ValueError: YOLO test split declared in ... could not be resolved`, even with `test/images` on disk, and a dataset without a `test/` directory raised the same error instead of falling back to `valid/`. Such a declaration now leaves the test split to the `test/images` convention, as it already did for `train` and `val`; a declared test path inside the dataset root that cannot be resolved still raises. ([#1820](https://github.com/roboflow/rf-detr/pull/1820))
 
 - COCO accuracy cookbook: upgrading only `rfdetr_plus` now scores the Plus models again and exports their engines and ONNX files again, instead of reusing the old scores and files. Engines cached by an earlier copy of the notebook are rebuilt on the next run that needs them.
 

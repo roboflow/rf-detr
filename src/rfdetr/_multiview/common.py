@@ -198,6 +198,9 @@ class Camera:
 CHI2_MEDIAN: float = 2 * float(np.log(2))
 #: Variance added to every pixel covariance (px^2) so no single keypoint gets unbounded weight.
 FLOOR: float = 0.25
+#: Smallest error the log-scale summaries resolve, in the unit of the errors. A smaller error, an exact zero included,
+#: counts as this value, so a perfect fit keeps a finite logarithm and two perfect fits tie.
+ERROR_FLOOR: float = 1e-6
 #: Rows of the weighting ladder, from the most naive to the model's own. ``confidence`` divides the identity by the
 #: per-keypoint findable probability, the confidence a standard pose model offers; ``permuted`` is the control that
 #: keeps the covariances and breaks which keypoint gets which.
@@ -391,7 +394,7 @@ def geometric_mean(errors: NDArray[np.float64]) -> float:
     """Return ``exp(mean(log(errors)))``, the typical error, robust to the few problems that fail badly.
 
     Args:
-        errors: Positive errors.
+        errors: Non-negative errors. An error below :data:`ERROR_FLOOR` counts as :data:`ERROR_FLOOR`.
 
     Returns:
         Their geometric mean.
@@ -400,7 +403,7 @@ def geometric_mean(errors: NDArray[np.float64]) -> float:
         >>> round(geometric_mean(np.array([1.0, 100.0])), 6)
         10.0
     """
-    return float(10 ** np.mean(np.log10(errors)))
+    return float(10 ** np.mean(np.log10(np.clip(errors, ERROR_FLOOR, None))))
 
 
 class PairedRatio(NamedTuple):
@@ -426,11 +429,12 @@ def paired_ratio(
 ) -> PairedRatio:
     """Return the ratio of the geometric means of paired errors with a 95% cluster-bootstrap interval.
 
-    Problems of one frame share the same people, so the bootstrap resamples whole clusters, not single problems.
+    Problems of one frame share the same people, so the bootstrap resamples whole clusters, not single problems. An
+    error below :data:`ERROR_FLOOR` counts as :data:`ERROR_FLOOR`, so two exact fits of one problem tie.
 
     Args:
-        first: Errors of the first method, shape ``(S,)``.
-        second: Errors of the second method on the same problems, shape ``(S,)``.
+        first: Non-negative errors of the first method, shape ``(S,)``.
+        second: Non-negative errors of the second method on the same problems, shape ``(S,)``.
         clusters: Cluster label of every problem (for example the frame), shape ``(S,)``.
         rounds: Bootstrap resamples.
         seed: Seed of the resampling.
@@ -449,7 +453,8 @@ def paired_ratio(
     keys, inverse = np.unique(clusters, return_inverse=True)
     counts = np.bincount(inverse, minlength=len(keys))
     draws = np.random.default_rng(seed).integers(0, len(keys), (rounds, len(keys)))
-    delta = np.bincount(inverse, weights=np.log10(first) - np.log10(second), minlength=len(keys))
+    log_ratio = np.log10(np.clip(first, ERROR_FLOOR, None)) - np.log10(np.clip(second, ERROR_FLOOR, None))
+    delta = np.bincount(inverse, weights=log_ratio, minlength=len(keys))
     boot = delta[draws].sum(1) / counts[draws].sum(1)
     return PairedRatio(
         ratio=float(10 ** (delta.sum() / counts.sum())),
@@ -606,7 +611,8 @@ class RowUses:
         covariance_size: The size of the keypoint covariance (its trace).
         covariance_shape: The full 2x2 shape and orientation of the keypoint covariance.
         shuffled_covariance: The covariances shuffled among keypoints, the control.
-        robust: The Student-t loss with its degrees of freedom fitted on held-out problems.
+        robust: The Student-t loss with its degrees of freedom fitted on held-out problems. Where that fit picks
+            infinite degrees of freedom, the row applies no reweighting and equals its plain row.
     """
 
     confidence: bool = False
