@@ -56,6 +56,18 @@ PIL.Image.MAX_IMAGE_PIXELS = 2_000_000_000
 
 Put the assignment at module level, not inside an `if __name__ == "__main__":` block. DataLoader workers that are spawned, not forked (the default on macOS and Windows, and on Linux from Python 3.14), import your script again without running that block, so a limit set there does not reach them.
 
+#### ONNX Runtime on the CPU uses every logical core
+
+`RFDETRInference` on an ONNX file with ONNX Runtime's CPU provider used to leave the size of the intra-op thread pool to ONNX Runtime, which uses the physical cores. When `runtime_options` sets no `num_threads`, the pool is now sized to every logical core the process may use; where the platform supports CPU affinity, such as Linux, that excludes cores the process cannot run on (`taskset`, container CPU sets). The CUDA provider keeps ONNX Runtime's own default.
+
+To cap the pool, for example to keep the previous size or to leave cores for other work in the process, pass the thread count:
+
+```python
+from rfdetr import RFDETRInference
+
+predictor = RFDETRInference("model.onnx", device="cpu", runtime_options={"num_threads": 4})
+```
+
 ### Removed in v1.13
 
 #### `eval_ema_only` is removed

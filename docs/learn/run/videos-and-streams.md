@@ -152,7 +152,7 @@ Text manifests list one source per line. CSV manifests list one source per cell;
 
 ## Eager lists and lazy streams
 
-Directories, globs, manifests, and video files return a flat list by default (`stream=False`). Use `stream=True` to process one image or video frame at a time. Each item of the generator is a `sv.Detections` or `sv.KeyPoints` result for one image or video frame.
+Directories, globs, manifests, and video files return a flat list by default (`stream=False`). Use `stream=True` to get the results one at a time from a generator instead of a list. Each item of the generator is a `sv.Detections` or `sv.KeyPoints` result for one image or video frame.
 
 The flat list keeps every result in memory. With the default `include_source_image=True`, each result also holds its full RGB source image, so one minute of 1080p video at 30 fps keeps about 11 GB. RF-DETR warns before a video, directory, or glob whose estimated source images exceed 1 GiB. It estimates a video from its reported frame count and frame size, and a directory or glob from its image count and the size of its first image. Use `stream=True` or `include_source_image=False` to keep memory use bounded. A scalar still image returns one result. A list or tuple of images uses one batched forward pass unless you pass `batch`.
 

@@ -191,7 +191,7 @@ What the tables support:
 
     These times include preprocessing and postprocessing on the host. They are not the engine-only times of the INT8 results above, and not the 8.3 ms TensorRT and 12.9 ms ONNX figures on Roboflow's model page, whose timing scope is not stated.
 
-    The managed engine row needs `inference-models`: version 0.39.8 selected no engine for any size on the A100 and RTX PRO 6000 (`NoModelPackagesAvailableError`), so those cells are empty.
+    The managed engine row needs `inference-models`: version 0.39.8 selected no engine for any size on the A100 and RTX PRO 6000 (`NoModelPackagesAvailableError`), so those cells are empty. On such a GPU, set `MANAGED_ENGINE = False` in the [CUDA cookbook](../../cookbooks/export-cuda/) to skip the managed engine and still run its `.trt` sections.
 
 ### Instance Segmentation
 
