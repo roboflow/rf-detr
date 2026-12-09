@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-04T14:42:15">
+  <meta property="article:modified_time" content="2026-12-09T22:35:12">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-04T14:42:15",
+    "dateModified": "2026-12-09T22:35:12",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4108,7 +4108,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-3-11"><a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a><span class="c1"># callable / functools.partial — bake arguments in; lr_scheduler_kwargs is ignored</span>
 </span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">lr_scheduler</span><span class="o">=</span><span class="n">functools</span><span class="o">.</span><span class="n">partial</span><span class="p">(</span><span class="n">torch</span><span class="o">.</span><span class="n">optim</span><span class="o">.</span><span class="n">lr_scheduler</span><span class="o">.</span><span class="n">StepLR</span><span class="p">,</span> <span class="n">step_size</span><span class="o">=</span><span class="mi">30</span><span class="p">))</span>
 </span></code></pre></div>
-<p>With <code>warmup_epochs &gt; 0</code>, an explicit scheduler is automatically prepended with a linear warmup ramp via <code>SequentialLR</code> (managed presets bake warmup into their own schedule). <code>ReduceLROnPlateau</code> is special: it cannot be warmup-wrapped, always steps once per epoch, and reads the metric named by <code>lr_scheduler_monitor</code> (default <code>"val/loss"</code>). The default <code>compute_val_loss="auto"</code> preserves <code>val/loss</code> when that monitor is used. Use <code>lr_scheduler_interval="epoch"</code> to step other explicit schedulers per epoch instead of per optimizer step.</p>
+<p>With <code>warmup_epochs &gt; 0</code>, an explicit scheduler is automatically prepended with a linear warmup ramp via <code>SequentialLR</code> (managed presets bake warmup into their own schedule). The ramp steps at the scheduler's cadence: with <code>lr_scheduler_interval="epoch"</code> it lasts <code>warmup_epochs</code> rounded up to whole epochs and needs at least two, so a <code>warmup_epochs</code> of 1 or less is skipped with a warning. <code>ReduceLROnPlateau</code> is special: it cannot be warmup-wrapped, always steps once per epoch, and reads the metric named by <code>lr_scheduler_monitor</code> (default <code>"val/loss"</code>). The default <code>compute_val_loss="auto"</code> preserves <code>val/loss</code> when that monitor is used. Use <code>lr_scheduler_interval="epoch"</code> to step other explicit schedulers per epoch instead of per optimizer step.</p>
 <p>See <a href="../training-parameters/#scheduler-and-regularization">Training parameters — scheduler</a> for the full parameter reference.</p>
 <hr />
 <h2 id="rfdetrdatamodule">RFDETRDataModule<a class="headerlink" href="#rfdetrdatamodule" title="Permanent link">&para;</a></h2>
@@ -4612,7 +4612,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 4, 2026 14:42:15 UTC">2026-12-04 14:42:15</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 9, 2026 22:35:12 UTC">2026-12-09 22:35:12</span>
   </span>
 
     
