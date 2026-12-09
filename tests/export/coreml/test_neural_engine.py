@@ -165,7 +165,7 @@ class TestOneHotQuerySelection:
         """The one-hot matrix comes from an equality test, so the graph has no subtraction and no activation.
 
         The Neural Engine compiler joins a subtraction and the activation after it into one step. That step returns
-        wrong values on the A17 Pro, A18 Pro, A19 and A19 Pro (``relu``), and on the M4 Max (``clip``).
+        wrong values on the A16, A17 Pro, A18 Pro, A19 and A19 Pro (``relu``), and on the M4 Max (``clip``).
         """
 
         class Selection(nn.Module):
