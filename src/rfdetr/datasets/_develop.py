@@ -11,6 +11,7 @@ change without notice.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import time
@@ -32,10 +33,19 @@ logger = get_logger()
 if TYPE_CHECKING:
     import torch
 
+#: Path-style S3 address of the COCO bucket. ``https://images.cocodataset.org`` fails certificate verification
+#: (hostname mismatch), and the bucket name holds dots, so the virtual-hosted S3 address fails it too.
+_COCO_BASE_URL = "https://s3.amazonaws.com/images.cocodataset.org"
 _COCO_URLS = {
-    "train2017": "http://images.cocodataset.org/zips/train2017.zip",
-    "val2017": "http://images.cocodataset.org/zips/val2017.zip",
-    "annotations": "http://images.cocodataset.org/annotations/annotations_trainval2017.zip",
+    "train2017": f"{_COCO_BASE_URL}/zips/train2017.zip",
+    "val2017": f"{_COCO_BASE_URL}/zips/val2017.zip",
+    "annotations": f"{_COCO_BASE_URL}/annotations/annotations_trainval2017.zip",
+}
+#: SHA-256 of each archive, keyed on its URL; :func:`_download_and_extract` checks it before extraction.
+_COCO_SHA256: dict[str, str] = {
+    _COCO_URLS["train2017"]: "69a8bb58ea5f8f99d24875f21416de2e9ded3178e903f1f7603e283b9e06d929",
+    _COCO_URLS["val2017"]: "4f7e2ccb2866ec5041993c9cf2a952bbed69647b115d0f74da7ce8f4bef82f05",
+    _COCO_URLS["annotations"]: "113a836d90195ee1f884e704da6304dfaaecff1f023f49b6ca93c4aaae470268",
 }
 _COCO_VAL_IMAGE_COUNT: int = 5000
 
@@ -206,6 +216,33 @@ def _fetch_zip(url: str, zip_path: Path) -> None:
         raise zipfile.BadZipFile(f"Truncated download for {url!r}: got {actual} bytes, expected {expected}")
 
 
+def _verify_digest(url: str, zip_path: Path) -> None:
+    """Refuse a downloaded archive whose SHA-256 differs from the one pinned for *url*.
+
+    A URL without an entry in ``_COCO_SHA256`` is not checked.
+
+    Args:
+        url: URL the archive was downloaded from.
+        zip_path: Downloaded archive on disk.
+
+    Raises:
+        RuntimeError: If the SHA-256 of *zip_path* differs from the pinned one. The transfer size was already
+            checked, so this is not treated as a transient failure and is not retried.
+
+    Examples:
+        >>> _verify_digest("https://example.com/unpinned.zip", Path("unpinned.zip"))
+    """
+    expected = _COCO_SHA256.get(url)
+    if expected is None:
+        return
+    digest = hashlib.sha256()
+    with zip_path.open("rb") as file:
+        while chunk := file.read(1 << 20):
+            digest.update(chunk)
+    if digest.hexdigest() != expected:
+        raise RuntimeError(f"SHA-256 mismatch for {url!r}: got {digest.hexdigest()}, expected {expected}")
+
+
 def _extract_zip(zip_path: Path, dest_dir_resolved: Path) -> None:
     """Extract *zip_path* into *dest_dir_resolved*, guarding against path traversal.
 
@@ -264,6 +301,9 @@ def _download_and_extract(url: str, dest_dir: Path, is_complete: Callable[[], bo
     mid-stream ``EOFError``: a second ``open("wb")`` truncates an archive whose central
     directory another reader has already parsed.
 
+    An archive with a SHA-256 pinned in ``_COCO_SHA256`` is checked against it before any member is
+    extracted.
+
     Truncated downloads and corrupt deflate streams (``zlib.error``/``BadZipFile``/``EOFError``)
     are retried up to ``_DOWNLOAD_MAX_ATTEMPTS`` times. The archive is staged under a
     process-unique name and always removed, both on failure (so a corrupt file never persists
@@ -280,7 +320,8 @@ def _download_and_extract(url: str, dest_dir: Path, is_complete: Callable[[], bo
         zipfile.BadZipFile: If every attempt yields a truncated or corrupt archive.
         zlib.error: If the deflate stream is corrupt on the final attempt.
         EOFError: If the archive is truncated mid-stream on the final attempt.
-        RuntimeError: If a member would escape *dest_dir* (path traversal — not retried).
+        RuntimeError: If the archive does not match its pinned SHA-256, or a member would escape *dest_dir*
+            (path traversal). Neither is retried.
 
     Example:
         >>> _download_and_extract.__name__
@@ -300,6 +341,7 @@ def _download_and_extract(url: str, dest_dir: Path, is_complete: Callable[[], bo
                 try:
                     logger.info("Downloading %s (attempt %d/%d) ...", url, attempt, _DOWNLOAD_MAX_ATTEMPTS)
                     _fetch_zip(url, zip_path)
+                    _verify_digest(url, zip_path)
                     logger.info("Extracting %s ...", zip_path)
                     _extract_zip(zip_path, dest_dir_resolved)
                     break

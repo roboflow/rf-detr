@@ -831,10 +831,10 @@ def parity(
 
 
 #: Annotation archive for COCO 2017; ``instances_val2017.json`` is the only member the accuracy helpers read.
-_COCO_ANNOTATIONS_URL = "http://images.cocodataset.org/annotations/annotations_trainval2017.zip"
+_COCO_ANNOTATIONS_URL = "https://s3.amazonaws.com/images.cocodataset.org/annotations/annotations_trainval2017.zip"
 _COCO_VAL_ANNOTATIONS_MEMBER = "annotations/instances_val2017.json"
 #: Fixed origin of the val2017 JPEGs; image URLs are built from it, never from an annotation record's ``coco_url``.
-_COCO_VAL2017_IMAGE_URL = "http://images.cocodataset.org/val2017/"
+_COCO_VAL2017_IMAGE_URL = "https://s3.amazonaws.com/images.cocodataset.org/val2017/"
 #: Socket timeout of each image request, in seconds: a stalled connection fails instead of hanging the cell.
 _DOWNLOAD_TIMEOUT_S = 60.0
 #: Score floor for mAP: low enough to keep the whole precision-recall curve, as ``RFDETR.evaluate`` does.
@@ -939,7 +939,7 @@ def _download(url: str, dest: Path, timeout: float = _DOWNLOAD_TIMEOUT_S) -> Non
 def _coco_image_path(images_dir: Path, file_name: object) -> Path:
     """Return where the COCO image *file_name* is stored, refusing any name that would leave *images_dir*.
 
-    The annotation file travels over plain HTTP, so its ``file_name`` values are untrusted. Only a bare file name
+    The annotation file is downloaded third-party data, so its ``file_name`` values are untrusted. Only a bare file name
     that resolves to a direct child of *images_dir* is accepted: nested and absolute paths fail the bare-name check,
     and ``..`` or the empty name, which pass it, fail the resolved-parent check.
 
@@ -1029,7 +1029,7 @@ def _check_n_images(n_images: int | None) -> None:
 def fetch_coco_val2017(root: Path, n_images: int | None = 500, seed: int = 0) -> CocoValSubset:
     """Download the COCO val2017 annotations and the selected images into *root*, skipping files already present.
 
-    Only the images in the subset are fetched, one by one from the fixed ``images.cocodataset.org/val2017/`` URL
+    Only the images in the subset are fetched, one by one from the fixed ``val2017/`` HTTPS URL of the COCO S3 bucket
     (never from a record's ``coco_url``), so a 500-image subset avoids the full 780 MB image archive. The first run
     downloads the 241 MB annotation archive and extracts all of it under ``root/annotations/``; the archive itself is
     then deleted.
