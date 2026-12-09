@@ -32,6 +32,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - COCO accuracy cookbook: upgrading only `rfdetr_plus` now scores the Plus models again and exports their engines and ONNX files again, instead of reusing the old scores and files. Engines cached by an earlier copy of the notebook are rebuilt on the next run that needs them.
 
+- A YOLO training dataset built with `skip_unreadable_images=True` no longer marks a healthy image unreadable for the whole run when its header read fails because the process ran out of file descriptors, memory or processes (`EMFILE`, `ENFILE`, `ENOMEM`, `EAGAIN`). The build retries such a read and then raises the error, as a read during training already does. Before, the sample was replaced by a neighbouring one and its labels were dropped until the run ended.
+
 ## [1.13.1] — 2026-12-08
 
 ### Changed

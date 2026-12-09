@@ -36,6 +36,7 @@ from rfdetr.datasets.io_utils import (
     _IMAGE_READ_ATTEMPTS,
     _IMAGE_READ_BACKOFF_SECONDS,
     _MAX_SUBSTITUTIONS,
+    _is_process_resource_error,
     _KnownUnreadableImageError,
     decode_image,
     read_image_or_substitute,
@@ -565,7 +566,9 @@ def _build_yolo_samples(
             image whose header stays unreadable is kept as a sample marked ``readable=False`` with no labels, instead of
             raising.  Its label file is still parsed, so a malformed one raises.  More than ``_MAX_SUBSTITUTIONS`` such
             images in a row, counting on from the last sample to the first as a read-time substitution does, or every
-            image of a dataset too small to have that many, raises :class:`RuntimeError` instead.
+            image of a dataset too small to have that many, raises :class:`RuntimeError` instead.  A header read that
+            fails because this process ran out of file descriptors, memory or processes is retried the same way, but
+            then raises its ``OSError``: the file is no less readable, so its sample is not marked.
 
     Returns:
         A ``(classes, samples)`` tuple where ``classes`` is the ordered list of class names and ``samples`` is a list of
@@ -577,6 +580,8 @@ def _build_yolo_samples(
             for more than ``_MAX_SUBSTITUTIONS`` consecutive samples, a run that ends the dataset and continues from
             its first sample included: the dataset or its filesystem is broken, and the run would only fail at its
             first read.
+        OSError: If ``skip_unreadable`` is ``True`` and a header read still fails after its retries because this
+            process ran out of a resource (see :func:`~rfdetr.datasets.io_utils._is_process_resource_error`).
 
     Examples:
         >>> # Used internally by _build_lazy_yolo_detection_dataset and
@@ -612,6 +617,11 @@ def _build_yolo_samples(
             try:
                 width, height = header_reader(image_path)
             except OSError as exc:
+                if _is_process_resource_error(exc):
+                    # This process ran out of file descriptors, memory or processes, which says nothing about the file:
+                    # marking it unreadable would replace a healthy image for the whole run, so the build ends instead,
+                    # as a read during training does.
+                    raise
                 # Keep the sample so indices and the dataset length do not change; its labels are still parsed below,
                 # against a nominal size, so that a malformed label file raises as it would for a readable image.
                 logger.error(
