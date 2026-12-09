@@ -15,6 +15,7 @@ import types
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 import torch
 from PIL import Image
@@ -249,5 +250,20 @@ class TestMakeInferImageExifOrientation:
         expected = make_infer_image(str(upright), (48, 24), 1, device="cpu")
 
         inputs = make_infer_image(str(tagged), (48, 24), 1, device="cpu")
+
+        torch.testing.assert_close(inputs, expected, rtol=0, atol=0)
+
+
+class TestMakeInferImageGrayscale:
+    """``make_infer_image`` reads deep grayscale sample images as ``predict()`` reads them."""
+
+    def test_16_bit_grayscale_matches_its_8_bit_copy(self, tmp_path: Path) -> None:
+        """A 16-bit grayscale PNG at half range gives the example input of an 8-bit PNG at 127, not of white."""
+        deep, shallow = tmp_path / "gray16.png", tmp_path / "gray8.png"
+        Image.fromarray(np.full((32, 64), 32768, dtype=np.uint16)).save(deep)
+        Image.fromarray(np.full((32, 64), 127, dtype=np.uint8)).save(shallow)
+        expected = make_infer_image(str(shallow), (48, 24), 1, device="cpu")
+
+        inputs = make_infer_image(str(deep), (48, 24), 1, device="cpu")
 
         torch.testing.assert_close(inputs, expected, rtol=0, atol=0)

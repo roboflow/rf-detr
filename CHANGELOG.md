@@ -36,6 +36,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A YOLO detection or pose label whose box coordinate is not a number, such as `0 0.5 abc 0.2 0.2`, raises `ValueError: Malformed label in '<label file>' at line <n>: could not parse box values as floats.`, as a malformed polygon already did. The error was Python's bare `could not convert string to float: 'abc'`, which named neither the file nor the line.
 
+- A 16-bit grayscale image is read as `predict()` reads it, scaled to 8 bits, by the export sample image (`export(infer_dir=...)`), `rfdetr.export.benchmark.load_image`, the COCO scoring helpers `evaluate_coco_ap` and `evaluate_coco_map`, and the TFLite calibration images. Those loaders converted it to RGB directly, which clipped every value above 255 to white, so they saw other pixels than `predict()` on the same file. 8-bit images, such as COCO val2017, are read as before.
+
 ## [1.13.1] — 2026-12-08
 
 ### Changed

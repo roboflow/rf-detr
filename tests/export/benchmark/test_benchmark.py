@@ -49,6 +49,7 @@ from rfdetr.export._benchmark import (
     time_predict_call,
     visualize_detections,
 )
+from rfdetr.export.benchmark import load_image
 
 
 class TestMeasureLatency:
@@ -461,6 +462,19 @@ class TestDecodeBatch:
             np.testing.assert_array_equal(args[1], logits[i])
             assert args[2] == (640, 480)
             assert kwargs == {"threshold": 0.5}
+
+
+class TestLoadImage:
+    """``load_image`` reads a file into the RGB pixels ``predict()`` sees for the same path."""
+
+    def test_16_bit_grayscale_is_scaled_not_clipped(self, tmp_path: Path) -> None:
+        """A 16-bit grayscale PNG at half range loads as mid gray, not clipped to white."""
+        path = tmp_path / "gray16.png"
+        Image.fromarray(np.full((4, 6), 32768, dtype=np.uint16)).save(path)
+
+        image = load_image(str(path))
+
+        assert (image.mode, image.getpixel((0, 0))) == ("RGB", (127, 127, 127))
 
 
 class TestArtifactSizeMb:
