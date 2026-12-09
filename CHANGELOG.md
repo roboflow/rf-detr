@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- A YOLO dataset whose `data.yaml` declares `test: ../test/images`, as Roboflow exports do, builds its test split from `test/images`. The declaration resolves outside the dataset root, so it was ignored and the split could not be built: `evaluate(split="test")` and `train(run_test=True)` raised `ValueError: YOLO test split declared in ... could not be resolved`, even with `test/images` on disk, and a dataset without a `test/` directory raised the same error instead of falling back to `valid/`. Such a declaration now leaves the test split to the `test/images` convention, as it already did for `train` and `val`; a declared test path inside the dataset root that cannot be resolved still raises.
+- A YOLO dataset whose `data.yaml` declares `test: ../test/images`, as Roboflow exports do, builds its test split from `test/images`. The declaration resolves outside the dataset root, so it was ignored and the split could not be built: `evaluate(split="test")` and `train(run_test=True)` raised `ValueError: YOLO test split declared in ... could not be resolved`, even with `test/images` on disk, and a dataset without a `test/` directory raised the same error instead of falling back to `valid/`. Such a declaration now leaves the test split to the `test/images` convention, as it already did for `train` and `val`; a declared test path inside the dataset root that cannot be resolved still raises. ([#1820](https://github.com/roboflow/rf-detr/pull/1820))
 
 ## [1.13.1] — 2026-12-08
 
