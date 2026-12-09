@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- The multi-view helpers (`rfdetr._multiview`) no longer stop on a singular covariance or an exact zero error. `build_observations` drops a keypoint whose covariance is not positive definite, which float32 rounding can cause. The log-scale summaries and the paired bootstrap clip errors at the new `common.ERROR_FLOOR` (1e-6), so a perfect fit keeps a finite logarithm and two perfect fits tie.
+- The multi-view helpers (`rfdetr._multiview`) no longer stop on a singular covariance or an exact zero error. `build_problems` and `build_observations` drop a keypoint whose covariance is not positive definite to float32 precision (its smaller eigenvalue at most `panoptic.MIN_EIGENVALUE_RATIO` times the larger), which float32 rounding can cause whatever the sign of the rounded determinant. The log-scale summaries and the paired bootstrap clip errors at the new `common.ERROR_FLOOR` (1e-6), so a perfect fit keeps a finite logarithm and two perfect fits tie.
 
 - `RFDETRInference.predict(..., tta=TTAConfig(...))` no longer triggers a deprecation warning with `supervision` 0.33.0.
 

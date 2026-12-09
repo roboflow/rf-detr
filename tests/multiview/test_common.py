@@ -279,11 +279,15 @@ class TestPairedRatio:
         first = 0.7 * second * rng.lognormal(sigma=0.1, size=200)
         assert paired_ratio(first, second, np.arange(200) // 4).high < 1.0
 
-    def test_zero_errors_on_both_sides_give_ratio_of_one(self) -> None:
-        """A problem both methods solve with zero error counts as a tie, so the ratio and its interval stay at 1."""
-        errors = np.array([0.0, 1.0, 2.0, 3.0])
-        out = paired_ratio(errors, errors.copy(), np.arange(4))
-        assert (out.ratio, out.low, out.high) == pytest.approx((1.0, 1.0, 1.0))
+    def test_zero_errors_on_both_sides_count_as_tie(self) -> None:
+        """Zero errors on both sides count as a tie that pulls the ratio toward 1 instead of dropping the problem."""
+        out = paired_ratio(np.array([0.0, 1.0]), np.array([0.0, 4.0]), np.arange(2))
+        assert out.ratio == pytest.approx(0.5)
+
+    def test_zero_error_on_one_side_counts_as_error_floor(self) -> None:
+        """A zero error against an error of 1 counts as the error floor, so the ratio is finite and below 1."""
+        out = paired_ratio(np.array([0.0, 1.0]), np.array([1.0, 1.0]), np.arange(2))
+        assert out.ratio == pytest.approx(np.sqrt(ERROR_FLOOR))
 
 
 class TestGeometricMean:
