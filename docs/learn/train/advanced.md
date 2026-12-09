@@ -632,6 +632,19 @@ Scope and cost:
 
 ---
 
+### Full-step CUDA graph
+
+For fixed-resolution detection on one CUDA GPU, `full_step_cuda_graph=True` compiles the detector and IA-BCE loss and replays one complete training update. The graph includes a separate device-side Hungarian assignment for each supervised exit and group, box-count normalization, backward, global-norm clipping, AdamW, and the optional EMA. Lightning continues to own the LR schedule, metrics, evaluation and checkpoints.
+
+```python
+from rfdetr import RFDETRNano
+
+model = RFDETRNano(full_step_cuda_graph=True)
+model.train(dataset_dir="./coco", multi_scale=False, grad_accum_steps=1, devices=1)
+```
+
+Use a Linux NVIDIA GPU with compute capability 7.0 or higher, CUDA-enabled PyTorch and Triton. The input grid must match the native positional embedding table. Choose the built-in AdamW, a managed step or cosine LR schedule, and FP32 or native mixed precision. With EMA, choose the standard callback and update every optimizer step. Detection runs with gradient accumulation, distributed strategies, scheduled drop path, training-set AP, custom gradient callbacks, or `pad_targets_to` follow the ordinary training path. The first batch for a new shape is an ordinary warm-up update. The next batch records and replays its graph. The target buffer grows for unusually crowded images and retains every annotation. Capture storage is released when the fit ends. A CUDA error during graph recording requires restarting the process.
+
 ## Memory Optimization
 
 ### Gradient Checkpointing

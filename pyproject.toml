@@ -476,6 +476,7 @@ addopts = [
     "--doctest-plus",       # run doctests from all modules (pytest-doctestplus)
 ]
 doctest_norecursedirs = [
+    "_captured_assignment_triton.py",  # CUDA-only matching kernels, imported lazily by full-step capture
     "*_fused_adamw_ema_triton.py",  # CUDA-only DSL module; imported lazily after the Triton gate
     "_kornia_pixel_affine.py",  # Kornia is optional; this module is imported lazily after the backend gate
 ]

@@ -49,6 +49,8 @@ As an AI agent contributing to RF-DETR, you are responsible for:
 >
 > Keeping documentation current ensures consistency across agent contributions and reduces repeated feedback on the same issues.
 
+The opt-in single-GPU `full_step_cuda_graph` runner owns one detector update from matching through AdamW and EMA. Keep scheduling, metrics and checkpoint state in Lightning. When changing its losses, check against the eager criterion at every supervised exit. Exercise graph replays and shape changes in GPU parity tests.
+
 ## Build & Development Environment
 
 > [!NOTE]

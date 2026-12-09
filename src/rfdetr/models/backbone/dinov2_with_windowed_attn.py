@@ -532,7 +532,6 @@ class WindowedDinov2WithRegistersEmbeddings(nn.Module):
         self.patch_size = config.patch_size
         self.config = config
 
-    @torch.compiler.disable  # type: ignore[untyped-decorator]
     def interpolate_pos_encoding(self, embeddings: Tensor, height: int, width: int) -> Tensor:
         """This method allows to interpolate the pre-trained position encodings, to be able to use the model on higher
         resolution images. This implementation supports torch.jit tracing while maintaining backwards compatibility with
@@ -558,6 +557,12 @@ class WindowedDinov2WithRegistersEmbeddings(nn.Module):
         ):
             return cast(Tensor, self.position_embeddings)
 
+        return cast(Tensor, self._resize_pos_encoding(embeddings, height, width))
+
+    @torch.compiler.disable  # type: ignore[untyped-decorator]
+    def _resize_pos_encoding(self, embeddings: Tensor, height: int, width: int) -> Tensor:
+        """Keep antialiased bicubic backward eager for symbolic spatial dimensions."""
+        num_positions = self.position_embeddings.shape[1] - 1
         # Handle class token and patch embeddings separately
         class_pos_embed = self.position_embeddings[:, 0]
         patch_pos_embed = self.position_embeddings[:, 1:]

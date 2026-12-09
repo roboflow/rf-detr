@@ -50,7 +50,9 @@ from rfdetr.models.weights import (
 )
 from rfdetr.training.callbacks.best_model import BestModelCallback
 from rfdetr.training.callbacks.coco_eval import _get_ema_inner_module
+from rfdetr.training.callbacks.ema import RFDETREMACallback
 from rfdetr.training.cuda_graph_step import CudaGraphTrainingRunner
+from rfdetr.training.full_step_graph import FullStepGraph
 from rfdetr.training.fused_adamw_ema import LIBDEVICE_FUNCTIONS, UNSUPPORTED_ADAMW_OPTIONS, FusedAdamWEMA
 from rfdetr.training.param_groups import (
     _PARAM_GROUP_SETTINGS,
@@ -475,6 +477,7 @@ class RFDETRModelModule(LightningModule):
         self._aux_aggregate_cache: dict[str, str | None] | None = None
         self._aux_aggregate_cache_keys: frozenset[str] | None = None
         self._cuda_graph_runner: CudaGraphTrainingRunner | None = None
+        self._full_step_runner: FullStepGraph | None = None
         # True when cuda_graphs and compile are both active: Inductor's CUDA graph trees replay the
         # compiled kernels, so _configure_cuda_graph_runner leaves the eager runner unset and
         # training_step marks each step for the graph-tree allocator instead.
@@ -709,6 +712,7 @@ class RFDETRModelModule(LightningModule):
             self._reapply_configured_param_group_settings()
             self._reapplied_param_group_settings = []
 
+        self._configure_full_step_runner()
         if not self._use_fused_optimizer:
             return
 
@@ -876,6 +880,119 @@ class RFDETRModelModule(LightningModule):
             self.trainer.precision,
         )
 
+    def _configure_full_step_runner(self) -> None:
+        """Enable full-step replay only when Lightning's configured lifecycle can be preserved."""
+        self._full_step_runner = None
+        if not getattr(self.model_config, "full_step_cuda_graph", False):
+            return
+        from pytorch_lightning import Callback
+        from pytorch_lightning.plugins.precision import MixedPrecision, Precision
+        from pytorch_lightning.utilities.model_helpers import is_overridden
+
+        from rfdetr.models.criterion import SetCriterion
+
+        tc, trainer = self.train_config, self.trainer
+        callbacks: list[Callback] = getattr(trainer, "callbacks", [])
+        ema_callbacks = [cb for cb in callbacks if isinstance(cb, RFDETREMACallback)]
+        reason = self._inductor_cudagraphs_unsupported_reason(self.model_config, tc)
+        if self.device.type != "cuda" or trainer.world_size != 1 or trainer.accumulate_grad_batches != 1:
+            reason = "one CUDA device and one batch per optimizer step are required"
+        elif not FullStepGraph.backend_available(self.device):
+            reason = "the compiled CUDA matcher requires Linux, NVIDIA SM 7.0+, Triton, and torch._assert_async"
+        elif type(trainer.precision_plugin) not in (MixedPrecision, Precision) or trainer.precision not in {
+            "16-mixed",
+            "bf16-mixed",
+            "32-true",
+        }:
+            reason = "only native FP16/BF16 mixed precision and FP32 are supported"
+        elif (
+            self.model_config.cuda_graphs
+            or tc.multi_scale is not MultiScale.OFF
+            or tc.drop_path
+            or not tc.square_resize_div_64
+            or tc.pad_targets_to is not None
+        ):
+            reason = "use fixed resolution without model-only graphs, scheduled drop path, or target padding"
+        elif self.model_config.positional_encoding_size != self.model_config.resolution // self.model_config.patch_size:
+            reason = "full-step compilation requires a native-resolution positional embedding table"
+        elif tc.compute_train_metrics:
+            reason = "computing training-set AP requires live model outputs"
+        elif (
+            len(trainer.optimizers) != 1
+            or type(trainer.optimizers[0]) is not torch.optim.AdamW
+            or not _is_managed_scheduler_name(tc.lr_scheduler)
+        ):
+            reason = "the built-in AdamW and an LR-only managed schedule are required"
+        elif (
+            not self.model_config.fused_optimizer
+            or tc.optimizer_kwargs.get("differentiable")
+            or trainer.gradient_clip_algorithm == "value"
+        ):
+            reason = "the captured optimizer uses ordinary AdamW and global norm clipping"
+        elif (
+            type(self.criterion) is not SetCriterion
+            or type(self.criterion.matcher) is not HungarianMatcher
+            or not self.criterion.ia_bce_loss
+            or set(self.criterion.losses) != {"labels", "boxes", "cardinality"}
+        ):
+            reason = "the native IA-BCE detection criterion and Hungarian matcher are required"
+        elif len(ema_callbacks) > 1 or any(
+            type(cb) is not RFDETREMACallback or cb._update_interval_steps != 1 for cb in ema_callbacks
+        ):
+            reason = "the captured EMA requires the native callback with update interval one"
+        elif any(
+            is_overridden(hook, cb, Callback)
+            for cb in callbacks
+            for hook in ("on_before_backward", "on_after_backward", "on_before_zero_grad", "on_before_optimizer_step")
+        ):
+            reason = "a callback needs an intermediate gradient or optimizer hook"
+        if reason is not None:
+            logger.warning("Full-step CUDA capture disabled: %s. Using the ordinary training path.", reason)
+            return
+        ema = ema_callbacks[0] if ema_callbacks else None
+        opt = cast(torch.optim.AdamW, trainer.optimizers[0])
+        self._normalize_optimizer_state(opt)
+        self._full_step_runner = FullStepGraph(
+            getattr(self.model, "_orig_mod", self.model),
+            self.criterion,
+            opt,
+            float(trainer.gradient_clip_val or 0),
+            getattr(trainer.precision_plugin, "scaler", None),
+            ema._average_model if ema else None,
+            self.parameters(),
+            self.buffers(),
+            ema._decay if ema else 0.0,
+            ema._tau if ema else 0,
+        )
+        logger.info("Full-step CUDA capture enabled for fixed-resolution detection.")
+
+    def optimizer_step(
+        self,
+        epoch: int,
+        batch_idx: int,
+        optimizer: torch.optim.Optimizer | LightningOptimizer,
+        optimizer_closure: Callable[[], Any] | None = None,
+    ) -> None:
+        """Let Lightning run its ordinary closure once; graph replay already includes its AdamW update."""
+        if self._full_step_runner is None:
+            super().optimizer_step(epoch, batch_idx, optimizer, optimizer_closure)
+        elif optimizer_closure is not None:
+            optimizer_closure()
+
+    def backward(self, loss: Tensor, *args: Any, **kwargs: Any) -> None:
+        """Differentiate through Lightning unless the full-step graph already did so."""
+        if self._full_step_runner is None:
+            super().backward(loss, *args, **kwargs)
+
+    def optimizer_zero_grad(self, epoch: int, batch_idx: int, optimizer: torch.optim.Optimizer) -> None:
+        """Preserve the graph-owned gradient buffers while training with full-step capture."""
+        if self._full_step_runner is None:
+            super().optimizer_zero_grad(epoch, batch_idx, optimizer)
+
+    def on_fit_end(self) -> None:
+        """Release graph storage after the fit, before a subsequent fit can make a new EMA copy."""
+        self._full_step_runner = None
+
     def on_train_batch_start(self, batch: tuple[Any, Any], batch_idx: int) -> None:
         """Apply optional multi-scale resize to the incoming batch.
 
@@ -972,17 +1089,22 @@ class RFDETRModelModule(LightningModule):
             # trees reuse the previous step's output memory instead of raising "accessing tensor
             # output of CUDAGraphs that has been overwritten by a subsequent run" on the next replay.
             torch.compiler.cudagraph_mark_step_begin()  # type: ignore[no-untyped-call]
-        outputs = (
-            self._cuda_graph_runner(samples, targets)
-            if self._cuda_graph_runner is not None
-            else self.model(samples, targets)
-        )
-        if self._use_manual_optimization:
-            loss_dict, raw_loss, normalizer = self._compute_train_losses(outputs, targets)
-            loss_for_backward = self._scale_loss_for_accumulation(raw_loss, normalizer)
-        else:
-            loss_dict = self.criterion(outputs, targets)
+        if self._full_step_runner is not None:
+            outputs: dict[str, Any] = {}
+            loss_dict = self._full_step_runner(samples, targets)
             loss_for_backward = None
+        else:
+            outputs = (
+                self._cuda_graph_runner(samples, targets)
+                if self._cuda_graph_runner is not None
+                else self.model(samples, targets)
+            )
+            if self._use_manual_optimization:
+                loss_dict, raw_loss, normalizer = self._compute_train_losses(outputs, targets)
+                loss_for_backward = self._scale_loss_for_accumulation(raw_loss, normalizer)
+            else:
+                loss_dict = self.criterion(outputs, targets)
+                loss_for_backward = None
         weight_dict = self.criterion.weight_dict
         loss: Tensor = torch.stack([loss_dict[k] * weight_dict[k] for k in loss_dict if k in weight_dict]).sum()
         # Automatic optimization path: return the loss unscaled. Lightning divides the returned loss by
@@ -1711,6 +1833,7 @@ class RFDETRModelModule(LightningModule):
             and not self.model_config.segmentation_head
             and not self.model_config.use_grouppose_keypoints
             and not self.model_config.cuda_graphs
+            and not getattr(self.model_config, "full_step_cuda_graph", False)
             and str(self.trainer.precision) == "bf16-mixed"
             and _has_fused_adamw_ema_kernel()
         )

@@ -681,6 +681,10 @@ class ModelConfig(BaseConfig):
             models, keeps its dynamic model compile and eager per-layer losses. Detection training on one BF16
             CUDA device with ``TrainConfig.use_ema=True`` also runs gradient clipping, AdamW and the EMA update
             as one Triton pass; the advanced training guide lists the exact conditions. Defaults to ``False``.
+        full_step_cuda_graph: Compile and capture a full single-GPU detection training update, including per-exit
+            assignment, losses, backward, AdamW and optional EMA. Requires fixed shapes, one image batch per optimizer
+            step and an ordinary CUDA precision plugin. The first batch of each shape warms up as a real update.
+            Defaults to ``False``.
         cuda_graphs: Capture and replay the single-GPU detection training forward with CUDA
             graphs. Removes kernel-launch gaps, so it pays at small batch sizes; at large batch
             sizes it matches eager and ``compile`` is the better lever. Combined with
@@ -726,6 +730,7 @@ class ModelConfig(BaseConfig):
     gradient_checkpointing: bool = False
     compile: bool = False
     cuda_graphs: bool = False
+    full_step_cuda_graph: bool = False
     fused_optimizer: bool = True
     positional_encoding_size: int
     ia_bce_loss: bool = True
