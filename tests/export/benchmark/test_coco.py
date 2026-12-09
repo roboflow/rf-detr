@@ -350,7 +350,8 @@ class TestFetchCocoVal2017:
         subset = fetch_coco_val2017(tmp_path, n_images=None)
 
         download.assert_called_once_with(
-            "http://images.cocodataset.org/val2017/000000000002.jpg", tmp_path / "val2017" / "000000000002.jpg"
+            "https://s3.amazonaws.com/images.cocodataset.org/val2017/000000000002.jpg",
+            tmp_path / "val2017" / "000000000002.jpg",
         )
         assert subset.image_ids == (1, 2, 3)
 
@@ -382,7 +383,7 @@ class TestFetchCocoVal2017:
     def test_file_name_outside_images_dir_is_refused(self, tmp_path: Path, file_name: str, download: Mock) -> None:
         """A ``file_name`` that is not a bare name inside ``val2017/`` raises before anything is downloaded.
 
-        The annotation file travels over plain HTTP, so its ``file_name`` is untrusted: a ``../`` component or an
+        The annotation file is downloaded third-party data, so its ``file_name`` is untrusted: a ``../`` component or an
         absolute path would otherwise choose where the image is written. ``..`` and the empty name pass a basename-only
         check, which is why the destination is also resolved against ``val2017/``.
         """
@@ -408,7 +409,8 @@ class TestFetchCocoVal2017:
         fetch_coco_val2017(tmp_path, n_images=None)
 
         download.assert_called_once_with(
-            "http://images.cocodataset.org/val2017/000000000002.jpg", tmp_path / "val2017" / "000000000002.jpg"
+            "https://s3.amazonaws.com/images.cocodataset.org/val2017/000000000002.jpg",
+            tmp_path / "val2017" / "000000000002.jpg",
         )
 
     def test_missing_annotations_use_shared_zip_downloader(self, tmp_path: Path, mocker: MockerFixture) -> None:
@@ -428,7 +430,9 @@ class TestFetchCocoVal2017:
         fetch_coco_val2017(tmp_path, n_images=None)
 
         download_and_extract.assert_called_once_with(
-            "http://images.cocodataset.org/annotations/annotations_trainval2017.zip", tmp_path, is_complete=ANY
+            "https://s3.amazonaws.com/images.cocodataset.org/annotations/annotations_trainval2017.zip",
+            tmp_path,
+            is_complete=ANY,
         )
         assert download_and_extract.call_args.kwargs["is_complete"]() is True
 
