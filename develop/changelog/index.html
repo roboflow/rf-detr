@@ -3308,6 +3308,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
+<p>The multi-view helpers (<code>rfdetr._multiview</code>) no longer stop on a singular covariance or an exact zero error. <code>build_problems</code> and <code>build_observations</code> drop a keypoint whose covariance is not positive definite to float32 precision (its smaller eigenvalue at most <code>panoptic.MIN_EIGENVALUE_RATIO</code> times the larger), which float32 rounding can cause whatever the sign of the rounded determinant. The log-scale summaries and the paired bootstrap clip errors at the new <code>common.ERROR_FLOOR</code> (1e-6), so a perfect fit keeps a finite logarithm and two perfect fits tie.</p>
+</li>
+<li>
 <p>A Core ML model exported with <code>coreml_neural_engine=True</code> returns correct detections on the Neural Engine of the iPhone 14 Pro Max, 15 Pro, 16 Pro, 17 and 17 Pro (A16 to A19 Pro). The query selection built its one-hot matrix with a subtraction and a <code>relu</code>, which these Neural Engines evaluate wrongly. The matrix now comes from an equality test. Models that an earlier version exported with the flag need a new export.</p>
 </li>
 <li>
