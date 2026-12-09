@@ -301,11 +301,17 @@ def _associate_people(
         body = int(bodies[target])
         row = rows[detection]
         xy, confidence = detected["xy"][row], detected["confidence"][row]
+        finite_covariance = np.isfinite(covariance[detection]).all(axis=(-2, -1))
+        # Float32 rounding of a very elongated covariance can leave it singular or indefinite, with no inverse to
+        # weight a keypoint by. Nonfinite entries are zeroed first so the determinant raises no warning.
+        checked = np.where(finite_covariance[:, None, None], covariance[detection], 0.0)
+        positive_definite = (checked[:, 0, 0] > 0) & (np.linalg.det(checked) > 0)
         valid = (
             frame["valid"][body]
             & np.isfinite(xy).all(axis=-1)
             & np.isfinite(confidence)
-            & np.isfinite(covariance[detection]).all(axis=(-2, -1))
+            & finite_covariance
+            & positive_definite
         )
         yield body, xy, confidence, covariance[detection], float(areas[detection]), valid
 
@@ -323,8 +329,8 @@ def build_problems(
     The pairing uses the ground-truth calibration to project each body and takes the detection with the largest box
     overlap: an oracle association that isolates the weighting of the keypoints from the harder problem of telling
     people apart without a camera. A problem is one camera and ``window`` consecutive annotated frames.
-    A keypoint is used when its 3D joint is valid and its predicted pixels, confidence, and rescaled covariance are
-    all finite.
+    A keypoint is used when its 3D joint is valid, its predicted pixels, confidence, and rescaled covariance are all
+    finite, and that covariance is positive definite.
 
     Args:
         frames: Output of :func:`load_frames`.
@@ -386,7 +392,7 @@ def build_observations(
 
     The pairing is the oracle association of :func:`build_problems`, made per view. A row is a joint with a valid 3D
     ground truth that at least two views predicted. A keypoint counts as seen only when its pixels, confidence and
-    covariance are finite.
+    covariance are finite and its covariance is positive definite.
 
     Args:
         frames: Output of :func:`load_frames`.

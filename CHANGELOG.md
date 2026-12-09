@@ -20,6 +20,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The multi-view helpers (`rfdetr._multiview`) no longer stop on a singular covariance or an exact zero error. `build_observations` drops a keypoint whose covariance is not positive definite, which float32 rounding can cause. The log-scale summaries and the paired bootstrap clip errors at the new `common.ERROR_FLOOR` (1e-6), so a perfect fit keeps a finite logarithm and two perfect fits tie.
+
 - `RFDETRInference.predict(..., tta=TTAConfig(...))` no longer triggers a deprecation warning with `supervision` 0.33.0.
 
 - `RandomResize` in the torchvision augmentation pipeline keeps the long side within `max_size`. The long side was worked out from the rounded short side, so a 1333 cap could come back as 1334 or 1335, and an image whose short side already matched the requested size skipped the cap. ([#1816](https://github.com/roboflow/rf-detr/pull/1816))

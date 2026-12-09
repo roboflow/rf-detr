@@ -16,6 +16,7 @@ from scipy.spatial.transform import Rotation
 
 from rfdetr._multiview.common import (
     CHI2_MEDIAN,
+    ERROR_FLOOR,
     FLOOR,
     ROW_COLORS,
     ROW_KINDS,
@@ -278,6 +279,12 @@ class TestPairedRatio:
         first = 0.7 * second * rng.lognormal(sigma=0.1, size=200)
         assert paired_ratio(first, second, np.arange(200) // 4).high < 1.0
 
+    def test_zero_errors_on_both_sides_give_ratio_of_one(self) -> None:
+        """A problem both methods solve with zero error counts as a tie, so the ratio and its interval stay at 1."""
+        errors = np.array([0.0, 1.0, 2.0, 3.0])
+        out = paired_ratio(errors, errors.copy(), np.arange(4))
+        assert (out.ratio, out.low, out.high) == pytest.approx((1.0, 1.0, 1.0))
+
 
 class TestGeometricMean:
     """The geometric mean used to average errors."""
@@ -286,6 +293,10 @@ class TestGeometricMean:
         """One huge error moves the geometric mean much less than the arithmetic mean."""
         errors = np.array([1.0, 1.0, 1.0, 1000.0])
         assert geometric_mean(errors) < errors.mean()
+
+    def test_zero_error_counts_as_error_floor(self) -> None:
+        """An exact zero error is averaged as the error floor, so the geometric mean stays positive."""
+        assert geometric_mean(np.array([0.0, 1.0])) == pytest.approx(np.sqrt(ERROR_FLOOR))
 
 
 @_requires_matplotlib

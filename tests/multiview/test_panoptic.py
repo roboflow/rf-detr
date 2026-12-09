@@ -338,6 +338,23 @@ class TestBuildProblems:
         field_name = "pixels" if field == "xy" else field
         assert all(np.isfinite(getattr(problem, field_name)).all() for problem in problems)
 
+    @pytest.mark.parametrize(
+        "covariance",
+        [
+            pytest.param([[4.0, 2.0], [2.0, 1.0]], id="singular"),
+            pytest.param([[1.0, 2.0], [2.0, 1.0]], id="indefinite"),
+        ],
+    )
+    def test_excludes_covariance_not_positive_definite(
+        self, camera: Camera, scene: _Scene, covariance: list[list[float]]
+    ) -> None:
+        """A finite covariance that is singular or indefinite is dropped, so no row or check has to invert it."""
+        frames, det = scene
+        det["covariance"][0, 0] = covariance
+        problems = panoptic.build_problems(frames, camera, det, window=1)
+        assert [len(problem.points) for problem in problems] == [33, 34, 34, 34]
+        assert all(np.linalg.det(problem.covariance).min() > 0 for problem in problems)
+
     def test_window_pools_consecutive_frames(self, camera: Camera, scene: _Scene) -> None:
         """A window of 2 pools the people of two consecutive frames into one problem."""
         frames, det = scene
@@ -442,6 +459,13 @@ class TestBuildObservations:
         observations = panoptic.build_observations(frames, cameras, views)
         assert len(observations) == 17 * 2 + 17 - 1
         assert np.isfinite(observations.covariance[observations.mask]).all()
+
+    def test_singular_covariance_counts_as_not_seen(self, rig: _Rig) -> None:
+        """A keypoint whose finite covariance is singular is dropped like a nonfinite one."""
+        cameras, frames, views = rig
+        views[1]["covariance"][0, 0] = [[4.0, 2.0], [2.0, 1.0]]
+        observations = panoptic.build_observations(frames, cameras, views)
+        assert len(observations) == 17 * 2 + 17 - 1
 
     @pytest.mark.parametrize("field", ["xy", "confidence"])
     def test_nonfinite_prediction_does_not_count_as_seen(self, rig: _Rig, field: str) -> None:
