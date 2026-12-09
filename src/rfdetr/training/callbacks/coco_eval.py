@@ -1301,7 +1301,7 @@ class COCOEvalCallback(Callback):
         """Feed one batch to the class-agnostic metric, when enabled."""
         if self.map_metric_agnostic is not None:
             # A query selected under several labels is one detection once the labels collapse.
-            collapsed_preds = self._keep_best_row_per_box(self._collapse_labels(preds))
+            collapsed_preds = self._keep_best_row_per_query(self._collapse_labels(preds))
             self.map_metric_agnostic.update(collapsed_preds, self._collapse_labels(targets))
 
     def _reset_agnostic_metric(self) -> None:
@@ -1921,46 +1921,58 @@ class COCOEvalCallback(Callback):
         return out
 
     @staticmethod
-    def _keep_best_row_per_box(preds: list[dict[str, Tensor]]) -> list[dict[str, Tensor]]:
-        """Copy prediction dicts keeping, for every distinct box, only its highest-scoring row.
+    def _keep_best_row_per_query(preds: list[dict[str, Tensor]]) -> list[dict[str, Tensor]]:
+        """Copy prediction dicts keeping, for every decoder query, only its highest-scoring row.
 
         ``PostProcess`` ranks query/class pairs, so one query can be selected under several labels and reaches the
         callback as rows with one box and different scores. With the labels collapsed those rows are repeats of one
-        detection, and all but the first would count as false positives. Rows keep their order; a score tie keeps
-        the earlier row. Queries the repeats pushed out of the top-k are not recovered.
+        detection, and all but the first would count as false positives. Rows are matched by the ``query_indices``
+        ``PostProcess`` returns, not by box: two queries whose boxes coincide (for example both clamped to the same
+        image corner) stay two detections. Rows keep their order; a score tie keeps the earlier row. Queries the
+        repeats pushed out of the top-k are not recovered. The cost is one sort per image, linear in memory.
 
         Agnostic rows are therefore a subset of the class-aware top-``num_select`` selection: ``PostProcess`` keeps
         ``num_select`` flattened query x class pairs before this deduplication, and a query displaced by another query's
         extra labels is never added back. When one query claims several of those pairs, fewer than ``num_select``
-        distinct boxes remain, so the agnostic recall, and with it the agnostic AP, can read lower than a selection
+        distinct queries remain, so the agnostic recall, and with it the agnostic AP, can read lower than a selection
         made directly over queries would give.
 
         Args:
-            preds: Per-image prediction dicts with ``boxes`` and ``scores``; not mutated.
+            preds: Per-image prediction dicts with ``scores`` and ``query_indices``; not mutated.
 
         Returns:
             Per-image dicts with every per-detection tensor filtered to the kept rows.
 
+        Raises:
+            KeyError: If a prediction dict has no ``query_indices``, which every ``PostProcess`` result carries.
+
         Examples:
             >>> import torch
-            >>> preds = [{"boxes": torch.tensor([[0.0, 0.0, 2.0, 2.0]] * 2), "scores": torch.tensor([0.9, 0.4])}]
-            >>> COCOEvalCallback._keep_best_row_per_box(preds)[0]["scores"].tolist()
-            [0.8999999761581421]
+            >>> preds = [{"scores": torch.tensor([0.4, 0.9, 0.8]), "query_indices": torch.tensor([5, 5, 2])}]
+            >>> COCOEvalCallback._keep_best_row_per_query(preds)[0]["query_indices"].tolist()
+            [5, 2]
         """
         out = []
         for pred in preds:
-            boxes, scores = pred["boxes"], pred["scores"]
-            count = boxes.shape[0]
+            if "query_indices" not in pred:
+                raise KeyError(
+                    "class-agnostic evaluation needs the 'query_indices' of every prediction row, which "
+                    "rfdetr.models.PostProcess returns; a custom postprocess must return them too."
+                )
+            scores, queries = pred["scores"], pred["query_indices"]
+            count = scores.shape[0]
             if count < 2:
                 out.append(dict(pred))
                 continue
-            same_box = (boxes[:, None, :] == boxes[None, :, :]).all(dim=-1)
-            rows = torch.arange(count, device=boxes.device)
-            # outranks[i, j]: row j beats row i (higher score, or equal score and earlier).
-            outranks = (scores[None, :] > scores[:, None]) | (
-                (scores[None, :] == scores[:, None]) & (rows[None, :] < rows[:, None])
-            )
-            keep = ~(same_box & outranks).any(dim=1)
+            # Highest score first, earlier row first on a tie; a stable sort by query then groups each query's rows
+            # in that order, so the first row of every group is the one to keep.
+            order = torch.argsort(scores, descending=True, stable=True)
+            order = order[torch.argsort(queries[order], stable=True)]
+            sorted_queries = queries[order]
+            first_of_query = torch.ones(count, dtype=torch.bool, device=scores.device)
+            first_of_query[1:] = sorted_queries[1:] != sorted_queries[:-1]
+            keep = torch.zeros(count, dtype=torch.bool, device=scores.device)
+            keep[order[first_of_query]] = True
             out.append(
                 {
                     key: value[keep] if isinstance(value, Tensor) and value.shape[:1] == (count,) else value
@@ -1980,8 +1992,8 @@ class COCOEvalCallback(Callback):
             items: Per-image prediction or target dicts.
 
         Returns:
-            Per-image dicts holding ``boxes``, zeroed ``labels``, and ``scores`` / ``iscrowd`` where the source had
-            them.
+            Per-image dicts holding ``boxes``, zeroed ``labels``, and ``scores`` / ``iscrowd`` / ``query_indices``
+            where the source had them.
 
         Examples:
             >>> import torch
@@ -1993,7 +2005,7 @@ class COCOEvalCallback(Callback):
         out = []
         for item in items:
             entry: dict[str, Tensor] = {"boxes": item["boxes"], "labels": torch.zeros_like(item["labels"])}
-            for key in ("scores", "iscrowd"):
+            for key in ("scores", "iscrowd", "query_indices"):
                 if key in item:
                     entry[key] = item[key]
             out.append(entry)

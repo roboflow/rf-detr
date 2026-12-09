@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Every `PostProcess` result dict gains a `query_indices` tensor: the decoder query each detection row comes from. Code that iterates over all keys of those dicts sees the new key.
+
 - `fetch_coco_val2017` and the internal COCO downloader fetch over HTTPS from `s3.amazonaws.com/images.cocodataset.org` instead of plain HTTP from `images.cocodataset.org`, and check the SHA-256 of each COCO 2017 archive before extracting it. A proxy or firewall allow-list needs the new host.
 
 ### Removed
@@ -25,6 +27,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Under DDP with `Trainer(use_distributed_sampler=False)`, the setting a custom training batch sampler needs, `RFDETRDataModule` now shards the validation, test and predict loaders with a non-shuffling `DistributedSampler`. Every rank used to evaluate the whole split, so the per-class ground-truth support behind `min_class_support` was counted once per rank and evaluation ran `world_size` times over.
 
 - `compute_source_batch_sizes` and `WeightedMultiSourceBatchSampler` treat weights as relative, as documented: multiplying every weight by the same factor no longer changes the slot counts. Weights were rounded at an absolute precision of 1e-6, so `[1e-6, 1.4e-6]` gave the lighter source more slots than `[1, 1.4]` did, and equal weights below 1e-6 were refused. A weight below one millionth of the largest can now be refused with a `ValueError`, which also replaces the bare `OverflowError` the ratio warning raised for a weight ratio beyond float range, such as `[0.51e-6, 1.7e302]`.
+
+- `class_agnostic_eval=True` no longer merges distinct queries whose boxes coincide, such as two clamped to the same image corner. The agnostic metric kept one row per box coordinate, so two such detections matched to two overlapping objects counted as one hit and one miss (AP50 0.505 instead of 1.0 in the regression test). Rows are now de-duplicated per query, through the new `query_indices` key, which also replaces a comparison whose memory grew with the square of `num_select`.
 
 - The multi-view helpers (`rfdetr._multiview`) no longer stop on a singular covariance or an exact zero error. `build_problems` and `build_observations` drop a keypoint whose covariance is not positive definite to float32 precision (its smaller eigenvalue at most `panoptic.MIN_EIGENVALUE_RATIO` times the larger), which float32 rounding can cause whatever the sign of the rounded determinant. The log-scale summaries and the paired bootstrap clip errors at the new `common.ERROR_FLOOR` (1e-6), so a perfect fit keeps a finite logarithm and two perfect fits tie.
 

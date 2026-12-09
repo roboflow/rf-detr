@@ -64,7 +64,8 @@ class PostProcess(nn.Module):
 
         Returns:
             One dictionary per image. Every dictionary contains ``scores``, ``labels``, and ``boxes`` in absolute
-            pixel coordinates clamped to the respective image dimensions. Segmentation outputs also contain
+            pixel coordinates clamped to the respective image dimensions, and ``query_indices``, the decoder query
+            each row comes from (one query can give several rows, one per class). Segmentation outputs also contain
             ``masks``. Keypoint outputs also contain ``keypoints`` and ``keypoint_precision_cholesky``. With
             ``score_threshold`` set, segmentation dictionaries, and box-only dictionaries computed on the CPU, hold
             only the detections above it — fewer rows, never different ones.
@@ -98,7 +99,7 @@ class PostProcess(nn.Module):
             )
         if out_keypoints is not None:
             return self._postprocess_keypoints(out_keypoints, scores, labels, boxes, topk_boxes, target_sizes)
-        return self._postprocess_boxes(scores, labels, boxes)
+        return self._postprocess_boxes(scores, labels, boxes, topk_boxes)
 
     @torch.no_grad()
     def select_queries(
@@ -204,7 +205,7 @@ class PostProcess(nn.Module):
             score_threshold: Rows scoring at or below it are dropped.
 
         Returns:
-            One result dict per image containing scores, labels, and boxes, with a per-image row count.
+            One result dict per image containing scores, labels, boxes and query indices, with a per-image row count.
         """
         prob = out_logits.sigmoid().view(out_logits.shape[0], -1)
         num_classes = out_logits.shape[2]
@@ -222,7 +223,9 @@ class PostProcess(nn.Module):
                 order = candidates[torch.argsort(prob_i[candidates], descending=True, stable=True)]
             query = (order // num_classes).unsqueeze(0)
             boxes = self._gather_and_scale_boxes(out_bbox[i : i + 1], query, target_sizes[i : i + 1])[0]
-            results.append({"scores": prob_i[order], "labels": order % num_classes, "boxes": boxes})
+            results.append(
+                {"scores": prob_i[order], "labels": order % num_classes, "boxes": boxes, "query_indices": query[0]}
+            )
         return results
 
     @staticmethod
@@ -292,7 +295,7 @@ class PostProcess(nn.Module):
                 every selected detection.
 
         Returns:
-            One result dict per image containing scores, labels, boxes, and boolean masks —
+            One result dict per image containing scores, labels, boxes, query indices, and boolean masks —
             resized to the target image size, or left at native mask-head resolution per
             ``upsample_masks_to_image_size``.
         """
@@ -309,7 +312,7 @@ class PostProcess(nn.Module):
                 sel = (scores_i > score_threshold).nonzero(as_tuple=True)[0]
                 scores_i, labels_i = scores_i[sel], labels_i[sel]
                 boxes_i, k_idx = boxes_i[sel], k_idx[sel]
-            res_i = {"scores": scores_i, "labels": labels_i, "boxes": boxes_i}
+            res_i = {"scores": scores_i, "labels": labels_i, "boxes": boxes_i, "query_indices": k_idx}
             # `index_select` picks whole mask planes without materialising the [K, Hm, Wm] int64
             # index tensor a `gather` needs (84 MiB at K=300, 192x192 masks).
             masks_i = out_masks[i].index_select(0, k_idx)  # [K, Hm, Wm]
@@ -379,7 +382,7 @@ class PostProcess(nn.Module):
 
         Returns:
             One result dict per image containing postprocessed object scores,
-            labels, boxes, pixel-space keypoints, and raw precision-Cholesky
+            labels, boxes, query indices, pixel-space keypoints, and raw precision-Cholesky
             parameters. When ``trace_alpha > 0``, scores for valid keypoint
             classes are fused with uncertainty from the active keypoints of the
             predicted class and normalized to ``[0, 1)``.
@@ -413,6 +416,7 @@ class PostProcess(nn.Module):
                     "scores": scores_i,
                     "labels": labels_i,
                     "boxes": boxes_i,
+                    "query_indices": topk_boxes[i],
                     "keypoints": output_keypoints,
                     "keypoint_precision_cholesky": output_keypoint_precision,
                 }
@@ -633,6 +637,7 @@ class PostProcess(nn.Module):
         scores: torch.Tensor,
         labels: torch.Tensor,
         boxes: torch.Tensor,
+        query_indices: torch.Tensor,
     ) -> list[dict[str, torch.Tensor]]:
         """Build detection-only result dictionaries.
 
@@ -640,8 +645,12 @@ class PostProcess(nn.Module):
             scores: Selected object scores with shape ``(B, K)``.
             labels: Selected class labels with shape ``(B, K)``.
             boxes: Selected absolute boxes with shape ``(B, K, 4)``.
+            query_indices: Selected query indices with shape ``(B, K)``.
 
         Returns:
-            One result dict per image containing scores, labels, and boxes.
+            One result dict per image containing scores, labels, boxes, and query indices.
         """
-        return [{"scores": score, "labels": label, "boxes": box} for score, label, box in zip(scores, labels, boxes)]
+        return [
+            {"scores": score, "labels": label, "boxes": box, "query_indices": query}
+            for score, label, box, query in zip(scores, labels, boxes, query_indices)
+        ]

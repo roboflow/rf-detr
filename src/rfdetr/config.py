@@ -1390,7 +1390,7 @@ class TrainConfig(BaseConfig):
             "classification quality. Adds a second box-metric accumulation to every evaluation: one more host copy "
             "of the boxes, scores and ground truth, and one more all_gather per list state under DDP. It is never "
             "streamed, even with eval_backend='hotcoco_streaming'. The agnostic rows come from the class-aware "
-            "top-num_select query x class selection, de-duplicated per box afterwards; queries displaced by a "
+            "top-num_select query x class selection, de-duplicated per query afterwards; queries displaced by a "
             "neighbour's extra labels are not recovered, so agnostic recall can read lower than a selection made "
             "directly over queries."
         ),
