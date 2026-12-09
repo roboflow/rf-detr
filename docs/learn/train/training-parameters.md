@@ -22,7 +22,7 @@ model.train(
 )
 ```
 
-`batch_size="auto"` requires a CUDA-capable GPU because it probes CUDA memory. For multi-GPU training with `strategy="auto"` or `strategy="ddp"`, each process probes its GPU after Lightning initializes the workers. All ranks use the smallest safe batch and the same accumulation count. Other distributed strategies, including `ddp_spawn` and `ddp_notebook`, require an explicit integer batch size. For CPU or MPS training, provide a concrete integer batch size and use `grad_accum_steps` if memory limits the physical batch.
+`batch_size="auto"` requires a CUDA-capable GPU because it probes CUDA memory. For multi-GPU training with `strategy="auto"` or `strategy="ddp"`, each process probes its GPU after Lightning initializes the workers. All ranks use the smallest safe batch and the same accumulation count. The same applies to `ddp_find_unused_parameters_true` and `ddp_find_unused_parameters_false`. Other distributed strategies do not coordinate the ranks and log a warning. Spawned workers, as with `ddp_spawn` and `ddp_notebook`, all use the size the launching process measured on the first selected GPU. Ranks started by a launcher each measure their own GPU and can pick different sizes. Set an integer batch size if your GPUs differ in free memory. For CPU or MPS training, provide a concrete integer batch size and use `grad_accum_steps` if memory limits the physical batch.
 
 ## Core Parameters
 
@@ -291,7 +291,7 @@ These parameters apply when training `RFDETRKeypointPreview` on COCO keypoint an
 
 Keypoint training also accepts `augmentation_backend="kornia"` on CUDA when Kornia is installed. The default remains `"cpu"`; `"gpu"` is an alias for `"kornia"`, and an explicit `"auto"` can select Kornia on CUDA. The GPU pipeline transforms keypoint coordinates with images and boxes, keeps visibility for joints inside the image, zeroes the x, y and visibility of joints outside the image or with visibility \<= 0, and swaps paired joints after a horizontal flip. With an empty `keypoint_flip_pairs`, it disables horizontal flips, as the CPU backends do.
 
-Kornia follows the default torchvision path's continuous keypoint coordinates (`x` flips to `W - x`). The custom Albumentations path currently flips to `W - 1 - x`, so switching from it can move flipped joints by one pixel. The existing detection-only Kornia box path is unchanged; its box convention differs from the keypoint path's continuous frame. Aligning detection-only boxes would change existing training behaviour and is separate from this keypoint option. The libraries can also sample transforms differently, so this option does not promise identical augmentation distributions or a training-speed gain.
+Kornia follows the CPU paths' continuous keypoint coordinates (`x` flips to `W - x`). The existing detection-only Kornia box path is unchanged; its box convention differs from the keypoint path's continuous frame. Aligning detection-only boxes would change existing training behaviour and is separate from this keypoint option. The libraries can also sample transforms differently, so this option does not promise identical augmentation distributions or a training-speed gain.
 
 !!! note "OKS sigma values: flat vs per-keypoint"
 
