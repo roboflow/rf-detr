@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
--
+- `RandomResize` in the torchvision augmentation pipeline keeps the long side within `max_size`. The long side was worked out from the rounded short side, so a 1333 cap could come back as 1334 or 1335, and an image whose short side already matched the requested size skipped the cap. ([#1816](https://github.com/roboflow/rf-detr/pull/1816))
 
 ## [1.13.1] — 2026-12-08
 
