@@ -1082,9 +1082,9 @@ def _save_final_checkpoint(
 ) -> Path:
     """Save a final RF-DETR ``.pth`` checkpoint that ``from_checkpoint`` can load.
 
-    The fine-tuning cookbooks drive the Lightning trainer directly, so no :class:`BestModelCallback` writes the
-    self-contained checkpoint for them. This writes the same payload from the weights of the live model, unwrapping
-    a ``torch.compile`` wrapper first.
+    The fine-tuning cookbooks drive the Lightning trainer that ``build_trainer`` returns, whose
+    :class:`BestModelCallback` writes the best checkpoints. This writes the final weights of the live model next to
+    them, in the same self-contained payload, unwrapping a ``torch.compile`` wrapper first.
 
     Args:
         module: Trained module whose ``model`` holds the weights to save.
