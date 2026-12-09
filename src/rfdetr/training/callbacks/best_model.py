@@ -86,7 +86,9 @@ class BestModelCallback(ModelCheckpoint):
 
     When EMA tracking is enabled (``monitor_ema`` set), EMA-named checkpoints are always left on disk for clarity:
     ``checkpoint_best_ema.pth`` (backfilled with the final EMA weights if the EMA metric never improved) and
-    ``last_ema.pth`` (final EMA weights, mirroring ``last.pth`` for the live model).
+    ``last_ema.pth`` (final EMA weights, mirroring ``last.pth`` for the live model). When no epoch past
+    ``skip_best_epochs`` logged the EMA metric, an existing ``checkpoint_best_ema.pth`` is left as it is and, as on the
+    regular track, nothing is promoted to ``checkpoint_best_total.pth``.
 
     Each track only updates when its own monitor key is actually logged that epoch, and the two tracks are
     checked independently.  On non-eval epochs (``eval_interval > 1`` skips COCO eval entirely) both keys are
@@ -164,6 +166,9 @@ class BestModelCallback(ModelCheckpoint):
         self._evaluates_base_model = bool(evaluates_base_model)
         self._run_test = run_test
         self._best_ema: float = 0.0
+        # Whether any epoch past skip_best_epochs logged the EMA monitor. _best_ema stays 0.0 both for a valid zero
+        # score and for no eligible epoch at all; only the second must leave an existing best EMA file alone.
+        self._eligible_ema_seen: bool = False
         self._output_dir = Path(output_dir)
         if isinstance(skip_best_epochs, bool) or not isinstance(skip_best_epochs, int):
             raise TypeError("skip_best_epochs must be a non-negative integer")
@@ -540,18 +545,20 @@ class BestModelCallback(ModelCheckpoint):
     def state_dict(self) -> dict[str, Any]:
         """Return callback state including ``_best_ema``, ``_smoothed_regular``, and ``_best_raw_regular``.
 
-        Extends the parent :class:`~pytorch_lightning.callbacks.ModelCheckpoint` state dict with three extra keys so
-        that ``trainer.fit(ckpt_path=...)`` resumes the EMA high-water mark, the smoothed-metric accumulator, and the
-        raw metric at the smoothed-best epoch from their correct values rather than resetting to ``0.0``.
+        Extends the parent :class:`~pytorch_lightning.callbacks.ModelCheckpoint` state dict with four extra keys so
+        that ``trainer.fit(ckpt_path=...)`` resumes the EMA high-water mark, the smoothed-metric accumulator, the raw
+        metric at the smoothed-best epoch, and whether an eligible EMA epoch was already seen, rather than resetting
+        them.
 
         Returns:
-            State dict with all parent fields plus ``"_best_ema"``, ``"_smoothed_regular"``,
-            and ``"_best_raw_regular"``.
+            State dict with all parent fields plus ``"_best_ema"``, ``"_smoothed_regular"``, ``"_best_raw_regular"``
+            and ``"_eligible_ema_seen"``.
         """
         state = super().state_dict()
         state["_best_ema"] = self._best_ema
         state["_smoothed_regular"] = self._smoothed_regular
         state["_best_raw_regular"] = self._best_raw_regular
+        state["_eligible_ema_seen"] = self._eligible_ema_seen
         return state
 
     def load_state_dict(self, state_dict: dict[str, Any]) -> None:
@@ -560,7 +567,8 @@ class BestModelCallback(ModelCheckpoint):
         Pops ``"_best_ema"``, ``"_smoothed_regular"``, and ``"_best_raw_regular"`` from a shallow copy of *state_dict*
         before delegating to the parent so the parent does not receive unexpected keys.  Each key defaults to ``0.0``
         when absent (e.g. checkpoints saved before these fields were persisted) and is reset to ``0.0`` when the stored
-        value is non-finite.
+        value is non-finite. ``"_eligible_ema_seen"`` is popped too; a checkpoint without it counts an eligible EMA
+        epoch as seen when its restored ``_best_ema`` is positive.
 
         Args:
             state_dict: Callback state dict as produced by :meth:`state_dict`.
@@ -570,6 +578,7 @@ class BestModelCallback(ModelCheckpoint):
         self._best_ema = float(state.pop("_best_ema", 0.0))
         if not math.isfinite(self._best_ema):
             self._best_ema = 0.0
+        self._eligible_ema_seen = bool(state.pop("_eligible_ema_seen", self._best_ema > 0.0))
         self._smoothed_regular = float(state.pop("_smoothed_regular", 0.0))
         if not math.isfinite(self._smoothed_regular):
             self._smoothed_regular = 0.0
@@ -694,6 +703,8 @@ class BestModelCallback(ModelCheckpoint):
 
         # EMA model — custom tracking on top of parent. Independent of the regular-monitor
         # guard above: when the base model is not evaluated this is the only track that runs.
+        if self._monitor_ema is not None and self._monitor_ema in trainer.callback_metrics:
+            self._eligible_ema_seen = True
         if self._monitor_ema is None or not trainer.is_global_zero:
             return
         ema_val = trainer.callback_metrics.get(self._monitor_ema, torch.tensor(0.0)).item()
@@ -836,16 +847,22 @@ class BestModelCallback(ModelCheckpoint):
         if self._monitor_ema is not None:
             self._output_dir.mkdir(parents=True, exist_ok=True)
             ema_state_dict = self._get_ema_model_state_dict(trainer, pl_module)
-            # Only a positive restored or newly recorded score validates an existing best EMA file.
-            if self._best_ema == 0.0 or not ema_path.exists():
+            # Only a positive restored or newly recorded score validates an existing best EMA file. Without any
+            # eligible EMA epoch (all inside skip_best_epochs), an existing file is left alone: this run has no score
+            # to replace it with, and it may hold an earlier best of the same run.
+            no_eligible_epoch_keeps_file = not self._eligible_ema_seen and ema_path.exists()
+            if (self._best_ema == 0.0 and not no_eligible_epoch_keeps_file) or not ema_path.exists():
                 self._write_ema_checkpoint(trainer, pl_module, ema_state_dict, ema_path)
                 logger.info("EMA metric never improved; saved final EMA weights as %s", ema_path.name)
 
         regular_path = Path(self.best_model_path) if self.best_model_path else None
         # EMA owns selection whenever the base model was not evaluated, including a valid zero score. When both tracks
-        # ran, retain the legacy strict comparison so equal scores keep the regular checkpoint.
-        best_is_ema = self._monitor_ema is not None and (
-            not self._evaluates_base_model or self._best_ema > best_regular
+        # ran, retain the legacy strict comparison so equal scores keep the regular checkpoint. Like the regular track,
+        # the EMA track promotes nothing when no epoch was eligible.
+        best_is_ema = (
+            self._monitor_ema is not None
+            and self._eligible_ema_seen
+            and (not self._evaluates_base_model or self._best_ema > best_regular)
         )
         # ``chose_ema`` reflects the source actually copied: EMA can win the comparison yet be
         # unavailable on disk, in which case regular is used and recorded.
