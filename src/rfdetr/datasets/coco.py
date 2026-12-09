@@ -720,8 +720,10 @@ class CocoDetection(torchvision.datasets.CocoDetection):  # type: ignore[misc]
         skip_unreadable: If ``True``, a failed image read is retried, and an image that stays unreadable is replaced
             by the next readable sample, image and annotations together, with an error naming the file logged (see
             :func:`~rfdetr.datasets.io_utils.read_image_or_substitute`).  ``False`` (the default) raises the decoder's
-            ``OSError`` on the first failed read.  Meant for training splits only: a substituted sample is a
-            duplicate, which would distort evaluation.
+            ``OSError`` on the first failed read.  Only an ``OSError`` counts as unreadable: an image above the pixel
+            limit (``PIL.Image.DecompressionBombError``) or one that cannot supply ``num_channels`` channels
+            (``ValueError``) ends the run with or without this option.  Meant for training splits only: a substituted
+            sample is a duplicate, which would distort evaluation.
     """
 
     def __init__(
