@@ -1219,7 +1219,7 @@ class COCOEvalCallback(Callback):
         Recomputed from ``map_per_class``, because ``map`` is the mean over every class carrying ground truth. Falls
         back to that all-class ``map`` when no eligible class has a valid per-class AP, so a monitored metric never
         goes NaN. An empty ``eligible`` set is warned about once per split by :meth:`_warn_if_no_eligible_class`; this
-        method only warns when eligible classes exist but none produced a valid AP (for example with no detections).
+        method only warns when eligible classes exist but none produced a valid AP (a backend's ``-1`` sentinel).
 
         Args:
             metrics: Output of the mAP metric's ``compute()`` (base or EMA).
@@ -1246,8 +1246,7 @@ class COCOEvalCallback(Callback):
         if not values:
             if eligible and is_main_process():
                 logger.warning(
-                    "%s: no valid per-class %smAP for the %d eligible classes (no detections?), falling back to the "
-                    "all-class value",
+                    "%s: no valid per-class %smAP for the %d eligible classes, falling back to the all-class value",
                     split,
                     pfx,
                     len(eligible),
@@ -1278,7 +1277,8 @@ class COCOEvalCallback(Callback):
 
         Returns:
             Summary-table entries keyed by label, plus ``"gated applied"``: ``1.0`` when every logged gated value is a
-            real gated mean, ``0.0`` when any is the all-class fallback (the console header then says so).
+            real gated mean, ``0.0`` when any is the all-class fallback (the console header then says so), and
+            ``"gated no valid AP"``: ``1.0`` when that fallback happened although some class reached the floor.
         """
         overall: dict[str, float] = {}
         variants = [(pfx, "", "mAP")]
@@ -1295,6 +1295,8 @@ class COCOEvalCallback(Callback):
             all_applied = all_applied and applied[0]
             overall[f"gated {label} 50:95"] = gated
         overall["gated applied"] = float(all_applied)
+        # A fallback with eligible classes means they had no valid AP, not that the support floor was unmet.
+        overall["gated no valid AP"] = float(not all_applied and bool(eligible))
         return overall
 
     def _update_agnostic_metric(self, preds: list[dict[str, Tensor]], targets: list[dict[str, Tensor]]) -> None:
@@ -1644,6 +1646,10 @@ class COCOEvalCallback(Callback):
                 ema_gated_applied = ema_gated_applied and self._gated_applied_by_key.get(gated_key, True)
         if "gated mAP 50:95" in overall_ema:
             overall_ema["gated applied"] = float(ema_gated_applied)
+            has_eligible = support_by_cid is not None and any(
+                count >= self._min_class_support for count in support_by_cid.values()
+            )
+            overall_ema["gated no valid AP"] = float(not ema_gated_applied and has_eligible)
 
         ar_pc_key = f"{pfx}mar_{self._max_dets}_per_class"
         ar_by_cid: dict[int, float] = {}
