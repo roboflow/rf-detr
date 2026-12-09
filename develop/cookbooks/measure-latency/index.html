@@ -101,7 +101,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-04T08:34:49">
+  <meta property="article:modified_time" content="2026-12-09T22:14:07">
   
   <script type="application/ld+json">
   {
@@ -116,7 +116,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-04T08:34:49",
+    "dateModified": "2026-12-09T22:14:07",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4103,14 +4103,14 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h1 id="measure-rf-detr-latency-the-fastest-configuration-on-your-hardware">Measure RF-DETR Latency: The Fastest Configuration on Your Hardware<a class="anchor-link" href="#measure-rf-detr-latency-the-fastest-configuration-on-your-hardware">¶</a></h1><p><a href="https://colab.research.google.com/github/roboflow/rf-detr/blob/develop/docs/cookbooks/measure-latency.ipynb"><img alt="Open In Colab" src="https://colab.research.google.com/assets/colab-badge.svg"/></a></p>
-<p>Time every current pretrained RF-DETR checkpoint at batch 1 through <code>RFDETRInference.predict</code>, try each runtime configuration the selected hardware supports and keep the fastest one per model. The accuracy cookbook scores fixed precisions (PyTorch FP32, TensorRT FP16 and INT8) to show what each precision costs in AP; this notebook answers a different question, how fast can this model go on this hardware, so the winning configuration can differ per model and per device.</p>
+<p>Time every current pretrained RF-DETR checkpoint (the Plus models only once you accept their license below) at batch 1 through <code>RFDETRInference.predict</code>, try each runtime configuration the selected hardware supports and keep the fastest one per model. The accuracy cookbook scores fixed precisions (PyTorch FP32, TensorRT FP16 and INT8) to show what each precision costs in AP; this notebook answers a different question, how fast can this model go on this hardware, so the winning configuration can differ per model and per device.</p>
 <ul>
 <li>The measurement is end to end: preprocessing, the forward pass, postprocessing and, for segmentation, decoding the masks on the host. It is not the model-only latency of the Benchmarks page.</li>
 <li>Every call uses the default <code>threshold=0.5</code> on <code>NUM_IMAGES</code> COCO val2017 images, each predicted once in the same order for every configuration. Latency is reported as the median call time with its 95th percentile, because one slow call (OS jitter, throttling) moves a mean but not a median.</li>
 <li>Nothing is detected or substituted for you. You choose <code>HARDWARE</code>; a missing device, package or runtime stops the notebook, and every predictor is checked against the runtime its configuration names before it is timed.</li>
-<li>This notebook does not score accuracy. Static ONNX and OpenVINO INT8 were never scored on the PE-Core-T models (Atto, Femto and Pico), so those never try them; their TensorRT INT8 engines keep the MLPs of the first six backbone blocks in FP16 and are timed, and the AP columns of the Run pages score them. The compact CPU ONNX export (<code>onnx-compact</code>) is timed for those three models, and the accuracy cookbook scores it.</li>
+<li>This notebook does not score accuracy. Static ONNX and OpenVINO INT8 were never scored on the PE-Core-T models (Atto, Femto and Pico), so those never try them. Their TensorRT INT8 engines are timed: they keep the MLPs of the first six backbone blocks in FP16, and also the fused <code>qkv</code> projection of every block whose attention runs in FP16. The AP columns of the Run pages scored these engines before that <code>qkv</code> change and were not scored again, so score the engines you build with the accuracy cookbook before you rely on them. The compact CPU ONNX export (<code>onnx-compact</code>) is timed for those three models, and the accuracy cookbook scores it.</li>
 </ul>
-<h2 id="choose-the-hardware-and-install">Choose the hardware and install<a class="anchor-link" href="#choose-the-hardware-and-install">¶</a></h2><p><code>HARDWARE</code> selects the runtimes to install and the configurations to try: <code>cuda</code> (NVIDIA GPU: PyTorch with a CUDA graph and TensorRT engines), <code>apple</code> (Apple Silicon: PyTorch on MPS and CoreML) or <code>cpu</code> (ONNX Runtime and OpenVINO on the CPU, plus PyTorch on the CPU). Set it before installing and restart the kernel after the install, so the recorded package versions are the ones in use; then run the cells again from the top.</p>
+<h2 id="choose-the-hardware-and-install">Choose the hardware and install<a class="anchor-link" href="#choose-the-hardware-and-install">¶</a></h2><p><code>HARDWARE</code> selects the runtimes to install and the configurations to try: <code>cuda</code> (NVIDIA GPU: PyTorch with a CUDA graph and TensorRT engines), <code>apple</code> (Apple Silicon: PyTorch on MPS and CoreML) or <code>cpu</code> (ONNX Runtime and OpenVINO on the CPU, plus PyTorch on the CPU). Set it before installing and restart the kernel after the install, so the recorded package versions are the ones in use; then run the cells again from the top. <code>cpu</code> names the host CPU from <code>/proc/cpuinfo</code> on Linux or <code>sysctl</code> on macOS, so it stops before the install on Windows, which has neither, and after the install on a Linux host whose <code>/proc/cpuinfo</code> lists no model name, such as an ARM host. The published CPU run used a Colab x86 Linux host.</p>
 </div>
 </div>
 </div>
@@ -4133,17 +4133,25 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">HARDWARE</span> <span class="o">=</span> <span class="s2">"cuda"</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">platform</span>
+
+<span class="n">HARDWARE</span> <span class="o">=</span> <span class="s2">"cuda"</span>
 <span class="n">INSTALL_EXTRAS</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"cuda"</span><span class="p">:</span> <span class="s2">"plus,tensorrt"</span><span class="p">,</span> <span class="s2">"apple"</span><span class="p">:</span> <span class="s2">"plus,coreml"</span><span class="p">,</span> <span class="s2">"cpu"</span><span class="p">:</span> <span class="s2">"plus,onnx,openvino"</span><span class="p">}</span>
 <span class="c1"># OpenVINO INT8 needs nncf, the CPU thread count comes from psutil, and the compact ONNX export needs the packages of `rfdetr_plus[onnx]` 1.3 or newer.</span>
 <span class="n">INSTALL_PACKAGES</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"cuda"</span><span class="p">:</span> <span class="s2">""</span><span class="p">,</span> <span class="s2">"apple"</span><span class="p">:</span> <span class="s2">""</span><span class="p">,</span> <span class="s2">"cpu"</span><span class="p">:</span> <span class="s2">"nncf psutil 'rfdetr_plus[onnx]&gt;=1.3,&lt;2'"</span><span class="p">}</span>
 <span class="k">assert</span> <span class="n">HARDWARE</span> <span class="ow">in</span> <span class="n">INSTALL_EXTRAS</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"HARDWARE must be one of </span><span class="si">{</span><span class="nb">tuple</span><span class="p">(</span><span class="n">INSTALL_EXTRAS</span><span class="p">)</span><span class="si">}</span><span class="s2">, got </span><span class="si">{</span><span class="n">HARDWARE</span><span class="si">!r}</span><span class="s2">."</span>
+<span class="c1"># The CPU run names its host from /proc/cpuinfo or sysctl and Windows has neither, so stop before installing.</span>
+<span class="k">assert</span> <span class="n">HARDWARE</span> <span class="o">!=</span> <span class="s2">"cpu"</span> <span class="ow">or</span> <span class="n">platform</span><span class="o">.</span><span class="n">system</span><span class="p">()</span> <span class="o">!=</span> <span class="s2">"Windows"</span><span class="p">,</span> <span class="s2">"HARDWARE = 'cpu' needs Linux or macOS."</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-1">HARDWARE = "cuda"
+<div class="clipboard-copy-txt" id="cell-1">import platform
+
+HARDWARE = "cuda"
 INSTALL_EXTRAS = {"cuda": "plus,tensorrt", "apple": "plus,coreml", "cpu": "plus,onnx,openvino"}
 # OpenVINO INT8 needs nncf, the CPU thread count comes from psutil, and the compact ONNX export needs the packages of `rfdetr_plus[onnx]` 1.3 or newer.
 INSTALL_PACKAGES = {"cuda": "", "apple": "", "cpu": "nncf psutil 'rfdetr_plus[onnx]&gt;=1.3,&lt;2'"}
-assert HARDWARE in INSTALL_EXTRAS, f"HARDWARE must be one of {tuple(INSTALL_EXTRAS)}, got {HARDWARE!r}."</div>
+assert HARDWARE in INSTALL_EXTRAS, f"HARDWARE must be one of {tuple(INSTALL_EXTRAS)}, got {HARDWARE!r}."
+# The CPU run names its host from /proc/cpuinfo or sysctl and Windows has neither, so stop before installing.
+assert HARDWARE != "cpu" or platform.system() != "Windows", "HARDWARE = 'cpu' needs Linux or macOS."</div>
 </div>
 </div>
 </div>
@@ -4168,9 +4176,11 @@ assert HARDWARE in INSTALL_EXTRAS, f"HARDWARE must be one of {tuple(INSTALL_EXTR
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="err">!</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="o">-</span><span class="n">U</span> <span class="s2">"rfdetr[</span><span class="si">{INSTALL_EXTRAS[HARDWARE]}</span><span class="s2">]"</span> <span class="p">{</span><span class="n">INSTALL_PACKAGES</span><span class="p">[</span><span class="n">HARDWARE</span><span class="p">]}</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="c1"># pandas builds the result tables, and not every runtime extra installs it.</span>
+<span class="o">%</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="o">-</span><span class="n">U</span> <span class="s2">"rfdetr[</span><span class="si">{INSTALL_EXTRAS[HARDWARE]}</span><span class="s2">]"</span> <span class="n">pandas</span> <span class="p">{</span><span class="n">INSTALL_PACKAGES</span><span class="p">[</span><span class="n">HARDWARE</span><span class="p">]}</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-2">!pip install -q -U "rfdetr[{INSTALL_EXTRAS[HARDWARE]}]" {INSTALL_PACKAGES[HARDWARE]}</div>
+<div class="clipboard-copy-txt" id="cell-2"># pandas builds the result tables, and not every runtime extra installs it.
+%pip install -q -U "rfdetr[{INSTALL_EXTRAS[HARDWARE]}]" pandas {INSTALL_PACKAGES[HARDWARE]}</div>
 </div>
 </div>
 </div>
@@ -4221,7 +4231,7 @@ assert HARDWARE in INSTALL_EXTRAS, f"HARDWARE must be one of {tuple(INSTALL_EXTR
 <span class="kn">import</span><span class="w"> </span><span class="nn">rfdetr_plus</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">IPython.display</span><span class="w"> </span><span class="kn">import</span> <span class="n">display</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">PIL</span><span class="w"> </span><span class="kn">import</span> <span class="n">Image</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">PIL</span><span class="w"> </span><span class="kn">import</span> <span class="n">Image</span><span class="p">,</span> <span class="n">ImageOps</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">tqdm.auto</span><span class="w"> </span><span class="kn">import</span> <span class="n">tqdm</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">rfdetr</span>
@@ -4259,7 +4269,7 @@ import pandas as pd
 import rfdetr_plus
 import torch
 from IPython.display import display
-from PIL import Image
+from PIL import Image, ImageOps
 from tqdm.auto import tqdm
 
 import rfdetr
@@ -4293,9 +4303,9 @@ warnings.filterwarnings("ignore", category=torch.jit.TracerWarning)</div>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="select-the-checkpoints-and-configurations">Select the checkpoints and configurations<a class="anchor-link" href="#select-the-checkpoints-and-configurations">¶</a></h2><p>A configuration is one way to run a model, named <code>&lt;runtime&gt;-&lt;precision&gt;</code>; a PyTorch name also carries its compile backend, and <code>-graph</code> replays a TensorRT engine as a CUDA graph through the <code>cuda_graph</code> runtime option. Every export is a static batch-1 artifact. <code>onnx-compact</code> is the calibration-free compact CPU export of Atto, Femto and Pico (<code>export_cpu_onnx</code>); it exists only for those three models and is not the static QDQ INT8 model of <code>onnx-int8</code>.</p>
+<h2 id="select-the-checkpoints-and-configurations">Select the checkpoints and configurations<a class="anchor-link" href="#select-the-checkpoints-and-configurations">¶</a></h2><p>A configuration is one way to run a model, named <code>&lt;runtime&gt;-&lt;precision&gt;</code>; a PyTorch name also carries its compile backend, and <code>-graph</code> replays a TensorRT engine as a CUDA graph through the <code>cuda_graph</code> runtime option. Every export is a static batch-1 artifact. <code>onnx-compact</code> is the calibration-free compact CPU export of Atto, Femto and Pico (<code>export_cpu_onnx</code>); it exists only for those three models and is not the static QDQ INT8 model of <code>onnx-int8</code>. <code>openvino-fp16</code> stores the IR weights in FP16 (<code>openvino_precision="float16"</code>), while <code>RFDETRInference</code> still asks the OpenVINO CPU plugin to compute in FP32, so it differs from <code>openvino-fp32</code> in how the weights are stored, not in the precision of the arithmetic.</p>
 <blockquote>
-<p><strong>Note:</strong> PML 1.0 covers the Plus detection models (Atto, Femto, Pico, XLarge and 2XLarge): commercial use is included when you deploy on Roboflow, and commercial self-hosting requires the Enterprise add-on. Apache 2.0 covers the package, Nano–Large detection, every Seg size and Keypoint: commercial, closed-source and self-hosted use is included without a license fee or an obligation to open-source your code. Keep <code>ACCEPT_PLATFORM_MODEL_LICENSE = True</code> only if you accept the Plus model terms; set it to <code>False</code> to time the Apache 2.0 models alone.</p>
+<p><strong>Note:</strong> PML 1.0 covers the Plus detection models (Atto, Femto, Pico, XLarge and 2XLarge): commercial use is included when you deploy on Roboflow, and commercial self-hosting requires the Enterprise add-on. Apache 2.0 covers the package, Nano–Large detection, every Seg size and Keypoint: commercial, closed-source and self-hosted use is included without a license fee or an obligation to open-source your code. By default the notebook times the Apache 2.0 models alone; set <code>ACCEPT_PLATFORM_MODEL_LICENSE = True</code> only if you accept the Plus model terms, to time the Plus models too.</p>
 </blockquote>
 </div>
 </div>
@@ -4333,7 +4343,7 @@ warnings.filterwarnings("ignore", category=torch.jit.TracerWarning)</div>
     <span class="s2">"RFDETRKeypointPreview"</span><span class="p">,</span>
 <span class="p">)</span>
 <span class="n">PLUS_MODELS</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"RFDETRAtto"</span><span class="p">,</span> <span class="s2">"RFDETRFemto"</span><span class="p">,</span> <span class="s2">"RFDETRPico"</span><span class="p">,</span> <span class="s2">"RFDETRXLarge"</span><span class="p">,</span> <span class="s2">"RFDETR2XLarge"</span><span class="p">)</span>
-<span class="n">ACCEPT_PLATFORM_MODEL_LICENSE</span> <span class="o">=</span> <span class="kc">True</span>
+<span class="n">ACCEPT_PLATFORM_MODEL_LICENSE</span> <span class="o">=</span> <span class="kc">False</span>
 <span class="k">if</span> <span class="n">ACCEPT_PLATFORM_MODEL_LICENSE</span><span class="p">:</span>
     <span class="n">MODELS</span> <span class="o">+=</span> <span class="n">PLUS_MODELS</span>
 <span class="c1"># Static ONNX and OpenVINO INT8 of the PE-Core-T models were not scored for accuracy, so no such configuration is timed</span>
@@ -4395,7 +4405,7 @@ warnings.filterwarnings("ignore", category=torch.jit.TracerWarning)</div>
     "RFDETRKeypointPreview",
 )
 PLUS_MODELS = ("RFDETRAtto", "RFDETRFemto", "RFDETRPico", "RFDETRXLarge", "RFDETR2XLarge")
-ACCEPT_PLATFORM_MODEL_LICENSE = True
+ACCEPT_PLATFORM_MODEL_LICENSE = False
 if ACCEPT_PLATFORM_MODEL_LICENSE:
     MODELS += PLUS_MODELS
 # Static ONNX and OpenVINO INT8 of the PE-Core-T models were not scored for accuracy, so no such configuration is timed
@@ -4502,7 +4512,7 @@ assert HARDWARE != "apple" or torch.backends.mps.is_available(), "HARDWARE = 'ap
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>On the CPU the thread count decides the result, so pin it to the logical core count for every runtime: PyTorch through <code>torch.set_num_threads</code>, and ONNX Runtime and OpenVINO through the <code>num_threads</code> key of their <code>runtime_options</code>. Without the pin PyTorch, OpenVINO and the TFLite family pick their own defaults, which are not the logical core count and can leave the hyperthread siblings idle (4 of 8 on the usual Colab x86 machine); <code>RFDETRInference</code> itself already sizes the ONNX Runtime pool to every logical core, and the explicit key keeps that visible. OpenVINO takes the count as <code>INFERENCE_NUM_THREADS</code>, which overrides its own default and its performance hint, and the notebook also sets <code>ENABLE_HYPER_THREADING</code> because OpenVINO chooses that itself when it is unset. A host that does not report its logical cores stops the notebook rather than guessing.</p>
+<p>On the CPU the thread count decides the result, so pin it to the logical core count for every runtime: PyTorch through <code>torch.set_num_threads</code>, and ONNX Runtime and OpenVINO through the <code>num_threads</code> key of their <code>runtime_options</code>. Without the pin PyTorch, OpenVINO and the TFLite family pick their own defaults, which are not the logical core count and can leave the hyperthread siblings idle (4 of 8 on the usual Colab x86 machine); <code>RFDETRInference</code> itself already sizes the ONNX Runtime pool to every logical core, and the explicit key keeps that visible. OpenVINO takes the count as <code>INFERENCE_NUM_THREADS</code>, which overrides its own default and its performance hint; <code>build_predictor</code> reads back the count OpenVINO granted and stops the run if it differs, and the notebook also sets <code>ENABLE_HYPER_THREADING</code> because OpenVINO chooses that itself when it is unset. A host that does not report its logical cores stops the notebook rather than guessing.</p>
 </div>
 </div>
 </div>
@@ -4566,7 +4576,7 @@ print(f"CPU threads: {CPU_THREADS}")</div>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="prepare-the-images">Prepare the images<a class="anchor-link" href="#prepare-the-images">¶</a></h2><p>Fetch the annotation archive and the <code>NUM_IMAGES</code> val2017 images selected by a fixed seed; images already on disk, for example from the accuracy cookbook, are reused. The annotation archive also carries the train2017 file list the INT8 calibration needs.</p>
+<h2 id="prepare-the-images">Prepare the images<a class="anchor-link" href="#prepare-the-images">¶</a></h2><p>Fetch the annotation archive and the <code>NUM_IMAGES</code> val2017 images selected by a fixed seed; images already on disk, for example from the accuracy cookbook, are reused. Each image is turned upright by its EXIF orientation, as <code>predict</code> does with an image file, so the timed pixels are the ones a file path would give. The annotation archive also carries the train2017 file list the INT8 calibration needs.</p>
 </div>
 </div>
 </div>
@@ -4590,7 +4600,10 @@ print(f"CPU threads: {CPU_THREADS}")</div>
 </clipboard-copy>
 </div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="n">subset</span> <span class="o">=</span> <span class="n">fetch_coco_val2017</span><span class="p">(</span><span class="n">COCO_ROOT</span><span class="p">,</span> <span class="n">n_images</span><span class="o">=</span><span class="n">NUM_IMAGES</span><span class="p">)</span>
-<span class="n">images</span> <span class="o">=</span> <span class="p">[</span><span class="n">Image</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">subset</span><span class="o">.</span><span class="n">images_dir</span> <span class="o">/</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">image_id</span><span class="si">:</span><span class="s2">012d</span><span class="si">}</span><span class="s2">.jpg"</span><span class="p">)</span><span class="o">.</span><span class="n">convert</span><span class="p">(</span><span class="s2">"RGB"</span><span class="p">)</span> <span class="k">for</span> <span class="n">image_id</span> <span class="ow">in</span> <span class="n">subset</span><span class="o">.</span><span class="n">image_ids</span><span class="p">]</span>
+<span class="n">images</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="n">ImageOps</span><span class="o">.</span><span class="n">exif_transpose</span><span class="p">(</span><span class="n">Image</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">subset</span><span class="o">.</span><span class="n">images_dir</span> <span class="o">/</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">image_id</span><span class="si">:</span><span class="s2">012d</span><span class="si">}</span><span class="s2">.jpg"</span><span class="p">))</span><span class="o">.</span><span class="n">convert</span><span class="p">(</span><span class="s2">"RGB"</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">image_id</span> <span class="ow">in</span> <span class="n">subset</span><span class="o">.</span><span class="n">image_ids</span>
+<span class="p">]</span>
 <span class="n">image_digest</span> <span class="o">=</span> <span class="n">hashlib</span><span class="o">.</span><span class="n">sha256</span><span class="p">()</span>
 <span class="k">for</span> <span class="n">image</span> <span class="ow">in</span> <span class="n">images</span><span class="p">:</span>
     <span class="n">image_digest</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">image</span><span class="o">.</span><span class="n">size</span><span class="p">)</span><span class="o">.</span><span class="n">encode</span><span class="p">())</span>
@@ -4598,7 +4611,10 @@ print(f"CPU threads: {CPU_THREADS}")</div>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Timing with </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">images</span><span class="p">)</span><span class="si">}</span><span class="s2"> val2017 images, each predicted once in a fixed order."</span><span class="p">)</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-7">subset = fetch_coco_val2017(COCO_ROOT, n_images=NUM_IMAGES)
-images = [Image.open(subset.images_dir / f"{image_id:012d}.jpg").convert("RGB") for image_id in subset.image_ids]
+images = [
+    ImageOps.exif_transpose(Image.open(subset.images_dir / f"{image_id:012d}.jpg")).convert("RGB")
+    for image_id in subset.image_ids
+]
 image_digest = hashlib.sha256()
 for image in images:
     image_digest.update(str(image.size).encode())
@@ -4616,7 +4632,7 @@ print(f"Timing with {len(images)} val2017 images, each predicted once in a fixed
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="record-provenance-and-resume-completed-runs">Record provenance and resume completed runs<a class="anchor-link" href="#record-provenance-and-resume-completed-runs">¶</a></h2><p>Record the hardware, the device name, the installed Git commit when available and the version of every package the selected runtimes need once; a package that is not installed stops the notebook. Resume identifies a row by model, configuration, recorded software and hardware provenance, and a fingerprint of the model, source and calibration inputs. A changed input is measured again.</p>
+<h2 id="record-provenance-and-resume-completed-runs">Record provenance and resume completed runs<a class="anchor-link" href="#record-provenance-and-resume-completed-runs">¶</a></h2><p>Record the hardware, the device name, the host CPU, the runtime options, the installed Git commit when available and the version of every package the selected runtimes need once; a package that is not installed stops the notebook. Resume identifies a row by model, configuration, recorded software and hardware provenance, and a fingerprint of the model, source and calibration inputs. A changed input is measured again. A CUDA host that does not report its CPU model (Windows, or Linux whose <code>/proc/cpuinfo</code> lists no model name) cannot tell its saved rows from another host's, so it resumes none and measures every run again.</p>
 </div>
 </div>
 </div>
@@ -4686,10 +4702,14 @@ assert HARDWARE == "cuda" or cpu != _UNKNOWN_CPU_BRAND, (
     <span class="s2">"apple"</span><span class="p">:</span> <span class="k">lambda</span><span class="p">:</span> <span class="sa">f</span><span class="s2">"apple: </span><span class="si">{</span><span class="n">cpu</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
     <span class="s2">"cpu"</span><span class="p">:</span> <span class="k">lambda</span><span class="p">:</span> <span class="sa">f</span><span class="s2">"cpu: </span><span class="si">{</span><span class="n">cpu</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
 <span class="p">}[</span><span class="n">HARDWARE</span><span class="p">]()</span>
+<span class="c1"># The host CPU does the pre- and postprocessing and the runtime options configure the predictor, so a row</span>
+<span class="c1"># records both and a change to either is measured again.</span>
 <span class="n">provenance</span> <span class="o">=</span> <span class="p">{</span>
     <span class="s2">"hardware"</span><span class="p">:</span> <span class="n">HARDWARE</span><span class="p">,</span>
     <span class="s2">"device"</span><span class="p">:</span> <span class="n">device</span><span class="p">,</span>
+    <span class="s2">"host_cpu"</span><span class="p">:</span> <span class="n">cpu</span><span class="p">,</span>
     <span class="s2">"cpu_threads"</span><span class="p">:</span> <span class="n">CPU_THREADS</span><span class="p">,</span>
+    <span class="s2">"runtime_options"</span><span class="p">:</span> <span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">RUNTIME_OPTIONS</span><span class="p">,</span> <span class="n">sort_keys</span><span class="o">=</span><span class="kc">True</span><span class="p">),</span>
     <span class="s2">"n_images"</span><span class="p">:</span> <span class="n">NUM_IMAGES</span><span class="p">,</span>
     <span class="s2">"images_sha256"</span><span class="p">:</span> <span class="n">image_digest</span><span class="o">.</span><span class="n">hexdigest</span><span class="p">(),</span>
     <span class="s2">"rfdetr_version"</span><span class="p">:</span> <span class="n">importlib</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">version</span><span class="p">(</span><span class="s2">"rfdetr"</span><span class="p">),</span>
@@ -4714,10 +4734,14 @@ device = {
     "apple": lambda: f"apple: {cpu}",
     "cpu": lambda: f"cpu: {cpu}",
 }[HARDWARE]()
+# The host CPU does the pre- and postprocessing and the runtime options configure the predictor, so a row
+# records both and a change to either is measured again.
 provenance = {
     "hardware": HARDWARE,
     "device": device,
+    "host_cpu": cpu,
     "cpu_threads": CPU_THREADS,
+    "runtime_options": json.dumps(RUNTIME_OPTIONS, sort_keys=True),
     "n_images": NUM_IMAGES,
     "images_sha256": image_digest.hexdigest(),
     "rfdetr_version": importlib.metadata.version("rfdetr"),
@@ -4739,7 +4763,7 @@ print(json.dumps(provenance, indent=2))</div>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>Cached exports and resumed measurements are bound to the installed RF-DETR source, model weights, calibration files and export settings. Each model and configuration has its own directory, so changes produce fresh artifacts rather than silently reusing old ones.</p>
+<p>Cached exports and resumed measurements are bound to the installed RF-DETR source, model weights, calibration files and export settings. Each model and configuration has its own directory, so changes produce fresh artifacts rather than silently reusing old ones. Runtime options configure the predictor, not the export, so a changed option measures again with the cached artifacts.</p>
 </div>
 </div>
 </div>
@@ -4830,23 +4854,71 @@ def resume_key(row: dict[str, Any]) -&gt; tuple[Any, ...]:
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">WORK_DIR</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-<span class="n">rows</span> <span class="o">=</span> <span class="p">(</span>
-    <span class="p">[</span><span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">line</span><span class="p">)</span> <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">RESULTS_PATH</span><span class="o">.</span><span class="n">read_text</span><span class="p">()</span><span class="o">.</span><span class="n">splitlines</span><span class="p">()</span> <span class="k">if</span> <span class="n">line</span><span class="o">.</span><span class="n">strip</span><span class="p">()]</span>
-    <span class="k">if</span> <span class="n">RESULTS_PATH</span><span class="o">.</span><span class="n">exists</span><span class="p">()</span>
-    <span class="k">else</span> <span class="p">[]</span>
-<span class="p">)</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">is_whole_row</span><span class="p">(</span><span class="n">line</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Whether ``line`` holds one complete JSON row, as a write stopped right before its newline leaves it."""</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">return</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">line</span><span class="p">),</span> <span class="nb">dict</span><span class="p">)</span>
+    <span class="k">except</span> <span class="ne">ValueError</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">False</span>
+
+
+<span class="n">WORK_DIR</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">data</span> <span class="o">=</span> <span class="n">RESULTS_PATH</span><span class="o">.</span><span class="n">read_bytes</span><span class="p">()</span> <span class="k">if</span> <span class="n">RESULTS_PATH</span><span class="o">.</span><span class="n">exists</span><span class="p">()</span> <span class="k">else</span> <span class="sa">b</span><span class="s2">""</span>
+<span class="c1"># Every row is written with its newline, so bytes after the last newline come from a write that a dying kernel</span>
+<span class="c1"># stopped. A whole row there only lacks its newline, so it gets one. Anything else is cut off in place, which</span>
+<span class="c1"># never touches the rows before it, even if this repair is interrupted too; its run is measured again.</span>
+<span class="n">saved</span> <span class="o">=</span> <span class="n">data</span><span class="p">[:</span> <span class="n">data</span><span class="o">.</span><span class="n">rfind</span><span class="p">(</span><span class="sa">b</span><span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span><span class="p">]</span>
+<span class="n">tail</span> <span class="o">=</span> <span class="n">data</span><span class="p">[</span><span class="nb">len</span><span class="p">(</span><span class="n">saved</span><span class="p">)</span> <span class="p">:]</span>
+<span class="k">if</span> <span class="n">tail</span> <span class="ow">and</span> <span class="n">is_whole_row</span><span class="p">(</span><span class="n">tail</span><span class="p">):</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Adding the missing newline to the last row of </span><span class="si">{</span><span class="n">RESULTS_PATH</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
+    <span class="k">with</span> <span class="n">RESULTS_PATH</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="s2">"ab"</span><span class="p">)</span> <span class="k">as</span> <span class="n">handle</span><span class="p">:</span>
+        <span class="n">handle</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="sa">b</span><span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>
+    <span class="n">saved</span> <span class="o">=</span> <span class="n">data</span> <span class="o">+</span> <span class="sa">b</span><span class="s2">"</span><span class="se">\n</span><span class="s2">"</span>
+<span class="k">elif</span> <span class="n">tail</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Dropping the unfinished last row of </span><span class="si">{</span><span class="n">RESULTS_PATH</span><span class="si">}</span><span class="s2">; its run is measured again."</span><span class="p">)</span>
+    <span class="k">with</span> <span class="n">RESULTS_PATH</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="s2">"r+b"</span><span class="p">)</span> <span class="k">as</span> <span class="n">handle</span><span class="p">:</span>
+        <span class="n">handle</span><span class="o">.</span><span class="n">truncate</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">saved</span><span class="p">))</span>
+<span class="k">if</span> <span class="n">cpu</span> <span class="o">==</span> <span class="n">_UNKNOWN_CPU_BRAND</span><span class="p">:</span>
+    <span class="c1"># A host that does not name its CPU cannot tell its own rows from another host's, so it resumes none.</span>
+    <span class="n">rows</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"The host CPU is unknown, so no row of </span><span class="si">{</span><span class="n">RESULTS_PATH</span><span class="si">}</span><span class="s2"> is resumed; every run is measured again."</span><span class="p">)</span>
+<span class="k">else</span><span class="p">:</span>
+    <span class="n">rows</span> <span class="o">=</span> <span class="p">[</span><span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">line</span><span class="p">)</span> <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">saved</span><span class="o">.</span><span class="n">splitlines</span><span class="p">()</span> <span class="k">if</span> <span class="n">line</span><span class="o">.</span><span class="n">strip</span><span class="p">()]</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Loaded </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span><span class="si">}</span><span class="s2"> completed measurements from </span><span class="si">{</span><span class="n">RESULTS_PATH</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
 <span class="n">completed</span> <span class="o">=</span> <span class="p">{</span><span class="n">resume_key</span><span class="p">(</span><span class="n">row</span><span class="p">)</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">}</span>
-<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Loaded </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span><span class="si">}</span><span class="s2"> completed measurements from </span><span class="si">{</span><span class="n">RESULTS_PATH</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-12">WORK_DIR.mkdir(parents=True, exist_ok=True)
-rows = (
-    [json.loads(line) for line in RESULTS_PATH.read_text().splitlines() if line.strip()]
-    if RESULTS_PATH.exists()
-    else []
-)
-completed = {resume_key(row) for row in rows}
-print(f"Loaded {len(rows)} completed measurements from {RESULTS_PATH}.")</div>
+<div class="clipboard-copy-txt" id="cell-12">def is_whole_row(line: bytes) -&gt; bool:
+    """Whether ``line`` holds one complete JSON row, as a write stopped right before its newline leaves it."""
+    try:
+        return isinstance(json.loads(line), dict)
+    except ValueError:
+        return False
+
+
+WORK_DIR.mkdir(parents=True, exist_ok=True)
+data = RESULTS_PATH.read_bytes() if RESULTS_PATH.exists() else b""
+# Every row is written with its newline, so bytes after the last newline come from a write that a dying kernel
+# stopped. A whole row there only lacks its newline, so it gets one. Anything else is cut off in place, which
+# never touches the rows before it, even if this repair is interrupted too; its run is measured again.
+saved = data[: data.rfind(b"\n") + 1]
+tail = data[len(saved) :]
+if tail and is_whole_row(tail):
+    print(f"Adding the missing newline to the last row of {RESULTS_PATH}.")
+    with RESULTS_PATH.open("ab") as handle:
+        handle.write(b"\n")
+    saved = data + b"\n"
+elif tail:
+    print(f"Dropping the unfinished last row of {RESULTS_PATH}; its run is measured again.")
+    with RESULTS_PATH.open("r+b") as handle:
+        handle.truncate(len(saved))
+if cpu == _UNKNOWN_CPU_BRAND:
+    # A host that does not name its CPU cannot tell its own rows from another host's, so it resumes none.
+    rows = []
+    print(f"The host CPU is unknown, so no row of {RESULTS_PATH} is resumed; every run is measured again.")
+else:
+    rows = [json.loads(line) for line in saved.splitlines() if line.strip()]
+    print(f"Loaded {len(rows)} completed measurements from {RESULTS_PATH}.")
+completed = {resume_key(row) for row in rows}</div>
 </div>
 </div>
 </div>
@@ -4890,7 +4962,7 @@ print(f"Loaded {len(rows)} completed measurements from {RESULTS_PATH}.")</div>
     <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">calibration_names</span><span class="p">:</span>
         <span class="n">destination</span> <span class="o">=</span> <span class="n">_coco_image_path</span><span class="p">(</span><span class="n">CALIBRATION_DIR</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">destination</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
-            <span class="n">_download</span><span class="p">(</span><span class="s2">"http://images.cocodataset.org/train2017/"</span> <span class="o">+</span> <span class="n">quote</span><span class="p">(</span><span class="n">name</span><span class="p">),</span> <span class="n">destination</span><span class="p">)</span>
+            <span class="n">_download</span><span class="p">(</span><span class="s2">"https://s3.amazonaws.com/images.cocodataset.org/train2017/"</span> <span class="o">+</span> <span class="n">quote</span><span class="p">(</span><span class="n">name</span><span class="p">),</span> <span class="n">destination</span><span class="p">)</span>
     <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Calibration: </span><span class="si">{</span><span class="n">NUM_CALIB</span><span class="si">}</span><span class="s2"> train2017 images in </span><span class="si">{</span><span class="n">CALIBRATION_DIR</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
 <span class="k">else</span><span class="p">:</span>
     <span class="nb">print</span><span class="p">(</span><span class="s2">"No INT8 configuration for this hardware; calibration images are not needed."</span><span class="p">)</span>
@@ -4903,7 +4975,7 @@ if any("int8" in config for config in CONFIGS):
     for name in calibration_names:
         destination = _coco_image_path(CALIBRATION_DIR, name)
         if not destination.exists():
-            _download("http://images.cocodataset.org/train2017/" + quote(name), destination)
+            _download("https://s3.amazonaws.com/images.cocodataset.org/train2017/" + quote(name), destination)
     print(f"Calibration: {NUM_CALIB} train2017 images in {CALIBRATION_DIR}.")
 else:
     print("No INT8 configuration for this hardware; calibration images are not needed.")</div>
@@ -4945,7 +5017,9 @@ else:
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">artifact_signature</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="n">RFDETR</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Bind cached exports and measurements to model weights, source, and calibration inputs."""</span>
     <span class="n">digest</span> <span class="o">=</span> <span class="n">hashlib</span><span class="o">.</span><span class="n">sha256</span><span class="p">()</span>
-    <span class="n">digest</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">({</span><span class="o">**</span><span class="n">provenance</span><span class="p">,</span> <span class="s2">"num_calib"</span><span class="p">:</span> <span class="n">NUM_CALIB</span><span class="p">,</span> <span class="s2">"warmup"</span><span class="p">:</span> <span class="n">NUM_WARMUP</span><span class="p">},</span> <span class="n">sort_keys</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">encode</span><span class="p">())</span>
+    <span class="c1"># Runtime options configure the predictor, not the export; the resume key records them through `provenance`.</span>
+    <span class="n">settings</span> <span class="o">=</span> <span class="p">{</span><span class="n">field</span><span class="p">:</span> <span class="n">value</span> <span class="k">for</span> <span class="n">field</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">provenance</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="n">field</span> <span class="o">!=</span> <span class="s2">"runtime_options"</span><span class="p">}</span>
+    <span class="n">digest</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">({</span><span class="o">**</span><span class="n">settings</span><span class="p">,</span> <span class="s2">"num_calib"</span><span class="p">:</span> <span class="n">NUM_CALIB</span><span class="p">,</span> <span class="s2">"warmup"</span><span class="p">:</span> <span class="n">NUM_WARMUP</span><span class="p">},</span> <span class="n">sort_keys</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">encode</span><span class="p">())</span>
     <span class="k">for</span> <span class="n">package</span> <span class="ow">in</span> <span class="p">(</span><span class="n">rfdetr</span><span class="p">,</span> <span class="n">rfdetr_plus</span><span class="p">):</span>
         <span class="n">root</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">package</span><span class="o">.</span><span class="vm">__file__</span><span class="p">)</span><span class="o">.</span><span class="n">parent</span>
         <span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">root</span><span class="o">.</span><span class="n">rglob</span><span class="p">(</span><span class="s2">"*.py"</span><span class="p">)):</span>
@@ -4980,7 +5054,9 @@ else:
 <div class="clipboard-copy-txt" id="cell-14">def artifact_signature(model: RFDETR) -&gt; str:
     """Bind cached exports and measurements to model weights, source, and calibration inputs."""
     digest = hashlib.sha256()
-    digest.update(json.dumps({**provenance, "num_calib": NUM_CALIB, "warmup": NUM_WARMUP}, sort_keys=True).encode())
+    # Runtime options configure the predictor, not the export; the resume key records them through `provenance`.
+    settings = {field: value for field, value in provenance.items() if field != "runtime_options"}
+    digest.update(json.dumps({**settings, "num_calib": NUM_CALIB, "warmup": NUM_WARMUP}, sort_keys=True).encode())
     for package in (rfdetr, rfdetr_plus):
         root = Path(package.__file__).parent
         for path in sorted(root.rglob("*.py")):
@@ -5361,7 +5437,9 @@ print(f"Checking {len(pairs)} model and configuration pairs against saved measur
         <span class="k">if</span> <span class="n">torch</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">is_available</span><span class="p">():</span>
             <span class="n">torch</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">empty_cache</span><span class="p">()</span>
         <span class="c1"># The license keyword exists only on the Plus constructors; the CPU runs pin the model to the CPU.</span>
-        <span class="n">model_kwargs</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"accept_platform_model_license"</span><span class="p">:</span> <span class="kc">True</span><span class="p">}</span> <span class="k">if</span> <span class="n">model_name</span> <span class="ow">in</span> <span class="n">PLUS_MODELS</span> <span class="k">else</span> <span class="p">{}</span>
+        <span class="n">model_kwargs</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="p">{</span><span class="s2">"accept_platform_model_license"</span><span class="p">:</span> <span class="n">ACCEPT_PLATFORM_MODEL_LICENSE</span><span class="p">}</span> <span class="k">if</span> <span class="n">model_name</span> <span class="ow">in</span> <span class="n">PLUS_MODELS</span> <span class="k">else</span> <span class="p">{}</span>
+        <span class="p">)</span>
         <span class="k">if</span> <span class="n">HARDWARE</span> <span class="o">==</span> <span class="s2">"cpu"</span><span class="p">:</span>
             <span class="n">model_kwargs</span><span class="p">[</span><span class="s2">"device"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"cpu"</span>
         <span class="n">model</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">rfdetr</span><span class="p">,</span> <span class="n">model_name</span><span class="p">)(</span><span class="o">**</span><span class="n">model_kwargs</span><span class="p">)</span>
@@ -5407,7 +5485,9 @@ for model_name, config in progress:
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
         # The license keyword exists only on the Plus constructors; the CPU runs pin the model to the CPU.
-        model_kwargs = {"accept_platform_model_license": True} if model_name in PLUS_MODELS else {}
+        model_kwargs = (
+            {"accept_platform_model_license": ACCEPT_PLATFORM_MODEL_LICENSE} if model_name in PLUS_MODELS else {}
+        )
         if HARDWARE == "cpu":
             model_kwargs["device"] = "cpu"
         model = getattr(rfdetr, model_name)(**model_kwargs)
@@ -5694,7 +5774,7 @@ display(
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 4, 2026 08:34:49 UTC">2026-12-04 08:34:49</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 9, 2026 22:14:07 UTC">2026-12-09 22:14:07</span>
   </span>
 
     

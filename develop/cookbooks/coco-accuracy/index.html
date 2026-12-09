@@ -101,7 +101,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-09T13:14:09">
+  <meta property="article:modified_time" content="2026-12-09T22:14:07">
   
   <script type="application/ld+json">
   {
@@ -116,7 +116,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-09T13:14:09",
+    "dateModified": "2026-12-09T22:14:07",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4100,7 +4100,8 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </ul>
 <p>AP means COCO AP50:95 unless explicitly labelled AP50. Saved scores are fractions; the results table shows percentages. The Benchmarks page uses a different harness (SAB: T4, TensorRT 10.4, FP16), so small differences are expected.</p>
 <p>Atto, Femto and Pico also get an <code>onnx-compact</code> arm: the calibration-free compact CPU ONNX export (<code>export_cpu_onnx</code>, <code>rfdetr_plus</code> 1.3 or newer), scored through ONNX Runtime's CPU provider.</p>
-<h2 id="install-and-import">Install and import<a class="anchor-link" href="#install-and-import">¶</a></h2><p><code>train</code> brings faster-coco-eval for scoring, <code>plus</code> the Plus models, <code>tensorrt</code> the TensorRT arms (skipped on macOS, which has no <code>onnxruntime-gpu</code> wheel; keep <code>ARMS</code> to the CPU arms there), <code>rfdetr_plus[onnx]</code> the ONNX packages the compact CPU export needs, at the versions <code>rfdetr_plus</code> itself requires. Restart the kernel after installing so the recorded package versions are the ones in use.</p>
+<h2 id="install-and-import">Install and import<a class="anchor-link" href="#install-and-import">¶</a></h2><p><code>train</code> brings faster-coco-eval for scoring, <code>plus</code> the Plus models, <code>tensorrt</code> the TensorRT arms (skipped on macOS, which has no <code>onnxruntime-gpu</code> wheel; keep <code>ARMS</code> to the CPU arms there), <code>rfdetr_plus[onnx]</code> the ONNX packages the compact CPU export needs, at the versions <code>rfdetr_plus</code> itself requires, and <code>pandas</code> the results table. Restart the kernel after installing so the recorded package versions are the ones in use.</p>
+<p>On Linux and Windows this installs two ONNX Runtime packages, <code>onnxruntime-gpu</code> from <code>tensorrt</code> and <code>onnxruntime</code> from <code>rfdetr_plus[onnx]</code>, and both provide the <code>onnxruntime</code> module. The notebook runs ONNX Runtime only on its CPU provider, for INT8 calibration and the <code>onnx-compact</code> arm, and both packages ship that provider. The provenance records the version of the <code>onnxruntime</code> module that imports, whichever package provides it.</p>
 </div>
 </div>
 </div>
@@ -4123,9 +4124,9 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="err">!</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="o">-</span><span class="n">U</span> <span class="s2">"rfdetr[train,plus]"</span> <span class="s2">"rfdetr[tensorrt]; sys_platform != 'darwin'"</span> <span class="s2">"rfdetr_plus[onnx]&gt;=1.3,&lt;2"</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="o">%</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="o">-</span><span class="n">U</span> <span class="s2">"rfdetr[train,plus]"</span> <span class="s2">"rfdetr[tensorrt]; sys_platform != 'darwin'"</span> <span class="s2">"rfdetr_plus[onnx]&gt;=1.3,&lt;2"</span> <span class="n">pandas</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-1">!pip install -q -U "rfdetr[train,plus]" "rfdetr[tensorrt]; sys_platform != 'darwin'" "rfdetr_plus[onnx]&gt;=1.3,&lt;2"</div>
+<div class="clipboard-copy-txt" id="cell-1">%pip install -q -U "rfdetr[train,plus]" "rfdetr[tensorrt]; sys_platform != 'darwin'" "rfdetr_plus[onnx]&gt;=1.3,&lt;2" pandas</div>
 </div>
 </div>
 </div>
@@ -4174,6 +4175,7 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">urllib.parse</span><span class="w"> </span><span class="kn">import</span> <span class="n">quote</span>
 
+<span class="kn">import</span><span class="w"> </span><span class="nn">onnxruntime</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">IPython.display</span><span class="w"> </span><span class="kn">import</span> <span class="n">display</span>
@@ -4204,6 +4206,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+import onnxruntime
 import pandas as pd
 import torch
 from IPython.display import display
@@ -4278,10 +4281,14 @@ warnings.filterwarnings("ignore", category=torch.jit.TracerWarning)</div>
 <span class="n">ARMS</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"pytorch-fp32"</span><span class="p">,</span> <span class="s2">"tensorrt-fp16"</span><span class="p">,</span> <span class="s2">"tensorrt-int8"</span><span class="p">,</span> <span class="s2">"onnx-compact"</span><span class="p">)</span>
 <span class="c1">#: The PE-Core-T Plus models, the only ones `export_cpu_onnx` supports; the `onnx-compact` arm skips every other model.</span>
 <span class="n">COMPACT_MODELS</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"RFDETRAtto"</span><span class="p">,</span> <span class="s2">"RFDETRFemto"</span><span class="p">,</span> <span class="s2">"RFDETRPico"</span><span class="p">)</span>
+<span class="c1">#: The arms whose result depends on ONNX Runtime: TensorRT INT8 calibrates on it, and the compact export is</span>
+<span class="c1">#: quantized and scored by it.</span>
+<span class="n">ONNXRUNTIME_ARMS</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"tensorrt-int8"</span><span class="p">,</span> <span class="s2">"onnx-compact"</span><span class="p">)</span>
 <span class="n">COCO_ROOT</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"coco"</span><span class="p">)</span>
 <span class="n">WORK_DIR</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"coco_accuracy"</span><span class="p">)</span>
 <span class="n">RESULTS_PATH</span> <span class="o">=</span> <span class="n">WORK_DIR</span> <span class="o">/</span> <span class="s2">"results.jsonl"</span>
-<span class="n">N_CALIB</span> <span class="o">=</span> <span class="mi">128</span>
+<span class="c1">#: Train2017 images that calibrate the INT8 engines; without the INT8 arm none are read or downloaded.</span>
+<span class="n">N_CALIB</span> <span class="o">=</span> <span class="mi">128</span> <span class="k">if</span> <span class="s2">"tensorrt-int8"</span> <span class="ow">in</span> <span class="n">ARMS</span> <span class="k">else</span> <span class="mi">0</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-3">MODELS = (
     "RFDETRNano",
@@ -4303,10 +4310,14 @@ if ACCEPT_PLATFORM_MODEL_LICENSE:
 ARMS = ("pytorch-fp32", "tensorrt-fp16", "tensorrt-int8", "onnx-compact")
 #: The PE-Core-T Plus models, the only ones `export_cpu_onnx` supports; the `onnx-compact` arm skips every other model.
 COMPACT_MODELS = ("RFDETRAtto", "RFDETRFemto", "RFDETRPico")
+#: The arms whose result depends on ONNX Runtime: TensorRT INT8 calibrates on it, and the compact export is
+#: quantized and scored by it.
+ONNXRUNTIME_ARMS = ("tensorrt-int8", "onnx-compact")
 COCO_ROOT = Path("coco")
 WORK_DIR = Path("coco_accuracy")
 RESULTS_PATH = WORK_DIR / "results.jsonl"
-N_CALIB = 128</div>
+#: Train2017 images that calibrate the INT8 engines; without the INT8 arm none are read or downloaded.
+N_CALIB = 128 if "tensorrt-int8" in ARMS else 0</div>
 </div>
 </div>
 </div>
@@ -4453,7 +4464,7 @@ print(f"Scoring {len(subset.image_ids)} COCO val2017 images per arm.")</div>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="record-provenance-and-resume-completed-scores">Record provenance and resume completed scores<a class="anchor-link" href="#record-provenance-and-resume-completed-scores">¶</a></h2><p>Record software versions, the installed Git commit when available, the device and both annotation hashes once before scoring. An editable or wheel installation without Git provenance has a null commit; it must not be mistaken for a verified source revision. Use a fresh work directory after changing local source or weights. Resume identifies a row by model, arm, device, RF-DETR version and commit, and for a Plus model also the <code>rfdetr_plus</code> version; it does not detect uncommitted source changes.</p>
+<h2 id="record-provenance-and-resume-completed-scores">Record provenance and resume completed scores<a class="anchor-link" href="#record-provenance-and-resume-completed-scores">¶</a></h2><p>Record software versions, the installed Git commit when available, the device and both annotation hashes once before scoring. An editable or wheel installation without Git provenance has a null commit; it must not be mistaken for a verified source revision. Use a fresh work directory after changing local source or weights. Resume reuses a saved score only when its model, arm and every field recorded here match, except that the <code>rfdetr_plus</code> version counts only for Plus models, the TensorRT version only for the TensorRT arms and the ONNX Runtime version only for <code>ONNXRUNTIME_ARMS</code>; it does not detect uncommitted source changes.</p>
 </div>
 </div>
 </div>
@@ -4495,6 +4506,8 @@ print(f"Scoring {len(subset.image_ids)} COCO val2017 images per arm.")</div>
     <span class="s2">"faster_coco_eval_version"</span><span class="p">:</span> <span class="n">installed_versions</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"faster-coco-eval"</span><span class="p">),</span>
     <span class="s2">"rfdetr_plus_version"</span><span class="p">:</span> <span class="n">installed_versions</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"rfdetr-plus"</span><span class="p">),</span>
     <span class="s2">"tensorrt_version"</span><span class="p">:</span> <span class="n">installed_versions</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"tensorrt"</span><span class="p">),</span>
+    <span class="c1"># `onnxruntime` and `onnxruntime-gpu` both provide the module, so record the version of the one that imports.</span>
+    <span class="s2">"onnxruntime_version"</span><span class="p">:</span> <span class="n">onnxruntime</span><span class="o">.</span><span class="n">__version__</span><span class="p">,</span>
     <span class="s2">"device"</span><span class="p">:</span> <span class="n">device</span><span class="p">,</span>
     <span class="s2">"annotation_sha256"</span><span class="p">:</span> <span class="p">{</span>
         <span class="n">name</span><span class="p">:</span> <span class="n">hashlib</span><span class="o">.</span><span class="n">sha256</span><span class="p">((</span><span class="n">COCO_ROOT</span> <span class="o">/</span> <span class="s2">"annotations"</span> <span class="o">/</span> <span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">read_bytes</span><span class="p">())</span><span class="o">.</span><span class="n">hexdigest</span><span class="p">()</span>
@@ -4522,6 +4535,8 @@ provenance = {
     "faster_coco_eval_version": installed_versions.get("faster-coco-eval"),
     "rfdetr_plus_version": installed_versions.get("rfdetr-plus"),
     "tensorrt_version": installed_versions.get("tensorrt"),
+    # `onnxruntime` and `onnxruntime-gpu` both provide the module, so record the version of the one that imports.
+    "onnxruntime_version": onnxruntime.__version__,
     "device": device,
     "annotation_sha256": {
         name: hashlib.sha256((COCO_ROOT / "annotations" / name).read_bytes()).hexdigest()
@@ -4583,7 +4598,7 @@ print(f"Engine cache: {ENGINE_DIR}")</div>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>Below the engine cache, every model keeps its exports under the <code>rfdetr</code> version and commit that wrote them, and a Plus model also under the <code>rfdetr_plus</code> version, so upgrading either package exports again instead of loading a file the old code wrote.</p>
+<p>Below the engine cache, every model keeps its exports under the <code>rfdetr</code> version and commit that wrote them, a Plus model also under the <code>rfdetr_plus</code> version, and the arms in <code>ONNXRUNTIME_ARMS</code> also under the ONNX Runtime version, so upgrading any of these packages exports again instead of loading a file the old code wrote.</p>
 </div>
 </div>
 </div>
@@ -4613,6 +4628,8 @@ print(f"Engine cache: {ENGINE_DIR}")</div>
         <span class="n">versions</span> <span class="o">+=</span> <span class="sa">f</span><span class="s2">"-</span><span class="si">{</span><span class="n">provenance</span><span class="p">[</span><span class="s1">'commit'</span><span class="p">][:</span><span class="mi">12</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span>
     <span class="k">if</span> <span class="n">model_name</span> <span class="ow">in</span> <span class="n">PLUS_MODELS</span><span class="p">:</span>
         <span class="n">versions</span> <span class="o">+=</span> <span class="sa">f</span><span class="s2">"-plus-</span><span class="si">{</span><span class="n">provenance</span><span class="p">[</span><span class="s1">'rfdetr_plus_version'</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span>
+    <span class="k">if</span> <span class="n">arm</span> <span class="ow">in</span> <span class="n">ONNXRUNTIME_ARMS</span><span class="p">:</span>
+        <span class="n">versions</span> <span class="o">+=</span> <span class="sa">f</span><span class="s2">"-ort-</span><span class="si">{</span><span class="n">provenance</span><span class="p">[</span><span class="s1">'onnxruntime_version'</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span>
     <span class="k">return</span> <span class="n">ENGINE_DIR</span> <span class="o">/</span> <span class="n">model_name</span> <span class="o">/</span> <span class="n">versions</span> <span class="o">/</span> <span class="n">arm</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-9">def artifact_dir(model_name: str, arm: str) -&gt; Path:
@@ -4622,6 +4639,8 @@ print(f"Engine cache: {ENGINE_DIR}")</div>
         versions += f"-{provenance['commit'][:12]}"
     if model_name in PLUS_MODELS:
         versions += f"-plus-{provenance['rfdetr_plus_version']}"
+    if arm in ONNXRUNTIME_ARMS:
+        versions += f"-ort-{provenance['onnxruntime_version']}"
     return ENGINE_DIR / model_name / versions / arm</div>
 </div>
 </div>
@@ -4635,7 +4654,7 @@ print(f"Engine cache: {ENGINE_DIR}")</div>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>Use the same explicit fields for loaded and new rows so changing the scored subset or installed revision cannot silently reuse a different run. The <code>rfdetr_plus</code> version counts only for Plus models, so upgrading that package keeps the scores of the others.</p>
+<p>Build the key from the same fields for loaded and new rows, so a changed annotation file, package version or device cannot silently reuse a different run. The <code>rfdetr_plus</code> version counts only for Plus models, the TensorRT version only for the TensorRT arms and the ONNX Runtime version only for <code>ONNXRUNTIME_ARMS</code>, so upgrading one of these packages keeps the scores it cannot change. A row saved before the ONNX Runtime version was recorded has none, so those arms score it again.</p>
 </div>
 </div>
 </div>
@@ -4658,21 +4677,37 @@ print(f"Engine cache: {ENGINE_DIR}")</div>
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">RESUME_FIELDS</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"model"</span><span class="p">,</span> <span class="s2">"arm"</span><span class="p">,</span> <span class="s2">"device"</span><span class="p">,</span> <span class="s2">"rfdetr_version"</span><span class="p">,</span> <span class="s2">"commit"</span><span class="p">)</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">RESUME_FIELDS</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"model"</span><span class="p">,</span> <span class="s2">"arm"</span><span class="p">,</span> <span class="o">*</span><span class="n">provenance</span><span class="p">)</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">resume_key</span><span class="p">(</span><span class="n">row</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="o">...</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Identify a score by its model, runtime and evaluation context."""</span>
-    <span class="n">plus_version</span> <span class="o">=</span> <span class="n">row</span><span class="p">[</span><span class="s2">"rfdetr_plus_version"</span><span class="p">]</span> <span class="k">if</span> <span class="n">row</span><span class="p">[</span><span class="s2">"model"</span><span class="p">]</span> <span class="ow">in</span> <span class="n">PLUS_MODELS</span> <span class="k">else</span> <span class="kc">None</span>
-    <span class="k">return</span> <span class="p">(</span><span class="o">*</span><span class="p">(</span><span class="n">row</span><span class="p">[</span><span class="n">field</span><span class="p">]</span> <span class="k">for</span> <span class="n">field</span> <span class="ow">in</span> <span class="n">RESUME_FIELDS</span><span class="p">),</span> <span class="n">plus_version</span><span class="p">)</span>
+    <span class="c1"># Rows saved before the ONNX Runtime version was recorded lack it and read None, a miss for `ONNXRUNTIME_ARMS`.</span>
+    <span class="n">context</span> <span class="o">=</span> <span class="p">{</span><span class="n">field</span><span class="p">:</span> <span class="n">row</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">field</span><span class="p">)</span> <span class="k">if</span> <span class="n">field</span> <span class="o">==</span> <span class="s2">"onnxruntime_version"</span> <span class="k">else</span> <span class="n">row</span><span class="p">[</span><span class="n">field</span><span class="p">]</span> <span class="k">for</span> <span class="n">field</span> <span class="ow">in</span> <span class="n">RESUME_FIELDS</span><span class="p">}</span>
+    <span class="k">if</span> <span class="n">row</span><span class="p">[</span><span class="s2">"model"</span><span class="p">]</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">PLUS_MODELS</span><span class="p">:</span>
+        <span class="n">context</span><span class="p">[</span><span class="s2">"rfdetr_plus_version"</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">row</span><span class="p">[</span><span class="s2">"arm"</span><span class="p">]</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"tensorrt-"</span><span class="p">):</span>
+        <span class="n">context</span><span class="p">[</span><span class="s2">"tensorrt_version"</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="n">row</span><span class="p">[</span><span class="s2">"arm"</span><span class="p">]</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">ONNXRUNTIME_ARMS</span><span class="p">:</span>
+        <span class="n">context</span><span class="p">[</span><span class="s2">"onnxruntime_version"</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="c1"># The annotation hashes are a dict, which a hashable key cannot hold; their sorted pairs can.</span>
+    <span class="k">return</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">tuple</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">value</span><span class="o">.</span><span class="n">items</span><span class="p">()))</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="k">else</span> <span class="n">value</span> <span class="k">for</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">context</span><span class="o">.</span><span class="n">values</span><span class="p">())</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-10">RESUME_FIELDS = ("model", "arm", "device", "rfdetr_version", "commit")
+<div class="clipboard-copy-txt" id="cell-10">RESUME_FIELDS = ("model", "arm", *provenance)
 
 
 def resume_key(row: dict[str, Any]) -&gt; tuple[Any, ...]:
     """Identify a score by its model, runtime and evaluation context."""
-    plus_version = row["rfdetr_plus_version"] if row["model"] in PLUS_MODELS else None
-    return (*(row[field] for field in RESUME_FIELDS), plus_version)</div>
+    # Rows saved before the ONNX Runtime version was recorded lack it and read None, a miss for `ONNXRUNTIME_ARMS`.
+    context = {field: row.get(field) if field == "onnxruntime_version" else row[field] for field in RESUME_FIELDS}
+    if row["model"] not in PLUS_MODELS:
+        context["rfdetr_plus_version"] = None
+    if not row["arm"].startswith("tensorrt-"):
+        context["tensorrt_version"] = None
+    if row["arm"] not in ONNXRUNTIME_ARMS:
+        context["onnxruntime_version"] = None
+    # The annotation hashes are a dict, which a hashable key cannot hold; their sorted pairs can.
+    return tuple(tuple(sorted(value.items())) if isinstance(value, dict) else value for value in context.values())</div>
 </div>
 </div>
 </div>
@@ -4737,7 +4772,7 @@ print(f"Loaded {len(rows)} completed scores from {RESULTS_PATH}.")</div>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="prepare-held-out-int8-calibration">Prepare held-out INT8 calibration<a class="anchor-link" href="#prepare-held-out-int8-calibration">¶</a></h2><p>TensorRT INT8 uses the first <code>N_CALIB</code> train2017 images sorted by filename, matching Section 8.1 of the CUDA export cookbook's docs-table settings. These images are disjoint from val2017. Existing files are reused. Start a fresh work directory if you change <code>N_CALIB</code>; cached engines also depend on calibration settings, package versions and GPU hardware.</p>
+<h2 id="prepare-held-out-int8-calibration">Prepare held-out INT8 calibration<a class="anchor-link" href="#prepare-held-out-int8-calibration">¶</a></h2><p>TensorRT INT8 uses the first <code>N_CALIB</code> train2017 images sorted by filename, matching Section 8.1 of the CUDA export cookbook's docs-table settings. These images are disjoint from val2017. Existing files are reused. Start a fresh work directory if you change <code>N_CALIB</code>; cached engines also depend on calibration settings, package versions and GPU hardware. Without the INT8 arm <code>N_CALIB</code> is 0, so this cell neither reads the train2017 annotations nor downloads an image.</p>
 </div>
 </div>
 </div>
@@ -4761,24 +4796,26 @@ print(f"Loaded {len(rows)} completed scores from {RESULTS_PATH}.")</div>
 </clipboard-copy>
 </div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="n">CALIBRATION_DIR</span> <span class="o">=</span> <span class="n">WORK_DIR</span> <span class="o">/</span> <span class="s2">"calibration"</span>
-<span class="n">train_images</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">((</span><span class="n">COCO_ROOT</span> <span class="o">/</span> <span class="s2">"annotations"</span> <span class="o">/</span> <span class="s2">"instances_train2017.json"</span><span class="p">)</span><span class="o">.</span><span class="n">read_text</span><span class="p">())[</span><span class="s2">"images"</span><span class="p">]</span>
-<span class="n">calibration_names</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">record</span><span class="p">[</span><span class="s2">"file_name"</span><span class="p">]</span> <span class="k">for</span> <span class="n">record</span> <span class="ow">in</span> <span class="n">train_images</span><span class="p">)[:</span><span class="n">N_CALIB</span><span class="p">]</span>
-<span class="k">del</span> <span class="n">train_images</span>
-<span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">calibration_names</span><span class="p">:</span>
-    <span class="n">destination</span> <span class="o">=</span> <span class="n">_coco_image_path</span><span class="p">(</span><span class="n">CALIBRATION_DIR</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span>
-    <span class="k">if</span> <span class="ow">not</span> <span class="n">destination</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
-        <span class="n">_download</span><span class="p">(</span><span class="s2">"https://s3.amazonaws.com/images.cocodataset.org/train2017/"</span> <span class="o">+</span> <span class="n">quote</span><span class="p">(</span><span class="n">name</span><span class="p">),</span> <span class="n">destination</span><span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Calibration: </span><span class="si">{</span><span class="n">N_CALIB</span><span class="si">}</span><span class="s2"> train2017 images, first by filename, in </span><span class="si">{</span><span class="n">CALIBRATION_DIR</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
+<span class="k">if</span> <span class="n">N_CALIB</span><span class="p">:</span>
+    <span class="n">train_images</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">((</span><span class="n">COCO_ROOT</span> <span class="o">/</span> <span class="s2">"annotations"</span> <span class="o">/</span> <span class="s2">"instances_train2017.json"</span><span class="p">)</span><span class="o">.</span><span class="n">read_text</span><span class="p">())[</span><span class="s2">"images"</span><span class="p">]</span>
+    <span class="n">calibration_names</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">record</span><span class="p">[</span><span class="s2">"file_name"</span><span class="p">]</span> <span class="k">for</span> <span class="n">record</span> <span class="ow">in</span> <span class="n">train_images</span><span class="p">)[:</span><span class="n">N_CALIB</span><span class="p">]</span>
+    <span class="k">del</span> <span class="n">train_images</span>
+    <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">calibration_names</span><span class="p">:</span>
+        <span class="n">destination</span> <span class="o">=</span> <span class="n">_coco_image_path</span><span class="p">(</span><span class="n">CALIBRATION_DIR</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">destination</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+            <span class="n">_download</span><span class="p">(</span><span class="s2">"https://s3.amazonaws.com/images.cocodataset.org/train2017/"</span> <span class="o">+</span> <span class="n">quote</span><span class="p">(</span><span class="n">name</span><span class="p">),</span> <span class="n">destination</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Calibration: </span><span class="si">{</span><span class="n">N_CALIB</span><span class="si">}</span><span class="s2"> train2017 images, first by filename, in </span><span class="si">{</span><span class="n">CALIBRATION_DIR</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-12">CALIBRATION_DIR = WORK_DIR / "calibration"
-train_images = json.loads((COCO_ROOT / "annotations" / "instances_train2017.json").read_text())["images"]
-calibration_names = sorted(record["file_name"] for record in train_images)[:N_CALIB]
-del train_images
-for name in calibration_names:
-    destination = _coco_image_path(CALIBRATION_DIR, name)
-    if not destination.exists():
-        _download("https://s3.amazonaws.com/images.cocodataset.org/train2017/" + quote(name), destination)
-print(f"Calibration: {N_CALIB} train2017 images, first by filename, in {CALIBRATION_DIR}.")</div>
+if N_CALIB:
+    train_images = json.loads((COCO_ROOT / "annotations" / "instances_train2017.json").read_text())["images"]
+    calibration_names = sorted(record["file_name"] for record in train_images)[:N_CALIB]
+    del train_images
+    for name in calibration_names:
+        destination = _coco_image_path(CALIBRATION_DIR, name)
+        if not destination.exists():
+            _download("https://s3.amazonaws.com/images.cocodataset.org/train2017/" + quote(name), destination)
+    print(f"Calibration: {N_CALIB} train2017 images, first by filename, in {CALIBRATION_DIR}.")</div>
 </div>
 </div>
 </div>
@@ -5264,11 +5301,13 @@ if torch.cuda.is_available():
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">shared</span> <span class="o">=</span> <span class="p">[</span><span class="n">field</span> <span class="k">for</span> <span class="n">field</span> <span class="ow">in</span> <span class="n">provenance</span> <span class="k">if</span> <span class="n">results</span><span class="p">[</span><span class="n">field</span><span class="p">]</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">str</span><span class="p">)</span><span class="o">.</span><span class="n">nunique</span><span class="p">(</span><span class="n">dropna</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span><span class="p">]</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="c1"># A results file written before a field was recorded, with nothing scored since, has no column for it.</span>
+<span class="n">shared</span> <span class="o">=</span> <span class="p">[</span><span class="n">field</span> <span class="k">for</span> <span class="n">field</span> <span class="ow">in</span> <span class="n">provenance</span> <span class="k">if</span> <span class="n">field</span> <span class="ow">in</span> <span class="n">results</span> <span class="ow">and</span> <span class="n">results</span><span class="p">[</span><span class="n">field</span><span class="p">]</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">str</span><span class="p">)</span><span class="o">.</span><span class="n">nunique</span><span class="p">(</span><span class="n">dropna</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span><span class="p">]</span>
 <span class="k">for</span> <span class="n">field</span> <span class="ow">in</span> <span class="n">shared</span><span class="p">:</span>
     <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">field</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">results</span><span class="p">[</span><span class="n">field</span><span class="p">]</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-20">shared = [field for field in provenance if results[field].astype(str).nunique(dropna=False) == 1]
+<div class="clipboard-copy-txt" id="cell-20"># A results file written before a field was recorded, with nothing scored since, has no column for it.
+shared = [field for field in provenance if field in results and results[field].astype(str).nunique(dropna=False) == 1]
 for field in shared:
     print(f"{field}: {results[field].iloc[0]}")</div>
 </div>
@@ -5355,7 +5394,7 @@ display(results.drop(columns=shared).assign(**{column: (100 * results[column]).r
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 9, 2026 13:14:09 UTC">2026-12-09 13:14:09</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 9, 2026 22:14:07 UTC">2026-12-09 22:14:07</span>
   </span>
 
     

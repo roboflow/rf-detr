@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-08T20:20:40">
+  <meta property="article:modified_time" content="2026-12-09T22:14:07">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-08T20:20:40",
+    "dateModified": "2026-12-09T22:14:07",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3717,7 +3717,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li>The default INT8 export runs at the speed of the <a href="../openvino/#measured-latency-on-an-x86-cpu">OpenVINO fp32 IR</a> (246.8 ms) on the same host, which keeps the full accuracy.</li>
 <li><code>RFDETRInference</code>'s ONNX path took 335.9 ms against 314.8 ± 62.4 ms for the same model through <code>inference-models</code> on the same ONNX Runtime, a 7% gap inside that package's noise. An earlier run had measured a 39% gap that was never explained.</li>
 </ul>
-<p>The <a href="../../cookbooks/measure-latency/">latency cookbook</a> times ONNX Runtime FP32 and INT8 on a Colab x86 CPU (AMD EPYC 7B12, 8 logical cores, ONNX Runtime 1.32.0, <code>rfdetr</code> 1.13.0.dev0, or 1.13.0 for Atto, Femto and Pico) for every pretrained size, as the median of 200 images at batch 1, with the thread count set to the 8 logical cores through the <code>num_threads</code> runtime option. The tables are on the Run pages for <a href="../../learn/run/detection/#fastest-configuration-on-an-x86-cpu">detection</a>, <a href="../../learn/run/segmentation/#fastest-configuration-on-an-x86-cpu">segmentation</a> and <a href="../../learn/run/keypoints/#fastest-configuration-on-an-x86-cpu">keypoints</a>, next to PyTorch TorchScript and OpenVINO. In them:</p>
+<p>The <a href="../../cookbooks/measure-latency/">latency cookbook</a> times ONNX Runtime FP32 and INT8 on a Colab x86 CPU (AMD EPYC 7B12, 8 logical cores, ONNX Runtime 1.32.0, <code>rfdetr</code> 1.13.0.dev0, or 1.13.0 for Atto, Femto and Pico) for every pretrained size, except INT8 for Atto, Femto and Pico, as the median of 200 images at batch 1, with the thread count set to the 8 logical cores through the <code>num_threads</code> runtime option. The tables are on the Run pages for <a href="../../learn/run/detection/#fastest-configuration-on-an-x86-cpu">detection</a>, <a href="../../learn/run/segmentation/#fastest-configuration-on-an-x86-cpu">segmentation</a> and <a href="../../learn/run/keypoints/#fastest-configuration-on-an-x86-cpu">keypoints</a>, next to PyTorch TorchScript and OpenVINO. In them:</p>
 <ul>
 <li>ONNX INT8 takes 64% to 80% of the ONNX FP32 time at every size it was timed for.</li>
 <li>ONNX INT8 is among the fastest of the six configurations for 10 of the 16 models (the three PE sizes have no INT8 configuration, and Nano, Seg Nano and Seg Small are faster in another configuration). ONNX FP32 is never among them: it is slower than PyTorch TorchScript FP32 at every size.</li>
@@ -3763,7 +3763,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 8, 2026 20:20:40 UTC">2026-12-08 20:20:40</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 9, 2026 22:14:07 UTC">2026-12-09 22:14:07</span>
   </span>
 
     

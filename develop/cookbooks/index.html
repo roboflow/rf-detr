@@ -3306,7 +3306,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
              data-labels="INFERENCE,LATENCY,COCO2017"
              data-version="v1.13.0"
              data-author="Borda"
-             data-description="Run shifted and zoomed test-time augmentation views for every model size on full COCO val2017, and plot box AP against latency per image to see when extra views pay and when a larger model is the better choice."></div>
+             data-description="Run shifted and zoomed test-time augmentation views for every released detection size (the Plus sizes after you accept their license) on full COCO val2017, and plot box AP against latency per image to see when extra views pay and when a larger model is the better choice."></div>
         </a>
       
         <a href="multi-source-rf100vl/">
@@ -3329,11 +3329,11 @@ APIs described here may change or may never ship in a release, so use the <a hre
       
         <a href="measure-latency/">
           <div class="card repo-card"
-             data-name="Find the Fastest RF-DETR Configuration on Your GPU"
+             data-name="Find the Fastest RF-DETR Configuration on Your Hardware"
              data-labels="INFERENCE,LATENCY,COCO2017,CUDA"
              data-version="v1.13.0"
              data-author="Borda"
-             data-description="Time every pretrained checkpoint at batch 1 through RFDETRInference.predict with PyTorch FP16 and static TensorRT FP16 and INT8 engines, each with and without CUDA graph replay, and keep the fastest configuration per model for your GPU."></div>
+             data-description="Time every pretrained checkpoint, the Plus models only once you accept their license, at batch 1 through RFDETRInference.predict with PyTorch FP16 replayed as a CUDA graph and static TensorRT FP16 and INT8 engines, each engine with and without CUDA graph replay, and keep the fastest configuration per model for your GPU."></div>
         </a>
       
         <a href="per-class-confidence-thresholds/">
