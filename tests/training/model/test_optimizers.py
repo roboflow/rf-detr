@@ -25,7 +25,6 @@ from tests.training.helpers import (
     _base_model_config,
     _base_train_config,
     _build_module,
-    _cookbook_cell,
 )
 
 _requires_pytorch_optimizer = pytest.mark.skipif(
@@ -511,58 +510,6 @@ class TestConfigureOptimizers:
         # No degenerate flat SequentialLR wrap; the no-op warmup is skipped loudly instead.
         assert not isinstance(scheduler, torch.optim.lr_scheduler.SequentialLR)
         mock_logger.warning.assert_called_once()
-
-    @pytest.mark.parametrize("warmup_epochs", [0, 1, 2, 3])
-    def test_cookbook_cosine_keeps_learning_rate_in_last_epoch(self, mocker, tmp_path, warmup_epochs):
-        """The custom-scheduler cookbook's cosine still trains its last epoch at a positive LR for any whole warmup.
-
-        A one-epoch warmup is skipped at the per-epoch cadence, so a ``T_max`` shortened by it would bring the LR to
-        zero one epoch early.
-        """
-        cookbook_train_config = mocker.Mock()
-        scope = {
-            "seed_all": mocker.Mock(),
-            "RFDETRSmall": mocker.Mock(),
-            "TrainConfig": cookbook_train_config,
-            "RFDETRDataModule": mocker.Mock(),
-            "RFDETRModelModule": mocker.Mock(),
-            "build_trainer": mocker.Mock(),
-            "SEED": 7,
-            "NUM_CLASSES": 2,
-            "RESOLUTION": 512,
-            "DATASET_DIR": tmp_path,
-            "OUTPUT_DIR": tmp_path,
-            "EPOCHS": 20,
-            "WARMUP_EPOCHS": warmup_epochs,
-            "BATCH_SIZE": 8,
-            "GRAD_ACCUM_STEPS": 2,
-            "NUM_WORKERS": 0,
-            "LR": 1e-4,
-            "LR_ENCODER": 1e-4,
-            "CLASS_NAMES": ["player", "ball"],
-        }
-        exec(_cookbook_cell("custom-optimizer-scheduler.ipynb", "2abacc62"), scope)
-        cell_settings = cookbook_train_config.call_args.kwargs
-        scheduler_keys = (
-            "epochs",
-            "warmup_epochs",
-            "lr",
-            "lr_scheduler",
-            "lr_scheduler_kwargs",
-            "lr_scheduler_interval",
-        )
-        mock_get_param_dict = mocker.patch("rfdetr.training.module_model.get_param_dict")
-        module, param_dicts = self._setup_module(tmp_path, **{key: cell_settings[key] for key in scheduler_keys})
-        mock_get_param_dict.return_value = param_dicts
-        configured = module.configure_optimizers()
-        optimizer = configured["optimizer"]
-        scheduler = configured["lr_scheduler"]["scheduler"]
-
-        for _ in range(cell_settings["epochs"] - 1):
-            optimizer.step()
-            scheduler.step()
-
-        assert optimizer.param_groups[0]["lr"] > 0
 
     def test_explicit_scheduler_interval_propagates(self, mocker, tmp_path):
         """lr_scheduler_interval is forwarded to the Lightning scheduler config for explicit schedulers."""

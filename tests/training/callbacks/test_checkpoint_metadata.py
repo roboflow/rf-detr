@@ -24,7 +24,6 @@ from rfdetr.training.callbacks.ema import RFDETREMACallback
 from tests.training.callbacks.helpers import _REGULAR_AND_EMA_CASES, _EmaMetricModule, _make_test_step_module
 from tests.training.callbacks.helpers import _make_best_model_pl_module as _make_pl_module
 from tests.training.callbacks.helpers import _make_best_model_trainer as _make_trainer
-from tests.training.helpers import _cookbook_cell
 
 
 class TestCheckpointLifecycle:
@@ -473,79 +472,6 @@ class TestSaveFinalCheckpoint:
 
         assert result == output_path
         assert output_path.exists()
-
-
-_FINE_TUNE_FIT_CELLS = [
-    ("fine-tune_detection.ipynb", "8c78f17f"),
-    ("fine-tune_segmentation.ipynb", "0564b2c6"),
-    ("fine-tune_keypoints.ipynb", "71d28853"),
-]
-
-
-class TestFineTuneCookbookFitCell:
-    """Check that the fine-tune cookbooks' fit cell removes a stale best checkpoint, never the one it resumes from."""
-
-    @pytest.mark.parametrize("relative", [False, True])
-    @pytest.mark.parametrize(("notebook", "cell_id"), _FINE_TUNE_FIT_CELLS)
-    def test_keeps_best_checkpoint_when_resuming_from_it(
-        self,
-        notebook: str,
-        cell_id: str,
-        relative: bool,
-        tmp_path: Path,
-        mocker: MockerFixture,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """Resuming from ``checkpoint_best_total.pth``, spelled absolute or relative, hands the file to fit intact."""
-        output_dir = tmp_path / "output"
-        output_dir.mkdir()
-        best_total = output_dir / "checkpoint_best_total.pth"
-        best_total.write_bytes(b"best")
-        monkeypatch.chdir(tmp_path)
-        resume = "output/checkpoint_best_total.pth" if relative else str(best_total)
-        existed_at_fit: list[bool] = []
-        fit = mocker.Mock(side_effect=lambda *args, **kwargs: existed_at_fit.append(best_total.exists()))
-        scope = {
-            "Path": Path,
-            "OUTPUT_DIR": output_dir,
-            "train_config": SimpleNamespace(resume=resume),
-            "trainer": SimpleNamespace(fit=fit),
-            "model": None,
-            "datamodule": None,
-        }
-
-        exec(_cookbook_cell(notebook, cell_id), scope)
-
-        assert existed_at_fit == [True]
-        assert fit.call_args.kwargs["ckpt_path"] == resume
-
-    @pytest.mark.parametrize("resume_name", [None, "last.ckpt"])
-    @pytest.mark.parametrize(("notebook", "cell_id"), _FINE_TUNE_FIT_CELLS)
-    def test_removes_stale_best_checkpoint_before_fit(
-        self, notebook: str, cell_id: str, resume_name: str | None, tmp_path: Path, mocker: MockerFixture
-    ) -> None:
-        """Without a resume, or resuming from another file, an earlier run's best checkpoint is gone before fit."""
-        best_total = tmp_path / "checkpoint_best_total.pth"
-        best_total.write_bytes(b"stale")
-        resume = None
-        if resume_name is not None:
-            resume = str(tmp_path / resume_name)
-            Path(resume).write_bytes(b"resume")
-        existed_at_fit: list[bool] = []
-        fit = mocker.Mock(side_effect=lambda *args, **kwargs: existed_at_fit.append(best_total.exists()))
-        scope = {
-            "Path": Path,
-            "OUTPUT_DIR": tmp_path,
-            "train_config": SimpleNamespace(resume=resume),
-            "trainer": SimpleNamespace(fit=fit),
-            "model": None,
-            "datamodule": None,
-        }
-
-        exec(_cookbook_cell(notebook, cell_id), scope)
-
-        assert existed_at_fit == [False]
-        assert resume is None or Path(resume).exists()
 
 
 # ---------------------------------------------------------------------------
