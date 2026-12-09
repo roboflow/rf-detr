@@ -252,7 +252,7 @@ class TestTrainDataloader:
         dm.build_train_sampler.assert_called_once_with(dm._dataset_train)
 
     def test_custom_batch_sampler_preserves_loader_kwargs(self, tmp_path):
-        """The custom-sampler branch keeps collate_fn/num_workers/pin_memory from the base config."""
+        """The custom-sampler branch keeps the training collate_fn and num_workers/pin_memory from the base config."""
         dm = self._setup_dm_with_train(tmp_path, dataset_length=200, num_workers=0)
         custom_sampler = torch.utils.data.BatchSampler(
             torch.utils.data.SequentialSampler(dm._dataset_train), batch_size=4, drop_last=False
@@ -261,9 +261,22 @@ class TestTrainDataloader:
 
         loader = dm.train_dataloader()
 
-        assert loader.collate_fn is dm._collate_fn
+        assert loader.collate_fn is dm._collate_fn_train
         assert loader.num_workers == dm._num_workers
         assert loader.pin_memory == dm._pin_memory
+
+    def test_custom_batch_sampler_pads_targets_to_configured_rows(self, tmp_path):
+        """A custom batch sampler still pads every training target to pad_targets_to rows."""
+        dm = RFDETRDataModule(_base_model_config(), _base_train_config(tmp_path, pack_targets=False, pad_targets_to=4))
+        dm._dataset_train = _fake_dataset(200)
+        custom_sampler = torch.utils.data.BatchSampler(
+            torch.utils.data.SequentialSampler(dm._dataset_train), batch_size=4, drop_last=False
+        )
+        dm.build_train_sampler = MagicMock(return_value=custom_sampler)
+
+        _, targets = dm.train_dataloader().collate_fn([self._raw_sample()])
+
+        assert targets[0]["boxes"].shape[0] == 4
 
     def test_custom_batch_sampler_skips_grad_accum_alignment(self, tmp_path):
         """The custom-sampler branch does not wrap the dataset in GradAccumAlignedDataset."""

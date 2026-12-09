@@ -564,8 +564,9 @@ class RFDETRDataModule(LightningDataModule):
         :class:`~rfdetr.datasets.multi_source.WeightedMultiSourceBatchSampler` without reimplementing
         :meth:`train_dataloader`. When this returns a sampler, ``train_dataloader`` passes it as the
         DataLoader's ``batch_sampler`` and keeps every other DataLoader kwarg from the base configuration
-        (``num_workers``, ``pin_memory``, ``persistent_workers``, ``prefetch_factor``, ``worker_init_fn``,
-        ``collate_fn``) — only the batching strategy changes. The default ``batch_size``/``shuffle``/
+        (``num_workers``, ``pin_memory``, ``persistent_workers``, ``prefetch_factor``, ``worker_init_fn``, and the
+        training ``collate_fn``, which pads targets to ``TrainConfig.pad_targets_to``) — only the batching strategy
+        changes. The default ``batch_size``/``shuffle``/
         ``drop_last``/small-dataset replacement-sampler logic and the :class:`GradAccumAlignedDataset`
         padding wrapper are all skipped in that case, since a batch sampler already fully owns which
         indices make up each batch and ``GradAccumAlignedDataset`` only pads a length that a custom batch
@@ -793,7 +794,7 @@ class RFDETRDataModule(LightningDataModule):
             return DataLoader(
                 dataset,
                 batch_sampler=custom_batch_sampler,
-                collate_fn=self._collate_fn,
+                collate_fn=self._collate_fn_train,
                 num_workers=num_workers,
                 pin_memory=self._pin_memory,
                 persistent_workers=self._persistent_workers,
