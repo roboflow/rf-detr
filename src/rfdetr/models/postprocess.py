@@ -107,9 +107,11 @@ class PostProcess(nn.Module):
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         """Select the top-scoring query/class pairs with the query each comes from, without decoding masks.
 
-        The rows, their order and their values are those :meth:`forward` returns with no ``score_threshold``. The
-        query indices let a caller pick a row's mask logits itself, once it knows which rows it keeps, instead of
-        resizing a mask for every row.
+        The rows, their order and their values are those :meth:`forward` returns with no ``score_threshold`` for box
+        and segmentation outputs, and the query indices equal its ``query_indices``. Keypoint scores differ: these are
+        the plain sigmoid scores, which :meth:`forward` then fuses with the keypoint uncertainty. The query indices let
+        a caller pick a row's mask logits itself, once it knows which rows it keeps, instead of resizing a mask for
+        every row.
 
         Args:
             outputs: Model outputs holding ``pred_logits`` and ``pred_boxes``; other heads are ignored.
