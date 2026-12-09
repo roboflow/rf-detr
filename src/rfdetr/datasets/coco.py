@@ -29,7 +29,7 @@ import torch.utils.data
 import torchvision
 from PIL import Image
 from torch import Tensor
-from torchvision.transforms.v2 import ToDtype, ToImage
+from torchvision.transforms.v2 import ToDtype, ToImage, functional
 
 from rfdetr.config import AugmentationBackend, MultiScale
 from rfdetr.datasets._aug_utils import _warn_keypoint_hflip_disabled, resolve_keypoint_flip_pairs
@@ -1204,6 +1204,35 @@ def _requires_source_geometry(transform: Any) -> bool:
     }
 
 
+class _PrepareImageForTransfer:
+    """Keep byte images compact and preserve floating-point CPU augmentation results.
+
+    Args:
+        gpu_postprocess: Leave target coordinates in pixels for batch-side augmentation.
+
+    Examples:
+        >>> pixels = torch.zeros(3, 8, 8, dtype=torch.uint8)
+        >>> _PrepareImageForTransfer(False)(pixels, {})[0].dtype
+        torch.uint8
+    """
+
+    def __init__(self, gpu_postprocess: bool) -> None:
+        self.gpu_postprocess = gpu_postprocess
+        self.normalize = Normalize()
+
+    def __call__(
+        self, image: torch.Tensor, target: dict[str, Any] | None
+    ) -> tuple[torch.Tensor, dict[str, Any] | None]:
+        """Prepare one training image and its annotations before collation."""
+        if image.dtype != torch.uint8:
+            image = functional.to_dtype(image, torch.float32, scale=True)
+            if not self.gpu_postprocess:
+                return self.normalize(image, target)
+        if self.gpu_postprocess:
+            return image, target
+        return image, Normalize.targets(image, target)
+
+
 def _build_albumentations_pipeline(
     image_set: str,
     resolution: int,
@@ -1213,6 +1242,7 @@ def _build_albumentations_pipeline(
     aug_config: Optional[Dict[str, Dict[str, Any]]],
     scale_jitter: bool = True,
     gpu_postprocess: bool,
+    uint8_transfer: bool = False,
     keypoint_flip_pairs: Optional[List[int]],
 ) -> Compose:
     """Build the legacy Albumentations-backed transform pipeline for custom configs.
@@ -1227,6 +1257,7 @@ def _build_albumentations_pipeline(
         scale_jitter: If ``True`` (default), the training resize pipeline randomly picks between
             a direct resize (Option A) and a resize → crop → resize sequence (Option B). Set to
             ``False`` to use Option A only — no random crop.
+        uint8_transfer: Keep byte-valued training images in uint8 until device transfer.
         gpu_postprocess: Whether GPU augmentation/normalization will run later.
         keypoint_flip_pairs: Keypoint left/right swap pairs.
 
@@ -1269,6 +1300,8 @@ def _build_albumentations_pipeline(
             pipeline += aug_wrappers[split:]
         else:
             pipeline += resize_wrappers
+        if uint8_transfer:
+            return Compose([*pipeline, to_image, _PrepareImageForTransfer(gpu_postprocess)])
         pipeline += [to_image, to_float]
         if not gpu_postprocess:
             pipeline += [normalize]
@@ -1298,6 +1331,7 @@ def _build_torchvision_pipeline(
     aug_config: Optional[Dict[str, Dict[str, Any]]],
     scale_jitter: bool = True,
     gpu_postprocess: bool,
+    uint8_transfer: bool = False,
     keypoint_flip_pairs: Optional[List[int]],
     pre_resize_aug_config: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> Compose:
@@ -1312,6 +1346,7 @@ def _build_torchvision_pipeline(
         scale_jitter: If ``True`` (default), the training resize pipeline randomly picks between
             a direct resize (Option A) and a resize → crop → resize sequence (Option B). Set to
             ``False`` to use Option A only — no random crop.
+        uint8_transfer: Keep byte-valued training images in uint8 until device transfer.
         gpu_postprocess: Whether GPU augmentation/normalization will run later.
         keypoint_flip_pairs: Keypoint left/right swap pairs.
         pre_resize_aug_config: Kornia augmentation prefix to apply on the CPU before resizing, on the train split only.
@@ -1382,6 +1417,8 @@ def _build_torchvision_pipeline(
                 _warn_keypoint_hflip_disabled("RandomHorizontalFlip", logger.warning, editable_config=False)
             else:
                 pipeline.append(RandomHorizontalFlip(p=0.5, keypoint_flip_pairs=keypoint_flip_pairs))
+        if uint8_transfer:
+            return Compose([*pipeline, to_image, _PrepareImageForTransfer(gpu_postprocess)])
         pipeline += [to_image, to_float]
         if not gpu_postprocess:
             pipeline += [normalize]
@@ -1401,6 +1438,7 @@ def _route_transforms(
     aug_config: Optional[Dict[str, Dict[str, Any]]],
     scale_jitter: bool = True,
     gpu_postprocess: bool,
+    uint8_transfer: bool = False,
     keypoint_flip_pairs: Optional[List[int]],
 ) -> Compose:
     """Route transform construction to Albumentations or torchvision backend.
@@ -1420,6 +1458,7 @@ def _route_transforms(
         scale_jitter: If ``True`` (default), the training resize pipeline randomly picks between
             a direct resize (Option A) and a resize → crop → resize sequence (Option B). Set to
             ``False`` to use Option A only — no random crop.
+        uint8_transfer: Keep byte-valued training images in uint8 until device transfer.
         gpu_postprocess: Whether GPU augmentation will run later.
         keypoint_flip_pairs: Keypoint left/right swap pairs.
 
@@ -1435,6 +1474,7 @@ def _route_transforms(
             aug_config=aug_config,
             scale_jitter=scale_jitter,
             gpu_postprocess=gpu_postprocess,
+            uint8_transfer=uint8_transfer,
             keypoint_flip_pairs=keypoint_flip_pairs,
         )
     if image_set == "train" and gpu_postprocess and aug_config is not None and aug_config != {}:
@@ -1447,6 +1487,7 @@ def _route_transforms(
             aug_config=aug_config,
             scale_jitter=scale_jitter,
             gpu_postprocess=gpu_postprocess,
+            uint8_transfer=uint8_transfer,
             keypoint_flip_pairs=keypoint_flip_pairs,
             pre_resize_aug_config=pre_resize_aug_config or None,
         )
@@ -1458,6 +1499,7 @@ def _route_transforms(
         aug_config=aug_config,
         scale_jitter=scale_jitter,
         gpu_postprocess=gpu_postprocess,
+        uint8_transfer=uint8_transfer,
         keypoint_flip_pairs=keypoint_flip_pairs,
     )
 
@@ -1474,6 +1516,7 @@ def make_coco_transforms(
     scale_jitter: bool = True,
     gpu_postprocess: bool = False,
     keypoint_flip_pairs: list[int] | None = None,
+    uint8_transfer: bool = False,
 ) -> Compose:
     """Build the standard COCO transform pipeline for a given dataset split.
 
@@ -1525,6 +1568,7 @@ def make_coco_transforms(
             a direct resize (Option A) and a resize → crop → resize sequence (Option B) for scale
             variation.  Set to ``False`` to use Option A only — no random crop, annotations near
             image borders stay intact.
+        uint8_transfer: Keep byte-valued training images in uint8 until device transfer.
         gpu_postprocess: When ``True``, skip CPU augmentation and
             ``Normalize`` from the CPU pipeline.  The ``RFDETRDataModule`` then applies both augmentation and
             normalization on the GPU in ``on_after_batch_transfer`` — except the geometric ``aug_config`` entries
@@ -1571,6 +1615,7 @@ def make_coco_transforms(
         aug_config=aug_config,
         scale_jitter=scale_jitter,
         gpu_postprocess=gpu_postprocess,
+        uint8_transfer=uint8_transfer,
         keypoint_flip_pairs=keypoint_flip_pairs,
     )
 
@@ -1587,6 +1632,7 @@ def make_coco_transforms_square_div_64(
     scale_jitter: bool = True,
     gpu_postprocess: bool = False,
     keypoint_flip_pairs: list[int] | None = None,
+    uint8_transfer: bool = False,
 ) -> Compose:
     """Create COCO transforms with square resizing where the output size is divisible by 64.
 
@@ -1626,6 +1672,7 @@ def make_coco_transforms_square_div_64(
             a direct resize (Option A) and a resize → crop → resize sequence (Option B) for scale
             variation.  Set to ``False`` to use Option A only — no random crop, annotations near
             image borders stay intact.
+        uint8_transfer: Keep byte-valued training images in uint8 until device transfer.
         gpu_postprocess: When ``True``, skip Albumentations augmentation wrappers and
             ``Normalize`` from the CPU pipeline.  The ``RFDETRDataModule`` then applies both augmentation and
             normalization on the GPU in ``on_after_batch_transfer`` — except the geometric ``aug_config`` entries
@@ -1661,6 +1708,7 @@ def make_coco_transforms_square_div_64(
         aug_config=aug_config,
         scale_jitter=scale_jitter,
         gpu_postprocess=gpu_postprocess,
+        uint8_transfer=uint8_transfer,
         keypoint_flip_pairs=keypoint_flip_pairs,
     )
 
@@ -1752,6 +1800,7 @@ def build_coco(image_set: str, args: Any, resolution: int) -> CocoDetection:
                 aug_config=aug_config,
                 scale_jitter=scale_jitter,
                 gpu_postprocess=gpu_postprocess,
+                uint8_transfer=getattr(args, "uint8_transfer", False),
                 keypoint_flip_pairs=keypoint_flip_pairs,
             ),
             include_masks=include_masks,
@@ -1781,6 +1830,7 @@ def build_coco(image_set: str, args: Any, resolution: int) -> CocoDetection:
                 aug_config=aug_config,
                 scale_jitter=scale_jitter,
                 gpu_postprocess=gpu_postprocess,
+                uint8_transfer=getattr(args, "uint8_transfer", False),
                 keypoint_flip_pairs=keypoint_flip_pairs,
             ),
             include_masks=include_masks,
@@ -1886,6 +1936,7 @@ def build_roboflow_from_coco(image_set: str, args: Any, resolution: int) -> Coco
                 aug_config=aug_config,
                 scale_jitter=scale_jitter,
                 gpu_postprocess=gpu_postprocess,
+                uint8_transfer=getattr(args, "uint8_transfer", False),
                 keypoint_flip_pairs=keypoint_flip_pairs,
             ),
             include_masks=include_masks,
@@ -1913,6 +1964,7 @@ def build_roboflow_from_coco(image_set: str, args: Any, resolution: int) -> Coco
                 aug_config=aug_config,
                 scale_jitter=scale_jitter,
                 gpu_postprocess=gpu_postprocess,
+                uint8_transfer=getattr(args, "uint8_transfer", False),
                 keypoint_flip_pairs=keypoint_flip_pairs,
             ),
             include_masks=include_masks,

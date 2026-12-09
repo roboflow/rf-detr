@@ -22,7 +22,7 @@ from rfdetr.utilities.tensors import (
     nested_tensor_from_tensor_list,
     pack_targets,
 )
-from tests._markers import _cuda_marks, _requires_kornia
+from tests._markers import _cuda_marks, _requires_albumentations, _requires_kornia
 from tests.training.helpers import _base_model_config, _fake_dataset, _make_batch
 from tests.training.helpers import _datamodule_train_config as _base_train_config
 
@@ -919,3 +919,109 @@ class TestKorniaSetupDoneSentinel:
         assert setup_pipeline.call_count == 1, (
             f"_setup_kornia_pipeline called {setup_pipeline.call_count} times; expected exactly 1"
         )
+
+
+@pytest.mark.parametrize("channels", [1, 3, 4])
+@pytest.mark.parametrize("device", ["cpu", _CUDA_DEVICE])
+def test_uint8_transfer_matches_normalized_batch(channels: int, device: str) -> None:
+    """The training loader sends bytes; normalization restores pixels, padding, and unchanged targets on device."""
+    from torchvision.transforms.v2 import functional
+
+    from rfdetr.datasets.coco import make_coco_transforms
+    from rfdetr.datasets.transforms import Normalize
+
+    dm = RFDETRDataModule(_base_model_config(num_channels=channels), _base_train_config(uint8_transfer=True))
+    pipeline = make_coco_transforms("train", 16, scale_jitter=False, aug_config={}, uint8_transfer=True)
+    target = {"boxes": torch.tensor([[2.0, 4.0, 11.0, 13.0]]), "keypoints": torch.tensor([[[5.0, 9.0, 2.0]]])}
+    image = torch.arange(256, dtype=torch.uint8).view(1, 16, 16).expand(channels, -1, -1)
+    image, labels = pipeline(functional.to_pil_image(image), target)
+    assert image.dtype == torch.uint8
+    expected, expected_labels = Normalize()(functional.to_dtype(image, torch.float32, scale=True), target)
+    torch.testing.assert_close(labels["boxes"], expected_labels["boxes"], rtol=0, atol=0)
+    torch.testing.assert_close(labels["keypoints"], expected_labels["keypoints"], rtol=0, atol=0)
+
+    # Include both a black real pixel and structural padding around the smaller image.
+    samples = nested_tensor_from_tensor_list([image, image[:, :9, :13]], block_size=16)
+    reference = nested_tensor_from_tensor_list([expected, expected[:, :9, :13]], block_size=16)
+    output, transferred = dm.transfer_batch_to_device((samples, [labels, labels]), torch.device(device), 0)
+    assert samples.tensors.dtype == torch.uint8
+    assert output.tensors.dtype == torch.float32
+    assert output.tensors.device.type == device
+    torch.testing.assert_close(output.tensors.cpu(), reference.tensors, rtol=0, atol=1e-6)
+    torch.testing.assert_close(output.mask.cpu(), reference.mask)
+    torch.testing.assert_close(transferred[0]["boxes"].cpu(), labels["boxes"])
+    assert output.no_padding is False
+
+
+@pytest.mark.parametrize("gpu_postprocess", [False, True])
+@pytest.mark.parametrize("first_is_float", [False, True])
+def test_uint8_transfer_preserves_mixed_augmentation_results(gpu_postprocess: bool, first_is_float: bool) -> None:
+    """A float-valued spatial augmentation must keep its fractional pixels regardless of batch order."""
+    from torchvision.transforms.v2 import functional
+
+    from rfdetr.datasets.coco import _PrepareImageForTransfer
+    from rfdetr.datasets.transforms import Normalize
+
+    dm = RFDETRDataModule(_base_model_config(), _base_train_config(uint8_transfer=True))
+    if gpu_postprocess:
+        dm._kornia_pipeline = MagicMock()
+    transform = _PrepareImageForTransfer(gpu_postprocess)
+    image = torch.arange(256, dtype=torch.uint8).reshape(1, 16, 16).expand(3, -1, -1)
+    mixed = image.float() / 255 + 0.00023
+    target = {"boxes": torch.tensor([[1.0, 2.0, 5.0, 6.0]])}
+    inputs = [mixed, image] if first_is_float else [image, mixed]
+    samples = [transform(pixels, target) for pixels in inputs]
+    batch = dm._training_collate(dm._collate_fn_train)(samples)
+    assert batch[0].tensors.dtype == torch.float32
+    output, labels = dm.transfer_batch_to_device(batch, torch.device("cpu"), 0)
+    for i, pixels in enumerate(inputs):
+        expected = functional.to_dtype(pixels, torch.float32, scale=True)
+        expected_target = target
+        if not gpu_postprocess:
+            expected, expected_target = Normalize()(expected, target)
+        torch.testing.assert_close(output.tensors[i, :, :16, :16], expected, rtol=0, atol=1e-6)
+        torch.testing.assert_close(labels[i]["boxes"], expected_target["boxes"])
+
+
+def test_uint8_transfer_leaves_augmentation_to_kornia() -> None:
+    """The batch-side augmentation receives unit-range pixels and original pixel-space boxes."""
+    from torchvision.transforms.v2 import functional
+
+    from rfdetr.datasets.coco import make_coco_transforms
+
+    dm = RFDETRDataModule(_base_model_config(), _base_train_config(uint8_transfer=True))
+    dm._kornia_pipeline = MagicMock()
+    pipeline = make_coco_transforms("train", 16, scale_jitter=False, gpu_postprocess=True, uint8_transfer=True)
+    image = torch.arange(256, dtype=torch.uint8).view(1, 16, 16).expand(3, -1, -1)
+    target = {"boxes": torch.tensor([[1.0, 2.0, 5.0, 6.0]])}
+    pixels, labels = pipeline(functional.to_pil_image(image), target)
+    assert pixels.dtype == torch.uint8
+    samples = nested_tensor_from_tensor_list([pixels])
+    output, targets = dm.transfer_batch_to_device((samples, [labels]), torch.device("cpu"), 0)
+    torch.testing.assert_close(output.tensors[0], functional.to_dtype(image, torch.float32, scale=True))
+    torch.testing.assert_close(targets[0]["boxes"], target["boxes"])
+
+
+@pytest.mark.parametrize("square", [False, True])
+@pytest.mark.parametrize("backend", ["torchvision", pytest.param("albumentations", marks=_requires_albumentations)])
+def test_uint8_transfer_only_changes_training_images(square: bool, backend: str) -> None:
+    """Both resize policies and CPU backends leave evaluation's float contract intact."""
+    from PIL import Image
+
+    from rfdetr.datasets.coco import make_coco_transforms, make_coco_transforms_square_div_64
+
+    make = make_coco_transforms_square_div_64 if square else make_coco_transforms
+    image = Image.new("RGB", (32, 32))
+    options = {
+        "scale_jitter": False,
+        "aug_config": {"HorizontalFlip": {"p": 0.0}} if backend == "albumentations" else {},
+    }
+    target = {"labels": torch.empty(0, dtype=torch.long), "boxes": torch.empty(0, 4)}
+    for split in ("train", "val"):
+        baseline, _ = make(split, 32, **options)(image, target)
+        opt_in, _ = make(split, 32, uint8_transfer=True, **options)(image, target)
+        assert baseline.dtype == torch.float32
+        if split == "train":
+            assert opt_in.dtype == torch.uint8
+        else:
+            torch.testing.assert_close(opt_in, baseline)
