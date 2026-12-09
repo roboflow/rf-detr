@@ -101,7 +101,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-04T08:34:49">
+  <meta property="article:modified_time" content="2026-12-09T13:14:09">
   
   <script type="application/ld+json">
   {
@@ -116,7 +116,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-04T08:34:49",
+    "dateModified": "2026-12-09T13:14:09",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4391,13 +4391,13 @@ assert torch.cuda.is_available() or set(ARMS) &lt;= CPU_ARMS, "TensorRT arms req
 </clipboard-copy>
 </div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="n">_download_and_extract</span><span class="p">(</span>
-    <span class="s2">"http://images.cocodataset.org/zips/val2017.zip"</span><span class="p">,</span>
+    <span class="s2">"https://s3.amazonaws.com/images.cocodataset.org/zips/val2017.zip"</span><span class="p">,</span>
     <span class="n">COCO_ROOT</span><span class="p">,</span>
     <span class="n">is_complete</span><span class="o">=</span><span class="k">lambda</span><span class="p">:</span> <span class="nb">sum</span><span class="p">(</span><span class="n">path</span><span class="o">.</span><span class="n">stat</span><span class="p">()</span><span class="o">.</span><span class="n">st_size</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="p">(</span><span class="n">COCO_ROOT</span> <span class="o">/</span> <span class="s2">"val2017"</span><span class="p">)</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">"*.jpg"</span><span class="p">))</span> <span class="o">==</span> <span class="mi">5000</span><span class="p">,</span>
 <span class="p">)</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-5">_download_and_extract(
-    "http://images.cocodataset.org/zips/val2017.zip",
+    "https://s3.amazonaws.com/images.cocodataset.org/zips/val2017.zip",
     COCO_ROOT,
     is_complete=lambda: sum(path.stat().st_size &gt; 0 for path in (COCO_ROOT / "val2017").glob("*.jpg")) == 5000,
 )</div>
@@ -4453,7 +4453,7 @@ print(f"Scoring {len(subset.image_ids)} COCO val2017 images per arm.")</div>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="record-provenance-and-resume-completed-scores">Record provenance and resume completed scores<a class="anchor-link" href="#record-provenance-and-resume-completed-scores">¶</a></h2><p>Record software versions, the installed Git commit when available, the device and both annotation hashes once before scoring. An editable or wheel installation without Git provenance has a null commit; it must not be mistaken for a verified source revision. Use a fresh work directory after changing local source or weights. Resume identifies a row by model, arm, device, RF-DETR version and commit; it does not detect uncommitted source changes.</p>
+<h2 id="record-provenance-and-resume-completed-scores">Record provenance and resume completed scores<a class="anchor-link" href="#record-provenance-and-resume-completed-scores">¶</a></h2><p>Record software versions, the installed Git commit when available, the device and both annotation hashes once before scoring. An editable or wheel installation without Git provenance has a null commit; it must not be mistaken for a verified source revision. Use a fresh work directory after changing local source or weights. Resume identifies a row by model, arm, device, RF-DETR version and commit, and for a Plus model also the <code>rfdetr_plus</code> version; it does not detect uncommitted source changes.</p>
 </div>
 </div>
 </div>
@@ -4577,18 +4577,18 @@ print(f"Engine cache: {ENGINE_DIR}")</div>
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=2d67f3bf">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=artifact-dir-why">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>Use the same explicit fields for loaded and new rows so changing the scored subset or installed revision cannot silently reuse a different run.</p>
+<p>Below the engine cache, every model keeps its exports under the <code>rfdetr</code> version and commit that wrote them, and a Plus model also under the <code>rfdetr_plus</code> version, so upgrading either package exports again instead of loading a file the old code wrote.</p>
 </div>
 </div>
 </div>
 </div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs">
-<div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=a357d2ad">
+<div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=artifact-dir">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -4606,19 +4606,73 @@ print(f"Engine cache: {ENGINE_DIR}")</div>
 </div>
 </clipboard-copy>
 </div>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">artifact_dir</span><span class="p">(</span><span class="n">model_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">arm</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Path</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Directory for the exports of one model and arm, written by the installed package versions."""</span>
+    <span class="n">versions</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"rfdetr-</span><span class="si">{</span><span class="n">provenance</span><span class="p">[</span><span class="s1">'rfdetr_version'</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span>
+    <span class="k">if</span> <span class="n">provenance</span><span class="p">[</span><span class="s2">"commit"</span><span class="p">]:</span>
+        <span class="n">versions</span> <span class="o">+=</span> <span class="sa">f</span><span class="s2">"-</span><span class="si">{</span><span class="n">provenance</span><span class="p">[</span><span class="s1">'commit'</span><span class="p">][:</span><span class="mi">12</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span>
+    <span class="k">if</span> <span class="n">model_name</span> <span class="ow">in</span> <span class="n">PLUS_MODELS</span><span class="p">:</span>
+        <span class="n">versions</span> <span class="o">+=</span> <span class="sa">f</span><span class="s2">"-plus-</span><span class="si">{</span><span class="n">provenance</span><span class="p">[</span><span class="s1">'rfdetr_plus_version'</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span>
+    <span class="k">return</span> <span class="n">ENGINE_DIR</span> <span class="o">/</span> <span class="n">model_name</span> <span class="o">/</span> <span class="n">versions</span> <span class="o">/</span> <span class="n">arm</span>
+</pre></div>
+<div class="clipboard-copy-txt" id="cell-9">def artifact_dir(model_name: str, arm: str) -&gt; Path:
+    """Directory for the exports of one model and arm, written by the installed package versions."""
+    versions = f"rfdetr-{provenance['rfdetr_version']}"
+    if provenance["commit"]:
+        versions += f"-{provenance['commit'][:12]}"
+    if model_name in PLUS_MODELS:
+        versions += f"-plus-{provenance['rfdetr_plus_version']}"
+    return ENGINE_DIR / model_name / versions / arm</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=2d67f3bf">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
+</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
+<p>Use the same explicit fields for loaded and new rows so changing the scored subset or installed revision cannot silently reuse a different run. The <code>rfdetr_plus</code> version counts only for Plus models, so upgrading that package keeps the scores of the others.</p>
+</div>
+</div>
+</div>
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs">
+<div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=a357d2ad">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea">
+<div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
+<div class="CodeMirror cm-s-jupyter">
+<div class="zeroclipboard-container">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-10">
+<div>
+<span class="notice" hidden="">Copied!</span>
+<svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
+<path d="M0 6.75C0 5.784.784 5 1.75 5h1.5a.75.75 0 010 1.5h-1.5a.25.25 0 00-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 00.25-.25v-1.5a.75.75 0 011.5 0v1.5A1.75 1.75 0 019.25 16h-7.5A1.75 1.75 0 010 14.25v-7.5z" fill="currentColor" fill-rule="evenodd"></path>
+<path d="M5 1.75C5 .784 5.784 0 6.75 0h7.5C15.216 0 16 .784 16 1.75v7.5A1.75 1.75 0 0114.25 11h-7.5A1.75 1.75 0 015 9.25v-7.5zm1.75-.25a.25.25 0 00-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 00.25-.25v-7.5a.25.25 0 00-.25-.25h-7.5z" fill="currentColor" fill-rule="evenodd"></path>
+</svg>
+</div>
+</clipboard-copy>
+</div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="n">RESUME_FIELDS</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"model"</span><span class="p">,</span> <span class="s2">"arm"</span><span class="p">,</span> <span class="s2">"device"</span><span class="p">,</span> <span class="s2">"rfdetr_version"</span><span class="p">,</span> <span class="s2">"commit"</span><span class="p">)</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">resume_key</span><span class="p">(</span><span class="n">row</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="o">...</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Identify a score by its model, runtime and evaluation context."""</span>
-    <span class="k">return</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">row</span><span class="p">[</span><span class="n">field</span><span class="p">]</span> <span class="k">for</span> <span class="n">field</span> <span class="ow">in</span> <span class="n">RESUME_FIELDS</span><span class="p">)</span>
+    <span class="n">plus_version</span> <span class="o">=</span> <span class="n">row</span><span class="p">[</span><span class="s2">"rfdetr_plus_version"</span><span class="p">]</span> <span class="k">if</span> <span class="n">row</span><span class="p">[</span><span class="s2">"model"</span><span class="p">]</span> <span class="ow">in</span> <span class="n">PLUS_MODELS</span> <span class="k">else</span> <span class="kc">None</span>
+    <span class="k">return</span> <span class="p">(</span><span class="o">*</span><span class="p">(</span><span class="n">row</span><span class="p">[</span><span class="n">field</span><span class="p">]</span> <span class="k">for</span> <span class="n">field</span> <span class="ow">in</span> <span class="n">RESUME_FIELDS</span><span class="p">),</span> <span class="n">plus_version</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-9">RESUME_FIELDS = ("model", "arm", "device", "rfdetr_version", "commit")
+<div class="clipboard-copy-txt" id="cell-10">RESUME_FIELDS = ("model", "arm", "device", "rfdetr_version", "commit")
 
 
 def resume_key(row: dict[str, Any]) -&gt; tuple[Any, ...]:
     """Identify a score by its model, runtime and evaluation context."""
-    return tuple(row[field] for field in RESUME_FIELDS)</div>
+    plus_version = row["rfdetr_plus_version"] if row["model"] in PLUS_MODELS else None
+    return (*(row[field] for field in RESUME_FIELDS), plus_version)</div>
 </div>
 </div>
 </div>
@@ -4644,7 +4698,7 @@ def resume_key(row: dict[str, Any]) -&gt; tuple[Any, ...]:
 <div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="CodeMirror cm-s-jupyter">
 <div class="zeroclipboard-container">
-<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-10">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-11">
 <div>
 <span class="notice" hidden="">Copied!</span>
 <svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
@@ -4663,7 +4717,7 @@ def resume_key(row: dict[str, Any]) -&gt; tuple[Any, ...]:
 <span class="n">completed</span> <span class="o">=</span> <span class="p">{</span><span class="n">resume_key</span><span class="p">(</span><span class="n">row</span><span class="p">)</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">}</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Loaded </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span><span class="si">}</span><span class="s2"> completed scores from </span><span class="si">{</span><span class="n">RESULTS_PATH</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-10">WORK_DIR.mkdir(parents=True, exist_ok=True)
+<div class="clipboard-copy-txt" id="cell-11">WORK_DIR.mkdir(parents=True, exist_ok=True)
 rows = (
     [json.loads(line) for line in RESULTS_PATH.read_text().splitlines() if line.strip()]
     if RESULTS_PATH.exists()
@@ -4696,7 +4750,7 @@ print(f"Loaded {len(rows)} completed scores from {RESULTS_PATH}.")</div>
 <div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="CodeMirror cm-s-jupyter">
 <div class="zeroclipboard-container">
-<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-11">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-12">
 <div>
 <span class="notice" hidden="">Copied!</span>
 <svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
@@ -4713,17 +4767,17 @@ print(f"Loaded {len(rows)} completed scores from {RESULTS_PATH}.")</div>
 <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">calibration_names</span><span class="p">:</span>
     <span class="n">destination</span> <span class="o">=</span> <span class="n">_coco_image_path</span><span class="p">(</span><span class="n">CALIBRATION_DIR</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">destination</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
-        <span class="n">_download</span><span class="p">(</span><span class="s2">"http://images.cocodataset.org/train2017/"</span> <span class="o">+</span> <span class="n">quote</span><span class="p">(</span><span class="n">name</span><span class="p">),</span> <span class="n">destination</span><span class="p">)</span>
+        <span class="n">_download</span><span class="p">(</span><span class="s2">"https://s3.amazonaws.com/images.cocodataset.org/train2017/"</span> <span class="o">+</span> <span class="n">quote</span><span class="p">(</span><span class="n">name</span><span class="p">),</span> <span class="n">destination</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Calibration: </span><span class="si">{</span><span class="n">N_CALIB</span><span class="si">}</span><span class="s2"> train2017 images, first by filename, in </span><span class="si">{</span><span class="n">CALIBRATION_DIR</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-11">CALIBRATION_DIR = WORK_DIR / "calibration"
+<div class="clipboard-copy-txt" id="cell-12">CALIBRATION_DIR = WORK_DIR / "calibration"
 train_images = json.loads((COCO_ROOT / "annotations" / "instances_train2017.json").read_text())["images"]
 calibration_names = sorted(record["file_name"] for record in train_images)[:N_CALIB]
 del train_images
 for name in calibration_names:
     destination = _coco_image_path(CALIBRATION_DIR, name)
     if not destination.exists():
-        _download("http://images.cocodataset.org/train2017/" + quote(name), destination)
+        _download("https://s3.amazonaws.com/images.cocodataset.org/train2017/" + quote(name), destination)
 print(f"Calibration: {N_CALIB} train2017 images, first by filename, in {CALIBRATION_DIR}.")</div>
 </div>
 </div>
@@ -4737,7 +4791,7 @@ print(f"Calibration: {N_CALIB} train2017 images, first by filename, in {CALIBRAT
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="build-predictors">Build predictors<a class="anchor-link" href="#build-predictors">¶</a></h2><p>Each builder returns the same public prediction facade. The PyTorch arm borrows the live eager FP32 model; it does not compile or change preprocessing. TensorRT arms export static batch-1 engines with the keyword sets used by the CUDA docs benchmark. Each model and arm has its own engine directory under <code>ENGINE_DIR</code>; a single existing engine is reused. Use a fresh <code>WORK_DIR</code> after changing calibration, weights or other software, because the engine path records only the GPU model and TensorRT version.</p>
+<h2 id="build-predictors">Build predictors<a class="anchor-link" href="#build-predictors">¶</a></h2><p>Each builder returns the same public prediction facade. The PyTorch arm borrows the live eager FP32 model; it does not compile or change preprocessing. TensorRT arms export static batch-1 engines with the keyword sets used by the CUDA docs benchmark. <code>artifact_dir</code> gives each model and arm its own engine directory; a single existing engine is reused. Use a fresh <code>WORK_DIR</code> after changing calibration, weights or other software, because the engine path records only the GPU model, the TensorRT version and the package versions above.</p>
 </div>
 </div>
 </div>
@@ -4750,7 +4804,7 @@ print(f"Calibration: {N_CALIB} train2017 images, first by filename, in {CALIBRAT
 <div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="CodeMirror cm-s-jupyter">
 <div class="zeroclipboard-container">
-<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-12">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-13">
 <div>
 <span class="notice" hidden="">Copied!</span>
 <svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
@@ -4764,7 +4818,7 @@ print(f"Calibration: {N_CALIB} train2017 images, first by filename, in {CALIBRAT
 <span class="w">    </span><span class="sd">"""Wrap the live eager model without compilation or dtype changes."""</span>
     <span class="k">return</span> <span class="n">RFDETRInference</span><span class="p">(</span><span class="n">model</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-12">def build_pytorch_fp32(model: RFDETR, model_name: str) -&gt; RFDETRInference:
+<div class="clipboard-copy-txt" id="cell-13">def build_pytorch_fp32(model: RFDETR, model_name: str) -&gt; RFDETRInference:
     """Wrap the live eager model without compilation or dtype changes."""
     return RFDETRInference(model)</div>
 </div>
@@ -4792,7 +4846,7 @@ print(f"Calibration: {N_CALIB} train2017 images, first by filename, in {CALIBRAT
 <div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="CodeMirror cm-s-jupyter">
 <div class="zeroclipboard-container">
-<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-13">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-14">
 <div>
 <span class="notice" hidden="">Copied!</span>
 <svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
@@ -4806,7 +4860,7 @@ print(f"Calibration: {N_CALIB} train2017 images, first by filename, in {CALIBRAT
 <span class="w">    </span><span class="sd">"""Reuse or export one static batch-1 FP16 engine."""</span>
     <span class="n">engine_path</span> <span class="o">=</span> <span class="n">export_cached</span><span class="p">(</span>
         <span class="n">model</span><span class="p">,</span>
-        <span class="n">ENGINE_DIR</span> <span class="o">/</span> <span class="n">model_name</span> <span class="o">/</span> <span class="s2">"tensorrt-fp16"</span><span class="p">,</span>
+        <span class="n">artifact_dir</span><span class="p">(</span><span class="n">model_name</span><span class="p">,</span> <span class="s2">"tensorrt-fp16"</span><span class="p">),</span>
         <span class="s2">"*.trt"</span><span class="p">,</span>
         <span class="nb">format</span><span class="o">=</span><span class="s2">"tensorrt"</span><span class="p">,</span>
         <span class="n">batch_size</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
@@ -4816,11 +4870,11 @@ print(f"Calibration: {N_CALIB} train2017 images, first by filename, in {CALIBRAT
     <span class="k">assert</span> <span class="ow">not</span> <span class="n">engine_path</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="s2">"_int8.trt"</span><span class="p">),</span> <span class="sa">f</span><span class="s2">"Expected an FP16 engine, got </span><span class="si">{</span><span class="n">engine_path</span><span class="si">}</span><span class="s2">"</span>
     <span class="k">return</span> <span class="n">RFDETRInference</span><span class="p">(</span><span class="n">engine_path</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-13">def build_tensorrt_fp16(model: RFDETR, model_name: str) -&gt; RFDETRInference:
+<div class="clipboard-copy-txt" id="cell-14">def build_tensorrt_fp16(model: RFDETR, model_name: str) -&gt; RFDETRInference:
     """Reuse or export one static batch-1 FP16 engine."""
     engine_path = export_cached(
         model,
-        ENGINE_DIR / model_name / "tensorrt-fp16",
+        artifact_dir(model_name, "tensorrt-fp16"),
         "*.trt",
         format="tensorrt",
         batch_size=1,
@@ -4854,7 +4908,7 @@ print(f"Calibration: {N_CALIB} train2017 images, first by filename, in {CALIBRAT
 <div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="CodeMirror cm-s-jupyter">
 <div class="zeroclipboard-container">
-<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-14">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-15">
 <div>
 <span class="notice" hidden="">Copied!</span>
 <svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
@@ -4868,7 +4922,7 @@ print(f"Calibration: {N_CALIB} train2017 images, first by filename, in {CALIBRAT
 <span class="w">    </span><span class="sd">"""Reuse or export one static batch-1 calibrated INT8 engine."""</span>
     <span class="n">engine_path</span> <span class="o">=</span> <span class="n">export_cached</span><span class="p">(</span>
         <span class="n">model</span><span class="p">,</span>
-        <span class="n">ENGINE_DIR</span> <span class="o">/</span> <span class="n">model_name</span> <span class="o">/</span> <span class="s2">"tensorrt-int8"</span><span class="p">,</span>
+        <span class="n">artifact_dir</span><span class="p">(</span><span class="n">model_name</span><span class="p">,</span> <span class="s2">"tensorrt-int8"</span><span class="p">),</span>
         <span class="s2">"*_int8.trt"</span><span class="p">,</span>
         <span class="nb">format</span><span class="o">=</span><span class="s2">"tensorrt"</span><span class="p">,</span>
         <span class="n">batch_size</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
@@ -4879,11 +4933,11 @@ print(f"Calibration: {N_CALIB} train2017 images, first by filename, in {CALIBRAT
     <span class="p">)</span>
     <span class="k">return</span> <span class="n">RFDETRInference</span><span class="p">(</span><span class="n">engine_path</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-14">def build_tensorrt_int8(model: RFDETR, model_name: str) -&gt; RFDETRInference:
+<div class="clipboard-copy-txt" id="cell-15">def build_tensorrt_int8(model: RFDETR, model_name: str) -&gt; RFDETRInference:
     """Reuse or export one static batch-1 calibrated INT8 engine."""
     engine_path = export_cached(
         model,
-        ENGINE_DIR / model_name / "tensorrt-int8",
+        artifact_dir(model_name, "tensorrt-int8"),
         "*_int8.trt",
         format="tensorrt",
         batch_size=1,
@@ -4918,7 +4972,7 @@ print(f"Calibration: {N_CALIB} train2017 images, first by filename, in {CALIBRAT
 <div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="CodeMirror cm-s-jupyter">
 <div class="zeroclipboard-container">
-<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-15">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-16">
 <div>
 <span class="notice" hidden="">Copied!</span>
 <svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
@@ -4930,7 +4984,7 @@ print(f"Calibration: {N_CALIB} train2017 images, first by filename, in {CALIBRAT
 </div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">build_onnx_compact</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="n">RFDETR</span><span class="p">,</span> <span class="n">model_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">RFDETRInference</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Reuse or export the compact ONNX file of a PE-Core-T model and load it on the CPU provider."""</span>
-    <span class="n">export_dir</span> <span class="o">=</span> <span class="n">ENGINE_DIR</span> <span class="o">/</span> <span class="n">model_name</span> <span class="o">/</span> <span class="s2">"onnx-compact"</span>
+    <span class="n">export_dir</span> <span class="o">=</span> <span class="n">artifact_dir</span><span class="p">(</span><span class="n">model_name</span><span class="p">,</span> <span class="s2">"onnx-compact"</span><span class="p">)</span>
     <span class="n">cached</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">export_dir</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">"*.onnx"</span><span class="p">))</span>
     <span class="k">assert</span> <span class="nb">len</span><span class="p">(</span><span class="n">cached</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="mi">1</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"Ambiguous compact ONNX cache: </span><span class="si">{</span><span class="n">export_dir</span><span class="si">}</span><span class="s2"> holds </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">cached</span><span class="p">)</span><span class="si">}</span><span class="s2"> files."</span>
     <span class="k">if</span> <span class="n">cached</span><span class="p">:</span>
@@ -4941,9 +4995,9 @@ print(f"Calibration: {N_CALIB} train2017 images, first by filename, in {CALIBRAT
         <span class="k">del</span> <span class="n">cpu_model</span>
     <span class="k">return</span> <span class="n">RFDETRInference</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="s2">"cpu"</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-15">def build_onnx_compact(model: RFDETR, model_name: str) -&gt; RFDETRInference:
+<div class="clipboard-copy-txt" id="cell-16">def build_onnx_compact(model: RFDETR, model_name: str) -&gt; RFDETRInference:
     """Reuse or export the compact ONNX file of a PE-Core-T model and load it on the CPU provider."""
-    export_dir = ENGINE_DIR / model_name / "onnx-compact"
+    export_dir = artifact_dir(model_name, "onnx-compact")
     cached = sorted(export_dir.glob("*.onnx"))
     assert len(cached) &lt;= 1, f"Ambiguous compact ONNX cache: {export_dir} holds {len(cached)} files."
     if cached:
@@ -4978,7 +5032,7 @@ print(f"Calibration: {N_CALIB} train2017 images, first by filename, in {CALIBRAT
 <div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="CodeMirror cm-s-jupyter">
 <div class="zeroclipboard-container">
-<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-16">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-17">
 <div>
 <span class="notice" hidden="">Copied!</span>
 <svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
@@ -4994,7 +5048,7 @@ print(f"Calibration: {N_CALIB} train2017 images, first by filename, in {CALIBRAT
 <span class="n">pending</span> <span class="o">=</span> <span class="p">[(</span><span class="n">name</span><span class="p">,</span> <span class="n">arm</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">arm</span> <span class="ow">in</span> <span class="n">pairs</span> <span class="k">if</span> <span class="n">resume_key</span><span class="p">({</span><span class="o">**</span><span class="n">provenance</span><span class="p">,</span> <span class="s2">"model"</span><span class="p">:</span> <span class="n">name</span><span class="p">,</span> <span class="s2">"arm"</span><span class="p">:</span> <span class="n">arm</span><span class="p">})</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">completed</span><span class="p">]</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">pending</span><span class="p">)</span><span class="si">}</span><span class="s2"> of </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">pairs</span><span class="p">)</span><span class="si">}</span><span class="s2"> runs to score; </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">pairs</span><span class="p">)</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="nb">len</span><span class="p">(</span><span class="n">pending</span><span class="p">)</span><span class="si">}</span><span class="s2"> already scored."</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-16">pairs = [
+<div class="clipboard-copy-txt" id="cell-17">pairs = [
     (model_name, arm) for model_name in MODELS for arm in ARMS if arm != "onnx-compact" or model_name in COMPACT_MODELS
 ]
 pending = [(name, arm) for name, arm in pairs if resume_key({**provenance, "model": name, "arm": arm}) not in completed]
@@ -5024,7 +5078,7 @@ print(f"{len(pending)} of {len(pairs)} runs to score; {len(pairs) - len(pending)
 <div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="CodeMirror cm-s-jupyter">
 <div class="zeroclipboard-container">
-<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-17">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-18">
 <div>
 <span class="notice" hidden="">Copied!</span>
 <svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
@@ -5086,7 +5140,7 @@ print(f"{len(pending)} of {len(pairs)} runs to score; {len(pairs) - len(pending)
 <span class="k">if</span> <span class="n">torch</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">is_available</span><span class="p">():</span>
     <span class="n">torch</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">empty_cache</span><span class="p">()</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-17">builders = {
+<div class="clipboard-copy-txt" id="cell-18">builders = {
     "pytorch-fp32": build_pytorch_fp32,
     "tensorrt-fp16": build_tensorrt_fp16,
     "tensorrt-int8": build_tensorrt_int8,
@@ -5162,7 +5216,7 @@ if torch.cuda.is_available():
 <div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="CodeMirror cm-s-jupyter">
 <div class="zeroclipboard-container">
-<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-18">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-19">
 <div>
 <span class="notice" hidden="">Copied!</span>
 <svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
@@ -5174,7 +5228,7 @@ if torch.cuda.is_available():
 </div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="n">results</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">line</span><span class="p">)</span> <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">RESULTS_PATH</span><span class="o">.</span><span class="n">read_text</span><span class="p">()</span><span class="o">.</span><span class="n">splitlines</span><span class="p">()</span> <span class="k">if</span> <span class="n">line</span><span class="o">.</span><span class="n">strip</span><span class="p">())</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-18">results = pd.DataFrame(json.loads(line) for line in RESULTS_PATH.read_text().splitlines() if line.strip())</div>
+<div class="clipboard-copy-txt" id="cell-19">results = pd.DataFrame(json.loads(line) for line in RESULTS_PATH.read_text().splitlines() if line.strip())</div>
 </div>
 </div>
 </div>
@@ -5200,7 +5254,7 @@ if torch.cuda.is_available():
 <div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="CodeMirror cm-s-jupyter">
 <div class="zeroclipboard-container">
-<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-19">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-20">
 <div>
 <span class="notice" hidden="">Copied!</span>
 <svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
@@ -5214,7 +5268,7 @@ if torch.cuda.is_available():
 <span class="k">for</span> <span class="n">field</span> <span class="ow">in</span> <span class="n">shared</span><span class="p">:</span>
     <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">field</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">results</span><span class="p">[</span><span class="n">field</span><span class="p">]</span><span class="o">.</span><span class="n">iloc</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-19">shared = [field for field in provenance if results[field].astype(str).nunique(dropna=False) == 1]
+<div class="clipboard-copy-txt" id="cell-20">shared = [field for field in provenance if results[field].astype(str).nunique(dropna=False) == 1]
 for field in shared:
     print(f"{field}: {results[field].iloc[0]}")</div>
 </div>
@@ -5242,7 +5296,7 @@ for field in shared:
 <div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="CodeMirror cm-s-jupyter">
 <div class="zeroclipboard-container">
-<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-20">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-21">
 <div>
 <span class="notice" hidden="">Copied!</span>
 <svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
@@ -5255,7 +5309,7 @@ for field in shared:
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="n">ap_columns</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"box_ap"</span><span class="p">,</span> <span class="s2">"box_ap50"</span><span class="p">,</span> <span class="s2">"task_ap"</span><span class="p">,</span> <span class="s2">"task_ap50"</span><span class="p">]</span>
 <span class="n">display</span><span class="p">(</span><span class="n">results</span><span class="o">.</span><span class="n">drop</span><span class="p">(</span><span class="n">columns</span><span class="o">=</span><span class="n">shared</span><span class="p">)</span><span class="o">.</span><span class="n">assign</span><span class="p">(</span><span class="o">**</span><span class="p">{</span><span class="n">column</span><span class="p">:</span> <span class="p">(</span><span class="mi">100</span> <span class="o">*</span> <span class="n">results</span><span class="p">[</span><span class="n">column</span><span class="p">])</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span> <span class="k">for</span> <span class="n">column</span> <span class="ow">in</span> <span class="n">ap_columns</span><span class="p">}))</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-20">ap_columns = ["box_ap", "box_ap50", "task_ap", "task_ap50"]
+<div class="clipboard-copy-txt" id="cell-21">ap_columns = ["box_ap", "box_ap50", "task_ap", "task_ap50"]
 display(results.drop(columns=shared).assign(**{column: (100 * results[column]).round(1) for column in ap_columns}))</div>
 </div>
 </div>
@@ -5301,7 +5355,7 @@ display(results.drop(columns=shared).assign(**{column: (100 * results[column]).r
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 4, 2026 08:34:49 UTC">2026-12-04 08:34:49</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 9, 2026 13:14:09 UTC">2026-12-09 13:14:09</span>
   </span>
 
     
