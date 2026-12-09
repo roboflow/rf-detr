@@ -32,6 +32,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - When eligible classes have no valid per-class AP, the console summary heads the gated column `mAP all (no valid AP)` instead of `mAP all (N≥k unmet)`, which blamed a support floor that was met. The matching warning no longer guesses "no detections?".
 
+- Resuming from a checkpoint whose recorded `lr_vit_layer_decay` or `lr_component_decay` the config now refuses (a decay of `0` or below, accepted before 1.13) raises a `ValueError` naming the setting, instead of training with zero or negative encoder learning rates. Pass the setting explicitly when resuming to replace the recorded value.
+
 - The multi-view helpers (`rfdetr._multiview`) no longer stop on a singular covariance or an exact zero error. `build_problems` and `build_observations` drop a keypoint whose covariance is not positive definite to float32 precision (its smaller eigenvalue at most `panoptic.MIN_EIGENVALUE_RATIO` times the larger), which float32 rounding can cause whatever the sign of the rounded determinant. The log-scale summaries and the paired bootstrap clip errors at the new `common.ERROR_FLOOR` (1e-6), so a perfect fit keeps a finite logarithm and two perfect fits tie.
 
 - A Core ML model exported with `coreml_neural_engine=True` returns correct detections on the Neural Engine of the iPhone 14 Pro Max, 15 Pro, 16 Pro, 17 and 17 Pro (A16 to A19 Pro). The query selection built its one-hot matrix with a subtraction and a `relu`, which these Neural Engines evaluate wrongly. The matrix now comes from an equality test. Models that an earlier version exported with the flag need a new export.
