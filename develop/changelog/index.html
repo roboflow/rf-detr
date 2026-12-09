@@ -3314,6 +3314,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><code>RandomResize</code> in the torchvision augmentation pipeline keeps the long side within <code>max_size</code>. The long side was worked out from the rounded short side, so a 1333 cap could come back as 1334 or 1335, and an image whose short side already matched the requested size skipped the cap. (<a href="https://github.com/roboflow/rf-detr/pull/1816">#1816</a>)</p>
 </li>
 <li>
+<p>A YOLO dataset whose <code>data.yaml</code> declares <code>test: ../test/images</code>, as Roboflow exports do, builds its test split from <code>test/images</code>. The declaration resolves outside the dataset root, so it was ignored and the split could not be built: <code>evaluate(split="test")</code> and <code>train(run_test=True)</code> raised <code>ValueError: YOLO test split declared in ... could not be resolved</code>, even with <code>test/images</code> on disk, and a dataset without a <code>test/</code> directory raised the same error instead of falling back to <code>valid/</code>. Such a declaration now leaves the test split to the <code>test/images</code> convention, as it already did for <code>train</code> and <code>val</code>; a declared test path inside the dataset root that cannot be resolved still raises. (<a href="https://github.com/roboflow/rf-detr/pull/1820">#1820</a>)</p>
+</li>
+<li>
 <p>COCO accuracy cookbook: upgrading only <code>rfdetr_plus</code> now scores the Plus models again and exports their engines and ONNX files again, instead of reusing the old scores and files. Engines cached by an earlier copy of the notebook are rebuilt on the next run that needs them.</p>
 </li>
 </ul>
