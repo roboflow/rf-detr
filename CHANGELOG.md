@@ -20,6 +20,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A Core ML model exported with `coreml_neural_engine=True` returns correct detections on the Neural Engine of the iPhone 17 Pro (A19 Pro). The query selection built its one-hot matrix with a subtraction and a `relu`, which that Neural Engine evaluates wrongly. The matrix now comes from an equality test. Models that an earlier version exported with the flag need a new export.
+
 - `RFDETRInference.predict(..., tta=TTAConfig(...))` no longer triggers a deprecation warning with `supervision` 0.33.0.
 
 - `RandomResize` in the torchvision augmentation pipeline keeps the long side within `max_size`. The long side was worked out from the rounded short side, so a 1333 cap could come back as 1334 or 1335, and an image whose short side already matched the requested size skipped the cap. ([#1816](https://github.com/roboflow/rf-detr/pull/1816))

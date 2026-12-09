@@ -161,6 +161,22 @@ class TestOneHotQuerySelection:
 
         assert torch.equal(selected, expected)
 
+    def test_selection_graph_has_no_subtraction_and_no_activation(self) -> None:
+        """The one-hot matrix comes from an equality test, so the graph has no subtraction and no activation.
+
+        The Neural Engine compiler joins a subtraction and the activation after it into one step. That step returns
+        wrong values on the A19 Pro (``relu``) and on the M4 Max (``clip``).
+        """
+
+        class Selection(nn.Module):
+            def forward(self, scores: torch.Tensor, rows: torch.Tensor) -> torch.Tensor:
+                return one_hot_top_rows(scores, 3)(rows)
+
+        program = torch.export.export(Selection(), (torch.randn(1, 6), torch.randn(1, 6, 2))).run_decompositions({})
+        op_names = {node.target.__name__.split(".")[0] for node in program.graph.nodes if node.op == "call_function"}
+
+        assert not op_names & {"sub", "rsub", "relu", "clamp", "clamp_min", "clamp_max"}, sorted(op_names)
+
 
 class TestSplitEinsumEncoder:
     """:func:`split_einsum_encoder` rebuilds a windowed DINOv2 encoder with the same outputs."""
