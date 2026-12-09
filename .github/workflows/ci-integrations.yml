@@ -65,6 +65,8 @@ jobs:
           # PE-Core-T models; the smoke script then skips Atto/Femto/Pico and must still pass XLarge/2XLarge.
           - { os: "ubuntu-latest", python-version: "3.10", rfdetr-plus: "<1.2" }
           - { os: "ubuntu-latest", python-version: "3.13", rfdetr-plus: "<1.2" }
+          # Newest interpreter `requires-python` admits; one Linux leg is enough to catch a missing wheel.
+          - { os: "ubuntu-latest", python-version: "3.14", rfdetr-plus: "latest" }
     timeout-minutes: 15
     steps:
       - name: 📥 Checkout the repository
