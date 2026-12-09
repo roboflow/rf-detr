@@ -20,6 +20,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- `RFDETRInference.predict(..., tta=TTAConfig(...))` no longer triggers a deprecation warning with `supervision` 0.33.0.
+
+- `RandomResize` in the torchvision augmentation pipeline keeps the long side within `max_size`. The long side was worked out from the rounded short side, so a 1333 cap could come back as 1334 or 1335, and an image whose short side already matched the requested size skipped the cap. ([#1816](https://github.com/roboflow/rf-detr/pull/1816))
+
 - A YOLO dataset whose `data.yaml` declares `test: ../test/images`, as Roboflow exports do, builds its test split from `test/images`. The declaration resolves outside the dataset root, so it was ignored and the split could not be built: `evaluate(split="test")` and `train(run_test=True)` raised `ValueError: YOLO test split declared in ... could not be resolved`, even with `test/images` on disk, and a dataset without a `test/` directory raised the same error instead of falling back to `valid/`. Such a declaration now leaves the test split to the `test/images` convention, as it already did for `train` and `val`; a declared test path inside the dataset root that cannot be resolved still raises. ([#1820](https://github.com/roboflow/rf-detr/pull/1820))
 
 ## [1.13.1] — 2026-12-08
