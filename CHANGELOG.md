@@ -22,6 +22,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A custom training batch sampler returned by `RFDETRDataModule.build_train_sampler` now gets the training collate function, so `TrainConfig.pad_targets_to` pads its targets as it does on the default loader. It used the evaluation collate function, which left targets unpadded.
 
+- Under DDP with `Trainer(use_distributed_sampler=False)`, the setting a custom training batch sampler needs, `RFDETRDataModule` now shards the validation, test and predict loaders with a non-shuffling `DistributedSampler`. Every rank used to evaluate the whole split, so the per-class ground-truth support behind `min_class_support` was counted once per rank and evaluation ran `world_size` times over.
+
 - The multi-view helpers (`rfdetr._multiview`) no longer stop on a singular covariance or an exact zero error. `build_problems` and `build_observations` drop a keypoint whose covariance is not positive definite to float32 precision (its smaller eigenvalue at most `panoptic.MIN_EIGENVALUE_RATIO` times the larger), which float32 rounding can cause whatever the sign of the rounded determinant. The log-scale summaries and the paired bootstrap clip errors at the new `common.ERROR_FLOOR` (1e-6), so a perfect fit keeps a finite logarithm and two perfect fits tie.
 
 - A Core ML model exported with `coreml_neural_engine=True` returns correct detections on the Neural Engine of the iPhone 14 Pro Max, 15 Pro, 16 Pro, 17 and 17 Pro (A16 to A19 Pro). The query selection built its one-hot matrix with a subtraction and a `relu`, which these Neural Engines evaluate wrongly. The matrix now comes from an equality test. Models that an earlier version exported with the flag need a new export.

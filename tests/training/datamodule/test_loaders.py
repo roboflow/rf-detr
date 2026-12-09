@@ -696,6 +696,56 @@ class TestTrainDataloader:
         assert rebuilt[1]["masks"].shape == (0, 20, 10), "the zero-instance sample must not collapse into a neighbour"
 
 
+class TestEvalDataloaderSharding:
+    """Evaluation loaders shard across ranks themselves when Lightning is told not to inject samplers."""
+
+    @staticmethod
+    def _datamodule_with_eval_data(tmp_path: Path, use_distributed_sampler: bool, world_size: int) -> RFDETRDataModule:
+        """Build a datamodule with eval datasets, attached to a mocked trainer at rank 1 of ``world_size``.
+
+        Examples:
+            >>> dm = TestEvalDataloaderSharding._datamodule_with_eval_data(Path("unused"), False, 2)
+            >>> dm.trainer.distributed_sampler_kwargs
+            {'num_replicas': 2, 'rank': 1}
+        """
+        dm = RFDETRDataModule(_base_model_config(), _base_train_config(tmp_path, num_workers=0))
+        dm._dataset_val = _fake_dataset(10)
+        dm._dataset_test = _fake_dataset(10)
+        trainer = MagicMock()
+        trainer.distributed_sampler_kwargs = {"num_replicas": world_size, "rank": 1} if world_size > 1 else None
+        trainer._accelerator_connector.use_distributed_sampler = use_distributed_sampler
+        dm.trainer = trainer
+        return dm
+
+    @pytest.mark.parametrize("loader_name", _EVAL_LOADERS)
+    def test_shards_without_lightning_sampler_injection(self, tmp_path: Path, loader_name: str) -> None:
+        """With use_distributed_sampler=False at world size 2, an eval loader reads this rank's share in order."""
+        dm = self._datamodule_with_eval_data(tmp_path, use_distributed_sampler=False, world_size=2)
+
+        sampler = getattr(dm, loader_name)().sampler
+
+        assert isinstance(sampler, torch.utils.data.DistributedSampler)
+        assert (sampler.num_replicas, sampler.rank, sampler.shuffle, sampler.drop_last) == (2, 1, False, False)
+
+    @pytest.mark.parametrize("loader_name", _EVAL_LOADERS)
+    def test_leaves_sharding_to_lightning_when_it_injects_samplers(self, tmp_path: Path, loader_name: str) -> None:
+        """With use_distributed_sampler=True the loader keeps a sequential sampler for Lightning to replace."""
+        dm = self._datamodule_with_eval_data(tmp_path, use_distributed_sampler=True, world_size=2)
+
+        sampler = getattr(dm, loader_name)().sampler
+
+        assert isinstance(sampler, torch.utils.data.SequentialSampler)
+
+    @pytest.mark.parametrize("loader_name", _EVAL_LOADERS)
+    def test_single_process_keeps_sequential_sampler(self, tmp_path: Path, loader_name: str) -> None:
+        """One process reads the whole split, whatever use_distributed_sampler says."""
+        dm = self._datamodule_with_eval_data(tmp_path, use_distributed_sampler=False, world_size=1)
+
+        sampler = getattr(dm, loader_name)().sampler
+
+        assert isinstance(sampler, torch.utils.data.SequentialSampler)
+
+
 class TestGradAccumAlignedDataset:
     """Unit tests for the GradAccumAlignedDataset wrapper."""
 

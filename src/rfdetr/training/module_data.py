@@ -867,12 +867,47 @@ class RFDETRDataModule(LightningDataModule):
             worker_init_fn=_worker_init_fn,
         )
 
+    def _eval_sampler(self, dataset: torch.utils.data.Dataset[Any]) -> torch.utils.data.Sampler[int]:
+        """Return the sampler of a validation, test or predict loader.
+
+        Lightning swaps a sequential sampler for a non-shuffling ``DistributedSampler`` under DDP, unless the Trainer
+        runs with ``use_distributed_sampler=False`` (the setting a custom training batch sampler needs). The flag is
+        Trainer-wide, so without this every rank would then evaluate the whole split, and the rank merge would count
+        each class's ground truth once per rank. This returns the sampler Lightning would have injected in that case.
+        The internal flag is read defensively, like :meth:`_check_custom_sampler_owns_ddp`: when a Lightning version no
+        longer exposes it, the sequential sampler is kept.
+
+        Args:
+            dataset: The evaluation dataset.
+
+        Returns:
+            A non-shuffling ``DistributedSampler`` that keeps every sample when the run is distributed and Lightning
+            injects no sampler, otherwise a ``SequentialSampler``.
+        """
+        trainer = self.trainer
+        sampler_kwargs = getattr(trainer, "distributed_sampler_kwargs", None) if trainer is not None else None
+        connector = getattr(trainer, "_accelerator_connector", None)
+        if (
+            isinstance(sampler_kwargs, dict)
+            and sampler_kwargs.get("num_replicas", 1) > 1
+            and getattr(connector, "use_distributed_sampler", None) is False
+        ):
+            return torch.utils.data.DistributedSampler(
+                dataset,
+                num_replicas=sampler_kwargs["num_replicas"],
+                rank=sampler_kwargs["rank"],
+                shuffle=False,
+                drop_last=False,
+            )
+        return torch.utils.data.SequentialSampler(dataset)  # type: ignore[arg-type]
+
     def val_dataloader(self) -> DataLoader[Any]:
         """Return the validation DataLoader.
 
         Returns:
-            DataLoader for the validation dataset with sequential sampling. With ``TrainConfig.pack_targets=True``
-            (the default), its collated batches contain ``PackedTargets`` for losslessly packable target batches.
+            DataLoader for the validation dataset with sequential sampling, sharded across ranks as described in
+            :meth:`_eval_sampler`. With ``TrainConfig.pack_targets=True`` (the default), its collated batches contain
+            ``PackedTargets`` for losslessly packable target batches.
         """
         dataset = self._require_dataset(self._dataset_val, "validate")
         if isinstance(dataset, WebDatasetDetection):
@@ -880,7 +915,7 @@ class RFDETRDataModule(LightningDataModule):
         return DataLoader(
             dataset,
             batch_size=self._resolve_eval_batch_size(),
-            sampler=torch.utils.data.SequentialSampler(dataset),  # type: ignore[arg-type]
+            sampler=self._eval_sampler(dataset),
             drop_last=False,
             collate_fn=self._collate_fn,
             num_workers=self._num_workers,
@@ -894,8 +929,9 @@ class RFDETRDataModule(LightningDataModule):
         """Return the test DataLoader.
 
         Returns:
-            DataLoader for the test dataset with sequential sampling. With ``TrainConfig.pack_targets=True`` (the
-            default), its collated batches contain ``PackedTargets`` for losslessly packable target batches.
+            DataLoader for the test dataset with sequential sampling, sharded across ranks as described in
+            :meth:`_eval_sampler`. With ``TrainConfig.pack_targets=True`` (the default), its collated batches contain
+            ``PackedTargets`` for losslessly packable target batches.
         """
         dataset = self._require_dataset(self._dataset_test, "test")
         if isinstance(dataset, WebDatasetDetection):
@@ -903,7 +939,7 @@ class RFDETRDataModule(LightningDataModule):
         return DataLoader(
             dataset,
             batch_size=self._resolve_eval_batch_size(),
-            sampler=torch.utils.data.SequentialSampler(dataset),  # type: ignore[arg-type]
+            sampler=self._eval_sampler(dataset),
             drop_last=False,
             collate_fn=self._collate_fn,
             num_workers=self._num_workers,
@@ -917,8 +953,9 @@ class RFDETRDataModule(LightningDataModule):
         """Return the predict DataLoader (reuses the validation dataset, no augmentation).
 
         Returns:
-            DataLoader for the validation dataset with sequential sampling. With ``TrainConfig.pack_targets=True``
-            (the default), its collated batches contain ``PackedTargets`` for losslessly packable target batches.
+            DataLoader for the validation dataset with sequential sampling, sharded across ranks as described in
+            :meth:`_eval_sampler`. With ``TrainConfig.pack_targets=True`` (the default), its collated batches contain
+            ``PackedTargets`` for losslessly packable target batches.
         """
         dataset = self._require_dataset(self._dataset_val, "predict")
         if isinstance(dataset, WebDatasetDetection):
@@ -926,7 +963,7 @@ class RFDETRDataModule(LightningDataModule):
         return DataLoader(
             dataset,
             batch_size=self._resolve_eval_batch_size(),
-            sampler=torch.utils.data.SequentialSampler(dataset),  # type: ignore[arg-type]
+            sampler=self._eval_sampler(dataset),
             drop_last=False,
             collate_fn=self._collate_fn,
             num_workers=self._num_workers,
