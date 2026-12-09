@@ -106,7 +106,7 @@ benchmark_app -m output/rfdetr-medium.xml -data_shape [1,3,576,576] -infer_preci
 
 ## OpenVINO Model Outputs
 
-The exported OpenVINO IR model produces the following outputs, where `num_queries` is set by the model (100, 200 or 300):
+The exported OpenVINO IR model produces the following outputs, where `num_queries` comes from the model configuration. Pretrained variants default to 100, 200, or 300 queries:
 
 - **Object Detection Models**:
 

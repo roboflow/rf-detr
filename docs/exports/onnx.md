@@ -70,7 +70,7 @@ raw_logits = outputs[logits_idx][0]
 # Select this from the checkpoint layout. Use None for official sparse-ID COCO
 # checkpoints, -1 for contiguous-ID/active-first checkpoints, or 0 for legacy
 # background-first keypoint checkpoints.
-background_class_id = -1
+background_class_id = None
 class_slots = np.arange(raw_logits.shape[-1])
 if background_class_id is None:
     logits = raw_logits

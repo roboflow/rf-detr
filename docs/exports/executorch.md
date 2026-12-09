@@ -150,7 +150,7 @@ CoreML backend, `RFDETRSmall` on an Apple M4 Max, 5 warmup + 30 timed runs per r
 | ------- | --------- | --------------- | --------- | ------------- | ------ | ------ | ----------- |
 | CoreML  | fp16      | 23.4            | 58.2      | 56.5          | 42.5   | 49.0   | 91.0 / 76.9 |
 
-Each value is the mean of two runs of the cookbook; `a / b` gives run 1 and run 2 where they differ by more than 5% of their mean. Run on an Apple M4 Max (16-core CPU, 40-core GPU) with macOS 27.2.1, `rfdetr` 1.13.1, PyTorch 2.15.0, coremltools 9.0, coreai-torch 0.4.3, ExecuTorch 1.5.1 and ONNX Runtime 1.22.1, on 2026-12-09 UTC. The median one-minute load was 6.5 and 9.1 in the two runs.
+Each value is the mean of two runs of the cookbook; `a / b` gives run 1 and run 2 where they differ by more than 5% of their mean. Run on an Apple M4 Max (16-core CPU, 40-core GPU) with macOS 27.2.1, `rfdetr` 1.13.1, PyTorch 2.15.0, coremltools 9.0, coreai-torch 0.4.3, ExecuTorch 1.5.1 and ONNX Runtime 1.22.1, on 2026-12-09 UTC. The first run's median one-minute load was 6.5. The second run reached 9.1, above the preset limit of 8, so the two-run summary describes observations under mixed load.
 
 At batch 1 it was within 3% of [native CoreML fp16](coreml.md#measured-latency-on-apple-silicon) (24.0 ms) in both runs, and about twice as slow as native CoreML fp32 (11.0 and 11.7 ms). At batch 8 it was faster than native CoreML fp16 (91.0 and 76.9 img/s against 56.9).
 

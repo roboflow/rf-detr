@@ -369,9 +369,9 @@ For fine-grained control over strategy, sync batch norm, precision, and other di
 
 ## Custom Augmentations
 
-RF-DETR's default training augmentations run through torchvision, or through Albumentations when it is installed (`augmentation_backend="torchvision"` pins torchvision). Passing a non-empty `aug_config` switches to one of two optional backends, selected by `augmentation_backend`:
+The default training policy prefers Albumentations, then Kornia when CUDA is available, then torchvision. Pass `augmentation_backend="torchvision"` to pin torchvision. For custom non-empty `aug_config` dictionaries, choose one of these optional backends:
 
-- **CPU (default when `aug_config` is set):** [Albumentations](https://albumentations.ai/) integration, with access to over 70 image transformations optimized for object detection.
+- **CPU (`augmentation_backend="albumentations"`):** [Albumentations](https://albumentations.ai/) integration, with access to over 70 image transformations optimized for object detection.
 - **GPU (`augmentation_backend="kornia"` or `"auto"` with CUDA):** [Kornia](https://kornia.readthedocs.io/) integration, applying augmentations on-batch on the GPU instead of per-sample on CPU workers.
 
 Both optional backends share the same `aug_config` dictionary format. See [Augmentation Backend Values](augmentations.md#augmentation-backend-values) for the full set of accepted `augmentation_backend` strings, including `"torchvision"` to force the default pipeline regardless of what's installed. Install the optional augmentation extra before using custom `aug_config` dictionaries or the built-in presets:
@@ -694,7 +694,7 @@ RF-DETR applies built-in augmentations during training:
 - Random cropping
 - Horizontal flipping
 
-These defaults don't require manual setup; they run through torchvision, or through Albumentations when it is installed. Color jitter and other advanced transforms are available through the optional Albumentations presets and custom `aug_config` dictionaries.
+The [default backend policy](augmentations.md#augmentation-backend-values) selects an installed backend automatically. Color jitter and other advanced transforms are available through the optional Albumentations presets and custom `aug_config` dictionaries.
 
 ---
 
