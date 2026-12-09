@@ -14,6 +14,12 @@ That agreement covers the EXIF block. Pillow, and so RF-DETR and ``PIL.ImageOps.
 ``tiff:Orientation`` from the XMP packet when the EXIF block records no orientation, and a PNG's ``Raw profile type
 exif`` text chunk when the file has no EXIF block. OpenCV's ``imread``, which Supervision's dataset loaders call, reads
 neither and shows such a file as stored.
+
+For a PNG, RF-DETR reads these from the chunks before the pixel data, where Pillow finds them when it opens the file,
+and after the pixel data only from an eXIf chunk, of which it reads the first 1 MiB. Two rare files therefore differ
+from ``PIL.ImageOps.exif_transpose``, which reads every chunk once the pixels are decoded: an XMP packet or ``Raw
+profile type exif`` chunk stored after the pixel data is ignored, and an orientation found before the pixel data wins
+over a different one in an eXIf chunk after it, where Pillow takes the eXIf one.
 """
 
 from __future__ import annotations
