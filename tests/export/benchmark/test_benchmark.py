@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import io
 import json
 import sys
 import threading
 from collections.abc import Callable
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -923,6 +924,73 @@ class TestLatencyCookbook:
         key = scope["resume_key"]
         row = {"model": "m", "config": "c", "artifact_signature": "a", "torch_version": "old"}
         assert key(row) != key({**row, "torch_version": "new"})
+
+    @staticmethod
+    def _resume_key(**settings: Any) -> tuple[Any, ...]:
+        """Run the provenance and resume cells on a stub host and return the resume key of one measurement.
+
+        Args:
+            settings: Notebook globals to override, such as ``HARDWARE``, ``cpu`` or ``RUNTIME_OPTIONS``.
+
+        Returns:
+            The key the notebook would store for model ``m``, configuration ``c`` and signature ``a``.
+
+        Examples:
+            >>> TestLatencyCookbook._resume_key()[:3]
+            ('m', 'c', 'a')
+        """
+        packages = ("rfdetr-plus", "tensorrt", "coremltools", "onnxruntime", "openvino", "nncf", "psutil")
+        metadata = SimpleNamespace(
+            distributions=lambda: [SimpleNamespace(metadata={"Name": name}, version="1.0") for name in packages],
+            distribution=lambda name: SimpleNamespace(read_text=lambda file_name: None),
+            version=lambda name: "1.0",
+        )
+        scope = {
+            "Any": Any,
+            "json": json,
+            "importlib": SimpleNamespace(metadata=metadata),
+            "torch": SimpleNamespace(__version__="2.0", cuda=SimpleNamespace(get_device_name=lambda: "Test GPU")),
+            "HARDWARE": "cpu",
+            "cpu": "Test CPU",
+            "CPU_THREADS": 8,
+            "NUM_IMAGES": 2,
+            "RUNTIME_OPTIONS": {},
+            "image_digest": hashlib.sha256(b"images"),
+            **settings,
+        }
+        with redirect_stdout(io.StringIO()):
+            exec(TestLatencyCookbook._cell("fd3b27ca"), scope)
+        exec(TestLatencyCookbook._cell("2661e6d5"), scope)
+        return scope["resume_key"]({**scope["provenance"], "model": "m", "config": "c", "artifact_signature": "a"})
+
+    def test_resume_identity_changes_with_openvino_runtime_options(self) -> None:
+        """Turning OpenVINO hyper-threading off cannot reuse a CPU measurement taken with it on."""
+        options = {"openvino": {"num_threads": 8, "config": {"ENABLE_HYPER_THREADING": True}}}
+        changed = {"openvino": {"num_threads": 8, "config": {"ENABLE_HYPER_THREADING": False}}}
+        assert self._resume_key(RUNTIME_OPTIONS=options) != self._resume_key(RUNTIME_OPTIONS=changed)
+
+    def test_resume_identity_changes_with_cuda_host_cpu(self) -> None:
+        """The same GPU model in a host with another CPU cannot reuse an end-to-end CUDA measurement."""
+        assert self._resume_key(HARDWARE="cuda", cpu="Host A") != self._resume_key(HARDWARE="cuda", cpu="Host B")
+
+    def test_saved_rows_resume_unchanged(self, tmp_path: Path) -> None:
+        """A results file whose rows all end with a newline loads every row and is left as it was."""
+        results = tmp_path / "results.jsonl"
+        text = '{"model": "a"}\n{"model": "b"}\n'
+        results.write_text(text, encoding="utf-8")
+        scope = {"json": json, "WORK_DIR": tmp_path, "RESULTS_PATH": results, "resume_key": lambda row: row["model"]}
+        exec(self._cell("fb5adc5e"), scope)
+        assert scope["completed"] == {"a", "b"}
+        assert results.read_text(encoding="utf-8") == text
+
+    def test_unfinished_last_row_is_dropped_before_resume(self, tmp_path: Path) -> None:
+        """A last row cut short by a killed kernel is removed from the file, and the complete rows still resume."""
+        results = tmp_path / "results.jsonl"
+        results.write_text('{"model": "a"}\n{"model": "b"}\n{"mod', encoding="utf-8")
+        scope = {"json": json, "WORK_DIR": tmp_path, "RESULTS_PATH": results, "resume_key": lambda row: row["model"]}
+        exec(self._cell("fb5adc5e"), scope)
+        assert scope["completed"] == {"a", "b"}
+        assert results.read_text(encoding="utf-8") == '{"model": "a"}\n{"model": "b"}\n'
 
     def test_graph_configuration_keeps_precision(self) -> None:
         """Graph replay retains the underlying TensorRT precision in the output table."""
