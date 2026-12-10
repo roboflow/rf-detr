@@ -3337,6 +3337,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>The multi-view helpers (<code>rfdetr._multiview</code>) no longer stop on a singular covariance or an exact zero error. <code>build_problems</code> and <code>build_observations</code> drop a keypoint whose covariance is not positive definite to float32 precision (its smaller eigenvalue at most <code>panoptic.MIN_EIGENVALUE_RATIO</code> times the larger), which float32 rounding can cause whatever the sign of the rounded determinant. The log-scale summaries and the paired bootstrap clip errors at the new <code>common.ERROR_FLOOR</code> (1e-6), so a perfect fit keeps a finite logarithm and two perfect fits tie.</p>
 </li>
 <li>
+<p>The bundle adjustment of the rig self-calibration cookbook (<code>rfdetr._multiview.selfcal.bundle_adjust</code>) no longer returns the OpenCV start under a bundle-adjustment row when one observation ends behind its camera. The rig is refitted once without any observation of the affected joint, which comes back as not a number, and the start is returned only when observations behind their cameras are at least half of the used ones, as for a mirrored rig. If every joint is affected, the starting cameras are returned with no points. The Student-t refinement (<code>bundle_robust</code>) leaves that joint out too, and the cookbook's joint error averages only the joints that every row keeps. <code>triangulate</code> likewise refits a joint from the views that keep it in front, instead of dropping a joint that two views see because a third has it behind. The cookbook's results can move when rerun.</p>
+</li>
+<li>
+<p>The camera cookbooks no longer pair a detection with a body that is on or behind the camera plane. <code>rfdetr._multiview.panoptic.gt_boxes</code> counted a joint as in view when its projection landed inside the image, which a joint behind the camera can do, so such a body could be marked in view and take a detection by box overlap. Only joints in front of the camera now put a body in view and shape its box.</p>
+</li>
+<li>
 <p>A Core ML model exported with <code>coreml_neural_engine=True</code> returns correct detections on the Neural Engine of the iPhone 14 Pro Max, 15 Pro, 16 Pro, 17 and 17 Pro (A16 to A19 Pro). The query selection built its one-hot matrix with a subtraction and a <code>relu</code>, which these Neural Engines evaluate wrongly. The matrix now comes from an equality test. Models that an earlier version exported with the flag need a new export.</p>
 </li>
 <li>

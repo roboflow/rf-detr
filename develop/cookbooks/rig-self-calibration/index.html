@@ -101,7 +101,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-09T22:11:12">
+  <meta property="article:modified_time" content="2026-12-10T15:41:48">
   
   <script type="application/ld+json">
   {
@@ -116,7 +116,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-09T22:11:12",
+    "dateModified": "2026-12-10T15:41:48",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4909,7 +4909,7 @@ display(pd.Series(distance, name="median keypoint error, px").round(1))</div>
 <li><code>confidence</code>: each keypoint weighted by its findable probability, the per-keypoint score any pose model offers.</li>
 <li><code>isotropic</code>: each keypoint weighted by the size of its covariance, dropping its shape.</li>
 <li><code>covariance</code>: the full rescaled 2x2 covariance.</li>
-<li><code>permuted</code>: the covariances shuffled among keypoints of the same joint, which has the model's distribution of sizes and shapes but not which keypoint gets which.</li>
+<li><code>permuted</code>: the covariances shuffled among keypoints of the same joint, each rescaled to the box of the keypoint that receives it. It keeps the model's covariance shapes and sizes per unit box area, but not which keypoint gets which.</li>
 </ul>
 </li>
 <li><strong><code>&lt;row&gt;+robust</code>.</strong> The same weights under a Student-t reprojection model, so a keypoint far from the fit loses weight smoothly. The degrees of freedom <code>nu</code> are tuned per weighting below. One candidate is <code>inf</code>, which turns the reweighting off, so a row whose tuned <code>nu</code> is <code>inf</code> is the same fit as its row without <code>+robust</code>. <code>unweighted+robust</code> is what a careful engineer would run today (a robust loss on equal weights), so it is <strong>the fair standard</strong> and the row to beat.</li>
@@ -5757,7 +5757,7 @@ display(comparison)</div>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 9, 2026 22:11:12 UTC">2026-12-09 22:11:12</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 10, 2026 15:41:48 UTC">2026-12-10 15:41:48</span>
   </span>
 
     
