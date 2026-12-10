@@ -48,7 +48,7 @@ from tqdm.auto import tqdm
 
 from rfdetr.assets.coco_classes import COCO_CLASSES
 from rfdetr.export._runtime.decode import decode_detections
-from rfdetr.utilities.exif import exif_orientation, upright_image
+from rfdetr.export._runtime.preprocess import load_upright_rgb
 from rfdetr.utilities.logger import get_logger
 
 if TYPE_CHECKING:
@@ -1218,9 +1218,8 @@ def evaluate_coco_ap(
     empty_predictions: dict[int, dict[str, torch.Tensor]] = {}
     for image_id in tqdm(subset.image_ids, desc="COCO AP", disable=not progress):
         file_name = coco_gt.loadImgs([image_id])[0]["file_name"]
-        with Image.open(_coco_image_path(subset.images_dir, file_name)) as image:
-            # Upright, as predict(path) and the training readers decode it, so the scores match.
-            rgb = upright_image(image, exif_orientation(image)).convert("RGB")
+        # Read as predict(path) and the training readers decode it, so the scores match.
+        rgb = load_upright_rgb(_coco_image_path(subset.images_dir, file_name))
         prediction = _coco_ap_prediction(run(rgb), task)
         if evaluator is None:
             if not prediction:
@@ -1366,9 +1365,8 @@ def evaluate_coco_map(
     records: list[dict[str, Any]] = []
     for image_id in tqdm(subset.image_ids, desc="COCO mAP", disable=not progress):
         file_name = coco_gt.loadImgs([image_id])[0]["file_name"]
-        with Image.open(_coco_image_path(subset.images_dir, file_name)) as image:
-            # Upright, as predict(path) and the training readers decode it, so the scores match.
-            rgb = upright_image(image, exif_orientation(image)).convert("RGB")
+        # Read as predict(path) and the training readers decode it, so the scores match.
+        rgb = load_upright_rgb(_coco_image_path(subset.images_dir, file_name))
         records += _coco_records(run(rgb), image_id, rgb.size, num_select, background_class_id)
     if not records:
         if subset.image_ids:

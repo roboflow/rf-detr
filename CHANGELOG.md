@@ -48,6 +48,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - COCO accuracy cookbook: upgrading only `rfdetr_plus` now scores the Plus models again and exports their engines and ONNX files again, instead of reusing the old scores and files. Engines cached by an earlier copy of the notebook are rebuilt on the next run that needs them.
 
+- A YOLO training dataset built with `skip_unreadable_images=True` no longer marks a healthy image unreadable for the whole run when its header read fails because the process ran out of file descriptors, memory or processes (`EMFILE`, `ENFILE`, `ENOMEM`, `EAGAIN`). The build retries such a read and then raises the error, as a read during training already does. Before, the sample was replaced by a neighbouring one and its labels were dropped until the run ended.
+
+- A YOLO detection or pose label whose box coordinate is not a number, such as `0 0.5 abc 0.2 0.2`, raises `ValueError: Malformed label in '<label file>' at line <n>: could not parse box values as floats.`, as a malformed polygon already did. The error was Python's bare `could not convert string to float: 'abc'`, which named neither the file nor the line.
+
+- A 16-bit grayscale image is read as `predict()` reads it, scaled to 8 bits, by the export sample image (`export(infer_dir=...)`), `rfdetr.export.benchmark.load_image`, the COCO scoring helpers `evaluate_coco_ap` and `evaluate_coco_map`, and the TFLite calibration images. Those loaders converted it to RGB directly, which clipped every value above 255 to white, so they saw other pixels than `predict()` on the same file. 8-bit images, such as COCO val2017, are read as before.
+
+- Objects365 training, and `CocoDetection(max_image_pixels=...)` above Pillow's own limit, decode an image that Pillow's limit admits in the data-loading process again. Since 1.13.0 every image that Pillow decodes, such as a PNG, a JPEG with an EXIF orientation, or any JPEG without `simplejpeg` installed, was sent to a separate Python process for the raised limit, which made each such decode many times slower. Only an image larger than `PIL.Image.MAX_IMAGE_PIXELS`, and every GIF, ICO or GIMP brush file, whose Pillow plugins check that limit while opening the file, still uses the separate process.
+
+- A TIFF whose orientation is recorded only as `tiff:Orientation` in its XMP metadata, which Pillow 11.2 and later turn upright while loading the pixels, is sized as it decodes. A YOLO dataset indexed such a file by its stored width and height, so its relative labels were scaled to the wrong axes. COCO and WebDataset readers rescaled its boxes by a width ratio and a height ratio of the stored and turned sizes, such as 0.5 and 2.0, as if the image had been reduced.
+
+- The COCO and WebDataset warning for boxes drawn on the stored pixels of a photo turned a quarter by its orientation now fires for TIFF files too. Pillow turns a TIFF upright itself, so the check took every TIFF as unturned and stayed silent.
+
+- The same warning is no longer missed for a JPEG decoded with a draft reduction (`draft_size`, set for training splits). The check compared the boxes after scaling them to the reduced image, whose axes the draft rounds up one by one, so a box on the stored edge could overshoot the turned frame by more than the 1-pixel tolerance. It now compares the boxes at full resolution.
+
+- A PNG whose eXIf chunk comes after the pixel data and holds its orientation more than 1 MiB into the chunk is read as stored by every decoder. The separate decoding process used for a raised pixel limit (Objects365, `CocoDetection(max_image_pixels=...)`) read the whole chunk and turned the image, while the YOLO header read, the in-process decoder and `predict()` read only its first 1 MiB and kept the stored order.
+
 ## [1.13.1] — 2026-12-08
 
 ### Changed
