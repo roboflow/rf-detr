@@ -408,8 +408,9 @@ def bundle_adjust(
     Camera 0 stays fixed and camera 1's translation keeps unit length to fix the scale. A point that the fit places
     behind a camera observing it has a wrong observation, which need not be the one behind: when observations behind
     their cameras are fewer than half of the used ones, the problem is refitted once without any observation of those
-    points. When they are at least half, the fit is taken for a mirrored rig, which reproduces the same pixels, and
-    the starting geometry is returned instead.
+    points, and if that leaves no observation, the starting cameras are returned with every point NaN. When they are at
+    least half, the fit is taken for a mirrored rig, which reproduces the same pixels, and the starting geometry is
+    returned instead.
 
     Args:
         normalized: Undistorted normalized observations, shape ``(M, V, 2)``.
@@ -501,6 +502,8 @@ def bundle_adjust(
     if behind.any() and 2 * behind.sum() < counted.sum():
         # A wrong observation can push its point behind a camera that saw it well, so leave out the whole point.
         counted = used & ~behind.any(axis=1, keepdims=True)
+        if not counted.any():
+            return rotations.copy(), translations.copy(), fitted_points
         fitted_rotations, fitted_translations, active_points, depth = solve(counted)
         behind = counted & (depth <= 0)
     if 2 * behind.sum() >= counted.sum():

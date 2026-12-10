@@ -357,6 +357,25 @@ class TestBundleAdjust:
         np.testing.assert_allclose(translations, fitted_translations)
         np.testing.assert_allclose(fitted_points, [[np.nan] * 3, points[1]])
 
+    def test_every_joint_behind_camera_returns_start_cameras_without_points(self, mocker: MockerFixture) -> None:
+        """When every joint lands behind some camera, none is left to fit: the cameras stay and no point is kept."""
+        rotations = np.broadcast_to(np.eye(3), (3, 3, 3))
+        start_translations = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+        # Every joint is in front of all three cameras at the start, and behind camera 2 after the fit moves it.
+        points = np.array([[1.0, 0.5, 5.0], [-1.0, 0.5, 6.0]])
+        fitted_translations = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, -20.0]])
+        camera_points = points[:, None] + start_translations
+        normalized = camera_points[..., :2] / camera_points[..., 2:]
+        fit = np.concatenate((np.zeros(3), fitted_translations[1], np.zeros(3), fitted_translations[2], points.ravel()))
+        mocker.patch.object(selfcal, "least_squares", autospec=True, return_value=mocker.Mock(x=fit))
+
+        _, translations, fitted_points = bundle_adjust(
+            normalized, np.broadcast_to(np.eye(2), (2, 3, 2, 2)), rotations, start_translations, points
+        )
+
+        np.testing.assert_allclose(translations, start_translations)
+        assert np.isnan(fitted_points).all()
+
     def test_gross_outlier_costs_only_its_joint(self, problem: tuple) -> None:
         """A far-off keypoint that sends its joint behind a camera leaves the cameras where the clean fit puts them."""
         _, _, normalized, precision, start = problem
