@@ -270,6 +270,19 @@ class TestOffGridFallback:
         assert module._use_fused_adamw_ema is False
 
 
+class TestRunnerRelease:
+    """A runner left behind by a fit that raised is released before the next fit copies the module."""
+
+    def test_setup_releases_a_runner_left_by_a_failed_fit(self, tmp_path: Path) -> None:
+        """Setting up a new stage drops a runner that ``on_fit_end`` never got to release."""
+        module = _capture_eligible_module(tmp_path)
+        module._full_step_runner = MagicMock()
+
+        module.setup("fit")
+
+        assert module._full_step_runner is None
+
+
 class TestLearningRateLogging:
     """Replay skips the precision-plugin step that logs rates eagerly, so the captured branch logs them itself."""
 

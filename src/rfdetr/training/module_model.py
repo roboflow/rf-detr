@@ -1019,6 +1019,19 @@ class RFDETRModelModule(LightningModule):
         if self._full_step_runner is None:
             super().optimizer_zero_grad(epoch, batch_idx, optimizer)
 
+    def setup(self, stage: str) -> None:
+        """Release a full-step runner that an earlier fit ending in an exception left behind.
+
+        Lightning calls :meth:`on_fit_end` only when a fit finishes, and no module hook when it raises. This hook runs
+        at the start of every stage, before the EMA callback copies the module in ``on_fit_start``, so that copy never
+        holds a stale runner's CUDA graph, stream and optimizer.
+
+        Args:
+            stage: The stage Lightning is setting up.
+        """
+        super().setup(stage)
+        self._full_step_runner = None
+
     def on_fit_end(self) -> None:
         """Release graph storage after the fit, before a subsequent fit can make a new EMA copy."""
         self._full_step_runner = None
