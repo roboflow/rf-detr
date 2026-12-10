@@ -538,9 +538,9 @@ class WindowedDinov2WithRegistersEmbeddings(nn.Module):
         resolution images. This implementation supports torch.jit tracing while maintaining backwards compatibility with
         the original implementation.
 
-        At the native grid the stored table is returned unchanged (except under ``torch.jit`` tracing), and that branch
-        compiles with the surrounding model. Any other size goes through :meth:`_resize_pos_encoding`, the only part
-        kept eager.
+        At the native square resolution the compiled path returns the learned table directly.
+        Other resolutions resize it in an eager helper because antialiased bicubic backward
+        requires concrete spatial sizes during AOT tracing.
 
         Adapted from:
         - https://github.com/facebookresearch/dino/blob/main/vision_transformer.py
@@ -561,12 +561,7 @@ class WindowedDinov2WithRegistersEmbeddings(nn.Module):
 
     @torch.compiler.disable  # type: ignore[untyped-decorator]
     def _resize_pos_encoding(self, embeddings: Tensor, height: int, width: int) -> Tensor:
-        """Interpolate the position table to another grid, kept eager for symbolic spatial dimensions.
-
-        PyTorch's antialiased bicubic backward rejects symbolic sizes during AOT tracing. This boundary preserves
-        interpolation and its gradients while allowing the surrounding model to compile. Remove it once dynamic
-        forward/backward parity passes on the supported PyTorch versions without this boundary.
-        """
+        """Keep antialiased bicubic backward eager for symbolic spatial dimensions."""
         num_positions = self.position_embeddings.shape[1] - 1
         # Handle class token and patch embeddings separately
         class_pos_embed = self.position_embeddings[:, 0]

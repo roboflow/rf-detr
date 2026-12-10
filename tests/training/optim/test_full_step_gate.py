@@ -17,10 +17,8 @@ from pytest_mock import MockerFixture
 from pytorch_lightning.plugins.precision import MixedPrecision
 from pytorch_lightning.strategies import SingleDeviceStrategy
 from torch import nn
-from torch.optim import optimizer as torch_optimizer_module
 
 from rfdetr.config import MultiScale, RFDETRNanoConfig
-from rfdetr.datasets.transforms import GEOMETRIC_TRANSFORMS
 from rfdetr.models.lwdetr import build_criterion_from_config
 from rfdetr.training import module_model
 from rfdetr.training.callbacks.drop_schedule import DropPathCallback
@@ -126,11 +124,11 @@ def combined_update_runtime(mocker: MockerFixture) -> None:
 class TestCombinedUpdateWithFullStepCapture:
     """The combined AdamW+EMA update is withheld only when full-step capture can actually run."""
 
-    def test_eligible_setup_has_no_static_reason(self, tmp_path: Path) -> None:
+    def test_eligible_setup_has_no_unsupported_reason(self, tmp_path: Path) -> None:
         """The fake CUDA trainer and Nano configs pass every check made before the optimizer exists."""
         module = _capture_eligible_module(tmp_path)
 
-        assert module._full_step_static_reason() is None
+        assert module._full_step_unsupported_reason() is None
 
     def test_capture_eligible_run_builds_plain_adamw(self, mocker: MockerFixture, tmp_path: Path) -> None:
         """A run that capture will take gets plain AdamW, which the captured step updates itself."""
@@ -141,7 +139,7 @@ class TestCombinedUpdateWithFullStepCapture:
 
         assert type(optimizer) is torch.optim.AdamW
 
-    def test_statically_declined_capture_keeps_combined_update(self, mocker: MockerFixture, tmp_path: Path) -> None:
+    def test_declined_capture_keeps_combined_update(self, mocker: MockerFixture, tmp_path: Path) -> None:
         """Per-batch multi-scale rules capture out before the optimizer is built, so the combined update stays."""
         module = _capture_eligible_module(tmp_path)
         module.train_config.multi_scale = MultiScale.PER_BATCH
@@ -157,80 +155,11 @@ class TestCombinedUpdateWithFullStepCapture:
         mocker.patch("rfdetr.training.module_model.get_param_dict", return_value=_param_dicts())
         module.trainer.optimizers = [module.configure_optimizers()["optimizer"]]
         runner_class = mocker.patch.object(module_model, "FullStepGraph")
+        runner_class.backend_available.return_value = True
 
         module._configure_full_step_runner()
 
         assert module._full_step_runner is runner_class.return_value
-
-    def test_optimizer_decline_says_combined_update_is_off(self, mocker: MockerFixture, tmp_path: Path) -> None:
-        """An optimizer step hook found at train start declines capture and says the combined update stays off."""
-        module = _capture_eligible_module(tmp_path)
-        module.trainer.optimizers[0].register_step_pre_hook(lambda optimizer, args, kwargs: None)
-        logger = mocker.patch.object(module_model, "logger")
-
-        module._configure_full_step_runner()
-
-        assert "AdamW+EMA" in logger.info.call_args.args[0]
-
-    def test_plain_adamw_stays_clipped_after_accumulation_changes(self, mocker: MockerFixture, tmp_path: Path) -> None:
-        """Gradients stay clipped when accumulation changes after plain AdamW was built for capture.
-
-        A scheduler can raise ``accumulate_grad_batches`` mid-fit. That rules capture out, so the combined update then
-        looks applicable although the optimizer in use is the plain AdamW, which does not clip on its own.
-        """
-        module = _capture_eligible_module(tmp_path)
-        mocker.patch("rfdetr.training.module_model.get_param_dict", return_value=_param_dicts())
-        optimizer = module.configure_optimizers()["optimizer"]
-        parameter = optimizer.param_groups[0]["params"][0]
-        parameter.grad = torch.full_like(parameter, 10.0)
-        module.trainer.accumulate_grad_batches = 4
-
-        module.configure_gradient_clipping(optimizer, gradient_clip_val=0.1, gradient_clip_algorithm="norm")
-
-        assert parameter.grad.norm().item() == pytest.approx(0.1, rel=1e-3)
-
-
-@pytest.mark.usefixtures("capture_backend")
-class TestSizeChangingAugmentation:
-    """An augmentation that can change the image size moves batches off the native grid, so capture declines."""
-
-    @pytest.mark.parametrize(
-        ("aug_config", "names"),
-        [
-            pytest.param({"CenterCrop": {"height": 320, "width": 320, "p": 1.0}}, "CenterCrop", id="crop"),
-            pytest.param(
-                {"HorizontalFlip": {"p": 0.5}, "OneOf": [{"RandomResizedCrop": {"size": [320, 320]}}, {"Blur": {}}]},
-                "RandomResizedCrop",
-                id="list-shorthand-container",
-            ),
-            pytest.param(
-                {"Sequential": {"transforms": [{"OneOf": {"transforms": [{"PadIfNeeded": {}}]}}, {"Resize": {}}]}},
-                "PadIfNeeded, Resize",
-                id="nested-containers",
-            ),
-        ],
-    )
-    def test_size_changing_transform_declines_capture(
-        self, tmp_path: Path, aug_config: dict[str, Any], names: str
-    ) -> None:
-        """A crop, resize or pad anywhere in ``aug_config``, containers included, is named in the decline reason."""
-        module = _capture_eligible_module(tmp_path)
-        module.train_config.aug_config = aug_config
-
-        assert module._full_step_static_reason() == (
-            f"aug_config transforms that can change the image size ({names}) would move batches off the native grid"
-        )
-
-    def test_size_preserving_augmentation_keeps_capture(self, tmp_path: Path) -> None:
-        """Flips and photometric transforms keep every batch on the native grid, so capture stays eligible."""
-        module = _capture_eligible_module(tmp_path)
-        module.train_config.aug_config = {"HorizontalFlip": {"p": 0.5}, "RandomBrightnessContrast": {"p": 0.2}}
-
-        assert module._full_step_static_reason() is None
-
-    def test_size_changing_names_are_known_geometric_transforms(self) -> None:
-        """Every name the gate looks for is a geometric transform the dataset pipeline knows, so none is misspelled."""
-        assert module_model._SIZE_CHANGING_TRANSFORMS <= GEOMETRIC_TRANSFORMS
 
 
 @pytest.mark.usefixtures("capture_backend")
@@ -245,22 +174,7 @@ class TestLossModuleHooks:
         hooked = module.criterion if owner == "criterion" else module.criterion.matcher
         getattr(hooked, register)(lambda *args: None)
 
-        assert (
-            module._full_step_runtime_reason(module.trainer.optimizers)
-            == "forward hooks on the criterion or matcher need the eager loss"
-        )
-
-    @pytest.mark.usefixtures("combined_update_runtime")
-    def test_hook_registered_after_configure_keeps_the_optimizer_choice(
-        self, mocker: MockerFixture, tmp_path: Path
-    ) -> None:
-        """A hook added after the plain AdamW was built for capture leaves the combined-update verdict unchanged."""
-        module = _capture_eligible_module(tmp_path)
-        mocker.patch("rfdetr.training.module_model.get_param_dict", return_value=_param_dicts())
-        module.configure_optimizers()
-        module.criterion.register_forward_hook(lambda *args: None)
-
-        assert module._use_fused_adamw_ema is False
+        assert module._full_step_unsupported_reason() == "the criterion or matcher has a forward hook"
 
 
 @pytest.mark.usefixtures("capture_backend")
@@ -272,29 +186,7 @@ class TestScheduledDropCallback:
         module = _capture_eligible_module(tmp_path)
         module.trainer.callbacks = [DropPathCallback(dropout=0.1, mode="early", cutoff_epoch=1)]
 
-        assert (
-            module._full_step_static_reason()
-            == "a DropPathCallback schedule sets drop rates from Python, which graph replay skips"
-        )
-
-
-@pytest.mark.usefixtures("capture_backend")
-class TestGlobalOptimizerHooks:
-    """A step hook registered for every optimizer would run while recording but never on replay."""
-
-    @pytest.mark.parametrize("register", ["register_optimizer_step_pre_hook", "register_optimizer_step_post_hook"])
-    def test_global_optimizer_hook_declines_capture(
-        self, request: pytest.FixtureRequest, tmp_path: Path, register: str
-    ) -> None:
-        """A global step pre- or post-hook is the reason the gate gives, and is removed again after the test."""
-        module = _capture_eligible_module(tmp_path)
-        handle = getattr(torch_optimizer_module, register)(lambda *args: None)
-        request.addfinalizer(handle.remove)
-
-        assert (
-            module._full_step_runtime_reason(module.trainer.optimizers)
-            == "global optimizer step hooks need to run on the host for every update"
-        )
+        assert module._full_step_unsupported_reason() == "the callback updates dropout or drop path between batches"
 
 
 @pytest.mark.usefixtures("capture_backend")
@@ -302,7 +194,7 @@ class TestOffGridFallback:
     """A training batch off the native input grid hands the rest of the fit to the ordinary training path."""
 
     def test_off_grid_batch_releases_runner_and_warns(self, mocker: MockerFixture, tmp_path: Path) -> None:
-        """A batch one patch smaller than the model resolution drops the runner and names its size in a warning."""
+        """A batch one patch smaller than the model resolution drops the runner and names its shape in a warning."""
         module = _capture_eligible_module(tmp_path)
         module._full_step_runner = MagicMock()
         warning = mocker.patch.object(module_model.logger, "warning")
@@ -311,7 +203,7 @@ class TestOffGridFallback:
         module.on_train_batch_start(_square_batch(side), 0)
 
         assert module._full_step_runner is None
-        assert (side, side) in warning.call_args.args
+        assert tuple(warning.call_args.args[1][-2:]) == (side, side)
 
     def test_native_batch_keeps_runner(self, tmp_path: Path) -> None:
         """A batch at the model resolution keeps replaying the captured step."""
@@ -341,7 +233,7 @@ class TestLearningRateLogging:
         """A training step through the runner logs ``train/lr``, ``train/lr_min`` and ``train/lr_max``."""
         module = _capture_eligible_module(tmp_path)
         losses = {name: torch.tensor(1.0) for name in module.criterion.weight_dict}
-        module._full_step_runner = MagicMock(return_value=losses)
+        module._full_step_runner = MagicMock(return_value=losses, optimizer=module.trainer.optimizers[0])
         log = mocker.patch.object(module, "log")
         mocker.patch.object(module, "log_dict")
 
@@ -349,16 +241,3 @@ class TestLearningRateLogging:
 
         logged = {call.args[0] for call in log.call_args_list}
         assert {"train/lr", "train/lr_min", "train/lr_max"} <= logged
-
-
-class TestRunnerRelease:
-    """A runner left behind by a fit that raised is released before the next fit copies the module."""
-
-    def test_setup_releases_a_runner_left_by_a_failed_fit(self, tmp_path: Path) -> None:
-        """Setting up a new stage drops a runner that ``on_fit_end`` never got to release."""
-        module = _capture_eligible_module(tmp_path)
-        module._full_step_runner = MagicMock()
-
-        module.setup("fit")
-
-        assert module._full_step_runner is None

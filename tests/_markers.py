@@ -35,7 +35,6 @@ from rfdetr.utilities.imports import (
     _IS_SAFETENSORS_INSTALLED,
     _IS_SIMPLEJPEG_INSTALLED,
     _IS_TORCH_XLA_INSTALLED,
-    _IS_TRITON_INSTALLED,
     _IS_UFCOCO_INSTALLED,
     _IS_VERNIER_INSTALLED,
 )
@@ -56,13 +55,14 @@ _requires_cpu_inductor = pytest.mark.skipif(
 _requires_cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA not available")
 _cuda_marks = [pytest.mark.gpu, _requires_cuda]
 
-#: Skip a test node that runs Triton kernels, which need Linux, a CUDA device and the ``triton`` package. Pair it
-#: with ``@pytest.mark.gpu``; ``_cuda_triton_marks`` is that pair for ``pytest.param(..., marks=_cuda_triton_marks)``.
-_requires_cuda_triton = pytest.mark.skipif(
-    not (sys.platform == "linux" and torch.cuda.is_available() and _IS_TRITON_INSTALLED),
-    reason="needs Linux, CUDA and Triton",
+#: GPU assignment uses the NVIDIA Triton backend on Linux.
+_requires_linux = pytest.mark.skipif(sys.platform != "linux", reason="Requires Linux")
+
+#: Native NVIDIA BF16 training requires Ampere or newer; some torch versions also report emulated support.
+_requires_native_cuda_bf16 = pytest.mark.skipif(
+    not torch.cuda.is_available() or torch.cuda.get_device_capability()[0] < 8 or not torch.cuda.is_bf16_supported(),
+    reason="Requires native CUDA BF16",
 )
-_cuda_triton_marks = [pytest.mark.gpu, _requires_cuda_triton]
 
 #: ``torch.amp.GradScaler`` is the device-agnostic API added in torch 2.3; on torch 2.2 (the project's own floor)
 #: ``torch.amp`` has no ``GradScaler`` attribute at all, so constructing one unconditionally raises ``AttributeError``.

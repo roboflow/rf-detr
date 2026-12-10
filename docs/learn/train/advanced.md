@@ -643,23 +643,7 @@ model = RFDETRSmall(full_step_cuda_graph=True)
 model.train(dataset_dir="./coco", multi_scale=False, grad_accum_steps=1, devices=1)
 ```
 
-Use a Linux NVIDIA GPU with compute capability 7.0 or higher, CUDA-enabled PyTorch and Triton. Pass `multi_scale=False` to `train()`: it defaults to `"per-batch"`, so a run that keeps the default never captures. Keep `square_resize_div_64=True` (the default). The input grid must match the native positional embedding table. Choose the built-in AdamW, a managed step or cosine LR schedule, and FP32 or native mixed precision. With EMA, choose the standard callback and update every optimizer step.
-
-Full-step capture is for detection models only. It is checked once at the start of training, and the run follows the ordinary training path if any of these apply:
-
-- Model constructor settings: `cuda_graphs=True`, `gradient_checkpointing=True` or `fused_optimizer=False`.
-- Training settings: `grad_accum_steps` above 1, `drop_path` above 0, `compute_train_metrics=True`, `pad_targets_to`, or `optimizer_kwargs={"differentiable": True}`.
-- An `aug_config` with a transform that can change the output size, such as the crop, resize and pad families.
-- Trainer setup: a distributed strategy, gradient clipping by value, an added `DropPathCallback`, or a custom callback that uses a backward, gradient or optimizer-step hook.
-- Forward hooks on the criterion or matcher, or step hooks on the optimizer (registered on the instance or globally).
-
-When capture is declined, a warning that starts with `Full-step CUDA capture disabled:` gives a reason and ends with `Using the ordinary training path.` A run that declines capture for a configuration reason still uses fused AdamW with EMA. When capture is accepted, the log shows `Full-step CUDA capture enabled for fixed-resolution detection.`, followed by `Captured full detection training step for shape ...` once a graph is recorded.
-
-The first batch for a new shape is an ordinary warm-up update. The next batch records and replays its graph. A training batch that is off the native input grid logs a warning and switches to the ordinary path for the rest of the fit. Learning rates are still logged under capture. The target buffer grows for unusually crowded images and retains every annotation. Capture storage is released when the fit ends. A CUDA error during graph recording requires restarting the process.
-
-!!! warning "Callbacks that change module state"
-
-    A callback that changes the module's Python state in `on_train_batch_start` is not detected. Graph replay freezes the state seen at recording time, so later changes have no effect.
+Use a Linux NVIDIA GPU with compute capability 7.0 or higher, CUDA-enabled PyTorch and Triton. The input grid must match the native positional embedding table. Choose the built-in AdamW, a managed step or cosine LR schedule, and FP32 or native mixed precision. With EMA, choose the standard callback and update every optimizer step. Detection runs with gradient accumulation, distributed strategies, scheduled dropout or drop path, training-set AP, criterion or matcher forward hooks, custom gradient callbacks, or `pad_targets_to` follow the ordinary training path. BF16 capture requires PyTorch 2.5 or newer to preserve eager rounding in the Hungarian costs. Deterministic algorithms require PyTorch 2.9 or newer for capture. A crop or custom loader that supplies a different spatial grid switches the remainder of the fit to ordinary training before that batch is processed. The first batch for a new batch size or target capacity is an ordinary warm-up update. The next batch records and replays its graph. The target buffer grows for unusually crowded images and retains every annotation. Capture storage is released when the fit ends. A CUDA error during graph recording requires restarting the process.
 
 ## Memory Optimization
 

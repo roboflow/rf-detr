@@ -8,8 +8,6 @@
 Adapted from Ivan Karpukhin and Borda's Apache-2.0 torch-linear-assignment Triton implementation (revision
 73fc5a48b1e518169da7bbdd16266d0b7ba40016). Each program solves only its real columns. Target counts remain device
 tensors so the same CUDA graph can replay differently populated batches.
-
-Names differ from upstream: its dual variables ``u`` and ``v`` are ``row_potentials`` and ``column_potentials`` here.
 """
 
 # Triton's JIT DSL is intentionally untyped.
@@ -30,39 +28,38 @@ def _assignment_kernel(
     assignments,
     row_potentials,
     column_potentials,
-    col4row,
-    row4col,
+    column_for_row,
+    row_for_column,
     infeasible,
-    QUERIES: tl.constexpr,  # noqa: N803
-    CAPACITY: tl.constexpr,  # noqa: N803
-    GROUPS: tl.constexpr,  # noqa: N803
-    BLOCK_N: tl.constexpr,  # noqa: N803
+    num_queries: tl.constexpr,
+    target_capacity: tl.constexpr,
+    num_groups: tl.constexpr,
+    block_size: tl.constexpr,
 ):
     """Solve one image and group using rectangular shortest augmenting paths."""
     batch_index = tl.program_id(0)
-    lane = tl.arange(0, BLOCK_N)
-    targets = tl.load(counts + batch_index // GROUPS).to(tl.int32)
-    queries = QUERIES
-    transposed = targets < queries
-    num_rows = tl.minimum(targets, queries)
-    num_columns = tl.maximum(targets, queries)
+    lane = tl.arange(0, block_size)
+    targets = tl.load(counts + batch_index // num_groups).to(tl.int32)
+    transposed = targets < num_queries
+    num_rows = tl.minimum(targets, num_queries)
+    num_columns = tl.maximum(targets, num_queries)
     column_mask = lane < num_columns
     row_mask = lane < num_rows
 
-    cost = cost + batch_index * QUERIES * CAPACITY
-    row_potentials = row_potentials + batch_index * BLOCK_N
-    column_potentials = column_potentials + batch_index * BLOCK_N
-    col4row = col4row + batch_index * BLOCK_N
-    row4col = row4col + batch_index * BLOCK_N
+    cost = cost + batch_index * num_queries * target_capacity
+    row_potentials = row_potentials + batch_index * block_size
+    column_potentials = column_potentials + batch_index * block_size
+    column_for_row = column_for_row + batch_index * block_size
+    row_for_column = row_for_column + batch_index * block_size
 
     for current_row in tl.range(0, num_rows, num_stages=1):
-        scanned_rows = tl.zeros((BLOCK_N,), tl.int1)
-        scanned_columns = tl.zeros((BLOCK_N,), tl.int1)
+        scanned_rows = tl.zeros((block_size,), tl.int1)
+        scanned_columns = tl.zeros((block_size,), tl.int1)
         active_columns = column_mask
         scan_positions = num_columns - lane - 1
-        path = tl.full((BLOCK_N,), -1, tl.int32)
-        shortest_path_costs = tl.full((BLOCK_N,), float("inf"), tl.float64)
-        scanned_row_costs = tl.zeros((BLOCK_N,), tl.float64)
+        path = tl.full((block_size,), -1, tl.int32)
+        shortest_path_costs = tl.full((block_size,), float("inf"), tl.float64)
+        scanned_row_costs = tl.zeros((block_size,), tl.float64)
 
         sink = -1
         current_potential = tl.load(row_potentials + current_row)
@@ -82,7 +79,8 @@ def _assignment_kernel(
                 min_value
                 - tl.load(row_potentials + search_row)
                 + tl.load(
-                    cost + tl.where(transposed, lane * CAPACITY + search_row, search_row * CAPACITY + lane),
+                    cost
+                    + tl.where(transposed, lane * target_capacity + search_row, search_row * target_capacity + lane),
                     mask=candidate_mask,
                     other=float("inf"),
                 )
@@ -103,7 +101,7 @@ def _assignment_kernel(
             has_candidate = lowest != float("inf")
             step_valid = searching & has_candidate
             tied = candidate_mask & (candidate_cost == lowest)
-            matched_rows = tl.load(row4col + lane, mask=candidate_mask, other=0)
+            matched_rows = tl.load(row_for_column + lane, mask=candidate_mask, other=0)
             last_unmatched_position = tl.max(
                 tl.where(tied & (matched_rows == -1), scan_positions, -1),
                 axis=0,
@@ -122,7 +120,7 @@ def _assignment_kernel(
                 axis=0,
             )
             selected_column = tl.where(step_valid, selected_column, 0)
-            selected_row = tl.load(row4col + selected_column)
+            selected_row = tl.load(row_for_column + selected_column)
 
             # A matched row enters the search tree through ``selected_column``.
             # Save that column's shortest cost by row now, avoiding a dynamic
@@ -186,9 +184,9 @@ def _assignment_kernel(
                 axis=0,
             )
             safe_row = tl.where(augmenting, augmenting_row, 0)
-            previous_column = tl.load(col4row + safe_row)
-            tl.store(row4col + safe_column, augmenting_row, mask=augmenting)
-            tl.store(col4row + safe_row, augmenting_column, mask=augmenting)
+            previous_column = tl.load(column_for_row + safe_row)
+            tl.store(row_for_column + safe_column, augmenting_row, mask=augmenting)
+            tl.store(column_for_row + safe_row, augmenting_column, mask=augmenting)
             augmenting = augmenting & (augmenting_row != current_row)
             augmenting_column = tl.where(augmenting, previous_column, augmenting_column)
             augmentation_steps += 1
@@ -196,9 +194,9 @@ def _assignment_kernel(
         # The next row consumes the assignments and potentials written above.
         tl.debug_barrier()
 
-    selected = tl.where(transposed, row4col, col4row)
-    matched = tl.load(selected + lane, mask=lane < queries, other=-1)
-    tl.store(assignments + batch_index * QUERIES + lane, matched, mask=lane < QUERIES)
+    selected = tl.where(transposed, row_for_column, column_for_row)
+    matched = tl.load(selected + lane, mask=lane < num_queries, other=-1)
+    tl.store(assignments + batch_index * num_queries + lane, matched, mask=lane < num_queries)
 
 
 def batched_assignment(costs: Tensor, counts: Tensor, groups: int) -> Tensor:
@@ -216,8 +214,8 @@ def batched_assignment(costs: Tensor, counts: Tensor, groups: int) -> Tensor:
     block = triton.next_power_of_2(max(queries, capacity))
     row_potentials = torch.zeros((batch_groups, block), dtype=torch.float64, device=costs.device)
     column_potentials = torch.zeros_like(row_potentials)
-    col4row = torch.full((batch_groups, block), -1, dtype=torch.int32, device=costs.device)
-    row4col = torch.full_like(col4row, -1)
+    column_for_row = torch.full((batch_groups, block), -1, dtype=torch.int32, device=costs.device)
+    row_for_column = torch.full_like(column_for_row, -1)
     infeasible = torch.zeros(batch_groups, dtype=torch.int32, device=costs.device)
     assignments = torch.empty((batch_groups, queries), dtype=torch.int64, device=costs.device)
     _assignment_kernel[(batch_groups,)](
@@ -226,13 +224,13 @@ def batched_assignment(costs: Tensor, counts: Tensor, groups: int) -> Tensor:
         assignments,
         row_potentials,
         column_potentials,
-        col4row,
-        row4col,
+        column_for_row,
+        row_for_column,
         infeasible,
-        QUERIES=queries,
-        CAPACITY=capacity,
-        GROUPS=groups,
-        BLOCK_N=block,
+        num_queries=queries,
+        target_capacity=capacity,
+        num_groups=groups,
+        block_size=block,
         num_warps=1,
         enable_fp_fusion=False,
     )
@@ -251,23 +249,23 @@ def _global_extrema(
     counts,
     focal_cost,
     extrema,
-    NUM_ROWS: tl.constexpr,  # noqa: N803
-    NUM_TARGET_SLOTS: tl.constexpr,  # noqa: N803
-    CAPACITY: tl.constexpr,  # noqa: N803
-    CLASSES: tl.constexpr,  # noqa: N803
-    CLASS_WEIGHT: tl.constexpr,  # noqa: N803
-    BOX_WEIGHT: tl.constexpr,  # noqa: N803
-    GIOU_WEIGHT: tl.constexpr,  # noqa: N803
-    ROW_BLOCK: tl.constexpr,  # noqa: N803
-    COLUMN_BLOCK: tl.constexpr,  # noqa: N803
+    total_queries: tl.constexpr,
+    num_target_slots: tl.constexpr,
+    target_capacity: tl.constexpr,
+    num_classes: tl.constexpr,
+    class_weight: tl.constexpr,
+    box_weight: tl.constexpr,
+    giou_weight: tl.constexpr,
+    row_block_size: tl.constexpr,
+    column_block_size: tl.constexpr,
 ):
     """Stream cross-image extrema on the rare batch that needs the native nonfinite cost sentinel."""
     block = tl.program_id(0)
     maximum = tl.full((), -float("inf"), extrema.dtype.element_ty)
     magnitude = tl.full((), 0.0, extrema.dtype.element_ty)
     if tl.load(invalid):
-        rows = block * ROW_BLOCK + tl.arange(0, ROW_BLOCK)
-        row_mask = rows < NUM_ROWS
+        rows = block * row_block_size + tl.arange(0, row_block_size)
+        row_mask = rows < total_queries
         center_x = tl.load(boxes + rows * 4, row_mask, 0)[:, None]
         center_y = tl.load(boxes + rows * 4 + 1, row_mask, 0)[:, None]
         width = tl.load(boxes + rows * 4 + 2, row_mask, 0)[:, None]
@@ -276,10 +274,10 @@ def _global_extrema(
         top = tl.load(corners + rows * 4 + 1, row_mask, 0)[:, None]
         right = tl.load(corners + rows * 4 + 2, row_mask, 0)[:, None]
         bottom = tl.load(corners + rows * 4 + 3, row_mask, 0)[:, None]
-        for start in range(tl.cdiv(NUM_TARGET_SLOTS, COLUMN_BLOCK)):
-            columns = start * COLUMN_BLOCK + tl.arange(0, COLUMN_BLOCK)
-            count = tl.load(counts + columns // CAPACITY, columns < NUM_TARGET_SLOTS, 0)
-            mask = (columns < NUM_TARGET_SLOTS) & (columns % CAPACITY < count)
+        for start in range(tl.cdiv(num_target_slots, column_block_size)):
+            columns = start * column_block_size + tl.arange(0, column_block_size)
+            count = tl.load(counts + columns // target_capacity, columns < num_target_slots, 0)
+            mask = (columns < num_target_slots) & (columns % target_capacity < count)
             target_center_x = tl.load(target_boxes + columns * 4, mask, 0)[None, :]
             target_center_y = tl.load(target_boxes + columns * 4 + 1, mask, 0)[None, :]
             target_width = tl.load(target_boxes + columns * 4 + 2, mask, 0)[None, :]
@@ -290,8 +288,8 @@ def _global_extrema(
             target_bottom = tl.load(target_corners + columns * 4 + 3, mask, 0)[None, :]
             label = tl.load(labels + columns, mask, 0)
             valid = row_mask[:, None] & mask[None, :]
-            class_cost = tl.load(focal_cost + rows[:, None] * CLASSES + label[None, :], valid, 0)
-            l1_cost = (
+            class_cost = tl.load(focal_cost + rows[:, None] * num_classes + label[None, :], valid, 0)
+            box_l1_cost = (
                 (tl.abs(center_x - target_center_x) + tl.abs(center_y - target_center_y)) + tl.abs(width - target_width)
             ) + tl.abs(height - target_height)
             # Match torch.maximum/minimum's NaN propagation and FP32 division.
@@ -325,11 +323,11 @@ def _global_extrema(
                 0,
                 propagate_nan=tl.PropagateNan.ALL,
             )
-            enclosing_area = enclosing_width * enclosing_height
+            area = enclosing_width * enclosing_height
             giou = tl.div_rn(intersection, tl.maximum(union, 1.0e-7)) - tl.div_rn(
-                enclosing_area - union, tl.maximum(enclosing_area, 1.0e-7)
+                area - union, tl.maximum(area, 1.0e-7)
             )
-            cost = BOX_WEIGHT * l1_cost + CLASS_WEIGHT * class_cost + GIOU_WEIGHT * (-giou)
+            cost = box_weight * box_l1_cost + class_weight * class_cost + giou_weight * (-giou)
             finite = valid & (tl.abs(cost) < float("inf"))
             maximum = tl.maximum(maximum, tl.max(tl.max(tl.where(finite, cost, -float("inf")), 1), 0))
             magnitude = tl.maximum(magnitude, tl.max(tl.max(tl.where(finite, tl.abs(cost), 0), 1), 0))
@@ -348,7 +346,22 @@ def replace_nonfinite_costs(
     focal_cost: Tensor,
     weights: tuple[float, float, float],
 ) -> Tensor:
-    """Apply the eager matcher's finite sentinel without building its cross-image matrix on ordinary batches."""
+    """Replace invalid costs with the eager matcher's sentinel computed across all real queries and targets.
+
+    Args:
+        costs: Within-image costs of shape (batch, queries, target capacity).
+        boxes: Predicted center, width and height per query.
+        corners: Predicted boxes in xyxy format.
+        target_boxes: Padded target boxes in center, width and height format.
+        target_corners: Padded target boxes in xyxy format.
+        labels: Padded class indices.
+        counts: Number of real targets per image.
+        focal_cost: Per-query and per-class focal cost.
+        weights: Classification, L1 and generalized-IoU cost coefficients.
+
+    Returns:
+        The fixed-size cost tensor with nonfinite values replaced.
+    """
     real = torch.arange(labels.shape[1], device=costs.device)[None] < counts[:, None]
     finite = torch.isfinite(costs)
     invalid = (~finite & real[:, None]).any()
@@ -365,15 +378,15 @@ def replace_nonfinite_costs(
         counts,
         focal_cost.contiguous(),
         extrema,
-        NUM_ROWS=rows,
-        NUM_TARGET_SLOTS=labels.numel(),
-        CAPACITY=labels.shape[1],
-        CLASSES=focal_cost.shape[-1],
-        CLASS_WEIGHT=weights[0],
-        BOX_WEIGHT=weights[1],
-        GIOU_WEIGHT=weights[2],
-        ROW_BLOCK=32,
-        COLUMN_BLOCK=32,
+        total_queries=rows,
+        num_target_slots=labels.numel(),
+        target_capacity=labels.shape[1],
+        num_classes=focal_cost.shape[-1],
+        class_weight=weights[0],
+        box_weight=weights[1],
+        giou_weight=weights[2],
+        row_block_size=32,
+        column_block_size=32,
         num_warps=4,
         enable_fp_fusion=False,
     )

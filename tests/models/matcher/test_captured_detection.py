@@ -15,41 +15,44 @@ from rfdetr.models import _captured_detection as captured
 from rfdetr.models.criterion import SetCriterion
 from rfdetr.models.matcher import HungarianMatcher
 from rfdetr.utilities.box_ops import box_cxcywh_to_xyxy
-from tests._markers import _cuda_triton_marks, _requires_cuda_bf16
+from tests._markers import _cuda_marks, _requires_linux, _requires_native_cuda_bf16
 from tests.models.matcher.helpers import _random_detection_batch
 
+#: Select real GPU execution for tests using the Linux Triton assignment kernels.
+_linux_cuda = [*_cuda_marks, _requires_linux]
 
-class TestPackTargets:
-    """Variable-length detection targets are packed into the fixed-size tensors a CUDA graph replays."""
 
-    def test_empty_and_ragged_images_are_zero_padded(self) -> None:
-        """Images with no, three and one box keep their true counts, and the unused slots stay zero."""
-        _, targets = _random_detection_batch(seed=7, sizes=[0, 3, 1])
-        packed = captured.pack_targets(targets, capacity=4)
-        assert packed.counts.tolist() == [0, 3, 1]
-        for row, target in enumerate(targets):
-            length = target["labels"].numel()
-            torch.testing.assert_close(packed.boxes[row, :length], target["boxes"])
-            torch.testing.assert_close(packed.labels[row, :length], target["labels"])
-            assert not packed.boxes[row, length:].any()
+def test_pack_targets_preserves_empty_images() -> None:
+    """A replay can change target counts without using padded targets as annotations."""
+    _, targets = _random_detection_batch(seed=7, sizes=[0, 3, 1])
+    packed = captured.pack_targets(targets, capacity=4)
+    assert packed.counts.tolist() == [0, 3, 1]
+    for row, target in enumerate(targets):
+        length = target["labels"].numel()
+        torch.testing.assert_close(packed.boxes[row, :length], target["boxes"])
+        torch.testing.assert_close(packed.labels[row, :length], target["labels"])
+        assert not packed.boxes[row, length:].any()
 
-    def test_mixed_box_dtypes_promote_to_float32(self) -> None:
-        """A half-precision first image must not drag the packed boxes of the whole batch down to half precision."""
-        _, targets = _random_detection_batch(seed=7, sizes=[0, 3, 1])
-        targets[0]["boxes"] = targets[0]["boxes"].half()
-        assert captured.pack_targets(targets, capacity=4).boxes.dtype == torch.float32
 
-    def test_float_labels_raise_type_error(self) -> None:
-        """Labels given as floats are refused, because packing needs integer class indices."""
-        _, targets = _random_detection_batch(seed=7, sizes=[0, 3, 1])
-        with pytest.raises(TypeError, match="class indices"):
-            captured.pack_targets([{**targets[2], "labels": targets[2]["labels"].float()}], capacity=4)
+def test_pack_targets_promotes_mixed_box_dtypes() -> None:
+    """Packing mixed box dtypes follows torch's promotion rule across images."""
+    _, targets = _random_detection_batch(seed=7, sizes=[1, 2])
+    targets[0]["boxes"] = targets[0]["boxes"].half()
+    assert captured.pack_targets(targets, capacity=4).boxes.dtype == torch.float32
 
-    def test_capacity_below_largest_image_raises(self) -> None:
-        """A capacity of two cannot hold the image with three boxes, so packing refuses instead of truncating."""
-        _, targets = _random_detection_batch(seed=7, sizes=[0, 3, 1])
-        with pytest.raises(ValueError, match="capacity"):
-            captured.pack_targets(targets, capacity=2)
+
+def test_pack_targets_rejects_nonintegral_labels() -> None:
+    """Packing rejects floating-point class indices."""
+    _, targets = _random_detection_batch(seed=7, sizes=[1])
+    with pytest.raises(TypeError, match="class indices"):
+        captured.pack_targets([{**targets[0], "labels": targets[0]["labels"].float()}], capacity=4)
+
+
+def test_pack_targets_rejects_insufficient_capacity() -> None:
+    """A full target buffer must grow before packing an oversized image."""
+    _, targets = _random_detection_batch(seed=7, sizes=[3])
+    with pytest.raises(ValueError, match="capacity"):
+        captured.pack_targets(targets, capacity=2)
 
 
 @pytest.mark.parametrize(
@@ -58,9 +61,9 @@ class TestPackTargets:
         ("cpu", torch.float32),
         ("cpu", torch.float16),
         ("cpu", torch.bfloat16),
-        pytest.param("cuda", torch.float32, marks=_cuda_triton_marks),
-        pytest.param("cuda", torch.float16, marks=_cuda_triton_marks),
-        pytest.param("cuda", torch.bfloat16, marks=[*_cuda_triton_marks, _requires_cuda_bf16]),
+        pytest.param("cuda", torch.float32, marks=_linux_cuda),
+        pytest.param("cuda", torch.float16, marks=_linux_cuda),
+        pytest.param("cuda", torch.bfloat16, marks=[*_linux_cuda, _requires_native_cuda_bf16], id="cuda-bf16"),
     ],
 )
 @pytest.mark.parametrize(("counts", "sum_groups"), [([0, 2, 5], False), ([2, 0, 1], True), ([0, 0, 0], False)])
@@ -123,7 +126,7 @@ def test_static_losses_and_gradients_match_eager(
             torch.testing.assert_close(actual[key].grad, expected[key].grad)
 
 
-@pytest.mark.parametrize("device", [pytest.param("cuda", marks=_cuda_triton_marks)])
+@pytest.mark.parametrize("device", [pytest.param("cuda", marks=_linux_cuda)])
 @pytest.mark.parametrize("ties", [False, True])
 def test_rectangular_assignment_uses_real_columns(device: str, ties: bool) -> None:
     """Both orientations and matching groups must reproduce SciPy, including its deterministic tie breaking."""
@@ -145,7 +148,7 @@ def test_rectangular_assignment_uses_real_columns(device: str, ties: bool) -> No
     torch.testing.assert_close(actual, expected)
 
 
-@pytest.mark.parametrize("device", [pytest.param("cuda", marks=_cuda_triton_marks)])
+@pytest.mark.parametrize("device", [pytest.param("cuda", marks=_linux_cuda)])
 def test_nonfinite_replacement_uses_cross_image_extrema(device: str) -> None:
     """An invalid local cost must receive the global sentinel, including finite costs from other images."""
     from rfdetr.models._captured_assignment_triton import replace_nonfinite_costs
