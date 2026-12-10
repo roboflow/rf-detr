@@ -163,9 +163,11 @@ def _is_deep_gray(mode: str) -> bool:
 def _has_fourth_channel(image: Image.Image) -> bool:
     """Return whether *image* stores a real fourth channel that ``convert("RGBA")`` carries over.
 
-    A mode ending in ``A`` or ``a`` (``RGBA``, ``LA``, ``PA``, ``RGBa``) always qualifies. The ``transparency`` info
-    key counts only for mode ``P``, where it is a palette alpha. On ``RGB`` and ``L`` images it is a tRNS colour key, so
-    the alpha ``convert("RGBA")`` derives from it is a function of the stored colour and no fourth channel.
+    A mode ending in ``A`` or ``a`` (``RGBA``, ``LA``, ``PA``, ``RGBa``) always qualifies. A ``P`` image qualifies when
+    it has a palette alpha, held either in the ``transparency`` info key or in an ``RGBA`` palette (what
+    ``apply_transparency()``, ``quantize()`` and ``convert("P")`` of an ``RGBA`` image leave in memory). On ``RGB`` and
+    ``L`` images the ``transparency`` key is a tRNS colour key, so the alpha ``convert("RGBA")`` derives from it is a
+    function of the stored colour and no fourth channel.
 
     Associated-alpha (premultiplied) TIFF files, ``ExtraSamples=1``, are admitted too: Pillow reads their ``RGBa``
     raw mode as ``RGBA`` and un-premultiplies the colour bands by the alpha plane, so stored ``(100, 50, 25, 128)``
@@ -176,7 +178,9 @@ def _has_fourth_channel(image: Image.Image) -> bool:
         >>> _has_fourth_channel(Image.new("RGBA", (1, 1))), _has_fourth_channel(Image.new("RGB", (1, 1)))
         (True, False)
     """
-    return image.mode.endswith(("A", "a")) or (image.mode == "P" and "transparency" in image.info)
+    if image.mode == "P":
+        return "transparency" in image.info or (image.palette is not None and image.palette.mode == "RGBA")
+    return image.mode.endswith(("A", "a"))
 
 
 def _no_fourth_channel_message(image: Image.Image, name: str) -> str:

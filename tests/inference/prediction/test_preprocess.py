@@ -1847,6 +1847,69 @@ class TestPredictPatchSize:
             model.predict(img)
 
 
+class TestPredictMissingFourthChannelError:
+    """The refusal of an image without a fourth channel names the input without leaking URL credentials."""
+
+    def test_url_error_omits_user_info_query_and_fragment(self, mocker: MockerFixture) -> None:
+        """A signed basic-auth URL returning an RGB image is named by scheme, host, port and path only."""
+        mocker.patch.object(requests, "get", return_value=_FakeResponse(content=_png_bytes(), status_code=200))
+        model = _DummyRFDETR()
+        model.model_config.num_channels = 4
+        model.means = [*model.means, model.means[0]]
+        model.stds = [*model.stds, model.stds[0]]
+        url = "https://alice:hunter2@images.example.com:8443/photos/cat.png?signature=s3cr3t#t0ken"
+
+        with pytest.raises(ValueError, match="has no fourth channel") as excinfo:
+            model.predict(url)
+
+        message = str(excinfo.value)
+        assert message.startswith("https://images.example.com:8443/photos/cat.png has no fourth channel")
+        assert not any(secret in message for secret in ("alice", "hunter2", "signature", "s3cr3t", "t0ken"))
+
+
+def _icns_wrapping_png(mode: str) -> PIL.Image.Image:
+    """Return an unloaded ICNS image whose only icon is a 128 x 128 PNG of *mode*.
+
+    Pillow reports every ICNS file as ``RGBA`` on open and takes the mode of the PNG inside only when it loads.
+
+    Examples:
+        >>> image = _icns_wrapping_png("LA")
+        >>> image.mode
+        'RGBA'
+        >>> _ = image.load()
+        >>> image.mode
+        'LA'
+    """
+    png = io.BytesIO()
+    PIL.Image.new(mode, (128, 128)).save(png, format="PNG")
+    icon = b"ic07" + struct.pack(">I", 8 + len(png.getvalue())) + png.getvalue()
+    return PIL.Image.open(io.BytesIO(b"icns" + struct.pack(">I", 8 + len(icon)) + icon))
+
+
+class TestPredictModeChangingOnLoad:
+    """A four-channel model checks the mode an image has after its pixels load, not the one its header reports."""
+
+    @pytest.fixture
+    def model(self) -> _DummyRFDETR:
+        """A dummy model that takes four input channels."""
+        model = _DummyRFDETR()
+        model.model_config.num_channels = 4
+        model.means = [*model.means, model.means[0]]
+        model.stds = [*model.stds, model.stds[0]]
+        return model
+
+    def test_gray_alpha_behind_rgba_header_is_converted(self, model: _DummyRFDETR) -> None:
+        """An ICNS file that loads as LA is converted to RGBA instead of failing the shape check."""
+        detections = model.predict(_icns_wrapping_png("LA"))
+
+        assert detections.metadata["source_image"].shape == (128, 128, 4)
+
+    def test_rgb_behind_rgba_header_is_refused(self, model: _DummyRFDETR) -> None:
+        """An ICNS file that loads as RGB is refused rather than given an invented opaque alpha."""
+        with pytest.raises(ValueError, match="has no fourth channel"):
+            model.predict(_icns_wrapping_png("RGB"))
+
+
 class TestPredictNonRGBAutoConvert:
     """Predict() must silently convert non-RGB PIL images and file paths to RGB.
 

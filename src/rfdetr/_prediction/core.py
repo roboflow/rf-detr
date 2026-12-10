@@ -17,7 +17,7 @@ from concurrent.futures import Future
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, cast
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit, urlunsplit
 
 import numpy as np
 import requests
@@ -104,6 +104,25 @@ class PredictionContext:
     antialias: bool = False
     # The side a snapshot enforces on every batch (an optimized native snapshot), or ``None`` when any shape runs.
     fixed_resolution: int | None = None
+
+
+def _url_without_secrets(url: str) -> str:
+    """Return *url* without user info, query string and fragment, to name an image in an error message.
+
+    Signed URLs carry their credentials in the query string, and callers may log the message.
+
+    Args:
+        url: An HTTP(S) URL.
+
+    Returns:
+        The scheme, host, port and path of *url*.
+
+    Examples:
+        >>> _url_without_secrets("https://user:password@example.com:8443/a.png?signature=abc#part")
+        'https://example.com:8443/a.png'
+    """
+    parts = urlsplit(url)
+    return urlunsplit((parts.scheme, parts.netloc.rpartition("@")[2], parts.path, "", ""))
 
 
 def _tensor_to_source_array(image: torch.Tensor) -> np.ndarray[Any, Any]:
@@ -1554,6 +1573,7 @@ def _prepare_batch(
         if isinstance(img, str):
             image_name = img
             if urlparse(img).scheme in ("http", "https"):
+                image_name = _url_without_secrets(img)
                 resp = requests.get(img, timeout=30)
                 resp.raise_for_status()
                 img = io.BytesIO(resp.content)
@@ -1591,6 +1611,12 @@ def _prepare_batch(
                     # Same contract as the dataset readers: the fourth channel is data and is never invented.
                     from rfdetr.datasets._pillow_worker import convert_image
 
+                    # Loading can change the mode (an ICNS file reports RGBA until it reads the LA or RGB PNG inside).
+                    try:
+                        img.load()
+                    except (SyntaxError, ValueError) as exc:
+                        # The exception ``convert_image`` raises for a corrupt image.
+                        raise OSError(str(exc)) from exc
                     if img.mode != "RGBA":
                         img = convert_image(img, "RGBA", image_name)
                 else:
