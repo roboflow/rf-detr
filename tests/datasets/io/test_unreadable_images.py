@@ -298,8 +298,10 @@ class TestCocoDetectionUnreadableFile:
         expected_size, expected_box = _expected_coco_sample(2, reduction)
         assert (image.size, target["boxes"].tolist()) == (expected_size, [expected_box])
         if use_simplejpeg:
-            # The substitute is a healthy JPEG, so simplejpeg, not Pillow, must have decoded it.
-            assert decode_jpeg.called
+            # The substitute is a healthy JPEG, so simplejpeg, not Pillow, must have decoded it: the last call, the
+            # substitute's, returned without an error, and the sample holds the pixels it returned.
+            assert decode_jpeg.spy_exception is None
+            np.testing.assert_array_equal(decode_jpeg.spy_return, np.asarray(image))
 
     def test_truncated_file_logs_one_error_naming_its_path(self, tmp_path: Path, mocker: Any) -> None:
         """A truncated COCO image logs one error that contains the file path."""
