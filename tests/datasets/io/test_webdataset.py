@@ -532,6 +532,54 @@ class TestPackCocoToShardsFailures:
         assert "injected publication failure" in str(exc_info.value)
         assert {path.name: path.read_bytes() for path in shard_dir.iterdir()} == before
 
+    def test_failed_repack_keeps_the_shards_an_unreadable_index_names(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A same-data re-pack that fails keeps every shard, even when the previous index cannot be read.
+
+        Regression test: a rejected index was treated as absent, so the identically named shards this run moved in
+        counted as new and the rollback deleted files that the still-present old index names.
+        """
+        image_dir, annotations = _build_coco_split(tmp_path, count=3)
+        shard_dir = tmp_path / "shards"
+        pack_coco_to_shards(image_dir, annotations, shard_dir, max_shard_bytes=1)
+        index_path = shard_dir / index_name("train")
+        payload = json.loads(index_path.read_text(encoding="utf-8"))
+        payload["num_samples"] += 1
+        index_path.write_text(json.dumps(payload), encoding="utf-8")
+        before = {path.name: path.read_bytes() for path in shard_dir.iterdir()}
+        real_replace = Path.replace
+
+        def fail_index_replace(path: Path, target: Path) -> Path:
+            """Fail the rename that publishes the index and pass every other rename through.
+
+            Examples:
+                >>> fail_index_replace(Path("shard"), Path("target"))  # doctest: +SKIP
+                Requires the enclosing pytest scenario.
+            """
+            if target.name == index_name("train"):
+                raise OSError("injected publication failure")
+            return real_replace(path, target)
+
+        monkeypatch.setattr(Path, "replace", fail_index_replace)
+        with pytest.raises(OSError, match="injected publication failure"):
+            pack_coco_to_shards(image_dir, annotations, shard_dir, max_shard_bytes=1)
+        assert {path.name: path.read_bytes() for path in shard_dir.iterdir()} == before
+
+    def test_repack_over_an_unreadable_index_warns_that_old_shards_stay(self, tmp_path: Path, capsys: Any) -> None:
+        """Re-packing over an index that cannot be read logs a warning naming it, since its shards are not removed."""
+        image_dir, annotations = _build_coco_split(tmp_path, count=2)
+        shard_dir = tmp_path / "shards"
+        pack_coco_to_shards(image_dir, annotations, shard_dir)
+        (shard_dir / index_name("train")).write_text("{not json", encoding="utf-8")
+        capsys.readouterr()
+
+        pack_coco_to_shards(image_dir, annotations, shard_dir)
+
+        log = capsys.readouterr().err
+        assert "Cannot read the previous shard index" in log
+        assert index_name("train") in log
+
 
 class TestShardIndex:
     """The index carries the label space so a reader never parses the source annotation file."""

@@ -231,3 +231,24 @@ def test_shard_file_is_closed_after_use(
         next(samples)
         samples.close()  # type: ignore[attr-defined]
     assert len(handles) == 1 and handles[0].closed
+
+
+@_requires_webdataset
+def test_worker_beyond_configured_count_is_refused(
+    single_shard: tuple[Path, ShardIndex], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A worker the epoch was not configured for raises an error naming both worker counts."""
+    from types import SimpleNamespace
+
+    import torch.utils.data
+
+    from rfdetr.datasets.webdataset.load import WebDatasetDetection
+
+    shard, _ = single_shard
+    dataset = WebDatasetDetection(shard.parent, "train", transforms=None)
+    dataset.configure_epoch(samples_per_worker=4, num_workers=1)
+    second_of_two_workers = SimpleNamespace(id=1, num_workers=2, seed=1)
+    monkeypatch.setattr(torch.utils.data, "get_worker_info", lambda: second_of_two_workers)
+
+    with pytest.raises(ValueError, match=r"configured for 1 worker\(s\), but the DataLoader has 2"):
+        list(dataset)

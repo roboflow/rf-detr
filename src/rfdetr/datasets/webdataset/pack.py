@@ -163,7 +163,9 @@ def _published_shard_names(destination: Path, split: str) -> set[str]:
         split: Split whose published index to read.
 
     Returns:
-        Shard file names from the published index, or an empty set when the split has no readable index yet.
+        Shard file names from the published index, or an empty set when the split has no index yet or its index
+        cannot be read. The unreadable case is logged as a warning, because the shards that index names are then
+        not cleaned up.
 
     Examples:
         >>> _published_shard_names(Path("/nonexistent"), "train")
@@ -171,7 +173,14 @@ def _published_shard_names(destination: Path, split: str) -> set[str]:
     """
     try:
         return set(read_shard_index(destination, split).shards)
-    except (WebDatasetSplitUnavailableError, ValueError, KeyError, json.JSONDecodeError):
+    except WebDatasetSplitUnavailableError:
+        return set()
+    except (ValueError, KeyError) as error:
+        logger.warning(
+            "Cannot read the previous shard index %s (%s); any shards only it names are left on disk.",
+            destination / index_name(split),
+            error,
+        )
         return set()
 
 
@@ -379,8 +388,11 @@ def pack_coco_to_shards(
         previous = _published_shard_names(destination, split)
         for staged, published in zip(provisional, shard_names):
             target = destination / published
+            # Names are content-derived, so a file already here is this same shard and may be one the published
+            # index names, even an index too damaged to list it. Only a file this run creates is ever rolled back.
+            existed = target.exists()
             (work_dir / staged).replace(target)
-            if published not in previous:
+            if not existed:
                 unpublished.append(target)
         # Staged inside work_dir, not destination: work_dir was created with dir=destination (same filesystem,
         # so the replace() below stays an atomic rename), and this way a failure between write_bytes and
@@ -394,7 +406,7 @@ def pack_coco_to_shards(
         for name in previous - set(shard_names):
             resolve_within(destination, name).unlink(missing_ok=True)
     finally:
-        # Roll back only files introduced by this attempt, never a generation the previous index references.
+        # Roll back only files introduced by this attempt, never one that was on disk before it.
         if unpublished:
             logger.warning("Rolling back %d unpublished shard(s) for split %r.", len(unpublished), split)
         for path in unpublished:

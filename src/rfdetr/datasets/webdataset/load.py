@@ -396,12 +396,21 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
 
         Returns:
             Iterator over ``(image, target)`` pairs.
+
+        Raises:
+            ValueError: If a counted index has no planned quota for this DataLoader worker, because
+                :meth:`configure_epoch` was given fewer workers than the DataLoader runs.
         """
         wds = _require_webdataset()
         shard_seed, buffer_seed = self._epoch_seeds()
         quotas = self._worker_samples
         if quotas is not None and self.index.samples_per_shard:
             worker = torch.utils.data.get_worker_info()
+            if worker is not None and worker.id >= len(quotas):
+                raise ValueError(
+                    f"WebDatasetDetection({self._split!r}) was configured for {len(quotas)} worker(s), but the "
+                    f"DataLoader has {worker.num_workers}. Pass the DataLoader's num_workers to configure_epoch()."
+                )
             rank = self._rank if self._rank is not None else wds.utils.pytorch_worker_info()[0]
             ranges = worker_shard_ranges(
                 self.index.samples_per_shard,
