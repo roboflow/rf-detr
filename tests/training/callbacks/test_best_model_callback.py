@@ -762,6 +762,55 @@ class TestBestModelCallback:
         assert total["best_total_source"] == "ema"
         assert torch.equal(total["model"]["w"], torch.ones(1))
 
+    def test_all_skipped_ema_epochs_keep_existing_best_ema_file(self, tmp_path: Path) -> None:
+        """With every EMA epoch inside skip_best_epochs, fit end leaves the earlier best EMA file as it was."""
+        previous = BestModelCallback(output_dir=str(tmp_path), monitor_ema="val/ema_mAP_50_95", run_test=False)
+        previous.on_validation_end(_make_trainer({"val/ema_mAP_50_95": 0.75}), _make_pl_module())
+        callback = BestModelCallback(
+            output_dir=str(tmp_path),
+            monitor_ema="val/ema_mAP_50_95",
+            skip_best_epochs=5,
+            run_test=False,
+            evaluates_base_model=False,
+        )
+        trainer = _make_trainer({"val/ema_mAP_50_95": 0.6}, current_epoch=2)
+        module = _make_pl_module()
+        module.model.state_dict.return_value = {"w": torch.ones(1)}
+
+        callback.on_validation_end(trainer, module)
+        callback.on_fit_end(trainer, module)
+
+        kept = torch.load(tmp_path / "checkpoint_best_ema.pth", map_location="cpu", weights_only=False)
+        assert torch.equal(kept["model"]["w"], torch.zeros(1))
+
+    def test_all_skipped_ema_epochs_promote_and_test_nothing(self, tmp_path: Path) -> None:
+        """With no eligible EMA epoch in EMA-only evaluation, no best total is promoted and the test is skipped."""
+        callback = BestModelCallback(
+            output_dir=str(tmp_path),
+            monitor_ema="val/ema_mAP_50_95",
+            skip_best_epochs=5,
+            run_test=True,
+            evaluates_base_model=False,
+        )
+        trainer = _make_trainer({"val/ema_mAP_50_95": 0.6}, current_epoch=2)
+        module = _make_test_step_module()
+
+        callback.on_validation_end(trainer, module)
+        callback.on_fit_end(trainer, module)
+
+        assert not (tmp_path / "checkpoint_best_total.pth").exists()
+        trainer.test.assert_not_called()
+
+    def test_eligible_ema_epoch_survives_state_round_trip(self, tmp_path: Path) -> None:
+        """A resumed callback remembers that an eligible EMA epoch was already seen."""
+        callback = BestModelCallback(output_dir=str(tmp_path), monitor_ema="val/ema_mAP_50_95", run_test=False)
+        callback.on_validation_end(_make_trainer({"val/ema_mAP_50_95": 0.0}), _make_pl_module())
+        resumed = BestModelCallback(output_dir=str(tmp_path), monitor_ema="val/ema_mAP_50_95", run_test=False)
+
+        resumed.load_state_dict(callback.state_dict())
+
+        assert resumed._eligible_ema_seen is True
+
     def test_best_ema_not_overwritten_when_metric_improved(self, tmp_path: Path) -> None:
         """on_fit_end must not rewrite checkpoint_best_ema.pth when a true best was saved during training."""
         cb = BestModelCallback(output_dir=str(tmp_path), monitor_ema="val/ema_mAP_50_95", run_test=False)

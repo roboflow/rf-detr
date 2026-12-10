@@ -252,7 +252,7 @@ class TestTrainDataloader:
         dm.build_train_sampler.assert_called_once_with(dm._dataset_train)
 
     def test_custom_batch_sampler_preserves_loader_kwargs(self, tmp_path):
-        """The custom-sampler branch keeps collate_fn/num_workers/pin_memory from the base config."""
+        """The custom-sampler branch keeps the training collate_fn and num_workers/pin_memory from the base config."""
         dm = self._setup_dm_with_train(tmp_path, dataset_length=200, num_workers=0)
         custom_sampler = torch.utils.data.BatchSampler(
             torch.utils.data.SequentialSampler(dm._dataset_train), batch_size=4, drop_last=False
@@ -261,9 +261,22 @@ class TestTrainDataloader:
 
         loader = dm.train_dataloader()
 
-        assert loader.collate_fn is dm._collate_fn
+        assert loader.collate_fn is dm._collate_fn_train
         assert loader.num_workers == dm._num_workers
         assert loader.pin_memory == dm._pin_memory
+
+    def test_custom_batch_sampler_pads_targets_to_configured_rows(self, tmp_path):
+        """A custom batch sampler still pads every training target to pad_targets_to rows."""
+        dm = RFDETRDataModule(_base_model_config(), _base_train_config(tmp_path, pack_targets=False, pad_targets_to=4))
+        dm._dataset_train = _fake_dataset(200)
+        custom_sampler = torch.utils.data.BatchSampler(
+            torch.utils.data.SequentialSampler(dm._dataset_train), batch_size=4, drop_last=False
+        )
+        dm.build_train_sampler = MagicMock(return_value=custom_sampler)
+
+        _, targets = dm.train_dataloader().collate_fn([self._raw_sample()])
+
+        assert targets[0]["boxes"].shape[0] == 4
 
     def test_custom_batch_sampler_skips_grad_accum_alignment(self, tmp_path):
         """The custom-sampler branch does not wrap the dataset in GradAccumAlignedDataset."""
@@ -681,6 +694,79 @@ class TestTrainDataloader:
             assert torch.equal(actual["area"], expected["area"])
             assert torch.equal(actual["iscrowd"], expected["iscrowd"])
         assert rebuilt[1]["masks"].shape == (0, 20, 10), "the zero-instance sample must not collapse into a neighbour"
+
+
+class TestEvalDataloaderSharding:
+    """Evaluation loaders shard across ranks themselves when Lightning is told not to inject samplers."""
+
+    @staticmethod
+    def _datamodule_with_eval_data(tmp_path: Path, use_distributed_sampler: bool, world_size: int) -> RFDETRDataModule:
+        """Build a datamodule with eval datasets, attached to a mocked trainer at rank 1 of ``world_size``.
+
+        Examples:
+            >>> dm = TestEvalDataloaderSharding._datamodule_with_eval_data(Path("unused"), False, 2)
+            >>> dm.trainer.distributed_sampler_kwargs
+            {'num_replicas': 2, 'rank': 1}
+        """
+        dm = RFDETRDataModule(_base_model_config(), _base_train_config(tmp_path, num_workers=0))
+        dm._dataset_val = _fake_dataset(10)
+        dm._dataset_test = _fake_dataset(10)
+        trainer = MagicMock()
+        trainer.distributed_sampler_kwargs = {"num_replicas": world_size, "rank": 1} if world_size > 1 else None
+        trainer._accelerator_connector.use_distributed_sampler = use_distributed_sampler
+        dm.trainer = trainer
+        return dm
+
+    @pytest.mark.parametrize("loader_name", _EVAL_LOADERS)
+    def test_shards_without_lightning_sampler_injection(self, tmp_path: Path, loader_name: str) -> None:
+        """With use_distributed_sampler=False at world size 2, an eval loader reads this rank's share in order."""
+        dm = self._datamodule_with_eval_data(tmp_path, use_distributed_sampler=False, world_size=2)
+
+        sampler = getattr(dm, loader_name)().sampler
+
+        assert isinstance(sampler, torch.utils.data.DistributedSampler)
+        assert (sampler.num_replicas, sampler.rank, sampler.shuffle, sampler.drop_last) == (2, 1, False, False)
+
+    @pytest.mark.parametrize(
+        ("loader_name", "expected_shards"),
+        [
+            pytest.param("predict_dataloader", [[0, 2], [1]], id="predict_reads_each_image_once"),
+            pytest.param("val_dataloader", [[0, 2], [1, 0]], id="validation_pads_to_equal_shards"),
+            pytest.param("test_dataloader", [[0, 2], [1, 0]], id="test_pads_to_equal_shards"),
+        ],
+    )
+    def test_uneven_split_across_two_ranks(
+        self, tmp_path: Path, loader_name: str, expected_shards: list[list[int]]
+    ) -> None:
+        """Three images on two ranks are predicted once each, while validation and test pad to equal shards."""
+        dm = self._datamodule_with_eval_data(tmp_path, use_distributed_sampler=False, world_size=2)
+        dm._dataset_val = _fake_dataset(3)
+        dm._dataset_test = _fake_dataset(3)
+
+        shards = []
+        for rank in (0, 1):
+            dm.trainer.distributed_sampler_kwargs = {"num_replicas": 2, "rank": rank}
+            shards.append(list(getattr(dm, loader_name)().sampler))
+
+        assert shards == expected_shards
+
+    @pytest.mark.parametrize("loader_name", _EVAL_LOADERS)
+    def test_leaves_sharding_to_lightning_when_it_injects_samplers(self, tmp_path: Path, loader_name: str) -> None:
+        """With use_distributed_sampler=True the loader keeps a sequential sampler for Lightning to replace."""
+        dm = self._datamodule_with_eval_data(tmp_path, use_distributed_sampler=True, world_size=2)
+
+        sampler = getattr(dm, loader_name)().sampler
+
+        assert isinstance(sampler, torch.utils.data.SequentialSampler)
+
+    @pytest.mark.parametrize("loader_name", _EVAL_LOADERS)
+    def test_single_process_keeps_sequential_sampler(self, tmp_path: Path, loader_name: str) -> None:
+        """One process reads the whole split, whatever use_distributed_sampler says."""
+        dm = self._datamodule_with_eval_data(tmp_path, use_distributed_sampler=False, world_size=1)
+
+        sampler = getattr(dm, loader_name)().sampler
+
+        assert isinstance(sampler, torch.utils.data.SequentialSampler)
 
 
 class TestGradAccumAlignedDataset:

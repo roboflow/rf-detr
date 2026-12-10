@@ -65,6 +65,8 @@ jobs:
           # PE-Core-T models; the smoke script then skips Atto/Femto/Pico and must still pass XLarge/2XLarge.
           - { os: "ubuntu-latest", python-version: "3.10", rfdetr-plus: "<1.2" }
           - { os: "ubuntu-latest", python-version: "3.13", rfdetr-plus: "<1.2" }
+          # Newest interpreter `requires-python` admits; one Linux leg is enough to catch a missing wheel.
+          - { os: "ubuntu-latest", python-version: "3.14", rfdetr-plus: "latest" }
     timeout-minutes: 15
     steps:
       - name: 📥 Checkout the repository
@@ -181,7 +183,9 @@ jobs:
 
       - name: 🚀 Install Packages (${{ matrix.format }}${{ matrix.extra_plus }} extra)
         timeout-minutes: 10
-        run: uv pip install -e ".[${{ matrix.format }}${{ matrix.extra_plus }},train,augment,cli,visual]" --group tests
+        # OpenVINO static INT8 needs NNCF, which the `openvino` extra leaves out on purpose (docs/exports/openvino.md).
+        # Without it here the real quantization tests skip and the row stays green.
+        run: uv pip install -e ".[${{ matrix.format }}${{ matrix.extra_plus }},train,augment,cli,visual]" --group tests ${{ matrix.format == 'openvino' && 'nncf' || '' }}
 
       # Guard against a silently-skipped parity test: each format's test class is gated by a
       # skipif/importorskip on its runtime's availability, so a broken/missing wheel would skip
@@ -218,13 +222,15 @@ jobs:
           print("Core AI compute units:", rt.ComputeUnitKind.available_kinds())
         shell: python
 
-      - name: 🔎 Verify openvino import
+      - name: 🔎 Verify openvino and nncf imports
         if: matrix.format == 'openvino'
         run: |
+          import nncf
+
           from rfdetr.export._openvino import _IS_OPENVINO_AVAILABLE
 
           assert _IS_OPENVINO_AVAILABLE, "openvino installed but not detected as available"
-          print("openvino import OK")
+          print(f"openvino import OK / nncf {nncf.__version__}")
         shell: python
 
       - name: 🔎 Verify litert-torch import

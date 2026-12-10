@@ -6,6 +6,7 @@
 """Boundary tests for exported inference runtime policies."""
 
 import asyncio
+import os
 import sys
 import threading
 import types
@@ -635,6 +636,28 @@ class TestRuntimeSuffixes:
         )
         monkeypatch.setattr("rfdetr.export._onnx.inference._create_onnx_session", create)
         monkeypatch.setattr("rfdetr.export._onnx.inference._logical_cpu_count", lambda: 6)
+
+        with pytest.raises(RuntimeError, match="stop after"):
+            load_runtime(artifact, _detect_metadata("onnx"), device="cpu")
+
+        create.assert_called_once_with(artifact, providers=["CPUExecutionProvider"], num_threads=6)
+
+    def test_onnx_cpu_falls_back_to_cpu_count_when_affinity_query_fails(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """A host whose affinity query raises ``OSError`` sizes the CPU pool to ``os.cpu_count()`` and still loads.
+
+        ``os.sched_getaffinity`` exists only on some platforms, so it is set rather than replaced.
+        """
+        artifact = tmp_path / "model.onnx"
+        artifact.write_bytes(b"artifact")
+        create = Mock(side_effect=RuntimeError("stop after the session hand-off"))
+        monkeypatch.setitem(
+            sys.modules, "onnxruntime", types.SimpleNamespace(get_available_providers=lambda: ["CPUExecutionProvider"])
+        )
+        monkeypatch.setattr("rfdetr.export._onnx.inference._create_onnx_session", create)
+        monkeypatch.setattr(os, "sched_getaffinity", Mock(side_effect=OSError("affinity query refused")), raising=False)
+        monkeypatch.setattr(os, "cpu_count", lambda: 6)
 
         with pytest.raises(RuntimeError, match="stop after"):
             load_runtime(artifact, _detect_metadata("onnx"), device="cpu")

@@ -116,6 +116,9 @@ RF-DETR provides several optional extras for additional functionality:
 - **Augmentation extras:**
     - Training uses torchvision-native default augmentations with `pip install "rfdetr[train]"`.
     - Custom Albumentations CPU configs and Kornia GPU augmentation both require `pip install "rfdetr[train,augment]"`.
+- **Version limits:**
+    - `rfdetr[tensorrt]` installs TensorRT below 11.5 (`tensorrt>=8.6.1,<11.5`).
+    - `rfdetr[executorch-tensorrt]` on Linux aarch64 needs glibc 2.39 or newer, because the Torch-TensorRT 2.15 wheels for that architecture are built for `manylinux_2_39`.
 - If you encounter any issues during installation, refer to the [troubleshooting](#troubleshooting) section or open an issue on the [GitHub repository](https://github.com/roboflow/rf-detr).
 
 ## Troubleshooting

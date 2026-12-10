@@ -135,13 +135,15 @@ def gt_boxes(
 ) -> tuple[NDArray[np.float64], NDArray[np.bool_]]:
     """Return person boxes from the projected valid joints and whether each person is in view.
 
-    The box is the extent of the projected joints widened by ``margin`` on each side and clipped to the image.
+    The box is the extent of the projected joints widened by ``margin`` on each side and clipped to the image. Only
+    joints in front of the camera count: one on or behind the camera plane can still project inside the image.
 
     Args:
         joints: Joints in millimetres, shape ``(B, J, 3)``.
         valid: Valid-joint mask, shape ``(B, J)``.
         camera: The camera to project into.
-        min_joints: A person is in view when at least this many valid joints project inside the image.
+        min_joints: A person is in view when at least this many valid joints in front of the camera project inside
+            the image.
         margin: Fraction of the extent added on each side.
 
     Returns:
@@ -149,8 +151,14 @@ def gt_boxes(
     """
     width, height = IMAGE_SIZE
     pixels = camera.project(joints)
+    depth = joints @ camera.rotation[2] + camera.translation[2]
     inside = (
-        valid & (pixels[..., 0] >= 0) & (pixels[..., 0] < width) & (pixels[..., 1] >= 0) & (pixels[..., 1] < height)
+        valid
+        & (depth > 0)
+        & (pixels[..., 0] >= 0)
+        & (pixels[..., 0] < width)
+        & (pixels[..., 1] >= 0)
+        & (pixels[..., 1] < height)
     )
     boxes = np.zeros((len(joints), 4))
     for body, keep in enumerate(inside):
