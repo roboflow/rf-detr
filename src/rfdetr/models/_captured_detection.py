@@ -142,6 +142,7 @@ class PackedDetectionLoss:
                 targets.counts,
                 denominator,
                 self.alpha,
+                unpadded_targets=True,
             )
             result.update(
                 {

@@ -64,7 +64,6 @@ class FullStepGraph:
         """Create the runner after device placement and checkpoint restoration."""
         from rfdetr.models._captured_detection import PackedDetectionLoss
 
-        self.model = model
         self.criterion = criterion
         self.optimizer = optimizer
         self.clip_norm = clip_norm
@@ -82,6 +81,9 @@ class FullStepGraph:
         for state in optimizer.state.values():
             if "step" in state:
                 state["step"] = state["step"].to(self.device)
+        if ema is not None:
+            # AveragedModel defaults this counter to CPU, even when its parameters are already on CUDA.
+            ema.n_averaged = ema.n_averaged.to(self.device)
         # Read once after checkpoint restoration, outside any graph. The first warm-up copies weights exactly.
         self._first_ema = ema is not None and ema.n_averaged.item() == 0
         self._averages: dict[torch.dtype, tuple[list[Tensor], list[Tensor]]] = {}
@@ -98,7 +100,12 @@ class FullStepGraph:
                 destinations.append(dst.detach())
                 sources.append(src.detach())
         options: dict[str, Any] = {"triton.cudagraphs": False}
-        self._forward = torch.compile(self._model_forward, fullgraph=True, dynamic=False, options=options)
+
+        # Capture the detector alone; compiling a method bound to this runner would keep its graph alive after fit.
+        def detector_forward(images: Tensor, mask: Tensor) -> dict[str, Any]:
+            return cast(dict[str, Any], model(NestedTensor(images, mask), None))
+
+        self._forward = torch.compile(detector_forward, fullgraph=True, dynamic=False, options=options)
         self._loss = torch.compile(PackedDetectionLoss(criterion), fullgraph=True, dynamic=False, options=options)
         self._stream = torch.cuda.Stream(device=self.device)  # type: ignore[no-untyped-call]
         self._graph: torch.cuda.CUDAGraph | None = None
@@ -107,9 +114,6 @@ class FullStepGraph:
         self._warm = False
         self._found_inf = torch.zeros((), device=self.device)
         self._metrics: dict[str, Tensor] = {}
-
-    def _model_forward(self, images: Tensor, mask: Tensor) -> dict[str, Any]:
-        return cast(dict[str, Any], self.model(NestedTensor(images, mask), None))
 
     @torch.no_grad()
     def _update_ema(self) -> None:
@@ -120,7 +124,10 @@ class FullStepGraph:
         if self.ema_tau:
             decay = decay * (1 - (-(count.double() + 1) / self.ema_tau).exp())
         for dtype, (destinations, sources) in self._averages.items():
-            if dtype.is_floating_point:
+            if self._first_ema:
+                for dst, src in zip(destinations, sources, strict=True):
+                    dst.copy_(src)
+            elif dtype.is_floating_point:
                 torch._foreach_mul_(destinations, decay.to(dtype))
                 torch._foreach_add_(destinations, torch._foreach_mul(sources, (1 - decay).to(dtype)))
             else:

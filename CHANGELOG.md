@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Fixed-resolution detection training on one NVIDIA GPU can replay the complete update with `full_step_cuda_graph=True`. This captures Hungarian matching, losses, backward, clipping, AdamW and EMA for models trained at the native positional grid. ([#1831](https://github.com/roboflow/rf-detr/pull/1831))
 - `fetch_coco_val2017` and the internal COCO downloader fetch over HTTPS from `s3.amazonaws.com/images.cocodataset.org` instead of plain HTTP from `images.cocodataset.org`, and check the SHA-256 of each COCO 2017 archive before extracting it. A proxy or firewall allow-list needs the new host.
 
 ### Removed

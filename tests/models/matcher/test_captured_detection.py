@@ -44,6 +44,7 @@ def test_pack_targets_preserves_empty_images_and_rejects_overflow() -> None:
     ("device", "logit_dtype"),
     [
         ("cpu", torch.float32),
+        ("cpu", torch.float16),
         pytest.param("cuda", torch.float32, marks=_linux_cuda),
         pytest.param("cuda", torch.float16, marks=_linux_cuda),
     ],

@@ -8,7 +8,9 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from io import BytesIO
 from unittest.mock import MagicMock
+from weakref import ref as weakref_ref
 
 import pytest
 import torch
@@ -72,24 +74,46 @@ class TestFullStepGraph:
         criterion = criterion.cuda()
         ema = AveragedModel(model, use_buffers=True)
         ref_ema = AveragedModel(control, use_buffers=True, avg_fn=lambda e, p, n: e * 0.9 + p * 0.1)
-        opt = torch.optim.AdamW(model.parameters(), lr=1e-3, fused=True)
-        ref_opt = torch.optim.AdamW(control.parameters(), lr=1e-3, fused=True)
+
+        def make_optimizer(detector: _Detector) -> torch.optim.AdamW:
+            return torch.optim.AdamW(
+                [{"params": [detector.queries]}, {"params": detector.out.parameters()}], fused=True
+            )
+
+        opt = make_optimizer(model)
+        ref_opt = make_optimizer(control)
         scaler = torch.cuda.amp.GradScaler(init_scale=8, growth_interval=2) if use_amp else None
         ref_scaler = deepcopy(scaler)
-        runner = FullStepGraph(
-            model,
-            criterion,
-            opt,
-            0.1,
-            scaler,
-            ema,
-            model.parameters(),
-            model.buffers(),
-            0.9,
-            0,
-        )
-        for step, height in enumerate((16, 16, 16, 20, 20), start=1):
-            opt.param_groups[0]["lr"] = ref_opt.param_groups[0]["lr"] = 0.001 / step
+
+        def make_runner() -> FullStepGraph:
+            return FullStepGraph(model, criterion, opt, 0.1, scaler, ema, model.parameters(), model.buffers(), 0.9, 0)
+
+        runner = make_runner()
+        for step, height in enumerate((16, 16, 16, 20, 20, 20, 20), start=1):
+            if step == 6:
+                save = BytesIO()
+                torch.save(
+                    (model.state_dict(), opt.state_dict(), ema.state_dict(), scaler.state_dict() if scaler else None),
+                    save,
+                )
+                save.seek(0)
+                weights, moments, average, amp = torch.load(save, weights_only=True)
+                old_runner = weakref_ref(runner)
+                del runner
+                assert old_runner() is None
+                model = _Detector().cuda()
+                model.load_state_dict(weights)
+                opt = make_optimizer(model)
+                opt.load_state_dict(moments)
+                ema = AveragedModel(model, use_buffers=True)
+                ema.load_state_dict(average)
+                if use_amp:
+                    scaler = torch.cuda.amp.GradScaler()
+                    scaler.load_state_dict(amp)
+                assert [g["lr"] for g in opt.param_groups] == [g["lr"] for g in ref_opt.param_groups]
+                runner = make_runner()
+            for i, (group, ref_group) in enumerate(zip(opt.param_groups, ref_opt.param_groups, strict=True), start=1):
+                group["lr"] = ref_group["lr"] = 0.001 * i / step
             x = torch.randn(2, 4, height, 16, device="cuda")
             samples = NestedTensor(x, torch.zeros(2, height, 16, dtype=torch.bool, device="cuda"))
             targets = [

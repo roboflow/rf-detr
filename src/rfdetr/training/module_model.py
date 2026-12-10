@@ -887,6 +887,7 @@ class RFDETRModelModule(LightningModule):
             return
         from pytorch_lightning import Callback
         from pytorch_lightning.plugins.precision import MixedPrecision, Precision
+        from pytorch_lightning.strategies import SingleDeviceStrategy
         from pytorch_lightning.utilities.model_helpers import is_overridden
 
         from rfdetr.models.criterion import SetCriterion
@@ -897,6 +898,8 @@ class RFDETRModelModule(LightningModule):
         reason = self._inductor_cudagraphs_unsupported_reason(self.model_config, tc)
         if self.device.type != "cuda" or trainer.world_size != 1 or trainer.accumulate_grad_batches != 1:
             reason = "one CUDA device and one batch per optimizer step are required"
+        elif not isinstance(trainer.strategy, SingleDeviceStrategy):
+            reason = "only Lightning's single-device strategy supports full-step capture"
         elif not FullStepGraph.backend_available(self.device):
             reason = "the compiled CUDA matcher requires Linux, NVIDIA SM 7.0+, Triton, and torch._assert_async"
         elif type(trainer.precision_plugin) not in (MixedPrecision, Precision) or trainer.precision not in {
@@ -923,6 +926,8 @@ class RFDETRModelModule(LightningModule):
             or not _is_managed_scheduler_name(tc.lr_scheduler)
         ):
             reason = "the built-in AdamW and an LR-only managed schedule are required"
+        elif trainer.optimizers[0]._optimizer_step_pre_hooks or trainer.optimizers[0]._optimizer_step_post_hooks:
+            reason = "optimizer hooks need to run on the host for every update"
         elif (
             not self.model_config.fused_optimizer
             or tc.optimizer_kwargs.get("differentiable")
