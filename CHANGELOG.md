@@ -8,9 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- WebDataset training divides images, rather than whole archives, among workers and ranks. They can share a single training tar without repeating images or dropping any beyond the last incomplete optimizer step. Existing packs with per-shard sample counts work without repacking; new packs also record sparse byte offsets for seeking. ([#1806](https://github.com/roboflow/rf-detr/pull/1806))
+-
 
 ### Changed
+
+- WebDataset training with per-shard sample counts assigns disjoint image ranges to workers and ranks. They can share a single training tar without repeating images, and the loader drops only the images that cannot fill the final optimizer step. The same training configuration can yield more batches per epoch than in 1.13.1. With 100 images, one rank, eight workers, batch size 4, and no gradient accumulation, an epoch now has 25 batches instead of 24. Existing packs with valid per-shard counts work without repacking, and new packs record sparse byte offsets for seeking. If `samples_per_shard` is nonempty, `ShardIndex.from_json` now raises `ValueError` unless it has one positive count per shard and the counts sum to `num_samples`. Re-pack the split if its index fails this check. ([#1806](https://github.com/roboflow/rf-detr/pull/1806))
 
 - Every `PostProcess` result dict gains a `query_indices` tensor: the decoder query each detection row comes from. Code that iterates over all keys of those dicts sees the new key.
 

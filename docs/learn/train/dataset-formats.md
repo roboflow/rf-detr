@@ -471,11 +471,11 @@ Install the reader with `pip install "rfdetr[data]"`.
 
 ### How an epoch is sized
 
-**Training.** Each rank gets the same number of full batches. Workers read disjoint ranges of images, so two workers can share one training tar without repeating any images. If a rank needs five batches, two workers read three batches and two batches respectively. Changing `num_workers` does not change how many images or optimizer steps fit in an epoch.
+**Training.** Each rank gets the same number of full batches. With an index that records per-shard sample counts (`samples_per_shard`), workers read disjoint ranges of images, so two workers can share one training tar without repeating any images. If a rank needs five batches, two workers read three batches and two batches respectively. Changing `num_workers` does not change how many images or optimizer steps fit in an epoch. An index without those counts is sized differently, see [Existing packs](#existing-packs).
 
 One global optimizer step consumes `world_size × batch_size × grad_accum_steps` images. The loader drops only the remainder that cannot fill that step. For example, 43 images on two ranks with batch size 2 and accumulation 2 give 40 distinct images per epoch: ten batches and five optimizer steps on each rank. Fewer than eight images cannot fill one step with those settings. Reduce the batch size, accumulation or number of ranks in that case.
 
-**Validation and test.** Workers still drain whole shards once, with no padding or cropping of the split. Pack at least one evaluation shard per rank. An uneven distribution can give ranks different numbers of evaluation batches. These loaders report no length, so their progress bar shows no total.
+**Validation and test.** Workers still drain whole shards once, with no padding or cropping of the split. Pack at least one evaluation shard per rank. An uneven distribution can give ranks different numbers of evaluation batches, and a rank that reaches epoch-end synchronization before the busiest one can wait there indefinitely. To reduce the imbalance, re-pack with a smaller `--max-shard-mb` and aim for a shard count that is a multiple of the number of ranks. These loaders report no length, so their progress bar shows no total.
 
 The test stage uses a packed `test` split when the directory has one, and falls back to `val` with a log line when it does not — a shard directory only has a split someone packed deliberately.
 
@@ -483,7 +483,7 @@ The test stage uses a packed `test` split when the directory has one, and falls 
 
 Training uses the `samples_per_shard` counts in the index. Older packs with counts need no conversion. New packs also store occasional byte offsets so a worker starting partway through a tar can seek near its first image. Without offsets the worker reads past the prefix before yielding its range.
 
-An index without per-shard counts still uses whole shards for training. That path needs at least one shard per rank and worker, and can repeat images from shorter shards. Re-pack that split to use sample ranges.
+An index without per-shard counts still uses whole shards for training. That path needs at least one shard per rank and worker, and can repeat images from shorter shards. When the shards do not divide evenly among all rank and worker pairs, the loader measures how many fewer shards than average the smallest worker gets: above 5% it logs a warning, and above 30% it refuses to build the training loader. The worker count also changes the epoch size here, because each worker's quota is rounded down to whole batches on its own. Re-pack that split to use sample ranges.
 
 ### Shuffling
 

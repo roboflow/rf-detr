@@ -244,12 +244,13 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
         """Set an explicit equal sample quota for each worker.
 
         The training loader assigns quotas in whole batches.
-                Args:
-                    samples_per_worker: Samples each DataLoader worker yields per epoch.
-                    num_workers: Number of iterating processes; use ``1`` for main-process iteration.
 
-                Raises:
-                    ValueError: If either argument is below one.
+        Args:
+            samples_per_worker: Samples each DataLoader worker yields per epoch.
+            num_workers: Number of iterating processes; use ``1`` for main-process iteration.
+
+        Raises:
+            ValueError: If either argument is below one.
         """
         if samples_per_worker < 1:
             raise ValueError(f"samples_per_worker must be >= 1, got {samples_per_worker}.")
@@ -560,8 +561,9 @@ def build_webdataset_loader(
         A ``DataLoader`` over *dataset*.
 
     Raises:
-        ValueError: If training cannot fill one global accumulation window, evaluation would leave a rank empty,
-            or an index without sample counts cannot supply the requested whole-shard assignment.
+        ValueError: If ``rank`` is outside ``[0, world_size)``, training cannot fill one global accumulation
+            window, evaluation would leave a rank empty, or an index without sample counts cannot supply the
+            requested whole-shard assignment.
     """
     _require_webdataset()
     ranks = _distributed_world_size() if world_size is None else world_size
@@ -587,6 +589,7 @@ def build_webdataset_loader(
                 world_size=ranks,
                 grad_accum_steps=grad_accum_steps,
             )
+            tail_settings = "batch_size or grad_accum_steps"
         else:
             slots = ranks * workers
             if shard_count < slots:
@@ -615,6 +618,8 @@ def build_webdataset_loader(
                 grad_accum_steps=grad_accum_steps,
             )
             quotas = (quota,) * workers
+            # Without per-shard counts each worker's quota is rounded down on its own, so workers add to the tail.
+            tail_settings = "batch_size, grad_accum_steps or num_workers"
         dataset._worker_samples = quotas
         rank_samples = sum(quotas)
         seen = ranks * rank_samples
@@ -630,10 +635,11 @@ def build_webdataset_loader(
         if dropped > SHARD_SKEW_WARN_FRACTION * dataset.total_samples:
             logger.warning(
                 "Split %r: %d of %d samples are never seen this epoch because they do not fill "
-                "the last accumulation window. Reduce batch_size or grad_accum_steps to shorten the tail.",
+                "the last accumulation window. Reduce %s to shorten the tail.",
                 dataset.index.split,
                 dropped,
                 dataset.total_samples,
+                tail_settings,
             )
     elif ranks > 1:
         # Every rank has at least one shard (checked above), so this alone cannot deadlock the way the
