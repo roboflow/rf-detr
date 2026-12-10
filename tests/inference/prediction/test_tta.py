@@ -634,6 +634,35 @@ class TestShiftTTAValidation:
 class TestTTAPublicAPI:
     """``RFDETRInference(model).predict(..., tta=TTAConfig(shift=N))``."""
 
+    @pytest.mark.parametrize(
+        ("threshold", "left", "score"),
+        [pytest.param(0.15, 0.0, 0.9 / 3, id="two-seeds"), pytest.param(0.32, 1.1, 1.0 / 3, id="one-seed")],
+    )
+    def test_threshold_changes_fused_box_and_score(
+        self, threshold: float, left: float, score: float, mocker: MockerFixture
+    ) -> None:
+        """A low-score box joins the stronger detection when its closer match cannot seed a group."""
+        centers_and_sizes = torch.tensor([[5.0, 5.0, 10.0, 10.0], [9.0, 5.0, 10.0, 10.0], [7.2, 5.0, 10.0, 10.0]])
+        logits = torch.tensor([0.9, 0.2, 0.1]).logit()
+        shift = 3
+        view_offsets = torch.tensor(shift_offsets(_PATCH, shift))
+
+        def run(batch: torch.Tensor) -> dict[str, torch.Tensor]:
+            """Return one box per view, locating the shift from where the white image starts."""
+            offsets = batch[:, 0, _PATCH, :].argmax(dim=1)
+            views = torch.searchsorted(view_offsets, offsets)
+            boxes = centers_and_sizes[views]
+            boxes[:, :2] += offsets[:, None]
+            return {"pred_boxes": boxes[:, None] / batch.shape[-1], "pred_logits": logits[views, None, None]}
+
+        native_model = mocker.Mock(spec=RFDETRNano)
+        native_model._prediction_context.return_value = _grid_sensitive_context(run)
+        predictor = RFDETRInference(native_model)
+        detections = predictor.predict(torch.ones(3, _SIDE, _SIDE), threshold=threshold, tta=TTAConfig(shift=shift))
+
+        np.testing.assert_allclose(detections.xyxy, [[left, 0, left + 10, 10]], atol=1e-6)
+        np.testing.assert_allclose(detections.confidence, [score], rtol=1e-6)
+
     def test_segmentation_model_returns_image_sized_masks(self) -> None:
         torch.manual_seed(0)
         predictor = RFDETRInference(RFDETRSegNano(pretrain_weights=None))
