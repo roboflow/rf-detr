@@ -985,7 +985,9 @@ class RFDETRModelModule(LightningModule):
             self.buffers(),
             ema._decay if ema else 0.0,
             ema._tau if ema else 0,
-            bf16_mixed=trainer.precision == "bf16-mixed",
+            autocast_dtype={"16-mixed": torch.float16, "bf16-mixed": torch.bfloat16, "32-true": None}[
+                trainer.precision
+            ],
         )
         logger.info("Full-step CUDA capture enabled for fixed-resolution detection.")
 

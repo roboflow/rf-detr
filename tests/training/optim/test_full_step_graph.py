@@ -283,7 +283,7 @@ class TestFullStepGraph:
                     model.buffers(),
                     0.9,
                     tau,
-                    bf16_mixed=dtype == torch.bfloat16,
+                    autocast_dtype=dtype if mixed_precision else None,
                 )
             for index, (group, ref_group) in enumerate(
                 zip(opt.param_groups, ref_opt.param_groups, strict=True), start=1
@@ -409,13 +409,21 @@ class TestFullStepGraph:
         checkpoint = tmp_path / "resume.ckpt"
         for epochs in (1, 2):
             module = RFDETRModelModule(model_config, train_config, load_encoder_weights=False)
+            precision: Precision = Precision()
+            if torch.cuda.get_device_capability()[0] >= 8 and torch.__version__ >= "2.5":
+                # Start in FP16 and resume in BF16 with the same FP32 detector inputs. A graph cache that
+                # loses the autocast dtype can otherwise return FP16 detections in the BF16 run.
+                if epochs == 1:
+                    precision = MixedPrecision(
+                        "16-mixed", device="cuda", scaler=torch.cuda.amp.GradScaler(init_scale=8)
+                    )
+                else:
+                    precision = MixedPrecision("bf16-mixed", device="cuda")
             trainer = Trainer(
                 accelerator="gpu",
                 devices=1,
                 deterministic=False,
-                precision="bf16-mixed"
-                if torch.cuda.get_device_capability()[0] >= 8 and torch.__version__ >= "2.5"
-                else "32-true",
+                plugins=[precision],
                 max_epochs=epochs,
                 callbacks=[RFDETREMACallback(decay=0.9, tau=3), RecordUpdates()],
                 gradient_clip_val=0.1,

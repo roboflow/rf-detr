@@ -62,7 +62,7 @@ class FullStepGraph:
         ema_decay: float,
         ema_tau: int,
         *,
-        bf16_mixed: bool,
+        autocast_dtype: torch.dtype | None,
     ) -> None:
         """Create the runner after device placement and checkpoint restoration.
 
@@ -77,7 +77,7 @@ class FullStepGraph:
             ema_buffers: Live buffers in the averaged model's registration order.
             ema_decay: Asymptotic EMA decay.
             ema_tau: Positive warm-up time constant in updates. Nonpositive values use constant decay.
-            bf16_mixed: Preserve eager BF16 rounding when comparing candidate matches.
+            autocast_dtype: Lightning’s mixed-precision dtype, or None for FP32.
         """
         self.criterion = criterion
         self.optimizer = optimizer
@@ -119,12 +119,15 @@ class FullStepGraph:
         # Capture the detector alone; compiling a method bound to this runner would keep its graph alive after fit.
         def detector_forward(images: Tensor, mask: Tensor) -> dict[str, Any]:
             """Run the native detector on a batch and its padding mask."""
-            return cast(dict[str, Any], model(NestedTensor(images, mask), None))
+            # The detector's input stays FP32 under both mixed precisions. Put the dtype in the compiled
+            # graph so PyTorch 2.8's AOT cache cannot reuse an FP16 detector in a subsequent BF16 fit.
+            with torch.autocast("cuda", dtype=autocast_dtype, enabled=autocast_dtype is not None):
+                return cast(dict[str, Any], model(NestedTensor(images, mask), None))
 
         self._forward = torch.compile(detector_forward, fullgraph=True, dynamic=False, options=options)
         # Near a tie, fusing across eager BF16 rounding boundaries can change the winning query and every
         # supervised loss. Match the native cost arithmetic without changing detector compilation.
-        loss_options = dict(options, emulate_precision_casts=True) if bf16_mixed else options
+        loss_options = dict(options, emulate_precision_casts=True) if autocast_dtype is torch.bfloat16 else options
         self._loss = torch.compile(PackedDetectionLoss(criterion), fullgraph=True, dynamic=False, options=loss_options)
         self._stream = torch.cuda.Stream(device=self.device)  # type: ignore[no-untyped-call]
         self._graph: torch.cuda.CUDAGraph | None = None
