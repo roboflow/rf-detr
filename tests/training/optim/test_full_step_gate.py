@@ -172,6 +172,23 @@ class TestCombinedUpdateWithFullStepCapture:
 
         assert "AdamW+EMA" in logger.info.call_args.args[0]
 
+    def test_plain_adamw_stays_clipped_after_accumulation_changes(self, mocker: MockerFixture, tmp_path: Path) -> None:
+        """Gradients stay clipped when accumulation changes after plain AdamW was built for capture.
+
+        A scheduler can raise ``accumulate_grad_batches`` mid-fit. That rules capture out, so the combined update then
+        looks applicable although the optimizer in use is the plain AdamW, which does not clip on its own.
+        """
+        module = _capture_eligible_module(tmp_path)
+        mocker.patch("rfdetr.training.module_model.get_param_dict", return_value=_param_dicts())
+        optimizer = module.configure_optimizers()["optimizer"]
+        parameter = optimizer.param_groups[0]["params"][0]
+        parameter.grad = torch.full_like(parameter, 10.0)
+        module.trainer.accumulate_grad_batches = 4
+
+        module.configure_gradient_clipping(optimizer, gradient_clip_val=0.1, gradient_clip_algorithm="norm")
+
+        assert parameter.grad.norm().item() == pytest.approx(0.1, rel=1e-3)
+
 
 @pytest.mark.usefixtures("capture_backend")
 class TestSizeChangingAugmentation:
