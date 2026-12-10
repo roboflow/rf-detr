@@ -537,10 +537,9 @@ class WindowedDinov2WithRegistersEmbeddings(nn.Module):
         resolution images. This implementation supports torch.jit tracing while maintaining backwards compatibility with
         the original implementation.
 
-        Keep this operation eager: PyTorch's antialiased bicubic backward rejects symbolic
-        sizes during AOT tracing. This boundary preserves interpolation and its gradients
-        while allowing the surrounding model to compile. Remove it once dynamic forward/
-        backward parity passes on the supported PyTorch versions without this boundary.
+        At the native square resolution the compiled path returns the learned table directly.
+        Other resolutions resize it in an eager helper because antialiased bicubic backward
+        requires concrete spatial sizes during AOT tracing.
 
         Adapted from:
         - https://github.com/facebookresearch/dino/blob/main/vision_transformer.py

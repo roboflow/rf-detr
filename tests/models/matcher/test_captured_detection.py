@@ -7,8 +7,6 @@
 
 from __future__ import annotations
 
-import sys
-
 import pytest
 import torch
 from scipy.optimize import linear_sum_assignment
@@ -16,13 +14,15 @@ from scipy.optimize import linear_sum_assignment
 from rfdetr.models import _captured_detection as captured
 from rfdetr.models.criterion import SetCriterion
 from rfdetr.models.matcher import HungarianMatcher
-from tests._markers import _cuda_marks
+from rfdetr.utilities.box_ops import box_cxcywh_to_xyxy
+from tests._markers import _cuda_marks, _requires_linux, _requires_native_cuda_bf16
 from tests.models.matcher.helpers import _random_detection_batch
 
-_linux_cuda = [*_cuda_marks, pytest.mark.skipif(sys.platform != "linux", reason="Requires the CUDA Triton backend")]
+#: Select real GPU execution for tests using the Linux Triton assignment kernels.
+_linux_cuda = [*_cuda_marks, _requires_linux]
 
 
-def test_pack_targets_preserves_empty_images_and_rejects_overflow() -> None:
+def test_pack_targets_preserves_empty_images() -> None:
     """A replay can change target counts without using padded targets as annotations."""
     _, targets = _random_detection_batch(seed=7, sizes=[0, 3, 1])
     packed = captured.pack_targets(targets, capacity=4)
@@ -32,10 +32,25 @@ def test_pack_targets_preserves_empty_images_and_rejects_overflow() -> None:
         torch.testing.assert_close(packed.boxes[row, :length], target["boxes"])
         torch.testing.assert_close(packed.labels[row, :length], target["labels"])
         assert not packed.boxes[row, length:].any()
+
+
+def test_pack_targets_promotes_mixed_box_dtypes() -> None:
+    """Packing mixed box dtypes follows torch's promotion rule across images."""
+    _, targets = _random_detection_batch(seed=7, sizes=[1, 2])
     targets[0]["boxes"] = targets[0]["boxes"].half()
     assert captured.pack_targets(targets, capacity=4).boxes.dtype == torch.float32
+
+
+def test_pack_targets_rejects_nonintegral_labels() -> None:
+    """Packing rejects floating-point class indices."""
+    _, targets = _random_detection_batch(seed=7, sizes=[1])
     with pytest.raises(TypeError, match="class indices"):
-        captured.pack_targets([{**targets[2], "labels": targets[2]["labels"].float()}], capacity=4)
+        captured.pack_targets([{**targets[0], "labels": targets[0]["labels"].float()}], capacity=4)
+
+
+def test_pack_targets_rejects_insufficient_capacity() -> None:
+    """A full target buffer must grow before packing an oversized image."""
+    _, targets = _random_detection_batch(seed=7, sizes=[3])
     with pytest.raises(ValueError, match="capacity"):
         captured.pack_targets(targets, capacity=2)
 
@@ -45,8 +60,10 @@ def test_pack_targets_preserves_empty_images_and_rejects_overflow() -> None:
     [
         ("cpu", torch.float32),
         ("cpu", torch.float16),
+        ("cpu", torch.bfloat16),
         pytest.param("cuda", torch.float32, marks=_linux_cuda),
         pytest.param("cuda", torch.float16, marks=_linux_cuda),
+        pytest.param("cuda", torch.bfloat16, marks=[*_linux_cuda, _requires_native_cuda_bf16], id="cuda-bf16"),
     ],
 )
 @pytest.mark.parametrize(("counts", "sum_groups"), [([0, 2, 5], False), ([2, 0, 1], True), ([0, 0, 0], False)])
@@ -135,7 +152,6 @@ def test_rectangular_assignment_uses_real_columns(device: str, ties: bool) -> No
 def test_nonfinite_replacement_uses_cross_image_extrema(device: str) -> None:
     """An invalid local cost must receive the global sentinel, including finite costs from other images."""
     from rfdetr.models._captured_assignment_triton import replace_nonfinite_costs
-    from rfdetr.utilities.box_ops import box_cxcywh_to_xyxy
 
     boxes = torch.zeros(2, 2, 4, device=device)
     boxes[1, :, 0] = 10

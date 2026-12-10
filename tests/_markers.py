@@ -55,6 +55,15 @@ _requires_cpu_inductor = pytest.mark.skipif(
 _requires_cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA not available")
 _cuda_marks = [pytest.mark.gpu, _requires_cuda]
 
+#: GPU assignment uses the NVIDIA Triton backend on Linux.
+_requires_linux = pytest.mark.skipif(sys.platform != "linux", reason="Requires Linux")
+
+#: Native NVIDIA BF16 training requires Ampere or newer; some torch versions also report emulated support.
+_requires_native_cuda_bf16 = pytest.mark.skipif(
+    not torch.cuda.is_available() or torch.cuda.get_device_capability()[0] < 8 or not torch.cuda.is_bf16_supported(),
+    reason="Requires native CUDA BF16",
+)
+
 #: Skip a test node when no Apple MPS device is present. MPS runs on the macOS CPU CI runners, so no ``gpu`` marker.
 _requires_mps = pytest.mark.skipif(not torch.backends.mps.is_available(), reason="MPS not available")
 

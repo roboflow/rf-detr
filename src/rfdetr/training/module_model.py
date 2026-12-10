@@ -20,8 +20,11 @@ from typing import Any, Callable, cast
 
 import torch
 import torch.nn.functional as F  # noqa: N812 -- project-conventional alias (see AGENTS.md)
-from pytorch_lightning import LightningModule, seed_everything
+from pytorch_lightning import Callback, LightningModule, seed_everything
 from pytorch_lightning.core.optimizer import LightningOptimizer
+from pytorch_lightning.plugins.precision import MixedPrecision, Precision
+from pytorch_lightning.strategies import SingleDeviceStrategy
+from pytorch_lightning.utilities.model_helpers import is_overridden
 from pytorch_lightning.utilities.types import LRSchedulerConfigType, OptimizerLRSchedulerConfig
 from torch import Tensor
 from torch.optim.lr_scheduler import LRScheduler, ReduceLROnPlateau
@@ -38,6 +41,7 @@ from rfdetr.config import (
 )
 from rfdetr.datasets.coco import compute_multi_scale_scales
 from rfdetr.models._defaults import MODEL_DEFAULTS
+from rfdetr.models.criterion import SetCriterion
 from rfdetr.models.lwdetr import build_criterion_from_config, build_model_from_config
 from rfdetr.models.matcher import HungarianMatcher
 from rfdetr.models.weights import (
@@ -50,6 +54,7 @@ from rfdetr.models.weights import (
 )
 from rfdetr.training.callbacks.best_model import BestModelCallback
 from rfdetr.training.callbacks.coco_eval import _get_ema_inner_module
+from rfdetr.training.callbacks.drop_schedule import DropPathCallback
 from rfdetr.training.callbacks.ema import RFDETREMACallback
 from rfdetr.training.cuda_graph_step import CudaGraphTrainingRunner
 from rfdetr.training.full_step_graph import FullStepGraph
@@ -880,26 +885,21 @@ class RFDETRModelModule(LightningModule):
             self.trainer.precision,
         )
 
-    def _configure_full_step_runner(self) -> None:
-        """Enable full-step replay only when Lightning's configured lifecycle can be preserved."""
-        self._full_step_runner = None
-        if not getattr(self.model_config, "full_step_cuda_graph", False):
-            return
-        from pytorch_lightning import Callback
-        from pytorch_lightning.plugins.precision import MixedPrecision, Precision
-        from pytorch_lightning.strategies import SingleDeviceStrategy
-        from pytorch_lightning.utilities.model_helpers import is_overridden
-
-        from rfdetr.models.criterion import SetCriterion
-
+    def _full_step_unsupported_reason(self) -> str | None:
+        """Check eligibility before optimizer selection, and again after Lightning restores the training state."""
         tc, trainer = self.train_config, self.trainer
         callbacks: list[Callback] = getattr(trainer, "callbacks", [])
         ema_callbacks = [cb for cb in callbacks if isinstance(cb, RFDETREMACallback)]
         reason = self._inductor_cudagraphs_unsupported_reason(self.model_config, tc)
+        if reason is not None:
+            return reason
         if self.device.type != "cuda" or trainer.world_size != 1 or trainer.accumulate_grad_batches != 1:
             reason = "one CUDA device and one batch per optimizer step are required"
         elif not isinstance(trainer.strategy, SingleDeviceStrategy):
             reason = "only Lightning's single-device strategy supports full-step capture"
+        elif torch.are_deterministic_algorithms_enabled() and torch.__version__ < "2.9":
+            # The deterministic CUDA scatter backward copies strides from the CPU and synchronizes before 2.9.
+            reason = "deterministic CUDA scatter requires PyTorch 2.9 or later for full-step capture"
         elif not FullStepGraph.backend_available(self.device):
             reason = "the compiled CUDA matcher requires Linux, NVIDIA SM 7.0+, Triton, and torch._assert_async"
         elif type(trainer.precision_plugin) not in (MixedPrecision, Precision) or trainer.precision not in {
@@ -920,14 +920,8 @@ class RFDETRModelModule(LightningModule):
             reason = "full-step compilation requires a native-resolution positional embedding table"
         elif tc.compute_train_metrics:
             reason = "computing training-set AP requires live model outputs"
-        elif (
-            len(trainer.optimizers) != 1
-            or type(trainer.optimizers[0]) is not torch.optim.AdamW
-            or not _is_managed_scheduler_name(tc.lr_scheduler)
-        ):
+        elif not _is_builtin_fused_adamw(tc.optimizer) or not _is_managed_scheduler_name(tc.lr_scheduler):
             reason = "the built-in AdamW and an LR-only managed schedule are required"
-        elif trainer.optimizers[0]._optimizer_step_pre_hooks or trainer.optimizers[0]._optimizer_step_post_hooks:
-            reason = "optimizer hooks need to run on the host for every update"
         elif (
             not self.model_config.fused_optimizer
             or tc.optimizer_kwargs.get("differentiable")
@@ -941,6 +935,12 @@ class RFDETRModelModule(LightningModule):
             or set(self.criterion.losses) != {"labels", "boxes", "cardinality"}
         ):
             reason = "the native IA-BCE detection criterion and Hungarian matcher are required"
+        elif any(
+            module._forward_hooks or module._forward_pre_hooks for module in (self.criterion, self.criterion.matcher)
+        ):
+            reason = "the criterion or matcher has a forward hook"
+        elif any(isinstance(cb, DropPathCallback) and (cb._drop_path > 0 or cb._dropout > 0) for cb in callbacks):
+            reason = "the callback updates dropout or drop path between batches"
         elif len(ema_callbacks) > 1 or any(
             type(cb) is not RFDETREMACallback or cb._update_interval_steps != 1 for cb in ema_callbacks
         ):
@@ -951,10 +951,25 @@ class RFDETRModelModule(LightningModule):
             for hook in ("on_before_backward", "on_after_backward", "on_before_zero_grad", "on_before_optimizer_step")
         ):
             reason = "a callback needs an intermediate gradient or optimizer hook"
+        return reason
+
+    def _configure_full_step_runner(self) -> None:
+        """Enable full-step replay only when Lightning's configured lifecycle can be preserved."""
+        self._full_step_runner = None
+        if not getattr(self.model_config, "full_step_cuda_graph", False):
+            return
+        trainer = self.trainer
+        reason = self._full_step_unsupported_reason()
+        if reason is None:
+            if len(trainer.optimizers) != 1 or type(trainer.optimizers[0]) is not torch.optim.AdamW:
+                reason = "a single native AdamW optimizer is required"
+            elif trainer.optimizers[0]._optimizer_step_pre_hooks or trainer.optimizers[0]._optimizer_step_post_hooks:
+                reason = "optimizer hooks need to run on the host for every update"
         if reason is not None:
             logger.warning("Full-step CUDA capture disabled: %s. Using the ordinary training path.", reason)
             return
-        ema = ema_callbacks[0] if ema_callbacks else None
+        callbacks: list[Callback] = getattr(trainer, "callbacks", [])
+        ema = next((callback for callback in callbacks if isinstance(callback, RFDETREMACallback)), None)
         opt = cast(torch.optim.AdamW, trainer.optimizers[0])
         self._normalize_optimizer_state(opt)
         self._full_step_runner = FullStepGraph(
@@ -1010,6 +1025,12 @@ class RFDETRModelModule(LightningModule):
         """
         tc = self.train_config
         mc = self.model_config
+
+        if self._full_step_runner is not None and batch[0].tensors.shape[-2:] != (mc.resolution, mc.resolution):
+            # CPU/GPU augmentations and custom loaders can change the grid after the configured resize. Hand
+            # the whole batch to Lightning before it selects the optimizer closure, including this batch's update.
+            logger.warning("Full-step CUDA capture disabled for a non-native batch shape %s.", batch[0].tensors.shape)
+            self._full_step_runner = None
 
         if tc.multi_scale is MultiScale.PER_BATCH:
             samples, _ = batch
@@ -1097,6 +1118,7 @@ class RFDETRModelModule(LightningModule):
         if self._full_step_runner is not None:
             outputs: dict[str, Any] = {}
             loss_dict = self._full_step_runner(samples, targets)
+            self._log_learning_rates(self._full_step_runner.optimizer)
             loss_for_backward = None
         else:
             outputs = (
@@ -1838,7 +1860,10 @@ class RFDETRModelModule(LightningModule):
             and not self.model_config.segmentation_head
             and not self.model_config.use_grouppose_keypoints
             and not self.model_config.cuda_graphs
-            and not getattr(self.model_config, "full_step_cuda_graph", False)
+            and not (
+                getattr(self.model_config, "full_step_cuda_graph", False)
+                and self._full_step_unsupported_reason() is None
+            )
             and str(self.trainer.precision) == "bf16-mixed"
             and _has_fused_adamw_ema_kernel()
         )
