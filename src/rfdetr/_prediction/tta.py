@@ -32,7 +32,8 @@ from torchvision.transforms.functional import resize
 if TYPE_CHECKING:
     from supervision import Detections
 
-# Two detections of different passes are the same object when they share a class and overlap by more than this.
+# A detection joins a group of its class when it overlaps the group's running mean box with IoU above this
+# (see ``fuse_views``).
 _SAME_OBJECT_IOU = 0.6
 
 # Range of ``TTAConfig.zoom``. The cookbook measured scales from 0.85 to 1.5; the lower bound leaves some room below.

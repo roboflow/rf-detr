@@ -247,7 +247,7 @@ The animation shows sequential execution on CPU and MPS.
 - Segmentation masks keep the pixels that at least half of the matched masks cover. Keypoint models do not support `tta`, and the request is refused before any image is read.
 - `RFDETRInference.predict(..., tta=TTAConfig())` opts into zoomed views. Set `shift` to request shifted views and supply `zoom` explicitly to combine them with zoomed views. [Test-Time Augmentation](../tta.md) measures what each recipe adds and costs on COCO val2017.
 
-On RF-DETR-N fine-tuned on the `deeppcb` dataset of RF100-VL, moving each test image by 0 to 16 pixels changed the keep-or-drop decision for 21.0% of the defects with one pass, 7.4% with `TTAConfig(shift=2)` and 3.7% with `TTAConfig(shift=4)`, each at its own best-F1 threshold. Test mAP50-95 was 0.702, 0.699 and 0.708.
+On RF-DETR-N fine-tuned on the `deeppcb` dataset of RF100-VL, moving each test image by 0 to 16 pixels changed the keep-or-drop decision for 21.0% of the defects with one pass, 7.4% with `TTAConfig(shift=2)` and 3.7% with `TTAConfig(shift=4)`, each at its own best-F1 threshold. Test mAP50-95 was 0.702, 0.699 and 0.708. These figures were measured with the [earlier fusion](../tta.md#what-was-measured), not the one described above.
 
 ## Run on video, webcam, or RTSP stream
 

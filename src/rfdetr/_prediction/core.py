@@ -1127,7 +1127,8 @@ def _predict_shifted(
     order is restored before fusion. A forward that runs out of CUDA memory is retried with half the views, down to
     one, and the smaller size holds for the rest of the request. Each view keeps every top-k detection scoring above
     0, with no threshold of its own, so the fused score of :func:`~rfdetr._prediction.tta.fuse_views` is the plain
-    mean over the views; ``threshold`` applies to that fused score only. Masks are built only for the detections kept.
+    mean over the views; ``threshold`` keeps the fused detections above it and decides which rows may seed a group
+    (see that function). Masks are built only for the detections kept.
 
     Args:
         prepared: The batch :func:`_prepare_batch` built, with at least two views.
