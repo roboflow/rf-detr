@@ -81,7 +81,13 @@ def _header_offset(shard: Path, member: str) -> int:
 
 @pytest.fixture(scope="module")
 def single_shard(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, ShardIndex]:
-    """One packed shard of :data:`_COUNT` samples, shared read-only by this module."""
+    """One packed shard of :data:`_COUNT` samples, shared read-only by this module.
+
+    Examples:
+        A pytest fixture, injected by name, so the example is skipped.
+
+        >>> shard, packed = single_shard  # doctest: +SKIP
+    """
     shard_dir, packed = _pack_split(tmp_path_factory.mktemp("single"), _COUNT)
     return shard_dir / packed.shards[0], packed
 
@@ -165,7 +171,7 @@ def test_index_without_seek_points_reads_from_shard_start(
 
 
 @_requires_webdataset
-@pytest.mark.parametrize("from_shard_start", [False, True], ids=["seek-point", "shard-start"])
+@pytest.mark.parametrize("from_shard_start", [False, True])
 @pytest.mark.parametrize(("start", "stop"), [(0, _COUNT), (60, 70), (64, 65), (100, 140), (127, 129), (149, 150)])
 def test_range_matches_packed_samples(
     single_shard: tuple[Path, ShardIndex], start: int, stop: int, from_shard_start: bool
@@ -182,7 +188,7 @@ def test_range_matches_packed_samples(
 
 
 @_requires_webdataset
-@pytest.mark.parametrize("cut_inside_payload", [False, True], ids=["cut-between-samples", "cut-inside-image"])
+@pytest.mark.parametrize("cut_inside_payload", [False, True])
 def test_truncation_before_range_end_raises(
     single_shard: tuple[Path, ShardIndex], tmp_path: Path, cut_inside_payload: bool
 ) -> None:
@@ -197,7 +203,7 @@ def test_truncation_before_range_end_raises(
 
 
 @_requires_webdataset
-@pytest.mark.parametrize("consumed", [1, None], ids=["abandoned", "exhausted"])
+@pytest.mark.parametrize("consumed", [1, None])
 def test_shard_file_is_closed_after_use(
     single_shard: tuple[Path, ShardIndex], monkeypatch: pytest.MonkeyPatch, consumed: int | None
 ) -> None:
@@ -206,6 +212,13 @@ def test_shard_file_is_closed_after_use(
     handles: list[Any] = []
 
     def recording_open(self: Path, *args: Any, **kwargs: Any) -> Any:
+        """Open *self* with the real ``Path.open``, record the handle in ``handles`` and return it.
+
+        Examples:
+            A closure over the enclosing test's ``handles`` and ``real_open``, so the example is skipped.
+
+            >>> recording_open(Path("shard.tar"), "rb")  # doctest: +SKIP
+        """
         handles.append(real_open(self, *args, **kwargs))
         return handles[-1]
 

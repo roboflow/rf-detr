@@ -60,7 +60,16 @@ def test_plan_floors_only_the_incomplete_global_window(total: int, num_workers: 
     assert quotas == expected
 
 
-@pytest.mark.parametrize("kwargs", [{"total_samples": 15}, {"batch_size": 0}, {"num_workers": -1}])
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"total_samples": 15},
+        {"batch_size": 0},
+        {"num_workers": -1},
+        {"world_size": 0},
+        {"grad_accum_steps": 0},
+    ],
+)
 def test_plan_rejects_invalid_plans(kwargs: dict[str, int]) -> None:
     """A split below one global window, or an out-of-range size, is rejected."""
     arguments = {"total_samples": 16, "batch_size": 4, "num_workers": 1, "world_size": 2, "grad_accum_steps": 2}
