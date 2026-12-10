@@ -121,7 +121,8 @@ class FullStepGraph:
             return
         count = self.ema.n_averaged
         decay = count.new_full((), self.ema_decay, dtype=torch.float64)
-        if self.ema_tau:
+        # Match the EMA callback: a tau of 0 or less uses ema_decay directly, with no warm-up ramp.
+        if self.ema_tau > 0:
             decay = decay * (1 - (-(count.double() + 1) / self.ema_tau).exp())
         for dtype, (destinations, sources) in self._averages.items():
             if self._first_ema:
@@ -215,9 +216,11 @@ class FullStepGraph:
             self._warm = True
             return metrics
         if self._graph is None:
-            self._graph = torch.cuda.CUDAGraph()
-            with torch.cuda.graph(self._graph, stream=self._stream):
-                self._metrics = self._compute()
+            graph = torch.cuda.CUDAGraph()
+            with torch.cuda.graph(graph, stream=self._stream):
+                metrics = self._compute()
+            # Keep the graph only once recording has finished, so a failed recording is never replayed.
+            self._graph, self._metrics = graph, metrics
             logger.info(
                 "Captured full detection training step for shape %s and %d target slots.", tuple(images.shape), capacity
             )
