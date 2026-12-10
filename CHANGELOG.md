@@ -66,6 +66,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `evaluate_coco_ap`, `evaluate_coco_predictions` and `evaluate_coco_map` read the COCO annotation file as UTF-8 instead of with the locale encoding of the host. On a host whose locale is not UTF-8, a non-ASCII category or file name raised `UnicodeDecodeError`, or the file name came back with the wrong characters and its image was not found. ([#1832](https://github.com/roboflow/rf-detr/pull/1832))
 
+- Loading a fine-tuned background-first keypoint checkpoint (`num_keypoints_per_class=[0, 17]`) into a model configured with another schema, such as `[17]`, keeps its class names. Names stored one per class with keypoints, as `class_names=["athlete"]` gives, were read as one per row and dropped, so predictions and export metadata fell back to the COCO names; names stored one per row, as training without `class_names` writes them, came back with one extra name, the one stored for the checkpoint row the no-object row took. A name list that fits neither form still returns no names.
+
+- Loading a keypoint checkpoint with an explicit smaller schema starts the class head's no-object row from the checkpoint's own no-object row. A trained `[0, 17, 0]` loaded as `[17]`, or `[17, 0]` loaded as `[17]`, gave it the logits of a box-only class instead.
+
+- Loading a keypoint checkpoint whose number of classes with keypoints differs from the configured schema's, such as `[17, 4]` loaded as `[17]`, logs a warning that these classes pair up in order. The pairing is unchanged; it was silent before.
+
+- A checkpoint that records no query layout, such as a `last.ckpt` written by RF-DETR 1.11 and earlier, loads with a non-default `num_queries` or `group_detr` when `num_queries` × `group_detr` equals its query rows, as the training docs describe; the split you pass is taken as given. Since 1.13.0 it raised `ValueError` for any non-default value. A different product still raises, and the message now gives both row counts.
+
+- The windowed DINOv2 attention's fallback warning for `output_attentions=True` no longer advises `set_attn_implementation("eager")`, which the backbone RF-DETR builds lacks, or an `attn_implementation=` keyword the config rejects; it names the `config._attn_implementation` attribute. The `hidden_act` docstring no longer lists `"relu"`, `"selu"` and `"gelu_new"`, which raise `ValueError` since 1.13.0.
+
 ## [1.13.1] — 2026-12-08
 
 ### Changed

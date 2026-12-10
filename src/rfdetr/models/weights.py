@@ -30,6 +30,7 @@ from rfdetr.config import ModelConfig
 from rfdetr.models.backbone.backbone import Backbone
 from rfdetr.models.backbone.dinov2 import DinoV2
 from rfdetr.models.lwdetr import LWDETR
+from rfdetr.utilities.keypoints import _is_bg_first_schema
 from rfdetr.utilities.logger import get_logger
 from rfdetr.utilities.state_dict import (
     _LORA_ENCODER_KEY_PREFIX,
@@ -370,14 +371,20 @@ def _class_rows_for_keypoint_schema(
 ) -> list[int] | None:
     """Match each class-head row of the configured keypoint schema to the checkpoint row of the same class.
 
-    A keypoint schema gives the keypoint count of each class row; rows past it carry no-object logits. The preview
+    A keypoint schema gives the keypoint count of each class row; rows past it have no keypoints. The preview
     checkpoint's background-first ``[0, 17]`` keeps the person in row 1, while the active-first ``[17]`` puts it in row
     0 and uses row 1 for no object, so loading one into the other has to move the rows. The classes with keypoints pair
     up in order, and a pair keeps its row when the counts agree, or when each schema has a single class with keypoints,
-    whatever its count, since the keypoint rows are rebuilt for the configured schema anyway. Classes with keypoints
-    that the other schema lacks, and every keypoint-free row, the no-object rows included, take the checkpoint's
-    keypoint-free rows in order. When the head has more of them, as when the configured classes add box-only ones, the
-    extra rows repeat the checkpoint's last keypoint-free row, the no-object row of the preview checkpoint.
+    whatever its count, since the keypoint rows are rebuilt for the configured schema anyway.
+
+    Keypoint-free rows come in two kinds. When a head has more rows than its schema, its last row holds the no-object
+    logits; every other keypoint-free row is a box-only class (or the background slot of ``[0, 17]``), also when it
+    lies past a schema that lists fewer classes than the head has. The no-object row of the head takes the
+    checkpoint's no-object row first, so a trained ``[0, 17, 0]`` loaded as ``[17]`` does not hand it the logits of
+    the box-only class 0. Every other row without a class to pair with, box-only or a class with keypoints that the
+    checkpoint lacks, takes the box-only rows first. Each falls back to the other kind, and when
+    both are used up, as when the configured classes add box-only ones, the extra rows repeat the checkpoint's last
+    keypoint-free row, the no-object row of the preview checkpoint.
 
     The order is taken over the checkpoint's own ``checkpoint_rows`` rows and gives the final ``head_rows`` rows, so a
     head that grows or is cut afterwards needs no separate resize.
@@ -410,6 +417,8 @@ def _class_rows_for_keypoint_schema(
         [2, 0]
         >>> _class_rows_for_keypoint_schema([17], [17], checkpoint_rows=2, head_rows=2)
         [0, 1]
+        >>> _class_rows_for_keypoint_schema([0, 17, 0], [17], checkpoint_rows=4, head_rows=2)
+        [1, 3]
         >>> _class_rows_for_keypoint_schema([17, 4], [4, 17], checkpoint_rows=3, head_rows=3) is None
         True
     """
@@ -424,42 +433,79 @@ def _class_rows_for_keypoint_schema(
     only_one_each = len(checkpoint_counts) == len(configured_counts) == 1
     if not only_one_each and any(a != b for a, b in zip(checkpoint_counts, configured_counts)):
         return None
+    checkpoint_no_object = [checkpoint_rows - 1] if checkpoint_rows > len(checkpoint_schema) else []
+    head_no_object = head_rows - 1 if head_rows > len(configured_schema) else None
     keypoint_rows = iter(with_keypoints)
-    spare = iter(without_keypoints)
+    box_only_rows = iter([row for row in without_keypoints if row not in checkpoint_no_object])
+    no_object_rows = iter(checkpoint_no_object)
+    last_spare = without_keypoints[-1] if without_keypoints else None
     order = []
-    for n in configured_kinds:
+    for head_row, n in enumerate(configured_kinds):
         row = next(keypoint_rows, None) if n else None
         if row is None:
-            row = next(spare, without_keypoints[-1] if without_keypoints else None)
+            is_no_object = head_row == head_no_object
+            preferred, other = (no_object_rows, box_only_rows) if is_no_object else (box_only_rows, no_object_rows)
+            row = next(preferred, None)
+            if row is None:
+                row = next(other, last_spare)
         if row is None:
             return None
         order.append(row)
     return order
 
 
-def _reorder_class_names(class_names: list[str], order: list[int]) -> list[str]:
-    """Return *class_names* in the order of the class-head rows after they were reordered.
+def _reorder_class_names(
+    class_names: list[str], order: list[int], checkpoint_schema: list[int], configured_schema: list[int]
+) -> list[str]:
+    """Return *class_names* for the classes of the class head after its rows were reordered.
+
+    Names follow the convention :func:`rfdetr.utilities.class_names.class_id_to_name` reads: a background-first schema
+    such as ``[0, 17]`` has one name per class with keypoints, every other schema one name per row from row 0. Training
+    without ``class_names`` stores the dataset's names one per row even for a background-first schema, ``""`` for a row
+    no category uses, so a background-first checkpoint is read by the length of its list: as long as its classes with
+    keypoints, one name each; as long as its schema, one name per row; any other length is ambiguous.
 
     Args:
-        class_names: Class names of the checkpoint, the name of row ``i`` at index ``i``.
+        class_names: Class names of the checkpoint.
         order: For each row of the new head, the checkpoint row it takes.
+        checkpoint_schema: ``num_keypoints_per_class`` of the checkpoint.
+        configured_schema: ``num_keypoints_per_class`` of the model.
 
     Returns:
-        The name of the checkpoint row each new row takes, for as many rows as there are names; an empty list when a
-        new row takes a row without a name, since the name of that class is unknown.
+        Names for the configured classes, in the configured schema's convention and no more of them than the checkpoint
+        had; an empty list when the checkpoint's list is ambiguous or a class takes a row without a name, since the name
+        of that class is unknown.
 
     Examples:
-        >>> _reorder_class_names(["a", "b", "c"], [0, 2, 1, 3])
+        >>> _reorder_class_names(["a", "b", "c"], [0, 2, 1, 3], [17, 0, 4], [17, 4, 0])
         ['a', 'c', 'b']
-        >>> _reorder_class_names(["person"], [1, 0, 0])
+        >>> _reorder_class_names(["person"], [1, 0], [0, 17], [17])
+        ['person']
+        >>> _reorder_class_names(["", "person"], [1, 0], [0, 17], [17])
+        ['person']
+        >>> _reorder_class_names(["person"], [1, 0], [17], [0, 17])
+        ['person']
+        >>> _reorder_class_names(["person"], [1, 2, 0], [0, 17, 4], [17, 4])
         []
-        >>> _reorder_class_names([], [1, 0])
+        >>> _reorder_class_names(["person"], [1, 0, 0], [17], [17, 0])
         []
     """
-    taken = order[: len(class_names)]
-    if any(row >= len(class_names) for row in taken):
+    checkpoint_active = [row for row, count in enumerate(checkpoint_schema) if count > 0]
+    if not _is_bg_first_schema(checkpoint_schema) or len(class_names) == len(checkpoint_schema):
+        names_by_row = dict(enumerate(class_names))
+    elif len(class_names) == len(checkpoint_active):
+        names_by_row = dict(zip(checkpoint_active, class_names))
+    else:
         return []
-    return [class_names[row] for row in taken]
+    if _is_bg_first_schema(configured_schema):
+        class_rows = [row for row, count in enumerate(configured_schema) if count > 0]
+    else:
+        # One row past the classes holds the no-object logits.
+        class_rows = list(range(len(order) - 1))
+    taken = [order[row] for row in class_rows[: len(class_names)]]
+    if any(row not in names_by_row for row in taken):
+        return []
+    return [names_by_row[row] for row in taken]
 
 
 def load_pretrain_weights(
@@ -682,14 +728,23 @@ def load_pretrain_weights(
     default_queries = type(mc).model_fields["num_queries"].default
     default_groups = type(mc).model_fields["group_detr"].default
     if (ckpt_num_queries is None or ckpt_group_detr is None) and query_rows:
-        # A row total has many possible factorizations. Do not silently reinterpret a custom checkpoint when growth
-        # requires padding, including when fewer target groups make the total appear to shrink.
-        if any(rows < target_query_rows for rows in query_rows) or (
-            mc.num_queries != default_queries or mc.group_detr != default_groups
+        # A row total has many possible factorizations, so the rows load as they are only into a config whose total
+        # equals them, taking on trust the num_queries x group_detr split the caller passes, as a 1.11 checkpoint
+        # loaded with its training_config.json settings does. Do not silently reinterpret a custom checkpoint when the
+        # total changes, or when growth requires padding, including when fewer target groups make the total appear to
+        # shrink.
+        total_matches = all(rows == target_query_rows for rows in query_rows)
+        if not total_matches and (
+            any(rows < target_query_rows for rows in query_rows)
+            or mc.num_queries != default_queries
+            or mc.group_detr != default_groups
         ):
             raise ValueError(
-                "Cannot change num_queries or group_detr because the checkpoint layout is unknown; "
-                "save model_config or use pretrain_weights=None."
+                f"Cannot change num_queries or group_detr because the checkpoint layout is unknown: its query "
+                f"tensors hold {max(query_rows)} rows and the config needs num_queries x group_detr = "
+                f"{mc.num_queries} x {mc.group_detr} = {target_query_rows}. Pass the num_queries and group_detr "
+                "the checkpoint was trained with (training_config.json lists them), save model_config, or use "
+                "pretrain_weights=None."
             )
         if mc.group_detr > 1 and any(rows > target_query_rows for rows in query_rows):
             logger.warning(
@@ -734,9 +789,10 @@ def load_pretrain_weights(
                 # and BestModelCallback output, whose args value is a TrainConfig dump lacking
                 # both fields):
                 # preserve the original flat slice for backward compatibility.
-                # This is only a data identity when the row total already matches;
-                # without metadata, a different (num_queries, group_detr) split
-                # is still reinterpreted under the target partition undetectably.
+                # The guard above lets only two cases reach here: a row total equal to the
+                # target, loaded as it is under the split the config states (which cannot be
+                # checked, so a different training split is reinterpreted undetectably), and
+                # the default config cutting a larger total.
                 checkpoint["model"][name] = tensor[:target_query_rows]
 
     if padded_any:
@@ -871,6 +927,8 @@ def load_pretrain_weights(
         class_rows = _class_rows_for_keypoint_schema(
             checkpoint_keypoint_schema, configured_keypoint_schema, checkpoint_num_classes, head_rows
         )
+        checkpoint_keypoint_classes = sum(1 for count in checkpoint_keypoint_schema if count > 0)
+        configured_keypoint_classes = sum(1 for count in configured_keypoint_schema if count > 0)
         if class_rows is None and checkpoint_keypoint_schema != configured_keypoint_schema:
             logger.warning(
                 "load_pretrain_weights: no class-head row mapping from checkpoint keypoint schema %s to configured "
@@ -880,9 +938,22 @@ def load_pretrain_weights(
                 checkpoint_keypoint_schema,
                 configured_keypoint_schema,
             )
+        elif class_rows is not None and checkpoint_keypoint_classes != configured_keypoint_classes:
+            logger.warning(
+                "load_pretrain_weights: checkpoint keypoint schema %s has %d classes with keypoints and configured "
+                "schema %s has %d. Their class-head rows pair up in order, so the n-th configured class with "
+                "keypoints starts from the n-th checkpoint class with keypoints, and a class the checkpoint lacks "
+                "starts from a keypoint-free row. Put the classes you keep first, in the checkpoint's order.",
+                checkpoint_keypoint_schema,
+                checkpoint_keypoint_classes,
+                configured_keypoint_schema,
+                configured_keypoint_classes,
+            )
     if class_rows is not None and class_rows != list(range(checkpoint_num_classes)):
         nn_model.reorder_detection_head(class_rows)
-        class_names = _reorder_class_names(class_names, class_rows)
+        class_names = _reorder_class_names(
+            class_names, class_rows, checkpoint_keypoint_schema or [], configured_keypoint_schema
+        )
     elif head_rows != checkpoint_num_classes:
         nn_model.reinitialize_detection_head(head_rows)
 
