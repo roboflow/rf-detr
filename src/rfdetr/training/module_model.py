@@ -2082,9 +2082,11 @@ class RFDETRModelModule(LightningModule):
         if self._use_fused_adamw_ema:
             raw_optimizer = getattr(optimizer, "optimizer", optimizer)
             set_max_grad_norm = getattr(raw_optimizer, "set_max_grad_norm", None)
+            # The answer can change after the optimizer was built (an accumulation scheduler or a late hook rules
+            # capture out); an optimizer that cannot clip for itself is clipped below.
             if callable(set_max_grad_norm):
                 set_max_grad_norm(gradient_clip_val)
-            return
+                return
         if self._use_fused_optimizer:
             if gradient_clip_val and gradient_clip_val > 0:
                 raw_optimizer = getattr(optimizer, "optimizer", optimizer)

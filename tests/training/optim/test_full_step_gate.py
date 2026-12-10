@@ -161,6 +161,30 @@ class TestCombinedUpdateWithFullStepCapture:
 
         assert module._full_step_runner is runner_class.return_value
 
+    @pytest.mark.parametrize("change", ["accumulation", "criterion-hook"])
+    def test_plain_adamw_stays_clipped_after_eligibility_changes(
+        self, mocker: MockerFixture, tmp_path: Path, change: str
+    ) -> None:
+        """Gradients stay clipped when capture is ruled out after plain AdamW was already built for it.
+
+        A scheduler can raise ``accumulate_grad_batches`` mid-fit, and a hook can be registered later. Either rules
+        capture out, so the combined update then looks applicable although the optimizer in use is the plain AdamW,
+        which does not clip on its own.
+        """
+        module = _capture_eligible_module(tmp_path)
+        mocker.patch("rfdetr.training.module_model.get_param_dict", return_value=_param_dicts())
+        optimizer = module.configure_optimizers()["optimizer"]
+        parameter = optimizer.param_groups[0]["params"][0]
+        parameter.grad = torch.full_like(parameter, 10.0)
+        if change == "accumulation":
+            module.trainer.accumulate_grad_batches = 4
+        else:
+            module.criterion.register_forward_hook(lambda *args: None)
+
+        module.configure_gradient_clipping(optimizer, gradient_clip_val=0.1, gradient_clip_algorithm="norm")
+
+        assert parameter.grad.norm().item() == pytest.approx(0.1, rel=1e-3)
+
 
 @pytest.mark.usefixtures("capture_backend")
 class TestLossModuleHooks:
