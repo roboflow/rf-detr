@@ -82,6 +82,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A background-first keypoint model whose class names are stored one per slot, as training without `class_names` writes them (such as `['', 'person']` for `[0, 17]`), labels its predictions with the right names. The list was read as one name per class with keypoints, so a person was labelled with the empty name of the background slot, or with the name of a box-only class.
 
+- A background-first keypoint model with more classes than its schema lists, and one name per class (such as `['box', 'person', 'dog']` for `[0, 17]`), labels every class by its position. The list was read as names for the classes with keypoints only, so predictions came back as `{1: 'box'}`.
+
 - Re-exporting to the same filename no longer leaves the earlier export's `<artifact>.rfdetr.json` behind when the new metadata cannot be captured or published, so loading with `RFDETRInference(..., metadata=...)` works instead of failing with "Metadata digest does not match artifact".
 
 - `RFDETR.export(format="tensorrt", trt_hardware_compatibility="ampere_plus")` checks the GPU the model is on, not the current CUDA device, so a host with mixed GPUs is no longer refused, or accepted, for the wrong GPU.
