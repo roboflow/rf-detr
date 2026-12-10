@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Training accepts `uint8_transfer=True` to move byte images to the training device before converting and normalizing them, reducing the host image payload by 75%.
+- Training accepts `uint8_transfer=True` to move byte images to the training device before converting and normalizing them, reducing the host image payload by 75%. The payload does not shrink with the Kornia backend when an `aug_config` entry such as `Rotate` runs through Kornia on the CPU before the resize, because that step turns every image into float32, even at `p=0.0`.
 
 ### Changed
 

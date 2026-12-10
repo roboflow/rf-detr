@@ -23,6 +23,7 @@ from rfdetr.config import AugmentationBackend, ModelConfig, MultiScale, TrainCon
 from rfdetr.datasets import build_dataset
 from rfdetr.datasets._aug_utils import IMAGENET_MEAN, IMAGENET_STD, cycle_channel_stats
 from rfdetr.datasets.aug_configs import AUG_CONFIG
+from rfdetr.datasets.transforms import Normalize
 from rfdetr.datasets.webdataset.index import WebDatasetSplitUnavailableError
 from rfdetr.datasets.webdataset.load import WebDatasetDetection, build_webdataset_loader
 from rfdetr.datasets.yolo import YoloSplitUnavailableError
@@ -54,8 +55,6 @@ def _collate_transfer_images(
         The collated images and annotations.
     """
     if any(sample[0].dtype != batch[0][0].dtype for sample in batch[1:]):
-        from rfdetr.datasets.transforms import Normalize
-
         normalize = Normalize()
         prepared = []
         for image, *annotations in batch:
@@ -732,7 +731,15 @@ class RFDETRDataModule(LightningDataModule):
         )
 
     def _training_collate(self, collate: _Collate) -> _Collate:
-        """Bind the resolved training backend to a picklable DataLoader collator."""
+        """Bind the resolved training backend to a picklable DataLoader collator.
+
+        Args:
+            collate: Collator with the configured padding and target packing policy.
+
+        Returns:
+            With ``TrainConfig.uint8_transfer``, a collator that brings a mixed uint8 and float batch to one float
+            representation before calling *collate*; otherwise *collate* itself.
+        """
         if self.train_config.uint8_transfer:
             return partial(_collate_transfer_images, collate=collate, gpu_postprocess=self._kornia_pipeline is not None)
         return collate
@@ -1446,7 +1453,10 @@ class RFDETRDataModule(LightningDataModule):
         """Move a ``(NestedTensor, targets)`` batch to *device*.
 
         PTL's default iterates tuple elements and calls ``.to(device)``; that works for plain tensors but
-        ``NestedTensor`` must be moved explicitly.
+        ``NestedTensor`` must be moved explicitly. With ``TrainConfig.uint8_transfer=True`` this hook also converts
+        uint8 images to float32, normalizes them and refills the padding with zeros (on the Kornia path it only scales
+        them to ``[0, 1]``, and :meth:`on_after_batch_transfer` normalizes), so a subclass that overrides it must call
+        ``super()``.
 
         Args:
             batch: Tuple of ``NestedTensor`` samples and targets that are either a collated ``PackedTargets`` object

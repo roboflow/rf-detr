@@ -115,7 +115,8 @@ class Normalize:
             target: Annotations in pixel coordinates.
 
         Returns:
-            A copy in relative coordinates or ``None`` if no annotations were supplied.
+            A copy with boxes converted from xyxy pixels to normalized cxcywh and keypoint x/y divided by image width
+            and height, or ``None`` if no annotations were supplied.
 
         Examples:
             >>> boxes = {"boxes": torch.tensor([[0.0, 0.0, 4.0, 2.0]])}

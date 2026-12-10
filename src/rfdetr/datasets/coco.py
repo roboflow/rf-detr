@@ -1228,7 +1228,17 @@ class _PrepareImageForTransfer:
     def __call__(
         self, image: torch.Tensor, target: dict[str, Any] | None
     ) -> tuple[torch.Tensor, dict[str, Any] | None]:
-        """Prepare one training image and its annotations before collation."""
+        """Prepare one training image and its annotations before collation.
+
+        Args:
+            image: CHW image tensor, either ``uint8`` or already converted to another dtype by an earlier transform.
+            target: Annotations in pixel coordinates, or ``None``.
+
+        Returns:
+            Tuple of ``(image, target)``. A ``uint8`` image keeps its dtype and any other image becomes ``float32``.
+            With ``gpu_postprocess`` nothing is normalized and the annotations stay in pixels. Otherwise the
+            annotations are normalized, and so are the pixels of an image that was not ``uint8``.
+        """
         if image.dtype != torch.uint8:
             image = functional.to_dtype(image, torch.float32, scale=True)
             if not self.gpu_postprocess:
@@ -1527,12 +1537,13 @@ def make_coco_transforms(
 
     Returns a composed transform that resizes images to the target ``resolution`` (with optional multi-scale jitter),
     applies torchvision-native default augmentations during training, and normalises pixel values with ImageNet
-    statistics. Non-empty custom ``aug_config`` values continue to use the optional Albumentations path.
+    statistics. On the ``"train"`` split, ``gpu_postprocess`` and ``uint8_transfer`` can defer that normalisation to the
+    device. Non-empty custom ``aug_config`` values continue to use the optional Albumentations path.
 
     For the ``"train"`` split the pipeline uses a two-branch ``OneOf`` between a direct resize and a resize →
     random-crop → resize sequence (built via :func:`_build_train_resize_config`). The augmentation prefix through the
     last source-geometry transform runs before that resize; remaining transforms run afterward. Fixed-size crops in
-    the prefix pad small images before cropping. Normalisation comes last.
+    the prefix pad small images before cropping. Normalisation, when this pipeline applies it, comes last.
     For ``"val"``, ``"test"``, and ``"val_speed"`` only resize and normalisation are applied — no augmentation.
 
     When *gpu_postprocess* is ``True``, both the Albumentations augmentation wrappers and the ``Normalize`` step are
@@ -1573,7 +1584,6 @@ def make_coco_transforms(
             a direct resize (Option A) and a resize → crop → resize sequence (Option B) for scale
             variation.  Set to ``False`` to use Option A only — no random crop, annotations near
             image borders stay intact.
-        uint8_transfer: Keep byte-valued training images in uint8 until device transfer.
         gpu_postprocess: When ``True``, skip CPU augmentation and
             ``Normalize`` from the CPU pipeline.  The ``RFDETRDataModule`` then applies both augmentation and
             normalization on the GPU in ``on_after_batch_transfer`` — except the geometric ``aug_config`` entries
@@ -1586,6 +1596,11 @@ def make_coco_transforms(
             entirely instead of applying it without relabelling — mirroring
             ``AlbumentationsWrapper.from_config``'s existing gating for the same
             sentinel.
+        uint8_transfer: Keep byte-valued training images in uint8 until device transfer. Applies to the ``"train"``
+            split only: the pixels of a ``uint8`` image stay unnormalized here and the ``RFDETRDataModule`` normalizes
+            them later, normally in its ``transfer_batch_to_device`` hook, while the targets are still normalized here.
+            An image that is not ``uint8`` is still normalized on the CPU. With ``gpu_postprocess=True`` nothing is
+            normalized here, and ``on_after_batch_transfer`` normalizes instead.
 
     Returns:
         A transform pipeline ready to be passed to :class:`CocoDetection`.
@@ -1677,7 +1692,6 @@ def make_coco_transforms_square_div_64(
             a direct resize (Option A) and a resize → crop → resize sequence (Option B) for scale
             variation.  Set to ``False`` to use Option A only — no random crop, annotations near
             image borders stay intact.
-        uint8_transfer: Keep byte-valued training images in uint8 until device transfer.
         gpu_postprocess: When ``True``, skip Albumentations augmentation wrappers and
             ``Normalize`` from the CPU pipeline.  The ``RFDETRDataModule`` then applies both augmentation and
             normalization on the GPU in ``on_after_batch_transfer`` — except the geometric ``aug_config`` entries
@@ -1690,6 +1704,11 @@ def make_coco_transforms_square_div_64(
             entirely instead of applying it without relabelling — mirroring
             ``AlbumentationsWrapper.from_config``'s existing gating for the same
             sentinel.
+        uint8_transfer: Keep byte-valued training images in uint8 until device transfer. Applies to the ``"train"``
+            split only: the pixels of a ``uint8`` image stay unnormalized here and the ``RFDETRDataModule`` normalizes
+            them later, normally in its ``transfer_batch_to_device`` hook, while the targets are still normalized here.
+            An image that is not ``uint8`` is still normalized on the CPU. With ``gpu_postprocess=True`` nothing is
+            normalized here, and ``on_after_batch_transfer`` normalizes instead.
 
     Returns:
         A ``Compose`` object containing the composed image transforms appropriate for the specified ``image_set``.
