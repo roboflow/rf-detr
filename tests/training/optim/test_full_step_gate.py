@@ -17,6 +17,7 @@ from pytest_mock import MockerFixture
 from pytorch_lightning.plugins.precision import MixedPrecision
 from pytorch_lightning.strategies import SingleDeviceStrategy
 from torch import nn
+from torch.optim import optimizer as torch_optimizer_module
 
 from rfdetr.config import MultiScale, RFDETRNanoConfig
 from rfdetr.models.lwdetr import build_criterion_from_config
@@ -211,6 +212,25 @@ class TestScheduledDropCallback:
         module.trainer.callbacks = [DropPathCallback(dropout=0.1, mode="early", cutoff_epoch=1)]
 
         assert module._full_step_unsupported_reason() == "the callback updates dropout or drop path between batches"
+
+
+class TestGlobalOptimizerHooks:
+    """A step hook registered for every optimizer would run while recording but never on replay."""
+
+    @pytest.mark.parametrize("register", ["register_optimizer_step_pre_hook", "register_optimizer_step_post_hook"])
+    def test_global_optimizer_hook_declines_capture(
+        self, mocker: MockerFixture, request: pytest.FixtureRequest, tmp_path: Path, register: str
+    ) -> None:
+        """A global step pre- or post-hook leaves the runner unbuilt, and is removed again after the test."""
+        module = _capture_eligible_module(tmp_path)
+        runner_class = mocker.patch.object(module_model, "FullStepGraph")
+        runner_class.backend_available.return_value = True
+        handle = getattr(torch_optimizer_module, register)(lambda *args: None)
+        request.addfinalizer(handle.remove)
+
+        module._configure_full_step_runner()
+
+        assert module._full_step_runner is None
 
 
 @pytest.mark.usefixtures("capture_backend")

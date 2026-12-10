@@ -27,6 +27,7 @@ from pytorch_lightning.strategies import SingleDeviceStrategy
 from pytorch_lightning.utilities.model_helpers import is_overridden
 from pytorch_lightning.utilities.types import LRSchedulerConfigType, OptimizerLRSchedulerConfig
 from torch import Tensor
+from torch.optim import optimizer as torch_optimizer_module
 from torch.optim.lr_scheduler import LRScheduler, ReduceLROnPlateau
 
 from rfdetr._namespace import _namespace_from_configs
@@ -967,6 +968,10 @@ class RFDETRModelModule(LightningModule):
                 reason = "a single native AdamW optimizer is required"
             elif trainer.optimizers[0]._optimizer_step_pre_hooks or trainer.optimizers[0]._optimizer_step_post_hooks:
                 reason = "optimizer hooks need to run on the host for every update"
+            elif getattr(torch_optimizer_module, "_global_optimizer_pre_hooks", {}) or getattr(
+                torch_optimizer_module, "_global_optimizer_post_hooks", {}
+            ):
+                reason = "global optimizer step hooks need to run on the host for every update"
         if reason is not None:
             logger.warning("Full-step CUDA capture disabled: %s. Using the ordinary training path.", reason)
             return
