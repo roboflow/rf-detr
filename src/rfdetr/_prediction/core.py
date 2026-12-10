@@ -965,7 +965,8 @@ def _predict_batch(
     Args:
         context_factory: Read execution and decoding rules for this batch.
         images: An image, file path, URL string, or list or tuple of those inputs. PIL and file inputs convert to
-            grayscale for one-channel models and RGB for three-channel models; arrays and tensors supply their channels.
+            grayscale for one-channel models and RGB for three-channel models. For four-channel models they must store a
+            fourth channel and convert to RGBA. Arrays and tensors supply their channels.
         threshold: The confidence score a detection must exceed to be kept. A single float applies to every class. A
             :class:`~rfdetr.ClassThresholds` applies each class's own threshold to its detections, so that a class the
             model finds less reliably can be held to a different bar. It leaves out every detection that belongs to no
@@ -1621,7 +1622,7 @@ def _prepare_batch(
                     # ``.copy()``, not ``np.ascontiguousarray``: NumPy ignores the stride of a length-1 axis when
                     # it flags an array C-contiguous, so ``ascontiguousarray`` would hand back the same view.
                     img = img.copy()
-            # PIL conversion above guarantees an 8-bit RGB image, and both conversion paths below
+            # PIL conversion above guarantees an 8-bit L, RGB or RGBA image, and both conversion paths below
             # scale PIL and uint8 NumPy storage into [0, 1]. Their range cannot fail the checks below.
             range_known_valid = pil_image or uint8_array
             if pil_image or (isinstance(img, np.ndarray) and uint8_array and img.ndim in (2, 3)):

@@ -3331,7 +3331,8 @@ class RFDETR:
         """Performs model inference on the input images.
 
         This method accepts a single image or an iterable of images (string or path-like file path, image URL string,
-        PIL Image, NumPy array, or torch.Tensor) and runs them as one batch. The images should be in RGB channel order.
+        PIL Image, NumPy array, or torch.Tensor) and runs them as one batch. For NumPy arrays and tensors, use RGB
+        channel order with three-channel models and RGBA channel order with four-channel models.
         A torch.Tensor must already be normalized to values in the [0, 1] range and have the shape (C, H, W); a
         (B, C, H, W) tensor is split into B images of one batch. Videos, directories, globs, manifests, webcams and
         streams are not images: predict them through ``RFDETRInference(model).predict(...)``.
@@ -3439,8 +3440,9 @@ class RFDETR:
             ValueError: If ``shape`` cannot be unpacked as a two-element sequence,
                 if either dimension does not support the ``__index__`` protocol (e.g. ``float``) or is a ``bool``, if
                 either dimension is zero or negative, if either dimension is not divisible by ``patch_size *
-                num_windows``, if ``patch_size`` is not a positive integer, or if ``threshold`` is a sequence that is
-                not one-dimensional, whose length differs from ``len(class_names)``, or that holds a NaN.
+                num_windows``, if ``patch_size`` is not a positive integer, if ``threshold`` is a sequence that is not
+                one-dimensional, whose length differs from ``len(class_names)``, or that holds a NaN, or if a
+                four-channel model receives an image without a fourth channel.
 
         Examples:
             Skipped because this example requires pretrained weights and a local image file.
