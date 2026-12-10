@@ -545,7 +545,8 @@ def _copy_results_to_cpu_once(results: list[dict[str, torch.Tensor]]) -> list[di
         results: Per-image dictionaries holding ``boxes`` ``(N, 4)``, ``scores`` ``(N,)`` and ``labels`` ``(N,)``.
 
     Returns:
-        The same dictionaries with contiguous CPU tensors.
+        Dictionaries holding contiguous CPU copies of ``boxes``, ``scores`` and ``labels`` only; other keys, such as
+        ``query_indices``, which prediction never reads, are left behind.
 
     Examples:
         >>> rows = {"boxes": torch.ones(2, 4), "scores": torch.ones(2), "labels": torch.tensor([3, 90])}
@@ -833,8 +834,29 @@ def predict(
 #: Images per batch when ``batch=None`` predicts an eager directory or glob on a model without a fixed batch size.
 _DEFAULT_EAGER_BATCH = 8
 
-#: Keys of a detection-only ``PostProcess`` result, the one :func:`_copy_results_to_cpu_once` takes.
+#: Keys of a detection-only ``PostProcess`` result that prediction reads, the ones :func:`_copy_results_to_cpu_once`
+#: copies.
 _ROW_KEYS = frozenset({"boxes", "scores", "labels"})
+#: Per-row ``PostProcess`` keys that prediction never reads, so the batched copy leaves them behind.
+_UNREAD_ROW_KEYS = frozenset({"query_indices"})
+
+
+def _has_only_box_rows(result: dict[str, torch.Tensor]) -> bool:
+    """Return whether a ``PostProcess`` result holds box rows only, with no masks or keypoints to keep on the device.
+
+    Args:
+        result: One image's ``PostProcess`` result.
+
+    Returns:
+        ``True`` when every key the result has, apart from those prediction never reads, is a box-row key.
+
+    Examples:
+        >>> _has_only_box_rows({"boxes": None, "scores": None, "labels": None, "query_indices": None})
+        True
+        >>> _has_only_box_rows({"boxes": None, "scores": None, "labels": None, "masks": None})
+        False
+    """
+    return result.keys() - _UNREAD_ROW_KEYS == _ROW_KEYS
 
 
 def _default_batch(images: _PredictionInput, context: PredictionContext, *, stream: bool) -> int:
@@ -1776,7 +1798,7 @@ def _decode_batch(prepared: _PreparedBatch, predictions: dict[str, torch.Tensor]
     # On an accelerator the filter below would wait for the device twice per image (MPS copies synchronously, and on
     # CUDA `nonzero` and the copy each sync); detection rows are small enough to bring the whole batch to the CPU in
     # one copy first. Masks and keypoints stay on the device until the filter has dropped rows.
-    if results[0]["scores"].device.type != "cpu" and all(r.keys() == _ROW_KEYS for r in results):
+    if results[0]["scores"].device.type != "cpu" and all(_has_only_box_rows(r) for r in results):
         results = _copy_results_to_cpu_once(results)
 
     _class_id_to_name = context.class_id_to_name

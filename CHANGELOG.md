@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Every `PostProcess` result dict gains a `query_indices` tensor: the decoder query each detection row comes from. Code that iterates over all keys of those dicts sees the new key.
+
 - `fetch_coco_val2017` and the internal COCO downloader fetch over HTTPS from `s3.amazonaws.com/images.cocodataset.org` instead of plain HTTP from `images.cocodataset.org`, and check the SHA-256 of each COCO 2017 archive before extracting it. A proxy or firewall allow-list needs the new host.
 
 ### Removed
@@ -19,6 +21,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 -
 
 ### Fixed
+
+- A custom training batch sampler returned by `RFDETRDataModule.build_train_sampler` now gets the training collate function, so `TrainConfig.pad_targets_to` pads its targets as it does on the default loader. It used the evaluation collate function, which left targets unpadded.
+
+- Under DDP with `Trainer(use_distributed_sampler=False)`, the setting a custom training batch sampler needs, `RFDETRDataModule` now shards the validation, test and predict loaders with a non-shuffling distributed sampler; prediction repeats no image to even out the shards. Every rank used to evaluate the whole split, so the per-class ground-truth support behind `min_class_support` was counted once per rank and evaluation ran `world_size` times over.
+
+- `compute_source_batch_sizes` and `WeightedMultiSourceBatchSampler` treat weights as relative, as documented: multiplying every weight by the same factor no longer changes the slot counts. Weights were rounded at an absolute precision of 1e-6, so `[1e-6, 1.4e-6]` gave the lighter source more slots than `[1, 1.4]` did, and equal weights below 1e-6 were refused. A weight below one millionth of the largest can now be refused with a `ValueError`, which also replaces the bare `OverflowError` the ratio warning raised for a weight ratio beyond float range, such as `[0.51e-6, 1.7e302]`.
+
+- `class_agnostic_eval=True` no longer merges distinct queries whose boxes coincide, such as two clamped to the same image corner. The agnostic metric kept one row per box coordinate, so two such detections matched to two overlapping objects counted as one hit and one miss (AP50 0.505 instead of 1.0 in the regression test). Rows are now de-duplicated per query, through the new `query_indices` key, which also replaces a comparison whose memory grew with the square of `num_select`.
+
+- When eligible classes have no valid per-class AP, the console summary heads the gated column `mAP all (no valid AP)` instead of `mAP all (N≥k unmet)`, which blamed a support floor that was met. The matching warning no longer guesses "no detections?".
+
+- Resuming from a checkpoint whose recorded `lr_vit_layer_decay` or `lr_component_decay` the config now refuses (a decay of `0` or below, accepted before 1.13) raises a `ValueError` naming the setting, instead of training with zero or negative encoder learning rates. Pass the setting explicitly when resuming to replace the recorded value.
+
+- When every validation epoch of a run falls inside `skip_best_epochs`, `BestModelCallback` keeps an existing `checkpoint_best_ema.pth` instead of overwriting it with the final EMA weights, and promotes no `checkpoint_best_total.pth` (so the end-of-fit test is skipped with a warning), as the regular track already did. A resumed run could lose the best EMA checkpoint of its earlier epochs this way. A run with an eligible epoch that scored zero still backfills and promotes its final EMA weights.
 
 - The multi-view helpers (`rfdetr._multiview`) no longer stop on a singular covariance or an exact zero error. `build_problems` and `build_observations` drop a keypoint whose covariance is not positive definite to float32 precision (its smaller eigenvalue at most `panoptic.MIN_EIGENVALUE_RATIO` times the larger), which float32 rounding can cause whatever the sign of the rounded determinant. The log-scale summaries and the paired bootstrap clip errors at the new `common.ERROR_FLOOR` (1e-6), so a perfect fit keeps a finite logarithm and two perfect fits tie.
 
