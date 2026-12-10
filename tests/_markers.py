@@ -64,6 +64,15 @@ _requires_cuda_triton = pytest.mark.skipif(
 )
 _cuda_triton_marks = [pytest.mark.gpu, _requires_cuda_triton]
 
+#: ``torch.amp.GradScaler`` is the device-agnostic API added in torch 2.3; on torch 2.2 (the project's own floor)
+#: ``torch.amp`` has no ``GradScaler`` attribute at all, so constructing one unconditionally raises ``AttributeError``.
+_HAS_DEVICE_AGNOSTIC_GRAD_SCALER = hasattr(torch.amp, "GradScaler")
+
+#: Skip a test node that needs ``torch.amp.GradScaler(device, ...)`` (torch 2.3+).
+_requires_device_grad_scaler = pytest.mark.skipif(
+    not _HAS_DEVICE_AGNOSTIC_GRAD_SCALER, reason="torch.amp.GradScaler(device, ...) needs torch>=2.3"
+)
+
 #: Skip a test node when no Apple MPS device is present. MPS runs on the macOS CPU CI runners, so no ``gpu`` marker.
 _requires_mps = pytest.mark.skipif(not torch.backends.mps.is_available(), reason="MPS not available")
 

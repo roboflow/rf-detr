@@ -16,6 +16,7 @@ import torch
 from torch import Tensor, nn
 from torch.optim.swa_utils import AveragedModel
 
+from rfdetr.models._captured_detection import PackedDetectionLoss, pack_targets
 from rfdetr.utilities.logger import get_logger
 from rfdetr.utilities.tensors import NestedTensor
 
@@ -86,8 +87,6 @@ class FullStepGraph:
                 are not exactly labels, boxes and cardinality; or if, with an EMA, ``ema_parameters`` or
                 ``ema_buffers`` do not pair one to one with ``ema.module``.
         """
-        from rfdetr.models._captured_detection import PackedDetectionLoss
-
         self.criterion = criterion
         self.optimizer = optimizer
         self.clip_norm = clip_norm
@@ -96,7 +95,7 @@ class FullStepGraph:
         self.ema_decay = ema_decay
         self.ema_tau = ema_tau
         self.device = next(model.parameters()).device
-        self.params = [p for group in optimizer.param_groups for p in group["params"]]
+        self.params = [parameter for group in optimizer.param_groups for parameter in group["params"]]
         self.rates = torch.empty(len(optimizer.param_groups), device=self.device)
         self._last_rates: tuple[float, ...] = ()
         self._groups = []
@@ -191,7 +190,7 @@ class FullStepGraph:
         outputs = self._forward(self._images, self._mask)
         losses = self._loss(outputs, self._targets)
         weights = self.criterion.weight_dict
-        total = torch.stack([v * weights[k] for k, v in losses.items() if k in weights]).sum()
+        total = torch.stack([value * weights[name] for name, value in losses.items() if name in weights]).sum()
         with torch.autocast("cuda", enabled=False):
             if self.scaler is None:
                 total.backward()  # type: ignore[no-untyped-call]
@@ -199,7 +198,7 @@ class FullStepGraph:
                 self.scaler.scale(total).backward()
                 self._found_inf.zero_()
                 scale, growth = self.scaler._check_scale_growth_tracker("full-step capture")
-                grads = [p.grad for p in self.params if p.grad is not None]
+                grads = [parameter.grad for parameter in self.params if parameter.grad is not None]
                 torch._amp_foreach_non_finite_check_and_unscale_(
                     grads, self._found_inf, scale.double().reciprocal().float()
                 )
@@ -225,16 +224,14 @@ class FullStepGraph:
                     self.scaler.get_growth_interval(),
                 )
             self._update_ema()
-        return {k: v.detach() for k, v in losses.items()}
+        return {name: value.detach() for name, value in losses.items()}
 
     def __call__(self, samples: NestedTensor, targets: list[dict[str, Tensor]]) -> dict[str, Tensor]:
         """Stage this batch, update the model exactly once, and return caller-owned loss metrics."""
-        from rfdetr.models._captured_detection import pack_targets
-
         images, mask = samples.decompose()
         if mask is None:
             mask = torch.zeros_like(images[:, 0], dtype=torch.bool)
-        needed = max(len(t["labels"]) for t in targets)
+        needed = max(len(target["labels"]) for target in targets)
         capacity = max(self._capacity, 128, 1 << (max(1, needed) - 1).bit_length())
         packed = pack_targets(targets, capacity)
         signature = (tuple(images.shape), images.dtype, mask.dtype, packed.boxes.dtype, capacity)
@@ -245,13 +242,13 @@ class FullStepGraph:
             self._capacity, self._signature = capacity, signature
             self._images = torch.empty_like(images)
             self._mask = torch.empty_like(mask)
-            self._targets = type(packed)(*(torch.empty_like(t) for t in packed))
+            self._targets = type(packed)(*(torch.empty_like(tensor) for tensor in packed))
             self._warm = False
         self._images.copy_(images)
         self._mask.copy_(mask)
         for dst, src in zip(self._targets, packed):
             dst.copy_(src)
-        rates = tuple(float(g["lr"]) for g in self.optimizer.param_groups)
+        rates = tuple(float(group["lr"]) for group in self.optimizer.param_groups)
         if rates != self._last_rates:
             self.rates.copy_(torch.tensor(rates))
             self._last_rates = rates
@@ -272,4 +269,4 @@ class FullStepGraph:
                 "Captured full detection training step for shape %s and %d target slots.", tuple(images.shape), capacity
             )
         self._graph.replay()
-        return {k: v.clone() for k, v in self._metrics.items()}
+        return {name: value.clone() for name, value in self._metrics.items()}
