@@ -23,6 +23,7 @@ from rfdetr.config import MultiScale, RFDETRNanoConfig
 from rfdetr.models.lwdetr import build_criterion_from_config
 from rfdetr.training import module_model
 from rfdetr.training.callbacks.drop_schedule import DropPathCallback
+from rfdetr.training.full_step_graph import FullStepGraph
 from rfdetr.training.fused_adamw_ema import FusedAdamWEMA
 from rfdetr.training.module_model import RFDETRModelModule
 from rfdetr.utilities.tensors import NestedTensor
@@ -281,6 +282,29 @@ class TestRunnerRelease:
         module.setup("fit")
 
         assert module._full_step_runner is None
+
+
+class TestFailedRecording:
+    """A graph whose recording raised is incomplete, so the runner must not keep it for replay."""
+
+    def test_failed_recording_leaves_no_graph(self, mocker: MockerFixture) -> None:
+        """When the update raises while being recorded, the runner holds no graph afterwards."""
+        for name in ("CUDAGraph", "graph", "stream", "current_stream"):
+            mocker.patch(f"rfdetr.training.full_step_graph.torch.cuda.{name}")
+        runner = object.__new__(FullStepGraph)
+        runner.device = torch.device("cpu")
+        runner.optimizer = MagicMock(param_groups=[{"lr": 1e-4}])
+        runner.rates, runner._last_rates = torch.empty(1), ()
+        runner._stream = MagicMock()
+        runner._graph, runner._signature, runner._capacity, runner._warm, runner._metrics = None, (), 0, False, {}
+        mocker.patch.object(runner, "_compute", side_effect=[{}, RuntimeError("recording failed")])
+        samples, targets = _square_batch(32)
+        runner(samples, targets)  # the warm-up update
+
+        with pytest.raises(RuntimeError, match="recording failed"):
+            runner(samples, targets)
+
+        assert runner._graph is None
 
 
 class TestLearningRateLogging:
