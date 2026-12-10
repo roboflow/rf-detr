@@ -179,6 +179,28 @@ class TestTriangulate:
         precision = np.broadcast_to(np.eye(2), (1, 2, 2, 2))
         assert np.isnan(triangulate(np.array([[[0.0, 0.0], [-0.2, 0.0]]]), precision, extrinsics)).all()
 
+    def test_refits_without_view_that_places_point_behind_it(self) -> None:
+        """A point in front of two views and behind a third is placed from the two views in front, not dropped."""
+        extrinsics = np.stack([np.eye(3, 4)] * 3)
+        extrinsics[1, 0, 3] = 1.0
+        extrinsics[2, 2, 3] = -20.0
+        point = np.array([1.0, 0.5, 5.0])
+        camera_points = extrinsics[:, :, :3] @ point + extrinsics[:, :, 3]
+        normalized = (camera_points[:, :2] / camera_points[:, 2:])[None]
+        precision = np.broadcast_to(np.eye(2), (1, 3, 2, 2))
+        np.testing.assert_allclose(triangulate(normalized, precision, extrinsics), [point], atol=1e-9)
+
+    def test_point_in_front_of_one_view_only_is_nan(self) -> None:
+        """A point that only one of three views has in front stays not a number, because one view cannot place it."""
+        extrinsics = np.stack([np.eye(3, 4)] * 3)
+        extrinsics[1, :, 3] = [1.0, 0.0, -20.0]
+        extrinsics[2, 2, 3] = -20.0
+        point = np.array([1.0, 0.5, 5.0])
+        camera_points = extrinsics[:, :, :3] @ point + extrinsics[:, :, 3]
+        normalized = (camera_points[:, :2] / camera_points[:, 2:])[None]
+        precision = np.broadcast_to(np.eye(2), (1, 3, 2, 2))
+        assert np.isnan(triangulate(normalized, precision, extrinsics)).all()
+
     def test_recovers_points_from_exact_observations(self, rig: Rig) -> None:
         """From exact observations in every view the 3D points come back to within a tenth of a millimetre."""
         cameras, points = rig
@@ -293,6 +315,78 @@ class TestBundleAdjust:
         np.testing.assert_allclose(fitted_translations, translations)
         np.testing.assert_allclose(fitted_points, points)
 
+    def test_half_of_depths_behind_cameras_keeps_starting_rig(self, mocker: MockerFixture) -> None:
+        """A fit that puts half of the used observations behind their cameras is no majority, so the start stays."""
+        rotations = np.broadcast_to(np.eye(3), (2, 3, 3))
+        translations = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
+        points = np.array([[0.0, 0.0, 4.0]])
+        optimum = np.array([0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.5])
+        adjust = mocker.patch.object(selfcal, "least_squares", autospec=True, return_value=mocker.Mock(x=optimum))
+
+        _, fitted_translations, fitted_points = bundle_adjust(
+            np.array([[[0.0, 0.0], [0.2, 0.0]]]),
+            np.broadcast_to(np.eye(2), (1, 2, 2, 2)),
+            rotations,
+            translations,
+            points,
+        )
+
+        assert adjust.call_count == 1
+        np.testing.assert_allclose(fitted_translations, translations)
+        np.testing.assert_allclose(fitted_points, points)
+
+    def test_refits_without_joint_placed_behind_camera(self, mocker: MockerFixture) -> None:
+        """A joint the fit puts behind a camera leaves the refit with all its views, and comes back not a number."""
+        rotations = np.broadcast_to(np.eye(3), (3, 3, 3))
+        start_translations = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -19.0]])
+        # Camera 2 sits 20 in front of camera 0, so the joint at depth 5 is behind it and the one at depth 30 is not.
+        points = np.array([[1.0, 0.5, 5.0], [1.0, 0.5, 30.0]])
+        fitted_translations = start_translations.copy()
+        fitted_translations[2, 2] = -20.0
+        camera_points = points[:, None] + fitted_translations
+        normalized = camera_points[..., :2] / camera_points[..., 2:]
+        fit = np.concatenate((np.zeros(3), fitted_translations[1], np.zeros(3), fitted_translations[2], points.ravel()))
+        adjust = mocker.patch.object(selfcal, "least_squares", autospec=True, return_value=mocker.Mock(x=fit))
+
+        _, translations, fitted_points = bundle_adjust(
+            normalized, np.broadcast_to(np.eye(2), (2, 3, 2, 2)), rotations, start_translations, points
+        )
+
+        (counted,) = adjust.call_args_list[1].kwargs["args"]
+        np.testing.assert_array_equal(counted, [[False] * 3, [True] * 3])
+        np.testing.assert_allclose(translations, fitted_translations)
+        np.testing.assert_allclose(fitted_points, [[np.nan] * 3, points[1]])
+
+    def test_every_joint_behind_camera_returns_start_cameras_without_points(self, mocker: MockerFixture) -> None:
+        """When every joint lands behind some camera, none is left to fit: the cameras stay and no point is kept."""
+        rotations = np.broadcast_to(np.eye(3), (3, 3, 3))
+        start_translations = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+        # Every joint is in front of all three cameras at the start, and behind camera 2 after the fit moves it.
+        points = np.array([[1.0, 0.5, 5.0], [-1.0, 0.5, 6.0]])
+        fitted_translations = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, -20.0]])
+        camera_points = points[:, None] + start_translations
+        normalized = camera_points[..., :2] / camera_points[..., 2:]
+        fit = np.concatenate((np.zeros(3), fitted_translations[1], np.zeros(3), fitted_translations[2], points.ravel()))
+        mocker.patch.object(selfcal, "least_squares", autospec=True, return_value=mocker.Mock(x=fit))
+
+        _, translations, fitted_points = bundle_adjust(
+            normalized, np.broadcast_to(np.eye(2), (2, 3, 2, 2)), rotations, start_translations, points
+        )
+
+        np.testing.assert_allclose(translations, start_translations)
+        assert np.isnan(fitted_points).all()
+
+    def test_gross_outlier_costs_only_its_joint(self, problem: tuple) -> None:
+        """A far-off keypoint that sends its joint behind a camera leaves the cameras where the clean fit puts them."""
+        _, _, normalized, precision, start = problem
+        _, clean_translations, _ = bundle_adjust(normalized, precision, *start)
+        corrupted = normalized.copy()
+        corrupted[0, 2, 0] += 5.0
+        _, translations, points = bundle_adjust(corrupted, precision, *start)
+        np.testing.assert_allclose(translations, clean_translations, atol=1e-2)
+        assert np.isnan(points[0]).all()
+        assert np.isfinite(points[1:]).all()
+
     def test_points_seen_by_one_view_come_back_nan(self, problem: tuple) -> None:
         """A point that fewer than two views use comes back as not a number."""
         _, _, normalized, precision, start = problem
@@ -324,6 +418,34 @@ class TestBundleAdjust:
             *bundle_robust(normalized, precision, *bundle_adjust(normalized, precision, *start), 1.0), cameras, points
         )
         assert resistant["centre"] < plain
+
+
+class TestBundleRobust:
+    """Verify the reweighting of the Student-t bundle adjustment."""
+
+    def test_point_without_estimate_gets_no_weight(self, mocker: MockerFixture) -> None:
+        """A point that comes in as not a number has no residual to judge it by, so its observations get no weight."""
+        rotations = np.broadcast_to(np.eye(3), (2, 3, 3))
+        translations = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
+        points = np.array([[np.nan, np.nan, np.nan], [0.0, 0.0, 5.0]])
+        normalized = np.array([[[0.0, 0.0], [0.2, 0.0]]] * 2)
+        adjust = mocker.patch.object(
+            selfcal, "bundle_adjust", autospec=True, return_value=(rotations, translations, points)
+        )
+
+        bundle_robust(
+            normalized,
+            np.broadcast_to(np.eye(2), (2, 2, 2, 2)),
+            rotations,
+            translations,
+            points,
+            nu=3.0,
+            iterations=1,
+        )
+
+        weighted = adjust.call_args.args[1]
+        assert not weighted[0].any()
+        assert weighted[1].any()
 
 
 class TestRigErrors:

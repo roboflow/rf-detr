@@ -30,13 +30,13 @@ from rfdetr.export._benchmark import BenchmarkResult as BenchmarkResult
 from rfdetr.export._benchmark import MemoryResult as MemoryResult
 from rfdetr.export._benchmark import measure_latency as measure_latency
 from rfdetr.export._benchmark import measure_memory as measure_memory
+from rfdetr.export._runtime.preprocess import load_upright_rgb
 from rfdetr.export._tensorrt.inference import (
     TimeProfiler,
     _load_tensorrt_session,
     _run_tensorrt_session,
     _TensorRTSession,
 )
-from rfdetr.utilities.exif import exif_orientation, upright_image
 from rfdetr.utilities.logger import get_logger
 
 # The public surface is the timing API only; the LW-DETR CLI helpers below stay importable by name but are not exported.
@@ -60,7 +60,7 @@ def get_image_list(ann_file: str) -> list[dict[str, Any]]:
 
 
 def load_image(file_path: str) -> Image.Image:
-    """Load an image file as an RGB image, upright for its EXIF orientation as ``predict()`` reads a path.
+    """Load an image file as an RGB image, as ``predict()`` reads a path: upright, with 16-bit grayscale scaled.
 
     Args:
         file_path: Image file to load.
@@ -68,8 +68,7 @@ def load_image(file_path: str) -> Image.Image:
     Returns:
         The decoded RGB image, closed from its file.
     """
-    with Image.open(file_path) as image:
-        return upright_image(image, exif_orientation(image)).convert("RGB")
+    return load_upright_rgb(file_path)
 
 
 _DEFAULT_INPUT_SIZE = (640, 640)

@@ -26,7 +26,7 @@ RF-DETR offers model sizes from Atto to 2XLarge, allowing trade-offs between acc
 
 > △ Requires the `rfdetr_plus` extension: `pip install rfdetr[plus]`.
 >
-> ‡ Atto, Femto and Pico were scored in a second run of `coco-accuracy.ipynb` limited to these three models, on the same GPU as the rest of the column (NVIDIA RTX PRO 6000 Blackwell Server Edition) on 2026-11-21, with `rfdetr` at commit `e4cadc4f`, `rfdetr_plus` 1.3.0, torch 2.14.1+cu130 and TensorRT 11.4.0.106, because their TensorRT INT8 placement changed: the MLPs of the first six PE-Core-T backbone blocks now stay FP16. The first INT8 placement for these sizes quantized those MLPs and lost 7.0, 8.7 and 8.5 AP against PyTorch FP32 (a development build, never released). With the November 21 placement that kept the first six MLPs in FP16, INT8 was 0.3, 0.2 and 0.7 AP below PyTorch FP32 and 0.3, 0.2 and 0.6 AP below TensorRT FP16. Since then the fused `qkv` projection of every block whose attention runs in FP16 (all 12 blocks of Atto, 4 of Femto and Pico) also stays FP16; these rows were not scored again. At the placement scored here, INT8 is at most 9% faster than FP16 end to end ([latency below](#fastest-configuration-on-nvidia-gpus)), so prefer FP16 unless you need INT8 for another reason.
+> ‡ Atto, Femto and Pico were scored in a second run of `coco-accuracy.ipynb` limited to these three models, on the same GPU as the rest of the column (NVIDIA RTX PRO 6000 Blackwell Server Edition) on 2026-11-21, with `rfdetr` at commit `e4cadc4f`, `rfdetr_plus` 1.3.0, torch 2.14.1+cu130 and TensorRT 11.4.0.106, because their TensorRT INT8 placement changed: the MLPs of the first six PE-Core-T backbone blocks now stay FP16. The first INT8 placement for these sizes quantized those MLPs and lost 7.0, 8.7 and 8.5 AP against PyTorch FP32 (a development build, never released). With the November 21 placement that kept the first six MLPs in FP16, INT8 was 0.3, 0.2 and 0.7 AP below PyTorch FP32 and 0.3, 0.2 and 0.6 AP below TensorRT FP16. Since then the fused `qkv` projection of every block whose attention runs in FP16 (all 12 blocks of Atto, 4 of Femto and Pico) also stays FP16; these rows were not scored again, and no row was scored with `rfdetr_plus` 1.3.1. At the placement scored here, INT8 is at most 9% faster than FP16 end to end ([latency below](#fastest-configuration-on-nvidia-gpus)), so prefer FP16 unless you need INT8 for another reason.
 
 --8<-- "docs/snippets/reproduced-coco-ap.md"
 
@@ -95,13 +95,17 @@ The configuration with the lowest end-to-end latency for each size on four NVIDI
 Cells are median ms (95th percentile), lower is better. Bold marks the fastest median of each row and every median within 5% of it, and those are tied. [How the numbers were measured](latency.md).
 
 - For Atto, Femto and Pico the best INT8 engine takes 0.91 to 1.01 times the time of the best FP16 engine, so INT8 and FP16 are tied on most GPUs. INT8 is clearly ahead only for Atto on the T4 (0.91) and Pico on the RTX PRO 6000 (0.95). On the L4, PyTorch CUDA graph FP16 is the fastest configuration for Atto and Femto.
-- The Atto, Femto and Pico rows are from a second run on 2026-11-21, after the INT8 placement of these sizes changed; all five configurations were timed again in it. The later change that keeps the fused `qkv` projection of FP16 attention blocks in FP16 was not timed here. The A100 of that run is the 80 GB part, the other sizes were timed on the 40 GB part. See [How the numbers were measured](latency.md#nvidia-gpus).
+- The Atto, Femto and Pico rows are from a second run on 2026-11-21, after the INT8 placement of these sizes changed; all five configurations were timed again in it. The later change that keeps the fused `qkv` projection of FP16 attention blocks in FP16 is not in these rows. A rerun of the three sizes with that change and `rfdetr_plus` 1.3.1 (`rfdetr` commit `b8d29ddc`, 2026-12-07) on the L4 and A100 80 GB moved the TensorRT times, each divided by the PyTorch time of its own run, by -8% to +3% against this table, and on the T4, in a noisier session, by -3% to +20%; the RTX PRO 6000 was not rerun. The A100 of that run is the 80 GB part, the other sizes were timed on the 40 GB part. See [How the numbers were measured](latency.md#nvidia-gpus).
 - From Small up an INT8 engine is among the fastest on every GPU, except at Large on the A100, where FP16 graph alone is.
 - The 95th percentile stays within 1.22 times the median, except for Femto on the L4 (1.28 times) and on the A100 (1.26 times).
 
 ## Fastest Configuration on Apple Silicon
 
 The configuration with the lowest end-to-end latency for each size on an Apple M4 Max, batch 1. Run the [latency cookbook](../../../cookbooks/measure-latency/) on your own device to find yours.
+
+!!! warning "These Apple rows did not reproduce on macOS 27.2.1"
+
+    The table is from macOS 26.7.1 (2026-11-13). Reruns on the same M4 Max with macOS 27.2.1 (2026-12-08) gave slower PyTorch inductor times for Femto, Pico and Nano, lower CoreML and TorchScript times for Atto, lower CoreML FP32 and CoreML GPU times for Nano to Medium, and about 6 ms for Femto with CoreML FP16. The published CoreML times for Nano, Small and Medium were also higher than those of a second full run on macOS 26.7.1 the same day, so the macOS update does not explain all of the gap. The cause is not established and the table is due for a new measurement, so measure on your own device before you choose a configuration.
 
 <!-- COPIES: every number comes from the results table of docs/cookbooks/measure-latency.ipynb (HARDWARE = "apple", one run, provenance in docs/learn/run/latency.md). -->
 
@@ -121,30 +125,30 @@ Cells are median ms (95th percentile), lower is better. Bold marks the fastest m
 
 Atto is fastest with CoreML FP16 alone, 25% ahead of PyTorch inductor FP16 (3.81 and 4.75 ms). Femto to Small are fastest with PyTorch inductor FP16 (level with inductor FP32 up to Nano and with CoreML GPU FP16 at Small), Medium to XLarge with CoreML GPU FP16, and 2XLarge is a three-way tie.
 
-Femto's CoreML FP16 time (24.51 ms) is not noise: the Neural Engine compiler fails on its FP16 package under the default compute units, as the [CoreML page](../../exports/coreml.md#measured-latency-on-apple-silicon) explains. CoreML GPU FP16 avoids that plan and takes 8.16 ms.
+Femto's CoreML FP16 time in this table (24.51 ms) is not noise: on macOS 26.7.1 the Neural Engine compiler failed on its FP16 package under the default compute units, as the [CoreML page](../../exports/coreml.md#measured-latency-on-apple-silicon) explains. CoreML GPU FP16 avoided that plan and took 8.16 ms. On macOS 27.2.1 the default compute units took about 6 ms with the same `rfdetr_plus` 1.2.0.
 
 ## Fastest Configuration on an x86 CPU
 
 The configuration with the lowest end-to-end latency for each size on a Colab x86 CPU (AMD EPYC 7B12, 8 logical cores), batch 1. Run the [latency cookbook](../../../cookbooks/measure-latency/) on your own CPU to find yours.
 
-<!-- COPIES: every number comes from the results of docs/cookbooks/measure-latency.ipynb (HARDWARE = "cpu"; Atto, Femto and Pico from the run of 2026-11-20, every other size from the run of 2026-11-22 and 2026-11-23; provenance in docs/learn/run/latency.md). -->
+<!-- COPIES: every number comes from the results of docs/cookbooks/measure-latency.ipynb (HARDWARE = "cpu"; Atto, Femto and Pico from the run of 2026-12-07, every other size from the run of 2026-11-22 and 2026-11-23; provenance in docs/learn/run/latency.md). -->
 
-|      Size       | PyTorch TorchScript FP32 [ms] |  ONNX FP32 [ms]   |    ONNX INT8 [ms]     |  ONNX compact [ms]  | OpenVINO FP32 [ms]  | OpenVINO FP16 [ms]  | OpenVINO INT8 [ms]  |
-| :-------------: | :---------------------------: | :---------------: | :-------------------: | :-----------------: | :-----------------: | :-----------------: | :-----------------: |
-|   Atto (A) △    |       **50.19 (79.63)**       |  74.52 (108.92)   |           —           |  **52.10 (86.36)**  |   63.91 (103.90)    |    68.74 (99.52)    |          —          |
-|   Femto (F) △   |      **76.45 (135.71)**       |  106.03 (137.89)  |           —           | **76.05 (109.08)**  | **76.05 (133.16)**  | **75.90 (120.54)**  |          —          |
-|   Pico (P) △    |      **105.63 (141.22)**      |  142.46 (173.60)  |           —           | **104.56 (138.39)** | **100.89 (164.15)** |   113.34 (172.46)   |          —          |
-|    Nano (N)     |      **158.08 (245.97)**      |  249.21 (281.89)  |    169.75 (209.25)    |          —          |   167.17 (257.91)   |   179.72 (278.98)   | **152.08 (259.56)** |
-|    Small (S)    |        273.47 (569.05)        |  407.39 (443.08)  |  **259.15 (301.92)**  |          —          | **258.05 (399.15)** |   321.81 (474.43)   | **261.56 (458.74)** |
-|   Medium (M)    |      **355.16 (950.70)**      |  505.60 (547.70)  |  **342.88 (384.67)**  |          —          |   371.45 (567.63)   | **351.54 (529.80)** | **339.10 (568.12)** |
-|    Large (L)    |     **529.01 (1222.42)**      |  676.97 (756.59)  |  **513.09 (574.21)**  |          —          |   555.97 (776.07)   |   568.16 (813.45)   | **530.42 (839.05)** |
-|  XLarge (XL) △  |       1177.53 (2183.39)       | 1379.60 (1527.71) | **933.85 (1037.51)**  |          —          |  1245.84 (1656.02)  |  1288.71 (1708.34)  |  1135.08 (1730.73)  |
-| 2XLarge (2XL) △ |       1662.25 (2719.25)       | 1823.72 (1968.23) | **1333.04 (1493.49)** |          —          |  1893.48 (2653.58)  |  2053.03 (2612.76)  |  1626.12 (2354.66)  |
+|      Size       | PyTorch TorchScript FP32 [ms] |  ONNX FP32 [ms]   |    ONNX INT8 [ms]     | ONNX compact [ms] | OpenVINO FP32 [ms]  | OpenVINO FP16 [ms]  | OpenVINO INT8 [ms]  |
+| :-------------: | :---------------------------: | :---------------: | :-------------------: | :---------------: | :-----------------: | :-----------------: | :-----------------: |
+|   Atto (A) △    |       **49.71 (84.00)**       |   65.79 (99.66)   |           —           | **50.69 (87.09)** |    52.94 (84.37)    |    53.07 (94.61)    |          —          |
+|   Femto (F) △   |        72.18 (110.14)         |  98.66 (121.64)   |           —           |  76.53 (111.93)   | **59.89 (111.64)**  | **61.98 (112.19)**  |          —          |
+|   Pico (P) △    |        96.38 (130.93)         |  135.30 (168.28)  |           —           |  100.82 (137.30)  | **84.18 (139.94)**  | **87.11 (132.71)**  |          —          |
+|    Nano (N)     |      **158.08 (245.97)**      |  249.21 (281.89)  |    169.75 (209.25)    |         —         |   167.17 (257.91)   |   179.72 (278.98)   | **152.08 (259.56)** |
+|    Small (S)    |        273.47 (569.05)        |  407.39 (443.08)  |  **259.15 (301.92)**  |         —         | **258.05 (399.15)** |   321.81 (474.43)   | **261.56 (458.74)** |
+|   Medium (M)    |      **355.16 (950.70)**      |  505.60 (547.70)  |  **342.88 (384.67)**  |         —         |   371.45 (567.63)   | **351.54 (529.80)** | **339.10 (568.12)** |
+|    Large (L)    |     **529.01 (1222.42)**      |  676.97 (756.59)  |  **513.09 (574.21)**  |         —         |   555.97 (776.07)   |   568.16 (813.45)   | **530.42 (839.05)** |
+|  XLarge (XL) △  |       1177.53 (2183.39)       | 1379.60 (1527.71) | **933.85 (1037.51)**  |         —         |  1245.84 (1656.02)  |  1288.71 (1708.34)  |  1135.08 (1730.73)  |
+| 2XLarge (2XL) △ |       1662.25 (2719.25)       | 1823.72 (1968.23) | **1333.04 (1493.49)** |         —         |  1893.48 (2653.58)  |  2053.03 (2612.76)  |  1626.12 (2354.66)  |
 
-Cells are median ms (95th percentile), lower is better. Bold marks the fastest median of each row and every median within 5% of it, and those are tied. [How the numbers were measured](latency.md). Atto, Femto and Pico have no INT8 cell, and ONNX compact exists only for them. Their row is from a different run than the other sizes, see [How the numbers were measured](latency.md#x86-cpu). Run on an AMD EPYC 7B12 with 8 logical cores, `rfdetr` 1.13.0.dev0 (commit `add6c3e4`), `rfdetr_plus` 1.3.0, PyTorch 2.14.1 (CPU build), ONNX Runtime 1.32.0, OpenVINO 2026.4.1 and NNCF 3.4.0, from 2026-11-22 21:41 to 2026-11-23 03:47 UTC. The Atto, Femto and Pico rows were run on 2026-11-20 on the same CPU type, with `rfdetr` commit `f063c178`, `rfdetr_plus` 1.3.0 and the same runtime versions.
+Cells are median ms (95th percentile), lower is better. Bold marks the fastest median of each row and every median within 5% of it, and those are tied. [How the numbers were measured](latency.md). Atto, Femto and Pico have no INT8 cell, and ONNX compact exists only for them. Their row is from a different run than the other sizes, see [How the numbers were measured](latency.md#x86-cpu). Run on an AMD EPYC 7B12 with 8 logical cores, `rfdetr` 1.13.0.dev0 (commit `add6c3e4`), `rfdetr_plus` 1.3.0, PyTorch 2.14.1 (CPU build), ONNX Runtime 1.32.0, OpenVINO 2026.4.1 and NNCF 3.4.0, from 2026-11-22 21:41 to 2026-11-23 03:47 UTC. The Atto, Femto and Pico rows were run on 2026-12-07 on the same CPU type, with `rfdetr` 1.13.0 (commit `b8d29ddc`), `rfdetr_plus` 1.3.1 and the same PyTorch and runtime versions.
 
-- Atto, Femto and Pico have no single fastest configuration. On Atto, TorchScript FP32 and ONNX compact are tied. On Femto, TorchScript FP32, ONNX compact and both OpenVINO precisions are tied. On Pico, OpenVINO FP32, ONNX compact and TorchScript FP32 are tied. Medium is a four-way tie.
-- ONNX compact takes 27% to 30% less time than ONNX FP32 on all three sizes, so it closes the gap that ONNX FP32 has to TorchScript FP32, but it does not beat TorchScript FP32 or OpenVINO FP32. It scored 30.35, 37.45 and 41.45 AP on all 5000 val2017 images, 0.32, 0.16 and 0.21 below PyTorch FP32 on the same CPU.
+- Atto, Femto and Pico have no single fastest configuration. On Atto, TorchScript FP32 and ONNX compact are tied. On Femto and Pico, OpenVINO FP32 and FP16 are tied. Medium is a four-way tie.
+- ONNX compact takes 22% to 25% less time than ONNX FP32 on all three sizes. It does not beat TorchScript FP32 on any of them, and on Femto and Pico it takes 28% and 20% more time than OpenVINO FP32. With `rfdetr_plus` 1.3.0, whose `export_cpu_onnx()` output 1.3.1 does not change, it scored 30.35, 37.45 and 41.45 AP on all 5000 val2017 images, 0.32, 0.16 and 0.21 below PyTorch FP32 on the same CPU.
 - From Small up ONNX INT8 is fastest or tied, and alone at XLarge and 2XLarge, 21.5% and 22.0% ahead of the next configuration (OpenVINO INT8) and 26.1% and 24.7% ahead of TorchScript FP32. At Nano it is 11.6% behind the fastest (OpenVINO INT8).
 - OpenVINO INT8 takes 0.86 to 1.01 times the OpenVINO FP32 time from Nano to 2XLarge, and OpenVINO FP16 0.95 to 1.25 times. The 95th percentile reaches 2.68 times the median (PyTorch TorchScript FP32, Medium), so this one shared-host run cannot order configurations inside the 5% band.
 

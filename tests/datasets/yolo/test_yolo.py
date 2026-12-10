@@ -13,9 +13,11 @@ import torch
 import yaml
 from PIL import Image
 from pycocotools.coco import COCO
+from pytest_mock import MockerFixture
 
 from rfdetr.config import KeypointTrainConfig, RFDETRKeypointPreviewConfig
-from rfdetr.datasets import build_dataset
+from rfdetr.datasets import build_dataset, yolo
+from rfdetr.datasets.io_utils import decode_image
 from rfdetr.datasets.yolo import (
     YoloDetection,
     YoloSplitUnavailableError,
@@ -28,6 +30,7 @@ from rfdetr.datasets.yolo import (
 )
 from rfdetr.detr import RFDETR
 from tests._exif import move_exif_after_pixels
+from tests._oriented_photo import write_turned_tiff
 
 
 def _write_minimal_roboflow_yolo_dataset(tmp_path: Path) -> None:
@@ -629,6 +632,31 @@ class TestYoloDetectionLazyMasks:
         assert "line 2" in message
         assert "non-finite" in message
 
+    @pytest.mark.parametrize("include_masks", [False, True])
+    def test_non_numeric_box_names_file_and_line(self, tmp_path: Path, include_masks: bool) -> None:
+        """A box coordinate that is not a number raises an error naming the label file and its line."""
+        paths = _write_yolo_detection_dataset(tmp_path, "0 0.5 0.5 0.5 0.5\n\n0 0.5 abc 0.2 0.2\n")
+
+        with pytest.raises(ValueError) as exc_info:
+            _build_yolo_dataset(paths, include_masks=include_masks)
+
+        message = str(exc_info.value)
+        assert repr(str(paths[1] / "sample.txt")) in message
+        assert "line 3" in message
+
+    def test_pose_non_numeric_box_names_file_and_line(self, tmp_path: Path) -> None:
+        """A pose row whose box coordinate is not a number raises an error naming the label file and its line."""
+        paths = _write_yolo_pose_dataset(tmp_path)
+        label = paths[1] / "sample.txt"
+        label.write_text("\n0 0.5 abc 0.5 0.5 0.25 0.25 2 0 0 0\n", encoding="utf-8")
+
+        with pytest.raises(ValueError) as exc_info:
+            _build_yolo_dataset(paths, include_keypoints=True)
+
+        message = str(exc_info.value)
+        assert repr(str(label)) in message
+        assert "line 2" in message
+
     def test_finite_out_of_bounds_box_keeps_existing_clipping(self, tmp_path: Path) -> None:
         """Finite boxes may extend beyond the image and still load."""
         paths = _write_yolo_detection_dataset(tmp_path, "\n0 0.125 0.5 0.5 0.5\n\n")
@@ -1078,6 +1106,51 @@ class TestBuildRoboflowFromYoloUltralytics:
         with pytest.raises(ValueError, match="test split declared"):
             build_roboflow_from_yolo("test", args, resolution=64)
 
+    @pytest.mark.parametrize("conventional_present", [False, True])
+    def test_declared_test_path_with_nul_raises(self, tmp_path: Path, conventional_present: bool) -> None:
+        """An invalid declared path raises instead of signaling a missing test split."""
+        self._write_yolo_dataset(
+            tmp_path,
+            images=conventional_present,
+            labels=conventional_present,
+            create_test_images_dir=conventional_present,
+            label_content="0 0.5 0.5 0.5 0.5\n",
+        )
+        (tmp_path / "data.yaml").write_text('test: "custom/\\0/images"\nnames: [person]\n', encoding="utf-8")
+        args = self._make_args(str(tmp_path))
+
+        with pytest.raises(ValueError, match="test split declared"):
+            build_roboflow_from_yolo("test", args, resolution=64)
+
+    def test_roboflow_parent_relative_test_path_builds_conventional_split(
+        self, mocker: MockerFixture, tmp_path: Path
+    ) -> None:
+        """A Roboflow ``test: ../test/images`` declaration builds the dataset from ``test/images``, as val does."""
+        mocker.patch("rfdetr.datasets.yolo.make_coco_transforms", return_value=None)
+        self._write_yolo_dataset(tmp_path, label_content="0 0.5 0.5 0.5 0.5\n")
+        (tmp_path / "data.yaml").write_text(
+            "train: ../train/images\nval: ../valid/images\ntest: ../test/images\nnames:\n  0: person\n",
+            encoding="utf-8",
+        )
+        args = self._make_args(str(tmp_path))
+
+        dataset = build_roboflow_from_yolo("test", args, resolution=64)
+
+        assert dataset.sv_dataset.get_image_info(0).image_path == str(tmp_path / "test" / "images" / "sample.png")
+
+    def test_roboflow_parent_relative_test_path_without_test_dir_signals_unavailable_split(
+        self, tmp_path: Path
+    ) -> None:
+        """A Roboflow ``test: ../test/images`` declaration with no ``test/`` directory is the val-fallback signal."""
+        (tmp_path / "data.yaml").write_text(
+            "train: ../train/images\nval: ../valid/images\ntest: ../test/images\nnames:\n  0: person\n",
+            encoding="utf-8",
+        )
+        args = self._make_args(str(tmp_path))
+
+        with pytest.raises(YoloSplitUnavailableError, match="test images directory"):
+            build_roboflow_from_yolo("test", args, resolution=64)
+
     def test_valid_test_split_builds_real_dataset(self, mocker, tmp_path: Path) -> None:
         """A non-empty labelled test split builds and preserves its sample."""
         mocker.patch("rfdetr.datasets.yolo.make_coco_transforms", return_value=None)
@@ -1352,6 +1425,21 @@ def _write_oriented_yolo_photo(tmp_path: Path, orientation: int, extension: str 
     data_file = tmp_path / "data.yaml"
     data_file.write_text("names:\n  - carton\n", encoding="utf-8")
     return image_dir, label_dir, data_file
+
+
+class TestReadImageSizeOfTurnedTiff:
+    """The size a YOLO dataset indexes a TIFF by is the size its pixels decode to, so relative labels scale right."""
+
+    @pytest.mark.parametrize("xmp_only", [False, True])
+    def test_header_size_equals_decoded_size(self, tmp_path: Path, xmp_only: bool) -> None:
+        """A TIFF turned a quarter by its orientation tag or by XMP alone reports the size it decodes to."""
+        path = tmp_path / "turned.tif"
+        write_turned_tiff(path, xmp_only=xmp_only)
+        pixels, _ = decode_image(path)
+
+        size = yolo._read_image_size(str(path))
+
+        assert size == (pixels.shape[1], pixels.shape[0])
 
 
 class TestYoloDetectionExifOrientation:

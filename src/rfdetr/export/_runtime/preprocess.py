@@ -14,6 +14,7 @@ transpose is the caller's job; this module produces NCHW.
 from __future__ import annotations
 
 import contextlib
+import os
 
 import numpy as np
 from numpy.typing import NDArray
@@ -21,9 +22,36 @@ from PIL import Image as PILImage
 
 from rfdetr.datasets._pillow_worker import to_8bit_grayscale
 from rfdetr.export._resize import _bilinear_resize_half_pixel
+from rfdetr.utilities.exif import exif_orientation, upright_image
 
 IMAGENET_MEAN: list[float] = [0.485, 0.456, 0.406]
 IMAGENET_STD: list[float] = [0.229, 0.224, 0.225]
+
+
+def load_upright_rgb(path: str | os.PathLike[str]) -> PILImage.Image:
+    """Load an image file as RGB pixels, as ``predict()`` reads the same path.
+
+    The image is turned upright for its EXIF orientation, and 16-bit grayscale pixels are scaled to 8 bits with
+    :func:`~rfdetr.datasets._pillow_worker.to_8bit_grayscale` before the RGB conversion, which on its own clips every
+    value above 255 to white.
+
+    Args:
+        path: Image file to load.
+
+    Returns:
+        The decoded RGB image, closed from its file.
+
+    Examples:
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     path = os.path.join(tmp, "gray16.png")
+        ...     PILImage.fromarray(np.full((2, 4), 32768, dtype=np.uint16)).save(path)
+        ...     load_upright_rgb(path).getpixel((0, 0))
+        (127, 127, 127)
+    """
+    with PILImage.open(path) as image:
+        upright = upright_image(image, exif_orientation(image))
+        return to_8bit_grayscale(upright).convert("RGB")
 
 
 def preprocess_to_nchw(

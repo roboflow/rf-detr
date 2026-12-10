@@ -18,6 +18,14 @@ from PIL import Image, PngImagePlugin, UnidentifiedImageError
 #: EXIF orientation tag; the parent process turns the pixels upright, so this worker only reports it.
 _ORIENTATION_TAG = 0x0112
 
+#: Most bytes of a PNG eXIf chunk stored after the pixels that are read for its orientation, the cap that
+#: ``rfdetr.utilities.exif._MAX_PNG_EXIF_BYTES`` applies in the parent process; repeated here because this script
+#: imports no ``rfdetr`` module.
+_MAX_PNG_EXIF_BYTES = 1 << 20
+
+#: Header Pillow puts before the data of a PNG eXIf chunk in ``info["exif"]``.
+_EXIF_HEADER = b"Exif\x00\x00"
+
 #: PIL mode an image is decoded to for each input channel count a dataset can supply.
 CHANNEL_MODES = {1: "L", 3: "RGB", 4: "RGBA"}
 
@@ -216,11 +224,15 @@ def main() -> None:
                 except Exception:
                     orientation = 1  # EXIF is optional metadata; an unparsable block must not stop the decode
                 rgb = convert_image(image, mode, str(source) if isinstance(source, Path) else "The image")
+                if image.format == "TIFF":
+                    # Pillow never reduces a TIFF but may turn it while loading, after its size was read above.
+                    full_width, full_height = rgb.size
                 still_png = isinstance(image, PngImagePlugin.PngImageFile) and not image.is_animated
                 if orientation is None and still_png and not read_on_open and "exif" in image.info:
                     try:
                         trailing = Image.Exif()
-                        trailing.load(image.info["exif"])
+                        # Only the first part of the chunk, as the parent process reads it without decoding the pixels.
+                        trailing.load(image.info["exif"][: len(_EXIF_HEADER) + _MAX_PNG_EXIF_BYTES])
                         orientation = trailing.get(_ORIENTATION_TAG)
                     except Exception:
                         orientation = 1
