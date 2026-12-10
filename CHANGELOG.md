@@ -8,11 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
--
+- Fixed-resolution detection training on one NVIDIA GPU can replay the complete update with `full_step_cuda_graph=True`. This captures Hungarian matching, losses, backward, clipping, AdamW and EMA for models trained at the native positional grid. ([#1831](https://github.com/roboflow/rf-detr/pull/1831))
 
 ### Changed
-
-- Fixed-resolution detection training on one NVIDIA GPU can replay the complete update with `full_step_cuda_graph=True`. This captures Hungarian matching, losses, backward, clipping, AdamW and EMA for models trained at the native positional grid. ([#1831](https://github.com/roboflow/rf-detr/pull/1831))
 
 - Every `PostProcess` result dict gains a `query_indices` tensor: the decoder query each detection row comes from. Code that iterates over all keys of those dicts sees the new key.
 

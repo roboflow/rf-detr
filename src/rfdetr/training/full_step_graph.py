@@ -61,7 +61,31 @@ class FullStepGraph:
         ema_decay: float,
         ema_tau: int,
     ) -> None:
-        """Create the runner after device placement and checkpoint restoration."""
+        """Create the runner after device placement and checkpoint restoration.
+
+        Args:
+            model: Detector on its training device. Its forward pass is compiled and recorded into the graph.
+            criterion: Native IA-BCE detection criterion. Its matcher settings define the packed loss, and its
+                ``weight_dict`` weights the summed loss.
+            optimizer: AdamW whose parameter groups and state are updated in place. Each update runs it with
+                ``fused=True``, ``capturable=True`` and the learning rates copied to the device; its ``step`` state is
+                moved to the device here.
+            clip_norm: Maximum global gradient norm. A value of 0 or less disables clipping.
+            scaler: AMP gradient scaler for FP16 loss scaling, or ``None`` when no loss scaling is used.
+            ema: Averaged copy of the model updated after every step, or ``None`` to disable the EMA. Its
+                ``n_averaged`` counter is moved to the device here.
+            ema_parameters: Live model parameters, in the order of ``ema.module.parameters()``.
+            ema_buffers: Live model buffers, in the order of ``ema.module.buffers()``. They are averaged when
+                ``ema.use_buffers`` is set and copied otherwise.
+            ema_decay: Base EMA decay.
+            ema_tau: Time constant of the decay warm-up ramp, in updates. A value of 0 or less uses ``ema_decay``
+                directly.
+
+        Raises:
+            ValueError: If the criterion's matcher is not the built-in Hungarian matcher, IA-BCE is off, or its losses
+                are not exactly labels, boxes and cardinality; or if, with an EMA, ``ema_parameters`` or
+                ``ema_buffers`` do not pair one to one with ``ema.module``.
+        """
         from rfdetr.models._captured_detection import PackedDetectionLoss
 
         self.criterion = criterion
@@ -117,6 +141,17 @@ class FullStepGraph:
 
     @torch.no_grad()
     def _update_ema(self) -> None:
+        """Advance the EMA by one update on the device, in place of the EMA callback for this step.
+
+        Without an EMA this does nothing. The decay is ``ema_decay * (1 - exp(-(n + 1) / ema_tau))``, where ``n`` is
+        ``ema.n_averaged`` before the update, when ``ema_tau`` is above 0, and ``ema_decay`` otherwise, as in
+        :class:`~rfdetr.training.callbacks.ema.RFDETREMACallback`. The first update copies the model exactly when
+        ``n_averaged`` was 0 when the runner was created, which is after checkpoint restoration. Later updates blend
+        floating tensors as ``average * decay + live * (1 - decay)`` with foreach operations; non-floating tensors are
+        blended in float32 and cast back on copy. Buffers are averaged when ``ema.use_buffers`` is set and copied on
+        every update otherwise. ``n_averaged`` is incremented on the device, so the update never reads the host and
+        can be recorded in the graph.
+        """
         if self.ema is None:
             return
         count = self.ema.n_averaged
@@ -140,6 +175,18 @@ class FullStepGraph:
         self._first_ema = False
 
     def _compute(self) -> dict[str, Tensor]:
+        """Run one model update on the staged batch buffers, with no host synchronization.
+
+        The update clears the gradients, runs the compiled forward pass and packed loss, and back-propagates the
+        weighted loss sum. With a scaler, it scales the loss, unscales the gradients and records non-finite values in
+        a device flag that the AdamW step reads. It then clips the global gradient norm when ``clip_norm`` is above
+        0, steps AdamW with the device learning rates, updates the loss scale when a scaler is set, and advances the
+        EMA. For each new batch signature it runs eagerly once as warm-up and once while the graph is recorded;
+        replay repeats the recorded kernels.
+
+        Returns:
+            The detached loss and diagnostic tensors of the packed criterion, keyed as in the eager criterion.
+        """
         self.optimizer.zero_grad(set_to_none=True)
         outputs = self._forward(self._images, self._mask)
         losses = self._loss(outputs, self._targets)

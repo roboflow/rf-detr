@@ -35,6 +35,10 @@ def pack_targets(targets: list[dict[str, Tensor]], capacity: int) -> PackedTarge
     Returns:
         Padded tensors on the input device and the exact per-image lengths.
 
+    Raises:
+        ValueError: If ``targets`` is empty, ``capacity`` is below 1, or an image has more targets than ``capacity``.
+        TypeError: If an image's labels are not int32 or int64 class indices.
+
     Examples:
         >>> target = {"boxes": torch.zeros(0, 4), "labels": torch.empty(0, dtype=torch.long)}
         >>> packed = pack_targets([target], 2)
@@ -95,7 +99,15 @@ class PackedDetectionLoss:
     """Evaluate all independently supervised detection exits without transferring indices to the host."""
 
     def __init__(self, criterion: SetCriterion) -> None:
-        """Read the matcher, focal exponent, group count and denominator settings from the live criterion."""
+        """Read the matcher, focal exponent, group count and denominator settings from the live criterion.
+
+        Args:
+            criterion: Detection criterion whose matcher and loss settings the packed loss reproduces.
+
+        Raises:
+            ValueError: If the matcher is not the built-in Hungarian matcher, IA-BCE is off, or the losses are not
+                exactly labels, boxes and cardinality.
+        """
         if (
             type(criterion.matcher) is not HungarianMatcher
             or not criterion.ia_bce_loss
