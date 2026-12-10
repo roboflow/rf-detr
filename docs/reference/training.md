@@ -35,6 +35,7 @@ This page documents the training primitives that power RF-DETR. For a narrative 
       members:
         - __init__
         - setup
+        - build_train_sampler
         - train_dataloader
         - val_dataloader
         - test_dataloader

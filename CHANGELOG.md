@@ -32,7 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - When eligible classes have no valid per-class AP, the console summary heads the gated column `mAP all (no valid AP)` instead of `mAP all (N≥k unmet)`, which blamed a support floor that was met. The matching warning no longer guesses "no detections?".
 
-- Resuming from a checkpoint whose recorded `lr_vit_layer_decay` or `lr_component_decay` the config now refuses (a decay of `0` or below, accepted before 1.13) raises a `ValueError` naming the setting, instead of training with zero or negative encoder learning rates. Pass the setting explicitly when resuming to replace the recorded value.
+- Resuming from a checkpoint whose recorded `lr_vit_layer_decay` or `lr_component_decay` the config now refuses (an `lr_vit_layer_decay` of `0` or below, or a negative `lr_component_decay`, both accepted before 1.13) raises a `ValueError` naming the setting, instead of training with zero or negative encoder learning rates. Pass the setting explicitly when resuming to replace the recorded value.
 
 - When every validation epoch of a run falls inside `skip_best_epochs`, `BestModelCallback` keeps an existing `checkpoint_best_ema.pth` instead of overwriting it with the final EMA weights, and promotes no `checkpoint_best_total.pth` (so the end-of-fit test is skipped with a warning), as the regular track already did. A resumed run could lose the best EMA checkpoint of its earlier epochs this way. A run with an eligible epoch that scored zero still backfills and promotes its final EMA weights.
 
