@@ -327,14 +327,14 @@ A bare `trainer.validate(module, datamodule)` call like this configures no optim
 ### Inference with the data pipeline
 
 ```python
-predictions = trainer.predict(module, dataloaders=datamodule.val_dataloader())
+predictions = trainer.predict(module, datamodule=datamodule)
 ```
 
-Calls `module.predict_step` on every batch and returns a list of postprocessed detection results. Pass any `DataLoader` instance — `datamodule.val_dataloader()`, `datamodule.test_dataloader()`, or a custom loader — as the `dataloaders` argument. This is useful for offline evaluation or generating submission files.
+Calls `module.predict_step` on every batch of `datamodule.predict_dataloader()`, which reads the validation split, and returns a list of postprocessed detection results. This is useful for offline evaluation or generating submission files. To predict on other data, pass a `DataLoader` as the `dataloaders` argument instead.
 
-!!! note "predict_dataloader not implemented"
+!!! note "Predicting on several GPUs"
 
-    `RFDETRDataModule` does not define a `predict_dataloader()` method, so `trainer.predict(module, datamodule)` will raise an error. Always pass a dataloader explicitly via the `dataloaders=` argument.
+    With `Trainer(use_distributed_sampler=False)`, pass the datamodule as above. A loader taken from `datamodule.val_dataloader()` or `datamodule.test_dataloader()` can then repeat images across ranks, so its predictions can contain duplicates.
 
 ---
 
