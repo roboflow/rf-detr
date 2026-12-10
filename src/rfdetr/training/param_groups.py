@@ -14,6 +14,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any, cast
 
 from deprecate import TargetMode, deprecated
+from pydantic import ValidationError
 from torch import Tensor, nn
 from torch.optim import Optimizer
 from torch.optim.lr_scheduler import ChainedScheduler, LRScheduler, ReduceLROnPlateau, SequentialLR
@@ -344,7 +345,8 @@ def _resolve_resumed_param_group_settings(
     A setting in :data:`_PARAM_GROUP_SETTINGS` that the caller left out takes the value recorded in the checkpoint's
     ``args``, and one they set keeps their value; :func:`_explicit_param_group_settings` tells the two apart. A
     checkpoint without ``args`` (a ``last.ckpt`` written before rfdetr 1.11.1) records nothing to take, so the config
-    is returned as it is.
+    is returned as it is. A taken value is validated like one the caller passes, so a checkpoint from a version that
+    accepted it (``lr_vit_layer_decay <= 0`` before rfdetr 1.13) is refused rather than trained with.
 
     Args:
         train_config: Config of the resumed run.
@@ -354,6 +356,10 @@ def _resolve_resumed_param_group_settings(
         ``(resolved, restored, overridden)``: the config to train with, whose ``model_fields_set`` leaves out what it
         took from the checkpoint; the settings taken from the checkpoint; and ``{name: (recorded, set)}`` for each
         setting the caller set to a value other than the recorded one.
+
+    Raises:
+        ValueError: If a value taken from the checkpoint fails the config's validation; passing that setting
+            explicitly replaces it.
 
     Examples:
         >>> config = TrainConfig(dataset_dir="data", lr=1e-5)
@@ -373,7 +379,17 @@ def _resolve_resumed_param_group_settings(
         for name in _PARAM_GROUP_SETTINGS
         if name in recorded and name in explicit and recorded[name] != getattr(train_config, name)
     }
-    resolved = train_config.model_copy(update=restored)
+    # Assigned one by one rather than through model_copy(update=...), which skips validation.
+    resolved = train_config.model_copy()
+    for name, value in restored.items():
+        try:
+            setattr(resolved, name, value)
+        except ValidationError as error:
+            reason = "; ".join(detail["msg"] for detail in error.errors())
+            raise ValueError(
+                f"The resumed checkpoint records {name}={value!r}, which the training config refuses ({reason}). "
+                f"Pass {name} explicitly when resuming to replace the recorded value."
+            ) from error
     # The caller did not set these; same convention as RFDETR.from_checkpoint's checkpoint-derived num_classes.
     resolved.model_fields_set.difference_update(restored)
     return resolved, restored, overridden

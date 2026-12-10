@@ -173,6 +173,22 @@ model.train(
 )
 ```
 
+### Keep the channel count
+
+Each top-level entry of `aug_config` must return an image with as many channels as it received, or training raises a `ValueError` that names the transform. For example, `ToGray` with `num_output_channels=1` followed by `ToRGB` fails as two separate entries. Put both inside one `Sequential` entry, so that only its final output is checked:
+
+```python
+aug_config = {
+    "Sequential": {
+        "transforms": [
+            {"ToGray": {"num_output_channels": 1, "p": 1.0}},
+            {"ToRGB": {"p": 1.0}},
+        ],
+        "p": 0.1,
+    },
+}
+```
+
 ## Reference
 
 - [Albumentations docs](https://albumentations.ai/docs/)

@@ -158,6 +158,34 @@ class TestGtBoxes:
         valid[0, :3] = True
         assert not panoptic.gt_boxes(joints, valid, camera)[1][0]
 
+    @pytest.fixture
+    def pinhole(self) -> Camera:
+        """A distortion-free camera at the origin looking along world ``+z``, with its principal point mid-image.
+
+        Examples:
+            A pytest fixture, injected by name, so the example is skipped.
+
+            >>> pinhole  # doctest: +SKIP
+        """
+        intrinsics = np.array([[1400.0, 0.0, 960.0], [0.0, 1400.0, 540.0], [0.0, 0.0, 1.0]])
+        return Camera(intrinsics, np.zeros(5), np.eye(3), np.zeros(3))
+
+    @pytest.mark.parametrize("depth", [0.0, -2.0])
+    def test_joints_on_or_behind_camera_are_not_in_view(self, pinhole: Camera, depth: float) -> None:
+        """Four joints on or behind the camera plane whose projections land mid-image do not put a person in view."""
+        joints = np.array([[[-0.2, -0.2, depth], [0.2, -0.2, depth], [-0.2, 0.2, depth], [0.2, 0.2, depth]]])
+        assert not panoptic.gt_boxes(joints, np.ones((1, 4), bool), pinhole)[1][0]
+
+    def test_box_ignores_joints_behind_camera(self, pinhole: Camera) -> None:
+        """A person straddling the camera plane stays in view, and only the joints in front of it shape the box."""
+        front = np.array([[-0.2, -0.2, 2.0], [0.2, -0.2, 2.0], [-0.2, 0.2, 2.0], [0.2, 0.2, 2.0]])
+        # Behind the camera, these four joints still project inside the image, far from the joints in front.
+        behind = np.array([[1.0, 0.6, -2.0], [1.0, -0.6, -2.0], [-1.0, 0.6, -2.0], [-1.0, -0.6, -2.0]])
+        boxes, in_view = panoptic.gt_boxes(np.concatenate((front, behind))[None], np.ones((1, 8), bool), pinhole)
+        front_boxes, _ = panoptic.gt_boxes(front[None], np.ones((1, 4), bool), pinhole)
+        assert in_view[0]
+        np.testing.assert_allclose(boxes, front_boxes)
+
 
 class TestMatchBoxes:
     """Pairing detected boxes with ground-truth boxes."""
@@ -250,6 +278,19 @@ class TestVideo:
         capture.release.assert_called_once_with()
         assert index == 4 and rgb.dtype == np.uint8 and rgb.flags.c_contiguous
         np.testing.assert_array_equal(rgb, [[[3, 2, 1], [6, 5, 4]]])
+
+    def test_frame_that_fails_to_decode_raises_and_closes_reader(self, mocker: MockerFixture) -> None:
+        """A grabbed frame that OpenCV cannot retrieve raises an error naming it, and the capture is released once."""
+        import cv2
+
+        capture = mocker.Mock(spec=cv2.VideoCapture)
+        capture.isOpened.return_value = True
+        capture.grab.return_value = True
+        capture.retrieve.return_value = (False, None)
+        mocker.patch.object(cv2, "VideoCapture", autospec=True, return_value=capture)
+        with pytest.raises(ValueError, match="cannot decode frame 4 of clip.avi"):
+            list(panoptic.read_frames("clip.avi", [4]))
+        capture.release.assert_called_once_with()
 
     def test_predict_people_stacks_detections_of_every_wanted_frame(self, video: Path, mocker: MockerFixture) -> None:
         """Detections from every wanted frame are stacked into one set of arrays, and the model gets the threshold."""

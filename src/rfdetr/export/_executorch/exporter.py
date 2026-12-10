@@ -114,6 +114,9 @@ _TENSORRT_HINT = (
 # pins an older one, so the two extras do not share an environment.
 _TENSORRT_RUNTIME_MODULE = "torch_tensorrt_executorch_runtime"
 _TENSORRT_MIN_EXECUTORCH: tuple[int, int] = (1, 6)
+# TensorRT 11.4, which Torch-TensorRT 2.15 installs, builds attention with a layer that GPUs older than Ampere (a Turing
+# T4 is 7.5) reject, so the engine build fails there, after the forward pass and the compilation.
+_TENSORRT_MIN_COMPUTE_CAPABILITY: tuple[int, int] = (8, 0)
 _TENSORRT_PARTIAL_CONVERSION_HINT = (
     "Torch-TensorRT could not convert every op of this model to TensorRT ({reason}). An ExecuTorch TensorRT export "
     "must hold the whole graph in one TensorRT engine, so a model it converts only in part is refused instead of "
@@ -542,15 +545,19 @@ class ExecuTorchExporter(Exporter[ExecutorchConfig]):
         from executorch.exir import to_edge_transform_and_lower  # noqa: F401
 
     def check_environment(self) -> None:
-        """Refuse a TensorRT export without Torch-TensorRT's ExecuTorch integration or a CUDA device.
+        """Refuse a TensorRT export without Torch-TensorRT's ExecuTorch integration or an Ampere or newer CUDA device.
 
         Torch-TensorRT ships outside ``executorch`` and builds its engine on the current CUDA device, so the
-        ``tensorrt`` backend cannot export without both. The other backends lower on the CPU and need nothing here.
+        ``tensorrt`` backend cannot export without both, and that device must have compute capability 8.0 or higher:
+        the TensorRT release Torch-TensorRT installs builds attention with a layer older GPUs reject.
+        :meth:`rfdetr.detr.RFDETR.export` makes the model's CUDA device current around this check. The other backends
+        lower on the CPU and need nothing here.
 
         Raises:
             ImportError: If the backend is ``tensorrt`` and Torch-TensorRT, its ExecuTorch delegate package, or an
                 ``executorch`` release new enough for it is not installed.
-            RuntimeError: If the backend is ``tensorrt`` and no CUDA device is available.
+            RuntimeError: If the backend is ``tensorrt`` and no CUDA device is available, or the current one is older
+                than Ampere (compute capability below 8.0).
         """
         if self._resolve_backend() != "tensorrt":
             return
@@ -559,6 +566,14 @@ class ExecuTorchExporter(Exporter[ExecutorchConfig]):
         _check_tensorrt_executorch_integration()
         if not torch.cuda.is_available():
             raise RuntimeError("ExecuTorch TensorRT export requires an available CUDA device.")
+        capability = tuple(torch.cuda.get_device_capability(torch.cuda.current_device()))
+        if capability < _TENSORRT_MIN_COMPUTE_CAPABILITY:
+            raise RuntimeError(
+                "ExecuTorch TensorRT export requires an NVIDIA Ampere or newer GPU (compute capability 8.0 or higher), "
+                f"but the current CUDA device has compute capability {capability[0]}.{capability[1]}: the TensorRT "
+                "release Torch-TensorRT installs builds attention with a layer older GPUs reject. Export on an Ampere "
+                "or newer GPU, or use format='tensorrt' or backend='xnnpack' instead."
+            )
 
     def _prepare_output_dir(self) -> Path:
         """Create and return the configured output directory.

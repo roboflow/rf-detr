@@ -43,6 +43,10 @@ sleep = pytest.fixture(autouse=True)(_patch_retry_sleep)
 # The datasets of this module hold three PNG images, which its tests overwrite by file name.
 _write_coco_dataset = partial(_write_coco_dataset, extension="png", num_images=3)
 
+#: A process pixel limit below every test image here (4 x 4 at least), so that ``max_image_pixels=10_000`` sends their
+#: decode to the separate Pillow process; an image within the process limit is decoded in this process.
+_WORKER_PROCESS_LIMIT = 10
+
 
 def _png_chunk(kind: bytes, data: bytes) -> bytes:
     """Return one PNG chunk: data length, chunk type, data and CRC.
@@ -145,7 +149,7 @@ class TestBrokenPngChunk:
 
     def test_decoder_process_raises_os_error(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """A per-decode limit above the process limit decodes in a separate process, which must raise the same type."""
-        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1_000)
+        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", _WORKER_PROCESS_LIMIT)
         path = tmp_path / "broken.png"
         path.write_bytes(_broken_png(_cut_inside_second_chunk_header))
 
@@ -169,7 +173,7 @@ class TestBrokenPngChunk:
         self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, error_name: str, expected: type[OSError]
     ) -> None:
         """A decoder-process error named after an OSError type is raised again as that type."""
-        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1_000)
+        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", _WORKER_PROCESS_LIMIT)
         response = json.dumps({"error": error_name, "message": "worker failure"}).encode("utf-8") + b"\n"
         mocker.patch.object(
             io_utils.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout=response, stderr=b"")
@@ -185,7 +189,7 @@ class TestBrokenPngChunk:
         self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, error_name: str
     ) -> None:
         """Only ``OSError`` types are restored by name; any other name, built-in or not, stays a ``RuntimeError``."""
-        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1_000)
+        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", _WORKER_PROCESS_LIMIT)
         response = json.dumps({"error": error_name, "message": "worker failure"}).encode("utf-8") + b"\n"
         mocker.patch.object(
             io_utils.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout=response, stderr=b"")
@@ -197,8 +201,8 @@ class TestBrokenPngChunk:
     def test_decoder_process_substitutes_directory_in_place_of_image(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The decoder process opens a non-RGB read itself, so its ``IsADirectoryError`` must reach the substitution."""
-        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1_000)
+        """Under a raised pixel limit, the ``IsADirectoryError`` of a directory in place of an image is substituted."""
+        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", _WORKER_PROCESS_LIMIT)
         paths = [tmp_path / "directory.png", tmp_path / "image.png"]
         paths[0].mkdir()
         Image.new("L", (4, 4)).save(paths[1])
@@ -450,8 +454,8 @@ class TestShortPhysChunk:
     def test_decoder_process_raises_os_error(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, after_idat: bool
     ) -> None:
-        """The separate decoder process also raises OSError for a too-short pHYs chunk."""
-        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1_000)
+        """Under a raised pixel limit a too-short pHYs chunk raises OSError, from the header or the worker process."""
+        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", _WORKER_PROCESS_LIMIT)
         path = tmp_path / "short-phys.png"
         path.write_bytes(_short_phys_png(after_idat))
 
@@ -474,7 +478,7 @@ class TestShortPhysChunk:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, after_idat: bool
     ) -> None:
         """In the separate decoder process, an image with a too-short pHYs chunk is replaced by the next image."""
-        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1_000)
+        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", _WORKER_PROCESS_LIMIT)
         paths = [tmp_path / "short-phys.png", tmp_path / "image.png"]
         paths[0].write_bytes(_short_phys_png(after_idat))
         Image.new("RGB", (4, 4)).save(paths[1])
@@ -555,7 +559,7 @@ class TestProcessResourceError:
         self, tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """If the decoder process cannot start because of a resource limit, that error is raised."""
-        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1_000)
+        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", _WORKER_PROCESS_LIMIT)
         error = OSError(errno.EMFILE, "Too many open files")
         mocker.patch.object(io_utils.subprocess, "run", side_effect=error)
         paths = [tmp_path / "image0.png", tmp_path / "image1.png"]
@@ -573,7 +577,7 @@ class TestProcessResourceError:
         self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """An OSError from the decoder process keeps its errno."""
-        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1_000)
+        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", _WORKER_PROCESS_LIMIT)
         header = {"error": "OSError", "message": "Too many open files in system", "errno": errno.ENFILE}
         response = json.dumps(header).encode("utf-8") + b"\n"
         mocker.patch.object(
@@ -585,11 +589,12 @@ class TestProcessResourceError:
 
         assert raised.value.errno == errno.ENFILE
 
-    def test_decoder_process_reports_errno(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """The worker sends the errno of its own error, here from opening a missing file, back with the message."""
-        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1_000)
+    def test_decoder_process_reports_errno(self, tmp_path: Path) -> None:
+        """The worker sends the errno of its own error, here from opening a missing file, back with the message.
 
+        The worker is called directly: through ``decode_pil_image`` the header read in this process fails first.
+        """
         with pytest.raises(OSError) as raised:
-            decode_pil_image(tmp_path / "missing.png", max_image_pixels=10_000, num_channels=1)
+            io_utils._decode_in_worker_process(tmp_path / "missing.png", None, 10_000, "L", warned=False)
 
         assert raised.value.errno == errno.ENOENT
