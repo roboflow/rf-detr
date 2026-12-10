@@ -585,6 +585,18 @@ class TestLoadPretrainWeightsKeypointClassRows(_PatchWeightsIO):
 
         assert names == ["athlete"]
 
+    def test_names_per_row_past_short_schema_follow_rows(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A ``[0, 17]`` checkpoint with three class rows keeps all three names when loaded as ``[17, 0, 0]``."""
+        _, names = self._load(monkeypatch, [0, 17], 4, [17, 0, 0], 3, class_names=["box", "person", "dog"])
+
+        assert names == ["person", "box", "dog"]
+
+    def test_box_only_class_keeps_name_in_background_first_schema(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A ``[17, 0]`` checkpoint loaded as ``[0, 17]`` names the box-only class as well as the person."""
+        _, names = self._load(monkeypatch, [17, 0], 3, [0, 17], 2, class_names=["person", "box"])
+
+        assert names == ["box", "person"]
+
     def test_class_names_dropped_when_their_count_fits_no_layout(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """A background-first name list neither one per class with keypoints nor one per row returns no names.
 

@@ -455,53 +455,69 @@ def _class_rows_for_keypoint_schema(
 
 
 def _reorder_class_names(
-    class_names: list[str], order: list[int], checkpoint_schema: list[int], configured_schema: list[int]
+    class_names: list[str],
+    order: list[int],
+    checkpoint_schema: list[int],
+    configured_schema: list[int],
+    checkpoint_rows: int,
 ) -> list[str]:
     """Return *class_names* for the classes of the class head after its rows were reordered.
 
     Names follow the convention :func:`rfdetr.utilities.class_names.class_id_to_name` reads: a background-first schema
-    such as ``[0, 17]`` has one name per class with keypoints, every other schema one name per row from row 0. Training
-    without ``class_names`` stores the dataset's names one per row even for a background-first schema, ``""`` for a row
-    no category uses, so a background-first checkpoint is read by the length of its list: as long as its classes with
-    keypoints, one name each; as long as its schema, one name per row; any other length is ambiguous.
+    such as ``[0, 17]`` has one name per class with keypoints or one name per slot of the schema, every other schema one
+    name per row from row 0. Training without ``class_names`` stores the dataset's names one per row even for a
+    background-first schema, ``""`` for a row no category uses, so a background-first checkpoint is read by the length
+    of its list: as long as its classes with keypoints, one name each; as long as its schema, or as its class rows when
+    the head is wider than the schema, one name per row; any other length is ambiguous.
 
     Args:
         class_names: Class names of the checkpoint.
         order: For each row of the new head, the checkpoint row it takes.
         checkpoint_schema: ``num_keypoints_per_class`` of the checkpoint.
         configured_schema: ``num_keypoints_per_class`` of the model.
+        checkpoint_rows: Rows in the checkpoint's class head, the no-object row included.
 
     Returns:
         Names for the configured classes, in the configured schema's convention and no more of them than the checkpoint
-        had; an empty list when the checkpoint's list is ambiguous or a class takes a row without a name, since the name
-        of that class is unknown.
+        had. A background-first schema gets one name per slot when every slot takes a row with a name, so a box-only
+        class keeps its own, and one name per class with keypoints otherwise. An empty list when the checkpoint's list
+        is ambiguous or a class takes a row without a name, since the name of that class is unknown.
 
     Examples:
-        >>> _reorder_class_names(["a", "b", "c"], [0, 2, 1, 3], [17, 0, 4], [17, 4, 0])
+        >>> _reorder_class_names(["a", "b", "c"], [0, 2, 1, 3], [17, 0, 4], [17, 4, 0], 4)
         ['a', 'c', 'b']
-        >>> _reorder_class_names(["person"], [1, 0], [0, 17], [17])
+        >>> _reorder_class_names(["person"], [1, 0], [0, 17], [17], 2)
         ['person']
-        >>> _reorder_class_names(["", "person"], [1, 0], [0, 17], [17])
+        >>> _reorder_class_names(["", "person"], [1, 0], [0, 17], [17], 2)
         ['person']
-        >>> _reorder_class_names(["person"], [1, 0], [17], [0, 17])
+        >>> _reorder_class_names(["box", "person", "dog"], [1, 0, 2, 3], [0, 17], [17, 0, 0], 4)
+        ['person', 'box', 'dog']
+        >>> _reorder_class_names(["person"], [1, 0], [17], [0, 17], 2)
         ['person']
-        >>> _reorder_class_names(["person"], [1, 2, 0], [0, 17, 4], [17, 4])
+        >>> _reorder_class_names(["person", "box"], [1, 0, 2], [17, 0], [0, 17], 3)
+        ['box', 'person']
+        >>> _reorder_class_names(["person"], [1, 2, 0], [0, 17, 4], [17, 4], 3)
         []
-        >>> _reorder_class_names(["person"], [1, 0, 0], [17], [17, 0])
+        >>> _reorder_class_names(["person"], [1, 0, 0], [17], [17, 0], 2)
         []
     """
     checkpoint_active = [row for row, count in enumerate(checkpoint_schema) if count > 0]
-    if not _is_bg_first_schema(checkpoint_schema) or len(class_names) == len(checkpoint_schema):
+    # One row past the classes holds the no-object logits.
+    names_every_row = len(class_names) == len(checkpoint_schema) or (
+        len(class_names) == checkpoint_rows - 1 > len(checkpoint_schema)
+    )
+    if not _is_bg_first_schema(checkpoint_schema) or names_every_row:
         names_by_row = dict(enumerate(class_names))
     elif len(class_names) == len(checkpoint_active):
         names_by_row = dict(zip(checkpoint_active, class_names))
     else:
         return []
+    class_rows = list(range(len(order) - 1))
     if _is_bg_first_schema(configured_schema):
+        slots = order[: len(configured_schema)]
+        if len(configured_schema) <= len(class_rows) and all(row in names_by_row for row in slots):
+            return [names_by_row[row] for row in slots]
         class_rows = [row for row, count in enumerate(configured_schema) if count > 0]
-    else:
-        # One row past the classes holds the no-object logits.
-        class_rows = list(range(len(order) - 1))
     taken = [order[row] for row in class_rows[: len(class_names)]]
     if any(row not in names_by_row for row in taken):
         return []
@@ -952,7 +968,11 @@ def load_pretrain_weights(
     if class_rows is not None and class_rows != list(range(checkpoint_num_classes)):
         nn_model.reorder_detection_head(class_rows)
         class_names = _reorder_class_names(
-            class_names, class_rows, checkpoint_keypoint_schema or [], configured_keypoint_schema
+            class_names,
+            class_rows,
+            checkpoint_keypoint_schema or [],
+            configured_keypoint_schema,
+            checkpoint_num_classes,
         )
     elif head_rows != checkpoint_num_classes:
         nn_model.reinitialize_detection_head(head_rows)
