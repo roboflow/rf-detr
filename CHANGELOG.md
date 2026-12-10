@@ -76,6 +76,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The windowed DINOv2 attention's fallback warning for `output_attentions=True` no longer advises `set_attn_implementation("eager")`, which the backbone RF-DETR builds lacks, or an `attn_implementation=` keyword the config rejects; it names the `config._attn_implementation` attribute. The `hidden_act` docstring no longer lists `"relu"`, `"selu"` and `"gelu_new"`, which raise `ValueError` since 1.13.0.
 
+- Re-exporting to the same filename no longer leaves the earlier export's `<artifact>.rfdetr.json` behind when the new metadata cannot be captured or published, so loading with `RFDETRInference(..., metadata=...)` works instead of failing with "Metadata digest does not match artifact".
+
+- `RFDETR.export(format="tensorrt", trt_hardware_compatibility="ampere_plus")` checks the GPU the model is on, not the current CUDA device, so a host with mixed GPUs is no longer refused, or accepted, for the wrong GPU.
+
+- `RFDETR.export(format="executorch", backend="tensorrt")` refuses a GPU older than Ampere (compute capability below 8.0) before the forward pass, instead of failing inside the TensorRT engine build.
+
+- The ONNX CPU runtime falls back to `os.cpu_count()` when the process affinity query fails, instead of failing to load.
+
 ## [1.13.1] — 2026-12-08
 
 ### Changed
