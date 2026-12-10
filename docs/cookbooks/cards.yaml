@@ -22,7 +22,7 @@ cards:
     labels: [INFERENCE, LATENCY, COCO2017]
     version: v1.13.0
     author: Borda
-    description: "Run shifted and zoomed test-time augmentation views for every model size on full COCO val2017, and plot box AP against latency per image to see when extra views pay and when a larger model is the better choice."
+    description: "Run shifted and zoomed test-time augmentation views for every released detection size (the Plus sizes after you accept their license) on full COCO val2017, and plot box AP against latency per image to see when extra views pay and when a larger model is the better choice."
   - href: multi-source-rf100vl/
     name: "Train on RF100-VL sources with size-balanced weights"
     labels: [TRAINING, PYTORCH LIGHTNING]
@@ -36,11 +36,11 @@ cards:
     author: Borda
     description: "Score every pretrained checkpoint on COCO val2017 through RFDETRInference.predict with eager PyTorch FP32 on any device and static TensorRT FP16 and INT8 engines on CUDA, and save one row per run with its provenance, ready to copy into the Run pages."
   - href: measure-latency/
-    name: "Find the Fastest RF-DETR Configuration on Your GPU"
+    name: "Find the Fastest RF-DETR Configuration on Your Hardware"
     labels: [INFERENCE, LATENCY, COCO2017, CUDA]
     version: v1.13.0
     author: Borda
-    description: "Time every pretrained checkpoint at batch 1 through RFDETRInference.predict with PyTorch FP16 and static TensorRT FP16 and INT8 engines, each with and without CUDA graph replay, and keep the fastest configuration per model for your GPU."
+    description: "Time every pretrained checkpoint, the Plus models only once you accept their license, at batch 1 through RFDETRInference.predict with PyTorch FP16 replayed as a CUDA graph and static TensorRT FP16 and INT8 engines, each engine with and without CUDA graph replay, and keep the fastest configuration per model for your GPU."
   - href: per-class-confidence-thresholds/
     name: "Per-Class Confidence Thresholds"
     labels: [INFERENCE]

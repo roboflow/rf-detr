@@ -132,7 +132,7 @@ train_config = TrainConfig(
 train_config = TrainConfig(..., lr_scheduler=functools.partial(torch.optim.lr_scheduler.StepLR, step_size=30))
 ```
 
-With `warmup_epochs > 0`, an explicit scheduler is automatically prepended with a linear warmup ramp via `SequentialLR` (managed presets bake warmup into their own schedule). `ReduceLROnPlateau` is special: it cannot be warmup-wrapped, always steps once per epoch, and reads the metric named by `lr_scheduler_monitor` (default `"val/loss"`). The default `compute_val_loss="auto"` preserves `val/loss` when that monitor is used. Use `lr_scheduler_interval="epoch"` to step other explicit schedulers per epoch instead of per optimizer step.
+With `warmup_epochs > 0`, an explicit scheduler is automatically prepended with a linear warmup ramp via `SequentialLR` (managed presets bake warmup into their own schedule). The ramp steps at the scheduler's cadence: with `lr_scheduler_interval="epoch"` it lasts `warmup_epochs` rounded up to whole epochs and needs at least two, so a `warmup_epochs` of 1 or less is skipped with a warning. `ReduceLROnPlateau` is special: it cannot be warmup-wrapped, always steps once per epoch, and reads the metric named by `lr_scheduler_monitor` (default `"val/loss"`). The default `compute_val_loss="auto"` preserves `val/loss` when that monitor is used. Use `lr_scheduler_interval="epoch"` to step other explicit schedulers per epoch instead of per optimizer step.
 
 See [Training parameters — scheduler](training-parameters.md#scheduler-and-regularization) for the full parameter reference.
 
@@ -210,6 +210,8 @@ A source that runs out of samples part-way through an epoch is reshuffled and re
     ```python
     trainer = build_trainer(train_config, model_config, use_distributed_sampler=False)
     ```
+
+    The flag applies to every loader, so Lightning no longer shards validation, test and predict either. `RFDETRDataModule` gives those loaders a non-shuffling distributed sampler itself in that case, so each rank still evaluates only its share of the split. Prediction repeats no image to even out the shards.
 
 Lightning only auto-calls `set_epoch` on a sampler it owns (`dataloader.sampler` / `dataloader.batch_sampler.sampler`), and `WeightedMultiSourceBatchSampler` has no `.sampler` attribute — but `train_dataloader` stores whatever `build_train_sampler` returns on the public `self.train_batch_sampler` attribute, and `RFDETRModelModule.on_train_epoch_start` forwards `set_epoch` to it every epoch automatically. No `RFDETRModelModule` subclass or manual wiring needed; just use `RFDETRModelModule` as-is.
 
@@ -325,14 +327,14 @@ A bare `trainer.validate(module, datamodule)` call like this configures no optim
 ### Inference with the data pipeline
 
 ```python
-predictions = trainer.predict(module, dataloaders=datamodule.val_dataloader())
+predictions = trainer.predict(module, datamodule=datamodule)
 ```
 
-Calls `module.predict_step` on every batch and returns a list of postprocessed detection results. Pass any `DataLoader` instance — `datamodule.val_dataloader()`, `datamodule.test_dataloader()`, or a custom loader — as the `dataloaders` argument. This is useful for offline evaluation or generating submission files.
+Calls `module.predict_step` on every batch of `datamodule.predict_dataloader()`, which reads the validation split, and returns a list of postprocessed detection results. This is useful for offline evaluation or generating submission files. To predict on other data, pass a `DataLoader` as the `dataloaders` argument instead.
 
-!!! note "predict_dataloader not implemented"
+!!! note "Predicting on several GPUs"
 
-    `RFDETRDataModule` does not define a `predict_dataloader()` method, so `trainer.predict(module, datamodule)` will raise an error. Always pass a dataloader explicitly via the `dataloaders=` argument.
+    With `Trainer(use_distributed_sampler=False)`, pass the datamodule as above. A loader taken from `datamodule.val_dataloader()` or `datamodule.test_dataloader()` can then repeat images across ranks, so its predictions can contain duplicates.
 
 ---
 

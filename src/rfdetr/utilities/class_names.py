@@ -44,7 +44,8 @@ def class_id_to_name(
     """Map model class IDs to names for COCO, keypoint, and regular models.
 
     Args:
-        class_names: Names for active classes in model order.
+        class_names: Names for active classes in model order. A background-first keypoint schema also takes one name per
+            slot, as training without ``class_names`` stores them, ``""`` for a slot no category uses.
         num_classes: Number of logit slots in the model.
         num_keypoints_per_class: Keypoint counts for each model slot.
 
@@ -56,6 +57,8 @@ def class_id_to_name(
         {0: 'cat', 1: 'dog'}
         >>> class_id_to_name(["person"], 2, [0, 17])
         {1: 'person'}
+        >>> class_id_to_name(["", "person"], 2, [0, 17])
+        {0: '', 1: 'person'}
         >>> class_id_to_name(COCO_CLASS_NAMES, 90, [])[18]
         'dog'
     """
@@ -65,7 +68,8 @@ def class_id_to_name(
             for index, category_id in enumerate(COCO_CLASSES)
             if index < len(class_names)
         }
-    if _is_bg_first_schema(num_keypoints_per_class):
+    # A list as long as the schema names every slot, the background one included.
+    if _is_bg_first_schema(num_keypoints_per_class) and len(class_names) != len(num_keypoints_per_class):
         active_slots = [slot for slot, count in enumerate(num_keypoints_per_class) if count > 0]
         return {slot: class_names[index] for index, slot in enumerate(active_slots) if index < len(class_names)}
     return dict(enumerate(class_names))

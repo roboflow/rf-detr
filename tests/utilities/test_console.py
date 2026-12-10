@@ -151,6 +151,13 @@ class TestRenderOverallMerged:
         assert unexpected not in result
         assert len({len(line) for line in result.splitlines()[1:]}) == 1
 
+    def test_fallback_without_valid_ap_does_not_blame_support_floor(self) -> None:
+        """Eligible classes without a valid AP get their own header, not the 'N≥k unmet' one."""
+        overall = {**_minimal_overall(), "gated mAP 50:95": 0.4, "gated applied": 0.0, "gated no valid AP": 1.0}
+        result = _render_overall_merged("Val", overall, 500, min_class_support=10)
+        assert "mAP all (no valid AP)" in result
+        assert "unmet" not in result
+
     @pytest.mark.parametrize(
         ("extra", "expected", "unexpected"),
         [

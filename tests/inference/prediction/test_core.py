@@ -1209,6 +1209,16 @@ class TestCopyRowsToCpuOnce:
 class TestCopyResultsToCpuOnce:
     """A batch's detection rows cross to the host in one copy and keep each tensor's own dtype."""
 
+    @pytest.mark.parametrize(("with_masks", "expected"), [(False, True), (True, False)])
+    def test_postprocess_box_rows_qualify_for_batched_copy(self, with_masks: bool, expected: bool) -> None:
+        """A box-only PostProcess result, query indices included, takes the batched copy; a mask result does not."""
+        outputs = {"pred_logits": torch.zeros(1, 3, 2), "pred_boxes": torch.full((1, 3, 4), 0.5)}
+        if with_masks:
+            outputs["pred_masks"] = torch.zeros(1, 3, 4, 4)
+        result = PostProcess(num_select=2)(outputs, torch.tensor([[8, 8]]))[0]
+
+        assert core._has_only_box_rows(result) is expected
+
     @pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.bfloat16, torch.float64])
     def test_matches_separate_copies(self, dtype: torch.dtype) -> None:
         """Values, dtypes and contiguity equal separate ``.cpu()`` copies, for images with and without rows.

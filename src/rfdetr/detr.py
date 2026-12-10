@@ -262,6 +262,12 @@ _MODULE_MOVE_LOCKS: WeakKeyDictionary[Any, threading.Lock] = WeakKeyDictionary()
 #: instead of silently ignoring them as other unknown keyword arguments.
 _SOURCE_PREDICT_OPTIONS = frozenset({"stream", "batch", "vid_stride", "stream_buffer"})
 
+#: Strategies whose ranks can agree on one ``batch_size="auto"`` value inside Lightning setup. A multi-GPU run with any
+#: other strategy is sized by the launching process before its workers start, without coordinating the ranks.
+_COORDINATED_AUTO_BATCH_STRATEGIES = frozenset(
+    {"auto", "ddp", "ddp_find_unused_parameters_true", "ddp_find_unused_parameters_false"}
+)
+
 
 def _rewrite_for_mps_prediction(model: torch.nn.Module, *, fold_layer_scales: bool) -> None:
     """Prepare a prediction-only model for MPS: fused deformable sampling and, optionally, folded LayerScale.
@@ -425,6 +431,29 @@ def _locked_move(module: _ModuleT, device: torch.device | str) -> _ModuleT:
     # materialised by ``.to()`` under an active inference mode are inference tensors and can never require gradients.
     with _device_move_lock(module), torch.inference_mode(False):
         return module.to(device)
+
+
+def _export_device_scope(device: torch.device | str) -> contextlib.AbstractContextManager[Any]:
+    """Make the model's CUDA device the current one for an export step that reads or builds on the current device.
+
+    A CPU-configured model, or a CUDA one on a host where CUDA is not available, keeps the caller's current device:
+    entering ``torch.cuda.device`` needs a CUDA runtime. An index-less ``cuda`` device names the current one already.
+
+    Args:
+        device: The device the model is configured for, as a :class:`torch.device` or any string ``torch.device()``
+            accepts.
+
+    Returns:
+        ``torch.cuda.device(device)`` for a CUDA device on a host with CUDA, otherwise a no-op context.
+
+    Examples:
+        >>> with _export_device_scope("cpu"):
+        ...     pass
+    """
+    export_device = torch.device(device)
+    if export_device.type == "cuda" and torch.cuda.is_available():
+        return torch.cuda.device(export_device)
+    return contextlib.nullcontext()
 
 
 def _move_model_context_to_device(model_ctx: Any) -> None:
@@ -629,15 +658,17 @@ def _prepare_run_config(
         selected_devices = config.devices if _devices is None else _devices
         selected_accelerator = config.accelerator if _accelerator is None else _accelerator
         if config.num_nodes > 1 or _requests_multiple_devices(selected_devices, selected_accelerator):
-            if config.strategy.strip().lower() not in ("auto", "ddp"):
-                raise RuntimeError(
-                    "Distributed batch_size='auto' requires strategy='auto' or 'ddp'; "
-                    "for spawn or other strategies, set an explicit integer batch_size."
-                )
-            _require_cuda_auto_batch(selected_accelerator)
-            # Lightning must initialize DDP before ranks can agree on the probe result.
-            detector.model_config.model_name = type(detector).__name__
-            return config, _accelerator, _devices
+            if config.strategy.strip().lower() in _COORDINATED_AUTO_BATCH_STRATEGIES:
+                _require_cuda_auto_batch(selected_accelerator)
+                # Lightning must initialize DDP before ranks can agree on the probe result.
+                detector.model_config.model_name = type(detector).__name__
+                return config, _accelerator, _devices
+            logger.warning(
+                "[auto-batch] strategy=%r: sizing the batch without coordinating the ranks. Spawned workers all use "
+                "the size measured on the first selected GPU; ranks started by a launcher each measure their own and "
+                "can differ. Use strategy='auto' or 'ddp' to agree on one size, or set an integer batch_size.",
+                config.strategy,
+            )
         # The probe sizes the batch from one GPU's memory, so it runs on the GPU this process trains on: the run's
         # devices entry at this process's local rank. The current CUDA device is no guide, because Lightning switches
         # to the training GPU only inside trainer.fit(); here it is still cuda:0 in every process, so
@@ -2623,12 +2654,13 @@ class RFDETR:
         # conversion, which is reached only after prepare_export_graph's full forward pass below. It follows every check
         # of the request above, so an invalid request is reported as one whether or not the format's dependency happens
         # to be installed: installing an extra would not help it. The configuration-dependent check comes last, once the
-        # packages it may import are known to be there.
+        # packages it may import are known to be there. It runs on the model's GPU, which the conversion below builds
+        # on, so a GPU check reads that one on a host with several.
         exporter_class.check_dependencies()
-        exporter.check_environment()
-        logger.info(f"Exporting model to {format} format")
-
         device = self.model.device
+        with _export_device_scope(device):
+            exporter.check_environment()
+        logger.info(f"Exporting model to {format} format")
 
         # Move the live model to CPU before deepcopying and keep it there during export. ``nn.Module.to(...)`` mutates
         # in place, so this frees GPU memory for the local export copy, ONNX tracing, TFLite conversion, and any
@@ -2679,13 +2711,7 @@ class RFDETR:
             # exporter's capability and metadata probes read it. Make it the GPU the model is configured for, so a model
             # on cuda:1 is not built on GPU 0. A no-op when it is already current; a CPU-configured model keeps the
             # caller's current device.
-            export_device = torch.device(device)
-            cuda_ctx = (
-                torch.cuda.device(export_device)
-                if export_device.type == "cuda" and torch.cuda.is_available()
-                else contextlib.nullcontext()
-            )
-            with cuda_ctx:
+            with _export_device_scope(device):
                 return exporter(graph)
         finally:
             self.model.model = _locked_move(self.model.model, device)

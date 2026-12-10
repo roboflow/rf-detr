@@ -730,8 +730,9 @@ class OnePassCocoMeanAveragePrecision(MeanAveragePrecision):
         class_metrics: Whether to return per-class AP and AR.
         extended_summary: Must remain ``False`` so large evaluator arrays do not escape computation.
         average: Must remain ``"macro"`` because RF-DETR logs class-level metrics.
-        backend: COCO evaluation backend. ``"vernier"`` is the default; ``"faster_coco_eval"`` selects the previous
-            evaluator, ``"ufcoco"`` selects ultrafast-pycocotools and ``"hotcoco"`` selects hotcoco.
+        backend: COCO evaluation backend. ``"hotcoco"`` is this class's default (training passes
+            ``TrainConfig.eval_backend``, whose default is ``"vernier"``); ``"faster_coco_eval"`` selects the previous
+            evaluator, ``"ufcoco"`` selects ultrafast-pycocotools and ``"vernier"`` selects vernier.
             ``"hotcoco_streaming"`` is hotcoco with matching done batch by batch in :meth:`update`. All of them
             ship with ``rfdetr[train]`` and return identical metrics.
         num_classes: The model's class count; predicted and target labels lie in ``[0, num_classes]``. Only

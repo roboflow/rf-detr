@@ -979,6 +979,8 @@ class TestExecuTorchExporterBody:
         mocker.patch(f"{_EXPORTER_MODULE}.is_installed", return_value=True)
         mocker.patch(f"{_EXPORTER_MODULE}._check_tensorrt_executorch_integration")
         mocker.patch("torch.cuda.is_available", return_value=True)
+        mocker.patch("torch.cuda.current_device", return_value=0)
+        mocker.patch("torch.cuda.get_device_capability", return_value=(8, 0))
         mock_lower = mocker.patch(f"{_EXPORTER_MODULE}._lower_tensorrt", return_value=program)
 
         graph = _export_graph()
@@ -1776,6 +1778,27 @@ class TestExecuTorchTensorRTPublicRefusal:
         prepare = mocker.patch("rfdetr.export.prepare.prepare_export_graph")
 
         with pytest.warns(UserWarning, match="experimental"), pytest.raises(error, match=message):
+            model.export(output_dir=str(tmp_path), format="executorch", backend="tensorrt", verbose=False)
+
+        prepare.assert_not_called()
+
+    def test_refuses_pre_ampere_gpu_before_the_forward_pass(self, tmp_path: Path, mocker: MockerFixture) -> None:
+        """A Turing GPU (7.5) is refused before the export graph is built, and the message names the Ampere floor.
+
+        TensorRT would reject the attention layer only while building the engine, after the forward pass, the capture
+        and the compilation.
+        """
+        model = _prediction_model_for_task("detect")
+        # The CPU job has no executorch or Torch-TensorRT; only the GPU check is under test.
+        mocker.patch(f"{_EXPORTER_MODULE}.ExecuTorchExporter.check_dependencies")
+        mocker.patch(f"{_EXPORTER_MODULE}.is_installed", return_value=True)
+        mocker.patch(f"{_EXPORTER_MODULE}._check_tensorrt_executorch_integration")
+        mocker.patch("torch.cuda.is_available", return_value=True)
+        mocker.patch("torch.cuda.current_device", return_value=0)
+        mocker.patch("torch.cuda.get_device_capability", return_value=(7, 5))
+        prepare = mocker.patch("rfdetr.export.prepare.prepare_export_graph")
+
+        with pytest.warns(UserWarning, match="experimental"), pytest.raises(RuntimeError, match="Ampere or newer GPU"):
             model.export(output_dir=str(tmp_path), format="executorch", backend="tensorrt", verbose=False)
 
         prepare.assert_not_called()
