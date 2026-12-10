@@ -122,16 +122,24 @@ class TestExportDeviceScope:
         """Mock everything ``RFDETR.export`` does around the conversion and return how the CUDA scope was used.
 
         Returns:
-            The mocked ``torch.cuda.device`` class, and one entry per conversion saying whether the scope it returned
+            The mocked ``torch.cuda.device`` class, and one entry per conversion saying whether a scope it returned
             was entered and not yet left while the conversion ran.
         """
-        cuda_device = mocker.patch("torch.cuda.device")
+        scopes: list[mock.MagicMock] = []
+
+        def open_scope(_device: torch.device) -> mock.MagicMock:
+            """Return a new scope for every ``torch.cuda.device`` call, so each one is entered and left on its own."""
+            scopes.append(mock.MagicMock())
+            return scopes[-1]
+
+        cuda_device = mocker.patch("torch.cuda.device", side_effect=open_scope)
         mocker.patch("torch.cuda.is_available", return_value=True)
         scope_open_during_conversion: list[bool] = []
 
         def convert(_exporter: ExecuTorchExporter, _graph: object) -> Path:
-            scope = cuda_device.return_value
-            scope_open_during_conversion.append(scope.__enter__.called and not scope.__exit__.called)
+            scope_open_during_conversion.append(
+                any(scope.__enter__.called and not scope.__exit__.called for scope in scopes)
+            )
             return tmp_path / "model.pte"
 
         mocker.patch(f"{_EXPORTER}._convert", autospec=True, side_effect=convert)
@@ -148,14 +156,17 @@ class TestExportDeviceScope:
     def test_converts_on_the_models_cuda_device(
         self, cuda_scope: tuple[mock.MagicMock, list[bool]], tmp_path: Path, device: torch.device
     ) -> None:
-        """A CUDA-configured model is exported with its own device current, an index-less one with the current."""
+        """A CUDA-configured model is checked and exported with its own device current, an index-less one the current.
+
+        The host check before the forward pass and the conversion each run in their own scope of that device.
+        """
         cuda_device, scope_open_during_conversion = cuda_scope
         obj = _make_rfdetr()
         obj.model.device = device
 
         obj.export(format="executorch", backend="tensorrt", output_dir=str(tmp_path / "out"))
 
-        cuda_device.assert_called_once_with(device)
+        assert cuda_device.call_args_list == [mock.call(device), mock.call(device)]
         assert scope_open_during_conversion == [True]
 
     def test_cpu_model_keeps_the_current_device(
@@ -190,10 +201,12 @@ class TestTensorRTIntegrationCheck:
 
     @pytest.fixture
     def exporter(self, mocker: MockerFixture, tmp_path: Path) -> ExecuTorchExporter:
-        """A ``backend="tensorrt"`` exporter on a host that has Torch-TensorRT, its delegate package and a CUDA
+        """A ``backend="tensorrt"`` exporter on a host that has Torch-TensorRT, its delegate package and an Ampere CUDA
         device."""
         mocker.patch(f"{_EXPORTER_MODULE}.is_installed", return_value=True)
         mocker.patch("torch.cuda.is_available", return_value=True)
+        mocker.patch("torch.cuda.current_device", return_value=0)
+        mocker.patch("torch.cuda.get_device_capability", return_value=(8, 0))
         return ExecuTorchExporter(ExecutorchConfig(output_dir=tmp_path, backend="tensorrt"))
 
     @pytest.mark.parametrize("version", ["1.6.0", "1.6", "1.7.2"])
@@ -229,6 +242,21 @@ class TestTensorRTIntegrationCheck:
         mocker.patch("importlib.metadata.version", return_value="1.6.0")
 
         with pytest.raises(ImportError, match=r"Torch-TensorRT .*rfdetr\[executorch-tensorrt\]"):
+            exporter.check_environment()
+
+    def test_refuses_current_gpu_older_than_ampere(self, exporter: ExecuTorchExporter, mocker: MockerFixture) -> None:
+        """A current Turing GPU (7.5) is refused before the forward pass, even beside an Ampere GPU 0.
+
+        TensorRT builds attention with a layer that needs compute capability 8.0, so the engine build would fail only
+        after the forward pass and the compilation. The build runs on the current CUDA device, so that one is checked.
+        """
+        mocker.patch("importlib.metadata.version", return_value="1.6.0")
+        mocker.patch("torch.cuda.current_device", return_value=1)
+        mocker.patch("torch.cuda.get_device_capability", side_effect=lambda index: [(8, 6), (7, 5)][index])
+
+        with pytest.raises(
+            RuntimeError, match=r"Ampere or newer GPU \(compute capability 8\.0 .*compute capability 7\.5"
+        ):
             exporter.check_environment()
 
 
