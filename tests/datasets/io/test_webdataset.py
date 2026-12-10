@@ -48,13 +48,11 @@ from rfdetr.datasets.webdataset.load import (
     plan_samples_per_worker,
 )
 from rfdetr.datasets.webdataset.pack import _pack_generation, pack_coco_to_shards, tar_member_bytes
-from rfdetr.utilities.imports import _IS_MATPLOTLIB_INSTALLED, _IS_PYTORCH_LIGHTNING_INSTALLED, _IS_WEBDATASET_INSTALLED
+from rfdetr.utilities.imports import _IS_MATPLOTLIB_INSTALLED, _IS_PYTORCH_LIGHTNING_INSTALLED
 from rfdetr.utilities.tensors import make_collate_fn
+from tests._markers import _requires_webdataset
 from tests.datasets._memory import peak_traced_bytes
 
-_requires_webdataset = pytest.mark.skipif(
-    not _IS_WEBDATASET_INSTALLED, reason="webdataset not installed; skip streaming tests (optional `data` extra)"
-)
 _requires_pytorch_lightning = pytest.mark.skipif(
     not _IS_PYTORCH_LIGHTNING_INSTALLED, reason="pytorch_lightning not installed; skip DataModule tests"
 )

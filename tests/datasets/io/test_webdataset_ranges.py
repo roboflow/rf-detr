@@ -18,11 +18,7 @@ import pytest
 from rfdetr.datasets.webdataset._ranges import iter_shard_range
 from rfdetr.datasets.webdataset.index import SEEK_STRIDE, ShardIndex, index_name, read_shard_index
 from rfdetr.datasets.webdataset.pack import pack_coco_to_shards
-from rfdetr.utilities.imports import _IS_WEBDATASET_INSTALLED
-
-_requires_webdataset = pytest.mark.skipif(
-    not _IS_WEBDATASET_INSTALLED, reason="webdataset not installed; skip shard range reads (optional `data` extra)"
-)
+from tests._markers import _requires_webdataset
 
 #: Samples in the shared single-shard pack: seek points at 0, 64 and 128, then a partial stride.
 _COUNT = 150

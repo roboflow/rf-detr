@@ -30,10 +30,8 @@ from rfdetr.datasets.webdataset.load import WebDatasetDetection
 from rfdetr.datasets.webdataset.pack import pack_coco_to_shards
 from rfdetr.datasets.yolo import YoloDetection
 from rfdetr.training.module_model import RFDETRModelModule
-from rfdetr.utilities.imports import _IS_WEBDATASET_INSTALLED
 from rfdetr.utilities.tensors import NestedTensor
-
-_requires_webdataset = pytest.mark.skipif(not _IS_WEBDATASET_INSTALLED, reason="webdataset not installed")
+from tests._markers import _requires_webdataset
 
 # Reading shards needs the optional ``webdataset`` package, so its helper doctest runs only when it is installed.
 __doctest_requires__ = {"_webdataset_sample": ["webdataset"]}
