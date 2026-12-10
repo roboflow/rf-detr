@@ -3378,6 +3378,36 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li>
 <p><code>evaluate_coco_ap</code>, <code>evaluate_coco_predictions</code> and <code>evaluate_coco_map</code> read the COCO annotation file as UTF-8 instead of with the locale encoding of the host. On a host whose locale is not UTF-8, a non-ASCII category or file name raised <code>UnicodeDecodeError</code>, or the file name came back with the wrong characters and its image was not found. (<a href="https://github.com/roboflow/rf-detr/pull/1832">#1832</a>)</p>
 </li>
+<li>
+<p>Loading a fine-tuned background-first keypoint checkpoint (<code>num_keypoints_per_class=[0, 17]</code>) into a model configured with another schema, such as <code>[17]</code>, keeps its class names. Names stored one per class with keypoints, as <code>class_names=["athlete"]</code> gives, were read as one per row and dropped, so predictions and export metadata fell back to the COCO names; names stored one per row, as training without <code>class_names</code> writes them, came back with one extra name, the one stored for the checkpoint row the no-object row took. A name list that fits neither form still returns no names.</p>
+</li>
+<li>
+<p>Loading a keypoint checkpoint with an explicit smaller schema starts the class head's no-object row from the checkpoint's own no-object row. A trained <code>[0, 17, 0]</code> loaded as <code>[17]</code>, or <code>[17, 0]</code> loaded as <code>[17]</code>, gave it the logits of a box-only class instead.</p>
+</li>
+<li>
+<p>Loading a keypoint checkpoint whose number of classes with keypoints differs from the configured schema's, such as <code>[17, 4]</code> loaded as <code>[17]</code>, logs a warning that these classes pair up in order. The pairing is unchanged; it was silent before.</p>
+</li>
+<li>
+<p>A checkpoint that records no query layout, such as a <code>last.ckpt</code> written by RF-DETR 1.11 and earlier, loads with a non-default <code>num_queries</code> or <code>group_detr</code> when <code>num_queries</code> × <code>group_detr</code> equals its query rows, as the training docs describe; the split you pass is taken as given. Since 1.13.0 it raised <code>ValueError</code> for any non-default value. A different product still raises, and the message now gives both row counts.</p>
+</li>
+<li>
+<p>The windowed DINOv2 attention's fallback warning for <code>output_attentions=True</code> no longer advises <code>set_attn_implementation("eager")</code>, which the backbone RF-DETR builds lacks, or an <code>attn_implementation=</code> keyword the config rejects; it names the <code>config._attn_implementation</code> attribute. The <code>hidden_act</code> docstring no longer lists <code>"relu"</code>, <code>"selu"</code> and <code>"gelu_new"</code>, which raise <code>ValueError</code> since 1.13.0.</p>
+</li>
+<li>
+<p>A background-first keypoint model whose class names are stored one per slot, as training without <code>class_names</code> writes them (such as <code>['', 'person']</code> for <code>[0, 17]</code>), labels its predictions with the right names. The list was read as one name per class with keypoints, so a person was labelled with the empty name of the background slot, or with the name of a box-only class.</p>
+</li>
+<li>
+<p>Re-exporting to the same filename no longer leaves the earlier export's <code>&lt;artifact&gt;.rfdetr.json</code> behind when the new metadata cannot be captured or published, so loading with <code>RFDETRInference(..., metadata=...)</code> works instead of failing with "Metadata digest does not match artifact".</p>
+</li>
+<li>
+<p><code>RFDETR.export(format="tensorrt", trt_hardware_compatibility="ampere_plus")</code> checks the GPU the model is on, not the current CUDA device, so a host with mixed GPUs is no longer refused, or accepted, for the wrong GPU.</p>
+</li>
+<li>
+<p><code>RFDETR.export(format="executorch", backend="tensorrt")</code> refuses a GPU older than Ampere (compute capability below 8.0) before the forward pass, instead of failing inside the TensorRT engine build.</p>
+</li>
+<li>
+<p>The ONNX CPU runtime falls back to <code>os.cpu_count()</code> when the process affinity query fails, instead of failing to load.</p>
+</li>
 </ul>
 <h2 id="1131-2026-12-08">[1.13.1] — 2026-12-08<a class="headerlink" href="#1131-2026-12-08" title="Permanent link">&para;</a></h2>
 <h3 id="changed_1">Changed<a class="headerlink" href="#changed_1" title="Permanent link">&para;</a></h3>

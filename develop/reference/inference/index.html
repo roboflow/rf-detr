@@ -4133,8 +4133,10 @@ unknown fields and unsupported schema versions are rejected. Invalid for native 
               <div class="doc-md-description">
                 <p>Settings for an exported artifact's runtime. Each format reads only its own keys and
 raises <code>ValueError</code> for any other: TensorRT takes <code>cuda_graph</code>, <code>engine_host_code_allowed</code> and
-<code>verbose</code> (each a <code>bool</code>); OpenVINO takes <code>cache_dir</code>, <code>inference_precision</code> and <code>config</code>;
-TFLite and LiteRT take <code>num_threads</code> (a positive <code>int</code>); the other formats take none.</p>
+<code>verbose</code> (each a <code>bool</code>); OpenVINO takes <code>cache_dir</code>, <code>inference_precision</code>, <code>config</code> and
+<code>num_threads</code>; ONNX, TFLite and LiteRT take <code>num_threads</code>; the other formats take none.
+<code>num_threads</code> is a positive <code>int</code>. Unset on ONNX Runtime's CPU provider, it is every logical core
+the process may use.</p>
               </div>
             </td>
             <td>
@@ -4433,9 +4435,10 @@ runtimes for individual live sources.</p>
 prediction, and <code>TTAConfig()</code> runs the plain image and three zoomed copies. Each view is one more
 forward pass, on a canvas at least as large as the image, so the cost grows with the number of views
 and, for zoom, with the canvas area; the views are batched on CUDA and run one at a time elsewhere. Only
-a predictor built from a live model or a checkpoint path accepts it: a snapshot from <code>inference()</code> and
-an exported runtime fix their resolution or batch size and refuse it before any image is read. Keypoint
-models are refused.</p>
+a predictor built from a live model or a checkpoint path accepts more than one view: a snapshot from
+<code>inference()</code> and an exported runtime fix their resolution or batch size and refuse such a request
+before any image is read. Keypoint models refuse more than one view too. A single view, such as
+<code>TTAConfig(zoom=())</code>, runs the plain prediction on every predictor.</p>
               </div>
             </td>
             <td>
