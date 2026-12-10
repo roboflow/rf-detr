@@ -113,6 +113,23 @@ def _reprojection(
     return np.asarray(camera_points[..., :2] / safe_depth - normalized)
 
 
+def _refine_point(
+    start: NDArray[np.float64],
+    measurements: NDArray[np.float64],
+    precision: NDArray[np.float64],
+    views: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Refine one point by least squares on its whitened reprojection error in the given views."""
+    root_transpose = np.linalg.cholesky(precision).swapaxes(-1, -2)
+
+    def residual(point: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Whiten the reprojection error of the views that observe this point."""
+        difference = _reprojection(point[None], measurements[None], views)[0]
+        return np.asarray(root_transpose @ difference[..., None]).ravel()
+
+    return np.asarray(least_squares(residual, start, method="lm").x)
+
+
 def triangulate(
     normalized: NDArray[np.float64],
     precision: NDArray[np.float64],
@@ -120,13 +137,17 @@ def triangulate(
 ) -> NDArray[np.float64]:
     """Triangulate points by conditioned DLT and refine each by weighted least squares.
 
+    A used view that has the refined point behind it cannot have seen the point. When at least two used views keep
+    it in front, the point is refined once more from those views alone.
+
     Args:
         normalized: Undistorted normalized observations, shape ``(N, V, 2)``.
         precision: Inverse covariances in the same coordinates, shape ``(N, V, 2, 2)``; zero marks an unused view.
         extrinsics: Camera ``[rotation | translation]`` matrices, shape ``(V, 3, 4)``.
 
     Returns:
-        Points, shape ``(N, 3)``; NaN for points without a fit in front of at least two used views and behind none.
+        Points, shape ``(N, 3)``; NaN for a point seen by fewer than two used views, or when neither its refined point
+        nor its DLT start lies in front of every view kept.
 
     Examples:
         >>> extrinsics = np.stack((np.eye(3, 4), np.eye(3, 4)))
@@ -151,18 +172,15 @@ def triangulate(
     divisor = homogeneous[:, 3:]
     starts = scale * homogeneous[:, :3] / np.where(np.abs(divisor) > 1e-12, divisor, 1e-12)
     for index, start in zip(active, starts):
-        seen = used[index]
-        measurements, views = normalized[index, seen], extrinsics[seen]
-        root_transpose = np.linalg.cholesky(precision[index, seen]).swapaxes(-1, -2)
-
-        def residual(point: NDArray[np.float64]) -> NDArray[np.float64]:
-            """Whiten the reprojection error of the views that observe this point."""
-            difference = _reprojection(point[None], measurements[None], views)[0]
-            return np.asarray(root_transpose @ difference[..., None]).ravel()
-
-        fitted = least_squares(residual, start, method="lm").x
-        depth_rows = views[:, 2, :3]
-        depth_offsets = views[:, 2, 3]
+        seen = np.flatnonzero(used[index])
+        fitted = _refine_point(start, normalized[index, seen], precision[index, seen], extrinsics[seen])
+        ahead = extrinsics[seen, 2, :3] @ fitted + extrinsics[seen, 2, 3] > 0
+        if not ahead.all() and ahead.sum() >= 2:
+            # Drop the views that have the point behind them and refit once from the views in front.
+            seen = seen[ahead]
+            fitted = _refine_point(start, normalized[index, seen], precision[index, seen], extrinsics[seen])
+        depth_rows = extrinsics[seen, 2, :3]
+        depth_offsets = extrinsics[seen, 2, 3]
         if np.all(depth_rows @ fitted + depth_offsets > 0):
             points[index] = fitted
         elif np.all(depth_rows @ start + depth_offsets > 0):
@@ -387,7 +405,11 @@ def bundle_adjust(
 ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
     """Refine cameras and points by sparse least squares on the Mahalanobis reprojection error.
 
-    Camera 0 stays fixed and camera 1's translation keeps unit length to fix the scale.
+    Camera 0 stays fixed and camera 1's translation keeps unit length to fix the scale. A point that the fit places
+    behind a camera observing it has a wrong observation, which need not be the one behind: when observations behind
+    their cameras are fewer than half of the used ones, the problem is refitted once without any observation of those
+    points. When they are at least half, the fit is taken for a mirrored rig, which reproduces the same pixels, and
+    the starting geometry is returned instead.
 
     Args:
         normalized: Undistorted normalized observations, shape ``(M, V, 2)``.
@@ -398,7 +420,8 @@ def bundle_adjust(
         iterations: Maximum number of residual evaluations in the trust-region fit.
 
     Returns:
-        ``(rotations, translations, points)`` with NaN for points with fewer than two used views or nonpositive depth.
+        ``(rotations, translations, points)`` with NaN for points with fewer than two used views, with a nonpositive
+        depth, or left out of the refit.
 
     Examples:
         >>> rotations = np.broadcast_to(np.eye(3), (2, 3, 3))
@@ -446,31 +469,47 @@ def bundle_adjust(
         new_translations[1] /= np.linalg.norm(new_translations[1])
         return new_rotations, new_translations, parameters[camera_size:].reshape(-1, 3)
 
-    def residual(parameters: NDArray[np.float64]) -> NDArray[np.float64]:
-        """Return the whitened reprojection errors with zero contribution from missing views."""
+    def residual(parameters: NDArray[np.float64], counted: NDArray[np.bool_]) -> NDArray[np.float64]:
+        """Return the whitened reprojection errors with zero contribution from the observations not ``counted``."""
         new_rotations, new_translations, new_points = unpack(parameters)
         difference = _reprojection(new_points, measurements, _extrinsics(new_rotations, new_translations))
         whitened = (root_transpose @ difference[..., None])[..., 0]
-        return np.asarray(whitened * used[..., None]).ravel()
+        return np.asarray(whitened * counted[..., None]).ravel()
 
-    result = least_squares(
-        residual,
-        initial,
-        method="trf",
-        jac_sparsity=sparsity.tocsr(),
-        x_scale="jac",
-        xtol=1e-10,
-        ftol=1e-10,
-        gtol=1e-10,
-        max_nfev=iterations,
-    )
-    fitted_rotations, fitted_translations, active_points = unpack(result.x)
-    depth = active_points @ fitted_rotations[:, 2].T + fitted_translations[:, 2]
-    if not np.all(depth[used] > 0):
-        # A mirrored rig can fit the same pixels. Fall back to the complete starting geometry.
+    def solve(
+        counted: NDArray[np.bool_],
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+        """Fit the ``counted`` observations from the start and return the cameras, the points and every depth."""
+        result = least_squares(
+            residual,
+            initial,
+            method="trf",
+            jac_sparsity=sparsity.tocsr(),
+            x_scale="jac",
+            xtol=1e-10,
+            ftol=1e-10,
+            gtol=1e-10,
+            max_nfev=iterations,
+            args=(counted,),
+        )
+        new_rotations, new_translations, new_points = unpack(result.x)
+        return new_rotations, new_translations, new_points, new_points @ new_rotations[:, 2].T + new_translations[:, 2]
+
+    counted = used
+    fitted_rotations, fitted_translations, active_points, depth = solve(counted)
+    behind = counted & (depth <= 0)
+    if behind.any() and 2 * behind.sum() < counted.sum():
+        # A wrong observation can push its point behind a camera that saw it well, so leave out the whole point.
+        counted = used & ~behind.any(axis=1, keepdims=True)
+        fitted_rotations, fitted_translations, active_points, depth = solve(counted)
+        behind = counted & (depth <= 0)
+    if 2 * behind.sum() >= counted.sum():
+        # A mirrored rig fits the same pixels with its depths reversed. Fall back to the complete starting geometry.
         fitted_rotations, fitted_translations, active_points = unpack(initial)
         depth = active_points @ fitted_rotations[:, 2].T + fitted_translations[:, 2]
-    fitted_points[active] = np.where(np.all(~used | (depth > 0), axis=1)[:, None], active_points, np.nan)
+        counted = used
+    kept = (counted.sum(1) >= 2) & np.all(~counted | (depth > 0), axis=1)
+    fitted_points[active] = np.where(kept[:, None], active_points, np.nan)
     return fitted_rotations, fitted_translations, fitted_points
 
 
@@ -486,7 +525,8 @@ def bundle_robust(
     """Bundle adjustment under a Student-t reprojection model by iteratively reweighted least squares.
 
     Use :func:`~rfdetr._multiview.common.student_t_weight` on the squared Mahalanobis distances in each round.
-    Infinite degrees of freedom return the supplied fit unchanged.
+    A point that is not a number has no distance, so its observations get no weight. Infinite degrees of freedom return
+    the supplied fit unchanged.
 
     Args:
         normalized: Undistorted normalized observations, shape ``(M, V, 2)``.
@@ -517,7 +557,7 @@ def bundle_robust(
         fit = used & np.isfinite(distance)
         if not fit.any():
             break
-        weight = np.ones_like(distance)
+        weight = np.zeros_like(distance)
         weight[fit] = student_t_weight(distance[fit], nu)
         rotations, translations, points = bundle_adjust(
             normalized, precision * weight[..., None, None], rotations, translations, points
