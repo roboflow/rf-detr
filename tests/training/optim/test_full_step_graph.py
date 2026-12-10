@@ -16,7 +16,7 @@ from weakref import ref as weakref_ref
 import pytest
 import torch
 from pytorch_lightning import Callback, Trainer
-from pytorch_lightning.plugins.precision import Precision
+from pytorch_lightning.plugins.precision import MixedPrecision, Precision
 from pytorch_lightning.strategies import SingleDeviceStrategy
 from torch import Tensor, nn
 from torch.optim.swa_utils import AveragedModel
@@ -32,6 +32,11 @@ from rfdetr.training.module_model import RFDETRModelModule
 from rfdetr.utilities.tensors import NestedTensor
 from tests._markers import _requires_cuda, _requires_linux, _requires_native_cuda_bf16
 from tests.training.helpers import _base_model_config, _base_train_config, _build_module, _make_batch
+
+#: BF16 full-step graphs need an Inductor that retains eager precision casts in the matching costs.
+_requires_bf16_compiled_loss = pytest.mark.skipif(
+    torch.__version__ < "2.5", reason="BF16 capture requires PyTorch 2.5+"
+)
 
 
 class _Detector(nn.Module):
@@ -175,6 +180,20 @@ class TestFullStepGraph:
         else:
             assert reason is not None and "deterministic CUDA scatter" in reason
 
+    @pytest.mark.parametrize(("version", "can_capture"), [("2.4.0", False), ("2.5.0", True)])
+    def test_bf16_falls_back_without_eager_precision_casts(
+        self, eligible_module: RFDETRModelModule, monkeypatch: pytest.MonkeyPatch, version: str, can_capture: bool
+    ) -> None:
+        """Only enable BF16 capture on compilers that preserve rounding when costs are near a tie."""
+        monkeypatch.setattr(torch, "__version__", TorchVersion(version))
+        eligible_module.trainer.precision = "bf16-mixed"
+        eligible_module.trainer.precision_plugin = MixedPrecision("bf16-mixed", device="cpu")
+        reason = eligible_module._full_step_unsupported_reason()
+        if can_capture:
+            assert reason is None
+        else:
+            assert reason is not None and "eager precision casts" in reason
+
     def test_cpu_fallback(self) -> None:
         """The public flag retains ordinary training on CPU."""
         mc = _base_model_config(full_step_cuda_graph=True)
@@ -205,7 +224,7 @@ class TestFullStepGraph:
         [
             pytest.param(torch.float32, id="fp32"),
             pytest.param(torch.float16, id="fp16"),
-            pytest.param(torch.bfloat16, marks=_requires_native_cuda_bf16, id="bf16"),
+            pytest.param(torch.bfloat16, marks=[_requires_native_cuda_bf16, _requires_bf16_compiled_loss], id="bf16"),
         ],
     )
     def test_gradients_scheduler_ema_and_shape_change(self, dtype: torch.dtype) -> None:
@@ -254,7 +273,17 @@ class TestFullStepGraph:
                 assert [group["lr"] for group in opt.param_groups] == [group["lr"] for group in ref_opt.param_groups]
             if runner is None:
                 runner = FullStepGraph(
-                    model, criterion, opt, 0.1, scaler, ema, model.parameters(), model.buffers(), 0.9, tau
+                    model,
+                    criterion,
+                    opt,
+                    0.1,
+                    scaler,
+                    ema,
+                    model.parameters(),
+                    model.buffers(),
+                    0.9,
+                    tau,
+                    bf16_mixed=dtype == torch.bfloat16,
                 )
             for index, (group, ref_group) in enumerate(
                 zip(opt.param_groups, ref_opt.param_groups, strict=True), start=1
@@ -384,7 +413,9 @@ class TestFullStepGraph:
                 accelerator="gpu",
                 devices=1,
                 deterministic=False,
-                precision="bf16-mixed" if torch.cuda.get_device_capability()[0] >= 8 else "32-true",
+                precision="bf16-mixed"
+                if torch.cuda.get_device_capability()[0] >= 8 and torch.__version__ >= "2.5"
+                else "32-true",
                 max_epochs=epochs,
                 callbacks=[RFDETREMACallback(decay=0.9, tau=3), RecordUpdates()],
                 gradient_clip_val=0.1,

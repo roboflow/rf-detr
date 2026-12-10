@@ -61,6 +61,8 @@ class FullStepGraph:
         ema_buffers: Iterable[Tensor],
         ema_decay: float,
         ema_tau: int,
+        *,
+        bf16_mixed: bool,
     ) -> None:
         """Create the runner after device placement and checkpoint restoration.
 
@@ -75,6 +77,7 @@ class FullStepGraph:
             ema_buffers: Live buffers in the averaged model's registration order.
             ema_decay: Asymptotic EMA decay.
             ema_tau: Positive warm-up time constant in updates. Nonpositive values use constant decay.
+            bf16_mixed: Preserve eager BF16 rounding when comparing candidate matches.
         """
         self.criterion = criterion
         self.optimizer = optimizer
@@ -119,7 +122,10 @@ class FullStepGraph:
             return cast(dict[str, Any], model(NestedTensor(images, mask), None))
 
         self._forward = torch.compile(detector_forward, fullgraph=True, dynamic=False, options=options)
-        self._loss = torch.compile(PackedDetectionLoss(criterion), fullgraph=True, dynamic=False, options=options)
+        # Near a tie, fusing across eager BF16 rounding boundaries can change the winning query and every
+        # supervised loss. Match the native cost arithmetic without changing detector compilation.
+        loss_options = dict(options, emulate_precision_casts=True) if bf16_mixed else options
+        self._loss = torch.compile(PackedDetectionLoss(criterion), fullgraph=True, dynamic=False, options=loss_options)
         self._stream = torch.cuda.Stream(device=self.device)  # type: ignore[no-untyped-call]
         self._graph: torch.cuda.CUDAGraph | None = None
         self._signature: tuple[Any, ...] = ()
