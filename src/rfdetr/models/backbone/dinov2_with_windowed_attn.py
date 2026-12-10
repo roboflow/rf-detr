@@ -182,8 +182,9 @@ class WindowedDinov2WithRegistersConfig:
         mlp_ratio (`int`, *optional*, defaults to 4):
             Ratio of the hidden size of the MLPs relative to the `hidden_size`.
         hidden_act (`str` or `function`, *optional*, defaults to `"gelu"`):
-            The non-linear activation function (function or string) in the encoder and pooler. If string, `"gelu"`,
-            `"relu"`, `"selu"` and `"gelu_new"` are supported.
+            The non-linear activation function (function or string) in the encoder and pooler. The only string
+            accepted is `"gelu"`; any other string raises `ValueError` when the MLP is built. A function is used as
+            it is.
         hidden_dropout_prob (`float`, *optional*, defaults to 0.0):
             The dropout probability for all fully connected layers in the embeddings, encoder, and pooler.
         attention_probs_dropout_prob (`float`, *optional*, defaults to 0.0):
@@ -737,11 +738,11 @@ class Dinov2WithRegistersSdpaSelfAttention(Dinov2WithRegistersSelfAttention):
     ) -> tuple[Tensor, Tensor | None] | tuple[Tensor]:
         if output_attentions:
             logger.warning_once(
-                "Dinov2WithRegistersModel is using Dinov2WithRegistersSdpaSelfAttention, "
-                "but `torch.nn.functional.scaled_dot_product_attention` does not support "
-                "`output_attentions=True`. Falling back to the manual attention implementation. "
-                "To avoid this fallback, call `model.set_attn_implementation('eager')` "
-                'or pass `attn_implementation="eager"` when instantiating the model.'
+                "Dinov2WithRegistersSdpaSelfAttention cannot return attention weights through "
+                "`torch.nn.functional.scaled_dot_product_attention`, so this `output_attentions=True` call falls back "
+                "to the manual attention implementation. To build the manual implementation instead, set "
+                '`config._attn_implementation = "eager"` before building the attention from the config. The windowed '
+                "model and backbone refuse `output_attentions=True` with either implementation."
             )
             return super().forward(hidden_states=hidden_states, output_attentions=output_attentions)
 

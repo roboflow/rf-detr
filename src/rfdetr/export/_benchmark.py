@@ -28,6 +28,7 @@ import json
 import os
 import platform
 import shutil
+import statistics
 import subprocess
 import threading
 import time
@@ -591,7 +592,7 @@ def im_predict(im_model: Any, frames: list[npt.NDArray[Any]], threshold: float) 
 
 
 def time_folder(predictor: Any, folder: Path, n_images: int, repeats: int, **predict_kwargs: Any) -> float:
-    """Time ``predictor.predict(folder)`` end to end and return the median images per second.
+    """Time ``predictor.predict(folder)`` end to end and return the images per second of the median pass time.
 
     One untimed pass warms the predictor up first.
 
@@ -603,7 +604,8 @@ def time_folder(predictor: Any, folder: Path, n_images: int, repeats: int, **pre
         **predict_kwargs: Keywords passed to every ``predict`` call.
 
     Returns:
-        Images per second of the median pass.
+        *n_images* divided by the median pass time; for an even *repeats* that median is the mean of the two middle
+        passes.
 
     Raises:
         ValueError: If a pass returns a different number of results than *n_images*.
@@ -623,7 +625,7 @@ def time_folder(predictor: Any, folder: Path, n_images: int, repeats: int, **pre
         seconds.append(time.perf_counter() - start)
         if len(results) != n_images:
             raise ValueError(f"{folder} gave {len(results)} results, expected {n_images}.")
-    return n_images / sorted(seconds)[len(seconds) // 2]
+    return n_images / statistics.median(seconds)
 
 
 def time_predict_call(
@@ -1206,6 +1208,11 @@ def evaluate_coco_ap(
 ) -> CocoApResult:
     """Score box and task AP from public predictions, one RGB image at a time.
 
+    Single process only: it scores the whole subset in the calling process. Under an initialized ``torch.distributed``
+    process group with more than one rank, the COCO evaluator gathers its results across ranks, so a rank that calls it
+    alone, or returns early because all its predictions are empty, leaves that gather waiting for the others. Call it
+    where no such group is initialized, for example after ``torch.distributed.destroy_process_group()``.
+
     Args:
         run: Callable wrapping ``RFDETRInference.predict(image, threshold=0.001, include_source_image=False)``.
         subset: Images and instance annotations from :func:`fetch_coco_val2017`.
@@ -1299,6 +1306,7 @@ def evaluate_coco_predictions(
 
     :func:`evaluate_coco_ap` scores a run as it goes. This scores predictions kept from an earlier run, so one run can
     be scored on the whole subset and on parts of it, for example to see how far AP moves between disjoint folds.
+    Single process only, for the reason :func:`evaluate_coco_ap` gives.
 
     Args:
         predictions: One prediction per image ID, as ``predict`` returned it.

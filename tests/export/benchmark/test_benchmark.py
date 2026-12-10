@@ -756,6 +756,16 @@ class TestTimeFolder:
 
         assert img_s == pytest.approx(4.0)
 
+    def test_even_repeats_report_the_mean_of_the_two_middle_passes(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Passes of 1 and 3 seconds have a median of 2 seconds: 8 images in 2 seconds is 4 images per second."""
+        clock = Mock(side_effect=[0.0, 1.0, 10.0, 13.0])
+        monkeypatch.setattr("rfdetr.export._benchmark.time.perf_counter", clock)
+        predictor = Mock(predict=Mock(return_value=[None] * 8))
+
+        img_s = time_folder(predictor, Path("images"), 8, 2)
+
+        assert img_s == pytest.approx(4.0)
+
     def test_runs_one_warm_up_pass_besides_the_timed_ones(self) -> None:
         """Two timed passes make three ``predict`` calls, because the first pass only warms the predictor up."""
         predictor = Mock(predict=Mock(return_value=[None] * 2))
