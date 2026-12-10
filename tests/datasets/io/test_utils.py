@@ -86,6 +86,21 @@ def _pillow_decode(path: Path, draft_size: int | None = None) -> tuple[np.ndarra
     return pixels, (pixels.shape[1] / full_width, pixels.shape[0] / full_height)
 
 
+def _gimp_brush_bytes(gray: np.ndarray) -> bytes:
+    """Encode a grayscale array as a version 2 GIMP brush, a format Pillow reads but cannot write.
+
+    Examples:
+        >>> brush = Image.open(io.BytesIO(_gimp_brush_bytes(np.zeros((2, 4), dtype=np.uint8))))
+        >>> brush.format, brush.mode, brush.size
+        ('GBR', 'L', (4, 2))
+    """
+    height, width = gray.shape
+    name = b"\x00"  # an empty, null-terminated brush name
+    # Header size, version, width, height, bytes per pixel, magic and spacing, all big-endian.
+    header = struct.pack(">5I4sI", 28 + len(name), 2, width, height, 1, b"GIMP", 10)
+    return header + name + gray.tobytes()
+
+
 def _write_cmyk_jpeg(path: Path, width: int, height: int) -> None:
     """Write an Adobe-marked CMYK JPEG with gradient content, for tolerance checks against RGB decoders.
 
@@ -517,6 +532,35 @@ class TestDecodePilImagePixelLimit:
             image, _ = decode_pil_image_bytes(encoded.getvalue(), max_image_pixels=5000)
 
         assert image.size == (64, 32)
+
+    @pytest.mark.parametrize("source_kind", ["path", "bytes"])
+    @pytest.mark.parametrize("extension", ["ico", "gbr"])
+    def test_icon_and_gimp_brush_above_process_limit_decode_in_worker_process(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        mocker: MockerFixture,
+        extension: str,
+        source_kind: str,
+    ) -> None:
+        """An icon or GIMP brush the process limit rejects on open decodes silently, pixels intact, in the worker."""
+        decode_pil, _ = _ENTRY_POINTS[source_kind]
+        gray = np.random.default_rng(3).integers(0, 256, size=(64, 64), dtype=np.uint8)
+        image_path = tmp_path / f"img.{extension}"
+        if extension == "gbr":
+            image_path.write_bytes(_gimp_brush_bytes(gray))
+        else:
+            Image.fromarray(gray).convert("RGBA").save(image_path, sizes=[(64, 64)])
+        source = image_path.read_bytes() if source_kind == "bytes" else image_path
+        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)  # 4096 pixels, above the process limit's raise tier
+        worker = mocker.spy(io_utils.subprocess, "run")
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            image, _ = decode_pil(source, max_image_pixels=10_000)
+
+        assert worker.call_count == 1
+        np.testing.assert_array_equal(np.asarray(image), np.stack([gray] * 3, axis=-1))
 
     def test_rejected_header_does_not_read_entire_file(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """Reject an oversized image before reading its trailing encoded payload."""

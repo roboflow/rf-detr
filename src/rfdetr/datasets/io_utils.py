@@ -64,8 +64,9 @@ _MAX_SUBSTITUTIONS = 10
 _PROCESS_RESOURCE_ERRNOS = frozenset({errno.EMFILE, errno.ENFILE, errno.ENOMEM, errno.EAGAIN})
 
 #: Pillow formats whose plugin compares a size with ``PIL.Image.MAX_IMAGE_PIXELS`` while it opens the file, before
-#: :func:`_open_image` can apply a per-decode limit: GIF its first frame's disposal area, GBR its brush size.
-_FORMATS_CHECKING_LIMIT_ON_OPEN = ("GIF", "GBR")
+#: :func:`_open_image` can apply a per-decode limit: GIF its first frame's disposal area, GBR its brush size, ICO the
+#: size of the icon it loads.
+_FORMATS_CHECKING_LIMIT_ON_OPEN = ("GIF", "GBR", "ICO")
 
 #: Pixels a COCO box may run past the decoded image before it counts as drawn in another frame.  Annotation tools round
 #: box corners, and ``ConvertCoco`` clamps such small overruns without comment.
