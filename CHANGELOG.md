@@ -32,6 +32,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - COCO accuracy cookbook: upgrading only `rfdetr_plus` now scores the Plus models again and exports their engines and ONNX files again, instead of reusing the old scores and files. Engines cached by an earlier copy of the notebook are rebuilt on the next run that needs them.
 
+- `evaluate_coco_ap`, `evaluate_coco_predictions` and `evaluate_coco_map` read the COCO annotation file as UTF-8 instead of with the locale encoding of the host. On a host whose locale is not UTF-8, a non-ASCII category or file name raised `UnicodeDecodeError`, or the file name came back with the wrong characters and its image was not found. ([#1832](https://github.com/roboflow/rf-detr/pull/1832))
+
 ## [1.13.1] — 2026-12-08
 
 ### Changed
