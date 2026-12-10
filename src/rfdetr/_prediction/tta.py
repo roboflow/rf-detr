@@ -411,7 +411,7 @@ def group_passes(passes: list[Detections], can_seed: np.ndarray[Any, Any] | None
         >>> group_passes([a, b], can_seed=np.array([True, False, False]))
         [[0, 1]]
     """
-    from supervision.detection.utils.iou_and_nms import box_iou_batch
+    from supervision import box_iou_batch
 
     source = np.repeat(np.arange(len(passes)), [len(p) for p in passes])
     xyxy = np.concatenate([p.xyxy for p in passes])
