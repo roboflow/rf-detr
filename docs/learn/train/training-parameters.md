@@ -160,14 +160,14 @@ The first EMA update copies the model weights. For subsequent EMA updates, the e
 
 During training, multiple checkpoints are saved:
 
-| File                          | Description                                                  |
-| ----------------------------- | ------------------------------------------------------------ |
-| `last.ckpt`                   | Most recent full checkpoint (for resuming)                   |
-| `checkpoint_<epoch>.ckpt`     | Periodic full checkpoint at an epoch                         |
-| `checkpoint_best_ema.pth`     | Best EMA weights; lightweight callback state when available  |
-| `checkpoint_best_regular.pth` | Best raw weights; lightweight callback state when available  |
-| `checkpoint_best_total.pth`   | Final best model; lightweight callback state when available  |
-| `last_ema.pth`                | Final EMA weights; lightweight callback state when available |
+| File                          | Description                                                                                                      |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `last.ckpt`                   | Most recent full checkpoint (for resuming)                                                                       |
+| `checkpoint_<epoch>.ckpt`     | Periodic full checkpoint at an epoch                                                                             |
+| `checkpoint_best_ema.pth`     | Best EMA weights; lightweight callback state when available                                                      |
+| `checkpoint_best_regular.pth` | Best raw weights, written only with `eval_base_model=True` or EMA off; lightweight callback state when available |
+| `checkpoint_best_total.pth`   | Final best model; lightweight callback state when available                                                      |
+| `last_ema.pth`                | Final EMA weights; lightweight callback state when available                                                     |
 
 Best validation performance uses the task metric for the model family (`best_model_metric="map"`, the default): box mAP for detection, mask mAP for segmentation, and COCO keypoint AP for keypoint models. Set `best_model_metric="mar"` to rank checkpoints by mAR instead: detection and segmentation use box mAR, while keypoint models use keypoint mAR. mAR for detection and segmentation is evaluated using the configured `eval_max_dets` limit; keypoint mAR uses fixed COCO `maxDets=20`.
 

@@ -120,7 +120,7 @@ The configuration with the lowest end-to-end latency for each size on an Apple M
 Cells are median ms (95th percentile) over three runs, lower is better. A second line gives the lowest and highest median of the three runs, shown where they differ by more than 5%. Bold marks a configuration within 5% of the fastest median of its row in every run. [How the numbers were measured](latency.md#apple-silicon). Run on an Apple M4 Max (16-core CPU, 40-core GPU) with macOS 27.2.1, `rfdetr` 1.13.0 with the FP16 CoreML fix released in 1.13.1, `rfdetr_plus` 1.3.1, PyTorch 2.14.0 and coremltools 9.0, from 2026-12-08 19:49 to 2026-12-09 02:17 UTC.
 
 - From Small to 2XLarge, CoreML GPU FP16 is the only bold cell.
-- Atto and Femto are fastest with CoreML FP16 under the default compute units (3.19 and 6.09 ms).
+- Atto and Femto are fastest with CoreML FP16 under the default compute units (3.19 and 6.09 ms), but that setting lost 0.6 AP on Atto and 0.1 AP on Femto against PyTorch FP32. With `device="cpu_and_gpu"` the same FP16 package stayed within 0.02 AP (see the [CoreML export page](../../exports/coreml.md)).
 - Nano and Pico have no bold cell, because no configuration stayed within 5% of the fastest in all three runs. For Nano, CoreML GPU FP16 has the lowest median (6.75 ms) but reached 8.05 ms in one run.
 - Femto and Pico varied most between runs: Pico with PyTorch inductor FP16 took from 7.41 to 11.70 ms. Measure on your own device before you choose among configurations whose ranges overlap.
 
