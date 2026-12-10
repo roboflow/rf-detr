@@ -5,17 +5,24 @@
 # ------------------------------------------------------------------------
 """Unit tests for RFDETRDataModule batch transfer, augmentation backend resolution and GPU-side augmentation."""
 
+import json
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
 import torch
 import torch.utils.data
+from PIL import Image
+from torchvision.transforms.v2 import functional
 
 from rfdetr.config import AugmentationBackend
 from rfdetr.datasets.aug_configs import AUG_CONFIG
+from rfdetr.datasets.coco import _PrepareImageForTransfer, make_coco_transforms, make_coco_transforms_square_div_64
 from rfdetr.datasets.kornia_transforms import IMAGENET_MEAN, IMAGENET_STD, build_kornia_pipeline, collate_boxes
-from rfdetr.training.module_data import RFDETRDataModule
+from rfdetr.datasets.transforms import Normalize
+from rfdetr.training.module_data import GradAccumAlignedDataset, RFDETRDataModule, _collate_transfer_images
 from rfdetr.utilities.tensors import (
     NestedTensor,
     PackedTargets,
@@ -921,107 +928,335 @@ class TestKorniaSetupDoneSentinel:
         )
 
 
-@pytest.mark.parametrize("channels", [1, 3, 4])
-@pytest.mark.parametrize("device", ["cpu", _CUDA_DEVICE])
-def test_uint8_transfer_matches_normalized_batch(channels: int, device: str) -> None:
-    """The training loader sends bytes; normalization restores pixels, padding, and unchanged targets on device."""
-    from torchvision.transforms.v2 import functional
+def _gradient_image(width: int, height: int) -> Image.Image:
+    """Return an RGB image whose pixels differ along both axes, so a flip or a resize changes them.
 
-    from rfdetr.datasets.coco import make_coco_transforms
-    from rfdetr.datasets.transforms import Normalize
-
-    dm = RFDETRDataModule(_base_model_config(num_channels=channels), _base_train_config(uint8_transfer=True))
-    pipeline = make_coco_transforms("train", 16, scale_jitter=False, aug_config={}, uint8_transfer=True)
-    target = {"boxes": torch.tensor([[2.0, 4.0, 11.0, 13.0]]), "keypoints": torch.tensor([[[5.0, 9.0, 2.0]]])}
-    image = torch.arange(256, dtype=torch.uint8).view(1, 16, 16).expand(channels, -1, -1)
-    image, labels = pipeline(functional.to_pil_image(image), target)
-    assert image.dtype == torch.uint8
-    expected, expected_labels = Normalize()(functional.to_dtype(image, torch.float32, scale=True), target)
-    torch.testing.assert_close(labels["boxes"], expected_labels["boxes"], rtol=0, atol=0)
-    torch.testing.assert_close(labels["keypoints"], expected_labels["keypoints"], rtol=0, atol=0)
-
-    # Include both a black real pixel and structural padding around the smaller image.
-    samples = nested_tensor_from_tensor_list([image, image[:, :9, :13]], block_size=16)
-    reference = nested_tensor_from_tensor_list([expected, expected[:, :9, :13]], block_size=16)
-    output, transferred = dm.transfer_batch_to_device((samples, [labels, labels]), torch.device(device), 0)
-    assert samples.tensors.dtype == torch.uint8
-    assert output.tensors.dtype == torch.float32
-    assert output.tensors.device.type == device
-    torch.testing.assert_close(output.tensors.cpu(), reference.tensors, rtol=0, atol=1e-6)
-    torch.testing.assert_close(output.mask.cpu(), reference.mask)
-    torch.testing.assert_close(transferred[0]["boxes"].cpu(), labels["boxes"])
-    assert output.no_padding is False
+    Examples:
+        >>> image = _gradient_image(8, 4)
+        >>> image.size, image.getpixel((0, 0)), image.getpixel((7, 3))
+        ((8, 4), (0, 0, 0), (21, 9, 10))
+    """
+    columns = torch.arange(width).expand(height, width)
+    rows = torch.arange(height)[:, None].expand(height, width)
+    return functional.to_pil_image(torch.stack((columns * 3, rows * 3, columns + rows)).to(torch.uint8))
 
 
-@pytest.mark.parametrize("gpu_postprocess", [False, True])
-@pytest.mark.parametrize("first_is_float", [False, True])
-def test_uint8_transfer_preserves_mixed_augmentation_results(gpu_postprocess: bool, first_is_float: bool) -> None:
-    """A float-valued spatial augmentation must keep its fractional pixels regardless of batch order."""
-    from torchvision.transforms.v2 import functional
+#: ``(width, height, boxes)`` of each image of :func:`_write_uint8_dataset`, with COCO ``[x, y, width, height]`` boxes.
+#: Box edges along an 84 px side are multiples of 3, so the square resize to 56 px keeps them on whole pixels.
+_UINT8_IMAGES = [
+    (84, 56, [[9, 8, 24, 16]]),
+    (56, 84, [[4, 39, 20, 30], [30, 6, 16, 21]]),
+    (56, 56, []),
+    (84, 56, [[40, 20, 30, 24]]),
+    (56, 56, [[10, 10, 20, 20]]),
+]
 
-    from rfdetr.datasets.coco import _PrepareImageForTransfer
-    from rfdetr.datasets.transforms import Normalize
 
-    dm = RFDETRDataModule(_base_model_config(), _base_train_config(uint8_transfer=True))
-    if gpu_postprocess:
+def _write_uint8_dataset(root: Path) -> None:
+    """Write a Roboflow COCO dataset with equal train, valid and test splits under ``root``.
+
+    The images mix aspect ratios, every box has a rectangular polygon mask, and the third image has no annotation.
+
+    Examples:
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     _write_uint8_dataset(Path(tmp))
+        ...     content = json.loads((Path(tmp) / "valid" / "_annotations.coco.json").read_text(encoding="utf-8"))
+        ...     print(sorted(path.name for path in Path(tmp).iterdir()))
+        ...     print(len(content["images"]), len(content["annotations"]))
+        ['test', 'train', 'valid']
+        5 5
+    """
+    images, annotations = [], []
+    for image_id, (width, height, boxes) in enumerate(_UINT8_IMAGES, start=1):
+        images.append({"id": image_id, "file_name": f"{image_id}.png", "width": width, "height": height})
+        for left, top, box_width, box_height in boxes:
+            right, bottom = left + box_width, top + box_height
+            annotations.append(
+                {
+                    "id": len(annotations) + 1,
+                    "image_id": image_id,
+                    "category_id": 1,
+                    "bbox": [left, top, box_width, box_height],
+                    "area": box_width * box_height,
+                    "iscrowd": 0,
+                    "segmentation": [[left, top, right, top, right, bottom, left, bottom]],
+                }
+            )
+    content = json.dumps({"images": images, "annotations": annotations, "categories": [{"id": 1, "name": "object"}]})
+    for split in ("train", "valid", "test"):
+        directory = root / split
+        directory.mkdir(parents=True)
+        for image in images:
+            _gradient_image(image["width"], image["height"]).save(directory / image["file_name"])
+        (directory / "_annotations.coco.json").write_text(content, encoding="utf-8")
+
+
+def _on_disk_datamodule(tmp_path: Path, **overrides: Any) -> RFDETRDataModule:
+    """Return a segmentation DataModule reading ``tmp_path / "dataset"`` with random resizing switched off.
+
+    Examples:
+        >>> datamodule = _on_disk_datamodule(Path("unused"), uint8_transfer=True)
+        >>> datamodule.train_config.uint8_transfer, datamodule.model_config.resolution
+        (True, 56)
+    """
+    options = {"augmentation_backend": "torchvision", "aug_config": {}, "square_resize_div_64": False}
+    options.update(overrides)
+    train_config = _base_train_config(tmp_path, scale_jitter=False, num_workers=0, pin_memory=False, **options)
+    return RFDETRDataModule(_base_model_config(resolution=56, segmentation_head=True), train_config)
+
+
+def _first_batch(datamodule: RFDETRDataModule, loader_name: str) -> tuple[Any, Any]:
+    """Return the first batch of the DataModule loader called ``loader_name``.
+
+    Examples:
+        >>> from types import SimpleNamespace
+        >>> _first_batch(SimpleNamespace(val_dataloader=lambda: [("images", "targets")]), "val_dataloader")
+        ('images', 'targets')
+    """
+    return next(iter(getattr(datamodule, loader_name)()))
+
+
+_TRANSFER_AUG_CONFIGS = [
+    pytest.param("torchvision", {}, id="torchvision"),
+    # A certain flip keeps the Albumentations pixels deterministic between the two pipelines.
+    pytest.param("albumentations", {"HorizontalFlip": {"p": 1.0}}, marks=_requires_albumentations, id="albumentations"),
+]
+
+_TRANSFORM_BUILDERS = [
+    pytest.param(make_coco_transforms, id="aspect-ratio"),
+    pytest.param(make_coco_transforms_square_div_64, id="square"),
+]
+
+
+class TestUint8Transfer:
+    """``TrainConfig.uint8_transfer`` ships training images as bytes without changing what the model receives."""
+
+    @pytest.mark.parametrize(
+        "batch_size, custom_batches, expected_route",
+        [
+            # expected_route is (dataset wrapped for gradient accumulation, batches per epoch).
+            pytest.param(2, None, (False, 5), id="replacement-sampler"),
+            pytest.param(1, None, (True, 5), id="aligned-dataset"),
+            pytest.param(2, [[0, 1]], (False, 1), id="custom-batch-sampler"),
+        ],
+    )
+    def test_train_loader_from_config_emits_bytes(
+        self,
+        mocker,
+        tmp_path: Path,
+        batch_size: int,
+        custom_batches: list[list[int]] | None,
+        expected_route: tuple[bool, int],
+    ) -> None:
+        """The config flag reaches the dataset transforms and the collator of every map-style training loader."""
+        _write_uint8_dataset(tmp_path / "dataset")
+        mocker.patch.object(RFDETRDataModule, "build_train_sampler", return_value=custom_batches)
+        datamodule = _on_disk_datamodule(tmp_path, uint8_transfer=True, batch_size=batch_size)
+        datamodule.setup("fit")
+
+        loader = datamodule.train_dataloader()
+        samples, _ = next(iter(loader))
+
+        assert (isinstance(loader.dataset, GradAccumAlignedDataset), len(loader)) == expected_route
+        assert getattr(loader.collate_fn, "func", None) is _collate_transfer_images
+        assert samples.tensors.dtype == torch.uint8
+
+    @pytest.mark.parametrize("square, padded", [(False, True), (True, False)])
+    @pytest.mark.parametrize("backend, aug_config", _TRANSFER_AUG_CONFIGS)
+    def test_train_batch_matches_float_pipeline_after_transfer(
+        self, mocker, tmp_path: Path, backend: str, aug_config: dict, square: bool, padded: bool
+    ) -> None:
+        """Pixels, padding, boxes, instance masks and an empty target equal those of the float pipeline."""
+        _write_uint8_dataset(tmp_path / "dataset")
+        mocker.patch.object(RFDETRDataModule, "build_train_sampler", return_value=[[0, 1, 2]])
+        options = {"augmentation_backend": backend, "aug_config": aug_config, "square_resize_div_64": square}
+        float_dm = _on_disk_datamodule(tmp_path, uint8_transfer=False, **options)
+        byte_dm = _on_disk_datamodule(tmp_path, uint8_transfer=True, **options)
+        float_dm.setup("fit")
+        byte_dm.setup("fit")
+        float_batch = _first_batch(float_dm, "train_dataloader")
+        byte_batch = _first_batch(byte_dm, "train_dataloader")
+        assert byte_batch[0].tensors.dtype == torch.uint8
+
+        expected_samples, expected_targets = float_dm.transfer_batch_to_device(float_batch, torch.device("cpu"), 0)
+        samples, targets = byte_dm.transfer_batch_to_device(byte_batch, torch.device("cpu"), 0)
+
+        torch.testing.assert_close(samples.tensors, expected_samples.tensors, rtol=0, atol=1e-6)
+        torch.testing.assert_close(samples.mask, expected_samples.mask)
+        torch.testing.assert_close(targets, expected_targets)
+        assert bool(samples.mask.any()) is padded
+        assert [len(target["boxes"]) for target in targets] == [1, 2, 0]
+        assert [int(target["masks"].any(dim=(1, 2)).sum()) for target in targets] == [1, 2, 0]
+        # The second image is 56 x 84: its own size normalizes (cy, w, h), which a horizontal flip leaves alone.
+        torch.testing.assert_close(
+            targets[1]["boxes"][:, 1:],
+            torch.tensor([[54 / 84, 20 / 56, 30 / 84], [16.5 / 84, 16 / 56, 21 / 84]]),
+        )
+
+    @pytest.mark.parametrize(
+        "stage, loader_name",
+        [("validate", "val_dataloader"), ("test", "test_dataloader"), ("predict", "predict_dataloader")],
+    )
+    def test_eval_batch_matches_flag_off_run(self, tmp_path: Path, stage: str, loader_name: str) -> None:
+        """Validation, test and predict batches stay float and do not change when the flag is on."""
+        _write_uint8_dataset(tmp_path / "dataset")
+        float_dm = _on_disk_datamodule(tmp_path, uint8_transfer=False, batch_size=3)
+        byte_dm = _on_disk_datamodule(tmp_path, uint8_transfer=True, batch_size=3)
+        float_dm.setup(stage)
+        byte_dm.setup(stage)
+        float_batch = _first_batch(float_dm, loader_name)
+        byte_batch = _first_batch(byte_dm, loader_name)
+        assert byte_batch[0].tensors.dtype == torch.float32
+
+        expected_samples, expected_targets = float_dm.transfer_batch_to_device(float_batch, torch.device("cpu"), 0)
+        samples, targets = byte_dm.transfer_batch_to_device(byte_batch, torch.device("cpu"), 0)
+
+        torch.testing.assert_close(samples.tensors, expected_samples.tensors, rtol=0, atol=0)
+        torch.testing.assert_close(samples.mask, expected_samples.mask)
+        torch.testing.assert_close(targets, expected_targets, rtol=0, atol=0)
+        assert [len(target["masks"]) for target in targets] == [1, 2, 0]
+
+    @_requires_kornia
+    def test_byte_batch_matches_float_batch_after_kornia_augmentation(self, mocker, tmp_path: Path) -> None:
+        """A real Kornia flip and normalization give the same training batch from bytes as from floats."""
+        _write_uint8_dataset(tmp_path / "dataset")
+        # Kornia runs on CPU tensors; only the DataModule's and the dataset builder's CUDA probes need to pass.
+        mocker.patch("rfdetr.training.module_data._has_cuda_device", return_value=True)
+        mocker.patch("rfdetr.datasets.kornia_transforms._has_cuda_device", return_value=True)
+        mocker.patch.object(RFDETRDataModule, "build_train_sampler", return_value=[[0, 1, 2]])
+        options = {
+            "augmentation_backend": "gpu",
+            "aug_config": {"HorizontalFlip": {"p": 1.0}},
+            "square_resize_div_64": True,
+        }
+        float_dm = _on_disk_datamodule(tmp_path, uint8_transfer=False, **options)
+        byte_dm = _on_disk_datamodule(tmp_path, uint8_transfer=True, **options)
+        float_dm.setup("fit")
+        byte_dm.setup("fit")
+        float_batch = _first_batch(float_dm, "train_dataloader")
+        byte_batch = _first_batch(byte_dm, "train_dataloader")
+        assert byte_batch[0].tensors.dtype == torch.uint8
+        float_batch = float_dm.transfer_batch_to_device(float_batch, torch.device("cpu"), 0)
+        byte_batch = byte_dm.transfer_batch_to_device(byte_batch, torch.device("cpu"), 0)
+        unit_pixels = byte_batch[0].tensors.clone()
+        # Outside training the hook returns the batch untouched.
+        float_dm.trainer = byte_dm.trainer = MagicMock(training=True)
+
+        expected_samples, expected_targets = float_dm.on_after_batch_transfer(float_batch, 0)
+        samples, targets = byte_dm.on_after_batch_transfer(byte_batch, 0)
+
+        mean = torch.tensor(IMAGENET_MEAN).view(-1, 1, 1)
+        std = torch.tensor(IMAGENET_STD).view(-1, 1, 1)
+        torch.testing.assert_close(samples.tensors, (unit_pixels.flip(-1) - mean) / std, rtol=0, atol=1e-5)
+        torch.testing.assert_close(samples.tensors, expected_samples.tensors, rtol=0, atol=1e-5)
+        torch.testing.assert_close(samples.mask, expected_samples.mask)
+        torch.testing.assert_close(targets, expected_targets)
+        # First image, box [9, 8, 24, 16] of 84 x 56: mirrored center x, normalized cxcywh.
+        torch.testing.assert_close(targets[0]["boxes"], torch.tensor([[63 / 84, 16 / 56, 24 / 84, 16 / 56]]))
+
+    @pytest.mark.parametrize("channels", [1, 3, 4])
+    @pytest.mark.parametrize("device", ["cpu", _CUDA_DEVICE])
+    def test_uint8_transfer_matches_normalized_batch(self, channels: int, device: str) -> None:
+        """The training transform emits bytes; transfer restores pixels, padding and each image's own targets."""
+        dm = RFDETRDataModule(_base_model_config(num_channels=channels), _base_train_config(uint8_transfer=True))
+        pipeline = make_coco_transforms("train", 16, scale_jitter=False, aug_config={}, uint8_transfer=True)
+        target = {"boxes": torch.tensor([[2.0, 4.0, 11.0, 13.0]]), "keypoints": torch.tensor([[[5.0, 9.0, 2.0]]])}
+        source = torch.arange(256, dtype=torch.uint8).view(1, 16, 16).expand(channels, -1, -1)
+        image, labels = pipeline(functional.to_pil_image(source), target)
+        assert image.dtype == torch.uint8
+        expected, expected_labels = Normalize()(functional.to_dtype(image, torch.float32, scale=True), target)
+        # A smaller second image brings structural padding and targets normalized by its own height and width.
+        small_image, small_labels = _PrepareImageForTransfer(False)(image[:, :9, :13], target)
+        expected_small, expected_small_labels = Normalize()(
+            functional.to_dtype(image[:, :9, :13], torch.float32, scale=True), target
+        )
+
+        # Include both a black real pixel and structural padding around the smaller image.
+        samples = nested_tensor_from_tensor_list([image, small_image], block_size=16)
+        reference = nested_tensor_from_tensor_list([expected, expected_small], block_size=16)
+        output, transferred = dm.transfer_batch_to_device((samples, [labels, small_labels]), torch.device(device), 0)
+
+        assert samples.tensors.dtype == torch.uint8
+        assert output.tensors.dtype == torch.float32
+        assert output.tensors.device.type == device
+        torch.testing.assert_close(output.tensors.cpu(), reference.tensors, rtol=0, atol=1e-6)
+        torch.testing.assert_close(output.mask.cpu(), reference.mask)
+        torch.testing.assert_close(transferred[0]["boxes"].cpu(), expected_labels["boxes"])
+        torch.testing.assert_close(transferred[0]["keypoints"].cpu(), expected_labels["keypoints"])
+        torch.testing.assert_close(transferred[1]["boxes"].cpu(), expected_small_labels["boxes"])
+        torch.testing.assert_close(transferred[1]["keypoints"].cpu(), expected_small_labels["keypoints"])
+        assert output.no_padding is False
+
+    @pytest.mark.parametrize("gpu_postprocess", [False, True])
+    @pytest.mark.parametrize("first_is_float", [False, True])
+    def test_uint8_transfer_preserves_mixed_augmentation_results(
+        self, gpu_postprocess: bool, first_is_float: bool
+    ) -> None:
+        """A float-valued spatial augmentation must keep its fractional pixels regardless of batch order."""
+        dm = RFDETRDataModule(_base_model_config(), _base_train_config(uint8_transfer=True))
+        if gpu_postprocess:
+            dm._kornia_pipeline = MagicMock()
+        transform = _PrepareImageForTransfer(gpu_postprocess)
+        image = torch.arange(256, dtype=torch.uint8).reshape(1, 16, 16).expand(3, -1, -1)
+        mixed = image.float() / 255 + 0.00023
+        target = {"boxes": torch.tensor([[1.0, 2.0, 5.0, 6.0]])}
+        inputs = [mixed, image] if first_is_float else [image, mixed]
+        samples = [transform(pixels, target) for pixels in inputs]
+        batch = dm._training_collate(dm._collate_fn_train)(samples)
+        assert batch[0].tensors.dtype == torch.float32
+        output, labels = dm.transfer_batch_to_device(batch, torch.device("cpu"), 0)
+        for index, pixels in enumerate(inputs):
+            expected = functional.to_dtype(pixels, torch.float32, scale=True)
+            expected_target = target
+            if not gpu_postprocess:
+                expected, expected_target = Normalize()(expected, target)
+            torch.testing.assert_close(output.tensors[index, :, :16, :16], expected, rtol=0, atol=1e-6)
+            torch.testing.assert_close(labels[index]["boxes"], expected_target["boxes"])
+
+    def test_uint8_transfer_leaves_augmentation_to_kornia(self) -> None:
+        """The batch-side augmentation receives unit-range pixels and original pixel-space boxes."""
+        dm = RFDETRDataModule(_base_model_config(), _base_train_config(uint8_transfer=True))
         dm._kornia_pipeline = MagicMock()
-    transform = _PrepareImageForTransfer(gpu_postprocess)
-    image = torch.arange(256, dtype=torch.uint8).reshape(1, 16, 16).expand(3, -1, -1)
-    mixed = image.float() / 255 + 0.00023
-    target = {"boxes": torch.tensor([[1.0, 2.0, 5.0, 6.0]])}
-    inputs = [mixed, image] if first_is_float else [image, mixed]
-    samples = [transform(pixels, target) for pixels in inputs]
-    batch = dm._training_collate(dm._collate_fn_train)(samples)
-    assert batch[0].tensors.dtype == torch.float32
-    output, labels = dm.transfer_batch_to_device(batch, torch.device("cpu"), 0)
-    for i, pixels in enumerate(inputs):
-        expected = functional.to_dtype(pixels, torch.float32, scale=True)
-        expected_target = target
-        if not gpu_postprocess:
-            expected, expected_target = Normalize()(expected, target)
-        torch.testing.assert_close(output.tensors[i, :, :16, :16], expected, rtol=0, atol=1e-6)
-        torch.testing.assert_close(labels[i]["boxes"], expected_target["boxes"])
+        pipeline = make_coco_transforms("train", 16, scale_jitter=False, gpu_postprocess=True, uint8_transfer=True)
+        image = torch.arange(256, dtype=torch.uint8).view(1, 16, 16).expand(3, -1, -1)
+        target = {"boxes": torch.tensor([[1.0, 2.0, 5.0, 6.0]])}
+        pixels, labels = pipeline(functional.to_pil_image(image), target)
+        assert pixels.dtype == torch.uint8
+        samples = nested_tensor_from_tensor_list([pixels])
+        output, targets = dm.transfer_batch_to_device((samples, [labels]), torch.device("cpu"), 0)
+        torch.testing.assert_close(output.tensors[0], functional.to_dtype(image, torch.float32, scale=True))
+        torch.testing.assert_close(targets[0]["boxes"], target["boxes"])
 
+    @pytest.mark.parametrize("make_transforms", _TRANSFORM_BUILDERS)
+    @pytest.mark.parametrize("backend, aug_config", _TRANSFER_AUG_CONFIGS)
+    def test_train_transforms_emit_bytes_matching_float_pixels(
+        self, make_transforms: Callable[..., Any], backend: str, aug_config: dict
+    ) -> None:
+        """Training images leave the transforms as bytes that normalize to the float pipeline's pixels."""
+        image = _gradient_image(32, 32)
+        target = {"labels": torch.empty(0, dtype=torch.long), "boxes": torch.empty(0, 4)}
+        options = {"scale_jitter": False, "aug_config": aug_config}
 
-def test_uint8_transfer_leaves_augmentation_to_kornia() -> None:
-    """The batch-side augmentation receives unit-range pixels and original pixel-space boxes."""
-    from torchvision.transforms.v2 import functional
+        expected, _ = make_transforms("train", 32, **options)(image, target)
+        pixels, _ = make_transforms("train", 32, uint8_transfer=True, **options)(image, target)
 
-    from rfdetr.datasets.coco import make_coco_transforms
+        assert pixels.dtype == torch.uint8
+        normalized, _ = Normalize()(functional.to_dtype(pixels, torch.float32, scale=True), None)
+        torch.testing.assert_close(normalized, expected, rtol=0, atol=1e-6)
 
-    dm = RFDETRDataModule(_base_model_config(), _base_train_config(uint8_transfer=True))
-    dm._kornia_pipeline = MagicMock()
-    pipeline = make_coco_transforms("train", 16, scale_jitter=False, gpu_postprocess=True, uint8_transfer=True)
-    image = torch.arange(256, dtype=torch.uint8).view(1, 16, 16).expand(3, -1, -1)
-    target = {"boxes": torch.tensor([[1.0, 2.0, 5.0, 6.0]])}
-    pixels, labels = pipeline(functional.to_pil_image(image), target)
-    assert pixels.dtype == torch.uint8
-    samples = nested_tensor_from_tensor_list([pixels])
-    output, targets = dm.transfer_batch_to_device((samples, [labels]), torch.device("cpu"), 0)
-    torch.testing.assert_close(output.tensors[0], functional.to_dtype(image, torch.float32, scale=True))
-    torch.testing.assert_close(targets[0]["boxes"], target["boxes"])
+    @pytest.mark.parametrize("make_transforms", _TRANSFORM_BUILDERS)
+    @pytest.mark.parametrize("backend, aug_config", _TRANSFER_AUG_CONFIGS)
+    def test_val_transforms_ignore_uint8_transfer(
+        self, make_transforms: Callable[..., Any], backend: str, aug_config: dict
+    ) -> None:
+        """Evaluation images stay float and unchanged when the flag is on."""
+        image = _gradient_image(32, 32)
+        target = {"labels": torch.empty(0, dtype=torch.long), "boxes": torch.empty(0, 4)}
+        options = {"scale_jitter": False, "aug_config": aug_config}
 
+        expected, _ = make_transforms("val", 32, **options)(image, target)
+        pixels, _ = make_transforms("val", 32, uint8_transfer=True, **options)(image, target)
 
-@pytest.mark.parametrize("square", [False, True])
-@pytest.mark.parametrize("backend", ["torchvision", pytest.param("albumentations", marks=_requires_albumentations)])
-def test_uint8_transfer_only_changes_training_images(square: bool, backend: str) -> None:
-    """Both resize policies and CPU backends leave evaluation's float contract intact."""
-    from PIL import Image
-
-    from rfdetr.datasets.coco import make_coco_transforms, make_coco_transforms_square_div_64
-
-    make = make_coco_transforms_square_div_64 if square else make_coco_transforms
-    image = Image.new("RGB", (32, 32))
-    options = {
-        "scale_jitter": False,
-        "aug_config": {"HorizontalFlip": {"p": 0.0}} if backend == "albumentations" else {},
-    }
-    target = {"labels": torch.empty(0, dtype=torch.long), "boxes": torch.empty(0, 4)}
-    for split in ("train", "val"):
-        baseline, _ = make(split, 32, **options)(image, target)
-        opt_in, _ = make(split, 32, uint8_transfer=True, **options)(image, target)
-        assert baseline.dtype == torch.float32
-        if split == "train":
-            assert opt_in.dtype == torch.uint8
-        else:
-            torch.testing.assert_close(opt_in, baseline)
+        assert pixels.dtype == torch.float32
+        torch.testing.assert_close(pixels, expected, rtol=0, atol=0)
