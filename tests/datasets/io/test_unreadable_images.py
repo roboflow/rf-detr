@@ -275,13 +275,17 @@ class TestCocoDetectionUnreadableFile:
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
+        mocker: Any,
         extension: str,
         use_simplejpeg: bool,
         draft_size: int | None,
         reduction: int,
     ) -> None:
         """A truncated COCO image is replaced by the next sample, for each decoder and draft size."""
-        if not use_simplejpeg:
+        if use_simplejpeg:
+            # Spying fails on a broken install, where ``io_utils.simplejpeg`` is None and Pillow would decode instead.
+            decode_jpeg = mocker.spy(io_utils.simplejpeg, "decode_jpeg")
+        else:
             monkeypatch.setattr(io_utils, "simplejpeg", None)
         annotation_file = _write_coco_dataset(tmp_path, extension)
         _truncate(tmp_path / f"image1.{extension}")
@@ -293,6 +297,11 @@ class TestCocoDetectionUnreadableFile:
         # The box is the third image's, scaled by that image's own decode scale and not by the truncated one's.
         expected_size, expected_box = _expected_coco_sample(2, reduction)
         assert (image.size, target["boxes"].tolist()) == (expected_size, [expected_box])
+        if use_simplejpeg:
+            # The substitute is a healthy JPEG, so simplejpeg, not Pillow, must have decoded it: the last call, the
+            # substitute's, returned without an error, and the sample holds the pixels it returned.
+            assert decode_jpeg.spy_exception is None
+            np.testing.assert_array_equal(decode_jpeg.spy_return, np.asarray(image))
 
     def test_truncated_file_logs_one_error_naming_its_path(self, tmp_path: Path, mocker: Any) -> None:
         """A truncated COCO image logs one error that contains the file path."""

@@ -12,6 +12,7 @@ dataset from stalling startup for every image, and the summary the builder logs 
 
 from __future__ import annotations
 
+import errno
 import io
 import struct
 import zlib
@@ -482,3 +483,89 @@ class TestRetryPauseBudget:
 
         with pytest.raises(RuntimeError, match=f"{_MAX_SUBSTITUTIONS + 1} consecutive samples were unreadable"):
             _build(tmp_path, self.num_images, corrupt=self.scattered | run)
+
+
+def _header_out_of(resource: int, failing_name: str) -> Any:
+    """Return a header reader that raises ``OSError(resource)`` for the image named ``failing_name`` on every read.
+
+    Every other image reads as the 16 x 12 header :func:`_write_yolo_images` writes.
+
+    Examples:
+        >>> read = _header_out_of(errno.EMFILE, "image001.png")
+        >>> read("images/image000.png")
+        (16, 12)
+        >>> try:
+        ...     read("images/image001.png")
+        ... except OSError as exc:
+        ...     exc.errno == errno.EMFILE
+        True
+    """
+
+    def read(image_path: str) -> tuple[int, int]:
+        if Path(image_path).name == failing_name:
+            raise OSError(resource, "process out of a resource")
+        return 16, 12
+
+    return read
+
+
+class TestProcessResourceErrorAtBuild:
+    """A header read that fails because this process ran out of a resource ends the build instead of freezing a sample.
+
+    Running out of file descriptors, memory or processes says nothing about the file, so marking its sample unreadable
+    would replace a healthy image, and drop its labels, for the whole run.
+    """
+
+    @pytest.mark.parametrize(
+        "resource",
+        [
+            pytest.param(errno.EMFILE, id="EMFILE"),
+            pytest.param(errno.ENFILE, id="ENFILE"),
+            pytest.param(errno.ENOMEM, id="ENOMEM"),
+            pytest.param(errno.EAGAIN, id="EAGAIN"),
+        ],
+    )
+    def test_raises_resource_error_instead_of_marking_sample(
+        self, tmp_path: Path, mocker: MockerFixture, resource: int
+    ) -> None:
+        """A header that keeps failing with a process-resource errno raises that error from the build."""
+        image_dir, label_dir, data_file = _write_yolo_images(tmp_path, 3)
+        mocker.patch.object(yolo, "_read_image_size", side_effect=_header_out_of(resource, "image001.png"))
+
+        with pytest.raises(OSError) as excinfo:
+            yolo._build_lazy_yolo_detection_dataset(
+                str(image_dir), str(label_dir), str(data_file), skip_unreadable=True
+            )
+
+        assert excinfo.value.errno == resource
+
+    def test_retries_resource_error_before_raising(self, tmp_path: Path, mocker: MockerFixture) -> None:
+        """The failing header is read as often as any failed read is retried before the error ends the build."""
+        image_dir, label_dir, data_file = _write_yolo_images(tmp_path, 3)
+        read_size = mocker.patch.object(
+            yolo, "_read_image_size", side_effect=_header_out_of(errno.EMFILE, "image001.png")
+        )
+
+        with pytest.raises(OSError):
+            yolo._build_lazy_yolo_detection_dataset(
+                str(image_dir), str(label_dir), str(data_file), skip_unreadable=True
+            )
+
+        failing_reads = [call for call in read_size.call_args_list if Path(call.args[0]).name == "image001.png"]
+        assert len(failing_reads) == io_utils._IMAGE_READ_ATTEMPTS
+
+    def test_raises_after_retry_budget_is_spent(self, tmp_path: Path, mocker: MockerFixture) -> None:
+        """Once the retry budget is spent, a single failed header read with a process-resource errno still raises."""
+        image_dir, label_dir, data_file = _write_yolo_images(tmp_path, 3)
+        read_size = mocker.patch.object(
+            yolo, "_read_image_size", side_effect=_header_out_of(errno.EMFILE, "image001.png")
+        )
+        # A build reader with no budget left reads every header once, as one does after many unreadable headers.
+        mocker.patch.object(yolo._BudgetedHeaderReader.__init__, "__defaults__", (0.0,))
+
+        with pytest.raises(OSError) as excinfo:
+            yolo._build_lazy_yolo_detection_dataset(
+                str(image_dir), str(label_dir), str(data_file), skip_unreadable=True
+            )
+
+        assert (excinfo.value.errno, read_size.call_count) == (errno.EMFILE, 2)

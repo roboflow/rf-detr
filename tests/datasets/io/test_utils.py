@@ -34,12 +34,13 @@ from rfdetr.datasets.io_utils import (
     decode_pil_image,
     decode_pil_image_bytes,
 )
+from rfdetr.datasets.o365 import O365_MAX_IMAGE_PIXELS
 from rfdetr.datasets.webdataset.load import WebDatasetDetection
 from rfdetr.datasets.webdataset.pack import pack_coco_to_shards
 from rfdetr.utilities.imports import _IS_WEBDATASET_INSTALLED
-from tests._exif import move_exif_after_pixels
+from tests._exif import exif_with_distant_orientation, move_exif_after_pixels
 from tests._markers import _requires_simplejpeg
-from tests._oriented_photo import write_oriented_photo
+from tests._oriented_photo import write_oriented_photo, write_turned_tiff
 from tests.datasets._memory import peak_traced_bytes
 
 
@@ -83,6 +84,21 @@ def _pillow_decode(path: Path, draft_size: int | None = None) -> tuple[np.ndarra
             image.draft("RGB", (draft_size, draft_size))
         pixels = np.asarray(image.convert("RGB"))
     return pixels, (pixels.shape[1] / full_width, pixels.shape[0] / full_height)
+
+
+def _gimp_brush_bytes(gray: np.ndarray) -> bytes:
+    """Encode a grayscale array as a version 2 GIMP brush, a format Pillow reads but cannot write.
+
+    Examples:
+        >>> brush = Image.open(io.BytesIO(_gimp_brush_bytes(np.zeros((2, 4), dtype=np.uint8))))
+        >>> brush.format, brush.mode, brush.size
+        ('GBR', 'L', (4, 2))
+    """
+    height, width = gray.shape
+    name = b"\x00"  # an empty, null-terminated brush name
+    # Header size, version, width, height, bytes per pixel, magic and spacing, all big-endian.
+    header = struct.pack(">5I4sI", 28 + len(name), 2, width, height, 1, b"GIMP", 10)
+    return header + name + gray.tobytes()
 
 
 def _write_cmyk_jpeg(path: Path, width: int, height: int) -> None:
@@ -455,6 +471,41 @@ class TestDecodePilImagePixelLimit:
 
         assert image.size == (64, 32)
 
+    @pytest.mark.parametrize("source_kind", ["path", "bytes"])
+    @pytest.mark.parametrize("extension", ["png", "tif"])
+    def test_image_within_process_limit_decodes_without_worker_process(
+        self, tmp_path: Path, mocker: MockerFixture, source_kind: str, extension: str
+    ) -> None:
+        """An image Pillow's own limit admits decodes in this process even under the Objects365 per-image limit."""
+        decode_pil, _ = _ENTRY_POINTS[source_kind]
+        image_path = tmp_path / f"img.{extension}"
+        _write_test_image(image_path, 64, 32)
+        source = image_path.read_bytes() if source_kind == "bytes" else image_path
+        expected, expected_scales = decode_pil(source)
+        worker = mocker.spy(io_utils.subprocess, "run")
+
+        image, scales = decode_pil(source, max_image_pixels=O365_MAX_IMAGE_PIXELS)
+
+        assert worker.call_count == 0
+        np.testing.assert_array_equal(np.asarray(image), np.asarray(expected))
+        assert scales == expected_scales
+
+    @pytest.mark.parametrize("source_kind", ["path", "bytes"])
+    def test_warning_tier_warns_once(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source_kind: str) -> None:
+        """An image between the per-call limit and twice it warns exactly once, though it decodes in another process."""
+        decode_pil, _ = _ENTRY_POINTS[source_kind]
+        image_path = tmp_path / "img.png"
+        _write_test_image(image_path, 64, 32)
+        source = image_path.read_bytes() if source_kind == "bytes" else image_path
+        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)  # 2048 pixels fall in the warning tier of a 1500 limit
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            image, _ = decode_pil(source, max_image_pixels=1500)
+
+        bomb_warnings = [warning for warning in caught if warning.category is Image.DecompressionBombWarning]
+        assert (len(bomb_warnings), image.size) == (1, (64, 32))
+
     def test_gif_disposal_uses_per_image_limit(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """A GIF disposal buffer admitted by the per-image limit decodes under a lower process limit."""
         encoded = io.BytesIO()
@@ -465,6 +516,51 @@ class TestDecodePilImagePixelLimit:
 
         assert image.size == (64, 32)
         assert Image.MAX_IMAGE_PIXELS == 1000
+
+    def test_gif_in_process_warning_tier_decodes_without_warning(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A GIF whose disposal area Pillow's open would warn about under the process limit decodes silently.
+
+        Pillow's GIF plugin checks that area against the process limit while it opens the file, so the per-image limit,
+        which admits it, must be applied by the worker process from the start.
+        """
+        encoded = io.BytesIO()
+        Image.new("RGB", (64, 32), "red").save(encoded, format="GIF", disposal=2)
+        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1500)  # 2048 pixels fall in the warning tier of this limit
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            image, _ = decode_pil_image_bytes(encoded.getvalue(), max_image_pixels=5000)
+
+        assert image.size == (64, 32)
+
+    @pytest.mark.parametrize("source_kind", ["path", "bytes"])
+    @pytest.mark.parametrize("extension", ["ico", "gbr"])
+    def test_icon_and_gimp_brush_above_process_limit_decode_in_worker_process(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        mocker: MockerFixture,
+        extension: str,
+        source_kind: str,
+    ) -> None:
+        """An icon or GIMP brush the process limit rejects on open decodes silently, pixels intact, in the worker."""
+        decode_pil, _ = _ENTRY_POINTS[source_kind]
+        gray = np.random.default_rng(3).integers(0, 256, size=(64, 64), dtype=np.uint8)
+        image_path = tmp_path / f"img.{extension}"
+        if extension == "gbr":
+            image_path.write_bytes(_gimp_brush_bytes(gray))
+        else:
+            Image.fromarray(gray).convert("RGBA").save(image_path, sizes=[(64, 64)])
+        source = image_path.read_bytes() if source_kind == "bytes" else image_path
+        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)  # 4096 pixels, above the process limit's raise tier
+        worker = mocker.spy(io_utils.subprocess, "run")
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            image, _ = decode_pil(source, max_image_pixels=10_000)
+
+        assert worker.call_count == 1
+        np.testing.assert_array_equal(np.asarray(image), np.stack([gray] * 3, axis=-1))
 
     def test_rejected_header_does_not_read_entire_file(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """Reject an oversized image before reading its trailing encoded payload."""
@@ -824,6 +920,27 @@ class TestDecodeExifOrientation:
         np.testing.assert_array_equal(np.array(image), np.array(expected))
         assert scales == expected_scales
 
+    @pytest.mark.parametrize("raised_limit", [False, True])
+    def test_xmp_turned_tiff_decodes_with_unit_scales(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, raised_limit: bool
+    ) -> None:
+        """A TIFF Pillow turns by its XMP packet while loading comes back undrafted, in this or the worker process.
+
+        A COCO reader rescales its boxes by these scales, so anything but 1 moves every box of the image.
+        """
+        path = tmp_path / "turned.tif"
+        write_turned_tiff(path, xmp_only=True)
+        expected = _upright_reference(path)
+        max_image_pixels = None
+        if raised_limit:
+            monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)
+            max_image_pixels = 5000
+
+        image, scales = decode_pil_image(path, max_image_pixels=max_image_pixels)
+
+        np.testing.assert_array_equal(np.array(image), expected)
+        assert scales == (1.0, 1.0)
+
     def test_png_tag_after_the_pixels_is_upright(self, tmp_path: Path) -> None:
         """A PNG that stores its eXIf chunk after the pixel data is turned as ``ImageOps.exif_transpose`` turns it."""
         path = tmp_path / "photo.png"
@@ -850,6 +967,26 @@ class TestDecodeExifOrientation:
 
         np.testing.assert_array_equal(np.array(image), expected)
         assert scales == (1.0, 1.0)
+
+    def test_trailing_exif_past_read_cap_decodes_alike_in_both_processes(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+    ) -> None:
+        """An orientation stored more than 1 MiB into a trailing eXIf chunk is ignored by the worker process too.
+
+        Every decoder reads at most 1 MiB of such a chunk, so the worker, used for a raised pixel limit, must not turn a
+        photo that the in-process decode and the YOLO header read keep as stored.
+        """
+        path = tmp_path / "photo.png"
+        Image.new("RGB", (64, 32), (10, 20, 30)).save(path, exif=exif_with_distant_orientation(6, 3 << 19))
+        path.write_bytes(move_exif_after_pixels(path.read_bytes()))
+        expected, expected_scales = decode_pil_image(path)
+        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)
+        worker = mocker.spy(io_utils.subprocess, "run")
+
+        image, scales = decode_pil_image(path, max_image_pixels=5000)
+
+        assert worker.call_count == 1
+        assert (image.size, scales) == (expected.size, expected_scales)
 
     def test_unusable_orientation_keeps_the_stored_pixels(self, tmp_path: Path) -> None:
         """A tag outside 1 to 8 names no turn, so the photo decodes as stored, exactly as before."""
@@ -964,14 +1101,22 @@ _UPRIGHT_BOX = [10.0, 100.0, 50.0, 40.0]
 _TURNED_FRAME_BOX = [10.0, 110.0, 20.0, 30.0]
 
 
-def _write_tagged_coco_split(root: Path, orientation: int, bbox: list[float], count: int = 2) -> tuple[Path, Path]:
-    """Write ``count`` JPEG photos stored 160 x 100 and tagged ``orientation``, each with one box, as a COCO split.
+#: Right edge at 160, the stored right edge of a 160 x 97 photo: past its upright width of 97.
+_DRAFTED_STORED_EDGE_BOX = [100.0, 10.0, 60.0, 30.0]
+
+
+def _write_tagged_coco_split(
+    root: Path, orientation: int, bbox: list[float], count: int = 2, extension: str = "jpg", height: int = 100
+) -> tuple[Path, Path]:
+    """Write ``count`` photos stored 160 x ``height`` and tagged ``orientation``, each with one box, as a COCO split.
 
     Args:
         root: Directory to write the ``images`` folder and ``annotations.json`` into.
         orientation: EXIF orientation of every photo.
         bbox: COCO ``[x, y, width, height]`` box of every photo.
         count: Number of photos.
+        extension: File format of the photos, by suffix.
+        height: Stored height of the photos in pixels.
 
     Returns:
         The image directory and the annotation file.
@@ -988,9 +1133,9 @@ def _write_tagged_coco_split(root: Path, orientation: int, bbox: list[float], co
     images: list[dict[str, Any]] = []
     annotations: list[dict[str, Any]] = []
     for index in range(count):
-        name = f"photo_{index}.jpg"
-        write_oriented_photo(image_dir / name, orientation, width=160, height=100)
-        images.append({"id": index + 1, "file_name": name, "width": 160, "height": 100})
+        name = f"photo_{index}.{extension}"
+        write_oriented_photo(image_dir / name, orientation, width=160, height=height)
+        images.append({"id": index + 1, "file_name": name, "width": 160, "height": height})
         annotations.append(
             {
                 "id": index + 1,
@@ -1038,6 +1183,46 @@ class TestStoredFrameLabelWarning:
         messages = [str(warning.message) for warning in record if _STORED_FRAME_WARNING in str(warning.message)]
         assert len(messages) == 1
         assert "photo_0.jpg" in messages[0]
+
+    def test_coco_drafted_labels_on_stored_pixels_warn(self, tmp_path: Path) -> None:
+        """A draft decode that rounds the stored axes up still warns for a box reaching the stored right edge.
+
+        Stored 160 x 97 with a draft by 8 decodes to 20 x 13, turned 13 x 20; scaled by the upright decode scales, the
+        right edge lands at 21.4, past the 20 + 1 a turned frame allows, though at full size it fits exactly.
+        """
+        image_dir, ann_file = _write_tagged_coco_split(tmp_path, 6, _DRAFTED_STORED_EDGE_BOX, height=97)
+        dataset = CocoDetection(image_dir, ann_file, transforms=None, remap_category_ids=True, draft_size=12)
+
+        with pytest.warns(UserWarning, match=_STORED_FRAME_WARNING):
+            dataset[0]
+
+    @_requires_webdataset
+    def test_webdataset_drafted_labels_on_stored_pixels_warn(self, tmp_path: Path) -> None:
+        """A packed split decoded with the same draft warns the same way."""
+        image_dir, ann_file = _write_tagged_coco_split(tmp_path, 6, _DRAFTED_STORED_EDGE_BOX, height=97)
+        shard_dir = tmp_path / "shards"
+        pack_coco_to_shards(image_dir, ann_file, shard_dir, split="train")
+        dataset = WebDatasetDetection(shard_dir, "train", transforms=None, draft_size=12)
+
+        with pytest.warns(UserWarning, match=_STORED_FRAME_WARNING):
+            list(dataset)
+
+    def test_coco_tiff_labels_on_stored_pixels_warn(self, tmp_path: Path) -> None:
+        """A TIFF Pillow turns a quarter by its orientation tag warns like a JPEG for boxes on its stored pixels."""
+        image_dir, ann_file = _write_tagged_coco_split(tmp_path, 6, _STORED_FRAME_BOX, extension="tif")
+        dataset = CocoDetection(image_dir, ann_file, transforms=None, remap_category_ids=True)
+
+        with pytest.warns(UserWarning, match=_STORED_FRAME_WARNING):
+            dataset[0]
+
+    def test_coco_tiff_upright_labels_do_not_warn(self, tmp_path: Path, recwarn: pytest.WarningsRecorder) -> None:
+        """Boxes drawn on the upright view of a turned TIFF fit it, so the reader says nothing."""
+        image_dir, ann_file = _write_tagged_coco_split(tmp_path, 6, _UPRIGHT_BOX, extension="tif")
+        dataset = CocoDetection(image_dir, ann_file, transforms=None, remap_category_ids=True)
+
+        dataset[0]
+
+        assert not [warning for warning in recwarn if _STORED_FRAME_WARNING in str(warning.message)]
 
     def test_coco_upright_labels_do_not_warn(self, tmp_path: Path, recwarn: pytest.WarningsRecorder) -> None:
         """Boxes drawn on the upright photo fit it, so the reader reads no header and says nothing."""
