@@ -1909,6 +1909,21 @@ class TestPredictModeChangingOnLoad:
         with pytest.raises(ValueError, match="has no fourth channel"):
             model.predict(_icns_wrapping_png("RGB"))
 
+    @pytest.mark.parametrize("error_type", [SyntaxError, ValueError])
+    def test_decoder_error_on_load_raises_os_error(
+        self, model: _DummyRFDETR, mocker: MockerFixture, error_type: type[Exception]
+    ) -> None:
+        """A decoder error raised while the pixels load surfaces as ``OSError``.
+
+        Pillow reports some corrupt files with ``SyntaxError`` or ``ValueError`` only when it decodes them, and the
+        dataset reader turns both into ``OSError``, so prediction raises the same type.
+        """
+        image = PIL.Image.new("RGBA", (28, 28))
+        mocker.patch.object(image, "load", autospec=True, side_effect=error_type("broken pixel data"))
+
+        with pytest.raises(OSError, match="broken pixel data"):
+            model.predict(image)
+
 
 class TestPredictNonRGBAutoConvert:
     """Predict() must silently convert non-RGB PIL images and file paths to RGB.
