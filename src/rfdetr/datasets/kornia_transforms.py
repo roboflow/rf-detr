@@ -25,7 +25,10 @@ Usage::
     pipeline = build_kornia_pipeline(aug_config, resolution=560)
     normalize = build_normalize()
     boxes_padded, valid = collate_boxes(targets, device)
-    img_aug, boxes_aug = pipeline(img, boxes_padded)
+    # Kornia flips a pixel index x to width - 1 - x; RF-DETR boxes are continuous (x flips to width - x), so they are
+    # shifted half a pixel into Kornia's frame and back.
+    img_aug, boxes_aug = pipeline(img, boxes_padded - 0.5)
+    boxes_aug = boxes_aug + 0.5
     img_aug = normalize(img_aug)
     targets = unpack_boxes(boxes_aug, valid, targets, H, W)
 
@@ -34,7 +37,8 @@ Usage::
     normalize = build_normalize()
     boxes_padded, valid = collate_boxes(targets, device)
     masks_padded = collate_masks(targets, device, n_max=valid.shape[1], image_height=H, image_width=W)
-    img_aug, boxes_aug, masks_aug = pipeline(img, boxes_padded, masks_padded)
+    img_aug, boxes_aug, masks_aug = pipeline(img, boxes_padded - 0.5, masks_padded)
+    boxes_aug = boxes_aug + 0.5
     img_aug = normalize(img_aug)
     targets = unpack_boxes(boxes_aug, valid, targets, H, W, masks_aug=masks_aug)
 """
@@ -1408,7 +1412,9 @@ class KorniaPreResize:
         image_tensor = functional.to_dtype(functional.to_image(image), torch.float32, scale=True).unsqueeze(0)
         height, width = image_tensor.shape[-2:]
         boxes, valid = collate_boxes([target], image_tensor.device)
-        masks = collate_masks([target], image_tensor.device, valid.shape[1], height, width)
+        # A detection target has no masks, and a plane per box would cost a full-resolution float image each.
+        mask_count = valid.shape[1] if "masks" in target else 0
+        masks = collate_masks([target], image_tensor.device, mask_count, height, width)
         # Kornia needs at least one mask channel, even for detection or an empty image.
         padding = torch.zeros(1, 1, height, width, dtype=torch.float32, device=image_tensor.device)
         inputs = [image_tensor, boxes - 0.5, torch.cat((masks, padding), dim=1)]

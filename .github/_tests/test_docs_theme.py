@@ -71,7 +71,7 @@ def outdated_block(repo_root: Path) -> str:
 
 
 def test_develop_wording_is_rendered(outdated_block: str) -> None:
-    assert "unreleased development version" in outdated_block
+    assert "in-development version" in outdated_block
 
 
 def test_archived_wording_is_rendered(outdated_block: str) -> None:

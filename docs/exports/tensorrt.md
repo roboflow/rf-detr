@@ -117,7 +117,7 @@ The INT8 placement follows what was measured, not "quantize every matrix multipl
 
 - Detection, segmentation and keypoint models. The smoothing and bias correction apply to detection models only. `RFDETRSegXLarge`, `RFDETRSeg2XLarge` and the `rfdetr_plus` detection models are accepted but were not measured. `backbone_only=True` is refused with `ValueError`.
 - A static batch (`dynamic_batch=True` is refused), `fp16=True`, and TensorRT 10 or newer. The batch is fixed when you build the engine.
-- All tables above were measured on TensorRT 11.4. The detection placement without the patch-embedding matrix multiply was also checked on 10.16 and 11.3; the segmentation and keypoint models only on 11.4, and other releases from 10 on are accepted but untested.
+- All tables above were measured on TensorRT 11.4. The detection placement without the patch-embedding matrix multiply was also checked on 10.16 and 11.3; the segmentation and keypoint models only on 11.4, and other releases from 10 on are accepted but untested. The `rfdetr[tensorrt]` extra installs only releases below 11.5 (`tensorrt>=8.6.1,<11.5`), so an environment that pins TensorRT 11.5 or newer cannot install it.
 - Only a NVIDIA T4 (sm_75) was measured for engine-only speed (the end-to-end INT8 rows of [Latency Across NVIDIA GPUs](#latency-across-nvidia-gpus) also cover the L4, A100 and RTX PRO 6000), and only without `trt_hardware_compatibility`, `trt_version_compatible` or a shared `trt_timing_cache`. Those settings are accepted with `quantization="int8"`, but a portable engine may not get the fused INT8 attention kernel the speedup relies on.
 - The fused INT8 attention kernel is listed by NVIDIA for sm_75 to sm_90, sm_120 and sm_121. On other GPUs (for example sm_100, B200) attention would run unfused, so measure before deploying.
 
@@ -191,7 +191,7 @@ What the tables support:
 
     These times include preprocessing and postprocessing on the host. They are not the engine-only times of the INT8 results above, and not the 8.3 ms TensorRT and 12.9 ms ONNX figures on Roboflow's model page, whose timing scope is not stated.
 
-    The managed engine row needs `inference-models`: version 0.39.8 selected no engine for any size on the A100 and RTX PRO 6000 (`NoModelPackagesAvailableError`), so those cells are empty.
+    The managed engine row needs `inference-models`: version 0.39.8 selected no engine for any size on the A100 and RTX PRO 6000 (`NoModelPackagesAvailableError`), so those cells are empty. On such a GPU, set `MANAGED_ENGINE = False` in the [CUDA cookbook](../../cookbooks/export-cuda/) to skip the managed engine and still run its `.trt` sections.
 
 ### Instance Segmentation
 

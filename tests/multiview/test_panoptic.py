@@ -58,6 +58,25 @@ def _fail_save(output: BinaryIO, **arrays: NDArray[Any]) -> None:
     raise OSError("interrupted")
 
 
+def _square_box_at(box: NDArray[np.floating], side: int) -> NDArray[np.floating]:
+    """A square box of ``side`` pixels on the rounded centre of ``box``, so its area is exactly ``side**2``.
+
+    Examples:
+        >>> _square_box_at(np.array([0.0, 0.0, 10.0, 22.6]), 4)
+        array([ 3.,  9.,  7., 13.])
+    """
+    centre = np.round((box[:2] + box[2:]) / 2)
+    return np.concatenate([centre - side / 2, centre + side / 2]).astype(box.dtype)
+
+
+#: Rank-one per-unit-area covariances with a square box size and dtype for which the rescaled determinant was seen to
+#: round above zero, so a determinant sign check kept them.
+_RANK_ONE_CASES = [
+    pytest.param([[1.0, 3.0], [3.0, 9.0]], 144, np.float64, id="box_144_float64"),
+    pytest.param([[225.0, 360.0], [360.0, 576.0]], 100, np.float32, id="box_100_float32"),
+]
+
+
 class TestLoadCameras:
     """Reading the Panoptic camera calibration file."""
 
@@ -138,6 +157,34 @@ class TestGtBoxes:
         valid = np.zeros((1, 17), bool)
         valid[0, :3] = True
         assert not panoptic.gt_boxes(joints, valid, camera)[1][0]
+
+    @pytest.fixture
+    def pinhole(self) -> Camera:
+        """A distortion-free camera at the origin looking along world ``+z``, with its principal point mid-image.
+
+        Examples:
+            A pytest fixture, injected by name, so the example is skipped.
+
+            >>> pinhole  # doctest: +SKIP
+        """
+        intrinsics = np.array([[1400.0, 0.0, 960.0], [0.0, 1400.0, 540.0], [0.0, 0.0, 1.0]])
+        return Camera(intrinsics, np.zeros(5), np.eye(3), np.zeros(3))
+
+    @pytest.mark.parametrize("depth", [0.0, -2.0])
+    def test_joints_on_or_behind_camera_are_not_in_view(self, pinhole: Camera, depth: float) -> None:
+        """Four joints on or behind the camera plane whose projections land mid-image do not put a person in view."""
+        joints = np.array([[[-0.2, -0.2, depth], [0.2, -0.2, depth], [-0.2, 0.2, depth], [0.2, 0.2, depth]]])
+        assert not panoptic.gt_boxes(joints, np.ones((1, 4), bool), pinhole)[1][0]
+
+    def test_box_ignores_joints_behind_camera(self, pinhole: Camera) -> None:
+        """A person straddling the camera plane stays in view, and only the joints in front of it shape the box."""
+        front = np.array([[-0.2, -0.2, 2.0], [0.2, -0.2, 2.0], [-0.2, 0.2, 2.0], [0.2, 0.2, 2.0]])
+        # Behind the camera, these four joints still project inside the image, far from the joints in front.
+        behind = np.array([[1.0, 0.6, -2.0], [1.0, -0.6, -2.0], [-1.0, 0.6, -2.0], [-1.0, -0.6, -2.0]])
+        boxes, in_view = panoptic.gt_boxes(np.concatenate((front, behind))[None], np.ones((1, 8), bool), pinhole)
+        front_boxes, _ = panoptic.gt_boxes(front[None], np.ones((1, 4), bool), pinhole)
+        assert in_view[0]
+        np.testing.assert_allclose(boxes, front_boxes)
 
 
 class TestMatchBoxes:
@@ -231,6 +278,19 @@ class TestVideo:
         capture.release.assert_called_once_with()
         assert index == 4 and rgb.dtype == np.uint8 and rgb.flags.c_contiguous
         np.testing.assert_array_equal(rgb, [[[3, 2, 1], [6, 5, 4]]])
+
+    def test_frame_that_fails_to_decode_raises_and_closes_reader(self, mocker: MockerFixture) -> None:
+        """A grabbed frame that OpenCV cannot retrieve raises an error naming it, and the capture is released once."""
+        import cv2
+
+        capture = mocker.Mock(spec=cv2.VideoCapture)
+        capture.isOpened.return_value = True
+        capture.grab.return_value = True
+        capture.retrieve.return_value = (False, None)
+        mocker.patch.object(cv2, "VideoCapture", autospec=True, return_value=capture)
+        with pytest.raises(ValueError, match="cannot decode frame 4 of clip.avi"):
+            list(panoptic.read_frames("clip.avi", [4]))
+        capture.release.assert_called_once_with()
 
     def test_predict_people_stacks_detections_of_every_wanted_frame(self, video: Path, mocker: MockerFixture) -> None:
         """Detections from every wanted frame are stacked into one set of arrays, and the model gets the threshold."""
@@ -338,6 +398,70 @@ class TestBuildProblems:
         field_name = "pixels" if field == "xy" else field
         assert all(np.isfinite(getattr(problem, field_name)).all() for problem in problems)
 
+    @pytest.mark.parametrize(
+        "covariance",
+        [
+            pytest.param([[4.0, 2.0], [2.0, 1.0]], id="singular"),
+            pytest.param([[1.0, 2.0], [2.0, 1.0]], id="indefinite"),
+        ],
+    )
+    def test_excludes_covariance_not_positive_definite(
+        self, camera: Camera, scene: _Scene, covariance: list[list[float]]
+    ) -> None:
+        """A finite covariance that is singular or indefinite is dropped, so no row or check has to invert it."""
+        frames, det = scene
+        det["covariance"][0, 0] = covariance
+        problems = panoptic.build_problems(frames, camera, det, window=1)
+        assert [len(problem.points) for problem in problems] == [33, 34, 34, 34]
+        assert all(np.linalg.det(problem.covariance).min() > 0 for problem in problems)
+
+    @pytest.mark.parametrize(("covariance", "side", "dtype"), _RANK_ONE_CASES)
+    def test_excludes_rescaled_rank_one_covariance(
+        self, camera: Camera, scene: _Scene, covariance: list[list[float]], side: int, dtype: type[np.floating]
+    ) -> None:
+        """A rescaled rank-one covariance is dropped, even where rounding leaves its determinant above zero."""
+        frames, det = scene
+        det = {key: value.astype(dtype) if key in ("covariance", "box") else value for key, value in det.items()}
+        det["box"][0] = _square_box_at(det["box"][0], side)
+        det["covariance"][0, 0] = covariance
+        problems = panoptic.build_problems(frames, camera, det, window=1, min_iou=0.3)
+        assert [len(problem.points) for problem in problems] == [33, 34, 34, 34]
+
+    @pytest.mark.parametrize(("covariance", "side", "dtype"), _RANK_ONE_CASES)
+    def test_kept_covariance_inverts_per_unit_area(
+        self, camera: Camera, scene: _Scene, covariance: list[list[float]], side: int, dtype: type[np.floating]
+    ) -> None:
+        """Every kept covariance, divided back by its box area fraction as the calibration cell does, has an inverse."""
+        frames, det = scene
+        det = {key: value.astype(dtype) if key in ("covariance", "box") else value for key, value in det.items()}
+        det["box"][0] = _square_box_at(det["box"][0], side)
+        det["covariance"][0, 0] = covariance
+        problems = panoptic.build_problems(frames, camera, det, window=1, min_iou=0.3)
+        scaled, area = (
+            np.concatenate([getattr(problem, name) for problem in problems]) for name in ("covariance", "area")
+        )
+        unit = scaled / (area / np.prod(panoptic.IMAGE_SIZE))[:, None, None]
+        assert np.isfinite(np.linalg.inv(unit)).all()
+
+    def test_excludes_every_float32_rounded_rank_one_covariance(self, camera: Camera, scene: _Scene) -> None:
+        """Rank-one covariances rounded to float32 are all dropped, whatever sign rounding gives their determinants."""
+        frames, det = scene
+        rng = np.random.default_rng(1)
+        angle = rng.uniform(0.0, np.pi, 17)
+        direction = np.stack([np.cos(angle), np.sin(angle)], axis=-1)
+        scale = 10 ** rng.uniform(-2.0, 4.0, 17)
+        det["covariance"][0] = (scale[:, None, None] * direction[:, :, None] * direction[:, None, :]).astype(np.float32)
+        problems = panoptic.build_problems(frames, camera, det, window=1)
+        assert [len(problem.points) for problem in problems] == [17, 34, 34, 34]
+
+    def test_keeps_elongated_covariance(self, camera: Camera, scene: _Scene) -> None:
+        """A float32 covariance with 100,000 times more variance along one axis than across it is kept."""
+        frames, det = scene
+        along, across = np.array([np.cos(0.7), np.sin(0.7)]), np.array([-np.sin(0.7), np.cos(0.7)])
+        det["covariance"][0, 0] = (np.outer(along, along) + 1e-5 * np.outer(across, across)).astype(np.float32)
+        problems = panoptic.build_problems(frames, camera, det, window=1)
+        assert [len(problem.points) for problem in problems] == [34] * 4
+
     def test_window_pools_consecutive_frames(self, camera: Camera, scene: _Scene) -> None:
         """A window of 2 pools the people of two consecutive frames into one problem."""
         frames, det = scene
@@ -442,6 +566,13 @@ class TestBuildObservations:
         observations = panoptic.build_observations(frames, cameras, views)
         assert len(observations) == 17 * 2 + 17 - 1
         assert np.isfinite(observations.covariance[observations.mask]).all()
+
+    def test_singular_covariance_counts_as_not_seen(self, rig: _Rig) -> None:
+        """A keypoint whose finite covariance is singular is dropped like a nonfinite one."""
+        cameras, frames, views = rig
+        views[1]["covariance"][0, 0] = [[4.0, 2.0], [2.0, 1.0]]
+        observations = panoptic.build_observations(frames, cameras, views)
+        assert len(observations) == 17 * 2 + 17 - 1
 
     @pytest.mark.parametrize("field", ["xy", "confidence"])
     def test_nonfinite_prediction_does_not_count_as_seen(self, rig: _Rig, field: str) -> None:

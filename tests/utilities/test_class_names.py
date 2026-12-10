@@ -64,6 +64,22 @@ class TestPredictionLabels:
         assert labels == PredictionLabels(["person"], 1, [0, 17], {1: "person"})
 
 
+class TestClassIdToNameBackgroundFirst:
+    """Verify both name lists a background-first keypoint model can carry."""
+
+    @pytest.mark.parametrize(
+        ("names", "expected"),
+        [
+            pytest.param(["", "person"], {0: "", 1: "person"}, id="one-per-slot-with-unused-slot"),
+            pytest.param(["box", "person"], {0: "box", 1: "person"}, id="one-per-slot-with-box-class"),
+            pytest.param(["person"], {1: "person"}, id="one-per-keypoint-class"),
+        ],
+    )
+    def test_names_land_on_their_class_ids(self, names: list[str], expected: dict[int, str]) -> None:
+        """A list as long as the schema is read per slot, as training writes it; a shorter one skips slot 0."""
+        assert class_id_to_name(names, 2, [0, 17]) == expected
+
+
 class TestClassIdToNameOrder:
     """Verify the order that a per-class ``predict`` threshold relies on to find a class from its raw ID."""
 
