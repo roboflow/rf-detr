@@ -204,10 +204,20 @@ class TestComputeSourceBatchSizes:
         with pytest.raises(ValueError, match="too small to be represented"):
             compute_source_batch_sizes(8, [1.0, 1e-9])
 
-    @pytest.mark.parametrize("scale", [1e-6, 1.0, 1e6])
-    def test_allocation_ignores_weight_scale(self, scale: float) -> None:
-        """Multiplying every weight by the same factor leaves the slot counts unchanged."""
-        assert compute_source_batch_sizes(3, [1.0 * scale, 1.4 * scale]) == [1, 2]
+    @pytest.mark.parametrize("scale", [7e-10, 1e-6, 1 / 11, 1 / 7, 1 / 3, 1.0, 3.0, 1e6])
+    @pytest.mark.parametrize(
+        ("batch_size", "weights", "expected"),
+        [
+            pytest.param(3, [1.0, 1.4], [1, 2], id="close_pair"),
+            pytest.param(16, [6, 3, 1], [10, 5, 1], id="tied_remainders"),
+            pytest.param(10, [1, 1, 1], [4, 3, 3], id="equal_thirds"),
+        ],
+    )
+    def test_allocation_ignores_weight_scale(
+        self, batch_size: int, weights: list[float], expected: list[int], scale: float
+    ) -> None:
+        """Multiplying every weight by any factor, not only a power of ten, leaves the slot counts unchanged."""
+        assert compute_source_batch_sizes(batch_size, [weight * scale for weight in weights]) == expected
 
     def test_equal_tiny_weights_split_evenly(self) -> None:
         """Weights are relative, so two equal weights far below 1e-6 still share the batch evenly."""
@@ -612,11 +622,11 @@ class TestRatioDivergenceWarning:
     def test_weights_near_float_max_do_not_raise_overflowerror(self) -> None:
         """Two weights near float64 max pass validation individually but overflow ``sum()`` to inf.
 
-        ``_validate_and_scale_weights`` rescales its own internal copy when the *largest* weight alone would overflow,
-        but ``_warn_on_ratio_divergence`` reads the raw, unrescaled ``self.weights`` — so ``sum([1e308, 1e308])`` (>
-        float64 max) still overflows to ``inf`` there, making ``ceil(total_weight / min(self.weights))`` raise
-        ``OverflowError`` unconditionally, regardless of log level, because logging arguments are evaluated eagerly. The
-        guard must make construction succeed.
+        ``_validate_and_scale_weights`` works on exact fractions of its own, so it never overflows, but
+        ``_warn_on_ratio_divergence`` reads the raw, unrescaled ``self.weights`` — so ``sum([1e308, 1e308])`` (> float64
+        max) still overflows to ``inf`` there, making ``ceil(total_weight / min(self.weights))`` raise ``OverflowError``
+        unconditionally, regardless of log level, because logging arguments are evaluated eagerly. The guard must make
+        construction succeed.
         """
         sampler = WeightedMultiSourceBatchSampler([50, 50], [1e308, 1e308], batch_size=8)
         assert sampler.source_batch_sizes == [4, 4]
