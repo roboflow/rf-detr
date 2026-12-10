@@ -3351,6 +3351,30 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li>
 <p>COCO accuracy cookbook: upgrading only <code>rfdetr_plus</code> now scores the Plus models again and exports their engines and ONNX files again, instead of reusing the old scores and files. Engines cached by an earlier copy of the notebook are rebuilt on the next run that needs them.</p>
 </li>
+<li>
+<p>A YOLO training dataset built with <code>skip_unreadable_images=True</code> no longer marks a healthy image unreadable for the whole run when its header read fails because the process ran out of file descriptors, memory or processes (<code>EMFILE</code>, <code>ENFILE</code>, <code>ENOMEM</code>, <code>EAGAIN</code>). The build retries such a read and then raises the error, as a read during training already does. Before, the sample was replaced by a neighbouring one and its labels were dropped until the run ended.</p>
+</li>
+<li>
+<p>A YOLO detection or pose label whose box coordinate is not a number, such as <code>0 0.5 abc 0.2 0.2</code>, raises <code>ValueError: Malformed label in '&lt;label file&gt;' at line &lt;n&gt;: could not parse box values as floats.</code>, as a malformed polygon already did. The error was Python's bare <code>could not convert string to float: 'abc'</code>, which named neither the file nor the line.</p>
+</li>
+<li>
+<p>A 16-bit grayscale image is read as <code>predict()</code> reads it, scaled to 8 bits, by the export sample image (<code>export(infer_dir=...)</code>), <code>rfdetr.export.benchmark.load_image</code>, the COCO scoring helpers <code>evaluate_coco_ap</code> and <code>evaluate_coco_map</code>, and the TFLite calibration images. Those loaders converted it to RGB directly, which clipped every value above 255 to white, so they saw other pixels than <code>predict()</code> on the same file. 8-bit images, such as COCO val2017, are read as before.</p>
+</li>
+<li>
+<p>Objects365 training, and <code>CocoDetection(max_image_pixels=...)</code> above Pillow's own limit, decode an image that Pillow's limit admits in the data-loading process again. Since 1.13.0 every image that Pillow decodes, such as a PNG, a JPEG with an EXIF orientation, or any JPEG without <code>simplejpeg</code> installed, was sent to a separate Python process for the raised limit, which made each such decode many times slower. Only an image larger than <code>PIL.Image.MAX_IMAGE_PIXELS</code>, and every GIF, ICO or GIMP brush file, whose Pillow plugins check that limit while opening the file, still uses the separate process.</p>
+</li>
+<li>
+<p>A TIFF whose orientation is recorded only as <code>tiff:Orientation</code> in its XMP metadata, which Pillow 11.2 and later turn upright while loading the pixels, is sized as it decodes. A YOLO dataset indexed such a file by its stored width and height, so its relative labels were scaled to the wrong axes. COCO and WebDataset readers rescaled its boxes by a width ratio and a height ratio of the stored and turned sizes, such as 0.5 and 2.0, as if the image had been reduced.</p>
+</li>
+<li>
+<p>The COCO and WebDataset warning for boxes drawn on the stored pixels of a photo turned a quarter by its orientation now fires for TIFF files too. Pillow turns a TIFF upright itself, so the check took every TIFF as unturned and stayed silent.</p>
+</li>
+<li>
+<p>The same warning is no longer missed for a JPEG decoded with a draft reduction (<code>draft_size</code>, set for training splits). The check compared the boxes after scaling them to the reduced image, whose axes the draft rounds up one by one, so a box on the stored edge could overshoot the turned frame by more than the 1-pixel tolerance. It now compares the boxes at full resolution.</p>
+</li>
+<li>
+<p>A PNG whose eXIf chunk comes after the pixel data and holds its orientation more than 1 MiB into the chunk is read as stored by every decoder. The separate decoding process used for a raised pixel limit (Objects365, <code>CocoDetection(max_image_pixels=...)</code>) read the whole chunk and turned the image, while the YOLO header read, the in-process decoder and <code>predict()</code> read only its first 1 MiB and kept the stored order.</p>
+</li>
 </ul>
 <h2 id="1131-2026-12-08">[1.13.1] — 2026-12-08<a class="headerlink" href="#1131-2026-12-08" title="Permanent link">&para;</a></h2>
 <h3 id="changed_1">Changed<a class="headerlink" href="#changed_1" title="Permanent link">&para;</a></h3>
