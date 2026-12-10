@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-09T22:35:12">
+  <meta property="article:modified_time" content="2026-12-10T09:41:31">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-09T22:35:12",
+    "dateModified": "2026-12-10T09:41:31",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4179,6 +4179,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>The sampler shards batches across ranks itself via <code>num_replicas</code> and <code>rank</code>. Without this flag, Lightning tries to rebuild the batch sampler around its own <code>DistributedSampler</code> and the run fails with a <code>RuntimeError</code> naming the fix (raised before training starts, not a silent double-split):</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="n">trainer</span> <span class="o">=</span> <span class="n">build_trainer</span><span class="p">(</span><span class="n">train_config</span><span class="p">,</span> <span class="n">model_config</span><span class="p">,</span> <span class="n">use_distributed_sampler</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 </span></code></pre></div>
+<p>The flag applies to every loader, so Lightning no longer shards validation, test and predict either. <code>RFDETRDataModule</code> gives those loaders a non-shuffling distributed sampler itself in that case, so each rank still evaluates only its share of the split. Prediction repeats no image to even out the shards.</p>
 </div>
 <p>Lightning only auto-calls <code>set_epoch</code> on a sampler it owns (<code>dataloader.sampler</code> / <code>dataloader.batch_sampler.sampler</code>), and <code>WeightedMultiSourceBatchSampler</code> has no <code>.sampler</code> attribute — but <code>train_dataloader</code> stores whatever <code>build_train_sampler</code> returns on the public <code>self.train_batch_sampler</code> attribute, and <code>RFDETRModelModule.on_train_epoch_start</code> forwards <code>set_epoch</code> to it every epoch automatically. No <code>RFDETRModelModule</code> subclass or manual wiring needed; just use <code>RFDETRModelModule</code> as-is.</p>
 <hr />
@@ -4298,12 +4299,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>Runs one full validation pass and logs <code>val/mAP_50_95</code>, <code>val/mAP_50</code>, and <code>val/F1</code> to all active loggers. Set <code>log_per_class_metrics=True</code> to include per-class AP metrics.</p>
 <p>A bare <code>trainer.validate(module, datamodule)</code> call like this configures no optimizers, so with <code>TrainConfig.compute_val_loss</code> at its default <code>"auto"</code> no <code>ReduceLROnPlateau</code>/<code>val/loss</code>-monitoring callback is present to trigger it — <code>val/loss</code> is absent from the returned metrics dict. Passing a callback that monitors <code>val/loss</code> (e.g. <code>ModelCheckpoint(monitor="val/loss")</code>) still causes <code>val/loss</code> to be computed and logged, since <code>"auto"</code> reacts to the configured callbacks, not just the optimizer.</p>
 <h3 id="inference-with-the-data-pipeline">Inference with the data pipeline<a class="headerlink" href="#inference-with-the-data-pipeline" title="Permanent link">&para;</a></h3>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="n">predictions</span> <span class="o">=</span> <span class="n">trainer</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="n">module</span><span class="p">,</span> <span class="n">dataloaders</span><span class="o">=</span><span class="n">datamodule</span><span class="o">.</span><span class="n">val_dataloader</span><span class="p">())</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="n">predictions</span> <span class="o">=</span> <span class="n">trainer</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="n">module</span><span class="p">,</span> <span class="n">datamodule</span><span class="o">=</span><span class="n">datamodule</span><span class="p">)</span>
 </span></code></pre></div>
-<p>Calls <code>module.predict_step</code> on every batch and returns a list of postprocessed detection results. Pass any <code>DataLoader</code> instance — <code>datamodule.val_dataloader()</code>, <code>datamodule.test_dataloader()</code>, or a custom loader — as the <code>dataloaders</code> argument. This is useful for offline evaluation or generating submission files.</p>
+<p>Calls <code>module.predict_step</code> on every batch of <code>datamodule.predict_dataloader()</code>, which reads the validation split, and returns a list of postprocessed detection results. This is useful for offline evaluation or generating submission files. To predict on other data, pass a <code>DataLoader</code> as the <code>dataloaders</code> argument instead.</p>
 <div class="admonition note">
-<p class="admonition-title">predict_dataloader not implemented</p>
-<p><code>RFDETRDataModule</code> does not define a <code>predict_dataloader()</code> method, so <code>trainer.predict(module, datamodule)</code> will raise an error. Always pass a dataloader explicitly via the <code>dataloaders=</code> argument.</p>
+<p class="admonition-title">Predicting on several GPUs</p>
+<p>With <code>Trainer(use_distributed_sampler=False)</code>, pass the datamodule as above. A loader taken from <code>datamodule.val_dataloader()</code> or <code>datamodule.test_dataloader()</code> can then repeat images across ranks, so its predictions can contain duplicates.</p>
 </div>
 <hr />
 <h2 id="multi-gpu-training">Multi-GPU training<a class="headerlink" href="#multi-gpu-training" title="Permanent link">&para;</a></h2>
@@ -4612,7 +4613,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 9, 2026 22:35:12 UTC">2026-12-09 22:35:12</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 10, 2026 09:41:31 UTC">2026-12-10 09:41:31</span>
   </span>
 
     

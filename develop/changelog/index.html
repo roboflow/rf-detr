@@ -3301,12 +3301,38 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>-</p>
 <h3 id="changed">Changed<a class="headerlink" href="#changed" title="Permanent link">&para;</a></h3>
 <ul>
-<li><code>fetch_coco_val2017</code> and the internal COCO downloader fetch over HTTPS from <code>s3.amazonaws.com/images.cocodataset.org</code> instead of plain HTTP from <code>images.cocodataset.org</code>, and check the SHA-256 of each COCO 2017 archive before extracting it. A proxy or firewall allow-list needs the new host.</li>
+<li>
+<p>Every <code>PostProcess</code> result dict gains a <code>query_indices</code> tensor: the decoder query each detection row comes from. Code that iterates over all keys of those dicts sees the new key.</p>
+</li>
+<li>
+<p><code>fetch_coco_val2017</code> and the internal COCO downloader fetch over HTTPS from <code>s3.amazonaws.com/images.cocodataset.org</code> instead of plain HTTP from <code>images.cocodataset.org</code>, and check the SHA-256 of each COCO 2017 archive before extracting it. A proxy or firewall allow-list needs the new host.</p>
+</li>
 </ul>
 <h3 id="removed">Removed<a class="headerlink" href="#removed" title="Permanent link">&para;</a></h3>
 <p>-</p>
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
+<li>
+<p>A custom training batch sampler returned by <code>RFDETRDataModule.build_train_sampler</code> now gets the training collate function, so <code>TrainConfig.pad_targets_to</code> pads its targets as it does on the default loader. It used the evaluation collate function, which left targets unpadded.</p>
+</li>
+<li>
+<p>Under DDP with <code>Trainer(use_distributed_sampler=False)</code>, the setting a custom training batch sampler needs, <code>RFDETRDataModule</code> now shards the validation, test and predict loaders with a non-shuffling distributed sampler; prediction repeats no image to even out the shards. Every rank used to evaluate the whole split, so the per-class ground-truth support behind <code>min_class_support</code> was counted once per rank and evaluation ran <code>world_size</code> times over.</p>
+</li>
+<li>
+<p><code>compute_source_batch_sizes</code> and <code>WeightedMultiSourceBatchSampler</code> treat weights as relative, as documented: multiplying every weight by the same factor no longer changes the slot counts. Weights were rounded at an absolute precision of 1e-6, so <code>[1e-6, 1.4e-6]</code> gave the lighter source more slots than <code>[1, 1.4]</code> did, and equal weights below 1e-6 were refused. A weight below one millionth of the largest can now be refused with a <code>ValueError</code>, which also replaces the bare <code>OverflowError</code> the ratio warning raised for a weight ratio beyond float range, such as <code>[0.51e-6, 1.7e302]</code>.</p>
+</li>
+<li>
+<p><code>class_agnostic_eval=True</code> no longer merges distinct queries whose boxes coincide, such as two clamped to the same image corner. The agnostic metric kept one row per box coordinate, so two such detections matched to two overlapping objects counted as one hit and one miss (AP50 0.505 instead of 1.0 in the regression test). Rows are now de-duplicated per query, through the new <code>query_indices</code> key, which also replaces a comparison whose memory grew with the square of <code>num_select</code>.</p>
+</li>
+<li>
+<p>When eligible classes have no valid per-class AP, the console summary heads the gated column <code>mAP all (no valid AP)</code> instead of <code>mAP all (N≥k unmet)</code>, which blamed a support floor that was met. The matching warning no longer guesses "no detections?".</p>
+</li>
+<li>
+<p>Resuming from a checkpoint whose recorded <code>lr_vit_layer_decay</code> or <code>lr_component_decay</code> the config now refuses (a decay of <code>0</code> or below, accepted before 1.13) raises a <code>ValueError</code> naming the setting, instead of training with zero or negative encoder learning rates. Pass the setting explicitly when resuming to replace the recorded value.</p>
+</li>
+<li>
+<p>When every validation epoch of a run falls inside <code>skip_best_epochs</code>, <code>BestModelCallback</code> keeps an existing <code>checkpoint_best_ema.pth</code> instead of overwriting it with the final EMA weights, and promotes no <code>checkpoint_best_total.pth</code> (so the end-of-fit test is skipped with a warning), as the regular track already did. A resumed run could lose the best EMA checkpoint of its earlier epochs this way. A run with an eligible epoch that scored zero still backfills and promotes its final EMA weights.</p>
+</li>
 <li>
 <p>The multi-view helpers (<code>rfdetr._multiview</code>) no longer stop on a singular covariance or an exact zero error. <code>build_problems</code> and <code>build_observations</code> drop a keypoint whose covariance is not positive definite to float32 precision (its smaller eigenvalue at most <code>panoptic.MIN_EIGENVALUE_RATIO</code> times the larger), which float32 rounding can cause whatever the sign of the rounded determinant. The log-scale summaries and the paired bootstrap clip errors at the new <code>common.ERROR_FLOOR</code> (1e-6), so a perfect fit keeps a finite logarithm and two perfect fits tie.</p>
 </li>

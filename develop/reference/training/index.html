@@ -8156,7 +8156,7 @@ samplers for a distributed strategy; see :meth:<code>_check_custom_sampler_owns_
             </td>
             <td>
               <div class="doc-md-description">
-                <p>DataLoader for the validation dataset with sequential sampling. With <code>TrainConfig.pack_targets=True</code></p>
+                <p>DataLoader for the validation dataset with sequential sampling, sharded across ranks as described in</p>
               </div>
             </td>
           </tr>
@@ -8166,7 +8166,17 @@ samplers for a distributed strategy; see :meth:<code>_check_custom_sampler_owns_
             </td>
             <td>
               <div class="doc-md-description">
-                <p>(the default), its collated batches contain <code>PackedTargets</code> for losslessly packable target batches.</p>
+                <p>meth:<code>_eval_sampler</code>. With <code>TrainConfig.pack_targets=True</code> (the default), its collated batches contain</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="torch.utils.data.DataLoader">DataLoader</span>[<span title="typing.Any">Any</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p><code>PackedTargets</code> for losslessly packable target batches.</p>
               </div>
             </td>
           </tr>
@@ -8207,7 +8217,7 @@ samplers for a distributed strategy; see :meth:<code>_check_custom_sampler_owns_
             </td>
             <td>
               <div class="doc-md-description">
-                <p>DataLoader for the test dataset with sequential sampling. With <code>TrainConfig.pack_targets=True</code> (the</p>
+                <p>DataLoader for the test dataset with sequential sampling, sharded across ranks as described in</p>
               </div>
             </td>
           </tr>
@@ -8217,7 +8227,17 @@ samplers for a distributed strategy; see :meth:<code>_check_custom_sampler_owns_
             </td>
             <td>
               <div class="doc-md-description">
-                <p>default), its collated batches contain <code>PackedTargets</code> for losslessly packable target batches.</p>
+                <p>meth:<code>_eval_sampler</code>. With <code>TrainConfig.pack_targets=True</code> (the default), its collated batches contain</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="torch.utils.data.DataLoader">DataLoader</span>[<span title="typing.Any">Any</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p><code>PackedTargets</code> for losslessly packable target batches.</p>
               </div>
             </td>
           </tr>
@@ -8281,8 +8301,12 @@ each epoch, otherwise every epoch reuses the same shuffle.</p>
     per source, in the same order. Ranks exchange nothing; each one replays the whole global batch stream from
     <code>source_sizes</code>, <code>weights</code>, <code>seed</code> and the epoch, and yields only its own stride of it. A rank that
     disagrees about the source layout therefore builds a <em>different</em> stream rather than a disjoint share of one
-    stream, and the mismatch is silent — no error, no hang. Deriving the sources from an unsorted directory
-    listing, a rank-dependent subsample, or a size limit applied only on rank 0 breaks this assumption.</p>
+    stream, and nothing checks for it. A mismatch that keeps the epoch length is silent: ranks train on overlapping
+    or missing samples. A mismatch that changes it gives the ranks different step counts (two equal sources of 100
+    samples give 25 batches per rank at <code>batch_size=4</code> and <code>num_replicas=2</code>, two of 80 give 20), so the rank
+    with more steps can hang in the gradient all-reduce or fail with a collective mismatch. Deriving the sources
+    from an unsorted directory listing, a rank-dependent subsample, or a size limit applied only on rank 0 breaks
+    this assumption.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -8906,9 +8930,10 @@ the number of sources; otherwise the lowest-weighted sources receive zero and ar
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Relative sampling weight per source. Weights need not sum to 1; they are normalised internally. All
-weights must be finite, strictly positive, and no smaller than <code>1e-6</code>, which is the precision the
-allocation works at.</p>
+                <p>Relative sampling weight per source. Weights need not sum to 1, and only their ratios matter:
+multiplying every weight by the same factor gives the same counts. All weights must be finite, strictly
+positive, and at least one millionth of the largest weight, since each is compared with the largest as a
+fraction whose denominator is at most one million.</p>
               </div>
             </td>
             <td>
@@ -8958,7 +8983,7 @@ allocation works at.</p>
             <td>
               <div class="doc-md-description">
                 <p>If <code>batch_size</code> is not positive, <code>weights</code> is empty, any weight is not finite and strictly
-positive, or any weight rounds to zero at 1e-6 precision.</p>
+positive, or any weight is too small to represent next to the largest one.</p>
               </div>
             </td>
           </tr>
@@ -9366,7 +9391,9 @@ weights into the module, so the model <code>RFDETR.train()</code> leaves for <co
 one, not the final epoch's.</p>
 <p>When EMA tracking is enabled (<code>monitor_ema</code> set), EMA-named checkpoints are always left on disk for clarity:
 <code>checkpoint_best_ema.pth</code> (backfilled with the final EMA weights if the EMA metric never improved) and
-<code>last_ema.pth</code> (final EMA weights, mirroring <code>last.pth</code> for the live model).</p>
+<code>last_ema.pth</code> (final EMA weights, mirroring <code>last.pth</code> for the live model). When no epoch past
+<code>skip_best_epochs</code> logged the EMA metric, an existing <code>checkpoint_best_ema.pth</code> is left as it is and, as on the
+regular track, nothing is promoted to <code>checkpoint_best_total.pth</code>.</p>
 <p>Each track only updates when its own monitor key is actually logged that epoch, and the two tracks are
 checked independently.  On non-eval epochs (<code>eval_interval &gt; 1</code> skips COCO eval entirely) both keys are
 absent and the callback is a full no-op.  When validation evaluates only the EMA model (the default, see
@@ -10123,8 +10150,8 @@ forward pass, so both models are evaluated from independent predictions.</p>
 <code>"vernier"</code> is the default and computes fastest, <code>"faster_coco_eval"</code> is the previous
 evaluator, <code>"ufcoco"</code> selects ultrafast-pycocotools and <code>"hotcoco_streaming"</code> matches each batch as
 it arrives; all of them ship with <code>rfdetr[train]</code> and return identical metrics.
-Appended after the existing parameters rather than grouped with the other evaluation knobs, so that
-positional callers keep binding the arguments they always did.</p>
+The arguments after <code>in_notebook</code> moved up one position in v1.13, when <code>eval_ema_only</code> was removed, so
+a positional call written for v1.12 binds them to different parameters; pass them by keyword.</p>
               </div>
             </td>
             <td>
