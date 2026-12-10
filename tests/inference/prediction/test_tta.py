@@ -802,7 +802,7 @@ class TestGroupedForward:
             """Encode distinct view identities in the x coordinate independently of the model output."""
             center_x = 0.2 + 0.1 * (view.scale - 1) + view.offset / 100
             boxes = torch.tensor([center_x, 0.5, 0.1, 0.1]).expand_as(outputs["pred_boxes"])
-            return {"pred_boxes": boxes}
+            return {**outputs, "pred_boxes": boxes}
 
         mocker.patch.object(core, "group_passes", side_effect=spy)
         mocker.patch.object(core, "map_to_image", side_effect=tag_view)
@@ -884,6 +884,25 @@ class TestZoomPadding:
 
         actual = _predict_tta(torch.ones(3, 64, 64), TTAConfig(zoom=(0.78125,)), threshold=0.1, run=run)
         assert len(actual) == 0
+
+    def test_padding_only_box_takes_no_selection_slot_from_object(self) -> None:
+        """A higher-scoring query in the padding does not use up the only top-k slot, so the object is still found."""
+
+        def run(batch: torch.Tensor) -> dict[str, torch.Tensor]:
+            """Add a query that scores above the white square and boxes only the right-hand padding of both views."""
+            outputs = _grid_sensitive_run(batch)
+            padding_box = torch.tensor([0.95, 0.5, 0.05, 0.1]).expand_as(outputs["pred_boxes"])
+            return {
+                "pred_logits": torch.cat([torch.full_like(outputs["pred_logits"], 5.0), outputs["pred_logits"]], dim=1),
+                "pred_boxes": torch.cat([padding_box, outputs["pred_boxes"]], dim=1),
+                "pred_masks": outputs["pred_masks"].repeat(1, 2, 1, 1),
+            }
+
+        context = replace(_grid_sensitive_context(run), postprocess=PostProcess(num_select=1))
+        actual = core._predict_batch(
+            lambda: context, _square_image(16), 0.0, None, None, True, False, tta=TTAConfig(shift=2)
+        )
+        np.testing.assert_allclose(actual.xyxy, [[16, 16, 16 + _SQUARE, 16 + _SQUARE]], atol=1e-4)
 
 
 class TestChunkedForward:

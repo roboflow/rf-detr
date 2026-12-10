@@ -90,6 +90,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The ONNX CPU runtime falls back to `os.cpu_count()` when the process affinity query fails, instead of failing to load.
 
+- With `RFDETRInference.predict(..., tta=TTAConfig(...))`, a query that boxes only the padding around a view no longer takes one of the `num_select` slots of that view. Such a box was dropped after the selection, so a real object ranked below it lost that view's vote and could be missed.
+
 ## [1.13.1] — 2026-12-08
 
 ### Changed
