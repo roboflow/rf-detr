@@ -720,8 +720,10 @@ class CocoDetection(torchvision.datasets.CocoDetection):  # type: ignore[misc]
         skip_unreadable: If ``True``, a failed image read is retried, and an image that stays unreadable is replaced
             by the next readable sample, image and annotations together, with an error naming the file logged (see
             :func:`~rfdetr.datasets.io_utils.read_image_or_substitute`).  ``False`` (the default) raises the decoder's
-            ``OSError`` on the first failed read.  Meant for training splits only: a substituted sample is a
-            duplicate, which would distort evaluation.
+            ``OSError`` on the first failed read.  Only an ``OSError`` counts as unreadable: an image above the pixel
+            limit (``PIL.Image.DecompressionBombError``) or one that cannot supply ``num_channels`` channels
+            (``ValueError``) ends the run with or without this option.  Meant for training splits only: a substituted
+            sample is a duplicate, which would distort evaluation.
     """
 
     def __init__(
@@ -830,13 +832,16 @@ class CocoDetection(torchvision.datasets.CocoDetection):  # type: ignore[misc]
             image_id = self.ids[idx]
             img, (x_scale, y_scale) = self._decode_image(image_id)
         annotations = self._load_target(image_id)
-        if (x_scale, y_scale) != (1.0, 1.0):
-            annotations = [scale_coco_annotation(annotation, x_scale, y_scale) for annotation in annotations]
         if not self._warned_stored_frame_labels:
             path = self._image_path(image_id)
+            # Checked at full resolution, where the boxes were drawn: a draft rounds each axis up on its own, which can
+            # push a box on the stored edge past what the turned frame allows once it is scaled.
+            full_size = (round(img.width / x_scale), round(img.height / y_scale))
             self._warned_stored_frame_labels = _warn_if_labels_follow_stored_pixels(
-                path, annotations, img.size, label=str(path), max_image_pixels=self._max_image_pixels
+                path, annotations, full_size, label=str(path), max_image_pixels=self._max_image_pixels
             )
+        if (x_scale, y_scale) != (1.0, 1.0):
+            annotations = [scale_coco_annotation(annotation, x_scale, y_scale) for annotation in annotations]
         target = {"image_id": image_id, "annotations": annotations}
         img, target = self.prepare(img, target)
         if self._transforms is not None:

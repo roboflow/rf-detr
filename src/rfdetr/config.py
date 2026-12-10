@@ -1379,7 +1379,8 @@ class TrainConfig(BaseConfig):
             "confidence-threshold sweep maximises. With log_per_class_metrics=True, classes below the floor are still "
             "reported per class (table rows with a Support column, and AP keys). When above "
             "0 and best_model_metric='map', best-checkpoint selection and early stopping monitor the gated metric, "
-            "so a class with a handful of instances cannot swing model selection. 0 disables gating."
+            "so a class with a handful of instances cannot swing model selection; keypoint models keep their ungated "
+            "OKS monitor. 0 disables gating."
         ),
     )
     class_agnostic_eval: bool = Field(
@@ -1390,7 +1391,7 @@ class TrainConfig(BaseConfig):
             "classification quality. Adds a second box-metric accumulation to every evaluation: one more host copy "
             "of the boxes, scores and ground truth, and one more all_gather per list state under DDP. It is never "
             "streamed, even with eval_backend='hotcoco_streaming'. The agnostic rows come from the class-aware "
-            "top-num_select query x class selection, de-duplicated per box afterwards; queries displaced by a "
+            "top-num_select query x class selection, de-duplicated per query afterwards; queries displaced by a "
             "neighbour's extra labels are not recovered, so agnostic recall can read lower than a selection made "
             "directly over queries."
         ),

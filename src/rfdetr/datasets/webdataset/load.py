@@ -351,15 +351,17 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
             ) from exc
         metadata = json.loads(sample["json"])
         annotations = metadata["annotations"]
-        if (x_scale, y_scale) != (1.0, 1.0):
-            annotations = [scale_coco_annotation(annotation, x_scale, y_scale) for annotation in annotations]
         if not self._warned_stored_frame_labels:
+            # Checked at full resolution, where the boxes were drawn: a draft rounds each axis up on its own, which can
+            # push a box on the stored edge past what the turned frame allows once it is scaled.
             self._warned_stored_frame_labels = _warn_if_labels_follow_stored_pixels(
                 sample[extension],
                 annotations,
-                image.size,
+                (round(image.width / x_scale), round(image.height / y_scale)),
                 label=f"WebDataset sample {sample.get('__key__', '?')} from shard {sample.get('__url__', '?')}",
             )
+        if (x_scale, y_scale) != (1.0, 1.0):
+            annotations = [scale_coco_annotation(annotation, x_scale, y_scale) for annotation in annotations]
         target: dict[str, Any] = {"image_id": metadata["image_id"], "annotations": annotations}
         image, target = self.prepare(image, target)
         if self._transforms is not None:

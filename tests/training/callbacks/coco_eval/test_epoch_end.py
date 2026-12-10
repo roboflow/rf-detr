@@ -1097,6 +1097,16 @@ class TestNoValidPerClassAp:
         assert print_tables.call_args.args[2]["gated applied"] == 0.0
         assert float(trainer.callback_metrics["val/mAP_50_95_gated"]) == pytest.approx(0.4)
 
+    def test_sentinel_aps_report_their_own_fallback_reason(self, mocker: MockerFixture) -> None:
+        """The table is told the fallback came from missing AP, so it does not claim the support floor was unmet."""
+        mocker.patch(_WARNING)
+        cb = COCOEvalCallback(min_class_support=10)
+        metrics = _metrics_with_per_class({0: -1.0, 1: -1.0})
+
+        _, print_tables = _compute(cb, {0: _matching_entry(100), 1: _matching_entry(50)}, metrics)
+
+        assert print_tables.call_args.args[2]["gated no valid AP"] == 1.0
+
     def test_sentinel_message_is_silent_off_rank_zero(self, mocker: MockerFixture) -> None:
         """The all-sentinel message is rank-zero only."""
         warning = mocker.patch(_WARNING)

@@ -40,6 +40,45 @@ Nothing changes for labels drawn on the upright photo. Labels drawn on the store
 
 A file with corrupt EXIF can now raise Pillow's `Possibly corrupt EXIF data` `UserWarning`.
 
+#### `measure_latency()` results have a fourth field
+
+`BenchmarkResult`, which `measure_latency()` in `rfdetr.export.benchmark` returns, has a fourth field, `timings_ms`, so unpacking it into three names raises `ValueError`. Read the fields by name:
+
+```python
+from rfdetr.export.benchmark import measure_latency
+
+result = measure_latency(lambda: sum(range(1000)), label="example")
+
+# Before (raises ValueError in 1.13)
+# label, mean_ms, std_ms = result
+
+# After
+label, mean_ms, std_ms = result.label, result.mean_ms, result.std_ms
+```
+
+#### Learning-rate decay settings have bounds
+
+`TrainConfig` now requires `lr_vit_layer_decay` to be above 0 and `lr_component_decay` to be 0 or more. 1.12 checked neither. A value outside these ranges raises a validation error when the config is built, so fix it in your scripts and saved configs.
+
+A checkpoint you resume from can also record such a value, which matters only when you leave that setting out, because the resumed run then takes it from the checkpoint:
+
+- RF-DETR 1.13.0 and 1.13.1 take the recorded value without checking it and train with it.
+- Releases after 1.13.1 raise a `ValueError` that names the setting.
+
+In both cases, pass the setting explicitly when you resume. Your value replaces the recorded one:
+
+```python
+from rfdetr import RFDETRSmall
+
+model = RFDETRSmall()
+model.train(
+    dataset_dir="dataset",
+    resume="output/last.ckpt",
+    lr_vit_layer_decay=0.8,  # replaces a recorded value of 0 or below
+    lr_component_decay=0.7,  # replaces a recorded negative value
+)
+```
+
 ### Behavior changes
 
 #### Importing `rfdetr` no longer raises Pillow's pixel limit
@@ -66,6 +105,54 @@ To cap the pool, for example to keep the previous size or to leave cores for oth
 from rfdetr import RFDETRInference
 
 predictor = RFDETRInference("model.onnx", device="cpu", runtime_options={"num_threads": 4})
+```
+
+#### Checkpoints without a query layout refuse custom query settings
+
+Some checkpoints record neither `num_queries` nor `group_detr`, such as a `last.ckpt` written by RF-DETR 1.11.0 and earlier. 1.12 loaded such a file as `pretrain_weights` with any query settings that needed no more query rows than it held, by keeping the first rows. RF-DETR 1.13.0 and 1.13.1 raise a `ValueError` when `num_queries` or `group_detr` differs from the model's default, or when the file holds fewer query rows than the model needs. Published RF-DETR weight files that pass their checksum are not affected.
+
+Releases after 1.13.1 also load such a file when `num_queries` × `group_detr` equals the number of query rows it holds, and take the split you pass as given.
+
+If your file is refused, use one of these:
+
+- Load a checkpoint from the same run that stores `model_config`, such as `checkpoint_best_ema.pth`.
+- Add a `model_config` entry to the checkpoint that holds the `num_queries` and `group_detr` it was trained with.
+- Set `pretrain_weights=None` to train without these weights.
+
+#### A 3-channel checkpoint cannot be resumed with another `num_channels`
+
+Some checkpoints from a run with `num_channels` other than 3 hold a 3-channel input stem, because they were written before the stem was widened for training. Resuming one now raises a `ValueError`. Start a fresh run that loads it as pretrained weights instead, which adapts the stem to your channel count. The optimizer state and the epoch count are not carried over.
+
+```python
+from rfdetr import RFDETRSmall
+
+model = RFDETRSmall(num_channels=4, pretrain_weights="output/last.ckpt")
+model.train(dataset_dir="dataset")  # no resume=
+```
+
+#### Albumentations transforms must keep the channel count
+
+Each top-level entry of `aug_config` must now return an image with as many channels as it received, or training raises a `ValueError` that names the transform. A pair that drops to one channel and restores three in two separate entries, which 1.12 accepted, is refused at the first entry. Put both inside one `Sequential` entry, so that only its final output is checked:
+
+```python
+# Raises in 1.13
+aug_config = [
+    {"ToGray": {"num_output_channels": 1, "p": 1.0}},
+    {"ToRGB": {"p": 1.0}},
+]
+
+# Works
+aug_config = [
+    {
+        "Sequential": {
+            "transforms": [
+                {"ToGray": {"num_output_channels": 1, "p": 1.0}},
+                {"ToRGB": {"p": 1.0}},
+            ],
+            "p": 1.0,
+        }
+    },
+]
 ```
 
 ### Removed in v1.13
@@ -104,6 +191,19 @@ train_config = TrainConfig(**saved["train_config"])
     `get_vit_lr_decay_rate` and `get_vit_weight_decay_rate` in `rfdetr.training.param_groups` are deprecated in v1.13.0 and will be removed in v1.16.0, following the three-minor-release deprecation window. Both still return the same values until then and emit a `FutureWarning` on the first call.
 
     RF-DETR itself never called them. Its optimizer groups use `get_dinov2_lr_decay_rate` and `get_dinov2_weight_decay_rate` from `rfdetr.models.backbone.backbone`, which match DINOv2 parameter names (`.layer.` and `embeddings`). The deprecated helpers match the `.blocks.`, `.pos_embed` and `.patch_embed` names of other ViT implementations, so they are not interchangeable: if your code needs that naming, copy the function into your project.
+
+### Dependency changes
+
+Update any pin in your environment that conflicts with these requirements:
+
+| Install              | 1.12                                  | 1.13                                        |
+| -------------------- | ------------------------------------- | ------------------------------------------- |
+| `rfdetr`             | no direct Pillow requirement          | `pillow>=11.0`                              |
+| `rfdetr[executorch]` | `executorch>=1.3,<1.4`, Python \<3.14 | `executorch>=1.5,<1.6`, `torch>=2.14,<2.16` |
+| `rfdetr[tensorrt]`   | `tensorrt>=8.6.1`                     | `tensorrt>=8.6.1,<11.5`                     |
+| `rfdetr[train]`      | `torch-hungarian==0.1.0rc0`           | `torch-hungarian>=0.1.0,<0.2.0`             |
+
+The core `torch>=2.2.0` requirement is unchanged; the narrower `torch` range applies only to the `executorch` extra.
 
 ---
 

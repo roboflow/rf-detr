@@ -146,6 +146,9 @@ class Camera:
 
         Raises:
             ValueError: If forward projection of the estimated inverse differs by more than one millionth of a pixel.
+                OpenCV's iterative inverse can stop short of that under strong pincushion distortion (a large
+                positive radial coefficient), so such a pixel can be rejected even where the lens model has an
+                inverse.
 
         Examples:
             >>> camera = Camera(intrinsics=np.array([[100.0, 0, 50], [0, 100, 50], [0, 0, 1]]),
@@ -285,8 +288,9 @@ def permuted_covariance(
 ) -> NDArray[np.float64]:
     """Shuffle covariances among observations of the same joint, rescaled to each observation's own box area.
 
-    Keeps each joint's distribution of sizes and shapes and breaks which observation gets which, the control for
-    "the signal belongs to this keypoint in this image".
+    Keeps each joint's covariance shapes and sizes per unit box area, rescaled to the box of the observation that
+    receives them, and breaks which observation gets which: the control for "the signal belongs to this keypoint in
+    this image". Pixel sizes change with the receiving box.
 
     Args:
         covariance: Pixel covariances, shape ``(N, 2, 2)``.

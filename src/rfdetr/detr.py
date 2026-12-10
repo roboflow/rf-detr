@@ -433,6 +433,29 @@ def _locked_move(module: _ModuleT, device: torch.device | str) -> _ModuleT:
         return module.to(device)
 
 
+def _export_device_scope(device: torch.device | str) -> contextlib.AbstractContextManager[Any]:
+    """Make the model's CUDA device the current one for an export step that reads or builds on the current device.
+
+    A CPU-configured model, or a CUDA one on a host where CUDA is not available, keeps the caller's current device:
+    entering ``torch.cuda.device`` needs a CUDA runtime. An index-less ``cuda`` device names the current one already.
+
+    Args:
+        device: The device the model is configured for, as a :class:`torch.device` or any string ``torch.device()``
+            accepts.
+
+    Returns:
+        ``torch.cuda.device(device)`` for a CUDA device on a host with CUDA, otherwise a no-op context.
+
+    Examples:
+        >>> with _export_device_scope("cpu"):
+        ...     pass
+    """
+    export_device = torch.device(device)
+    if export_device.type == "cuda" and torch.cuda.is_available():
+        return torch.cuda.device(export_device)
+    return contextlib.nullcontext()
+
+
 def _move_model_context_to_device(model_ctx: Any) -> None:
     """Move model weights to the target device recorded in *model_ctx*.
 
@@ -2631,12 +2654,13 @@ class RFDETR:
         # conversion, which is reached only after prepare_export_graph's full forward pass below. It follows every check
         # of the request above, so an invalid request is reported as one whether or not the format's dependency happens
         # to be installed: installing an extra would not help it. The configuration-dependent check comes last, once the
-        # packages it may import are known to be there.
+        # packages it may import are known to be there. It runs on the model's GPU, which the conversion below builds
+        # on, so a GPU check reads that one on a host with several.
         exporter_class.check_dependencies()
-        exporter.check_environment()
-        logger.info(f"Exporting model to {format} format")
-
         device = self.model.device
+        with _export_device_scope(device):
+            exporter.check_environment()
+        logger.info(f"Exporting model to {format} format")
 
         # Move the live model to CPU before deepcopying and keep it there during export. ``nn.Module.to(...)`` mutates
         # in place, so this frees GPU memory for the local export copy, ONNX tracing, TFLite conversion, and any
@@ -2687,13 +2711,7 @@ class RFDETR:
             # exporter's capability and metadata probes read it. Make it the GPU the model is configured for, so a model
             # on cuda:1 is not built on GPU 0. A no-op when it is already current; a CPU-configured model keeps the
             # caller's current device.
-            export_device = torch.device(device)
-            cuda_ctx = (
-                torch.cuda.device(export_device)
-                if export_device.type == "cuda" and torch.cuda.is_available()
-                else contextlib.nullcontext()
-            )
-            with cuda_ctx:
+            with _export_device_scope(device):
                 return exporter(graph)
         finally:
             self.model.model = _locked_move(self.model.model, device)

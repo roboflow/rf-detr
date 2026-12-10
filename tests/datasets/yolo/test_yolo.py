@@ -16,7 +16,8 @@ from pycocotools.coco import COCO
 from pytest_mock import MockerFixture
 
 from rfdetr.config import KeypointTrainConfig, RFDETRKeypointPreviewConfig
-from rfdetr.datasets import build_dataset
+from rfdetr.datasets import build_dataset, yolo
+from rfdetr.datasets.io_utils import decode_image
 from rfdetr.datasets.yolo import (
     YoloDetection,
     YoloSplitUnavailableError,
@@ -29,6 +30,7 @@ from rfdetr.datasets.yolo import (
 )
 from rfdetr.detr import RFDETR
 from tests._exif import move_exif_after_pixels
+from tests._oriented_photo import write_turned_tiff
 
 
 def _write_minimal_roboflow_yolo_dataset(tmp_path: Path) -> None:
@@ -629,6 +631,31 @@ class TestYoloDetectionLazyMasks:
         assert repr(str(label)) in message
         assert "line 2" in message
         assert "non-finite" in message
+
+    @pytest.mark.parametrize("include_masks", [False, True])
+    def test_non_numeric_box_names_file_and_line(self, tmp_path: Path, include_masks: bool) -> None:
+        """A box coordinate that is not a number raises an error naming the label file and its line."""
+        paths = _write_yolo_detection_dataset(tmp_path, "0 0.5 0.5 0.5 0.5\n\n0 0.5 abc 0.2 0.2\n")
+
+        with pytest.raises(ValueError) as exc_info:
+            _build_yolo_dataset(paths, include_masks=include_masks)
+
+        message = str(exc_info.value)
+        assert repr(str(paths[1] / "sample.txt")) in message
+        assert "line 3" in message
+
+    def test_pose_non_numeric_box_names_file_and_line(self, tmp_path: Path) -> None:
+        """A pose row whose box coordinate is not a number raises an error naming the label file and its line."""
+        paths = _write_yolo_pose_dataset(tmp_path)
+        label = paths[1] / "sample.txt"
+        label.write_text("\n0 0.5 abc 0.5 0.5 0.25 0.25 2 0 0 0\n", encoding="utf-8")
+
+        with pytest.raises(ValueError) as exc_info:
+            _build_yolo_dataset(paths, include_keypoints=True)
+
+        message = str(exc_info.value)
+        assert repr(str(label)) in message
+        assert "line 2" in message
 
     def test_finite_out_of_bounds_box_keeps_existing_clipping(self, tmp_path: Path) -> None:
         """Finite boxes may extend beyond the image and still load."""
@@ -1398,6 +1425,21 @@ def _write_oriented_yolo_photo(tmp_path: Path, orientation: int, extension: str 
     data_file = tmp_path / "data.yaml"
     data_file.write_text("names:\n  - carton\n", encoding="utf-8")
     return image_dir, label_dir, data_file
+
+
+class TestReadImageSizeOfTurnedTiff:
+    """The size a YOLO dataset indexes a TIFF by is the size its pixels decode to, so relative labels scale right."""
+
+    @pytest.mark.parametrize("xmp_only", [False, True])
+    def test_header_size_equals_decoded_size(self, tmp_path: Path, xmp_only: bool) -> None:
+        """A TIFF turned a quarter by its orientation tag or by XMP alone reports the size it decodes to."""
+        path = tmp_path / "turned.tif"
+        write_turned_tiff(path, xmp_only=xmp_only)
+        pixels, _ = decode_image(path)
+
+        size = yolo._read_image_size(str(path))
+
+        assert size == (pixels.shape[1], pixels.shape[0])
 
 
 class TestYoloDetectionExifOrientation:

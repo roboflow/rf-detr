@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Every `PostProcess` result dict gains a `query_indices` tensor: the decoder query each detection row comes from. Code that iterates over all keys of those dicts sees the new key.
+
 - `fetch_coco_val2017` and the internal COCO downloader fetch over HTTPS from `s3.amazonaws.com/images.cocodataset.org` instead of plain HTTP from `images.cocodataset.org`, and check the SHA-256 of each COCO 2017 archive before extracting it. A proxy or firewall allow-list needs the new host.
 
 ### Removed
@@ -20,7 +22,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A custom training batch sampler returned by `RFDETRDataModule.build_train_sampler` now gets the training collate function, so `TrainConfig.pad_targets_to` pads its targets as it does on the default loader. It used the evaluation collate function, which left targets unpadded.
+
+- Under DDP with `Trainer(use_distributed_sampler=False)`, the setting a custom training batch sampler needs, `RFDETRDataModule` now shards the validation, test and predict loaders with a non-shuffling distributed sampler; prediction repeats no image to even out the shards. Every rank used to evaluate the whole split, so the per-class ground-truth support behind `min_class_support` was counted once per rank and evaluation ran `world_size` times over.
+
+- `compute_source_batch_sizes` and `WeightedMultiSourceBatchSampler` treat weights as relative, as documented: multiplying every weight by the same factor no longer changes the slot counts. Weights were rounded at an absolute precision of 1e-6, so `[1e-6, 1.4e-6]` gave the lighter source more slots than `[1, 1.4]` did, and equal weights below 1e-6 were refused. A weight below one millionth of the largest can now be refused with a `ValueError`, which also replaces the bare `OverflowError` the ratio warning raised for a weight ratio beyond float range, such as `[0.51e-6, 1.7e302]`.
+
+- `class_agnostic_eval=True` no longer merges distinct queries whose boxes coincide, such as two clamped to the same image corner. The agnostic metric kept one row per box coordinate, so two such detections matched to two overlapping objects counted as one hit and one miss (AP50 0.505 instead of 1.0 in the regression test). Rows are now de-duplicated per query, through the new `query_indices` key, which also replaces a comparison whose memory grew with the square of `num_select`.
+
+- When eligible classes have no valid per-class AP, the console summary heads the gated column `mAP all (no valid AP)` instead of `mAP all (N≥k unmet)`, which blamed a support floor that was met. The matching warning no longer guesses "no detections?".
+
+- Resuming from a checkpoint whose recorded `lr_vit_layer_decay` or `lr_component_decay` the config now refuses (a decay of `0` or below, accepted before 1.13) raises a `ValueError` naming the setting, instead of training with zero or negative encoder learning rates. Pass the setting explicitly when resuming to replace the recorded value.
+
+- When every validation epoch of a run falls inside `skip_best_epochs`, `BestModelCallback` keeps an existing `checkpoint_best_ema.pth` instead of overwriting it with the final EMA weights, and promotes no `checkpoint_best_total.pth` (so the end-of-fit test is skipped with a warning), as the regular track already did. A resumed run could lose the best EMA checkpoint of its earlier epochs this way. A run with an eligible epoch that scored zero still backfills and promotes its final EMA weights.
+
 - The multi-view helpers (`rfdetr._multiview`) no longer stop on a singular covariance or an exact zero error. `build_problems` and `build_observations` drop a keypoint whose covariance is not positive definite to float32 precision (its smaller eigenvalue at most `panoptic.MIN_EIGENVALUE_RATIO` times the larger), which float32 rounding can cause whatever the sign of the rounded determinant. The log-scale summaries and the paired bootstrap clip errors at the new `common.ERROR_FLOOR` (1e-6), so a perfect fit keeps a finite logarithm and two perfect fits tie.
+
+- The bundle adjustment of the rig self-calibration cookbook (`rfdetr._multiview.selfcal.bundle_adjust`) no longer returns the OpenCV start under a bundle-adjustment row when one observation ends behind its camera. The rig is refitted once without any observation of the affected joint, which comes back as not a number, and the start is returned only when observations behind their cameras are at least half of the used ones, as for a mirrored rig. If every joint is affected, the starting cameras are returned with no points. The Student-t refinement (`bundle_robust`) leaves that joint out too, and the cookbook's joint error averages only the joints that every row keeps. `triangulate` likewise refits a joint from the views that keep it in front, instead of dropping a joint that two views see because a third has it behind. The cookbook's results can move when rerun.
+
+- The camera cookbooks no longer pair a detection with a body that is on or behind the camera plane. `rfdetr._multiview.panoptic.gt_boxes` counted a joint as in view when its projection landed inside the image, which a joint behind the camera can do, so such a body could be marked in view and take a detection by box overlap. Only joints in front of the camera now put a body in view and shape its box.
 
 - A Core ML model exported with `coreml_neural_engine=True` returns correct detections on the Neural Engine of the iPhone 14 Pro Max, 15 Pro, 16 Pro, 17 and 17 Pro (A16 to A19 Pro). The query selection built its one-hot matrix with a subtraction and a `relu`, which these Neural Engines evaluate wrongly. The matrix now comes from an equality test. Models that an earlier version exported with the flag need a new export.
 
@@ -31,6 +51,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A YOLO dataset whose `data.yaml` declares `test: ../test/images`, as Roboflow exports do, builds its test split from `test/images`. The declaration resolves outside the dataset root, so it was ignored and the split could not be built: `evaluate(split="test")` and `train(run_test=True)` raised `ValueError: YOLO test split declared in ... could not be resolved`, even with `test/images` on disk, and a dataset without a `test/` directory raised the same error instead of falling back to `valid/`. Such a declaration now leaves the test split to the `test/images` convention, as it already did for `train` and `val`; a declared test path inside the dataset root that cannot be resolved still raises. ([#1820](https://github.com/roboflow/rf-detr/pull/1820))
 
 - COCO accuracy cookbook: upgrading only `rfdetr_plus` now scores the Plus models again and exports their engines and ONNX files again, instead of reusing the old scores and files. Engines cached by an earlier copy of the notebook are rebuilt on the next run that needs them.
+
+- A YOLO training dataset built with `skip_unreadable_images=True` no longer marks a healthy image unreadable for the whole run when its header read fails because the process ran out of file descriptors, memory or processes (`EMFILE`, `ENFILE`, `ENOMEM`, `EAGAIN`). The build retries such a read and then raises the error, as a read during training already does. Before, the sample was replaced by a neighbouring one and its labels were dropped until the run ended.
+
+- A YOLO detection or pose label whose box coordinate is not a number, such as `0 0.5 abc 0.2 0.2`, raises `ValueError: Malformed label in '<label file>' at line <n>: could not parse box values as floats.`, as a malformed polygon already did. The error was Python's bare `could not convert string to float: 'abc'`, which named neither the file nor the line.
+
+- A 16-bit grayscale image is read as `predict()` reads it, scaled to 8 bits, by the export sample image (`export(infer_dir=...)`), `rfdetr.export.benchmark.load_image`, the COCO scoring helpers `evaluate_coco_ap` and `evaluate_coco_map`, and the TFLite calibration images. Those loaders converted it to RGB directly, which clipped every value above 255 to white, so they saw other pixels than `predict()` on the same file. 8-bit images, such as COCO val2017, are read as before.
+
+- Objects365 training, and `CocoDetection(max_image_pixels=...)` above Pillow's own limit, decode an image that Pillow's limit admits in the data-loading process again. Since 1.13.0 every image that Pillow decodes, such as a PNG, a JPEG with an EXIF orientation, or any JPEG without `simplejpeg` installed, was sent to a separate Python process for the raised limit, which made each such decode many times slower. Only an image larger than `PIL.Image.MAX_IMAGE_PIXELS`, and every GIF, ICO or GIMP brush file, whose Pillow plugins check that limit while opening the file, still uses the separate process.
+
+- A TIFF whose orientation is recorded only as `tiff:Orientation` in its XMP metadata, which Pillow 11.2 and later turn upright while loading the pixels, is sized as it decodes. A YOLO dataset indexed such a file by its stored width and height, so its relative labels were scaled to the wrong axes. COCO and WebDataset readers rescaled its boxes by a width ratio and a height ratio of the stored and turned sizes, such as 0.5 and 2.0, as if the image had been reduced.
+
+- The COCO and WebDataset warning for boxes drawn on the stored pixels of a photo turned a quarter by its orientation now fires for TIFF files too. Pillow turns a TIFF upright itself, so the check took every TIFF as unturned and stayed silent.
+
+- The same warning is no longer missed for a JPEG decoded with a draft reduction (`draft_size`, set for training splits). The check compared the boxes after scaling them to the reduced image, whose axes the draft rounds up one by one, so a box on the stored edge could overshoot the turned frame by more than the 1-pixel tolerance. It now compares the boxes at full resolution.
+
+- A PNG whose eXIf chunk comes after the pixel data and holds its orientation more than 1 MiB into the chunk is read as stored by every decoder. The separate decoding process used for a raised pixel limit (Objects365, `CocoDetection(max_image_pixels=...)`) read the whole chunk and turned the image, while the YOLO header read, the in-process decoder and `predict()` read only its first 1 MiB and kept the stored order.
+
+- `evaluate_coco_ap`, `evaluate_coco_predictions` and `evaluate_coco_map` read the COCO annotation file as UTF-8 instead of with the locale encoding of the host. On a host whose locale is not UTF-8, a non-ASCII category or file name raised `UnicodeDecodeError`, or the file name came back with the wrong characters and its image was not found. ([#1832](https://github.com/roboflow/rf-detr/pull/1832))
+
+- Loading a fine-tuned background-first keypoint checkpoint (`num_keypoints_per_class=[0, 17]`) into a model configured with another schema, such as `[17]`, keeps its class names. Names stored one per class with keypoints, as `class_names=["athlete"]` gives, were read as one per row and dropped, so predictions and export metadata fell back to the COCO names; names stored one per row, as training without `class_names` writes them, came back with one extra name, the one stored for the checkpoint row the no-object row took. A name list that fits neither form still returns no names.
+
+- Loading a keypoint checkpoint with an explicit smaller schema starts the class head's no-object row from the checkpoint's own no-object row. A trained `[0, 17, 0]` loaded as `[17]`, or `[17, 0]` loaded as `[17]`, gave it the logits of a box-only class instead.
+
+- Loading a keypoint checkpoint whose number of classes with keypoints differs from the configured schema's, such as `[17, 4]` loaded as `[17]`, logs a warning that these classes pair up in order. The pairing is unchanged; it was silent before.
+
+- A checkpoint that records no query layout, such as a `last.ckpt` written by RF-DETR 1.11 and earlier, loads with a non-default `num_queries` or `group_detr` when `num_queries` × `group_detr` equals its query rows, as the training docs describe; the split you pass is taken as given. Since 1.13.0 it raised `ValueError` for any non-default value. A different product still raises, and the message now gives both row counts.
+
+- The windowed DINOv2 attention's fallback warning for `output_attentions=True` no longer advises `set_attn_implementation("eager")`, which the backbone RF-DETR builds lacks, or an `attn_implementation=` keyword the config rejects; it names the `config._attn_implementation` attribute. The `hidden_act` docstring no longer lists `"relu"`, `"selu"` and `"gelu_new"`, which raise `ValueError` since 1.13.0.
+
+- A background-first keypoint model whose class names are stored one per slot, as training without `class_names` writes them (such as `['', 'person']` for `[0, 17]`), labels its predictions with the right names. The list was read as one name per class with keypoints, so a person was labelled with the empty name of the background slot, or with the name of a box-only class.
+
+- Re-exporting to the same filename no longer leaves the earlier export's `<artifact>.rfdetr.json` behind when the new metadata cannot be captured or published, so loading with `RFDETRInference(..., metadata=...)` works instead of failing with "Metadata digest does not match artifact".
+
+- `RFDETR.export(format="tensorrt", trt_hardware_compatibility="ampere_plus")` checks the GPU the model is on, not the current CUDA device, so a host with mixed GPUs is no longer refused, or accepted, for the wrong GPU.
+
+- `RFDETR.export(format="executorch", backend="tensorrt")` refuses a GPU older than Ampere (compute capability below 8.0) before the forward pass, instead of failing inside the TensorRT engine build.
+
+- The ONNX CPU runtime falls back to `os.cpu_count()` when the process affinity query fails, instead of failing to load.
 
 ## [1.13.1] — 2026-12-08
 

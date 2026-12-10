@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any, ClassVar, Final, Generic, TypeVar, cast
 
 from rfdetr.export._backend import _switch_to_export_mode
-from rfdetr.export._runtime.metadata import ExportMetadata, write_metadata
+from rfdetr.export._runtime.metadata import ExportMetadata, _sidecar_path, write_metadata
 from rfdetr.export.prepare import ExportGraph
 from rfdetr.export.registry import require_entry
 from rfdetr.utilities.logger import get_logger
@@ -78,6 +78,38 @@ def _dynamic_batch_message(label: str, reason: str) -> str:
         'CoreML export does not support dynamic_batch (fixed shapes are required). Export one per batch size instead.'
     """
     return f"{label} export does not support dynamic_batch {reason}".rstrip()
+
+
+def _drop_stale_companion(artifact: Path) -> None:
+    """Delete the metadata companion an earlier export left beside *artifact*, which conversion has just rewritten.
+
+    The companion is bound to the earlier bytes, so :func:`~rfdetr.export._runtime.metadata.read_metadata` refuses it as
+    stale, and it does that before it reads a ``metadata=`` override: left in place, it blocks the recovery that the
+    publication warnings describe. A companion that cannot be deleted is named in a warning, and the export goes on.
+
+    Args:
+        artifact: The artifact conversion wrote.
+
+    Examples:
+        >>> from tempfile import TemporaryDirectory
+        >>> with TemporaryDirectory() as directory:
+        ...     companion = Path(directory) / "model.tflite.rfdetr.json"
+        ...     _ = companion.write_text("{}")
+        ...     _drop_stale_companion(Path(directory) / "model.tflite")
+        ...     companion.exists()
+        False
+    """
+    companion = _sidecar_path(artifact)
+    try:
+        companion.unlink(missing_ok=True)
+    except OSError as error:
+        logger.warning(
+            "Could not delete %s, the inference metadata of an earlier export of %s: %s. Delete it before passing "
+            "metadata= to RFDETRInference: while it is there, the artifact is refused as stale.",
+            companion,
+            artifact,
+            error,
+        )
 
 
 def reject_unsupported_dynamic_batch(format: str, *, dynamic_batch: bool) -> None:
@@ -401,10 +433,14 @@ class Exporter(ABC, Generic[_ConfigT]):
         # switch is idempotent so a two-stage format composing another exporter stays safe.
         _switch_to_export_mode(graph.model)
         path = Path(self._convert(graph))
-        if graph.metadata is not None and graph.metadata.format == self.format:
+        if graph.metadata is None:
+            # The artifact now loads only with metadata=, which a companion from an earlier export would block.
+            _drop_stale_companion(path)
+        elif graph.metadata.format == self.format:
             # These catches stay broad on purpose: conversion already wrote the artifact, and a metadata failure must
             # not discard it. The traceback is kept so a bug in a format's override still shows where it happened,
-            # and the unpublished metadata goes to the debug log for recovery through a JSON file.
+            # and the unpublished metadata goes to the debug log for recovery through a JSON file, which works only
+            # once the companion of an earlier export to the same path is gone.
             try:
                 artifacts = self._metadata_artifacts(path)
             except Exception as error:
@@ -418,6 +454,7 @@ class Exporter(ABC, Generic[_ConfigT]):
                     exc_info=True,
                 )
                 logger.debug("Unpublished inference metadata for %s: %s", path, graph.metadata.model_dump_json())
+                _drop_stale_companion(path)
             else:
                 for artifact in artifacts:
                     try:
@@ -435,6 +472,7 @@ class Exporter(ABC, Generic[_ConfigT]):
                         logger.debug(
                             "Unpublished inference metadata for %s: %s", artifact, graph.metadata.model_dump_json()
                         )
+                        _drop_stale_companion(artifact)
                         continue
                     try:
                         write_metadata(artifact, metadata)
@@ -448,6 +486,7 @@ class Exporter(ABC, Generic[_ConfigT]):
                             exc_info=True,
                         )
                         logger.debug("Unpublished inference metadata for %s: %s", artifact, metadata.model_dump_json())
+                        _drop_stale_companion(artifact)
         logger.info(f"Successfully exported {self.display_name or self.format} model to: {path}")
         return path
 
