@@ -11,6 +11,7 @@ Package import compatibility without optional capture dependencies.
 
 import math
 import os
+import re
 import subprocess
 import sys
 import warnings
@@ -35,7 +36,7 @@ from rfdetr.models.postprocess import PostProcess
 from rfdetr.utilities.keypoints import precision_cholesky_to_pixel_covariance
 from rfdetr.utilities.logger import get_logger
 from tests._markers import _requires_mps
-from tests.inference.helpers import _DummyModel, _DummyRFDETR
+from tests.inference.helpers import _DummyModel, _DummyRFDETR, _record_model_inputs
 
 
 class TestPredictEmptyInputs:
@@ -62,6 +63,28 @@ class TestPredictEmptyInputs:
 
         assert str(exc_info.value) == "At least one image is required."
         assert "None" not in str(exc_info.value)
+
+
+def _image_with_alpha(mode: str) -> PIL.Image.Image:
+    """Build a 29x17 image in ``mode`` (``RGBA``, ``LA`` or ``P``) whose alpha differs between pixels.
+
+    A ``P`` image gets one alpha value per palette entry through ``info["transparency"]``.
+
+    Examples:
+        >>> [_image_with_alpha(mode).mode for mode in ("RGBA", "LA", "P")]
+        ['RGBA', 'LA', 'P']
+        >>> len(set(_image_with_alpha("P").convert("RGBA").getchannel("A").tobytes())) > 1
+        True
+    """
+    bands = {"RGBA": 4, "LA": 2, "P": 1}[mode]
+    rng = np.random.default_rng(0)
+    pixels = rng.integers(0, 256, (17, 29, bands), dtype=np.uint8)
+    if mode != "P":
+        return PIL.Image.fromarray(pixels)
+    image = PIL.Image.fromarray(pixels[..., 0])
+    image.putpalette(rng.integers(0, 256, 768, dtype=np.uint8).tobytes())
+    image.info["transparency"] = bytes(range(256))
+    return image
 
 
 class TestPredictReturnTypes:
@@ -159,26 +182,49 @@ class TestPredictReturnTypes:
         np.testing.assert_array_equal(result.metadata["source_image"], expected)
 
     @pytest.mark.parametrize("input_kind", ["pil", "path"])
-    def test_native_four_channel_images_keep_the_fourth_channel(self, tmp_path: Path, input_kind: str) -> None:
-        """A four-channel model reads RGBA from a file or PIL image instead of dropping the fourth channel."""
+    @pytest.mark.parametrize("mode", ["RGBA", "LA", "P"])
+    def test_native_four_channel_images_keep_the_fourth_channel(
+        self, tmp_path: Path, input_kind: str, mode: str
+    ) -> None:
+        """A four-channel model reads RGBA, LA and transparent palette images with their alpha values intact."""
         model = _DummyRFDETR()
         model.model_config.num_channels = 4
         model.means = [*model.means, model.means[0]]
         model.stds = [*model.stds, model.stds[0]]
-        pixels = np.random.default_rng(0).integers(0, 256, (17, 29, 4), dtype=np.uint8)
-        image = PIL.Image.fromarray(pixels, "RGBA")
+        image = _image_with_alpha(mode)
         path = tmp_path / "image.png"
         image.save(path)
+        expected = np.array(image.convert("RGBA"))
 
         result = model.predict(image if input_kind == "pil" else path)
 
-        np.testing.assert_array_equal(result.metadata["source_image"], pixels)
+        np.testing.assert_array_equal(result.metadata["source_image"], expected)
+
+    @pytest.mark.parametrize("include_source_image", [False, True])
+    def test_native_four_channel_model_input_normalizes_the_fourth_channel(self, include_source_image: bool) -> None:
+        """The model receives all four RGBA planes, each normalized by its own mean and std."""
+        model = _DummyRFDETR()
+        model.model_config.num_channels = 4
+        model.means = [*model.means, 0.25]
+        model.stds = [*model.stds, 0.5]
+        pixels = np.random.default_rng(0).integers(0, 256, (28, 28, 4), dtype=np.uint8)
+        scaled = torch.from_numpy(pixels.copy()).permute(2, 0, 1).float() / 255
+        expected = normalize(scaled, model.means, model.stds).unsqueeze(0)
+        model_module = model.model.model
+        assert model_module is not None
+        model_inputs: list[torch.Tensor] = []
+
+        with model_module.register_forward_pre_hook(_record_model_inputs(model_inputs)):
+            model.predict(PIL.Image.fromarray(pixels), include_source_image=include_source_image)
+
+        assert len(model_inputs) == 1
+        torch.testing.assert_close(model_inputs[0], expected)
 
     @pytest.mark.parametrize("input_kind", ["pil", "path"])
     def test_native_four_channel_model_rejects_an_image_without_a_fourth_channel(
         self, tmp_path: Path, input_kind: str
     ) -> None:
-        """An RGB image names the missing channel instead of failing the tensor shape check."""
+        """An RGB input is refused with an error naming the file, or ``The image``, and the missing channel."""
         model = _DummyRFDETR()
         model.model_config.num_channels = 4
         model.means = [*model.means, model.means[0]]
@@ -186,8 +232,9 @@ class TestPredictReturnTypes:
         image = PIL.Image.new("RGB", (29, 17), (17, 127, 231))
         path = tmp_path / "image.png"
         image.save(path)
+        name = "The image" if input_kind == "pil" else str(path)
 
-        with pytest.raises(ValueError, match="has no fourth channel"):
+        with pytest.raises(ValueError, match=re.escape(f"{name} has no fourth channel")):
             model.predict(image if input_kind == "pil" else path)
 
     @pytest.mark.parametrize("input_kind", ["pil", "path"])
