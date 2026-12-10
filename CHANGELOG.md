@@ -64,6 +64,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A PNG whose eXIf chunk comes after the pixel data and holds its orientation more than 1 MiB into the chunk is read as stored by every decoder. The separate decoding process used for a raised pixel limit (Objects365, `CocoDetection(max_image_pixels=...)`) read the whole chunk and turned the image, while the YOLO header read, the in-process decoder and `predict()` read only its first 1 MiB and kept the stored order.
 
+- `evaluate_coco_ap`, `evaluate_coco_predictions` and `evaluate_coco_map` read the COCO annotation file as UTF-8 instead of with the locale encoding of the host. On a host whose locale is not UTF-8, a non-ASCII category or file name raised `UnicodeDecodeError`, or the file name came back with the wrong characters and its image was not found. ([#1832](https://github.com/roboflow/rf-detr/pull/1832))
+
 ## [1.13.1] — 2026-12-08
 
 ### Changed
