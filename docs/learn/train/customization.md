@@ -211,7 +211,7 @@ A source that runs out of samples part-way through an epoch is reshuffled and re
     trainer = build_trainer(train_config, model_config, use_distributed_sampler=False)
     ```
 
-    The flag applies to every loader, so Lightning no longer shards validation, test and predict either. `RFDETRDataModule` gives those loaders a non-shuffling `DistributedSampler` itself in that case, so each rank still evaluates only its share of the split.
+    The flag applies to every loader, so Lightning no longer shards validation, test and predict either. `RFDETRDataModule` gives those loaders a non-shuffling distributed sampler itself in that case, so each rank still evaluates only its share of the split. Prediction repeats no image to even out the shards.
 
 Lightning only auto-calls `set_epoch` on a sampler it owns (`dataloader.sampler` / `dataloader.batch_sampler.sampler`), and `WeightedMultiSourceBatchSampler` has no `.sampler` attribute — but `train_dataloader` stores whatever `build_train_sampler` returns on the public `self.train_batch_sampler` attribute, and `RFDETRModelModule.on_train_epoch_start` forwards `set_epoch` to it every epoch automatically. No `RFDETRModelModule` subclass or manual wiring needed; just use `RFDETRModelModule` as-is.
 

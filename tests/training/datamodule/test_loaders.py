@@ -727,6 +727,29 @@ class TestEvalDataloaderSharding:
         assert isinstance(sampler, torch.utils.data.DistributedSampler)
         assert (sampler.num_replicas, sampler.rank, sampler.shuffle, sampler.drop_last) == (2, 1, False, False)
 
+    @pytest.mark.parametrize(
+        ("loader_name", "expected_shards"),
+        [
+            pytest.param("predict_dataloader", [[0, 2], [1]], id="predict_reads_each_image_once"),
+            pytest.param("val_dataloader", [[0, 2], [1, 0]], id="validation_pads_to_equal_shards"),
+            pytest.param("test_dataloader", [[0, 2], [1, 0]], id="test_pads_to_equal_shards"),
+        ],
+    )
+    def test_uneven_split_across_two_ranks(
+        self, tmp_path: Path, loader_name: str, expected_shards: list[list[int]]
+    ) -> None:
+        """Three images on two ranks are predicted once each, while validation and test pad to equal shards."""
+        dm = self._datamodule_with_eval_data(tmp_path, use_distributed_sampler=False, world_size=2)
+        dm._dataset_val = _fake_dataset(3)
+        dm._dataset_test = _fake_dataset(3)
+
+        shards = []
+        for rank in (0, 1):
+            dm.trainer.distributed_sampler_kwargs = {"num_replicas": 2, "rank": rank}
+            shards.append(list(getattr(dm, loader_name)().sampler))
+
+        assert shards == expected_shards
+
     @pytest.mark.parametrize("loader_name", _EVAL_LOADERS)
     def test_leaves_sharding_to_lightning_when_it_injects_samplers(self, tmp_path: Path, loader_name: str) -> None:
         """With use_distributed_sampler=True the loader keeps a sequential sampler for Lightning to replace."""

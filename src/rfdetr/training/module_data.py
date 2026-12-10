@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 import torch
 import torch.utils.data
 from pytorch_lightning import LightningDataModule
+from pytorch_lightning.overrides.distributed import UnrepeatedDistributedSampler
 from torch.utils.data import DataLoader
 
 from rfdetr._namespace import _namespace_from_configs
@@ -867,7 +868,9 @@ class RFDETRDataModule(LightningDataModule):
             worker_init_fn=_worker_init_fn,
         )
 
-    def _eval_sampler(self, dataset: torch.utils.data.Dataset[Any]) -> torch.utils.data.Sampler[int]:
+    def _eval_sampler(
+        self, dataset: torch.utils.data.Dataset[Any], *, predicting: bool = False
+    ) -> torch.utils.data.Sampler[int]:
         """Return the sampler of a validation, test or predict loader.
 
         Lightning swaps a sequential sampler for a non-shuffling ``DistributedSampler`` under DDP, unless the Trainer
@@ -879,9 +882,13 @@ class RFDETRDataModule(LightningDataModule):
 
         Args:
             dataset: The evaluation dataset.
+            predicting: Whether the loader is for prediction. ``DistributedSampler`` repeats samples so that every rank
+                gets as many, and ``COCOEvalCallback`` drops those repeats from the metrics. Nothing drops them from
+                predictions, so prediction takes Lightning's ``UnrepeatedDistributedSampler``, whose shards may differ
+                in length by one.
 
         Returns:
-            A non-shuffling ``DistributedSampler`` that keeps every sample when the run is distributed and Lightning
+            A non-shuffling distributed sampler that keeps every sample when the run is distributed and Lightning
             injects no sampler, otherwise a ``SequentialSampler``.
         """
         trainer = self.trainer
@@ -892,7 +899,8 @@ class RFDETRDataModule(LightningDataModule):
             and sampler_kwargs.get("num_replicas", 1) > 1
             and getattr(connector, "use_distributed_sampler", None) is False
         ):
-            return torch.utils.data.DistributedSampler(
+            sampler_class = UnrepeatedDistributedSampler if predicting else torch.utils.data.DistributedSampler
+            return sampler_class(
                 dataset,
                 num_replicas=sampler_kwargs["num_replicas"],
                 rank=sampler_kwargs["rank"],
@@ -953,9 +961,9 @@ class RFDETRDataModule(LightningDataModule):
         """Return the predict DataLoader (reuses the validation dataset, no augmentation).
 
         Returns:
-            DataLoader for the validation dataset with sequential sampling, sharded across ranks as described in
-            :meth:`_eval_sampler`. With ``TrainConfig.pack_targets=True`` (the default), its collated batches contain
-            ``PackedTargets`` for losslessly packable target batches.
+            DataLoader for the validation dataset with sequential sampling, sharded across ranks without repeating any
+            sample, as described in :meth:`_eval_sampler`. With ``TrainConfig.pack_targets=True`` (the default), its
+            collated batches contain ``PackedTargets`` for losslessly packable target batches.
         """
         dataset = self._require_dataset(self._dataset_val, "predict")
         if isinstance(dataset, WebDatasetDetection):
@@ -963,7 +971,7 @@ class RFDETRDataModule(LightningDataModule):
         return DataLoader(
             dataset,
             batch_size=self._resolve_eval_batch_size(),
-            sampler=self._eval_sampler(dataset),
+            sampler=self._eval_sampler(dataset, predicting=True),
             drop_last=False,
             collate_fn=self._collate_fn,
             num_workers=self._num_workers,
