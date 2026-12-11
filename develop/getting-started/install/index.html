@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-10T15:43:47">
+  <meta property="article:modified_time" content="2026-12-11T12:48:03">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-10T15:43:47",
+    "dateModified": "2026-12-11T12:48:03",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3516,6 +3516,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 <h2 id="optional-extras">Optional Extras<a class="headerlink" href="#optional-extras" title="Permanent link">&para;</a></h2>
 <p>RF-DETR provides several optional extras for additional functionality:</p>
+<!-- Keep in sync with `[project.optional-dependencies]` in pyproject.toml. When you add, remove or rename an extra, or change what it installs or where it works (Python version, platform, hardware), update both. -->
+
 <table>
 <thead>
 <tr>
@@ -3563,7 +3565,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <tr>
 <td><code>executorch-tensorrt</code></td>
 <td><code>pip install "rfdetr[executorch-tensorrt]"</code></td>
-<td>ExecuTorch export (.pte) with <code>backend="tensorrt"</code> for NVIDIA GPUs (Linux, Python 3.11+; validated on x86-64, aarch64 untested); cannot share an environment with <code>executorch</code></td>
+<td>ExecuTorch export (.pte) with <code>backend="tensorrt"</code> for NVIDIA GPUs (Linux, Python 3.11 to 3.14, NVIDIA Ampere or newer GPU; validated on x86-64, aarch64 untested); cannot share an environment with <code>executorch</code></td>
 </tr>
 <tr>
 <td><code>coreml</code></td>
@@ -3598,7 +3600,37 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <tr>
 <td><code>plus</code></td>
 <td><code>pip install "rfdetr[plus]"</code></td>
-<td>Atto, Femto, Pico, XLarge and 2XLarge detection models (<a href="https://github.com/roboflow/rf-detr_plus/blob/main/LICENSE">PML 1.0</a>: commercial use included on Roboflow; commercial self-hosting requires the Enterprise add-on)</td>
+<td>Atto, Femto, Pico (these three need <code>rfdetr_plus&gt;=1.2.0</code>), XLarge and 2XLarge detection models (<a href="https://github.com/roboflow/rf-detr_plus/blob/main/LICENSE">PML 1.0</a>: commercial use included on Roboflow; commercial self-hosting requires the Enterprise add-on)</td>
+</tr>
+<tr>
+<td><code>stream</code></td>
+<td><code>pip install "rfdetr[stream]"</code></td>
+<td>Video, webcam, YouTube and screen sources (OpenCV, mss, yt-dlp)</td>
+</tr>
+<tr>
+<td><code>data</code></td>
+<td><code>pip install "rfdetr[data]"</code></td>
+<td>WebDataset streaming reader (<code>dataset_file="webdataset"</code>)</td>
+</tr>
+<tr>
+<td><code>openvino</code></td>
+<td><code>pip install "rfdetr[openvino]"</code></td>
+<td>OpenVINO export</td>
+</tr>
+<tr>
+<td><code>coreai</code></td>
+<td><code>pip install "rfdetr[coreai]"</code></td>
+<td>Core AI export (.aimodel); Python 3.11 to 3.14 on macOS arm64 or Linux x86-64; running the file needs the Core AI runtime of iOS, iPadOS or macOS 27</td>
+</tr>
+<tr>
+<td><code>tensorrt-bench</code></td>
+<td><code>pip install "rfdetr[tensorrt-bench]"</code></td>
+<td><code>pycuda</code> for async TensorRT benchmarking; builds from source and needs the CUDA toolkit headers</td>
+</tr>
+<tr>
+<td><code>xla</code></td>
+<td><code>pip install "rfdetr[xla]"</code></td>
+<td>PyTorch/XLA backend for TPU training (a real TPU also needs <code>torch_xla[tpu]</code>); Linux x86-64, Python 3.10 to 3.13; pins <code>torch</code> 2.9, so it cannot share an environment with <code>executorch</code> or <code>executorch-tensorrt</code></td>
 </tr>
 </tbody>
 </table>
@@ -3645,7 +3677,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 10, 2026 15:43:47 UTC">2026-12-10 15:43:47</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 11, 2026 12:48:03 UTC">2026-12-11 12:48:03</span>
   </span>
 
     

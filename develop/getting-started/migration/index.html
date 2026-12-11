@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-11T11:57:32">
+  <meta property="article:modified_time" content="2026-12-11T12:48:03">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-11T11:57:32",
+    "dateModified": "2026-12-11T12:48:03",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -971,10 +971,32 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
         
           <li class="md-nav__item">
+  <a href="#some-corrupt-images-raise-a-different-exception-in-training" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Some corrupt images raise a different exception in training
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#onnx-runtime-on-the-cpu-uses-every-logical-core" class="md-nav__link">
     <span class="md-ellipsis">
       
         ONNX Runtime on the CPU uses every logical core
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-larger-num_queries-now-loads-pretrained-weights" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A larger num_queries now loads pretrained weights
       
     </span>
   </a>
@@ -4016,10 +4038,32 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
         
           <li class="md-nav__item">
+  <a href="#some-corrupt-images-raise-a-different-exception-in-training" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Some corrupt images raise a different exception in training
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#onnx-runtime-on-the-cpu-uses-every-logical-core" class="md-nav__link">
     <span class="md-ellipsis">
       
         ONNX Runtime on the CPU uses every logical core
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-larger-num_queries-now-loads-pretrained-weights" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A larger num_queries now loads pretrained weights
       
     </span>
   </a>
@@ -4600,7 +4644,11 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>
 </span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="n">PIL</span><span class="o">.</span><span class="n">Image</span><span class="o">.</span><span class="n">MAX_IMAGE_PIXELS</span> <span class="o">=</span> <span class="mi">2_000_000_000</span>
 </span></code></pre></div>
-<p>Put the assignment at module level, not inside an <code>if __name__ == "__main__":</code> block. DataLoader workers that are spawned, not forked (the default on macOS and Windows, and on Linux from Python 3.14), import your script again without running that block, so a limit set there does not reach them.</p>
+<p>Put the assignment at module level, not inside an <code>if __name__ == "__main__":</code> block. DataLoader workers started with <code>spawn</code> (the default on macOS and Windows) or <code>forkserver</code> (the default on Linux from Python 3.14) import your script again without running that block, so a limit set there does not reach them.</p>
+<h4 id="some-corrupt-images-raise-a-different-exception-in-training">Some corrupt images raise a different exception in training<a class="headerlink" href="#some-corrupt-images-raise-a-different-exception-in-training" title="Permanent link">&para;</a></h4>
+<p>With <code>skip_unreadable_images=False</code>, the default, 1.12 let some of Pillow's errors for a corrupt file through as <code>SyntaxError</code> or <code>ValueError</code>. A COCO dataset now raises <code>OSError</code> for these, the type it already raised for a truncated or unrecognized file.</p>
+<p>A YOLO dataset raises <code>ValueError</code> when it cannot read a sample, now also for the files that gave a <code>SyntaxError</code> before; the <code>OSError</code> is its <code>__cause__</code>. A file whose header Pillow rejects while the dataset is built still raises Pillow's own error.</p>
+<p>If you catch <code>SyntaxError</code> or <code>ValueError</code> around training for these files, catch <code>OSError</code> for a COCO dataset and <code>ValueError</code> for a YOLO dataset.</p>
 <h4 id="onnx-runtime-on-the-cpu-uses-every-logical-core">ONNX Runtime on the CPU uses every logical core<a class="headerlink" href="#onnx-runtime-on-the-cpu-uses-every-logical-core" title="Permanent link">&para;</a></h4>
 <p><code>RFDETRInference</code> on an ONNX file with ONNX Runtime's CPU provider used to leave the size of the intra-op thread pool to ONNX Runtime, which uses the physical cores. When <code>runtime_options</code> sets no <code>num_threads</code>, the pool is now sized to the logical cores. Where Python can read the process's CPU affinity (<code>os.sched_getaffinity</code>, as on Linux), that is the cores the process may run on, so cores removed by <code>taskset</code> or a container CPU set are left out. Elsewhere, such as on Windows and macOS, it is every logical core of the machine, even when the process is restricted to fewer. The CUDA provider keeps ONNX Runtime's own default.</p>
 <p>To cap the pool, for example to keep the previous size or to leave cores for other work in the process, pass the thread count:</p>
@@ -4608,6 +4656,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>
 </span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="n">predictor</span> <span class="o">=</span> <span class="n">RFDETRInference</span><span class="p">(</span><span class="s2">"model.onnx"</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="s2">"cpu"</span><span class="p">,</span> <span class="n">runtime_options</span><span class="o">=</span><span class="p">{</span><span class="s2">"num_threads"</span><span class="p">:</span> <span class="mi">4</span><span class="p">})</span>
 </span></code></pre></div>
+<h4 id="a-larger-num_queries-now-loads-pretrained-weights">A larger <code>num_queries</code> now loads pretrained weights<a class="headerlink" href="#a-larger-num_queries-now-loads-pretrained-weights" title="Permanent link">&para;</a></h4>
+<p>Building a model with a larger <code>num_queries</code> than its checkpoint was trained with used to fail with a size mismatch. RF-DETR now keeps the pretrained query rows, initializes the extra ones as in a new model and logs a warning. Fine-tune before you rely on the extra queries. A <code>group_detr</code> above the checkpoint's value is still an error. For a checkpoint that records no query layout, see the next section.</p>
 <h4 id="checkpoints-without-a-query-layout-refuse-custom-query-settings">Checkpoints without a query layout refuse custom query settings<a class="headerlink" href="#checkpoints-without-a-query-layout-refuse-custom-query-settings" title="Permanent link">&para;</a></h4>
 <p>Some checkpoints record neither <code>num_queries</code> nor <code>group_detr</code>, such as a <code>last.ckpt</code> written by RF-DETR 1.11.0 and earlier. 1.12 loaded such a file as <code>pretrain_weights</code> with any query settings that needed no more query rows than it held, by keeping the first rows. RF-DETR 1.13.0 and 1.13.1 raise a <code>ValueError</code> when <code>num_queries</code> or <code>group_detr</code> differs from the model's default, or when the file holds fewer query rows than the model needs. Published RF-DETR weight files that pass their checksum are not affected.</p>
 <p>Releases after 1.13.1 also load such a file when <code>num_queries</code> × <code>group_detr</code> equals the number of query rows it holds, and take the split you pass as given.</p>
@@ -5530,7 +5580,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 11, 2026 11:57:32 UTC">2026-12-11 11:57:32</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 11, 2026 12:48:03 UTC">2026-12-11 12:48:03</span>
   </span>
 
     
