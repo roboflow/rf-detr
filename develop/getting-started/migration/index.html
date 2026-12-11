@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-11T12:48:03">
+  <meta property="article:modified_time" content="2026-12-11T22:04:14">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-11T12:48:03",
+    "dateModified": "2026-12-11T22:04:14",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -960,6 +960,28 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#the-default-weight-cache-moves-to-the-xdg-cache-directory" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The default weight cache moves to the XDG cache directory
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#half-precision-boxes-are-returned-in-float32" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Half-precision boxes are returned in float32
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#importing-rfdetr-no-longer-raises-pillows-pixel-limit" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -993,6 +1015,39 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
         
           <li class="md-nav__item">
+  <a href="#static-onnx-int8-keeps-the-attention-value-multiply-in-float" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Static ONNX INT8 keeps the attention-value multiply in float
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tensorrt-int8-export-rejects-unsafe-precision-mixes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TensorRT INT8 export rejects unsafe precision mixes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#coreml-filenames-reflect-the-precision-selector" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        CoreML filenames reflect the precision selector
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#a-larger-num_queries-now-loads-pretrained-weights" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1008,6 +1063,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-ellipsis">
       
         Checkpoints without a query layout refuse custom query settings
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changing-the-class-support-threshold-resets-checkpoint-selection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changing the class support threshold resets checkpoint selection
       
     </span>
   </a>
@@ -1131,7 +1197,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_1" class="md-nav__link">
+  <a href="#breaking-changes-1-12" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -1192,7 +1258,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_2" class="md-nav__link">
+  <a href="#breaking-changes_1" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -1242,7 +1308,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_3" class="md-nav__link">
+  <a href="#breaking-changes_2" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -1281,7 +1347,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_4" class="md-nav__link">
+  <a href="#breaking-changes_3" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -1331,7 +1397,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_5" class="md-nav__link">
+  <a href="#breaking-changes_4" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -1359,7 +1425,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_6" class="md-nav__link">
+  <a href="#breaking-changes_5" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -1409,7 +1475,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_7" class="md-nav__link">
+  <a href="#breaking-changes_6" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -1459,7 +1525,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_8" class="md-nav__link">
+  <a href="#breaking-changes_7" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -4027,6 +4093,28 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#the-default-weight-cache-moves-to-the-xdg-cache-directory" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The default weight cache moves to the XDG cache directory
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#half-precision-boxes-are-returned-in-float32" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Half-precision boxes are returned in float32
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#importing-rfdetr-no-longer-raises-pillows-pixel-limit" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4060,6 +4148,39 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
         
           <li class="md-nav__item">
+  <a href="#static-onnx-int8-keeps-the-attention-value-multiply-in-float" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Static ONNX INT8 keeps the attention-value multiply in float
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tensorrt-int8-export-rejects-unsafe-precision-mixes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TensorRT INT8 export rejects unsafe precision mixes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#coreml-filenames-reflect-the-precision-selector" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        CoreML filenames reflect the precision selector
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#a-larger-num_queries-now-loads-pretrained-weights" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4075,6 +4196,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-ellipsis">
       
         Checkpoints without a query layout refuse custom query settings
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changing-the-class-support-threshold-resets-checkpoint-selection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changing the class support threshold resets checkpoint selection
       
     </span>
   </a>
@@ -4198,7 +4330,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_1" class="md-nav__link">
+  <a href="#breaking-changes-1-12" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -4259,7 +4391,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_2" class="md-nav__link">
+  <a href="#breaking-changes_1" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -4309,7 +4441,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_3" class="md-nav__link">
+  <a href="#breaking-changes_2" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -4348,7 +4480,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_4" class="md-nav__link">
+  <a href="#breaking-changes_3" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -4398,7 +4530,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_5" class="md-nav__link">
+  <a href="#breaking-changes_4" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -4426,7 +4558,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_6" class="md-nav__link">
+  <a href="#breaking-changes_5" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -4476,7 +4608,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_7" class="md-nav__link">
+  <a href="#breaking-changes_6" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -4526,7 +4658,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking-changes_8" class="md-nav__link">
+  <a href="#breaking-changes_7" class="md-nav__link">
     <span class="md-ellipsis">
       
         Breaking changes
@@ -4589,7 +4721,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li>You build a non-windowed DINOv2 backbone (<code>DinoV2(use_windowed_attn=False)</code>): <code>pip install transformers</code>.</li>
 </ul>
 <p>Without the required packages, the two backbone cases raise an <code>ImportError</code> with the install command.</p>
-<p>The DINOv2 backbone classes in <code>rfdetr.models.backbone.dinov2_with_windowed_attn</code> are now plain <code>torch.nn.Module</code> subclasses. <code>from_pretrained</code>, <code>save_pretrained</code>, <code>push_to_hub</code> and <code>isinstance</code> checks against <code>transformers</code> classes no longer apply to them, and their outputs are dataclasses read by attribute, not by index.</p>
+<p>The DINOv2 backbone classes in <code>rfdetr.models.backbone.dinov2_with_windowed_attn</code> are now plain <code>torch.nn.Module</code> subclasses. <code>from_pretrained</code>, <code>save_pretrained</code>, <code>push_to_hub</code> and <code>isinstance</code> checks against <code>transformers</code> classes no longer apply to them. By default they return dataclasses whose fields you read by attribute. With <code>return_dict=False</code>, the setting RF-DETR uses, they return tuples.</p>
 <h4 id="dinov2-backbones-accept-only-gelu-as-an-activation-name">DINOv2 backbones accept only <code>"gelu"</code> as an activation name<a class="headerlink" href="#dinov2-backbones-accept-only-gelu-as-an-activation-name" title="Permanent link">&para;</a></h4>
 <p>A <code>hidden_act</code> string other than <code>"gelu"</code>, such as <code>"relu"</code>, <code>"selu"</code> or <code>"gelu_new"</code>, now raises a <code>ValueError</code> when the backbone is built. RF-DETR's own models use <code>"gelu"</code>, so this affects only code that builds a <code>WindowedDinov2WithRegistersConfig</code> itself. Pass the function instead; for <code>"gelu_new"</code> that is <code>torch.nn.GELU(approximate="tanh")</code>.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
@@ -4603,8 +4735,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-1-9"><a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="n">config</span> <span class="o">=</span> <span class="n">WindowedDinov2WithRegistersConfig</span><span class="p">(</span><span class="n">hidden_act</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">nn</span><span class="o">.</span><span class="n">functional</span><span class="o">.</span><span class="n">relu</span><span class="p">)</span>
 </span></code></pre></div>
 <h4 id="photos-with-an-orientation-tag-are-read-upright">Photos with an orientation tag are read upright<a class="headerlink" href="#photos-with-an-orientation-tag-are-read-upright" title="Permanent link">&para;</a></h4>
-<p>Training, validation, <code>predict()</code> on a path or URL, INT8 calibration, the export sample image and the export benchmark and COCO scoring helpers now turn a tagged photo upright, as image viewers and annotation tools show it. A PIL image passed to <code>predict()</code> keeps the caller's pixel order. Untagged files decode as before.</p>
-<p>Nothing changes for labels drawn on the upright photo. Labels drawn on the stored pixels of a tagged photo, such as pseudo-labels saved from <code>predict()</code> on a file path in 1.12, no longer line up. Regenerate them on the upright photos, or strip the orientation metadata from those files. The COCO and WebDataset readers warn once per dataset object when the boxes of a quarter-turned photo fit only its stored frame.</p>
+<p>Training, validation, <code>predict()</code> on a path or URL, INT8 calibration, the export sample image and the export benchmark and COCO scoring helpers now turn a tagged photo upright, as image viewers and annotation tools show it. A PIL image passed to <code>predict()</code> keeps the caller's pixel order. Untagged 8-bit images decode as before. Unsigned 16-bit grayscale images, including untagged PNGs, now scale to 8 bits by integer division by 257. Previously, values above 255 clipped to white. Predictions can change. If you used these images for INT8 calibration, recalibrate and re-export the model.</p>
+<p>Nothing changes for labels drawn on the upright photo. Labels drawn on the stored pixels of a tagged photo, such as pseudo-labels saved from <code>predict()</code> on a file path in 1.12, no longer line up. Regenerate them on the upright photos, or strip the orientation metadata from those files. WebDataset shards store copies of the image bytes and annotation sidecars. After regenerating labels or stripping orientation metadata, repack the affected splits. The COCO and WebDataset readers warn once per dataset object when the boxes of a quarter-turned photo fit only its stored frame.</p>
 <p>A file with corrupt EXIF can now raise Pillow's <code>Possibly corrupt EXIF data</code> <code>UserWarning</code>.</p>
 <h4 id="measure_latency-results-have-a-fourth-field"><code>measure_latency()</code> results have a fourth field<a class="headerlink" href="#measure_latency-results-have-a-fourth-field" title="Permanent link">&para;</a></h4>
 <p><code>BenchmarkResult</code>, which <code>measure_latency()</code> in <code>rfdetr.export.benchmark</code> returns, has a fourth field, <code>timings_ms</code>, so unpacking it into three names raises <code>ValueError</code>. Read the fields by name:</p>
@@ -4637,6 +4769,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="p">)</span>
 </span></code></pre></div>
 <h3 id="behavior-changes">Behavior changes<a class="headerlink" href="#behavior-changes" title="Permanent link">&para;</a></h3>
+<h4 id="the-default-weight-cache-moves-to-the-xdg-cache-directory">The default weight cache moves to the XDG cache directory<a class="headerlink" href="#the-default-weight-cache-moves-to-the-xdg-cache-directory" title="Permanent link">&para;</a></h4>
+<p>Unless you set <code>RF_HOME</code> or <code>ROBOFLOW_HOME</code>, RF-DETR uses <code>$XDG_CACHE_HOME/roboflow/models</code> when <code>XDG_CACHE_HOME</code> is absolute and <code>~/.cache/roboflow/models</code> otherwise. It keeps using an existing <code>~/.roboflow/models</code> only until the new directory exists. Even an empty new directory takes precedence. To avoid a download when working offline, copy the checkpoints you need into the new directory or set <code>RF_HOME</code> to the old one.</p>
+<h4 id="half-precision-boxes-are-returned-in-float32">Half-precision boxes are returned in float32<a class="headerlink" href="#half-precision-boxes-are-returned-in-float32" title="Permanent link">&para;</a></h4>
+<p><code>PostProcess</code> decodes float16 and bfloat16 boxes in float32 so narrow boxes keep their width. If downstream code requires half precision, cast the returned boxes explicitly.</p>
 <h4 id="importing-rfdetr-no-longer-raises-pillows-pixel-limit">Importing <code>rfdetr</code> no longer raises Pillow's pixel limit<a class="headerlink" href="#importing-rfdetr-no-longer-raises-pillows-pixel-limit" title="Permanent link">&para;</a></h4>
 <p>Importing <code>rfdetr</code> used to set <code>PIL.Image.MAX_IMAGE_PIXELS</code> to 2,000,000,000 for the whole process. It now leaves the limit alone, so Pillow's default applies again: a <code>DecompressionBombWarning</code> above about 89 million pixels and a <code>DecompressionBombError</code> above about 179 million. Only the Objects365 dataset builder keeps the higher limit, and only for the images it decodes itself.</p>
 <p>This affects training on COCO, YOLO and WebDataset datasets, and prediction or export from image files, when an image is larger than Pillow's default limit. If you trust your images and need the old behavior, set the limit in your own code:</p>
@@ -4656,6 +4792,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>
 </span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="n">predictor</span> <span class="o">=</span> <span class="n">RFDETRInference</span><span class="p">(</span><span class="s2">"model.onnx"</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="s2">"cpu"</span><span class="p">,</span> <span class="n">runtime_options</span><span class="o">=</span><span class="p">{</span><span class="s2">"num_threads"</span><span class="p">:</span> <span class="mi">4</span><span class="p">})</span>
 </span></code></pre></div>
+<h4 id="static-onnx-int8-keeps-the-attention-value-multiply-in-float">Static ONNX INT8 keeps the attention-value multiply in float<a class="headerlink" href="#static-onnx-int8-keeps-the-attention-value-multiply-in-float" title="Permanent link">&para;</a></h4>
+<p>Static INT8 export now leaves the <code>MatMul</code> that multiplies attention weights by values in float to reduce accuracy loss. Existing ONNX files keep their original precision choices. Re-export with <code>quantization="int8"</code> and your calibration data, then remeasure accuracy and latency. Export also avoids a shape inference error when a <code>ReduceMax</code> with tensor axes feeds <code>TopK</code> in opset 18 or later.</p>
+<h4 id="tensorrt-int8-export-rejects-unsafe-precision-mixes">TensorRT INT8 export rejects unsafe precision mixes<a class="headerlink" href="#tensorrt-int8-export-rejects-unsafe-precision-mixes" title="Permanent link">&para;</a></h4>
+<p>An INT8 attention block needs all its feeding projections in INT8. If a placement rule leaves one in FP16, or an INT8 layer reaches FP16 attention through an unidentified path, export raises a <code>ValueError</code> naming the layer. To export in FP16, omit both <code>quantization</code> and <code>calibration_data</code>.</p>
+<h4 id="coreml-filenames-reflect-the-precision-selector">CoreML filenames reflect the precision selector<a class="headerlink" href="#coreml-filenames-reflect-the-precision-selector" title="Permanent link">&para;</a></h4>
+<p>Passing a <code>coremltools.transform.FP16ComputePrecision</code> pass as <code>coreml_precision</code> changes the default filename suffix from <code>_fp32.mlpackage</code> to <code>_fp16.mlpackage</code> even if the selector keeps every operation in float32. A custom <code>output_name</code> is unchanged. Update scripts that use the old suffix and remove stale exports to avoid loading an older model.</p>
 <h4 id="a-larger-num_queries-now-loads-pretrained-weights">A larger <code>num_queries</code> now loads pretrained weights<a class="headerlink" href="#a-larger-num_queries-now-loads-pretrained-weights" title="Permanent link">&para;</a></h4>
 <p>Building a model with a larger <code>num_queries</code> than its checkpoint was trained with used to fail with a size mismatch. RF-DETR now keeps the pretrained query rows, initializes the extra ones as in a new model and logs a warning. Fine-tune before you rely on the extra queries. A <code>group_detr</code> above the checkpoint's value is still an error. For a checkpoint that records no query layout, see the next section.</p>
 <h4 id="checkpoints-without-a-query-layout-refuse-custom-query-settings">Checkpoints without a query layout refuse custom query settings<a class="headerlink" href="#checkpoints-without-a-query-layout-refuse-custom-query-settings" title="Permanent link">&para;</a></h4>
@@ -4667,6 +4809,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li>Add a <code>model_config</code> entry to the checkpoint that holds the <code>num_queries</code> and <code>group_detr</code> it was trained with.</li>
 <li>Set <code>pretrain_weights=None</code> to train without these weights.</li>
 </ul>
+<h4 id="changing-the-class-support-threshold-resets-checkpoint-selection">Changing the class support threshold resets checkpoint selection<a class="headerlink" href="#changing-the-class-support-threshold-resets-checkpoint-selection" title="Permanent link">&para;</a></h4>
+<p>When resuming detection or segmentation training with <code>best_model_metric="map"</code>, keep <code>min_class_support</code> at its saved value to restore the best score and early-stopping patience. Changing the threshold, including enabling or disabling it, resets that history.</p>
 <h4 id="a-3-channel-checkpoint-cannot-be-resumed-with-another-num_channels">A 3-channel checkpoint cannot be resumed with another <code>num_channels</code><a class="headerlink" href="#a-3-channel-checkpoint-cannot-be-resumed-with-another-num_channels" title="Permanent link">&para;</a></h4>
 <p>Some checkpoints from a run with <code>num_channels</code> other than 3 hold a 3-channel input stem, because they were written before the stem was widened for training. Resuming one now raises a <code>ValueError</code>. Start a fresh run that loads it as pretrained weights instead, which adapts the stem to your channel count. The optimizer state and the epoch count are not carried over.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRSmall</span>
@@ -4697,13 +4841,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span></code></pre></div>
 <h3 id="removed-in-v113">Removed in v1.13<a class="headerlink" href="#removed-in-v113" title="Permanent link">&para;</a></h3>
 <h4 id="eval_ema_only-is-removed"><code>eval_ema_only</code> is removed<a class="headerlink" href="#eval_ema_only-is-removed" title="Permanent link">&para;</a></h4>
-<p><code>TrainConfig.eval_ema_only</code> and the <code>eval_ema_only</code> argument of <code>COCOEvalCallback</code>, deprecated in v1.10, are gone. Evaluating only the selected model (EMA when <code>use_ema=True</code>) is the default, so drop <code>eval_ema_only=True</code>. Replace <code>eval_ema_only=False</code> with <code>eval_base_model=True</code>, which also evaluates the base model.</p>
+<p><code>TrainConfig.eval_ema_only</code> and the <code>eval_ema_only</code> argument of <code>COCOEvalCallback</code>, deprecated in v1.10, are gone. Evaluating only the selected model (EMA when <code>use_ema=True</code> and EMA is active) is the default, so drop <code>eval_ema_only=True</code>. Replace <code>eval_ema_only=False</code> with <code>eval_base_model=True</code>, which also evaluates the base model.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="c1"># Before (removed)</span>
 </span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="n">TrainConfig</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"dataset"</span><span class="p">,</span> <span class="n">eval_ema_only</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 </span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>
 </span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="c1"># After</span>
 </span><span id="__span-8-5"><a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a><span class="n">TrainConfig</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"dataset"</span><span class="p">,</span> <span class="n">eval_base_model</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </span></code></pre></div>
+<p>Sharded strategies and multi-device XLA disable EMA even with <code>use_ema=True</code>, so validation uses the base weights.</p>
 <p><code>COCOEvalCallback</code> arguments that followed <code>eval_ema_only</code> move up one position. A seventh positional argument now binds to <code>eval_base_model</code>, with the opposite meaning and no error, so pass it by keyword.</p>
 <p><code>TrainConfig</code> rejects unknown fields, so a <code>training_config.json</code> written by v1.10 to v1.12 no longer loads as-is: its <code>train_config</code> section carries <code>eval_ema_only</code> explicitly. Drop the key before reloading, into the config class that wrote the file (<code>SegmentationTrainConfig</code> for a segmentation run, <code>KeypointTrainConfig</code> for a keypoint run):</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
@@ -4715,6 +4860,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-9-7"><a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a><span class="n">saved</span><span class="p">[</span><span class="s2">"train_config"</span><span class="p">]</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"eval_ema_only"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
 </span><span id="__span-9-8"><a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span><span class="o">**</span><span class="n">saved</span><span class="p">[</span><span class="s2">"train_config"</span><span class="p">])</span>
 </span></code></pre></div>
+<p>If you reuse a <code>config.yaml</code> saved by the 1.12 CLI, remove <code>eval_ema_only</code> from <code>model.train_config.init_args</code> before starting or resuming <code>fit</code>. Keep the saved value of <code>eval_base_model</code>.</p>
 <h4 id="unused-dinov2-classes-and-methods-are-removed">Unused DINOv2 classes and methods are removed<a class="headerlink" href="#unused-dinov2-classes-and-methods-are-removed" title="Permanent link">&para;</a></h4>
 <p><code>WindowedDinov2WithRegistersForImageClassification</code> and the head-pruning methods of the DINOv2 backbone classes are gone, with no replacement.</p>
 <h4 id="numpycomplex_-is-no-longer-restored"><code>numpy.complex_</code> is no longer restored<a class="headerlink" href="#numpycomplex_-is-no-longer-restored" title="Permanent link">&para;</a></h4>
@@ -4779,7 +4925,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <hr />
 <h2 id="upgrade-111-112">Upgrade 1.11 → 1.12<a class="headerlink" href="#upgrade-111-112" title="Permanent link">&para;</a></h2>
 <p>For new image-prediction integrations, use the shared <a href="../../learn/inference/"><code>RFDETRInference</code></a> API with a live native model, checkpoint, or supported full export. It returns decoded Supervision results and handles preprocessing; keep format-specific session APIs for raw-runtime workflows.</p>
-<h3 id="breaking-changes_1">Breaking changes<a class="headerlink" href="#breaking-changes_1" title="Permanent link">&para;</a></h3>
+<h3 id="breaking-changes-1-12">Breaking changes<a class="headerlink" href="#breaking-changes-1-12" title="Permanent link">&para;</a></h3>
 <div class="admonition warning">
 <p class="admonition-title">Breaking: native inference returns a predictor</p>
 <p><code>RFDETR.inference()</code> now returns an independent <code>RFDETRInference</code> snapshot instead of changing the source model's inference state. Capture the returned predictor and call <code>predict()</code> on it. The predictor snapshots the current base weights, labels, normalization and postprocessing settings; later training or source mutations do not change its predictions or class names. The source model remains unchanged.</p>
@@ -4807,6 +4953,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p class="admonition-title">Deprecated: raw TensorRT and OpenVINO inference</p>
 <p><code>TRTInference</code> and <code>OpenVINOInference</code> are deprecated in v1.12.0 and will be removed in v1.15.0, following the three-minor-release deprecation window. Both legacy classes remain available until v1.15.0 and emit a <code>FutureWarning</code> when constructed.</p>
 <p>Use <code>RFDETRInference</code> for image inputs and decoded Supervision results. The old TensorRT facade accepts already-preprocessed, normalized NCHW CUDA tensors and returns raw engine output tensors; the old OpenVINO facade accepts an already-preprocessed, normalized, contiguous <code>float32</code> NCHW array and returns raw output arrays. <code>RFDETRInference.predict()</code> accepts images and returns <code>supervision.Detections</code> for detection or segmentation models, or <code>supervision.KeyPoints</code> for keypoint models.</p>
+<p>The example assumes the engine has a <code>.rfdetr.json</code> sidecar. For an older engine without one, pass its inference metadata via <code>metadata=</code> or re-export from the checkpoint. Otherwise <code>RFDETRInference</code> raises <code>ValueError</code>.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRInference</span>
 </span><span id="__span-14-2"><a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a>
 </span><span id="__span-14-3"><a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a><span class="n">model</span> <span class="o">=</span> <span class="n">RFDETRInference</span><span class="p">(</span><span class="s2">"output/model.trt"</span><span class="p">)</span>
@@ -4842,7 +4989,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><code>RFDETR.predict()</code> used to accept and silently ignore any extra keyword argument. Since v1.12.0 it still ignores them but emits a <code>FutureWarning</code> that names them; in v2.0.0 they will raise <code>TypeError</code>, as <code>RFDETRInference.predict()</code> already does. Remove the extra keywords from your calls.</p>
 </div>
 <h2 id="upgrade-110-111">Upgrade 1.10 → 1.11<a class="headerlink" href="#upgrade-110-111" title="Permanent link">&para;</a></h2>
-<h3 id="breaking-changes_2">Breaking changes<a class="headerlink" href="#breaking-changes_2" title="Permanent link">&para;</a></h3>
+<h3 id="breaking-changes_1">Breaking changes<a class="headerlink" href="#breaking-changes_1" title="Permanent link">&para;</a></h3>
 <div class="admonition warning">
 <p class="admonition-title">Breaking: the export internals are now exporter classes</p>
 <p>Each export format is written by a <code>&lt;Format&gt;Exporter</code> class built from that format's configuration, and <code>RFDETR.export()</code> is a facade over them. Its own signature and return value are unchanged — only the internal modules moved. Public exports are unaffected; this matters only if you imported the converter functions directly.</p>
@@ -4927,7 +5074,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-17-2"><a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a><span class="n">ModelConfig</span><span class="p">(</span><span class="n">amp</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 </span><span id="__span-17-3"><a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a>
 </span><span id="__span-17-4"><a id="__codelineno-17-4" name="__codelineno-17-4" href="#__codelineno-17-4"></a><span class="c1"># After</span>
-</span><span id="__span-17-5"><a id="__codelineno-17-5" name="__codelineno-17-5" href="#__codelineno-17-5"></a><span class="n">TrainConfig</span><span class="p">(</span><span class="n">amp_dtype</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+</span><span id="__span-17-5"><a id="__codelineno-17-5" name="__codelineno-17-5" href="#__codelineno-17-5"></a><span class="n">TrainConfig</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"dataset"</span><span class="p">,</span> <span class="n">amp_dtype</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
 </span></code></pre></div>
 </div>
 <div class="admonition info">
@@ -4975,13 +5122,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 <div class="admonition warning">
 <p class="admonition-title">Removed: <code>RFDETR.optimize_for_inference()</code></p>
-<p>The alias deprecated in v1.9.0 is gone. <code>RFDETR.inference()</code> kept the same signature when that alias was removed; it now returns an independent predictor. Capture the result and call <code>predict()</code> on it. See <a href="#breaking-changes">native inference snapshots</a> for the current behavior.</p>
+<p>The alias deprecated in v1.9.0 is gone. <code>RFDETR.inference()</code> kept the same signature when that alias was removed; it now returns an independent predictor. Capture the result and call <code>predict()</code> on it. See <a href="#breaking-changes-1-12">native inference snapshots</a> for the current behavior.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-20-1"><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a><span class="c1"># Before (removed)</span>
 </span><span id="__span-20-2"><a id="__codelineno-20-2" name="__codelineno-20-2" href="#__codelineno-20-2"></a><span class="n">model</span><span class="o">.</span><span class="n">optimize_for_inference</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">float16</span><span class="p">)</span>
 </span><span id="__span-20-3"><a id="__codelineno-20-3" name="__codelineno-20-3" href="#__codelineno-20-3"></a>
-</span><span id="__span-20-4"><a id="__codelineno-20-4" name="__codelineno-20-4" href="#__codelineno-20-4"></a><span class="c1"># After</span>
-</span><span id="__span-20-5"><a id="__codelineno-20-5" name="__codelineno-20-5" href="#__codelineno-20-5"></a><span class="n">predictor</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">inference</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">float16</span><span class="p">)</span>
-</span><span id="__span-20-6"><a id="__codelineno-20-6" name="__codelineno-20-6" href="#__codelineno-20-6"></a><span class="n">detections</span> <span class="o">=</span> <span class="n">predictor</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="s2">"image.jpg"</span><span class="p">)</span>
+</span><span id="__span-20-4"><a id="__codelineno-20-4" name="__codelineno-20-4" href="#__codelineno-20-4"></a><span class="c1"># v1.9 through v1.11</span>
+</span><span id="__span-20-5"><a id="__codelineno-20-5" name="__codelineno-20-5" href="#__codelineno-20-5"></a><span class="n">model</span><span class="o">.</span><span class="n">inference</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">float16</span><span class="p">)</span>
+</span><span id="__span-20-6"><a id="__codelineno-20-6" name="__codelineno-20-6" href="#__codelineno-20-6"></a><span class="n">detections</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="s2">"image.jpg"</span><span class="p">)</span>
+</span><span id="__span-20-7"><a id="__codelineno-20-7" name="__codelineno-20-7" href="#__codelineno-20-7"></a>
+</span><span id="__span-20-8"><a id="__codelineno-20-8" name="__codelineno-20-8" href="#__codelineno-20-8"></a><span class="c1"># v1.12 and later</span>
+</span><span id="__span-20-9"><a id="__codelineno-20-9" name="__codelineno-20-9" href="#__codelineno-20-9"></a><span class="n">predictor</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">inference</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">float16</span><span class="p">)</span>
+</span><span id="__span-20-10"><a id="__codelineno-20-10" name="__codelineno-20-10" href="#__codelineno-20-10"></a><span class="n">detections</span> <span class="o">=</span> <span class="n">predictor</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="s2">"image.jpg"</span><span class="p">)</span>
 </span></code></pre></div>
 </div>
 <div class="admonition warning">
@@ -5006,7 +5157,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 <hr />
 <h2 id="upgrade-19-110">Upgrade 1.9 → 1.10<a class="headerlink" href="#upgrade-19-110" title="Permanent link">&para;</a></h2>
-<h3 id="breaking-changes_3">Breaking changes<a class="headerlink" href="#breaking-changes_3" title="Permanent link">&para;</a></h3>
+<h3 id="breaking-changes_2">Breaking changes<a class="headerlink" href="#breaking-changes_2" title="Permanent link">&para;</a></h3>
 <div class="admonition warning">
 <p class="admonition-title">Breaking: <code>log_per_class_metrics</code> now defaults to <code>False</code></p>
 <p><code>TrainConfig.log_per_class_metrics</code> defaults to <code>False</code> (was <code>True</code>). Per-class AP keys (<code>test/AP/&lt;class&gt;</code>, <code>val/AP/&lt;class&gt;</code>) are no longer emitted by default — validation/test now skip that per-class computation. Set it explicitly to restore the old behavior:</p>
@@ -5021,7 +5172,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 <div class="admonition warning">
 <p class="admonition-title">Breaking: validation evaluates one model, and <code>val/mAP_*</code> follows it</p>
-<p>Validation now runs <strong>one</strong> forward pass per batch instead of two: through the EMA weights when <code>use_ema=True</code> (the default), through the base weights otherwise. <code>val/mAP_50_95</code>, <code>val/mAP_50</code>, <code>val/mAP_75</code>, <code>val/mAR</code>, and per-class <code>val/AP/&lt;class&gt;</code> therefore report the EMA model on a default run — they used to report the base model — while the matching <code>val/ema_*</code> namespace remains available. Best-checkpoint selection is unaffected in substance (it already preferred EMA), but the "regular" track no longer writes <code>checkpoint_best_regular.pth</code> on such runs; <code>checkpoint_best_total.pth</code> is copied from the EMA checkpoint.</p>
+<p>Validation now runs <strong>one</strong> forward pass per batch instead of two: through the EMA weights when <code>use_ema=True</code> (the default), through the base weights otherwise. <code>val/mAP_50_95</code>, <code>val/mAP_50</code>, <code>val/mAP_75</code>, <code>val/mAR</code>, and per-class <code>val/AP/&lt;class&gt;</code> therefore report the EMA model on a default run — they used to report the base model — while the matching <code>val/ema_*</code> namespace remains available. Previously, the regular checkpoint won when its score matched or exceeded the EMA score. On a default run only EMA is now scored, so <code>checkpoint_best_total.pth</code> comes from the EMA checkpoint and no <code>checkpoint_best_regular.pth</code> is written.</p>
 <p><code>val/F1</code> and <code>val/loss</code> (when computed) follow the same single forward, so they now describe the EMA model too — consistent with the mAP under the primary key, but a change of meaning if you monitor <code>val/loss</code> with a <code>ReduceLROnPlateau</code> scheduler, <code>ModelCheckpoint</code>, or early stopping.</p>
 <p>Restore the previous two-forward behavior, both metric namespaces and both checkpoint tracks:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-25-1"><a id="__codelineno-25-1" name="__codelineno-25-1" href="#__codelineno-25-1"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span><span class="n">eval_base_model</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
@@ -5064,7 +5215,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 <hr />
 <h2 id="upgrade-18-19">Upgrade 1.8 → 1.9<a class="headerlink" href="#upgrade-18-19" title="Permanent link">&para;</a></h2>
-<h3 id="breaking-changes_4">Breaking changes<a class="headerlink" href="#breaking-changes_4" title="Permanent link">&para;</a></h3>
+<h3 id="breaking-changes_3">Breaking changes<a class="headerlink" href="#breaking-changes_3" title="Permanent link">&para;</a></h3>
 <div class="admonition warning">
 <p class="admonition-title">Breaking: <code>albumentations</code> and <code>kornia</code> extras merged into <code>augment</code></p>
 <p><strong>PyPI extras renamed.</strong> Default training/validation/prediction/export augmentations now use torchvision-native transforms, so <code>[train]</code> no longer installs Albumentations. Custom CPU (Albumentations) and GPU (Kornia) augmentation both live behind a single new <code>augment</code> extra.</p>
@@ -5101,16 +5252,16 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 <div class="admonition warning">
 <p class="admonition-title">Breaking: default resize interpolation changed — pixel values and mAP may shift</p>
-<p>The default resize backend changed from Albumentations (cv2 <code>INTER_LINEAR</code>, no antialias) to torchvision (<code>BILINEAR</code> + <code>antialias=True</code>). Resized pixel values differ slightly from previous versions, and mAP may drift on existing benchmarks. <strong>This affects the training split only</strong> — <code>_route_transforms</code> (<code>rfdetr.datasets.coco</code>) routes to Albumentations only when <code>image_set == "train"</code>; validation, test, prediction and export always resize through torchvision, unaffected by <code>aug_config</code> or <code>augmentation_backend</code>.</p>
+<p>The default resize backend changed from Albumentations (cv2 <code>INTER_LINEAR</code>, no antialias) to torchvision (<code>BILINEAR</code> + <code>antialias=True</code>). Resized pixel values differ slightly from previous versions, and mAP may drift on existing benchmarks. COCO validation and test also switched from Albumentations to torchvision in v1.9.0, so evaluation inputs can change even if you restore the previous training transforms.</p>
 <p>To restore the previous pixel-exact behaviour for training:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-29-1"><a id="__codelineno-29-1" name="__codelineno-29-1" href="#__codelineno-29-1"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s1">'rfdetr[augment]'</span>
 </span></code></pre></div>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-30-1"><a id="__codelineno-30-1" name="__codelineno-30-1" href="#__codelineno-30-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.datasets.aug_configs</span><span class="w"> </span><span class="kn">import</span> <span class="n">AUG_CONFIG</span>
 </span><span id="__span-30-2"><a id="__codelineno-30-2" name="__codelineno-30-2" href="#__codelineno-30-2"></a>
-</span><span id="__span-30-3"><a id="__codelineno-30-3" name="__codelineno-30-3" href="#__codelineno-30-3"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span><span class="n">aug_config</span><span class="o">=</span><span class="n">AUG_CONFIG</span><span class="p">)</span>
+</span><span id="__span-30-3"><a id="__codelineno-30-3" name="__codelineno-30-3" href="#__codelineno-30-3"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"dataset"</span><span class="p">,</span> <span class="n">aug_config</span><span class="o">=</span><span class="n">AUG_CONFIG</span><span class="p">)</span>
 </span></code></pre></div>
-<p>Installing <code>rfdetr[augment]</code> alone is <strong>not</strong> sufficient to pin this behaviour — with Albumentations installed, <code>augmentation_backend="auto"</code>/<code>"cpu"</code> (the default) auto-selects Albumentations for you, but identical code on a machine without <code>[augment]</code> installed silently falls back to torchvision instead. The only setting that pins the <em>training</em> resize backend regardless of what is installed is:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-31-1"><a id="__codelineno-31-1" name="__codelineno-31-1" href="#__codelineno-31-1"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span><span class="n">augmentation_backend</span><span class="o">=</span><span class="s2">"torchvision"</span><span class="p">)</span>
+<p>Installing <code>rfdetr[augment]</code> alone is <strong>not</strong> sufficient to pin this behaviour — with Albumentations installed, <code>augmentation_backend="auto"</code>/<code>"cpu"</code> (the default) auto-selects Albumentations for you, but identical code on a machine without <code>[augment]</code> installed silently falls back to torchvision instead. To pin the default torchvision training pipeline regardless of what is installed, leave <code>aug_config</code> unset or empty and use the following setting. A non-empty CPU <code>aug_config</code> still uses Albumentations and requires <code>rfdetr[augment]</code>.</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-31-1"><a id="__codelineno-31-1" name="__codelineno-31-1" href="#__codelineno-31-1"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"dataset"</span><span class="p">,</span> <span class="n">augmentation_backend</span><span class="o">=</span><span class="s2">"torchvision"</span><span class="p">)</span>
 </span></code></pre></div>
 <p>No setting restores Albumentations for validation/test/predict/export — that path is torchvision-only by design, not a configurable default.</p>
 </div>
@@ -5200,13 +5351,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="deprecated-in-v19-removed-in-v111">Deprecated in v1.9 → Removed in v1.11<a class="headerlink" href="#deprecated-in-v19-removed-in-v111" title="Permanent link">&para;</a></h3>
 <div class="admonition note">
 <p class="admonition-title">Deprecated: <code>RFDETR.optimize_for_inference()</code> renamed to <code>RFDETR.inference()</code></p>
-<p><strong><code>optimize_for_inference(compile=..., batch_size=..., dtype=..., inplace=..., compile_backend=...)</code></strong> — renamed to <code>inference()</code> with the same signature at the time of deprecation. The current factory returns an independent predictor; see <a href="#breaking-changes">native inference snapshots</a>.</p>
+<p><strong><code>optimize_for_inference(compile=..., batch_size=..., dtype=..., inplace=..., compile_backend=...)</code></strong> — renamed to <code>inference()</code> with the same signature at the time of deprecation. The current factory returns an independent predictor; see <a href="#breaking-changes-1-12">native inference snapshots</a>.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-34-1"><a id="__codelineno-34-1" name="__codelineno-34-1" href="#__codelineno-34-1"></a><span class="c1"># Before (deprecated)</span>
 </span><span id="__span-34-2"><a id="__codelineno-34-2" name="__codelineno-34-2" href="#__codelineno-34-2"></a><span class="n">model</span><span class="o">.</span><span class="n">optimize_for_inference</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">float16</span><span class="p">)</span>
 </span><span id="__span-34-3"><a id="__codelineno-34-3" name="__codelineno-34-3" href="#__codelineno-34-3"></a>
-</span><span id="__span-34-4"><a id="__codelineno-34-4" name="__codelineno-34-4" href="#__codelineno-34-4"></a><span class="c1"># After</span>
-</span><span id="__span-34-5"><a id="__codelineno-34-5" name="__codelineno-34-5" href="#__codelineno-34-5"></a><span class="n">predictor</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">inference</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">float16</span><span class="p">)</span>
-</span><span id="__span-34-6"><a id="__codelineno-34-6" name="__codelineno-34-6" href="#__codelineno-34-6"></a><span class="n">detections</span> <span class="o">=</span> <span class="n">predictor</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="s2">"image.jpg"</span><span class="p">)</span>
+</span><span id="__span-34-4"><a id="__codelineno-34-4" name="__codelineno-34-4" href="#__codelineno-34-4"></a><span class="c1"># v1.9 through v1.11</span>
+</span><span id="__span-34-5"><a id="__codelineno-34-5" name="__codelineno-34-5" href="#__codelineno-34-5"></a><span class="n">model</span><span class="o">.</span><span class="n">inference</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">float16</span><span class="p">)</span>
+</span><span id="__span-34-6"><a id="__codelineno-34-6" name="__codelineno-34-6" href="#__codelineno-34-6"></a><span class="n">detections</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="s2">"image.jpg"</span><span class="p">)</span>
+</span><span id="__span-34-7"><a id="__codelineno-34-7" name="__codelineno-34-7" href="#__codelineno-34-7"></a>
+</span><span id="__span-34-8"><a id="__codelineno-34-8" name="__codelineno-34-8" href="#__codelineno-34-8"></a><span class="c1"># v1.12 and later</span>
+</span><span id="__span-34-9"><a id="__codelineno-34-9" name="__codelineno-34-9" href="#__codelineno-34-9"></a><span class="n">predictor</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">inference</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="n">torch</span><span class="o">.</span><span class="n">float16</span><span class="p">)</span>
+</span><span id="__span-34-10"><a id="__codelineno-34-10" name="__codelineno-34-10" href="#__codelineno-34-10"></a><span class="n">detections</span> <span class="o">=</span> <span class="n">predictor</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="s2">"image.jpg"</span><span class="p">)</span>
 </span></code></pre></div>
 </div>
 <div class="admonition note">
@@ -5221,7 +5376,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 <hr />
 <h2 id="upgrade-17-18">Upgrade 1.7 → 1.8<a class="headerlink" href="#upgrade-17-18" title="Permanent link">&para;</a></h2>
-<h3 id="breaking-changes_5">Breaking changes<a class="headerlink" href="#breaking-changes_5" title="Permanent link">&para;</a></h3>
+<h3 id="breaking-changes_4">Breaking changes<a class="headerlink" href="#breaking-changes_4" title="Permanent link">&para;</a></h3>
 <div class="admonition note">
 <p class="admonition-title">Breaking in v1.8.2: default keypoint schema changed to active-first <code>[17]</code></p>
 <p>New checkpoints created from v1.8.2 onwards use <code>class_id=0</code> for person. Legacy <code>[0, 17]</code> checkpoints are still supported — RF-DETR auto-detects the schema from the checkpoint at load time.</p>
@@ -5257,7 +5412,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 <hr />
 <h2 id="upgrade-16-17">Upgrade 1.6 → 1.7<a class="headerlink" href="#upgrade-16-17" title="Permanent link">&para;</a></h2>
-<h3 id="breaking-changes_6">Breaking changes<a class="headerlink" href="#breaking-changes_6" title="Permanent link">&para;</a></h3>
+<h3 id="breaking-changes_5">Breaking changes<a class="headerlink" href="#breaking-changes_5" title="Permanent link">&para;</a></h3>
 <div class="admonition warning">
 <p class="admonition-title">Breaking: <code>peft</code> removed from the default install</p>
 <p>LoRA fine-tuning now requires the <code>lora</code> extra. If you use LoRA adapters during training, update your install command.</p>
@@ -5392,7 +5547,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 <hr />
 <h2 id="upgrade-15-16">Upgrade 1.5 → 1.6<a class="headerlink" href="#upgrade-15-16" title="Permanent link">&para;</a></h2>
-<h3 id="breaking-changes_7">Breaking changes<a class="headerlink" href="#breaking-changes_7" title="Permanent link">&para;</a></h3>
+<h3 id="breaking-changes_6">Breaking changes<a class="headerlink" href="#breaking-changes_6" title="Permanent link">&para;</a></h3>
 <div class="admonition warning">
 <p class="admonition-title">Breaking: <code>transformers</code> minimum version raised to <code>&gt;=5.1.0</code></p>
 <p><strong><code>transformers</code> minimum version raised to <code>&gt;=5.1.0,&lt;6.0.0</code>.</strong></p>
@@ -5537,7 +5692,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 <hr />
 <h2 id="upgrade-14-15">Upgrade 1.4 → 1.5<a class="headerlink" href="#upgrade-14-15" title="Permanent link">&para;</a></h2>
-<h3 id="breaking-changes_8">Breaking changes<a class="headerlink" href="#breaking-changes_8" title="Permanent link">&para;</a></h3>
+<h3 id="breaking-changes_7">Breaking changes<a class="headerlink" href="#breaking-changes_7" title="Permanent link">&para;</a></h3>
 <div class="admonition warning">
 <p class="admonition-title">Breaking: <code>ModelConfig</code> rejects unknown keyword arguments</p>
 <p><strong><code>ModelConfig</code> now raises <code>ValidationError</code> on unknown keyword arguments.</strong></p>
@@ -5580,7 +5735,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 11, 2026 12:48:03 UTC">2026-12-11 12:48:03</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 11, 2026 22:04:14 UTC">2026-12-11 22:04:14</span>
   </span>
 
     
