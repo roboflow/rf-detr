@@ -213,7 +213,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Images and boxes:
     - `num_channels` other than 3 is honoured in training and dataset loading, with `Normalize` cycling its means and standard deviations, and such a checkpoint loads back. An Albumentations transform that changes the channel count raises `ValueError`, and resuming a checkpoint with a 3-channel input stem into another `num_channels` is refused: start a fresh run with `pretrain_weights=<checkpoint>`. ([#1735](https://github.com/roboflow/rf-detr/pull/1735))
     - 16-bit grayscale PNGs are scaled to 8 bits instead of being clipped to white. ([#1755](https://github.com/roboflow/rf-detr/pull/1755))
-    - Narrow float16 and bfloat16 boxes no longer collapse to zero width. ([#1767](https://github.com/roboflow/rf-detr/pull/1767))
+    - `PostProcess` now decodes and returns float16 and bfloat16 input boxes in float32 so narrow boxes no longer collapse to zero width. ([#1767](https://github.com/roboflow/rf-detr/pull/1767))
 - `CocoEvaluator` scores a ground-truth annotation with id 0 instead of counting its matched detection as a false positive, which understated keypoint AP. ([#1738](https://github.com/roboflow/rf-detr/pull/1738))
 - `TrainConfig` rejects a non-positive `lr_vit_layer_decay` and a negative `lr_component_decay`, naming the field. ([#1718](https://github.com/roboflow/rf-detr/pull/1718))
 - `download_pretrain_weights(path, redownload=True)` keeps the existing checkpoint if the replacement download fails or its checksum does not match. ([#1730](https://github.com/roboflow/rf-detr/pull/1730))

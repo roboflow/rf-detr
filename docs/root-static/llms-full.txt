@@ -176,9 +176,10 @@ dataset/
 ### Checkpoint Types
 
 After training, the `output_dir` contains:
-- `checkpoint_best_total.pth` — best checkpoint by total loss (use for production)
+- `checkpoint_best_total.pth` — best checkpoint for production, selected by task mAP by default or mAR with `best_model_metric="mar"`
 - `checkpoint_best_ap.pth` — best checkpoint by COCO AP
-- `checkpoint_epoch_N.pth` — periodic snapshots
+- `checkpoint_<epoch>.ckpt` — periodic full checkpoints
+- `last.ckpt` — latest full checkpoint when `checkpoint_interval` differs from 1
 
 **Load fine-tuned model:**
 ```python
@@ -189,7 +190,7 @@ model = RFDETRLarge(pretrain_weights="output/checkpoint_best_total.pth")
 
 **Resume from checkpoint:**
 ```python
-model.train(dataset_dir="./dataset", resume="output/checkpoint_epoch_20.pth")
+model.train(dataset_dir="./dataset", resume="output/last.ckpt")
 ```
 
 **Multi-GPU DDP training:**
@@ -200,7 +201,10 @@ torchrun --nproc_per_node=4 train.py
 Here, `train.py` refers to your own PyTorch distributed training entrypoint. In this standalone reference, it should be a script that initializes RF-DETR and calls `model.train(...)` with your dataset and training arguments, so `torchrun` can launch one process per GPU.
 **Gradient checkpointing** (reduces VRAM at cost of speed):
 ```python
-model.train(dataset_dir="./dataset", gradient_checkpointing=True)
+from rfdetr import RFDETRSmall
+
+model = RFDETRSmall(gradient_checkpointing=True)
+model.train(dataset_dir="./dataset")
 ```
 
 ### Training Loggers
@@ -240,7 +244,7 @@ model.export(format="tflite")
 
 ### TensorRT Deployment
 
-Build a `.trt` engine in one step (requires `pip install rfdetr[trt]` and a CUDA GPU):
+Build a `.trt` engine in one step (requires `pip install rfdetr[tensorrt]` and a CUDA GPU):
 ```python
 model.export(format="tensorrt")
 ```
@@ -332,7 +336,7 @@ Yes. The rfdetr package (all training/inference code), Nano through Large detect
 Instantiate a model and call model.train() with your dataset directory in COCO JSON or YOLO format. Example: model = RFDETRLarge(); model.train(dataset_dir='./dataset', epochs=50, batch_size='auto'). The model downloads pretrained weights automatically and resumes from the best checkpoint.
 
 **How do I export RF-DETR to ONNX or TensorRT?**
-Call model.export(format='onnx') after training or loading a checkpoint. ONNX export works on CPU. For TensorRT, use model.export(format='tensorrt') (requires pip install rfdetr[trt] and a CUDA GPU), which builds a .trt engine in-process via the TensorRT Python API.
+Call model.export(format='onnx') after training or loading a checkpoint. ONNX export works on CPU. For TensorRT, use model.export(format='tensorrt') (requires pip install rfdetr[tensorrt] and a CUDA GPU), which builds a .trt engine in-process via the TensorRT Python API.
 
 **Which RF-DETR model size should I use?**
 RF-DETR-Nano (2.3 ms, 67.6 AP50) is the fastest Apache 2.0 model for edge/real-time; RF-DETR-Atto, Femto and Pico (1.0–1.7 ms, rfdetr[plus], PML 1.0) trade accuracy for even lower latency. RF-DETR-Large (6.8 ms, 56.5 AP50:95) is best accuracy–latency trade-off for server deployment. RF-DETR-2XLarge (17.2 ms, 60.1 AP50:95) maximizes accuracy when latency budget allows.
@@ -365,7 +369,7 @@ Key fields for detection training configuration:
 | `lr` | float | Peak learning rate |
 | `output_dir` | str | Checkpoint output directory |
 | `resume` | str | Path to checkpoint to resume from |
-| `gradient_checkpointing` | bool | Reduce VRAM at cost of speed |
+| `gradient_checkpointing` | bool | Constructor argument. Reduce VRAM at cost of speed |
 | `tensorboard` | bool | Enable TensorBoard logging |
 | `wandb` | bool | Enable Weights & Biases logging |
 
@@ -381,10 +385,10 @@ from rfdetr import RFDETRBase
 # New
 from rfdetr import RFDETRLarge
 
-# Old
-from rfdetr.util.misc import get_rank
-# New (unchanged — still works)
-from rfdetr.util.misc import get_rank
+# Old (removed in v1.9.0)
+# from rfdetr.util.misc import get_rank
+# New
+from rfdetr.utilities import get_rank
 ```
 
 ---
