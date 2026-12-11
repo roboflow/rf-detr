@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-11T09:07:53">
+  <meta property="article:modified_time" content="2026-12-11T22:31:38">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-11T09:07:53",
+    "dateModified": "2026-12-11T22:31:38",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -7978,9 +7978,9 @@ key, <code>_orig_mod</code> strip) and PE interpolation, so the two code paths i
 
     <div class="doc doc-contents ">
 
-        <p>Class names from the training or validation dataset annotation file.</p>
-<p>Reads category names from the first available COCO-style dataset. Returns <code>None</code> if no dataset has been set up
-yet or the dataset does not expose COCO-style category information.</p>
+        <p>Return class names from the first split with category information (train, validation, then test).</p>
+<p>Remapped COCO datasets and WebDataset shards index names by label, with an empty string for unused slots.
+COCO datasets without remapping list names in category ID order.</p>
 
 
     <p><span class="doc-section-title">Returns:</span></p>
@@ -7998,7 +7998,7 @@ yet or the dataset does not expose COCO-style category information.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Sorted list of class name strings, or <code>None</code>.</p>
+                <p>Class names, or <code>None</code> if no split provides category information.</p>
               </div>
             </td>
           </tr>
@@ -10717,9 +10717,8 @@ rank-zero warning is emitted, mirroring how <code>ProgressBar.get_metrics</code>
 </span></code></pre></div>
 <p>The <code>rfdetr</code> console script and its <code>--config</code> / <code>--print_config</code> flags are provided by <code>jsonargparse</code>, which is included in the <code>cli</code> extra.</p>
 </div>
-<p><code>RFDETRCli</code> is the command-line entry point for RF-DETR. It wraps
-<code>RFDETRModelModule</code> and <code>RFDETRDataModule</code> under a single <code>rfdetr</code> command and
-auto-generates four subcommands from the PyTorch Lightning CLI machinery:</p>
+<p><code>RFDETRCli</code> is the command-line entry point for RF-DETR. It wraps <code>RFDETRModelModule</code> and <code>RFDETRDataModule</code> under a single <code>rfdetr</code> command and uses the PyTorch Lightning CLI to generate four subcommands.</p>
+<p>The wheel omits the repository's <code>configs/</code> directory. Run these commands from the repository root or download <code>configs/rfdetr_small.yaml</code> first and adjust the <code>--config</code> path.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>rfdetr<span class="w"> </span>fit<span class="w">      </span>--config<span class="w"> </span>configs/rfdetr_small.yaml
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>rfdetr<span class="w"> </span>validate<span class="w"> </span>--config<span class="w"> </span>configs/rfdetr_small.yaml<span class="w"> </span>--ckpt_path<span class="w"> </span>output/rfdetr_small/last.ckpt
 </span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>rfdetr<span class="w"> </span><span class="nb">test</span><span class="w">     </span>--config<span class="w"> </span>configs/rfdetr_small.yaml<span class="w"> </span>--ckpt_path<span class="w"> </span>output/rfdetr_small/last.ckpt
@@ -10728,15 +10727,9 @@ auto-generates four subcommands from the PyTorch Lightning CLI machinery:</p>
 <p>Both <code>model_config</code> and <code>train_config</code> are specified once; <code>RFDETRCli</code>
 automatically links them to the datamodule so you do not need to repeat the
 same arguments under <code>--data.*</code>.</p>
-<p><code>rfdetr fit</code> builds its trainer with <code>build_trainer</code>, as <code>RFDETR.train()</code> does.
-<code>train_config</code> sets the epochs, precision, devices, gradient accumulation and
-clipping, the EMA, COCO metric, checkpoint and best-model callbacks, and the
-loggers, and everything is written to its <code>output_dir</code>. A <code>--trainer.*</code>
-argument overrides the value built from <code>train_config</code>. So does a value in a
-config file's <code>trainer:</code> section or in a <code>--trainer</code> file, unless it equals
-Lightning's default: the <code>config.yaml</code> that <code>fit</code> saves lists every trainer
-argument, and running from it again keeps the values from <code>train_config</code>.
-Arguments apply in order, so put <code>--trainer.*</code> after <code>--config</code>, as the
+<p><code>rfdetr fit</code> builds its trainer with <code>build_trainer</code>, as <code>RFDETR.train()</code> does. <code>train_config</code> sets the epochs, precision, devices, gradient accumulation and clipping, the EMA, COCO metric, checkpoint and best-model callbacks, and the loggers, and everything is written to its <code>output_dir</code>.</p>
+<p>A <code>--trainer.*</code> argument overrides the value built from <code>train_config</code>. So does a value in a config file's <code>trainer:</code> section or in a <code>--trainer</code> file, unless it equals Lightning's default. The <code>config.yaml</code> that <code>fit</code> saves lists every trainer argument and records which flags you passed explicitly. When you reuse it, those explicit flags still override <code>train_config</code> even if they equal Lightning's defaults.</p>
+<p>Arguments apply in order, so put <code>--trainer.*</code> after <code>--config</code>, as the
 configs' usage lines do. <code>--trainer.callbacks</code> adds callbacks to the RF-DETR
 ones, and Lightning checks them together, so set the progress bar to <code>tqdm</code> or
 <code>rich</code> with <code>--model.train_config.init_args.progress_bar</code> rather than as a
@@ -10909,7 +10902,7 @@ As in <code>LightningCLI</code>, callbacks in <em>kwargs</em> take the place of 
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 11, 2026 09:07:53 UTC">2026-12-11 09:07:53</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 11, 2026 22:31:38 UTC">2026-12-11 22:31:38</span>
   </span>
 
     

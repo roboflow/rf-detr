@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-10T09:41:31">
+  <meta property="article:modified_time" content="2026-12-11T22:31:38">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-10T09:41:31",
+    "dateModified": "2026-12-11T22:31:38",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3987,7 +3987,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span></code></pre></div>
 <p>Each of these objects is a standard PTL class. You can construct them directly, modify them, swap out callbacks, or replace the trainer entirely.</p>
 <p>The animated blueprint follows one batch through a training step. The left half is the data path, top to bottom: the dataset holds images with annotations, augmentation applies a random set of transforms such as rotate, scale and flip to both together, and the augmented samples are composed into a batch. The batch then forks: the images go to the network on the right, the annotations go on to the compare step. The network turns the images into predictions, the predictions are compared with the annotations to give the loss, and the loss goes back into the network as a gradient for every weight, after which the optimizer step changes the weights. Nothing goes back to the data. A symbol moves along the flow and changes with the data it stands for: an image, an augmented image, a batch tensor, predicted boxes, the loss, gradients and the weights. The half that is working is bright and the other half is dimmed. Each stage is tagged with what it changes.</p>
-<p><img alt="A blueprint of one training step with a symbol that follows the data. Left, the data path: 1 the dataset holds images with annotations and is unchanged; 2 augmentation applies a random set of transforms, for example rotate, scale and flip, to the image and moves the annotations with it; 3 the augmented samples are composed into a float batch tensor with a list of targets. The batch forks: images go to the network, annotations go to the compare step. Right, the model: 4 the network reads its weights and turns the images into predictions; 5 the predictions are boxes with class scores; 6 they are compared with the annotations; 7 the loss gives one number. The loss goes back into the network only, as a gradient for every weight clipped to a norm of 0.1, and the AdamW step changes the weights and the EMA copy. Nothing goes back to the data. After the last batch the epoch validates without augmentation, computes COCO mAP, saves the best checkpoints and checks early stopping." loading="lazy" src="../../../assets/training-loop.svg" /></p>
+<p><img alt="A blueprint of one training step with a symbol that follows the data. Left, the data path: 1 the dataset holds images with annotations and is unchanged; 2 augmentation applies a random set of transforms, for example rotate, scale and flip, to the image and moves the annotations with it; 3 the augmented samples are composed into a float batch tensor with a list of targets. The batch forks: images go to the network, annotations go to the compare step. Right, the model: 4 the network reads its weights and turns the images into predictions; 5 the predictions are boxes with class scores; 6 they are compared with the annotations; 7 the loss gives one number. The loss goes back into the network only, as a gradient for every weight clipped to a norm of 0.1, and the AdamW step changes the weights and the EMA copy. Nothing goes back to the data. After the last batch the epoch validates without augmentation, computes COCO mAP, saves the best checkpoints and checks early stopping if enabled." loading="lazy" src="../../../assets/training-loop.svg" /></p>
 <hr />
 <h2 id="rfdetrmodelmodule">RFDETRModelModule<a class="headerlink" href="#rfdetrmodelmodule" title="Permanent link">&para;</a></h2>
 <p><code>RFDETRModelModule</code> is a <code>pytorch_lightning.LightningModule</code>. It owns the model weights, the criterion, the postprocessor, and the optimizer/scheduler configuration.</p>
@@ -4136,16 +4136,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 <tr>
 <td><code>"test"</code></td>
-<td><code>test</code> (or <code>val</code> for COCO-format datasets)</td>
+<td><code>test</code> or <code>val</code>, depending on the dataset.</td>
 </tr>
 </tbody>
 </table>
+<p>Plain COCO and Objects365 use <code>val</code> for testing. YOLO falls back to <code>val</code> if it cannot resolve the test split, and WebDataset does the same if the test shard index is missing. Roboflow COCO exports require <code>test/_annotations.coco.json</code>.</p>
 <p>The <code>setup(stage)</code> method is lazy — each split is built at most once, even if called multiple times.</p>
 <h3 id="class_names-property">class_names property<a class="headerlink" href="#class_names-property" title="Permanent link">&para;</a></h3>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">datamodule</span><span class="o">.</span><span class="n">setup</span><span class="p">(</span><span class="s2">"fit"</span><span class="p">)</span>
 </span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="nb">print</span><span class="p">(</span><span class="n">datamodule</span><span class="o">.</span><span class="n">class_names</span><span class="p">)</span>  <span class="c1"># e.g. ["cat", "dog", "person"]</span>
 </span></code></pre></div>
-<p>Returns sorted category names from the COCO annotation file of the first available split, or <code>None</code> if the dataset has not been set up yet.</p>
+<p>Returns names from the first split with category information (<code>train</code>, <code>val</code>, then <code>test</code>), or <code>None</code> if none is available. Remapped COCO datasets and WebDataset shards index names by label, with <code>""</code> for unused slots. COCO datasets without remapping list names in category ID order.</p>
 <h3 id="mixing-datasets-with-a-fixed-per-batch-ratio">Mixing datasets with a fixed per-batch ratio<a class="headerlink" href="#mixing-datasets-with-a-fixed-per-batch-ratio" title="Permanent link">&para;</a></h3>
 <p>Concatenating datasets samples each one in proportion to its size, so a large public dataset dominates every batch and a small hand-labelled set contributes almost nothing. <code>WeightedMultiSourceBatchSampler</code> fixes the composition of every batch instead: with <code>batch_size=16</code> and weights <code>[0.6, 0.3, 0.1]</code>, each batch holds 10 samples from the first source, 5 from the second, and 1 from the third — regardless of how the source sizes compare.</p>
 <p>A runnable walkthrough that downloads three <a href="https://github.com/roboflow/rf100-vl">RF100-VL</a> datasets 20x apart in size and trains with this sampler, computing weights automatically as the inverse of each source's measured size, is in the <a href="../../cookbooks/multi-source-rf100vl/">RF100-VL cookbook</a>.</p>
@@ -4173,7 +4174,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span></code></pre></div>
 <p><code>_resolve_batch_size()</code> is used instead of <code>train_config.batch_size</code> directly because <code>batch_size</code> may still be the literal string <code>"auto"</code> on this path — <code>RFDETR.train()</code> resolves <code>"auto"</code> to a concrete integer before construction, but this custom-<code>DataModule</code> pattern bypasses that, and <code>_resolve_batch_size()</code> raises a clear <code>RuntimeError</code> instead of a cryptic one from the sampler.</p>
 <p>Overriding <code>build_train_sampler</code> instead of <code>train_dataloader</code> keeps the base <code>DataLoader</code> construction — <code>num_workers</code>, <code>pin_memory</code>, <code>persistent_workers</code>, <code>prefetch_factor</code>, <code>collate_fn</code>, and per-worker augmentation-stream seeding all still apply; only the batching strategy changes.</p>
-<p>A source that runs out of samples part-way through an epoch is reshuffled and reused, which is what keeps the ratio exact. Epoch length is set by the largest source by default; pass <code>epoch_length="smallest"</code> to instead end the epoch when the smallest source has been seen once, so the larger sources are sub-sampled and the small one is not repeated.</p>
+<p>A source that runs out of samples part-way through an epoch is reshuffled and reused, which is what keeps the ratio exact. By default, the largest source sets the epoch length. Pass <code>epoch_length="smallest"</code> to aim for one pass over the smallest source. The sampler drops the remainder by default (<code>drop_last=True</code>). Even with <code>drop_last=False</code>, rounding down to equal batch counts across DDP ranks and multiples of <code>batch_multiple</code> can leave samples unused. If the source cannot fill one batch per rank, the sampler warns and may repeat samples.</p>
 <div class="admonition warning">
 <p class="admonition-title">Set <code>use_distributed_sampler=False</code> under DDP</p>
 <p>The sampler shards batches across ranks itself via <code>num_replicas</code> and <code>rank</code>. Without this flag, Lightning tries to rebuild the batch sampler around its own <code>DistributedSampler</code> and the run fails with a <code>RuntimeError</code> naming the fix (raised before training starts, not a silent double-split):</p>
@@ -4277,14 +4278,15 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-10-21"><a id="__codelineno-10-21" name="__codelineno-10-21" href="#__codelineno-10-21"></a><span class="n">trainer</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">module</span><span class="p">,</span> <span class="n">datamodule</span><span class="p">)</span>
 </span></code></pre></div>
 <h3 id="resume-from-checkpoint">Resume from checkpoint<a class="headerlink" href="#resume-from-checkpoint" title="Permanent link">&para;</a></h3>
-<p>Pass the checkpoint path to <code>trainer.fit</code> via <code>ckpt_path</code>. The path can be a PTL <code>.ckpt</code> file or a legacy RF-DETR <code>.pth</code> file — <code>RFDETRModelModule.on_load_checkpoint</code> converts either format automatically.</p>
+<p>Pass the checkpoint path to <code>trainer.fit</code> via <code>ckpt_path</code>. The path can be a PTL <code>.ckpt</code> file or a legacy RF-DETR <code>.pth</code> file — <code>RFDETRModelModule.on_load_checkpoint</code> converts either format automatically. If the checkpoint has a 3-channel input stem and <code>num_channels != 3</code>, resuming raises <code>ValueError</code>. Start a fresh run with <code>pretrain_weights</code> set to the checkpoint path, as described in the migration guide under “Upgrade 1.12 → 1.13”.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="n">trainer</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">module</span><span class="p">,</span> <span class="n">datamodule</span><span class="p">,</span> <span class="n">ckpt_path</span><span class="o">=</span><span class="s2">"output/last.ckpt"</span><span class="p">)</span>
 </span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="c1"># or a legacy checkpoint:</span>
 </span><span id="__span-11-3"><a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="n">trainer</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">module</span><span class="p">,</span> <span class="n">datamodule</span><span class="p">,</span> <span class="n">ckpt_path</span><span class="o">=</span><span class="s2">"output/checkpoint.pth"</span><span class="p">)</span>
 </span></code></pre></div>
 <p>When the checkpoint carries optimizer state, <code>on_load_checkpoint</code> orders the learning-rate and weight-decay settings (<code>lr</code>, <code>lr_encoder</code>, <code>lr_vit_layer_decay</code>, <code>lr_component_decay</code>, <code>weight_decay</code>) as <code>model.train(resume=...)</code> does: a value the module's <code>TrainConfig</code> sets explicitly wins, and one it leaves out takes the value recorded in the checkpoint. Explicit values win even when they equal defaults. A <code>TrainConfig</code> built from a complete Python or JSON mapping treats every supplied key as explicit; omit optimizer keys you want to inherit from the checkpoint. LightningCLI tracks the keys supplied in arguments or configuration files before adding defaults, and preserves those choices when merging checkpoint hyperparameters. The optimizer's moments and the schedule's progress carry over. A <code>configure_optimizers</code> of your own records nothing to compare with, so the resumed optimizer then keeps its saved learning rates and weight decay, and warns when one of these settings is set.</p>
+<p>When selecting checkpoints by box or mask mAP, changing <code>min_class_support</code> on resume resets the best score and early-stopping history.</p>
 <blockquote>
-<p><strong>Note:</strong> When <code>checkpoint_interval=1</code>, no <code>last.ckpt</code> is written. Use <code>checkpoint_{epoch}.ckpt</code> (e.g. <code>output/checkpoint_epoch=4.ckpt</code>) to resume instead.</p>
+<p><strong>Note:</strong> When <code>checkpoint_interval=1</code>, no <code>last.ckpt</code> is written. Use <code>checkpoint_{epoch}.ckpt</code> (e.g. <code>output/checkpoint_4.ckpt</code>) to resume instead.</p>
 </blockquote>
 <p>If you need to persist a converted checkpoint on disk (for example to inspect it, share it, or use it outside of PTL), convert it explicitly before passing it to <code>trainer.fit</code>:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.training</span><span class="w"> </span><span class="kn">import</span> <span class="n">convert_legacy_checkpoint</span>
@@ -4292,6 +4294,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-12-3"><a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="n">convert_legacy_checkpoint</span><span class="p">(</span><span class="s2">"old_checkpoint.pth"</span><span class="p">,</span> <span class="s2">"new_checkpoint.ckpt"</span><span class="p">)</span>
 </span><span id="__span-12-4"><a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a><span class="n">trainer</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">module</span><span class="p">,</span> <span class="n">datamodule</span><span class="p">,</span> <span class="n">ckpt_path</span><span class="o">=</span><span class="s2">"new_checkpoint.ckpt"</span><span class="p">)</span>
 </span></code></pre></div>
+<p>Only convert checkpoints you trust. <code>convert_legacy_checkpoint</code> can fall back to full pickle loading, which can execute code from the file.</p>
 <p><code>convert_legacy_checkpoint</code> reads a pre-PTL <code>.pth</code> file produced by the legacy <code>engine.py</code> training loop and writes a PTL-compatible <code>.ckpt</code> file. Use it when migrating saved checkpoints to the PTL format rather than relying on on-the-fly conversion at load time.</p>
 <h3 id="validation-only">Validation only<a class="headerlink" href="#validation-only" title="Permanent link">&para;</a></h3>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="n">trainer</span><span class="o">.</span><span class="n">validate</span><span class="p">(</span><span class="n">module</span><span class="p">,</span> <span class="n">datamodule</span><span class="p">)</span>
@@ -4308,7 +4311,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 <hr />
 <h2 id="multi-gpu-training">Multi-GPU training<a class="headerlink" href="#multi-gpu-training" title="Permanent link">&para;</a></h2>
-<p><code>build_trainer</code> configures PyTorch Lightning's <code>Trainer</code> directly, so all PTL strategies work out of the box.</p>
+<p>For distributed keypoint training, use DDP. <code>build_trainer</code> raises <code>NotImplementedError</code> for sharded strategies such as FSDP and DeepSpeed with keypoint models.</p>
 <h3 id="data-parallel-ddp-recommended">Data Parallel (DDP) — recommended<a class="headerlink" href="#data-parallel-ddp-recommended" title="Permanent link">&para;</a></h3>
 <p>Set <code>train_config.accelerator = "auto"</code> and pass <code>strategy="ddp"</code> to <code>build_trainer</code>, then launch with <code>torchrun</code>:</p>
 <div class="admonition note">
@@ -4316,7 +4319,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><code>build_trainer</code> defaults to <code>devices=1</code>. To use all available GPUs, pass <code>devices="auto"</code> (or an explicit count) as a <code>**trainer_kwarg</code>:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="n">trainer</span> <span class="o">=</span> <span class="n">build_trainer</span><span class="p">(</span><span class="n">train_config</span><span class="p">,</span> <span class="n">model_config</span><span class="p">,</span> <span class="n">strategy</span><span class="o">=</span><span class="s2">"ddp"</span><span class="p">,</span> <span class="n">devices</span><span class="o">=</span><span class="s2">"auto"</span><span class="p">)</span>
 </span></code></pre></div>
-<p>Without this override, <code>torchrun</code> will spawn multiple processes but each process will only see one device, defeating the purpose of the multi-GPU launch.</p>
+<p>With <code>torchrun</code>, Lightning raises <code>ValueError</code> if <code>devices * num_nodes</code> differs from the world size. For the single-node launch below, set <code>devices=4</code> or use <code>devices="auto"</code> with four visible GPUs.</p>
 </div>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>torchrun<span class="w"> </span>--nproc_per_node<span class="o">=</span><span class="m">4</span><span class="w"> </span>train.py
 </span></code></pre></div>
@@ -4434,7 +4437,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 <tr>
 <td><code>BestModelCallback</code></td>
-<td>Saves <code>checkpoint_best_regular.pth</code>, <code>checkpoint_best_ema.pth</code>, <code>checkpoint_best_total.pth</code></td>
+<td>Saves the best weights for each validated model and promotes the best checkpoint at fit end</td>
 <td>Always</td>
 </tr>
 <tr>
@@ -4444,6 +4447,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 </tbody>
 </table>
+<p><code>BestModelCallback</code> writes <code>checkpoint_best_regular.pth</code> only when validating the base model (<code>eval_base_model=True</code> or EMA disabled). With EMA active, it writes <code>checkpoint_best_ema.pth</code>. By default, <code>checkpoint_best_total.pth</code> uses the EMA checkpoint. When both models are evaluated, the better score wins.</p>
 <hr />
 <h2 id="custom-loggers">Custom loggers<a class="headerlink" href="#custom-loggers" title="Permanent link">&para;</a></h2>
 <p><code>build_trainer</code> adds loggers based on <code>TrainConfig</code> flags. To attach a logger not supported by <code>TrainConfig</code> (for example a custom Neptune or Comet logger), build it yourself and pass it alongside the defaults:</p>
@@ -4549,7 +4553,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <tr>
 <td><code>val/mAP_50_95_gated</code></td>
 <td>Each eval epoch</td>
-<td>Box mAP over classes with at least <code>min_class_support</code> instances (if <code>min_class_support&gt;0</code>; <code>segm_</code> variant for segmentation)</td>
+<td>Box mAP over classes meeting <code>min_class_support</code> when positive (<code>segm_</code> for masks). Falls back to all-class mAP if none has valid AP. Keypoint selection stays ungated.</td>
 </tr>
 <tr>
 <td><code>val/mAP_50_95_agnostic</code></td>
@@ -4579,7 +4583,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <tr>
 <td><code>test/*</code></td>
 <td>After <code>trainer.test()</code></td>
-<td>Mirror of <code>val/*</code> keys, except <code>test/loss</code>: <code>compute_test_loss</code> defaults to <code>True</code> unconditionally (unlike <code>compute_val_loss</code>'s <code>"auto"</code> default), so a default run emits <code>test/loss</code> even when <code>val/loss</code> is absent</td>
+<td>Aggregate metrics as in <code>val/*</code> (mAP, mAR, F1, precision, recall and optional <code>_gated</code> and <code>_agnostic</code> scores). No separate <code>ema_</code> or component loss keys. <code>test/loss</code> appears by default (<code>compute_test_loss=True</code>)</td>
 </tr>
 </tbody>
 </table>
@@ -4613,7 +4617,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 10, 2026 09:41:31 UTC">2026-12-10 09:41:31</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 11, 2026 22:31:38 UTC">2026-12-11 22:31:38</span>
   </span>
 
     
