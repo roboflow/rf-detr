@@ -111,6 +111,8 @@ def convert_legacy_checkpoint(old_path: str, new_path: str) -> None:
     * ``legacy_checkpoint_format: True`` is written so
       :meth:`~rfdetr.training.module_model.RFDETRModelModule.on_load_checkpoint` can distinguish converted files from
       native PTL checkpoints.
+    * ``pytorch-lightning_version`` is set to the installed PyTorch Lightning version, which Lightning needs to
+      migrate the file when it is passed as ``ckpt_path``.
     * If an ``ema_model`` key is present it is preserved verbatim under
       ``legacy_ema_state_dict`` for optional EMA weight restoration.
 
@@ -145,8 +147,13 @@ def convert_legacy_checkpoint(old_path: str, new_path: str) -> None:
             )
             hyper_parameters = {}
 
+    # Imported here: the training extra provides it, and the module stays importable without it.
+    from pytorch_lightning import __version__ as ptl_version
+
     new: dict[str, Any] = {
         "state_dict": {"model." + k: v for k, v in old["model"].items()},
+        # Lightning reads this key first when it migrates a checkpoint, so a file without it cannot be resumed.
+        "pytorch-lightning_version": ptl_version,
         "epoch": old.get("epoch", 0),
         "global_step": 0,
         "hyper_parameters": hyper_parameters,

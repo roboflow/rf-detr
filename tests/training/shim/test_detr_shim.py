@@ -104,6 +104,17 @@ class TestConvertLegacyCheckpoint:
         assert ckpt[key] == expected
         assert type(ckpt[key]) is type(expected)
 
+    def test_converted_file_passes_lightning_migration(self, tmp_path):
+        """A converted file records the Lightning version, so ``trainer.fit(ckpt_path=...)`` can migrate it."""
+        from pytorch_lightning.utilities.migration import migrate_checkpoint
+
+        src = _make_legacy_pth(tmp_path)
+        dst = str(tmp_path / "out.ckpt")
+        convert_legacy_checkpoint(src, dst)
+        ckpt = torch.load(dst, map_location="cpu", weights_only=False)
+        migrated, _ = migrate_checkpoint(ckpt)
+        assert migrated["legacy_checkpoint_format"] is True
+
     def test_epoch_defaults_to_zero_when_missing(self, tmp_path):
         """Missing epoch key in source defaults to 0."""
         path = str(tmp_path / "no_epoch.pth")
