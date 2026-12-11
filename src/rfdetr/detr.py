@@ -669,6 +669,11 @@ def _prepare_run_config(
                 "can differ. Use strategy='auto' or 'ddp' to agree on one size, or set an integer batch_size.",
                 config.strategy,
             )
+        # The probe builds its criterion from model_config, so the dataset's keypoint schema must be in it already:
+        # train() aligns it only after this function returns, and a probe on the pre-alignment schema sizes the batch
+        # for the wrong number of keypoints. The alignment is idempotent, so train() repeating it changes nothing.
+        if config.dataset_dir:
+            detector._align_keypoint_schema_from_dataset(config)
         # The probe sizes the batch from one GPU's memory, so it runs on the GPU this process trains on: the run's
         # devices entry at this process's local rank. The current CUDA device is no guide, because Lightning switches
         # to the training GPU only inside trainer.fit(); here it is still cuda:0 in every process, so

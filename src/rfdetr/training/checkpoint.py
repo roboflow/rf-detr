@@ -26,6 +26,8 @@ from typing import Any
 
 import torch
 
+from rfdetr.utilities.package import get_version
+
 logger = logging.getLogger(__name__)
 
 __all__ = ["convert_legacy_checkpoint"]
@@ -111,6 +113,8 @@ def convert_legacy_checkpoint(old_path: str, new_path: str) -> None:
     * ``legacy_checkpoint_format: True`` is written so
       :meth:`~rfdetr.training.module_model.RFDETRModelModule.on_load_checkpoint` can distinguish converted files from
       native PTL checkpoints.
+    * ``pytorch-lightning_version`` is set to the installed PyTorch Lightning version, which Lightning needs to
+      migrate the file when it is passed as ``ckpt_path``.
     * If an ``ema_model`` key is present it is preserved verbatim under
       ``legacy_ema_state_dict`` for optional EMA weight restoration.
 
@@ -152,6 +156,12 @@ def convert_legacy_checkpoint(old_path: str, new_path: str) -> None:
         "hyper_parameters": hyper_parameters,
         "legacy_checkpoint_format": True,
     }
+
+    # Lightning reads this key first when it migrates a checkpoint, so a file without it cannot be resumed. The
+    # distribution is named "lightning" when the unified package provides pytorch_lightning.
+    ptl_version = get_version("pytorch-lightning") or get_version("lightning")
+    if ptl_version:
+        new["pytorch-lightning_version"] = ptl_version
 
     if "ema_model" in old:
         # Preserve EMA weights under a dedicated key.  Callback-specific state

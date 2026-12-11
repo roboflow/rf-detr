@@ -1351,13 +1351,13 @@ class RFDETRDataModule(LightningDataModule):
 
     @property
     def class_names(self) -> list[str] | None:
-        """Class names from the training or validation dataset annotation file.
+        """Return class names from the first split with category information (train, validation, then test).
 
-        Reads category names from the first available COCO-style dataset. Returns ``None`` if no dataset has been set up
-        yet or the dataset does not expose COCO-style category information.
+        Remapped COCO datasets and WebDataset shards index names by label, with an empty string for unused slots.
+        COCO datasets without remapping list names in category ID order.
 
         Returns:
-            Sorted list of class name strings, or ``None``.
+            Class names, or ``None`` if no split provides category information.
         """
         return self._dataset_label_space()[0]
 

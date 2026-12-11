@@ -75,7 +75,7 @@ model.train(
 
 FP8 requires an explicit integer `batch_size`; `batch_size="auto"` is rejected because its probe does not exercise Transformer Engine layers. Choose a smaller micro-batch and adjust `grad_accum_steps` manually when needed.
 
-FP8 requires model AMP to be enabled. CPU, MPS, TPU/XLA, FSDP, and DeepSpeed combinations are rejected; use DDP for supported multi-GPU FP8 training.
+An explicit `amp_dtype="fp8"` takes precedence over the deprecated `ModelConfig.amp=False` setting. CPU, MPS, TPU/XLA, FSDP, and DeepSpeed combinations are rejected; use DDP for supported multi-GPU FP8 training.
 
 ### Troubleshooting FP8
 
@@ -106,6 +106,10 @@ The training loop will automatically load:
 - Learning rate scheduler state
 - Training epoch number
 
+!!! warning "Resuming older checkpoints with a 3-channel input stem"
+
+    With `num_channels != 3`, resuming a checkpoint that still has a 3-channel stem raises `ValueError`, even if the original run specified another channel count. Start a fresh run with `pretrain_weights` set to the checkpoint path to adapt the stem. The optimizer, scheduler and epoch count start over. See the 1.12 → 1.13 upgrade guide.
+
 The optimizer's moments and the schedule's progress carry over. Its learning rates and weight decay follow the order defaults, then the checkpoint, then what you pass: an `lr`, `lr_encoder`, `lr_vit_layer_decay`, `lr_component_decay` or `weight_decay` you set to a new value replaces the checkpoint's, and one you leave out keeps the value the checkpoint records. Only the parameter groups a setting you pass feeds change; the others keep the learning rate and weight decay their saved optimizer holds, even where the recorded settings say otherwise. A group a setting you pass feeds is rebuilt from all the settings that feed it, so one you leave out (the decoder's rate is `lr * lr_component_decay`, for one) comes from the checkpoint's recorded settings there. A new `lr` becomes the base the schedule scales: a schedule without an absolute floor that had decayed to 40% of the old `lr` continues at 40% of the new one, and the floor of a `CosineAnnealingLR`, alone or after the warmup ramp (`eta_min`), or of a `ReduceLROnPlateau` (`min_lr`) stays where the checkpoint's scheduler has it, while the base moves. For a supported scheduler composition, a group saved at a base of zero, or at its cosine's `eta_min`, restarts at its configured base, wherever the schedule stands. Scheduler and optimizer keyword arguments you change on resume are overridden by the restored state. A scheduler that sets its own learning rates from `lr_scheduler_kwargs`, such as `OneCycleLR` or `CyclicLR`, ignores `lr` as it does in a fresh run, and a `ReduceLROnPlateau` checkpoint written by an earlier release restarts at a changed learning rate instead of keeping its reductions. A change that merges or splits parameter groups, such as `weight_decay` to or from `0`, does not fit the saved optimizer state, and loading the checkpoint fails. Resuming logs which values came from the checkpoint and which you set.
 
 An explicitly supplied optimizer setting wins even when it equals the default. Every key supplied in a complete Python or JSON mapping is explicit; remove optimizer keys you want to inherit from the checkpoint. The CLI tracks the keys supplied in arguments or configuration files before adding defaults. A cosine wrapped in a single-member `ChainedScheduler` keeps its absolute floor too. Changing learning rates for a multi-member chain with an active nonzero cosine floor is unsupported and raises before changing optimizer or scheduler state; resuming that chain with unchanged learning rates or only a weight-decay override remains supported.
@@ -114,7 +118,7 @@ Resuming rewrites `training_config.json` in `output_dir` with the resumed run's 
 
 !!! warning "Lightweight checkpoints resume without optimizer/scheduler state"
 
-    The above applies to the trainer's own full checkpoints (`last.ckpt`, `checkpoint_<epoch>.ckpt`). The best-model tracker also writes four lighter `.pth` files — `checkpoint_best_regular.pth`, `checkpoint_best_ema.pth`, `checkpoint_best_total.pth`, `last_ema.pth` — that intentionally omit optimizer/scheduler state to stay small. New files with matching configured callbacks can restore callback state (EMA and early stopping). Best-score tracking additionally requires `output_dir` to be the exact directory where the checkpoint was written. Files created before callback-state persistence (or with an empty callback section) restart callback state. The optimizer and LR scheduler always start cold. `resume=` logs the applicable warning; pass a full trainer checkpoint instead if you need optimizer/scheduler continuity.
+    The above applies to the trainer's own full checkpoints (`last.ckpt`, `checkpoint_<epoch>.ckpt`). The best-model tracker can also write lighter `.pth` files — `checkpoint_best_regular.pth`, `checkpoint_best_ema.pth`, `checkpoint_best_total.pth`, `last_ema.pth` — that intentionally omit optimizer/scheduler state to stay small. By default, only EMA weights are validated, so `checkpoint_best_total.pth` uses the best EMA checkpoint. The regular checkpoint is written only when `eval_base_model=True` or EMA is disabled. The two scores are compared only when both models are validated. New files with matching configured callbacks can restore callback state (EMA and early stopping). Best-score tracking additionally requires `output_dir` to be the exact directory where the checkpoint was written. Files created before callback-state persistence (or with an empty callback section) restart callback state. The optimizer and LR scheduler always start cold. `resume=` logs the applicable warning; pass a full trainer checkpoint instead if you need optimizer/scheduler continuity.
 
 === "Object Detection"
 
@@ -226,12 +230,12 @@ model.train(
 ### How It Works
 
 1. After each epoch, the validation task metric is computed
-2. If the metric improves by at least `min_delta`, the patience counter resets
-3. If the metric doesn't improve, the patience counter increments
+2. If the selected metric improves by more than `early_stopping_min_delta`, the patience counter resets
+3. Otherwise, the counter increments, even if a smaller improvement saves a new best checkpoint
 4. When patience counter reaches `patience`, training stops
 5. When a best checkpoint is produced, `checkpoint_best_total.pth` is written from it when training ends and loaded into the model, so `predict()` and `export()` after `train()` use the selected epoch. A fast development run or a run without a best checkpoint retains the weights training ended with.
 
-![Animated loss chart with patience 5. Training loss keeps falling every epoch while validation loss reaches its lowest point at epoch 6 and then rises, so the gap grows, which is overfitting. Each time the validation loss reaches a new lowest value, a best-checkpoint-saved tag appears and the best-so-far line steps down. A counter under each epoch resets to 0 at a new best and rises by one per epoch without one, filling five patience slots, until it reaches 5, the patience, and a banner says training stops and the best weights are kept as checkpoint_best_total.pth. RF-DETR itself watches the validation metric (map); the loss is shown for intuition. Values are illustrative.](../../assets/early-stopping.svg){ loading=lazy }
+![Illustration with patience 5. Training loss keeps falling while validation loss reaches a low at epoch 6 and then rises. Checkpoint tags mark new lows. The counter resets only when the improvement exceeds min_delta. After five checks without such an improvement, training stops and the best weights are kept as checkpoint_best_total.pth. RF-DETR monitors the selected validation metric (mAP by default, or mAR), shown here as loss for illustration.](../../assets/early-stopping.svg){ loading=lazy }
 
 ```
 Epoch 10: <selected-metric> = 0.450 (best: 0.450) - counter: 0
@@ -275,7 +279,7 @@ torchrun --nproc_per_node=4 train.py
 
 !!! warning "Pass `devices=` explicitly"
 
-    `build_trainer()` defaults to `devices=1`. Without overriding this, training silently runs on a single GPU even when `torchrun` launches multiple processes.
+    With the defaults `devices=1`, `num_nodes=1` and `strategy="auto"`, `torchrun` can start independent single-device runs. For DDP under `torchrun`, Lightning raises `ValueError` if the number of devices per node times `num_nodes` differs from the launched world size.
 
     Pass `devices="auto"` to use all GPUs visible to the process, or pass an explicit integer (e.g. `devices=4`). These values are forwarded to `build_trainer` via `**trainer_kwargs`:
 
@@ -314,7 +318,7 @@ effective_batch_size = batch_size × grad_accum_steps × num_gpus
 
 ### Multi-Node Training
 
-For training across multiple machines, pass the standard `torchrun` flags:
+For two nodes with eight GPUs each, set `devices=8` and `num_nodes=2` in the `model.train()` call in `train.py`. Launch 16 processes across the two nodes with these `torchrun` flags:
 
 ```bash
 torchrun \
@@ -369,12 +373,12 @@ For fine-grained control over strategy, sync batch norm, precision, and other di
 
 ## Custom Augmentations
 
-RF-DETR uses torchvision-native default augmentations during training. Passing a non-empty `aug_config` switches to one of two optional backends, selected by `augmentation_backend`:
+By default, `augmentation_backend="cpu"` prefers Albumentations. If Albumentations is missing, RF-DETR uses Kornia when installed with CUDA available and torchvision otherwise. When Albumentations is selected and `aug_config` is omitted, RF-DETR uses `AUG_CONFIG`.
 
-- **CPU (default when `aug_config` is set):** [Albumentations](https://albumentations.ai/) integration, with access to over 70 image transformations optimized for object detection.
-- **GPU (`augmentation_backend="kornia"` or `"auto"` with CUDA):** [Kornia](https://kornia.readthedocs.io/) integration, applying augmentations on-batch on the GPU instead of per-sample on CPU workers.
+- **CPU:** [Albumentations](https://albumentations.ai/) integration, with access to over 70 image transformations optimized for object detection.
+- **GPU (`augmentation_backend="kornia"` or `"auto"` with CUDA and Kornia installed):** [Kornia](https://kornia.readthedocs.io/) integration, applying augmentations on-batch on the GPU instead of per-sample on CPU workers.
 
-Both optional backends share the same `aug_config` dictionary format. See [Augmentation Backend Values](augmentations.md#augmentation-backend-values) for the full set of accepted `augmentation_backend` strings, including `"torchvision"` to force the default pipeline regardless of what's installed. Install the optional augmentation extra before using custom `aug_config` dictionaries or the built-in presets:
+Both optional backends share the same `aug_config` dictionary format. See [Augmentation Backend Values](augmentations.md#augmentation-backend-values) for the full set of accepted `augmentation_backend` strings. Use `"torchvision"` to pin the default stack. A non-empty `aug_config` still uses Albumentations with this setting and requires `rfdetr[augment]`. Install the optional augmentation extra before using custom `aug_config` dictionaries or the built-in presets:
 
 ```bash
 pip install "rfdetr[train,augment]"
@@ -414,20 +418,22 @@ from rfdetr.datasets.aug_configs import AUG_CONSERVATIVE, AUG_AGGRESSIVE, AUG_AE
 model.train(dataset_dir="path/to/dataset", aug_config=AUG_AGGRESSIVE)
 ```
 
-To disable all augmentations, pass an empty dict:
+With `num_channels=4`, avoid `AUG_AGGRESSIVE` because its `ColorJitter` transform rejects four-channel images.
+
+To disable the augmentation stack, including the default horizontal flip, pass an empty dict:
 
 ```python
 model.train(dataset_dir="path/to/dataset", aug_config={})
 ```
 
-`aug_config` controls only the augmentation stack (Albumentations on CPU, or the equivalent Kornia pipeline when `augmentation_backend="kornia"`/`"auto"`). The training resize pipeline's independent resize → crop → resize branch (Option B) is controlled separately by `scale_jitter`:
+The training resize pipeline can still randomly crop images because `scale_jitter` defaults to `True`. To remove the resize → crop → resize branch, pass `scale_jitter=False`:
 
 ```python
-# Keep aug_config's default augmentation stack, but disable random crop/scale jitter
+# Keep the default augmentation stack and remove the random crop from resizing
 model.train(dataset_dir="path/to/dataset", scale_jitter=False)
 ```
 
-`scale_jitter` defaults to `True`. Set it to `False` to use direct resize only — no random crop, so annotations near image borders are never clipped.
+Geometric transforms in `aug_config` can still clip boxes near image borders.
 
 ---
 
@@ -495,9 +501,12 @@ def _random_boxes(n: int) -> torch.Tensor:
 metric = OnePassCocoMeanAveragePrecision(
     iou_type="bbox",
     backend="hotcoco",  # backend under test
+    num_classes=NUM_CLASSES,
+    max_detection_thresholds=[1, 10, 500],
     sync_on_compute=False,
 )
 
+update_seconds = 0.0
 torch.manual_seed(0)
 for _ in range(NUM_IMAGES):
     preds = [
@@ -515,20 +524,24 @@ for _ in range(NUM_IMAGES):
             "area": torch.rand(GT_PER_IMAGE) * 1000,
         }
     ]
+    start = time.perf_counter()
     metric.update(preds, target)
+    update_seconds += time.perf_counter() - start
 
 start = time.perf_counter()
 metric.compute()
-print(f"compute(): {time.perf_counter() - start:.2f}s")
+compute_seconds = time.perf_counter() - start
+print(f"compute(): {compute_seconds:.2f}s")
+print(f"update() + compute(): {update_seconds + compute_seconds:.2f}s")
 ```
 
 Match the published methodology so the result is comparable:
 
 - Shape the synthetic state (image/detection/class counts) after what you actually validate on — the vernier-vs-hotcoco margin widens on fewer classes and shrinks on more.
-- Time `compute()` alone, not `update()` — `update()`'s cost is TorchMetrics' own CPU tensor copying and is backend-independent.
+- Use `compute()` alone for the published batch timings. `hotcoco_streaming` needs `num_classes` to enable streaming and matches detections during `update()`. When comparing it with batch backends, use the combined `update()` and `compute()` time for each backend.
 - Fix the core count (`torch.set_num_threads(N)`) and report it; the published numbers scale with cores.
 - Run box-only and box+mask separately — the ranking between backends is not the same in both.
-- **Verify parity before trusting a speed number.** Run `pytest tests/training -k "coco_map and <backend_name>"` first; a fast backend that doesn't match `"faster_coco_eval"` is a bug, not a result worth publishing.
+- **Verify parity before trusting a speed number.** Run `pytest -rs tests/training/coco_map/test_backends.py -k "alternative_backend_matches and <backend_name>"` with the backend name substituted. Confirm that the box and segmentation comparisons against `"faster_coco_eval"` both ran and passed. Missing dependencies can cause skips.
 
 ---
 
@@ -576,7 +589,7 @@ For the Transformer Engine route, a synthetic RF-DETR Nano run at 384 px and bat
 
 !!! note "FP8 CUDA-graph capture/replay tests are CI-blind today"
 
-    `tests/training/optim/test_cuda_graph_te.py` covers this route, but the repository's GPU CI runner is a NVIDIA T4 (compute capability 7.5). The test's FP8-hardware gate checks `torch.cuda.get_device_capability(0) >= (8, 9)` before anything imports Transformer Engine, so on a T4 the whole module skips rather than exercising the capture path. These tests are validated only by local or manual runs on Ada/Hopper-class or newer hardware until an 8.9+ GPU is available in CI.
+    In `tests/training/optim/test_cuda_graph_te.py`, only `TestTransformerEngineCaptureGPU` requires real FP8 capture and replay. These tests require compute capability 8.9 or newer and Transformer Engine. The GPU CI runner uses a T4 (7.5), and the job omits the `cuda` extra. The mocked tests can still run in CPU CI.
 
 A second reference point, on real data, shows the other end of the range. RF-DETR Nano on an NVIDIA RTX PRO 6000 (Blackwell, 96 GB) with BF16, batch 64, resolution 384, `multi_scale=False`, COCO train2017 through the Albumentations CPU pipeline on Colab: eager and `cuda_graphs=True` both ran at 3.54 it/s (about 8 min 40 s per epoch, one captured graph, no fallback), while `compile=True` finished the same epoch in 7 min 10 s, about 17% faster. Nothing was wrong with the capture; the two options remove different costs.
 
@@ -694,7 +707,7 @@ RF-DETR applies built-in augmentations during training:
 - Random cropping
 - Horizontal flipping
 
-These defaults are implemented with torchvision and don't require manual setup. Color jitter and other advanced transforms are available through the optional Albumentations presets and custom `aug_config` dictionaries.
+The default training backend depends on installed packages and CUDA availability. Color jitter and other advanced transforms are available through the optional Albumentations presets and custom `aug_config` dictionaries.
 
 ---
 

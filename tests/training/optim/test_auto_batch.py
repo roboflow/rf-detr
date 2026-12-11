@@ -1345,6 +1345,30 @@ def test_auto_batch_allows_single_device_spawn(mocker: MockerFixture, tmp_path: 
     resolve.assert_called_once()
 
 
+def test_auto_batch_aligns_keypoint_schema_before_probing(mocker: MockerFixture, tmp_path: Path) -> None:
+    """The dataset's keypoint schema reaches the model config before the probe builds its criterion."""
+    calls: list[str] = []
+    detector = MagicMock()
+    detector.model_config = RFDETRBaseConfig(pretrain_weights=None, num_classes=3, device="cpu")
+    detector.model = SimpleNamespace(model=torch.nn.Linear(1, 1))
+    detector._align_keypoint_schema_from_dataset.side_effect = lambda config: calls.append("align")
+    config = TrainConfig(dataset_dir=str(tmp_path), output_dir=str(tmp_path), batch_size="auto")
+    detector.get_train_config.return_value = config
+    mocker.patch("rfdetr.training.auto_batch._auto_batch_probe_device", return_value=torch.device("cuda", 0))
+    mocker.patch("rfdetr.detr._locked_move")
+    mocker.patch("torch.cuda.device")
+    resolve = mocker.patch(
+        "rfdetr.training.auto_batch.resolve_auto_batch_config",
+        side_effect=lambda **_: calls.append("probe") or AutoBatchResult(4, 1, 4, "GPU"),
+    )
+
+    _prepare_run_config(detector)
+
+    resolve.assert_called_once()
+    detector._align_keypoint_schema_from_dataset.assert_called_once_with(config)
+    assert calls == ["align", "probe"]
+
+
 def test_auto_batch_restores_model_after_initial_transfer_fails(mocker: MockerFixture, tmp_path: Path) -> None:
     """Restore the model even when placement raises after moving some of its parameters."""
     detector = MagicMock()
