@@ -101,7 +101,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-10T15:41:48">
+  <meta property="article:modified_time" content="2026-12-11T13:16:40">
   
   <script type="application/ld+json">
   {
@@ -116,7 +116,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-10T15:41:48",
+    "dateModified": "2026-12-11T13:16:40",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4290,7 +4290,7 @@ from rfdetr.config import DEVICE</div>
 <h2 id="choose-what-to-run">Choose what to run<a class="anchor-link" href="#choose-what-to-run">¶</a></h2><ul>
 <li><code>SEQUENCE</code> is the Panoptic capture. <code>160906_pizza1</code> has a small group of people around a table and five HD cameras.</li>
 <li><code>ROOT</code> holds the downloaded files. Set <code>PANOPTIC_DIR</code> to move it; the videos are about 800 MB each and the camera-pose cookbook uses the same ones.</li>
-<li><code>REFERENCE_SHA256</code> holds the SHA-256 digests of the <code>160906_pizza1</code> calibration and annotation files. Panoptic serves them over plain HTTP only, so the download is checked against these digests. Replace both when you change <code>SEQUENCE</code>.</li>
+<li><code>REFERENCE_SHA256</code> and <code>VIDEO_SHA256</code> hold the SHA-256 digests of the <code>160906_pizza1</code> calibration, annotation and video files. Panoptic serves them over plain HTTP only, so every download is checked against these digests. Replace them all when you change <code>SEQUENCE</code>.</li>
 <li><code>WINDOWS</code> are the problem sizes in annotated frames (every 12th video frame, 0.4 s apart): 5 frames is 2 seconds, 25 frames is 10 seconds. One problem calibrates the rig from the people seen in its window.</li>
 <li><code>FIT_FRACTION</code> and <code>EVAL_START</code> split the problems <strong>in time</strong>: the Student-t parameter of each weighting is fitted on the first part and every number below is measured on the last part, with a gap between them. Neighbouring windows show nearly the same scene, so an interleaved split would leak.</li>
 <li><code>BLOCK_WINDOWS</code> sets the number of consecutive problem windows per descriptive bootstrap block. Keep blocks contiguous to retain some of the temporal dependence.</li>
@@ -4327,6 +4327,13 @@ from rfdetr.config import DEVICE</div>
     <span class="sa">f</span><span class="s2">"calibration_</span><span class="si">{</span><span class="n">SEQUENCE</span><span class="si">}</span><span class="s2">.json"</span><span class="p">:</span> <span class="s2">"b5776b4cc688e43f5412910cb110aa54273d3285bffc0e16d5f8728cba10cce7"</span><span class="p">,</span>
     <span class="s2">"hdPose3d_stage1_coco19.tar"</span><span class="p">:</span> <span class="s2">"5109156bc6158c36ade752108c88b2eb6618a70f4153411ab3c642eb3d56bfeb"</span><span class="p">,</span>
 <span class="p">}</span>
+<span class="n">VIDEO_SHA256</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="s2">"hd_00_03.mp4"</span><span class="p">:</span> <span class="s2">"1291e5ac28c3dc32837e86a7c71e30b3f686e8898a57b8cf01e3c5de94be1bbe"</span><span class="p">,</span>
+    <span class="s2">"hd_00_06.mp4"</span><span class="p">:</span> <span class="s2">"c85089047945d9a91d88db59580c24e4fd4e787e06976485f9392d4225f66805"</span><span class="p">,</span>
+    <span class="s2">"hd_00_12.mp4"</span><span class="p">:</span> <span class="s2">"42820713e862b161ace478ad4ef214558aa39c1ae932a957dd4d42fd43ea9107"</span><span class="p">,</span>
+    <span class="s2">"hd_00_13.mp4"</span><span class="p">:</span> <span class="s2">"d394431632fa6139a7b3f3ab0fa6448f46aad7474926aebf031a693340562c25"</span><span class="p">,</span>
+    <span class="s2">"hd_00_23.mp4"</span><span class="p">:</span> <span class="s2">"1d2f6068ebb8615f36d6bb5a0e777366f90764e0b9a2f0f5ebc0f4d107d3437d"</span><span class="p">,</span>
+<span class="p">}</span>
 <span class="n">display</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">({</span><span class="s2">"sequence"</span><span class="p">:</span> <span class="n">SEQUENCE</span><span class="p">,</span> <span class="s2">"device"</span><span class="p">:</span> <span class="n">DEVICE</span><span class="p">}))</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-3">SEQUENCE = "160906_pizza1"
@@ -4338,6 +4345,13 @@ BASE_URL = f"http://domedb.perception.cs.cmu.edu/webdata/dataset/{SEQUENCE}"
 REFERENCE_SHA256 = {
     f"calibration_{SEQUENCE}.json": "b5776b4cc688e43f5412910cb110aa54273d3285bffc0e16d5f8728cba10cce7",
     "hdPose3d_stage1_coco19.tar": "5109156bc6158c36ade752108c88b2eb6618a70f4153411ab3c642eb3d56bfeb",
+}
+VIDEO_SHA256 = {
+    "hd_00_03.mp4": "1291e5ac28c3dc32837e86a7c71e30b3f686e8898a57b8cf01e3c5de94be1bbe",
+    "hd_00_06.mp4": "c85089047945d9a91d88db59580c24e4fd4e787e06976485f9392d4225f66805",
+    "hd_00_12.mp4": "42820713e862b161ace478ad4ef214558aa39c1ae932a957dd4d42fd43ea9107",
+    "hd_00_13.mp4": "d394431632fa6139a7b3f3ab0fa6448f46aad7474926aebf031a693340562c25",
+    "hd_00_23.mp4": "1d2f6068ebb8615f36d6bb5a0e777366f90764e0b9a2f0f5ebc0f4d107d3437d",
 }
 display(pd.Series({"sequence": SEQUENCE, "device": DEVICE}))</div>
 </div>
@@ -4352,7 +4366,7 @@ display(pd.Series({"sequence": SEQUENCE, "device": DEVICE}))</div>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="get-the-data">Get the data<a class="anchor-link" href="#get-the-data">¶</a></h2><p>Panoptic's terms apply to everything below; read them on the dataset page before downloading. Two files carry the calibration and the 3D bodies, and one shared-CRF20 HD video per camera carries the images. <code>curl -C -</code> resumes a partial download and does nothing for a finished file, so the cells are safe to rerun. The host serves these files over plain HTTP only (its HTTPS certificate does not verify), so the cell right after their download compares the calibration and the annotations with <code>REFERENCE_SHA256</code> before anything reads them. The videos are not checked.</p>
+<h2 id="get-the-data">Get the data<a class="anchor-link" href="#get-the-data">¶</a></h2><p>Panoptic's terms apply to everything below; read them on the dataset page before downloading. Two files carry the calibration and the 3D bodies, and one shared-CRF20 HD video per camera carries the images. <code>curl -C -</code> resumes a partial download and does nothing for a finished file, so the cells are safe to rerun. The host serves these files over plain HTTP only (its HTTPS certificate does not verify), so the cell right after their download compares the calibration and the annotations with <code>REFERENCE_SHA256</code> before anything reads them. Each video is compared with <code>VIDEO_SHA256</code> right after its download.</p>
 </div>
 </div>
 </div>
@@ -4495,11 +4509,31 @@ assert pose_folder.is_dir(), f"Missing extracted annotation folder: {pose_folder
 </div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="k">for</span> <span class="n">camera_id</span> <span class="ow">in</span> <span class="n">panoptic</span><span class="o">.</span><span class="n">CAMERAS</span><span class="p">:</span>
     <span class="n">name</span> <span class="o">=</span> <span class="n">panoptic</span><span class="o">.</span><span class="n">video_name</span><span class="p">(</span><span class="n">camera_id</span><span class="p">)</span>
-    <span class="err">!</span><span class="n">curl</span> <span class="o">-</span><span class="n">sSfL</span> <span class="o">--</span><span class="n">retry</span> <span class="mi">5</span> <span class="o">-</span><span class="n">C</span> <span class="o">-</span> <span class="o">-</span><span class="n">o</span> <span class="s2">"</span><span class="si">{ROOT}</span><span class="s2">/hdVideos/</span><span class="si">{name}</span><span class="s2">"</span> <span class="s2">"</span><span class="si">{BASE_URL}</span><span class="s2">/videos/hd_shared_crf20/</span><span class="si">{name}</span><span class="s2">"</span>
+    <span class="n">video_path</span> <span class="o">=</span> <span class="n">ROOT</span> <span class="o">/</span> <span class="s2">"hdVideos"</span> <span class="o">/</span> <span class="n">name</span>
+    <span class="err">!</span><span class="n">curl</span> <span class="o">-</span><span class="n">sSfL</span> <span class="o">--</span><span class="n">retry</span> <span class="mi">5</span> <span class="o">-</span><span class="n">C</span> <span class="o">-</span> <span class="o">-</span><span class="n">o</span> <span class="s2">"</span><span class="si">{video_path}</span><span class="s2">"</span> <span class="s2">"</span><span class="si">{BASE_URL}</span><span class="s2">/videos/hd_shared_crf20/</span><span class="si">{name}</span><span class="s2">"</span>
+    <span class="n">digest</span> <span class="o">=</span> <span class="n">hashlib</span><span class="o">.</span><span class="n">sha256</span><span class="p">()</span>
+    <span class="k">with</span> <span class="n">video_path</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="s2">"rb"</span><span class="p">)</span> <span class="k">as</span> <span class="n">stream</span><span class="p">:</span>
+        <span class="k">while</span> <span class="n">chunk</span> <span class="o">:=</span> <span class="n">stream</span><span class="o">.</span><span class="n">read</span><span class="p">(</span><span class="mi">1</span> <span class="o">&lt;&lt;</span> <span class="mi">20</span><span class="p">):</span>
+            <span class="n">digest</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">chunk</span><span class="p">)</span>
+    <span class="n">actual</span> <span class="o">=</span> <span class="n">digest</span><span class="o">.</span><span class="n">hexdigest</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">actual</span> <span class="o">!=</span> <span class="n">VIDEO_SHA256</span><span class="p">[</span><span class="n">name</span><span class="p">]:</span>
+        <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">video_path</span><span class="si">}</span><span class="s2"> has SHA-256 </span><span class="si">{</span><span class="n">actual</span><span class="si">}</span><span class="s2">, expected </span><span class="si">{</span><span class="n">VIDEO_SHA256</span><span class="p">[</span><span class="n">name</span><span class="p">]</span><span class="si">}</span><span class="s2">; delete it and download again."</span>
+        <span class="p">)</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-7">for camera_id in panoptic.CAMERAS:
     name = panoptic.video_name(camera_id)
-    !curl -sSfL --retry 5 -C - -o "{ROOT}/hdVideos/{name}" "{BASE_URL}/videos/hd_shared_crf20/{name}"</div>
+    video_path = ROOT / "hdVideos" / name
+    !curl -sSfL --retry 5 -C - -o "{video_path}" "{BASE_URL}/videos/hd_shared_crf20/{name}"
+    digest = hashlib.sha256()
+    with video_path.open("rb") as stream:
+        while chunk := stream.read(1 &lt;&lt; 20):
+            digest.update(chunk)
+    actual = digest.hexdigest()
+    if actual != VIDEO_SHA256[name]:
+        raise RuntimeError(
+            f"{video_path} has SHA-256 {actual}, expected {VIDEO_SHA256[name]}; delete it and download again."
+        )</div>
 </div>
 </div>
 </div>
@@ -5757,7 +5791,7 @@ display(comparison)</div>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 10, 2026 15:41:48 UTC">2026-12-10 15:41:48</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 11, 2026 13:16:40 UTC">2026-12-11 13:16:40</span>
   </span>
 
     
