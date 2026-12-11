@@ -616,7 +616,7 @@ def _render_summary_cards(metadata: str, latest: WeeklyMetric | None) -> list[st
     else:
         description = (
             f"For week ending {latest.week_end.isoformat()}, RF-DETR had {latest.new_stars:+,} new GitHub stars "
-            f"and {latest.downloads:,} PyPI downloads."
+            f"({latest.stars_total:,} in total) and {latest.downloads:,} PyPI downloads."
         )
         start_label = latest.week_start.strftime("%b %d").replace(" 0", " ")
         end_label = latest.week_end.strftime("%b %d, %Y").replace(" 0", " ")

@@ -260,8 +260,8 @@ class TestTensorRTIntegrationCheck:
             exporter.check_environment()
 
 
-# Same reason as test_coreml.py's `_EXPORT_SEED`: the module-scoped fixture runs before the function-scoped
-# autouse seed reset.
+# Same reason as tests/export/coreml/test_ane.py's `_EXPORT_SEED`: the module-scoped fixture runs before the
+# function-scoped autouse seed reset.
 _EXPORT_SEED = 0
 
 

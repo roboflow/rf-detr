@@ -178,7 +178,8 @@ def encoder_key_shapes(encoder: str) -> dict[str, str]:
     """Build a released-size DINOv2 encoder on the meta device and return its key shapes.
 
     The meta device skips weight allocation and initialization, so building ``dinov2_windowed_base`` costs no
-    memory. Patch size 16 with 24 position encodings is the Nano/Small/Medium/Large detection geometry.
+    memory. Patch size 16 with 24 position encodings is the Nano detection geometry (Small, Medium and Large use 32,
+    36 and 44).
 
     Args:
         encoder: Encoder name, a key of :data:`ENCODER_CASES`.

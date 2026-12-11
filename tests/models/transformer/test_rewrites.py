@@ -6,8 +6,9 @@
 """Eligibility gates and custom autograd functions of the eager CUDA decoder rewrites in ``models/transformer.py``.
 
 Every rewrite must either reproduce the ops it replaces or step aside for the previous ops. These tests pin the cases
-where it must step aside, the autograd contract of the functions it runs instead, and that the production Nano model
-takes every rewrite with loss parity, including under CUDA-graph replay.
+where it must step aside, the autograd contract of the functions it runs instead, that the production Nano model takes
+every rewrite (also under CUDA-graph capture) with eager loss parity, and that the two autocast-only rewrites keep
+parity under CUDA-graph replay in a minimal module.
 """
 
 from __future__ import annotations
@@ -757,9 +758,9 @@ class TestEagerRewritesOnTheProductionModel:
         cast-once memory are training-only, and the last two need autocast (there is no cast to fold without it).
 
         The ``captured`` case drives the model through ``CudaGraphTrainingRunner`` (``cuda_graphs=True``) under bf16
-        autocast: a host-side index tensor or synchronisation in any rewrite fails the capture. The capture tests in
-        ``tests/training/optim/test_cuda_graph_step.py`` run without autocast and never reach the two autocast-only
-        rewrites.
+        autocast: a host-side index tensor or synchronisation in any rewrite fails the capture. The full-Nano capture
+        test in ``tests/training/optim/test_cuda_graph_step.py`` runs without autocast and never reaches the two
+        autocast-only rewrites, and its bf16 capture test uses a tiny model without any of these rewrites.
         """
         from rfdetr.training.cuda_graph_step import CudaGraphTrainingRunner
 
@@ -953,12 +954,13 @@ class TestEagerRewritesOnTheProductionModel:
     def test_autocast_only_rewrites_match_the_two_op_graph_under_cuda_graph_replay(self) -> None:
         """Captured and replayed on new inputs, ``_AddInDtype`` and ``_CastThenExpand`` keep the two-op graph's values.
 
-        The capture tests in ``tests/training/optim/test_cuda_graph_step.py`` run without autocast, and the production-
-        model capture case only checks that the loss is finite. Here a minimal module around the two autocast-only
-        rewrites is captured once and replayed twice on different inputs, each time against an eager run of the plain
-        two-op graph; a stale saved tensor or an aliased output buffer shows as an error of order one. bf16 capture and
-        eager pick different kernels, so the bound is a few percent of the norm rather than the fp32 ``1e-4`` of the
-        full-Nano fp32 test. Needs a GPU; written without one.
+        The full-Nano capture test in ``tests/training/optim/test_cuda_graph_step.py`` runs without autocast, its bf16
+        capture test uses a tiny model without these rewrites, and the production-model capture case only checks that
+        the loss is finite. Here a minimal module around the two autocast-only rewrites is captured once and replayed
+        twice on different inputs, each time against an eager run of the plain two-op graph; a stale saved tensor or an
+        aliased output buffer shows as an error of order one. bf16 capture and eager pick different kernels, so the
+        bound is a few percent of the norm rather than the fp32 ``1e-4`` of the full-Nano fp32 test. Needs a GPU;
+        written without one.
         """
         torch.manual_seed(0)
         reference = _AutocastRewriteBlock(rewrites=False).cuda().train()

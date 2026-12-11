@@ -1769,7 +1769,8 @@ class TestTFKerasCheck:
     """``_check_tf_keras_available`` passes an installed tf-keras; a missing one is covered in
     ``tests/export/api/test_validation.py``.
 
-    No CI job installs the ``[tflite]`` extra, so these stand in for the real package the check must not refuse.
+    The CPU test job does not install the ``[tflite]`` extra, so these stand in for the real package the check must not
+    refuse.
     """
 
     def test_installed_tf_keras_passes_without_being_imported(
