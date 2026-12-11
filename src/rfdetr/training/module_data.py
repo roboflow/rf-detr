@@ -700,14 +700,9 @@ class RFDETRDataModule(LightningDataModule):
     ) -> DataLoader[Any]:
         """Return the streaming loader for a WebDataset-backed split.
 
-        A shard-streaming dataset carries its own shard-to-worker split, so it takes no sampler and no
-        :class:`GradAccumAlignedDataset` wrapper; the fixed-length epoch that ``fixed_epoch`` requests is what plays
-        the alignment role there — floored to a whole number of *accumulation windows* (``batch_size *
-        grad_accum_steps``) for training, so PTL never fires the optimizer on a partial one
-        (https://github.com/Lightning-AI/pytorch-lightning/issues/19987), the same guarantee
-        :class:`GradAccumAlignedDataset` gives the map-style path. Collation, ``pin_memory`` and the worker knobs
-        stay the ones configured for every other loader, so the batch reaching ``on_after_batch_transfer`` is
-        indistinguishable from a map-style one.
+        The stream partitions its own samples across ranks and workers, without a sampler or a
+        :class:`GradAccumAlignedDataset` wrapper. Training uses only full accumulation windows; evaluation
+        drains whole shards. Both use the same collation and worker settings as the map-style loaders.
 
         Args:
             dataset: The streaming dataset to wrap.

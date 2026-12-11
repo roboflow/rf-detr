@@ -5,8 +5,8 @@
 # ------------------------------------------------------------------------
 """Tests for the WebDataset shard pack and streaming-load package.
 
-Cover the packer (standard library only), the shard index contract, epoch planning arithmetic, and — behind a ``skipif``
-decorator on the optional ``data`` extra — streaming, sizing and parity against the loose-file
+Cover the packer (standard library only), the shard index contract, epoch planning arithmetic, and — behind a
+``skipif`` decorator on the optional ``data`` extra — streaming, sizing and parity against the loose-file
 :class:`~rfdetr.datasets.coco.CocoDetection` the shards were packed from.
 """
 
@@ -17,7 +17,6 @@ import tarfile
 import types
 import warnings
 from collections.abc import Iterable
-from dataclasses import replace
 from io import BytesIO
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
@@ -42,8 +41,6 @@ from rfdetr.datasets.webdataset.index import (
     resolve_within,
 )
 from rfdetr.datasets.webdataset.load import (
-    SHARD_SKEW_RAISE_FRACTION,
-    SHARD_SKEW_WARN_FRACTION,
     WebDatasetDetection,
     _shard_url,
     build_webdataset,
@@ -51,13 +48,11 @@ from rfdetr.datasets.webdataset.load import (
     plan_samples_per_worker,
 )
 from rfdetr.datasets.webdataset.pack import _pack_generation, pack_coco_to_shards, tar_member_bytes
-from rfdetr.utilities.imports import _IS_MATPLOTLIB_INSTALLED, _IS_PYTORCH_LIGHTNING_INSTALLED, _IS_WEBDATASET_INSTALLED
+from rfdetr.utilities.imports import _IS_MATPLOTLIB_INSTALLED, _IS_PYTORCH_LIGHTNING_INSTALLED
 from rfdetr.utilities.tensors import make_collate_fn
+from tests._markers import _requires_webdataset
 from tests.datasets._memory import peak_traced_bytes
 
-_requires_webdataset = pytest.mark.skipif(
-    not _IS_WEBDATASET_INSTALLED, reason="webdataset not installed; skip streaming tests (optional `data` extra)"
-)
 _requires_pytorch_lightning = pytest.mark.skipif(
     not _IS_PYTORCH_LIGHTNING_INSTALLED, reason="pytorch_lightning not installed; skip DataModule tests"
 )
@@ -535,6 +530,54 @@ class TestPackCocoToShardsFailures:
         assert "injected publication failure" in str(exc_info.value)
         assert {path.name: path.read_bytes() for path in shard_dir.iterdir()} == before
 
+    def test_failed_repack_keeps_the_shards_an_unreadable_index_names(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A same-data re-pack that fails keeps every shard, even when the previous index cannot be read.
+
+        Regression test: a rejected index was treated as absent, so the identically named shards this run moved in
+        counted as new and the rollback deleted files that the still-present old index names.
+        """
+        image_dir, annotations = _build_coco_split(tmp_path, count=3)
+        shard_dir = tmp_path / "shards"
+        pack_coco_to_shards(image_dir, annotations, shard_dir, max_shard_bytes=1)
+        index_path = shard_dir / index_name("train")
+        payload = json.loads(index_path.read_text(encoding="utf-8"))
+        payload["num_samples"] += 1
+        index_path.write_text(json.dumps(payload), encoding="utf-8")
+        before = {path.name: path.read_bytes() for path in shard_dir.iterdir()}
+        real_replace = Path.replace
+
+        def fail_index_replace(path: Path, target: Path) -> Path:
+            """Fail the rename that publishes the index and pass every other rename through.
+
+            Examples:
+                >>> fail_index_replace(Path("shard"), Path("target"))  # doctest: +SKIP
+                Requires the enclosing pytest scenario.
+            """
+            if target.name == index_name("train"):
+                raise OSError("injected publication failure")
+            return real_replace(path, target)
+
+        monkeypatch.setattr(Path, "replace", fail_index_replace)
+        with pytest.raises(OSError, match="injected publication failure"):
+            pack_coco_to_shards(image_dir, annotations, shard_dir, max_shard_bytes=1)
+        assert {path.name: path.read_bytes() for path in shard_dir.iterdir()} == before
+
+    def test_repack_over_an_unreadable_index_warns_that_old_shards_stay(self, tmp_path: Path, capsys: Any) -> None:
+        """Re-packing over an index that cannot be read logs a warning naming it, since its shards are not removed."""
+        image_dir, annotations = _build_coco_split(tmp_path, count=2)
+        shard_dir = tmp_path / "shards"
+        pack_coco_to_shards(image_dir, annotations, shard_dir)
+        (shard_dir / index_name("train")).write_text("{not json", encoding="utf-8")
+        capsys.readouterr()
+
+        pack_coco_to_shards(image_dir, annotations, shard_dir)
+
+        log = capsys.readouterr().err
+        assert "Cannot read the previous shard index" in log
+        assert index_name("train") in log
+
 
 class TestShardIndex:
     """The index carries the label space so a reader never parses the source annotation file."""
@@ -655,12 +698,25 @@ class TestShardPathValidation:
         """
         shard_dir = _pack(tmp_path, count=2)
         payload = json.loads((shard_dir / index_name("train")).read_text(encoding="utf-8"))
-        payload["shards"] = ["../../escape.tar"]
+        payload["shards"][0] = "../../escape.tar"
         (shard_dir / index_name("train")).write_text(json.dumps(payload), encoding="utf-8")
         dataset = WebDatasetDetection(shard_dir, "train", transforms=None)
         with pytest.raises(ValueError) as exc_info:
             dataset._shard_urls()
         assert "resolves outside" in str(exc_info.value)
+
+    @_requires_webdataset
+    def test_range_reader_rejects_a_malicious_index_entry(self, tmp_path: Path) -> None:
+        """A planned epoch, which reads sample ranges, refuses a traversal shard entry instead of opening it."""
+        shard_dir = _pack(tmp_path, count=2)
+        payload = json.loads((shard_dir / index_name("train")).read_text(encoding="utf-8"))
+        payload["shards"][0] = "../../escape.tar"
+        (shard_dir / index_name("train")).write_text(json.dumps(payload), encoding="utf-8")
+        dataset = WebDatasetDetection(shard_dir, "train", transforms=None)
+        dataset.configure_distribution(rank=0, world_size=1)
+        dataset.configure_epoch(samples_per_worker=1, num_workers=1)
+        with pytest.raises(ValueError, match="resolves outside"):
+            list(dataset)
 
     def test_republish_cleanup_rejects_a_malicious_previous_index_entry(self, tmp_path: Path) -> None:
         """Re-packing a split refuses to delete a stale-shard entry that escapes the shard directory.
@@ -674,7 +730,7 @@ class TestShardPathValidation:
         pack_coco_to_shards(image_dir, annotations, shard_dir, split="train")
         index_path = shard_dir / index_name("train")
         payload = json.loads(index_path.read_text(encoding="utf-8"))
-        payload["shards"] = [*payload["shards"], "../escape.tar"]
+        payload["shards"][0] = "../escape.tar"
         index_path.write_text(json.dumps(payload), encoding="utf-8")
         with pytest.raises(ValueError) as exc_info:
             pack_coco_to_shards(image_dir, annotations, shard_dir, split="train")
@@ -1064,9 +1120,10 @@ class TestStreamingShuffle:
         Regression test for the root cause behind the PR's own reported 2-3x seed-to-seed accuracy variance:
         ``webdataset``'s ``nodesplitter``/``workersplitter`` run on the shard-URL list's existing order, *before* its
         own shard-order shuffler (verified against the pinned ``webdataset==1.0.2`` source), so leaving that list
-        unshuffled gave every worker the same fixed shard subset every epoch — only the order *within* that fixed subset
-        varied. The test above stays a partition either way (it would pass against the pre-fix code too), so it cannot
-        tell the two apart; this one checks the actual set one worker sees, which the pre-fix code could not change.
+        unshuffled gave every worker the same fixed shard subset every epoch — only the order *within* that fixed
+        subset varied. The test above stays a partition either way (it would pass against the pre-fix code too), so it
+        cannot tell the two apart; this one checks the actual set one worker sees, which the pre-fix code could not
+        change.
         """
         dataset = WebDatasetDetection(_pack(tmp_path, count=24), "train", transforms=None, shard_shuffle=4)
         monkeypatch.setattr(
@@ -1174,12 +1231,8 @@ class TestBuildWebdatasetLoader:
         with pytest.raises(TypeError):
             len(loader)
 
-    @pytest.mark.parametrize("fixed_epoch", [True, False])
-    def test_fewer_shards_than_ranks_is_rejected_on_both_paths(self, tmp_path: Path, fixed_epoch: bool) -> None:
-        """A rank with no shard never reaches the step function while the others do, which deadlocks DDP.
-
-        Evaluation used to skip this check, so only training was protected.
-        """
+    def test_evaluation_rejects_fewer_shards_than_ranks(self, tmp_path: Path) -> None:
+        """Whole-shard evaluation cannot leave a rank outside the collective step."""
         shard_dir = _pack(tmp_path, count=8)
         dataset = WebDatasetDetection(shard_dir, "train", transforms=None)
         shards = len(dataset.index.shards)
@@ -1189,10 +1242,19 @@ class TestBuildWebdatasetLoader:
                 batch_size=2,
                 collate_fn=_count_collate,
                 num_workers=1,
-                fixed_epoch=fixed_epoch,
+                fixed_epoch=False,
                 world_size=shards + 1,
             )
         assert "rank" in str(exc_info.value)
+
+    @pytest.mark.parametrize("rank", [-1, 2])
+    def test_rank_outside_the_world_size_is_rejected(self, tmp_path: Path, rank: int) -> None:
+        """A negative rank, or one equal to the world size, is refused when the loader is built."""
+        dataset = WebDatasetDetection(_pack(tmp_path, count=8), "train", transforms=None)
+        with pytest.raises(ValueError, match=f"rank={rank} is outside world_size=2"):
+            build_webdataset_loader(
+                dataset, batch_size=1, collate_fn=_count_collate, num_workers=0, rank=rank, world_size=2
+            )
 
     def test_explicit_world_size_and_rank_apply_without_env_vars(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1276,40 +1338,105 @@ class TestBuildWebdatasetLoader:
         assert rank1_worker0.isdisjoint(rank1_worker1)
         assert rank0_worker0 | rank0_worker1 | rank1_worker0 | rank1_worker1 == frozenset(range(1000, 1032))
 
-    def test_more_workers_than_shards_is_rejected_for_training(self, tmp_path: Path) -> None:
-        """Training with more workers than shards is rejected, since some worker would get none."""
-        image_dir, annotations = _build_coco_split(tmp_path, count=16)
-        shard_dir = tmp_path / "shards"
-        index = pack_coco_to_shards(image_dir, annotations, shard_dir, split="train")
-        dataset = WebDatasetDetection(shard_dir, "train", transforms=None)
-        with pytest.raises(ValueError) as exc_info:
-            build_webdataset_loader(
-                dataset, batch_size=2, collate_fn=_count_collate, num_workers=len(index.shards) + 1, world_size=1
+    def test_two_ranks_share_one_training_archive(self, tmp_path: Path) -> None:
+        """Five full batches per rank, despite one archive and two workers per rank."""
+        images, annotations = _build_coco_split(tmp_path, count=20)
+        folder = tmp_path / "shards"
+        pack_coco_to_shards(images, annotations, folder)
+        all_ids = []
+        for rank in range(2):
+            dataset = WebDatasetDetection(folder, "train", None, shard_shuffle=100, shuffle_buffer=4, seed=17)
+            loader = build_webdataset_loader(
+                dataset, batch_size=2, collate_fn=_id_collate, num_workers=2, rank=rank, world_size=2
             )
-        assert "cannot cover" in str(exc_info.value)
+            batches = list(loader)
+            assert len(loader) == len(batches) == 5
+            assert all(len(batch) == 2 for batch in batches)
+            all_ids.extend(image_id for batch in batches for image_id in batch)
+        assert sorted(all_ids) == list(range(1000, 1020))
 
-    @pytest.mark.parametrize(
-        ("num_workers", "expect_warning"),
-        [
-            # 48 shards over 7 workers is 7x6 + 6: the short worker is 12.5% under the average.
-            pytest.param(7, True, id="uneven-split-warns"),
-            # 48 shards over 8 workers is 6 each: nothing is short.
-            pytest.param(8, False, id="even-split-is-quiet"),
-        ],
-    )
-    def test_uneven_shard_split_is_reported(
-        self, tmp_path: Path, capsys: Any, num_workers: int, expect_warning: bool
+    @pytest.mark.parametrize("seek_points", [True, False])
+    def test_two_ranks_read_their_own_ranges_past_the_first_seek_stride(
+        self, tmp_path: Path, seek_points: bool
     ) -> None:
-        """A shard split leaving a worker short of the average warns; an even split stays quiet."""
-        image_dir, annotations = _build_coco_split(tmp_path, count=48)
-        shard_dir = tmp_path / "shards"
-        # One sample per shard, so the shard count is exactly 48 whatever the images weigh.
-        index = pack_coco_to_shards(image_dir, annotations, shard_dir, split="train", max_shard_bytes=1)
-        assert len(index.shards) == 48
-        dataset = WebDatasetDetection(shard_dir, "train", transforms=None)
+        """Two workers on each of two ranks read adjacent ranges of a 150-sample shard, with or without seek points."""
+        images, annotations = _build_coco_split(tmp_path, count=150)
+        folder = tmp_path / "shards"
+        packed = pack_coco_to_shards(images, annotations, folder)
+        assert packed.samples_per_shard == (150,)
+        assert len(packed.seek_offsets[0]) == 3
+        if not seek_points:
+            payload = packed.to_json()
+            del payload["seek_stride"], payload["seek_offsets"]
+            (folder / index_name("train")).write_text(json.dumps(payload), encoding="utf-8")
+        ids_per_rank = []
+        for rank in range(2):
+            dataset = WebDatasetDetection(folder, "train", None)
+            assert bool(dataset.index.seek_stride) is seek_points
+            loader = build_webdataset_loader(
+                dataset, batch_size=2, collate_fn=_id_collate, num_workers=2, rank=rank, world_size=2
+            )
+            ids_per_rank.append(sorted(image_id for batch in loader for image_id in batch))
+        # 37 batches of 2 per rank; rank 1 starts at sample 74, past the seek point at sample 64.
+        assert ids_per_rank == [list(range(1000, 1074)), list(range(1074, 1148))]
+
+    def test_training_workers_start_at_the_seek_point_not_the_start_of_the_shard(self, tmp_path: Path) -> None:
+        """Rank 1 still reads its whole range when every byte before its seek point is garbage.
+
+        Sample ids alone cannot tell a seeking reader from one that always parses from byte 0 and drops the samples
+        before its range, so the bytes only the second reader would touch are overwritten.
+        """
+        images, annotations = _build_coco_split(tmp_path, count=150)
+        folder = tmp_path / "shards"
+        packed = pack_coco_to_shards(images, annotations, folder)
+        with (folder / packed.shards[0]).open("r+b") as shard:
+            shard.write(b"\xff" * packed.seek_offsets[0][1])
+        dataset = WebDatasetDetection(folder, "train", None)
+        loader = build_webdataset_loader(
+            dataset, batch_size=2, collate_fn=_id_collate, num_workers=2, rank=1, world_size=2
+        )
+        assert sorted(image_id for batch in loader for image_id in batch) == list(range(1074, 1148))
+
+    def test_training_workers_with_no_batch_to_read_end_cleanly(self, tmp_path: Path) -> None:
+        """Two batches across four workers leave two workers idle, and the epoch still yields both batches."""
+        dataset = WebDatasetDetection(_pack(tmp_path, count=8), "train", transforms=None)
+        loader = build_webdataset_loader(dataset, batch_size=4, collate_fn=_id_collate, num_workers=4, world_size=1)
+        batches = list(loader)
+        assert dataset._worker_samples == (4, 4, 0, 0)
+        assert len(loader) == len(batches) == 2
+        assert sorted(image_id for batch in batches for image_id in batch) == list(range(1000, 1008))
+
+    def test_legacy_index_needs_a_shard_per_training_worker(self, tmp_path: Path) -> None:
+        """Without per-shard counts the reader cannot subdivide a single tar safely."""
+        images, annotations = _build_coco_split(tmp_path, count=16)
+        folder = tmp_path / "shards"
+        index = pack_coco_to_shards(images, annotations, folder)
+        legacy = ShardIndex(index.split, index.shards, index.num_samples, index.categories, (3, 9), "remap")
+        (folder / index_name("train")).write_text(json.dumps(legacy.to_json()), encoding="utf-8")
+        dataset = WebDatasetDetection(folder, "train", None)
+        with pytest.raises(ValueError, match="cannot cover"):
+            build_webdataset_loader(dataset, batch_size=2, collate_fn=_id_collate, num_workers=2)
+        loader = build_webdataset_loader(dataset, batch_size=2, collate_fn=_id_collate, num_workers=0)
+        assert sorted(image_id for batch in loader for image_id in batch) == list(range(1000, 1016))
+
+    def test_legacy_index_rejects_a_badly_skewed_shard_assignment(self, tmp_path: Path) -> None:
+        """Three whole shards over two workers leave one worker 33% short of the average, which is refused."""
+        dataset = WebDatasetDetection(_pack(tmp_path, count=4), "train", transforms=None)
+        dataset.index = ShardIndex("train", ("a.tar", "b.tar", "c.tar"), 100, (), (), "raw")
+        with pytest.raises(ValueError, match="33% fewer shards than average"):
+            build_webdataset_loader(dataset, batch_size=1, collate_fn=_count_collate, num_workers=2, world_size=1)
+
+    @pytest.mark.parametrize(("shard_count", "expect_warning"), [(5, True), (4, False)])
+    def test_legacy_index_warns_only_about_an_uneven_shard_assignment(
+        self, tmp_path: Path, capsys: Any, shard_count: int, expect_warning: bool
+    ) -> None:
+        """Five whole shards over two workers warn about a 20% shortfall; four split evenly and stay quiet."""
+        dataset = WebDatasetDetection(_pack(tmp_path, count=4), "train", transforms=None)
+        shards = tuple(f"{position}.tar" for position in range(shard_count))
+        dataset.index = ShardIndex("train", shards, 100, (), (), "raw")
         capsys.readouterr()
-        build_webdataset_loader(dataset, batch_size=2, collate_fn=_count_collate, num_workers=num_workers, world_size=1)
-        assert ("fewer samples than the epoch asks" in capsys.readouterr().err) is expect_warning
+        build_webdataset_loader(dataset, batch_size=1, collate_fn=_count_collate, num_workers=2, world_size=1)
+        assert ("fewer shards than average" in capsys.readouterr().err) is expect_warning
 
     @pytest.mark.parametrize(
         ("batch_size", "expect_warning"),
@@ -1323,64 +1450,23 @@ class TestBuildWebdatasetLoader:
     def test_epoch_floor_loss_is_reported(
         self, tmp_path: Path, capsys: Any, batch_size: int, expect_warning: bool
     ) -> None:
-        """Flooring the fixed epoch to a whole accumulation window can silently drop a chunk of the split.
-
-        Regression test: unlike the map-style loader (which pads to the same boundary),
-        plan_samples_per_worker floors, so a split not already an exact multiple of
-        batch_size * grad_accum_steps * slots is never seen in full, every epoch, with no warning before this.
-        """
+        """Report the fraction of the split excluded by the incomplete optimizer window."""
         dataset = WebDatasetDetection(_pack(tmp_path, count=24, subdir="ep"), "train", transforms=None)
         capsys.readouterr()
         build_webdataset_loader(dataset, batch_size=batch_size, collate_fn=_count_collate, num_workers=2, world_size=1)
         assert ("never seen this epoch" in capsys.readouterr().err) is expect_warning
 
-    def test_skew_warning_uses_real_per_shard_counts_not_shard_count_alone(self, tmp_path: Path, capsys: Any) -> None:
-        """Regression test: shards are cut by byte size, so a count-only estimate can miss a real skew entirely.
-
-        Two shards split evenly by *count* (one per worker) would score 0% deficit under a shard-count-only estimate,
-        yet here one shard carries 60% of the samples (20% worse than average): the real per-shard counts the packer now
-        records have to be what drives the warning. Deficit stays below SHARD_SKEW_RAISE_FRACTION on purpose, so this
-        exercises the warning path, not the raise path below.
-        """
-        dataset = WebDatasetDetection(_pack(tmp_path, count=4), "train", transforms=None)
-        dataset.index = replace(
-            dataset.index, shards=("a.tar", "b.tar"), num_samples=1000, samples_per_shard=(600, 400)
-        )
-        capsys.readouterr()
-        build_webdataset_loader(dataset, batch_size=1, collate_fn=_count_collate, num_workers=2, world_size=1)
-        assert "fewer samples than the epoch asks" in capsys.readouterr().err
-
-    def test_extreme_shard_skew_raises_instead_of_warning(self, tmp_path: Path) -> None:
-        """A skew far past the warning threshold raises instead of logging a line nobody watches live.
-
-        Every degradation mode this loader can measure is otherwise silent past a warning in a training log; a 98%/2%
-        split is not a tuning nuisance worth a log line, it is close enough to one worker seeing almost none of its
-        assigned share that failing fast is cheaper than discovering it from a degraded metric hours into a run.
-        """
-        dataset = WebDatasetDetection(_pack(tmp_path, count=4), "train", transforms=None)
-        dataset.index = replace(dataset.index, shards=("a.tar", "b.tar"), num_samples=1000, samples_per_shard=(980, 20))
-        with pytest.raises(ValueError) as exc_info:
-            build_webdataset_loader(dataset, batch_size=1, collate_fn=_count_collate, num_workers=2, world_size=1)
-        assert "no longer a tuning nuisance" in str(exc_info.value)
-
-    def test_shuffled_skew_is_checked_again_on_each_epoch(self, tmp_path: Path) -> None:
-        """A balanced first permutation must not mask an unsafe assignment in a later epoch."""
-        dataset = WebDatasetDetection(_pack(tmp_path, count=4), "train", transforms=None, shard_shuffle=4, seed=0)
-        dataset.index = replace(dataset.index, num_samples=200, samples_per_shard=(90, 90, 10, 10))
-        build_webdataset_loader(dataset, batch_size=1, collate_fn=_count_collate, num_workers=0, world_size=2, rank=0)
-        # Seed 0 assigns (100, 100); seed 1 assigns (20, 180). Validate before opening any shard.
-        iter(dataset)
-        with pytest.raises(ValueError) as exc_info:
-            iter(dataset)
-        assert "no longer a tuning nuisance" in str(exc_info.value)
-
-    def test_shuffled_balanced_assignment_ignores_packing_order_skew(self, tmp_path: Path) -> None:
-        """An unsafe packing order must not reject a safe shuffled assignment."""
-        dataset = WebDatasetDetection(_pack(tmp_path, count=4), "train", transforms=None, shard_shuffle=4, seed=1)
-        dataset.index = replace(dataset.index, num_samples=200, samples_per_shard=(90, 10, 90, 10))
-        build_webdataset_loader(dataset, batch_size=1, collate_fn=_count_collate, num_workers=0, world_size=2, rank=0)
-        # Seed 1 assigns (100, 100), although packing-order totals are (180, 20).
-        iter(dataset)
+    @pytest.mark.parametrize("shuffle", [False, True])
+    def test_short_final_shard_does_not_repeat_or_drop_images(self, tmp_path: Path, shuffle: bool) -> None:
+        """Training used to give ten samples to each worker by reading two from the short shard twice."""
+        images, annotations = _build_coco_split(tmp_path, count=20, extension="bmp")
+        folder = tmp_path / "shards"
+        sample_bytes = tar_member_bytes((images / "img_0000.bmp").stat().st_size) + tar_member_bytes(1)
+        index = pack_coco_to_shards(images, annotations, folder, max_shard_bytes=12 * sample_bytes)
+        assert index.samples_per_shard == (12, 8)
+        dataset = WebDatasetDetection(folder, "train", None, shard_shuffle=100 if shuffle else 0, seed=17)
+        loader = build_webdataset_loader(dataset, batch_size=1, collate_fn=_id_collate, num_workers=2)
+        assert sorted(image_id for batch in loader for image_id in batch) == list(range(1000, 1020))
 
     def test_epoch_plan_is_logged_unconditionally(self, tmp_path: Path, capsys: Any) -> None:
         """The planned-vs-total sample count is always logged at INFO, not only when something looks wrong.
@@ -1393,10 +1479,6 @@ class TestBuildWebdatasetLoader:
         capsys.readouterr()
         build_webdataset_loader(dataset, batch_size=1, collate_fn=_count_collate, num_workers=1, world_size=1)
         assert "fixed training epoch plans" in capsys.readouterr().out
-
-    def test_skew_threshold_is_a_fraction(self) -> None:
-        """The warn fraction is positive and below the raise fraction, which is below one."""
-        assert 0.0 < SHARD_SKEW_WARN_FRACTION < SHARD_SKEW_RAISE_FRACTION < 1.0
 
     @pytest.mark.parametrize(
         ("samples_per_shard", "expect_warning"),
@@ -1413,11 +1495,8 @@ class TestBuildWebdatasetLoader:
         That mismatch is the follow-on deadlock risk the fewer-shards-than-ranks check alone does not cover.
         """
         dataset = WebDatasetDetection(_pack(tmp_path, count=4), "train", transforms=None)
-        dataset.index = replace(
-            dataset.index,
-            shards=("a.tar", "b.tar"),
-            num_samples=sum(samples_per_shard),
-            samples_per_shard=samples_per_shard,
+        dataset.index = ShardIndex(
+            "train", ("a.tar", "b.tar"), sum(samples_per_shard), (), (), "raw", samples_per_shard
         )
         capsys.readouterr()
         build_webdataset_loader(

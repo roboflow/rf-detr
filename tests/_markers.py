@@ -37,6 +37,7 @@ from rfdetr.utilities.imports import (
     _IS_TORCH_XLA_INSTALLED,
     _IS_UFCOCO_INSTALLED,
     _IS_VERNIER_INSTALLED,
+    _IS_WEBDATASET_INSTALLED,
 )
 
 #: Skip a test node that invokes CPU-backend `torch.compile` (Inductor codegen). Windows CI runners
@@ -127,6 +128,11 @@ _requires_kornia = pytest.mark.skipif(not _IS_KORNIA_INSTALLED, reason="kornia n
 
 #: Skip a test node that needs OpenCV (``cv2``, the ``stream`` extra).
 _requires_opencv = pytest.mark.skipif(not _IS_OPENCV_INSTALLED, reason="opencv not installed")
+
+#: Skip a test node that reads WebDataset shards, which needs ``webdataset`` (the ``data`` extra).
+_requires_webdataset = pytest.mark.skipif(
+    not _IS_WEBDATASET_INSTALLED, reason="webdataset not installed (optional `data` extra)"
+)
 
 #: Skip a test node that decodes JPEG files through ``simplejpeg`` (the ``train`` extra); Pillow decodes without it.
 _requires_simplejpeg = pytest.mark.skipif(not _IS_SIMPLEJPEG_INSTALLED, reason="simplejpeg is not installed")

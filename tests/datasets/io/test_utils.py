@@ -37,9 +37,8 @@ from rfdetr.datasets.io_utils import (
 from rfdetr.datasets.o365 import O365_MAX_IMAGE_PIXELS
 from rfdetr.datasets.webdataset.load import WebDatasetDetection
 from rfdetr.datasets.webdataset.pack import pack_coco_to_shards
-from rfdetr.utilities.imports import _IS_WEBDATASET_INSTALLED
 from tests._exif import exif_with_distant_orientation, move_exif_after_pixels
-from tests._markers import _requires_simplejpeg
+from tests._markers import _requires_simplejpeg, _requires_webdataset
 from tests._oriented_photo import write_oriented_photo, write_turned_tiff
 from tests.datasets._memory import peak_traced_bytes
 
@@ -1079,9 +1078,6 @@ class TestCocoDetectionExifOrientation:
         x1, y1, x2, y2 = (int(value) for value in target["boxes"][0].tolist())
         assert image.size == (160, 100)
         assert np.asarray(image.convert("L"))[y1:y2, x1:x2].min() > 128
-
-
-_requires_webdataset = pytest.mark.skipif(not _IS_WEBDATASET_INSTALLED, reason="webdataset is not installed")
 
 
 #: Part of the warning for boxes that fit a quarter-turned photo only as its file stores the pixels.
