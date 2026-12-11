@@ -611,7 +611,8 @@ jobs:
           - os: "windows-latest"
             python-version: "3.12"
             extras: "tensorrt"
-          # The matcher's solver on Linux arm64, where torch-hungarian installs without its Triton backend.
+          # The matcher's solver (torch-hungarian) on Linux arm64. With no GPU it runs its SciPy backend. The matcher
+          # tests load no pretrained weights, so this job restores no weights cache.
           - os: "ubuntu-24.04-arm"
             python-version: "3.12"
             extras: "train"
