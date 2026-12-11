@@ -64,6 +64,26 @@ def _state(
     return update_weekly_metrics.MetricsState(repository=repository, package=package, history=tuple(history))
 
 
+def _bars(svg: str) -> list[tuple[float, float, str]]:
+    """Read each chart bar of ``svg`` as ``(left, width, fill)``, in document order.
+
+    Only the weekly bars carry ``rx="4"``; summary cards (``rx="10"``) and legend swatches (``rx="2"``) are skipped.
+
+    Examples:
+        >>> _bars('<rect x="827.0" y="1.0" width="22.0" height="5.0" rx="4" fill="#b8860b"/>\\n<rect rx="2"/>')
+        [(827.0, 22.0, '#b8860b')]
+    """
+    bars = []
+    for line in svg.splitlines():
+        if 'rx="4"' not in line:
+            continue
+        left = float(line.split(' x="')[1].split('"')[0])
+        width = float(line.split('width="')[1].split('"')[0])
+        fill = line.split('fill="')[1].split('"')[0]
+        bars.append((left, width, fill))
+    return bars
+
+
 def _body_response(body: bytes) -> MagicMock:
     """Build a urlopen stand-in whose context-managed ``read`` returns ``body``.
 
@@ -558,27 +578,49 @@ class TestSvgRendering:
 
         assert changes == [None, 9, None, None]
 
+    def test_used_by_change_is_unknown_across_gap_with_readings_on_both_sides(self) -> None:
+        """Readings on both sides of a missing week give no change for the week after the gap."""
+        first, second, after_gap = (
+            _metric(date(2026, 8, 3), 100, None, 1, used_by=200),
+            _metric(date(2026, 8, 10), 110, 10, 1, used_by=209),
+            _metric(date(2026, 8, 31), 130, None, 1, used_by=215),
+        )
+
+        changes = update_weekly_metrics.used_by_changes([first, second, after_gap])
+
+        assert changes == [None, 9, None]
+
     def test_used_by_bars_sit_beside_star_bars_in_their_own_colour(self) -> None:
-        """Once a used-by change exists, its week draws a gold and a purple bar and the legend names both."""
+        """Once a used-by change exists, its week draws a gold and a purple bar side by side around the week centre.
+
+        The legend names both series. The gold bar ends left of where the purple one starts, and the two bars sit
+        symmetrically around the centre of their week, the second of the two displayed weeks.
+        """
         state = _state(
             _metric(date(2026, 8, 10), stars_total=12_000, new_stars=None, downloads=70_000, used_by=200),
             _metric(date(2026, 8, 17), stars_total=12_125, new_stars=125, downloads=80_000, used_by=209),
         )
 
         svg = update_weekly_metrics.render_svg(state, window_weeks=12)
+        (star_left, star_width, star_fill), (used_left, used_width, used_fill) = _bars(svg)
+        week_centre = update_weekly_metrics.PLOT_LEFT + 1.5 * update_weekly_metrics.PLOT_WIDTH / 2
 
-        assert svg.count(f'rx="4" fill="{update_weekly_metrics.STARS_COLOR}"/>') == 1
-        assert svg.count(f'rx="4" fill="{update_weekly_metrics.USED_BY_COLOR}"/>') == 1
+        assert (star_fill, used_fill) == (update_weekly_metrics.STARS_COLOR, update_weekly_metrics.USED_BY_COLOR)
+        assert star_left + star_width <= used_left
+        assert (star_left + star_width / 2 + used_left + used_width / 2) / 2 == pytest.approx(week_centre, abs=0.1)
         assert "NEW USED BY" in svg
         assert "New used-by repos" in svg
 
     def test_chart_without_used_by_change_keeps_a_single_centred_star_bar(self) -> None:
-        """With one used-by reading there is no change to draw, so no purple bar and no extra legend entry."""
+        """With one used-by reading there is no change to draw: one gold bar centred on its week, no extra legend."""
         state = _state(_metric(date(2026, 8, 17), stars_total=12_125, new_stars=125, downloads=80_000, used_by=209))
 
         svg = update_weekly_metrics.render_svg(state, window_weeks=12)
+        [(star_left, star_width, star_fill)] = _bars(svg)
+        week_centre = update_weekly_metrics.PLOT_LEFT + 0.5 * update_weekly_metrics.PLOT_WIDTH
 
-        assert f'rx="4" fill="{update_weekly_metrics.USED_BY_COLOR}"' not in svg
+        assert star_fill == update_weekly_metrics.STARS_COLOR
+        assert star_left + star_width / 2 == pytest.approx(week_centre, abs=0.1)
         assert "NEW USED BY" not in svg
         assert "New used-by repos" not in svg
 
@@ -614,6 +656,19 @@ class TestSvgRendering:
         assert "114,513 PyPI downloads" in svg
         assert '"downloads":114513' in svg
         assert update_weekly_metrics.parse_state(svg, "roboflow/rf-detr", "rfdetr") == state
+
+    def test_description_gives_star_total_with_weekly_star_change(self) -> None:
+        """The accessible description of a week with a star change also states the cumulative star count, in full."""
+        state = _state(
+            _metric(date(2026, 8, 17), stars_total=10_000, new_stars=None, downloads=90_000),
+            _metric(date(2026, 8, 24), stars_total=10_135, new_stars=135, downloads=114_513),
+        )
+
+        svg = update_weekly_metrics.render_svg(state, window_weeks=12)
+        description = svg.split('<desc id="description">')[1].split("</desc>")[0]
+
+        assert "+135 new GitHub stars" in description
+        assert "10,135" in description
 
 
 class TestFetchJson:

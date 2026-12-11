@@ -61,7 +61,7 @@ This produces `output/rfdetr-seg-medium_xnnpack.pte` — the file is named after
 
     This is the ExecuTorch delegate — `format="executorch", backend="coreml"` — which produces a `.pte` file for the ExecuTorch runtime. It is distinct from `format="coreml"`, which produces a native `.mlpackage` directly (no ExecuTorch runtime involved); see [Native CoreML Export](coreml.md).
 
-The `"coreml"` backend targets Apple devices (iPhone, iPad, Mac) and runs in fp16 on the Neural Engine. It requires `coremltools`, which is **not** included in the `rfdetr[executorch]` extra — install it separately:
+The `"coreml"` backend targets Apple devices (iPhone, iPad, Mac) and runs in fp16 on the Neural Engine. It requires `coremltools`. On macOS and Linux x86-64 below Python 3.14, `executorch` 1.5 (the version `rfdetr[executorch]` installs) depends on `coremltools` 9.0, so the extra brings it; elsewhere, install it separately:
 
 ```bash
 pip install coremltools
