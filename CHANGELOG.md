@@ -32,7 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - When eligible classes have no valid per-class AP, the console summary heads the gated column `mAP all (no valid AP)` instead of `mAP all (N≥k unmet)`, which blamed a support floor that was met. The matching warning no longer guesses "no detections?".
 
-- Resuming from a checkpoint whose recorded `lr_vit_layer_decay` or `lr_component_decay` the config now refuses (a decay of `0` or below, accepted before 1.13) raises a `ValueError` naming the setting, instead of training with zero or negative encoder learning rates. Pass the setting explicitly when resuming to replace the recorded value.
+- Resuming from a checkpoint whose recorded `lr_vit_layer_decay` or `lr_component_decay` the config now refuses (an `lr_vit_layer_decay` of `0` or below, or a negative `lr_component_decay`, both accepted before 1.13) raises a `ValueError` naming the setting, instead of training with zero or negative encoder learning rates. Pass the setting explicitly when resuming to replace the recorded value.
 
 - When every validation epoch of a run falls inside `skip_best_epochs`, `BestModelCallback` keeps an existing `checkpoint_best_ema.pth` instead of overwriting it with the final EMA weights, and promotes no `checkpoint_best_total.pth` (so the end-of-fit test is skipped with a warning), as the regular track already did. A resumed run could lose the best EMA checkpoint of its earlier epochs this way. A run with an eligible epoch that scored zero still backfills and promotes its final EMA weights.
 
@@ -82,6 +82,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - A background-first keypoint model whose class names are stored one per slot, as training without `class_names` writes them (such as `['', 'person']` for `[0, 17]`), labels its predictions with the right names. The list was read as one name per class with keypoints, so a person was labelled with the empty name of the background slot, or with the name of a box-only class.
 
+- A background-first keypoint model with more classes than its schema lists, and one name per class (such as `['box', 'person', 'dog']` for `[0, 17]`), labels every class by its position. The list was read as names for the classes with keypoints only, so predictions came back as `{1: 'box'}`.
+
 - Re-exporting to the same filename no longer leaves the earlier export's `<artifact>.rfdetr.json` behind when the new metadata cannot be captured or published, so loading with `RFDETRInference(..., metadata=...)` works instead of failing with "Metadata digest does not match artifact".
 
 - `RFDETR.export(format="tensorrt", trt_hardware_compatibility="ampere_plus")` checks the GPU the model is on, not the current CUDA device, so a host with mixed GPUs is no longer refused, or accepted, for the wrong GPU.
@@ -89,6 +91,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `RFDETR.export(format="executorch", backend="tensorrt")` refuses a GPU older than Ampere (compute capability below 8.0) before the forward pass, instead of failing inside the TensorRT engine build.
 
 - The ONNX CPU runtime falls back to `os.cpu_count()` when the process affinity query fails, instead of failing to load.
+
+- With `RFDETRInference.predict(..., tta=TTAConfig(...))`, a query that boxes only the padding around a view no longer takes one of the `num_select` slots of that view. Such a box was dropped after the selection, so a real object ranked below it lost that view's vote and could be missed.
 
 ## [1.13.1] — 2026-12-08
 

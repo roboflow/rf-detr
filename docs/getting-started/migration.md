@@ -32,6 +32,22 @@ Without the required packages, the two backbone cases raise an `ImportError` wit
 
 The DINOv2 backbone classes in `rfdetr.models.backbone.dinov2_with_windowed_attn` are now plain `torch.nn.Module` subclasses. `from_pretrained`, `save_pretrained`, `push_to_hub` and `isinstance` checks against `transformers` classes no longer apply to them, and their outputs are dataclasses read by attribute, not by index.
 
+#### DINOv2 backbones accept only `"gelu"` as an activation name
+
+A `hidden_act` string other than `"gelu"`, such as `"relu"`, `"selu"` or `"gelu_new"`, now raises a `ValueError` when the backbone is built. RF-DETR's own models use `"gelu"`, so this affects only code that builds a `WindowedDinov2WithRegistersConfig` itself. Pass the function instead; for `"gelu_new"` that is `torch.nn.GELU(approximate="tanh")`.
+
+```python
+import torch
+
+from rfdetr.models.backbone.dinov2_with_windowed_attn import WindowedDinov2WithRegistersConfig
+
+# Before (raises ValueError in 1.13)
+# config = WindowedDinov2WithRegistersConfig(hidden_act="relu")
+
+# After
+config = WindowedDinov2WithRegistersConfig(hidden_act=torch.nn.functional.relu)
+```
+
 #### Photos with an orientation tag are read upright
 
 Training, validation, `predict()` on a path or URL, INT8 calibration, the export sample image and the export benchmark and COCO scoring helpers now turn a tagged photo upright, as image viewers and annotation tools show it. A PIL image passed to `predict()` keeps the caller's pixel order. Untagged files decode as before.
@@ -184,6 +200,24 @@ saved["train_config"].pop("eval_ema_only", None)
 train_config = TrainConfig(**saved["train_config"])
 ```
 
+#### Unused DINOv2 classes and methods are removed
+
+`WindowedDinov2WithRegistersForImageClassification` and the head-pruning methods of the DINOv2 backbone classes are gone, with no replacement.
+
+#### `numpy.complex_` is no longer restored
+
+`import rfdetr` used to add the `numpy.complex_` alias back on NumPy 2. Use `numpy.complex128`:
+
+```python
+import numpy as np
+
+# Before (worked on NumPy 2 only after `import rfdetr`)
+# value = np.complex_(1)
+
+# After
+value = np.complex128(1)
+```
+
 ### Deprecated in v1.13 → Remove in v1.16
 
 !!! note "Deprecated: unused ViT decay helpers"
@@ -199,6 +233,7 @@ Update any pin in your environment that conflicts with these requirements:
 | Install              | 1.12                                  | 1.13                                        |
 | -------------------- | ------------------------------------- | ------------------------------------------- |
 | `rfdetr`             | no direct Pillow requirement          | `pillow>=11.0`                              |
+| `rfdetr` (≥ 1.13.1)  | `pyDeprecate>=0.9,<0.10`              | `pyDeprecate>=0.12,<0.17`                   |
 | `rfdetr[executorch]` | `executorch>=1.3,<1.4`, Python \<3.14 | `executorch>=1.5,<1.6`, `torch>=2.14,<2.16` |
 | `rfdetr[tensorrt]`   | `tensorrt>=8.6.1`                     | `tensorrt>=8.6.1,<11.5`                     |
 | `rfdetr[train]`      | `torch-hungarian==0.1.0rc0`           | `torch-hungarian>=0.1.0,<0.2.0`             |
