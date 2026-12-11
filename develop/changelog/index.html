@@ -3328,7 +3328,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>When eligible classes have no valid per-class AP, the console summary heads the gated column <code>mAP all (no valid AP)</code> instead of <code>mAP all (N≥k unmet)</code>, which blamed a support floor that was met. The matching warning no longer guesses "no detections?".</p>
 </li>
 <li>
-<p>Resuming from a checkpoint whose recorded <code>lr_vit_layer_decay</code> or <code>lr_component_decay</code> the config now refuses (a decay of <code>0</code> or below, accepted before 1.13) raises a <code>ValueError</code> naming the setting, instead of training with zero or negative encoder learning rates. Pass the setting explicitly when resuming to replace the recorded value.</p>
+<p>Resuming from a checkpoint whose recorded <code>lr_vit_layer_decay</code> or <code>lr_component_decay</code> the config now refuses (an <code>lr_vit_layer_decay</code> of <code>0</code> or below, or a negative <code>lr_component_decay</code>, both accepted before 1.13) raises a <code>ValueError</code> naming the setting, instead of training with zero or negative encoder learning rates. Pass the setting explicitly when resuming to replace the recorded value.</p>
 </li>
 <li>
 <p>When every validation epoch of a run falls inside <code>skip_best_epochs</code>, <code>BestModelCallback</code> keeps an existing <code>checkpoint_best_ema.pth</code> instead of overwriting it with the final EMA weights, and promotes no <code>checkpoint_best_total.pth</code> (so the end-of-fit test is skipped with a warning), as the regular track already did. A resumed run could lose the best EMA checkpoint of its earlier epochs this way. A run with an eligible epoch that scored zero still backfills and promotes its final EMA weights.</p>
@@ -3403,6 +3403,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>A background-first keypoint model whose class names are stored one per slot, as training without <code>class_names</code> writes them (such as <code>['', 'person']</code> for <code>[0, 17]</code>), labels its predictions with the right names. The list was read as one name per class with keypoints, so a person was labelled with the empty name of the background slot, or with the name of a box-only class.</p>
 </li>
 <li>
+<p>A background-first keypoint model with more classes than its schema lists, and one name per class (such as <code>['box', 'person', 'dog']</code> for <code>[0, 17]</code>), labels every class by its position. The list was read as names for the classes with keypoints only, so predictions came back as <code>{1: 'box'}</code>.</p>
+</li>
+<li>
 <p>Re-exporting to the same filename no longer leaves the earlier export's <code>&lt;artifact&gt;.rfdetr.json</code> behind when the new metadata cannot be captured or published, so loading with <code>RFDETRInference(..., metadata=...)</code> works instead of failing with "Metadata digest does not match artifact".</p>
 </li>
 <li>
@@ -3413,6 +3416,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
 <li>
 <p>The ONNX CPU runtime falls back to <code>os.cpu_count()</code> when the process affinity query fails, instead of failing to load.</p>
+</li>
+<li>
+<p>With <code>RFDETRInference.predict(..., tta=TTAConfig(...))</code>, a query that boxes only the padding around a view no longer takes one of the <code>num_select</code> slots of that view. Such a box was dropped after the selection, so a real object ranked below it lost that view's vote and could be missed.</p>
 </li>
 </ul>
 <h2 id="1131-2026-12-08">[1.13.1] — 2026-12-08<a class="headerlink" href="#1131-2026-12-08" title="Permanent link">&para;</a></h2>

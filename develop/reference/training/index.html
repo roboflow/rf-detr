@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-11-19T16:45:47">
+  <meta property="article:modified_time" content="2026-12-11T09:07:53">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-11-19T16:45:47",
+    "dateModified": "2026-12-11T09:07:53",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3604,6 +3604,34 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
         
           <li class="md-nav__item">
+  <a href="#rfdetr.training.module_data.RFDETRDataModule.build_train_sampler" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;build_train_sampler
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label=" build_train_sampler">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#rfdetr.training.module_data.RFDETRDataModule.build_train_sampler(dataset)" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;dataset
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#rfdetr.training.module_data.RFDETRDataModule.train_dataloader" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5613,6 +5641,34 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;stage
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#rfdetr.training.module_data.RFDETRDataModule.build_train_sampler" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;build_train_sampler
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label=" build_train_sampler">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#rfdetr.training.module_data.RFDETRDataModule.build_train_sampler(dataset)" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;dataset
       
     </span>
   </a>
@@ -8018,6 +8074,121 @@ dataset is only constructed once even if <code>setup</code> is called multiple t
       </tbody>
     </table>
 
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="rfdetr.training.module_data.RFDETRDataModule.build_train_sampler" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code>            <code class="highlight language-python"><span class="n">build_train_sampler</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span></code>
+
+<a href="#rfdetr.training.module_data.RFDETRDataModule.build_train_sampler" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Return a custom training batch sampler, or <code>None</code> to use the default sampling strategy.</p>
+<p>Override this hook to plug in a batch sampler such as
+:class:<code>~rfdetr.datasets.multi_source.WeightedMultiSourceBatchSampler</code> without reimplementing
+:meth:<code>train_dataloader</code>. When this returns a sampler, <code>train_dataloader</code> passes it as the
+DataLoader's <code>batch_sampler</code> and keeps every other DataLoader kwarg from the base configuration
+(<code>num_workers</code>, <code>pin_memory</code>, <code>persistent_workers</code>, <code>prefetch_factor</code>, <code>worker_init_fn</code>, and the
+training <code>collate_fn</code>, which pads targets to <code>TrainConfig.pad_targets_to</code>) — only the batching strategy
+changes. The default <code>batch_size</code>/<code>shuffle</code>/
+<code>drop_last</code>/small-dataset replacement-sampler logic and the :class:<code>GradAccumAlignedDataset</code>
+padding wrapper are all skipped in that case, since a batch sampler already fully owns which
+indices make up each batch and <code>GradAccumAlignedDataset</code> only pads a length that a custom batch
+sampler never consults.</p>
+<p>That skip transfers one responsibility to the sampler: keeping its epoch a whole number of
+gradient-accumulation windows. Padding is how the default path stops PTL firing the optimizer on a short
+final window (Lightning-AI/pytorch-lightning#19987), and it cannot reach a batch sampler. A returned
+sampler whose length is not a multiple of <code>grad_accum_steps</code> is warned about, not rejected;
+:class:<code>~rfdetr.datasets.multi_source.WeightedMultiSourceBatchSampler</code> takes
+<code>batch_multiple=grad_accum_steps</code> to satisfy it.</p>
+<p>A returned sampler is responsible for its own DDP sharding (for example via <code>num_replicas</code>/
+<code>rank</code> constructor arguments), so a distributed run must be started with
+<code>Trainer(use_distributed_sampler=False)</code>. Otherwise Lightning tries to rebuild the batch sampler
+around its own <code>DistributedSampler</code> and fails with a bare <code>TypeError</code> about missing <code>__init__</code>
+arguments; :meth:<code>train_dataloader</code> raises a <code>RuntimeError</code> naming the fix before that happens.</p>
+<p>:meth:<code>train_dataloader</code> also stores the returned sampler on the public <code>self.train_batch_sampler</code>
+attribute, and :meth:<code>RFDETRModelModule.on_train_epoch_start
+&lt;rfdetr.training.module_model.RFDETRModelModule.on_train_epoch_start&gt;</code> forwards the current epoch to
+it every epoch when it exposes <code>set_epoch</code>. PTL never calls epoch hooks on a <code>LightningDataModule</code>
+itself (only <code>setup</code>/<code>teardown</code>/<code>on_exception</code>/<code>state_dict</code>/<code>prepare_data</code> are forwarded), so
+without this bridge a sampler's seeded per-epoch reshuffle would silently stay fixed for the whole run.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+<h4 id="rfdetr.training.module_data.RFDETRDataModule.build_train_sampler(dataset)" class="doc doc-heading doc-heading-parameter">                  <code>dataset</code>
+<a href="#rfdetr.training.module_data.RFDETRDataModule.build_train_sampler(dataset)" class="headerlink" title="Permanent link">&para;</a></h4>            </td>
+            <td>
+                  <code><span title="torch.utils.data.Dataset">Dataset</span>[<span title="typing.Any">Any</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The training dataset built by :meth:<code>setup</code>, i.e. <code>self._dataset_train</code>.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="torch.utils.data.Sampler">Sampler</span>[<span title="list">list</span>[<span title="int">int</span>]] | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>A batch sampler yielding lists of dataset indices, or <code>None</code> to use the default strategy.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<details class="example" open>
+  <summary>Example</summary>
+  <p>Return a :class:<code>~rfdetr.datasets.multi_source.WeightedMultiSourceBatchSampler</code> from a subclass
+without reimplementing :meth:<code>train_dataloader</code>:</p>
+<p>.. code-block:: python</p>
+<div class="language-text highlight"><pre><span></span><code>class MultiSourceDataModule(RFDETRDataModule):
+    def build_train_sampler(self, dataset):
+        return WeightedMultiSourceBatchSampler.from_concat_dataset(
+            dataset,
+            weights=[0.6, 0.3, 0.1],
+            batch_size=self._resolve_batch_size(),
+        )
+</code></pre></div>
+</details>
 
     </div>
 
@@ -10738,7 +10909,7 @@ As in <code>LightningCLI</code>, callbacks in <em>kwargs</em> take the place of 
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="November 19, 2026 16:45:47 UTC">2026-11-19 16:45:47</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 11, 2026 09:07:53 UTC">2026-12-11 09:07:53</span>
   </span>
 
     
