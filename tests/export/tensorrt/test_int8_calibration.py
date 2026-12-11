@@ -25,19 +25,48 @@ from pytest_mock import MockerFixture
 from rfdetr.export._runtime import calibration
 from rfdetr.export._tensorrt import exporter as tensorrt_export
 from rfdetr.export._tensorrt import quantize
-from tests._markers import _requires_onnxconverter_common, _requires_onnxruntime
+from tests._markers import _requires_onnx, _requires_onnxconverter_common, _requires_onnxruntime
 from tests.export.tensorrt.helpers import BACKBONE, DECODER, _attention_and_mlp
 
+# The helper doctests build or edit real ONNX graphs, so they need the package a class-level skipif cannot gate.
 __doctest_requires__ = {
-    ("_int8_source",): ["onnxruntime", "onnxconverter_common"],
+    (
+        "_gelu_mlp",
+        "_norm_graph",
+        "_two_norm_graph",
+        "_read_the_norm_elsewhere",
+        "_multiply_by_the_norm",
+        "_root_the_norm_input",
+        "_feed_the_scale",
+        "_expose_the_norm",
+        "_read_the_norm_in_a_subgraph",
+        "_drop_the_norm_bias",
+        "_raise_the_weight_rank",
+        "_cast_before_the_projection",
+        "_add_a_constant_to_the_norm",
+        "_name_another_node_like_the_norm",
+        "_name_another_node_like_a_projection",
+        "_read_the_norm_with_a_gemm",
+        "_make_the_norm_a_group_norm",
+        "_drop_the_projections",
+        "TestSmoothNorms._smoothed",
+        "_share_the_bias",
+        "_expose_the_bias",
+        "_alias_the_bias",
+        "_tap_the_product",
+        "_broadcast_the_bias",
+        "_add_an_activation",
+        "_double_the_product",
+        "_scale_instead_of_bias",
+        "_name_another_node_like_the_add",
+        "TestCorrectBiases._two_adds",
+        "_bias_of",
+    ): ["onnx"],
+    ("_int8_source",): ["onnx", "onnxruntime", "onnxconverter_common"],
 }
 
-# Module-level on purpose: parametrized constants and graph builders touch ONNX while the module is collected, so a
-# guarded import would raise ``NameError`` instead of skipping.
-onnx = pytest.importorskip("onnx")
-from onnx import TensorProto, helper, numpy_helper  # noqa: E402
 
-
+@_requires_onnx
 class TestInt8SourceGraph:
     """A graph INT8 cannot start from is refused before any calibration, with advice an INT8 request can follow."""
 
@@ -61,6 +90,9 @@ class TestInt8SourceGraph:
     )
     def test_unquantizable_source_is_refused(self, tmp_path: Path, rewrite: str, message: str) -> None:
         """A source graph INT8 cannot start from is refused before calibration, naming the reason."""
+        import onnx
+        from onnx import TensorProto, helper, numpy_helper
+
         dtype = np.float16 if rewrite == "fp16" else np.float32
         model = _attention_and_mlp(BACKBONE, sequence=8, head_size=16, dtype=dtype)
         if rewrite == "qdq":
@@ -140,6 +172,8 @@ class TestInt8SourceGraph:
     )
     def test_detection_segmentation_and_keypoint_outputs_are_accepted(self, outputs: tuple[str, ...]) -> None:
         """Detection, segmentation and keypoint output sets are accepted as INT8 sources."""
+        from onnx import TensorProto, helper
+
         graph = helper.make_graph(
             [helper.make_node("Identity", ["input"], [name], name) for name in outputs],
             "heads",
@@ -149,6 +183,7 @@ class TestInt8SourceGraph:
         quantize._refuse_unquantizable_source(helper.make_model(graph), "heads.onnx")
 
 
+@_requires_onnx
 @_requires_onnxruntime
 @pytest.mark.integration
 @pytest.mark.e2e_onnx
@@ -167,6 +202,10 @@ class TestCalibration:
 
             >>> path = image_graph(tmp_path)  # doctest: +SKIP
         """
+
+        import onnx
+        from onnx import TensorProto, helper, numpy_helper
+
         graph = helper.make_graph(
             [
                 helper.make_node("Conv", ["input", "kernel"], ["features"], f"{BACKBONE}patch/Conv"),
@@ -203,6 +242,8 @@ class TestCalibration:
         self, image_graph: Path, values: tuple[float, ...]
     ) -> None:
         """The range of a tensor is its absolute maximum over every calibration image."""
+        import onnx
+
         images = [np.full((1, 3, 4, 6), value, np.float32) for value in values]
         ranges = quantize.calibrate_ranges(str(image_graph), onnx.load(image_graph), ["input", "features"], images)
         assert ranges == pytest.approx({"input": 5.0, "features": 15.0})
@@ -243,6 +284,8 @@ class TestCalibration:
         self, monkeypatch: pytest.MonkeyPatch, image_graph: Path, images: int, warned: bool
     ) -> None:
         """Fewer than the minimum calibration samples log a warning; enough samples do not."""
+        import onnx
+
         messages: list[str] = []
         monkeypatch.setattr(calibration.logger, "warning", messages.append)
         samples = [np.zeros((1, 3, 4, 6), np.float32)] * images
@@ -252,6 +295,9 @@ class TestCalibration:
 
     def test_calibrated_range_becomes_the_scale(self, image_graph: Path) -> None:
         """A calibrated range over 127 becomes the quantize scale in the INT8 graph."""
+        import onnx
+        from onnx import numpy_helper
+
         images = np.random.default_rng(0).standard_normal((3, 3, 4, 6)).astype(np.float32)
         with quantize.int8_source_graph(
             str(image_graph),
@@ -269,6 +315,8 @@ class TestCalibration:
 
     def test_no_image_is_refused(self, image_graph: Path) -> None:
         """Calibrating on no image raises a ValueError."""
+        import onnx
+
         with pytest.raises(ValueError) as exc_info:
             quantize.calibrate_ranges(str(image_graph), onnx.load(image_graph), ["input"], [])
         assert "no image" in str(exc_info.value)
@@ -279,6 +327,8 @@ class TestCalibration:
         An empty output list would otherwise make the probe session return every model output, which then fails far from
         the cause (a real detector's ``dets``/``labels`` are ragged).
         """
+        import onnx
+
         with pytest.raises(ValueError) as exc_info:
             quantize.calibrate_ranges(
                 str(image_graph), onnx.load(image_graph), [], [np.zeros((1, 3, 4, 6), np.float32)]
@@ -288,6 +338,7 @@ class TestCalibration:
 
     def test_calibration_runs_on_the_cpu(self, monkeypatch: pytest.MonkeyPatch, image_graph: Path) -> None:
         """The probe session is created with the CPU execution provider only."""
+        import onnx
         import onnxruntime as ort
 
         requested: list[object] = []
@@ -308,6 +359,7 @@ class TestCalibration:
         The probe adds one reduction per measured tensor; under the default order those raised peak host memory far
         above the plain graph's at a large calibration batch.
         """
+        import onnx
         import onnxruntime as ort
 
         requested: list[object] = []
@@ -350,6 +402,8 @@ class TestCalibration:
         The smoothing pass runs before calibration; refusing only in calibration would cost one full pass over the
         images first. The bad value is not the first element, which onnxruntime's ``ReduceMax`` would not skip.
         """
+        import onnx
+
         path = tmp_path / "mlp.onnx"
         onnx.save(_gelu_mlp(norm=True), path)
         reads = mocker.patch.object(calibration, "calibration_batches", wraps=calibration.calibration_batches)
@@ -375,6 +429,9 @@ class TestCalibration:
         finite range for activations that are not; ``Sqrt`` of a negative value puts the NaN at the second element. The
         probe runs on the exported opset and on the lifted one.
         """
+        import onnx
+        from onnx import TensorProto, helper
+
         graph = helper.make_graph(
             [helper.make_node("Sqrt", ["x"], ["root"], "sqrt")],
             "nan",
@@ -423,6 +480,7 @@ class TestCalibration:
 
     def test_probe_is_removed_when_the_session_fails(self, monkeypatch: pytest.MonkeyPatch, image_graph: Path) -> None:
         """The probe file is deleted when the inference session fails."""
+        import onnx
         import onnxruntime as ort
 
         def refuse(*_: object, **__: object) -> None:
@@ -489,6 +547,8 @@ class TestCalibration:
     @_requires_onnxconverter_common
     def test_source_graph_is_quantized_and_cleaned_up(self, image_graph: Path) -> None:
         """The quantized source graph is valid, has one quantize node and is deleted on exit."""
+        import onnx
+
         calibration = np.random.default_rng(0).standard_normal((3, 3, 4, 6)).astype(np.float32)
         with quantize.int8_source_graph(
             str(image_graph),
@@ -557,6 +617,7 @@ class TestCalibration:
 
         The session is made to fail so that calibration ends right after the probe was written.
         """
+        import onnx
         import onnxruntime as ort
 
         messages: list[str] = []
@@ -602,6 +663,9 @@ def _gelu_mlp(
         >>> [node.op_type for node in _gelu_mlp(activation="Relu").graph.node][:5]
         ['Reshape', 'MatMul', 'Add', 'Relu', 'MatMul']
     """
+    import onnx
+    from onnx import TensorProto, helper, numpy_helper
+
     rng = np.random.default_rng(3)
     inits = [
         numpy_helper.from_array(np.array([batch, 4, 8], np.int64), "rows_shape"),
@@ -677,6 +741,9 @@ def _norm_graph(prefix: str = BACKBONE, *, axis: int = -1) -> Any:
         >>> [node.op_type for node in _norm_graph().graph.node]
         ['LayerNormalization', 'MatMul', 'MatMul']
     """
+    import onnx
+    from onnx import TensorProto, helper, numpy_helper
+
     rng = np.random.default_rng(8)
     inits = [
         numpy_helper.from_array(np.array([8.0, *[1.0] * 7], np.float32), "gamma"),
@@ -714,6 +781,9 @@ def _two_norm_graph() -> Any:
         >>> [node.op_type for node in _two_norm_graph().graph.node]
         ['LayerNormalization', 'MatMul', 'LayerNormalization', 'MatMul']
     """
+    import onnx
+    from onnx import TensorProto, helper, numpy_helper
+
     rng = np.random.default_rng(10)
     inits = [
         numpy_helper.from_array(np.array([8.0, *[1.0] * 7], np.float32), "g1"),
@@ -780,6 +850,9 @@ def _read_the_norm_elsewhere(model: Any) -> None:
         >>> model.graph.node[-1].op_type
         'Identity'
     """
+
+    from onnx import helper
+
     model.graph.node.append(helper.make_node("Identity", ["n"], ["n_copy"], "tap"))
 
 
@@ -804,6 +877,9 @@ def _root_the_norm_input(model: Any) -> None:
         >>> [(node.op_type, list(node.input)) for node in model.graph.node][:2]
         [('Sqrt', ['x']), ('LayerNormalization', ['x_root', 'gamma', 'beta'])]
     """
+
+    from onnx import helper
+
     model.graph.node[0].input[0] = "x_root"
     model.graph.node.insert(0, helper.make_node("Sqrt", ["x"], ["x_root"], "root"))
 
@@ -817,6 +893,9 @@ def _feed_the_scale(model: Any) -> None:
         >>> list(model.graph.node[0].input)
         ['x', 'scale_in', 'beta']
     """
+
+    from onnx import TensorProto, helper
+
     model.graph.node[0].input[1] = "scale_in"
     model.graph.input.append(helper.make_tensor_value_info("scale_in", TensorProto.FLOAT, [8]))
 
@@ -830,6 +909,9 @@ def _expose_the_norm(model: Any) -> None:
         >>> model.graph.output[-1].name
         'n'
     """
+
+    from onnx import TensorProto, helper
+
     model.graph.output.append(helper.make_tensor_value_info("n", TensorProto.FLOAT, [1, 4, 8]))
 
 
@@ -842,6 +924,9 @@ def _read_the_norm_in_a_subgraph(model: Any) -> None:
         >>> model.graph.node[-1].op_type
         'If'
     """
+
+    from onnx import TensorProto, helper, numpy_helper
+
     branch = helper.make_graph(
         [helper.make_node("Identity", ["n"], ["n_branch"], "branch_tap")],
         "branch",
@@ -874,6 +959,9 @@ def _raise_the_weight_rank(model: Any) -> None:
         >>> next(init.dims for init in model.graph.initializer if init.name == "wk")
         [8, 8, 1]
     """
+
+    from onnx import numpy_helper
+
     weight = next(init for init in model.graph.initializer if init.name == "wk")
     weight.CopyFrom(numpy_helper.from_array(numpy_helper.to_array(weight).reshape(8, 8, 1), "wk"))
 
@@ -887,6 +975,9 @@ def _cast_before_the_projection(model: Any) -> None:
         >>> [node.op_type for node in model.graph.node]
         ['LayerNormalization', 'Cast', 'MatMul', 'MatMul']
     """
+
+    from onnx import TensorProto, helper
+
     model.graph.node[1].input[0] = "n_cast"
     model.graph.node.insert(1, helper.make_node("Cast", ["n"], ["n_cast"], "cast", to=TensorProto.FLOAT))
 
@@ -900,6 +991,9 @@ def _add_a_constant_to_the_norm(model: Any) -> None:
         >>> model.graph.node[-1].op_type
         'Add'
     """
+
+    from onnx import helper, numpy_helper
+
     model.graph.initializer.append(numpy_helper.from_array(np.ones(8, np.float32), "shift"))
     model.graph.node.append(helper.make_node("Add", ["n", "shift"], ["n_shifted"], "shift_add"))
 
@@ -913,6 +1007,9 @@ def _name_another_node_like_the_norm(model: Any) -> None:
         >>> sum(node.name == NORM for node in model.graph.node)
         2
     """
+
+    from onnx import helper
+
     model.graph.node.append(helper.make_node("Identity", ["q"], ["q_copy"], NORM))
 
 
@@ -925,6 +1022,9 @@ def _name_another_node_like_a_projection(model: Any) -> None:
         >>> sum(node.name == NORM_Q for node in model.graph.node)
         2
     """
+
+    from onnx import helper
+
     model.graph.node.append(helper.make_node("Identity", ["k"], ["k_copy"], NORM_Q))
 
 
@@ -964,6 +1064,7 @@ def _drop_the_projections(model: Any) -> None:
     del model.graph.node[1:]
 
 
+@_requires_onnx
 class TestSmoothableNorms:
     """SmoothQuant scales a backbone norm only where every reader is a projection whose rows can absorb the scale."""
 
@@ -1011,6 +1112,7 @@ class TestSmoothableNorms:
         assert quantize._smoothable_norms(model, quantize.Int8Plan(weighted=(), activations=())) == {}
 
 
+@_requires_onnx
 class TestSmoothNorms:
     """Smoothing divides the norm's channels and multiplies the projections' rows, in new constants of their own."""
 
@@ -1023,6 +1125,9 @@ class TestSmoothNorms:
             >>> sorted(values)
             ['beta', 'gamma', 'wk', 'wq']
         """
+
+        from onnx import numpy_helper
+
         model = _norm_graph()
         original = {node.name: list(node.input) for node in model.graph.node}
         quantize._smooth_norms(model, {NORM: scale})
@@ -1037,6 +1142,8 @@ class TestSmoothNorms:
     @pytest.mark.parametrize(("constant", "operation"), [("gamma", "divide"), ("beta", "divide"), ("wq", "multiply")])
     def test_each_constant_is_rescaled_per_channel(self, constant: str, operation: str) -> None:
         """The norm's scale and bias are divided and the projection rows multiplied by the scale."""
+        from onnx import numpy_helper
+
         scale = np.linspace(0.5, 2.0, 8)
         _, values = self._smoothed(scale)
         original = numpy_helper.to_array(next(i for i in _norm_graph().graph.initializer if i.name == constant))
@@ -1045,6 +1152,8 @@ class TestSmoothNorms:
 
     def test_a_constant_shared_with_another_node_keeps_its_value_for_it(self) -> None:
         """A constant shared with another node keeps its value for that node."""
+        from onnx import helper
+
         model = _norm_graph()
         model.graph.node.append(helper.make_node("Identity", ["gamma"], ["gamma_copy"], "copy"))
         quantize._smooth_norms(model, {NORM: np.full(8, 2.0)})
@@ -1079,6 +1188,7 @@ class TestSmoothNorms:
         assert "has no LayerNormalization" in str(exc_info.value)
 
 
+@_requires_onnx
 @_requires_onnxruntime
 @pytest.mark.integration
 @pytest.mark.e2e_onnx
@@ -1094,6 +1204,9 @@ class TestSmoothingScales:
 
             >>> path, model, plan, inputs = norm(tmp_path)  # doctest: +SKIP
         """
+
+        import onnx
+
         model = _norm_graph()
         path = tmp_path / "norm.onnx"
         onnx.save(model, path)
@@ -1119,6 +1232,8 @@ class TestSmoothingScales:
         silences its weight. SmoothQuant's ratio is undefined for it, so its raw scale is 1, and it ends at 1 over the
         geometric mean of the raw scales, not at 1: a scale kept at 1 would no longer match the other channels' sizes.
         """
+        from onnx import numpy_helper
+
         path, model, plan, inputs = norm
         for name in dead:
             init = next(i for i in model.graph.initializer if i.name == name)
@@ -1138,6 +1253,9 @@ class TestSmoothingScales:
         One probe reads every norm's channel maxima in a single pass and pairs them back with the norms by position, so
         a slip in that pairing would give one norm the other's maxima, of the other's width.
         """
+        import onnx
+        from onnx import numpy_helper
+
         model = _two_norm_graph()
         path = tmp_path / "norms.onnx"
         onnx.save(model, path)
@@ -1158,6 +1276,8 @@ class TestSmoothingScales:
         self, monkeypatch: pytest.MonkeyPatch, norm: tuple[Path, Any, quantize.Int8Plan, list[np.ndarray]]
     ) -> None:
         """A norm whose scaled projection weights exceed the FP16 range is left unsmoothed."""
+        from onnx import numpy_helper
+
         path, model, plan, inputs = norm
         weight = next(i for i in model.graph.initializer if i.name == "wk")
         weight.CopyFrom(numpy_helper.from_array(numpy_helper.to_array(weight) * 1e4, "wk"))  # large rows, small scales
@@ -1177,6 +1297,8 @@ class TestSmoothingScales:
         Leaving the norm out would only defer the refusal to the calibration pass, which finds the same range after one
         more full pass over the images.
         """
+        from onnx import numpy_helper
+
         path, model, plan, inputs = norm
         init = next(i for i in model.graph.initializer if i.name == "gamma")
         values = numpy_helper.to_array(init).copy()
@@ -1193,6 +1315,8 @@ class TestSmoothingScales:
         probe reports a finite range for the NaN channel. ``Sqrt`` of a negative value in the second row of a finite
         image puts the NaN there.
         """
+        import onnx
+
         model = _norm_graph()
         _root_the_norm_input(model)
         path = tmp_path / "norm.onnx"
@@ -1262,6 +1386,9 @@ def _share_the_bias(model: Any) -> None:
         >>> [node.op_type for node in model.graph.node][-1]
         'Identity'
     """
+
+    from onnx import helper
+
     model.graph.node.append(helper.make_node("Identity", ["b2"], ["b2_copy"], "copy"))
 
 
@@ -1274,6 +1401,9 @@ def _expose_the_bias(model: Any) -> None:
         >>> model.graph.output[-1].name
         'b2'
     """
+
+    from onnx import TensorProto, helper
+
     model.graph.output.append(helper.make_tensor_value_info("b2", TensorProto.FLOAT, [8]))
 
 
@@ -1286,6 +1416,9 @@ def _alias_the_bias(model: Any) -> None:
         >>> [node.op_type for node in model.graph.node][0]
         'Identity'
     """
+
+    from onnx import helper
+
     add = next(node for node in model.graph.node if node.name == MLP_ADD2)
     add.input[1] = "b2_alias"
     model.graph.node.insert(0, helper.make_node("Identity", ["b2"], ["b2_alias"], "alias"))
@@ -1300,6 +1433,9 @@ def _tap_the_product(model: Any) -> None:
         >>> list(model.graph.node[-1].input)
         ['y0']
     """
+
+    from onnx import helper
+
     model.graph.node.append(helper.make_node("Identity", ["y0"], ["tap"], "tap"))
 
 
@@ -1312,6 +1448,9 @@ def _broadcast_the_bias(model: Any) -> None:
         >>> next(init.dims for init in model.graph.initializer if init.name == "b2")
         [1, 1, 8]
     """
+
+    from onnx import numpy_helper
+
     bias = next(init for init in model.graph.initializer if init.name == "b2")
     bias.CopyFrom(numpy_helper.from_array(numpy_helper.to_array(bias).reshape(1, 1, 8), "b2"))
 
@@ -1361,9 +1500,13 @@ def _name_another_node_like_the_add(model: Any) -> None:
         >>> sum(node.name == MLP_ADD2 for node in model.graph.node)
         2
     """
+
+    from onnx import helper
+
     model.graph.node.append(helper.make_node("Identity", ["y"], ["y_copy"], MLP_ADD2))
 
 
+@_requires_onnx
 class TestMlpBiases:
     """The INT8 export corrects the bias of both projections of each backbone GELU MLP, and of nothing else."""
 
@@ -1404,6 +1547,7 @@ class TestMlpBiases:
         assert quantize._mlp_biases(model, quantize.plan_int8(model)) == {MLP_FC1: MLP_ADD1}
 
 
+@_requires_onnx
 class TestCorrectBiases:
     """The corrected bias is a new constant that only the corrected ``Add`` reads."""
 
@@ -1415,12 +1559,16 @@ class TestCorrectBiases:
             >>> [node.name for node in TestCorrectBiases._two_adds().graph.node]
             ['first', 'second']
         """
+        from onnx import helper, numpy_helper
+
         bias = numpy_helper.from_array(np.array([1.0, 2.0], np.float16), "b")
         nodes = [helper.make_node("Add", [f"y{i}", "b"], [f"z{i}"], name) for i, name in enumerate(("first", "second"))]
         return helper.make_model(helper.make_graph(nodes, "g", [], [], [bias]))
 
     def test_the_corrected_add_reads_the_bias_minus_the_shift(self) -> None:
         """The corrected Add reads a new bias equal to the old one minus the shift."""
+        from onnx import numpy_helper
+
         model = self._two_adds()
         quantize._correct_biases(model, {"first": np.array([0.5, -1.0])})
         constants = quantize._constant_weights(model.graph)
@@ -1428,6 +1576,8 @@ class TestCorrectBiases:
 
     def test_another_reader_keeps_the_original_bias(self) -> None:
         """An Add that is not corrected keeps reading the original bias."""
+        from onnx import numpy_helper
+
         model = self._two_adds()
         quantize._correct_biases(model, {"first": np.array([0.5, -1.0])})
         constants = quantize._constant_weights(model.graph)
@@ -1455,6 +1605,8 @@ class TestCorrectBiases:
     @pytest.mark.parametrize("name", ["missing", "constant-free", "second", "not-an-add"])
     def test_an_add_the_fp16_copy_lacks_is_refused(self, name: str) -> None:
         """Correcting a missing, constant-free, duplicated or non-Add node is refused."""
+        from onnx import helper
+
         model = self._two_adds()
         model.graph.node.append(helper.make_node("Add", ["y0", "y1"], ["z2"], "constant-free"))
         model.graph.node.append(helper.make_node("Sub", ["y0", "b"], ["z4"], "not-an-add"))  # reads a constant
@@ -1475,6 +1627,7 @@ def _int8_mean(values: np.ndarray, step: float) -> np.ndarray:
     return (np.clip(np.round(rows / step), -128, 127) * step).mean(0)
 
 
+@_requires_onnx
 @_requires_onnxruntime
 @pytest.mark.integration
 @pytest.mark.e2e_onnx
@@ -1490,6 +1643,9 @@ class TestMlpBiasShifts:
 
             >>> path, model, plan, images = mlp(tmp_path)  # doctest: +SKIP
         """
+
+        import onnx
+
         model = _gelu_mlp()
         path = tmp_path / "mlp.onnx"
         onnx.save(model, path)
@@ -1502,6 +1658,8 @@ class TestMlpBiasShifts:
         self, mlp: tuple[Path, Any, quantize.Int8Plan, list[np.ndarray]], layer: str
     ) -> None:
         """A layer's shift is the mean error INT8 adds to its output, per channel."""
+        from onnx import numpy_helper
+
         path, model, plan, images = mlp
         weights = {init.name: numpy_helper.to_array(init).astype(np.float64) for init in model.graph.initializer}
         rows = np.concatenate([image.reshape(4, 8) for image in images]).astype(np.float64)
@@ -1527,6 +1685,9 @@ class TestMlpBiasShifts:
         Four images fill two batches of 2 exactly, but at batch 3 the second batch holds one image and two copies of it
         that only pad the batch: counting those copies would weight the last image three times.
         """
+        import onnx
+        from onnx import numpy_helper
+
         model = _gelu_mlp(batch=batch)
         path = tmp_path / "mlp.onnx"
         onnx.save(model, path)
@@ -1572,6 +1733,9 @@ def _int8_source(
         >>> path.name, images.shape, "QuantizeLinear" in {node.op_type for node in quantized.graph.node}
         ('mlp.onnx', (4, 2, 4, 4), True)
     """
+
+    import onnx
+
     path = root / "mlp.onnx"
     onnx.save(_gelu_mlp(outputs=outputs, norm=norm), path)
     images = np.random.default_rng(seed).standard_normal((4, 2, 4, 4)).astype(np.float32)
@@ -1593,11 +1757,14 @@ def _bias_of(model: Any, add: str) -> np.ndarray:
         >>> _bias_of(_gelu_mlp(), MLP_ADD2).shape
         (8,)
     """
+    from onnx import numpy_helper
+
     node = next(node for node in model.graph.node if node.name == add)
     constants = quantize._constant_weights(model.graph)
     return next(numpy_helper.to_array(constants[tensor]) for tensor in node.input if tensor in constants)
 
 
+@_requires_onnx
 @_requires_onnxruntime
 @_requires_onnxconverter_common
 @pytest.mark.integration
@@ -1607,6 +1774,8 @@ class TestBiasCorrectionInInt8Source:
 
     def test_detector_bias_loses_the_measured_shift(self, tmp_path: Path) -> None:
         """A detector's INT8 graph carries the bias minus the measured shift, in FP16."""
+        import onnx
+
         quantized, path, images = _int8_source(tmp_path, seed=6)
         model = onnx.load(path)
         quantize._lift_opset(model)
@@ -1674,6 +1843,9 @@ class TestBiasCorrectionInInt8Source:
         self, tmp_path: Path, index: int, constant: str
     ) -> None:
         """The FP16 norm's scale and bias are divided by the same smoothing scales used to calibrate."""
+        import onnx
+        from onnx import numpy_helper
+
         quantized, path, images = _int8_source(tmp_path, norm=True)
         model = onnx.load(path)
         quantize._lift_opset(model)
@@ -1687,6 +1859,9 @@ class TestBiasCorrectionInInt8Source:
 
     def test_the_fp16_projection_carries_the_scales_the_ranges_were_calibrated_with(self, tmp_path: Path) -> None:
         """The quantized FP16 projection weight carries the smoothing scales used to calibrate."""
+        import onnx
+        from onnx import numpy_helper
+
         quantized, path, images = _int8_source(tmp_path, norm=True)
         model = onnx.load(path)
         quantize._lift_opset(model)
@@ -1702,6 +1877,8 @@ class TestBiasCorrectionInInt8Source:
 
     def test_the_first_projection_is_corrected_on_the_smoothed_graph(self, tmp_path: Path) -> None:
         """The first projection's bias shift is measured on the smoothed graph."""
+        import onnx
+
         quantized, path, images = _int8_source(tmp_path, norm=True)
         corrected = _bias_of(quantized, MLP_ADD1)
         model = onnx.load(path)
@@ -1718,6 +1895,9 @@ class TestBiasCorrectionInInt8Source:
 
     def test_the_norm_output_is_calibrated_after_smoothing(self, tmp_path: Path) -> None:
         """The norm output's INT8 scale comes from ranges measured after smoothing."""
+        import onnx
+        from onnx import numpy_helper
+
         quantized, path, images = _int8_source(tmp_path, norm=True)
         step = next(
             float(numpy_helper.to_array(init)) for init in quantized.graph.initializer if init.name == "rows_int8_scale"
@@ -1733,6 +1913,8 @@ class TestBiasCorrectionInInt8Source:
     @pytest.mark.parametrize("head", ["masks", "keypoints"])
     def test_segmentation_and_keypoint_biases_are_kept(self, tmp_path: Path, head: str) -> None:
         """Segmentation and keypoint models keep their original biases."""
+        import onnx
+
         quantized, path, _ = _int8_source(tmp_path, outputs=("dets", "labels", head), seed=6)
         original = _bias_of(onnx.load(path), MLP_ADD2).astype(np.float16)
         np.testing.assert_array_equal(_bias_of(quantized, MLP_ADD2), original)

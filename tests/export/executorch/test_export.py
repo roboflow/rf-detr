@@ -1774,6 +1774,8 @@ class TestExecuTorchTensorRTPublicRefusal:
         # The CPU job has no executorch; its own check runs before the one under test, so keep it out of the way.
         mocker.patch(f"{_EXPORTER_MODULE}.ExecuTorchExporter.check_dependencies")
         mocker.patch(f"{_EXPORTER_MODULE}.is_installed", return_value=torch_tensorrt_installed)
+        # It reads the installed executorch version, and an old one would be refused before the CUDA check.
+        mocker.patch(f"{_EXPORTER_MODULE}._check_tensorrt_executorch_integration")
         mocker.patch("torch.cuda.is_available", return_value=cuda_available)
         prepare = mocker.patch("rfdetr.export.prepare.prepare_export_graph")
 

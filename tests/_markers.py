@@ -23,6 +23,7 @@ from rfdetr.export.imports import (
     _IS_ONNXRUNTIME_INSTALLED,
     _IS_OPENVINO_INSTALLED,
 )
+from rfdetr.platform import _IS_RFDETR_PLUS_AVAILABLE
 from rfdetr.utilities.imports import (
     _IS_ALBUMENTATIONS_INSTALLED,
     _IS_FASTER_COCO_EVAL_INSTALLED,
@@ -77,6 +78,11 @@ _requires_safetensors = pytest.mark.skipif(
 
 #: Skip a test node that applies LoRA adapters, which need the optional ``peft`` package (``rfdetr[lora]``).
 _requires_peft = pytest.mark.skipif(not _IS_PEFT_INSTALLED, reason="peft not installed; `pip install rfdetr[lora]`")
+
+#: Skip a test node that needs the ``rfdetr_plus`` package (the ``plus`` extra).
+_requires_rfdetr_plus = pytest.mark.skipif(
+    not _IS_RFDETR_PLUS_AVAILABLE, reason="rfdetr_plus not installed; `pip install rfdetr[plus]`"
+)
 
 #: Skip a test node that needs the ``onnx`` package (graph construction, export, checker).
 _requires_onnx = pytest.mark.skipif(not _IS_ONNX_INSTALLED, reason="onnx not installed; skip ONNX tests")
