@@ -219,6 +219,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Documentation
 
+- Cookbooks that locate one camera, and calibrate a multi-camera rig, from the keypoints of people on CMU Panoptic, weighting each keypoint by RF-DETR's findable probability or covariance (`docs/cookbooks/camera-pose-from-people.ipynb`, `docs/cookbooks/rig-self-calibration.ipynb`). ([#1781](https://github.com/roboflow/rf-detr/pull/1781)) ([#1782](https://github.com/roboflow/rf-detr/pull/1782))
 - Cookbook for joint training on three RF100-VL datasets 20x apart in size with `WeightedMultiSourceBatchSampler` (`docs/cookbooks/multi-source-rf100vl.ipynb`). ([#1287](https://github.com/roboflow/rf-detr/pull/1287))
 - Test-time augmentation page with the AP, latency and memory study of every detection size on COCO val2017, and a cookbook that reruns the shift sweep and zoom recipes on your hardware. ([#1765](https://github.com/roboflow/rf-detr/pull/1765)) ([#1768](https://github.com/roboflow/rf-detr/pull/1768))
 
