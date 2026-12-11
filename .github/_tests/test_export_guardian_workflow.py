@@ -16,13 +16,18 @@ from typing import Any
 import pytest
 import yaml
 
+#: The workflow under test, relative to the repository root.
 WORKFLOW = ".github/workflows/ci-integrations.yml"
+#: Id of the job that turns the results of the export parity jobs into one pass or fail.
 GUARDIAN_JOB = "export-priority-guardian"
+#: Name of the guardian step that exits non-zero when a needed job did not succeed.
 FAIL_STEP = "❌ Fail guardian unless every export job succeeded"
+#: Job id ending that marks an export parity job.
 PARITY_SUFFIX = "-parity"
 #: The export parity jobs the workflow defines today. Discovering jobs by suffix alone would pass with nothing to
 #: check if a job were renamed, so the discovery itself is pinned to these names.
 KNOWN_PARITY_JOBS = {"export-parity", "tensorrt-parity", "executorch-tensorrt-parity"}
+#: One clause of the failing step's condition; the `job` group is the id of the needed job it checks.
 NOT_SUCCESS_CLAUSE = re.compile(r"needs\.(?P<job>[\w-]+)\.result != 'success'")
 
 
