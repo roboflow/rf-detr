@@ -173,7 +173,7 @@ Since the paper release, we have improved RF-DETR NAS training on the Roboflow p
 
 ### Detection
 
-RF-DETR provides multiple model sizes, ranging from Nano to 2XLarge. To use a different model size, replace the class name in the code snippet below with another class from the table.
+RF-DETR provides multiple model sizes, ranging from Atto to 2XLarge. To use a different model size, replace the class name in the code snippet below with another class from the table.
 
 ```python
 import supervision as sv
@@ -229,7 +229,7 @@ annotated_image = sv.LabelAnnotator().annotate(annotated_image, detections)
 |  XL  |   `RFDETRXLarge` △    | `rfdetr-xlarge`         |         77.4         |          58.6           |     11.5     |   126.4    |  700x700   |  PML 1.0   |
 | 2XL  |   `RFDETR2XLarge` △   | `rfdetr-2xlarge`        |         78.5         |          60.1           |     17.2     |   126.9    |  880x880   |  PML 1.0   |
 
-> △ Requires the `rfdetr_plus` extension: `pip install rfdetr[plus]`. See [License](#license) for details.
+> △ Requires the `rfdetr_plus` extension: `pip install "rfdetr[plus]"`. Atto, Femto and Pico need `rfdetr_plus>=1.2.0`. See [License](#license) for details.
 
 ### Segmentation
 

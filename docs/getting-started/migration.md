@@ -109,7 +109,15 @@ import PIL.Image
 PIL.Image.MAX_IMAGE_PIXELS = 2_000_000_000
 ```
 
-Put the assignment at module level, not inside an `if __name__ == "__main__":` block. DataLoader workers that are spawned, not forked (the default on macOS and Windows, and on Linux from Python 3.14), import your script again without running that block, so a limit set there does not reach them.
+Put the assignment at module level, not inside an `if __name__ == "__main__":` block. DataLoader workers started with `spawn` (the default on macOS and Windows) or `forkserver` (the default on Linux from Python 3.14) import your script again without running that block, so a limit set there does not reach them.
+
+#### Some corrupt images raise a different exception in training
+
+With `skip_unreadable_images=False`, the default, 1.12 let some of Pillow's errors for a corrupt file through as `SyntaxError` or `ValueError`. A COCO dataset now raises `OSError` for these, the type it already raised for a truncated or unrecognized file.
+
+A YOLO dataset raises `ValueError` when it cannot read a sample, now also for the files that gave a `SyntaxError` before; the `OSError` is its `__cause__`. A file whose header Pillow rejects while the dataset is built still raises Pillow's own error.
+
+If you catch `SyntaxError` or `ValueError` around training for these files, catch `OSError` for a COCO dataset and `ValueError` for a YOLO dataset.
 
 #### ONNX Runtime on the CPU uses every logical core
 
@@ -122,6 +130,10 @@ from rfdetr import RFDETRInference
 
 predictor = RFDETRInference("model.onnx", device="cpu", runtime_options={"num_threads": 4})
 ```
+
+#### A larger `num_queries` now loads pretrained weights
+
+Building a model with a larger `num_queries` than its checkpoint was trained with used to fail with a size mismatch. RF-DETR now keeps the pretrained query rows, initializes the extra ones as in a new model and logs a warning. Fine-tune before you rely on the extra queries. A `group_detr` above the checkpoint's value is still an error. For a checkpoint that records no query layout, see the next section.
 
 #### Checkpoints without a query layout refuse custom query settings
 

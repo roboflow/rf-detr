@@ -54,6 +54,8 @@ dependencies = [
     "pyDeprecate>=0.12,<0.17",             # deprecation warnings for legacy APIs; >=0.12 for message_template
 ]
 
+# Keep in sync with the "Optional Extras" table in docs/getting-started/install.md. When you add, remove or rename
+# an extra, or change what it installs or where it works (Python version, platform, hardware), update its row there.
 [project.optional-dependencies]
 stream = [
     "opencv-python-headless>=4.8.1.78",  # Same cv2 distribution albumentations ([augment]) requires; two would both own cv2
