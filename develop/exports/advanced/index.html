@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-11-27T18:44:17">
+  <meta property="article:modified_time" content="2026-12-11T22:10:50">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-11-27T18:44:17",
+    "dateModified": "2026-12-11T22:10:50",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3572,12 +3572,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <tr>
 <td><code>max_images</code></td>
 <td><code>100</code></td>
-<td>Maximum number of images to load from a <code>calibration_data</code> directory (the first ones by file name). Ignored for other calibration data formats.</td>
+<td>Must be a positive integer for static INT8, regardless of <code>calibration_data</code> input type. Limits the number of images read from a directory in filename order.</td>
+</tr>
+<tr>
+<td><code>int8_keep_mlp_float</code></td>
+<td><code>False</code></td>
+<td>Keep GELU-fed weighted projections in float. For ONNX, <code>True</code> requires <code>quantization="int8"</code>. Other formats ignore this setting.</td>
 </tr>
 <tr>
 <td><code>infer_dir</code></td>
 <td><code>None</code></td>
-<td>Optional directory of sample images for inference validation during export tracing. If not provided, a random dummy image is generated.</td>
+<td>Optional path to a single image file for RGB models (<code>num_channels=3</code>). The file is decoded as RGB. Omit it to use a random example input.</td>
 </tr>
 <tr>
 <td><code>backbone_only</code></td>
@@ -3692,7 +3697,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tbody>
 </table>
 <h2 id="format-capabilities">Format Capabilities<a class="headerlink" href="#format-capabilities" title="Permanent link">&para;</a></h2>
-<p>What each format supports, as declared by its exporter. Parameters a format does not use are ignored with a warning.</p>
+<p>What each format supports, as declared by its exporter. Some ignored parameters emit a warning, such as <code>notes</code> on OpenVINO or <code>calibration_data</code> on TFLite.</p>
 <table>
 <thead>
 <tr>
@@ -3734,7 +3739,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 <tr>
 <td><code>executorch</code></td>
-<td><code>rfdetr[executorch]</code></td>
+<td>See note on backends</td>
 <td>no</td>
 <td>no</td>
 <td>yes</td>
@@ -3762,6 +3767,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 </tbody>
 </table>
+<p>For ExecuTorch with <code>backend="tensorrt"</code>, install <code>rfdetr[executorch-tensorrt]</code> on Linux with Python 3.11 to 3.14. For other ExecuTorch backends, install <code>rfdetr[executorch]</code>. The two extras need separate environments.</p>
 <p>For a format with a fixed batch, export one artifact per batch size.</p>
 <h2 id="precision-by-format">Precision by Format<a class="headerlink" href="#precision-by-format" title="Permanent link">&para;</a></h2>
 <p>Each format exposes precision through its own parameter; <a href="#export-parameters">Export Parameters</a> above has the details.</p>
@@ -3878,7 +3884,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>The backbone export contains the encoder and its feature projector, without the detection decoder or prediction heads. ONNX outputs are feature maps in NCHW layout, ordered by <code>projector_scale</code>: <code>features</code> for the first level, followed by <code>features_1</code>, <code>features_2</code>, and so on when more levels are configured. Backbones with a second projector also return its levels as <code>cross_attn_features</code>, <code>cross_attn_features_1</code>, and so on, after the primary levels. These outputs are feature maps, not decoded boxes, masks, or keypoint coordinates.</p>
 <h2 id="how-export-works">How Export Works<a class="headerlink" href="#how-export-works" title="Permanent link">&para;</a></h2>
 <p>Every format is written by an <code>Exporter</code> class built from that format's own configuration, and <code>model.export()</code> is a facade over them: it resolves the format to an exporter, narrows this method's union-of-every-format signature down to the settings that format actually reads, prepares one format-independent <code>ExportGraph</code>, and hands the graph to the exporter. <code>RFDETR.export()</code>'s signature and return value are the supported surface; the classes behind it are internal.</p>
-<p><img alt="Schematic. A trained model goes through export() into one artifact in a chosen format (ONNX, TensorRT, OpenVINO, TFLite, CoreML and more) plus its metadata. Below, standard predict with the native model, which needs no export, sits beside predict with the exported artifact. Loading and the forward pass differ, PyTorch versus a format runtime and its adapter. Preprocess, postprocess and the Detections result are shared." loading="lazy" src="../../assets/export-pipeline.svg" /></p>
+<p><img alt="Schematic. A trained model goes through export() into one or more artifacts in a chosen format (ONNX, TensorRT, OpenVINO, TFLite, CoreML and more) with inference metadata when available. OpenVINO writes an .xml graph and .bin weights. TFLite writes FP32 and FP16 models. Below, prediction with the trained model sits beside prediction with an exported artifact. The native path loads and runs the model in PyTorch. The exported path uses its format runtime and adapter. Both use the same preprocessing and postprocessing. Detection and segmentation return Detections, and keypoint prediction returns KeyPoints." loading="lazy" src="../../assets/export-pipeline.svg" /></p>
 <p>If you want to add a format, or you are reading the export code, see <a href="../blueprint/">Exporter Blueprint</a> for the contract each format implements and the steps a new one takes.</p>
 
 
@@ -3900,7 +3906,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="November 27, 2026 18:44:17 UTC">2026-11-27 18:44:17</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 11, 2026 22:10:50 UTC">2026-12-11 22:10:50</span>
   </span>
 
     
