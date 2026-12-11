@@ -44,6 +44,7 @@ import tarfile
 from pathlib import Path
 
 import pytest
+import requests
 import yaml
 from PIL import Image
 
@@ -486,7 +487,7 @@ class TestPredictionSmoke:
     """Check that every PE size exercises its prediction path."""
 
     @pytest.mark.parametrize("name", ["RFDETRAtto", "RFDETRFemto", "RFDETRPico"])
-    def test_pe_model_predicts_at_default_resolution(self, name, mocker):
+    def test_pe_model_predicts_at_default_resolution(self, name, mocker, monkeypatch):
         """Run prediction once for each PE model at its default resolution."""
         import tests.run_smoke_all_models as smoke
 
@@ -495,7 +496,57 @@ class TestPredictionSmoke:
         mocker.patch.object(smoke, name, model_class)
         mocker.patch.object(smoke, "MODELS_TO_TEST", [model_class])
         mocker.patch.object(smoke, "_test_from_checkpoint")
+        monkeypatch.setattr(sys, "argv", ["run_smoke_all_models.py"])
         with pytest.raises(SystemExit) as exit_info:
             smoke.main()
         assert exit_info.value.code == 0
         instance.predict.assert_called_once()
+
+
+class TestSmokeDownloadRetries:
+    """Check retry boundaries for model downloads."""
+
+    @pytest.mark.parametrize(
+        "error_type", [requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError]
+    )
+    def test_connection_failure_recovers(self, error_type, mocker):
+        """A transient connection failure retries and returns the model."""
+        import tests.run_smoke_all_models as smoke
+
+        model = object()
+        build = mocker.Mock(side_effect=[error_type("offline"), model])
+        sleep = mocker.patch.object(smoke.time, "sleep", autospec=True)
+
+        assert smoke._retry_on_connection_error(build, "nano", retries=2, delay=0.25) is model
+        assert build.call_count == 2
+        sleep.assert_called_once_with(0.25)
+
+    @pytest.mark.parametrize("retries", [0, 2])
+    def test_connection_failure_exhausts_attempts(self, retries, mocker):
+        """Persistent connection failure propagates after the allowed attempts."""
+        import tests.run_smoke_all_models as smoke
+
+        error = requests.ConnectionError("offline")
+        build = mocker.Mock(side_effect=error)
+        sleep = mocker.patch.object(smoke.time, "sleep", autospec=True)
+
+        with pytest.raises(requests.ConnectionError) as caught:
+            smoke._retry_on_connection_error(build, "nano", retries=retries, delay=0.25)
+        assert caught.value is error
+        assert build.call_count == retries + 1
+        assert sleep.call_count == retries
+
+    @pytest.mark.parametrize("error_type", [requests.HTTPError, ValueError])
+    def test_non_connection_failure_propagates_immediately(self, error_type, mocker):
+        """HTTP and checksum failures propagate without retrying."""
+        import tests.run_smoke_all_models as smoke
+
+        error = error_type("invalid download")
+        build = mocker.Mock(side_effect=error)
+        sleep = mocker.patch.object(smoke.time, "sleep", autospec=True)
+
+        with pytest.raises(error_type) as caught:
+            smoke._retry_on_connection_error(build, "nano", retries=2, delay=0.25)
+        assert caught.value is error
+        build.assert_called_once_with()
+        sleep.assert_not_called()
