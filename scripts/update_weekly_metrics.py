@@ -821,12 +821,12 @@ def _render_marks(
         x = PLOT_LEFT + (index + 0.5) * spacing
         if metric.new_stars is not None:
             star_x = x - bar_width / 2 - 1 if paired else x
-            lines.append(bar(star_x, metric.new_stars, STARS_COLOR if metric.new_stars >= 0 else "#e85d75"))
+            lines.append(bar(star_x, metric.new_stars, STARS_COLOR))
             download_y = PLOT_BOTTOM - (metric.downloads / download_max) * PLOT_HEIGHT
             points.append(f"{x:.1f},{download_y:.1f}")
         change = used_by[index]
         if change is not None:
-            lines.append(bar(x + bar_width / 2 + 1, change, USED_BY_COLOR if change >= 0 else "#e85d75"))
+            lines.append(bar(x + bar_width / 2 + 1, change, USED_BY_COLOR))
     lines.append("  </g>")
     lines.append('  <g id="weekly-downloads-line">')
     if len(points) > 1:
@@ -973,11 +973,12 @@ def record_week(
 ) -> MetricsState:
     """Append one completed week, resetting star baseline after any checkpoint gap.
 
-    Rerunning an already recorded week refreshes only its download total and used-by count. ``stars_total``
-    is a cumulative reading taken at run time, so a later reading for the same week already counts stars
-    earned during the in-progress week; keeping the first reading holds each week's growth attribution where
-    it belongs. ``used_by`` is a plain current reading with no delta, so the latest one wins, and a rerun
-    that could not read it keeps the value already recorded.
+    Rerunning an already recorded week refreshes its download total and fills a missing used-by count.
+    ``stars_total`` is a cumulative reading taken at run time, so a later reading for the same week already
+    counts stars earned during the in-progress week; keeping the first reading holds each week's growth
+    attribution where it belongs. ``used_by`` is a cumulative reading too, and its weekly change is the
+    difference between consecutive checkpoints, so the first reading is kept the same way; a rerun takes one
+    only when none was recorded.
 
     Args:
         state: Existing embedded metrics state.
@@ -1009,7 +1010,7 @@ def record_week(
     if replaced is not None:
         history = history[:-1]
         recorded_stars, new_stars = replaced.stars_total, replaced.new_stars
-        if used_by is None:
+        if replaced.used_by is not None:
             used_by = replaced.used_by
     elif history and start == history[-1].week_end + timedelta(days=1):
         recorded_stars, new_stars = stars_total, stars_total - history[-1].stars_total

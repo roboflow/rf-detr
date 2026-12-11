@@ -14,14 +14,25 @@ the two solve paths, and the all-empty-batch branch neither of those matcher-lev
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 import torch
+from pytest_mock import MockerFixture
 from scipy.optimize import linear_sum_assignment
 
 from rfdetr.models import _assignment
 from rfdetr.models.matcher import HungarianMatcher
 from tests._markers import _requires_cuda
 from tests.models.matcher.helpers import _assert_same_indices, _full_path_indices, _random_detection_batch
+
+#: Skip a test node that needs the Triton assignment kernel. ``torch_linear_assignment`` runs it only on Linux with a
+#: CUDA device of compute capability 8.0 or newer and solves every other CUDA batch with SciPy, so on the CI Tesla T4
+#: (7.5) a parity test passes without the kernel ever running.
+_requires_triton_assignment = pytest.mark.skipif(
+    sys.platform != "linux" or not torch.cuda.is_available() or torch.cuda.get_device_capability() < (8, 0),
+    reason="the Triton assignment kernel needs Linux and a CUDA device of compute capability 8.0 or newer",
+)
 
 
 def _reference_indices(cost_matrix: torch.Tensor, sizes: list[int]) -> list[tuple[torch.Tensor, torch.Tensor]]:
@@ -536,17 +547,21 @@ class TestGpuAssignmentOnCUDA:
     """The device solve must agree with the host SciPy solve under real CUDA execution.
 
     Solver choice is by device, so CUDA is the only place the batched dependency runs at all: every CPU test exercises
-    the SciPy branch instead. That leaves the Triton kernel, the device-side safety reduction, and the index-only
-    device-to-host transfer with no coverage outside this class, and makes these the genuine cross-backend parity checks
-    — CUDA answers from the kernel, CPU answers from SciPy. ``ci-tests-gpu.yml`` selects ``-m gpu``.
+    the SciPy branch instead. That leaves the device-side safety reduction and the index-only device-to-host transfer
+    with no coverage outside this class, and makes these the cross-backend parity checks, CUDA answers against CPU
+    answers from SciPy. The Triton kernel itself runs only on a GPU of compute capability 8.0 or newer; on an older one,
+    such as the CI Tesla T4, ``torch_linear_assignment`` falls back to SciPy, so the parity tests there compare SciPy
+    with SciPy, and ``test_match_many_runs_the_triton_kernel_on_cuda`` skips instead of passing silently. The GPU
+    workflow selects the ``gpu`` marker.
     """
 
     def test_match_many_matches_the_cpu_solve_on_cuda(self) -> None:
         """A CUDA batch and its CPU copy produce identical assignments.
 
-        The CUDA batch is solved by the Triton kernel and the CPU copy by SciPy, so this is the exact-parity check that
-        the kernel's answer, the bucketing, and the group offsets all agree with the reference solver — a divergence
-        would otherwise show up only as silently different training targets.
+        The CPU copy is solved by SciPy, and the CUDA batch by the Triton kernel on a GPU of compute capability 8.0 or
+        newer and by SciPy on an older one, so this is the exact-parity check that the device solve, the bucketing, and
+        the group offsets all agree with the reference solver — a divergence would otherwise show up only as silently
+        different training targets.
         """
         matcher = HungarianMatcher()
         outputs, targets = _random_detection_batch(seed=910, sizes=[2, 3])
@@ -584,5 +599,31 @@ class TestGpuAssignmentOnCUDA:
         expected = matcher._match_many(layers, targets)
         assert actual is not None
         assert expected is not None
+        for actual_indices, expected_indices in zip(actual, expected):
+            _assert_same_indices(actual_indices, expected_indices)
+
+    @_requires_triton_assignment
+    def test_match_many_runs_the_triton_kernel_on_cuda(self, mocker: MockerFixture) -> None:
+        """A CUDA batch is solved by the Triton kernel, not by the SciPy fallback that gives the same answer.
+
+        The parity tests above pass on the fallback too, so only a spy on the kernel entry point shows that the kernel
+        ran. The answer must still equal the CPU solve, or a kernel that ran but returned a wrong assignment would pass.
+        """
+        import torch_linear_assignment.assignment as solver
+
+        kernel = mocker.spy(solver, "batch_linear_assignment_cuda")
+        matcher = HungarianMatcher()
+        outputs, targets = _random_detection_batch(seed=920, sizes=[2, 3])
+        auxiliary_outputs, _ = _random_detection_batch(seed=921, sizes=[2, 3])
+        layers = [outputs, auxiliary_outputs]
+        cuda_layers = [{key: value.cuda() for key, value in layer.items()} for layer in layers]
+        cuda_targets = [{key: value.cuda() for key, value in target.items()} for target in targets]
+
+        actual = matcher._match_many(cuda_layers, cuda_targets)
+
+        expected = matcher._match_many(layers, targets)
+        assert actual is not None
+        assert expected is not None
+        assert kernel.call_count >= 1
         for actual_indices, expected_indices in zip(actual, expected):
             _assert_same_indices(actual_indices, expected_indices)

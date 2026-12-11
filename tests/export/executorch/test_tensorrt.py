@@ -275,8 +275,7 @@ _requires_executorch_tensorrt = pytest.mark.skipif(
 
 #: Skip on a GPU older than Ampere: Torch-TensorRT 2.15 pulls in TensorRT 11.4, which builds attention with
 #: ``IAttention``, and that layer needs compute capability 8.0 or higher. On a Turing T4 (7.5) the engine build fails.
-#: A host without CUDA is left to ``_requires_cuda``. The reason's opening words are what the CI job's skip allow-list
-#: matches, so change both together.
+#: A host without CUDA is left to ``_requires_cuda``.
 _requires_ampere = pytest.mark.skipif(
     torch.cuda.is_available() and torch.cuda.get_device_capability() < (8, 0),
     reason="TensorRT 11 attention needs compute capability 8.0 or newer",
