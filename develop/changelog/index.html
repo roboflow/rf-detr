@@ -3529,7 +3529,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li><code>pillow&gt;=11.0</code> is a declared core dependency. (<a href="https://github.com/roboflow/rf-detr/pull/1739">#1739</a>)</li>
 <li><code>[executorch]</code> requires <code>executorch&gt;=1.5,&lt;1.6</code> and <code>torch&gt;=2.14,&lt;2.16</code>, and drops its Python version marker. (<a href="https://github.com/roboflow/rf-detr/pull/1777">#1777</a>)</li>
 <li><code>[tensorrt]</code> excludes TensorRT 11.5 and newer. (<a href="https://github.com/roboflow/rf-detr/pull/1712">#1712</a>)</li>
-<li><code>[train]</code> requires <code>torch-hungarian&gt;=0.1.0,&lt;0.2.0</code> instead of <code>==0.1.0rc0</code>. (4b8f87c)</li>
+<li><code>[train]</code> requires <code>torch-hungarian&gt;=0.1.0,&lt;0.2.0</code> instead of <code>==0.1.0rc0</code>. (4b8f87c)<ul>
+<li>An environment that also holds <code>torch-linear-assignment</code>, which a <code>develop</code> install made between 21 November and 2 December 2026 pulled in, must drop both and reinstall, because the two distributions own the same files: <code>pip uninstall torch-linear-assignment torch-hungarian</code>, then <code>pip install "torch-hungarian&gt;=0.1.0,&lt;0.2.0"</code>.</li>
+</ul>
+</li>
 </ul>
 </li>
 <li>Less overhead:<ul>
@@ -3559,6 +3562,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
 <li>Static ONNX INT8 export keeps the attention-value <code>MatMul</code> in float, reducing an accuracy loss that grew with model size. Validated on six models with 200 val2017 images on arm64 (ONNX Runtime 1.24.3); on x86 only <code>RFDETRSmall</code> has been measured since (<code>docs/exports/onnx.md</code>). (<a href="https://github.com/roboflow/rf-detr/pull/1747">#1747</a>)</li>
 <li>Export:<ul>
+<li>Static ONNX INT8 export no longer fails with <code>TypeError: object of type 'NoneType' has no len()</code> on a graph where a <code>ReduceMax</code> that takes its axes as a tensor (opset 18 and newer) feeds <code>TopK</code>, as proposal selection does. (<a href="https://github.com/roboflow/rf-detr/pull/1750">#1750</a>)</li>
 <li>A CoreML export given a <code>coremltools.transform.FP16ComputePrecision</code> pass as <code>coreml_precision</code> is named <code>_fp16.mlpackage</code> instead of <code>_fp32.mlpackage</code>; a custom <code>output_name</code> is kept as given. (<a href="https://github.com/roboflow/rf-detr/issues/1692">#1692</a>) (<a href="https://github.com/roboflow/rf-detr/pull/1751">#1751</a>)</li>
 <li><code>RFDETR.export()</code> runs each exporter on the CUDA device of the model, so a model on <code>cuda:1</code> is no longer built on GPU 0. (<a href="https://github.com/roboflow/rf-detr/pull/1712">#1712</a>)</li>
 </ul>
