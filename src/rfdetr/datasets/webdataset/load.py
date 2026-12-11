@@ -783,6 +783,7 @@ def build_webdataset(image_set: str, args: Any, resolution: int) -> WebDatasetDe
         aug_config=aug_config,
         scale_jitter=scale_jitter,
         gpu_postprocess=gpu_postprocess,
+        uint8_transfer=getattr(args, "uint8_transfer", False),
         keypoint_flip_pairs=None,
     )
 

@@ -1572,6 +1572,7 @@ class TrainConfig(BaseConfig):
     # No "auto" here: unlike val/loss, nothing (schedulers, callbacks) monitors test/loss, and
     # trainer.test() runs once rather than every epoch, so consumer-based auto-detection doesn't apply.
     compute_test_loss: bool = True
+    uint8_transfer: bool = False
     pin_memory: bool | None = None
     persistent_workers: bool | None = None
     prefetch_factor: int | None = None

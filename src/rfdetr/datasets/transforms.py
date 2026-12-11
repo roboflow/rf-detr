@@ -41,6 +41,8 @@ from rfdetr.datasets._aug_utils import (
     HFLIP_TRANSFORM_NAMES,
     HORIZONTAL_FLIP_ALIAS_NAMES,
     IMAGE_LEVEL_TARGET_FIELDS,
+    IMAGENET_MEAN,
+    IMAGENET_STD,
     cycle_channel_stats,
     filter_keypoint_hflip_augmentations,
 )
@@ -53,8 +55,8 @@ logger = get_logger()
 class Normalize:
     def __init__(
         self,
-        mean: tuple[float, ...] = (0.485, 0.456, 0.406),
-        std: tuple[float, ...] = (0.229, 0.224, 0.225),
+        mean: tuple[float, ...] = IMAGENET_MEAN,
+        std: tuple[float, ...] = IMAGENET_STD,
     ) -> None:
         self._mean = tuple(mean)
         self._std = tuple(std)
@@ -102,9 +104,27 @@ class Normalize:
                     cycle_channel_stats(self._mean, channels), cycle_channel_stats(self._std, channels)
                 )
             normalize = self._cycled[channels]
-        image = normalize(image)
+        return normalize(image), self.targets(image, target)
+
+    @staticmethod
+    def targets(image: Tensor, target: dict[str, Any] | None) -> dict[str, Any] | None:
+        """Normalize boxes and keypoints using the unpadded image dimensions.
+
+        Args:
+            image: Image tensor with height and width in its final two dimensions.
+            target: Annotations in pixel coordinates.
+
+        Returns:
+            A copy with boxes converted from xyxy pixels to normalized cxcywh and keypoint x/y divided by image width
+            and height, or ``None`` if no annotations were supplied.
+
+        Examples:
+            >>> boxes = {"boxes": torch.tensor([[0.0, 0.0, 4.0, 2.0]])}
+            >>> Normalize.targets(torch.zeros(1, 2, 4), boxes)["boxes"].tolist()
+            [[0.5, 0.5, 1.0, 1.0]]
+        """
         if target is None:
-            return image, None
+            return None
         target = target.copy()
         h, w = image.shape[-2:]
         if "boxes" in target:
@@ -117,7 +137,7 @@ class Normalize:
             keypoints[..., 0] = keypoints[..., 0] / w
             keypoints[..., 1] = keypoints[..., 1] / h
             target["keypoints"] = keypoints
-        return image, target
+        return target
 
 
 # Albumentations wrapper for RF-DETR

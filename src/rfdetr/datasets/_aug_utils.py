@@ -10,6 +10,11 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
+#: ImageNet channel-wise mean (RGB order).
+IMAGENET_MEAN = (0.485, 0.456, 0.406)
+#: ImageNet channel-wise standard deviation (RGB order).
+IMAGENET_STD = (0.229, 0.224, 0.225)
+
 # Albumentations aliases that carry the same horizontal-flip semantics.
 D4_ALIAS_NAMES: frozenset[str] = frozenset({"D4", "SquareSymmetry"})
 HORIZONTAL_FLIP_ALIAS_NAMES: frozenset[str] = frozenset({"HorizontalFlip", "TimeReverse"})
