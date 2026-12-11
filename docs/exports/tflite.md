@@ -34,6 +34,8 @@ pip install "rfdetr[tflite]"
 
 The `tflite` extra installs on Python 3.12 only: every package it pins carries a Python 3.12 marker, so on another interpreter it installs none of the TFLite packages.
 
+On macOS the extra needs Apple silicon and macOS 14 or newer: `onnx2tf` pins `onnxruntime` 1.24.3, which has no wheel for Intel Macs or older macOS releases.
+
 ## Basic TFLite Export (FP32)
 
 === "Object Detection"

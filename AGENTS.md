@@ -410,6 +410,7 @@ GitHub Actions workflows in `.github/workflows/`:
 
 - **ci-tests-cpu.yml:** CPU tests on Linux across Python 3.10-3.14, plus Windows and macOS on Python 3.10 and 3.13
 - **ci-tests-gpu.yml:** GPU-dependent tests
+- **ci-integrations.yml:** Model smoke tests and per-format export parity. Its `platform-extras` job only installs and imports selected extras on Windows, macOS and Linux arm64 (plus the matcher tests on arm64); add a row there when an extra gains a platform-specific pin, and note it proves no conversion
 - **ci-github-tests.yml:** Tests and doctests for the helper scripts under `.github/scripts/`, which the CPU/GPU suites never collect; their tests live in `.github/_tests/`
 - **ci-legacy-checkpoints.yml:** Backward-compatibility checkpoint-loading tests across historical rfdetr releases (advisory only — not a required check; a compat break does not block merge)
 - **ci-deps-resolution.yml:** Dependency resolution (`uv lock`) plus an install-plan check (`uv sync --dry-run`) for every extra on every Python interpreter allowed by requires-python (3.10-3.14). Resolution alone does not prove a pinned version ships a wheel for the interpreter in use. The `list-extras` job derives the checked set from every `[project.optional-dependencies]` extra, so a new extra is covered automatically
