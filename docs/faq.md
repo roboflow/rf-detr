@@ -19,7 +19,7 @@ model = RFDETRSmall(num_queries=600, num_select=600)
 - `num_queries` — decoder object slots; the hard cap on distinct objects.
 - `num_select` — predictions kept by post-processing. It must track `num_queries`, otherwise the output is capped at the lower value. Raising `num_select` alone returns duplicate boxes (same object, different label), not new objects.
 
-Raising `num_queries` above a variant's default adds new rows to the query embeddings, so RF-DETR warns that part of the checkpoint will not load and those slots start untrained. **Fine-tune after raising `num_queries`.** More queries also cost more compute (decoder attention scales with the square of the query count), so keep the default unless your scenes really are that crowded.
+Raising `num_queries` above a variant's default keeps the pretrained queries and adds new ones, and RF-DETR warns that the new slots start untrained. **Fine-tune after raising `num_queries`.** More queries also cost more compute (decoder attention scales with the square of the query count), so keep the default unless your scenes really are that crowded.
 
 ## Which model size should I use?
 
