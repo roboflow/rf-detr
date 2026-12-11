@@ -429,6 +429,28 @@ class TestDistributedSamplerPaddingFilter:
         agnostic_votes = cb.map_metric_agnostic is not None and cb.map_metric_agnostic.has_updates
         assert agnostic_votes == class_agnostic
 
+    def test_rank_with_only_padding_gives_class_agnostic_metric_no_images(
+        self, epoch_start, batch_end, loaders_attr, stage, mocker: MockerFixture
+    ) -> None:
+        """A rank whose whole shard is padding hands the class-agnostic metric empty lists, not the repeated image.
+
+        The agnostic metric votes "has updates" whether or not it counted the repeat, so only the arguments of its
+        update tell the two apart.
+        """
+        cb = COCOEvalCallback(class_agnostic=True)
+        trainer = _trainer_with_sampler(loaders_attr, dataset_len=1, rank=1, num_replicas=2)
+        cb.setup(trainer, _make_pl_module(), stage=stage)
+        cb.map_metric = MagicMock(name="map_metric")
+        getattr(cb, epoch_start)(trainer, _cpu_module())
+        agnostic_update = mocker.patch.object(cb.map_metric_agnostic, "update", wraps=cb.map_metric_agnostic.update)
+
+        # PostProcess results carry ``query_indices``, which the label collapse of the agnostic metric reads.
+        predictions = [{**_detection_preds(0)[0], "query_indices": torch.arange(0)}]
+        outputs = {"results": predictions, "targets": _detection_targets()}
+        getattr(cb, batch_end)(trainer, _cpu_module(), outputs, None, 0)
+
+        agnostic_update.assert_called_once_with([], [])
+
     def test_sequential_sampler_is_left_alone(self, epoch_start, batch_end, loaders_attr, stage) -> None:
         """Single-process evaluation has no padding, so every sample is accumulated."""
         cb = COCOEvalCallback()

@@ -1573,6 +1573,13 @@ class TestBuildWebdataset:
         assert image.ndim == 3
         assert target["boxes"].shape[-1] == 4
 
+    def test_builder_forwards_num_channels_to_dataset(self, tmp_path: Path) -> None:
+        """Building for a 1-channel model from RGB shards yields images with one channel."""
+        shard_dir = _pack(tmp_path, count=4)
+        dataset = build_webdataset("train", self._namespace(shard_dir, num_channels=1), 224)
+        image, _ = next(iter(dataset))
+        assert image.shape[0] == 1
+
     def test_category_policy_mismatch_between_splits_is_rejected(self, tmp_path: Path) -> None:
         """Train packed raw beside val packed remap would score two different label spaces against each other."""
         shard_dir = tmp_path / "shards"
@@ -1773,6 +1780,10 @@ class TestWebDatasetExifOrientation:
         )
 
         assert image.size == (19, 50)
+        # The white rectangle is at rows 10-30 of the upright decode; turned the other way it is at rows 20-40.
+        pixels = np.asarray(image)[..., 0]
+        assert pixels[15, 9] > 200
+        assert pixels[35, 9] < 50
         np.testing.assert_allclose(
             target["boxes"][0].numpy(), [8 * 19 / 37, 20 * 0.5, 28 * 19 / 37, 60 * 0.5], atol=1e-3
         )

@@ -11,8 +11,10 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from pytest_mock import MockerFixture
 from scipy.spatial.transform import Rotation
 
+from rfdetr._multiview import pnp
 from rfdetr._multiview.common import WEIGHTINGS, Camera
 from rfdetr._multiview.pnp import (
     MIN_POINTS,
@@ -236,6 +238,30 @@ class TestLadder:
         expected = {"ransac", "ransac+confident", *WEIGHTINGS, "covariance+robust"}
         assert set(out["centre"]) == expected == set(out["rotation"])
         assert all(len(values) == 1 for values in out["centre"].values())
+
+    def test_every_row_reports_one_error_per_problem(self, camera: Camera, problems: list[Problem]) -> None:
+        """Two problems give two rotation errors and two centre errors in every row, not only the first one's."""
+        out = pose_ladder(problems * 2, camera, nus={"covariance": 4.0})
+        assert {len(values) for values in [*out["rotation"].values(), *out["centre"].values()]} == {2}
+
+    def test_confident_row_solves_from_confident_keypoints_only(
+        self, camera: Camera, problems: list[Problem], mocker: MockerFixture
+    ) -> None:
+        """With six keypoints below the confidence cut, the confident row is a RANSAC fit of the other keypoints."""
+        problem = problems[0]
+        confidence = np.ones(len(problem.points))
+        confidence[:6] = 0.0
+        solver = mocker.spy(pnp, "ransac")
+
+        out = pose_ladder([replace(problem, confidence=confidence)], camera)
+
+        assert solver.call_count == 2
+        np.testing.assert_array_equal(solver.call_args.args[0], problem.points[6:])
+        np.testing.assert_array_equal(solver.call_args.args[1], problem.pixels[6:])
+        rotation, translation = solver.spy_return
+        np.testing.assert_array_equal(
+            out["centre"]["ransac+confident"], pose_errors(rotation[None], translation[None], camera)[1]
+        )
 
     def test_covariance_row_beats_unweighted_when_it_flags_the_bad_keypoints(
         self, camera: Camera, problems: list[Problem]

@@ -675,6 +675,11 @@ class TestQuantizeInt8EndToEnd:
         _, _, _, model = run
         assert not any(_dequantized_inputs(model, "scores"))
 
+    def test_keeps_attention_value_matmul_in_float(self, run: tuple[Path, Path, np.ndarray, object]) -> None:
+        """The multiply reading the ``Softmax`` output is not quantized in the saved artifact."""
+        _, _, _, model = run
+        assert not any(_dequantized_inputs(model, "values"))
+
     def test_keeps_head_matmul_in_float(self, run: tuple[Path, Path, np.ndarray, object]) -> None:
         """The multiply producing the graph output keeps its raw initializer weight (no ``DequantizeLinear``)."""
         _, _, _, model = run

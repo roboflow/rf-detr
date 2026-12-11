@@ -22,6 +22,7 @@ from pytest_mock import MockerFixture
 from rfdetr.config import RFDETRNanoConfig, TrainConfig
 from rfdetr.datasets import transforms
 from rfdetr.datasets._torchvision import Resize
+from rfdetr.datasets.aug_configs import AUG_CONFIG
 from rfdetr.datasets.coco import CocoDetection, make_coco_transforms, make_coco_transforms_square_div_64
 from rfdetr.datasets.io_utils import decode_image, decode_image_bytes, decode_pil_image, decode_pil_image_bytes
 from rfdetr.datasets.save_grids import denormalize_for_display
@@ -32,6 +33,7 @@ from rfdetr.datasets.yolo import YoloDetection
 from rfdetr.training.module_model import RFDETRModelModule
 from rfdetr.utilities.imports import _IS_WEBDATASET_INSTALLED
 from rfdetr.utilities.tensors import NestedTensor
+from tests._markers import _requires_albumentations
 
 _requires_webdataset = pytest.mark.skipif(not _IS_WEBDATASET_INSTALLED, reason="webdataset not installed")
 
@@ -374,6 +376,39 @@ class TestResize:
         target = {"boxes": torch.tensor([[20.0, 20.0, 60.0, 40.0]]), "labels": torch.tensor([1])}
 
         image, _ = make_coco_transforms("train", 128, aug_config=None)(Image.fromarray(pixels, "L"), target)
+
+        assert image.shape[0] == 1
+        assert torch.isfinite(image).all()
+
+    @_requires_albumentations
+    @pytest.mark.parametrize(
+        "build",
+        [
+            pytest.param(make_coco_transforms, id="aspect"),
+            pytest.param(make_coco_transforms_square_div_64, id="square"),
+        ],
+    )
+    def test_default_albumentations_pipeline_keeps_color_where_fourth_plane_is_zero(
+        self, build: Callable[..., Any]
+    ) -> None:
+        """Training with Albumentations installed uses its default config, which must keep all four planes."""
+        pixels = np.full((60, 80, 4), 200, dtype=np.uint8)
+        pixels[20:40, 20:60, 3] = 0
+        target = {"boxes": torch.tensor([[20.0, 20.0, 60.0, 40.0]]), "labels": torch.tensor([1])}
+
+        image, _ = build("train", 128, aug_config=AUG_CONFIG)(Image.fromarray(pixels, "RGBA"), target)
+
+        expected = image[:3, :1, :1].expand_as(image[:3])
+        assert image.shape[0] == 4
+        torch.testing.assert_close(image[:3], expected)
+
+    @_requires_albumentations
+    def test_default_albumentations_pipeline_keeps_one_channel_for_grayscale(self) -> None:
+        """A grayscale image leaves the default Albumentations train pipeline as one normalized plane."""
+        pixels = np.full((60, 80), 200, dtype=np.uint8)
+        target = {"boxes": torch.tensor([[20.0, 20.0, 60.0, 40.0]]), "labels": torch.tensor([1])}
+
+        image, _ = make_coco_transforms("train", 128, aug_config=AUG_CONFIG)(Image.fromarray(pixels, "L"), target)
 
         assert image.shape[0] == 1
         assert torch.isfinite(image).all()

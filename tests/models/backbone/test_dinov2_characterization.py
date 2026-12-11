@@ -109,14 +109,17 @@ _HUB_CHILD = textwrap.dedent(
     """
 )
 
-#: Child process for the no-``transformers`` test. A ``None`` entry in ``sys.modules`` makes every ``transformers``
-#: import, submodules included, raise ``ImportError`` before ``rfdetr`` loads. The child then runs the core path:
-#: build, predict, save and reload a checkpoint, and checks that no ``transformers`` module got loaded.
+#: Child process for the no-``transformers`` test. ``transformers``, ``huggingface_hub`` and ``safetensors`` are not
+#: core dependencies. A ``None`` entry in ``sys.modules`` makes every import of one of them, submodules included, raise
+#: ``ImportError`` before ``rfdetr`` loads. The child then runs the core path: build, predict, save and reload a
+#: checkpoint, and checks that no module of the three got loaded.
 _NO_TRANSFORMERS_CHILD = textwrap.dedent(
     """
     import sys
 
-    sys.modules["transformers"] = None
+    blocked = ("transformers", "huggingface_hub", "safetensors")
+    for package in blocked:
+        sys.modules[package] = None
 
     import numpy as np
     import torch
@@ -129,9 +132,7 @@ _NO_TRANSFORMERS_CHILD = textwrap.dedent(
     torch.save({"model": model.model.model.state_dict()}, checkpoint_path)
     RFDETRNano(pretrain_weights=checkpoint_path, device="cpu")
     leaked = sorted(
-        name
-        for name, module in sys.modules.items()
-        if module is not None and (name == "transformers" or name.startswith("transformers."))
+        name for name, module in sys.modules.items() if module is not None and name.split(".")[0] in blocked
     )
     assert not leaked, leaked
     """
@@ -461,8 +462,8 @@ class TestHubWeightsLoad:
     def test_model_build_draws_golden_random_numbers(self, hub_child_report: dict[str, Any]) -> None:
         """Building a patch-14 Nano model that loads hub weights leaves the generator in the golden state.
 
-        Together with the backbone drawing nothing, this pins decoder and head initialization for a fixed seed without
-        storing their tensors.
+        Together with the backbone drawing nothing, this pins the random draws of decoder and head initialization for a
+        fixed seed without storing their tensors. Constant fills draw nothing, so the digest does not cover them.
         """
         golden = json.loads(HUB_RNG_GOLDEN.read_text())
 
@@ -470,13 +471,13 @@ class TestHubWeightsLoad:
 
 
 class TestCorePathWithoutTransformers:
-    """The core path (import, build, predict, checkpoint round trip) runs with ``transformers`` unimportable."""
+    """The core path (import, build, predict, checkpoint round trip) runs without the hub-related packages."""
 
     def test_core_path_runs_with_transformers_blocked(self, tmp_path: Path) -> None:
-        """A child process that cannot import ``transformers`` builds Nano, predicts and reloads a saved checkpoint.
+        """Without ``transformers``, ``huggingface_hub`` or ``safetensors``, Nano builds, predicts and reloads.
 
         The checkpoint is written to a temporary directory and loaded from there, so nothing is downloaded. The child
-        also asserts that no ``transformers`` module was loaded along the way.
+        process also asserts that no module of the three packages was loaded along the way.
         """
         result = _run_child(_NO_TRANSFORMERS_CHILD, str(tmp_path / "checkpoint.pth"))
 
