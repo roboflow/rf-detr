@@ -1,10 +1,10 @@
 ---
-description: Configure RF-DETR data augmentations. Defaults use torchvision; custom presets use optional Albumentations.
+description: Configure RF-DETR training augmentations with Albumentations, Kornia or torchvision.
 ---
 
 # Augmentations
 
-RF-DETR uses torchvision-native default augmentations for training, validation, prediction, and export preprocessing. Omitting `aug_config` uses the default training augmentation stack: resize/crop scale jitter plus horizontal flip at 50%. Passing `aug_config={}` disables the horizontal flip while keeping required resizing and normalization.
+By default, RF-DETR prefers Albumentations for training. If Albumentations is missing, RF-DETR uses Kornia when installed with CUDA available and torchvision otherwise. Validation, prediction and export preprocessing use torchvision.
 
 RF-DETR also supports advanced custom data augmentations via optional [Albumentations](https://albumentations.ai/), with automatic bounding box and mask handling for geometric transforms. Albumentations 1.4.24+ and 2.x are supported.
 
@@ -12,13 +12,13 @@ RF-DETR also supports advanced custom data augmentations via optional [Albumenta
 
 `augmentation_backend` (on `model.train()`/`TrainConfig`) selects which pipeline runs the augmentation stack:
 
-| Value              | Behavior                                                                                                                  |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------- |
-| `"cpu"` (default)  | Auto-picks the best *installed* CPU backend: Albumentations > Kornia (CPU) > torchvision.                                 |
-| `"auto"`           | Same priority as `"cpu"`, but prefers GPU-side Kornia first when CUDA is available.                                       |
-| `"torchvision"`    | Forces the torchvision-native default pipeline, never auto-upgraded — use to pin behavior regardless of what's installed. |
-| `"albumentations"` | Forces the CPU Albumentations pipeline; requires `rfdetr[augment]`.                                                       |
-| `"kornia"`         | Forces the GPU Kornia pipeline; requires `rfdetr[augment]`.                                                               |
+| Value              | Behavior                                                                                                                    |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `"cpu"` (default)  | Tries Albumentations, then Kornia on CUDA, then torchvision. With Albumentations, omitting `aug_config` loads `AUG_CONFIG`. |
+| `"auto"`           | Prefers Kornia on CUDA, then Albumentations, then torchvision.                                                              |
+| `"torchvision"`    | Pins the default stack to torchvision. A non-empty `aug_config` still uses Albumentations and requires `rfdetr[augment]`.   |
+| `"albumentations"` | Forces the CPU Albumentations pipeline; requires `rfdetr[augment]`.                                                         |
+| `"kornia"`         | Forces the GPU Kornia pipeline; requires `rfdetr[augment]`.                                                                 |
 
 `"cpu"`/`"auto"` resolution is late (checked at dataset-build time, not when `TrainConfig` is constructed), so a saved config stays portable across environments with different optional packages installed. The legacy strings `"tv"`, `"albu"`, and `"gpu"` are still accepted as aliases for `"torchvision"`, `"albumentations"`, and `"kornia"` respectively.
 
@@ -54,9 +54,9 @@ model.train(
 )
 ```
 
-To disable all optional training augmentation including the torchvision default horizontal flip: `aug_config={}`.
+Pass `aug_config={}` to disable the augmentation stack, including the default horizontal flip (50% probability). Resizing and normalization still run.
 
-`aug_config` controls only the augmentation stack — the torchvision-native default, or the Albumentations/Kornia stack when a non-empty `aug_config` is passed. To also disable the independent resize → crop → resize branch (Option B) in the training resize pipeline — so no spatial clipping occurs and annotations near image borders stay intact — pass `scale_jitter=False` to `model.train()`.
+The resize → crop → resize branch runs independently of `aug_config`. Set `scale_jitter=False` to remove this random crop. Geometric transforms in `aug_config` can still clip boxes near image borders.
 
 ## Built-in Presets
 
@@ -66,6 +66,8 @@ To disable all optional training augmentation including the torchvision default 
 | `AUG_AGGRESSIVE`   | Large datasets (2000+ images)     |
 | `AUG_AERIAL`       | Satellite / overhead imagery      |
 | `AUG_INDUSTRIAL`   | Manufacturing / inspection data   |
+
+With `num_channels=4`, avoid `ColorJitter`, `HueSaturationValue` and `ToGray`. They reject four-channel images, so `AUG_AGGRESSIVE` fails when it samples `ColorJitter`.
 
 All presets are Albumentations config dicts and require `rfdetr[augment]`. They are plain dicts, so you can inspect or extend them before passing:
 
@@ -103,15 +105,7 @@ aug_config = {
 
 Each child's `p` controls its relative selection weight when the container fires. The container-level `p` controls whether the whole container is applied; RF-DETR defaults an omitted value to `1.0` for backward compatibility, while explicit values follow standard Albumentations semantics.
 
-If you need the same transform twice, or want explicit ordering, pass a list instead of a dict:
-
-```python
-aug_config = [
-    {"HorizontalFlip": {"p": 0.5}},
-    {"Rotate": {"limit": 45, "p": 0.3}},
-    {"Rotate": {"limit": 5, "p": 0.5}},  # second Rotate — only possible with list format
-]
-```
+`model.train()` requires a dictionary for `aug_config`. To repeat a transform in order, put the list under `Sequential` as its `transforms` value. Only the lower-level `AlbumentationsWrapper.from_config()` accepts a top-level list.
 
 Bounding boxes are updated automatically when a container holds any geometric transform — no extra configuration needed.
 
@@ -129,10 +123,10 @@ RF-DETR automatically handles bounding boxes for **geometric transforms** (flips
 
     Be careful with aggressive rotations and crops on datasets where object orientation matters (e.g., text detection, oriented objects).
 
-- **Default path:** Uses torchvision-native transforms and does not require Albumentations.
+- **Default path:** To use torchvision regardless of installed packages, set `augmentation_backend="torchvision"` and omit `aug_config`.
 - **Custom CPU path:** Non-empty `aug_config` dictionaries use Albumentations and require `rfdetr[augment]`.
 - **GPU path:** `augmentation_backend="kornia"` uses Kornia and requires `rfdetr[augment]`.
-- **Pixel translation on Kornia:** `{"Affine": {"translate_px": {"x": (-4, 4), "y": (-4, 4)}, "p": 1.0}}` shifts images, boxes and masks by whole pixels; an offset may be any integer or an integral float such as `4.0`. This form supports pure translation with constant-zero or replicate borders. Options that cannot change a whole-pixel shift are accepted and have no effect: `interpolation` and `mask_interpolation` codes 0-4, `keep_ratio`, `balanced_scale`, `rotate_method`, a unit `scale` or zero `shear`, and `fill`/`fill_mask` with a replicate border. Building a batch pipeline with `build_kornia_pipeline` raises for nonzero rotation or shear, nonunit scale (a missing axis in a per-axis `scale`/`shear` mapping counts as `1`, as on Albumentations, so `shear={"x": 0}` raises), `fit_output=True`, interpolation codes outside 0-4, border modes other than constant or replicate, a nonzero `fill`/`fill_mask` with a constant border, the deprecated Albumentations 1.x aliases `cval`, `cval_mask` and `mode` (use `fill`, `fill_mask` and `border_mode`), and boolean, fractional, reversed or out-of-64-bit-range offsets. Use the Albumentations backend for those combinations. Training with `model.train()` runs a `translate_px` entry on the CPU before the resize and also accepts `rotate`, `scale` and `shear` with it; `rotate` in a Kornia `Affine` turns the opposite way to the Albumentations backend.
+- **Pixel translation on Kornia:** `{"Affine": {"translate_px": {"x": (-4, 4), "y": (-4, 4)}, "p": 1.0}}` shifts images, boxes and masks by whole pixels; an offset may be an integer or an integral float such as `4.0`. This form supports pure translation with constant-zero or replicate borders. Options that cannot change a whole-pixel shift are accepted and have no effect: `interpolation` and `mask_interpolation` codes 0-4, `keep_ratio`, `balanced_scale`, `rotate_method`, a unit `scale` or zero `shear`, and `fill`/`fill_mask` with a replicate border. Building a batch pipeline with `build_kornia_pipeline` raises for nonzero rotation or shear, nonunit scale (a missing axis in a per-axis `scale`/`shear` mapping counts as `1`, as on Albumentations, so `shear={"x": 0}` raises), `fit_output=True`, interpolation codes outside 0-4, border modes other than constant or replicate, a nonzero `fill`/`fill_mask` with a constant border, the deprecated Albumentations 1.x aliases `cval`, `cval_mask` and `mode` (use `fill`, `fill_mask` and `border_mode`), and boolean or fractional offsets, reversed ranges and offsets outside `-2**63 <= offset < 2**63 - 1`. Use the Albumentations backend for those combinations. Training with `model.train()` runs a `translate_px` entry on the CPU before the resize and also accepts `rotate`, `scale` and `shear` with it; `rotate` in a Kornia `Affine` turns the opposite way to the Albumentations backend.
 - **Padded batches on Kornia:** Either `square_resize_div_64=False` or `multi_scale="per-sample"` collates images of different sizes into a padded canvas. The GPU path normalizes targets by that canvas, which is wrong for smaller images, so setup raises `ValueError`. Use `square_resize_div_64=True` with `multi_scale="per-batch"` or `"off"`, or `augmentation_backend="torchvision"` or `"albumentations"`.
 - **CPU-bound custom configs:** More transforms means slower data loading
 - **Use `num_workers`:** Parallelize augmentation across data loader workers
@@ -152,7 +146,7 @@ RF-DETR automatically handles bounding boxes for **geometric transforms** (flips
 
 ## Advanced: Custom Transforms
 
-Any Albumentations transform works by name. If your custom transform is geometric, register it in `rfdetr/datasets/transforms.py` so boxes are updated automatically:
+Choose transforms that support your image channel count. RF-DETR looks up each transform by name on the `albumentations` module. Expose a custom class there before training (for example, `albumentations.YourCustomTransform = YourCustomTransform`), or the default loader logs a warning and skips it. For geometric transforms, also add the class name to `GEOMETRIC_TRANSFORMS` in `rfdetr/datasets/transforms.py` so boxes are updated automatically:
 
 ```python
 GEOMETRIC_TRANSFORMS = {
