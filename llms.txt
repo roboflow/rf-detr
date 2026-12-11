@@ -64,7 +64,7 @@
 - [Lightning Training](https://rfdetr.roboflow.com/latest/reference/training/): PyTorch Lightning training module, datamodule, callbacks, and trainer builder
 
 ## Migration
-- [Migration Guide](https://rfdetr.roboflow.com/latest/learn/migration/): Update imports from deprecated module paths
+- [Migration Guide](https://rfdetr.roboflow.com/latest/getting-started/migration/): Update imports from deprecated module paths
 
 ## Optional
 - [GitHub](https://github.com/roboflow/rf-detr): 6.4k stars, Apache 2.0
