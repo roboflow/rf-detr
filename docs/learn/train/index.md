@@ -11,7 +11,7 @@ description: Train RF-DETR detection and segmentation models on custom datasets.
     - Keypoint preview training supports COCO keypoint JSON and Ultralytics YOLO pose datasets
     - Fine-tune from COCO-pretrained checkpoints (Nano to 2XLarge) for fastest convergence
     - Built on PyTorch Lightning — use the high-level API or access PTL primitives directly for full control
-    - EMA weights, early stopping, and best-model checkpointing are included by default
+    - EMA weights and best-model checkpointing are included by default; early stopping is opt-in (`early_stopping=True`)
 
 You can train RF-DETR object detection and segmentation models on a custom dataset using the `rfdetr` Python package, or in the cloud using Roboflow.
 
@@ -162,7 +162,7 @@ RF-DETR provides many configuration options to customize your training run. See 
 - [Resume training](advanced.md#resume-training) from a checkpoint
 - [Early stopping](advanced.md#early-stopping) to prevent overfitting
 - [Multi-GPU training](advanced.md#multi-gpu-training) with PyTorch Lightning DDP
-- [Default and custom augmentations](augmentations.md) - Torchvision defaults plus optional Albumentations (CPU) or Kornia (GPU) configs
+- [Default and custom augmentations](augmentations.md) - Default backend selection and optional Albumentations or Kornia configs
 - [Memory optimization](advanced.md#memory-optimization) with gradient checkpointing
 
 → **[Learn more about advanced training](advanced.md)**
@@ -196,9 +196,9 @@ During training, multiple model checkpoints are saved to the output directory:
 
 - `checkpoint_best_ema.pth` – best checkpoint based on validation score, using the EMA (Exponential Moving Average) weights. EMA weights are a smoothed version of the model's parameters across training steps, often yielding better generalization.
 
-- `checkpoint_best_regular.pth` – best checkpoint based on validation score, using the raw (non-EMA) model weights.
+- `checkpoint_best_regular.pth` – best checkpoint based on validation score, using the raw (non-EMA) model weights. Written only when the raw weights are evaluated (`eval_base_model=True`, or EMA is off).
 
-- `checkpoint_best_total.pth` – final checkpoint selected for inference and benchmarking. It contains model weights, the model config (so `RFDETR.from_checkpoint()` rebuilds the trained resolution and architecture), epoch/PTL metadata, and callback state when available, but no optimizer or scheduler state. It is chosen as the better of the EMA and non-EMA models based on validation performance. When a best checkpoint is produced, `model.train()` loads these weights into the model before it returns, so `predict()`, `export()` and `evaluate()` on the same object use them, not the final epoch's.
+- `checkpoint_best_total.pth` – final checkpoint selected for inference and benchmarking. It contains model weights, the model config (so `RFDETR.from_checkpoint()` rebuilds the trained resolution and architecture), epoch/PTL metadata, and callback state when available, but no optimizer or scheduler state. With EMA on and the default `eval_base_model=False`, it is the best EMA checkpoint; with `eval_base_model=True`, it is the better of the EMA and non-EMA models based on validation performance; with EMA off, it is the best non-EMA checkpoint. When a best checkpoint is produced, `model.train()` loads these weights into the model before it returns, so `predict()`, `export()` and `evaluate()` on the same object use them, not the final epoch's.
 
 - `last_ema.pth` – final EMA weights, written at the end of training when EMA is enabled (the default). Mirrors `last.ckpt` for the EMA model.
 

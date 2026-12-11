@@ -103,29 +103,26 @@ Cells are median ms (95th percentile), lower is better. Bold marks the fastest m
 
 The configuration with the lowest end-to-end latency for each size on an Apple M4 Max, batch 1. Run the [latency cookbook](../../../cookbooks/measure-latency/) on your own device to find yours.
 
-!!! warning "These Apple rows did not reproduce on macOS 27.2.1"
+<!-- COPIES: every number comes from three runs of docs/cookbooks/measure-latency.ipynb (HARDWARE = "apple"); each cell is the median of the three run medians, provenance in docs/learn/run/latency.md. -->
 
-    The table is from macOS 26.7.1 (2026-11-13). Reruns on the same M4 Max with macOS 27.2.1 (2026-12-08) gave slower PyTorch inductor times for Femto, Pico and Nano, lower CoreML and TorchScript times for Atto, lower CoreML FP32 and CoreML GPU times for Nano to Medium, and about 6 ms for Femto with CoreML FP16. The published CoreML times for Nano, Small and Medium were also higher than those of a second full run on macOS 26.7.1 the same day, so the macOS update does not explain all of the gap. The cause is not established and the table is due for a new measurement, so measure on your own device before you choose a configuration.
+|      Size       |  PyTorch inductor FP32 [ms]  |  PyTorch inductor FP16 [ms]  | PyTorch TorchScript FP16 [ms] |       CoreML FP32 [ms]       |       CoreML FP16 [ms]       |     CoreML GPU FP32 [ms]     |       CoreML GPU FP16 [ms]       |
+| :-------------: | :--------------------------: | :--------------------------: | :---------------------------: | :--------------------------: | :--------------------------: | :--------------------------: | :------------------------------: |
+|   Atto (A) △    |         5.15 (5.62)          |         5.18 (5.58)          |          5.94 (6.56)          |         3.93 (5.17)          |       **3.19 (3.49)**        |         4.01 (4.49)          |           3.70 (4.12)            |
+|   Femto (F) △   |  9.82 (12.40)<br>6.23–10.04  |  7.48 (12.05)<br>6.35–10.83  |  11.19 (12.32)<br>7.56–11.36  |   7.95 (9.45)<br>6.83–8.45   | **6.09 (8.20)**<br>5.88–7.07 |   7.71 (9.07)<br>6.98–8.01   |     7.32 (8.87)<br>7.11–8.05     |
+|   Pico (P) △    |  8.00 (9.93)<br>7.38–11.41   |  7.44 (8.09)<br>7.41–11.70   |  8.92 (11.27)<br>8.76–11.82   |   8.48 (9.26)<br>7.64–9.13   |   8.53 (9.63)<br>7.82–9.04   |   8.59 (9.68)<br>7.96–9.08   |     8.61 (9.68)<br>8.58–9.15     |
+|    Nano (N)     | 10.15 (12.07)<br>9.36–11.00  |  9.60 (11.68)<br>9.39–10.27  |         9.93 (11.93)          |   7.52 (8.12)<br>7.23–7.76   |        11.61 (12.39)         |   7.73 (8.75)<br>7.41–8.00   |     6.75 (7.94)<br>6.73–8.05     |
+|    Small (S)    |        13.52 (14.25)         | 12.73 (13.37)<br>12.43–13.33 |         13.12 (13.74)         |        10.73 (11.21)         |        23.66 (24.63)         |        10.66 (11.10)         |         **9.63 (10.04)**         |
+|   Medium (M)    |        16.34 (17.13)         |        15.16 (16.09)         |         15.70 (16.54)         |        13.14 (13.52)         |        32.72 (33.78)         |        13.05 (13.46)         |        **11.69 (12.18)**         |
+|    Large (L)    |        20.96 (21.71)         |        19.25 (19.99)         |         19.17 (19.78)         |        18.33 (19.09)         |        56.29 (59.04)         |        17.61 (17.98)         |        **15.65 (16.22)**         |
+|  XLarge (XL) △  |        39.51 (40.97)         |        37.11 (38.21)         |         36.30 (37.01)         |        37.61 (39.18)         |        91.57 (93.70)         | 38.39 (42.35)<br>35.75–43.13 | **33.33 (36.27)**<br>30.87–33.60 |
+| 2XLarge (2XL) △ | 53.63 (60.19)<br>51.06–60.36 | 49.66 (50.84)<br>46.73–50.24 |         47.57 (49.02)         | 49.66 (54.85)<br>48.27–52.12 |       125.76 (129.61)        | 48.44 (52.44)<br>47.70–53.09 | **41.47 (41.99)**<br>41.37–44.80 |
 
-<!-- COPIES: every number comes from the results table of docs/cookbooks/measure-latency.ipynb (HARDWARE = "apple", one run, provenance in docs/learn/run/latency.md). -->
+Cells are median ms (95th percentile) over three runs, lower is better. A second line gives the lowest and highest median of the three runs, shown where they differ by more than 5%. Bold marks a configuration within 5% of the fastest median of its row in every run. [How the numbers were measured](latency.md#apple-silicon). Run on an Apple M4 Max (16-core CPU, 40-core GPU) with macOS 27.2.1, `rfdetr` 1.13.0 with the FP16 CoreML fix released in 1.13.1, `rfdetr_plus` 1.3.1, PyTorch 2.14.0 and coremltools 9.0, from 2026-12-08 19:49 to 2026-12-09 02:17 UTC.
 
-|      Size       | PyTorch inductor FP32 [ms] | PyTorch inductor FP16 [ms] | PyTorch TorchScript FP16 [ms] | CoreML FP32 [ms] | CoreML FP16 [ms] | CoreML GPU FP32 [ms] | CoreML GPU FP16 [ms] |
-| :-------------: | :------------------------: | :------------------------: | :---------------------------: | :--------------: | :--------------: | :------------------: | :------------------: |
-|   Atto (A) △    |        4.92 (5.38)         |        4.75 (5.20)         |         9.98 (11.54)          |   7.82 (9.53)    | **3.81 (4.03)**  |     8.07 (9.55)      |     6.93 (9.58)      |
-|   Femto (F) △   |      **4.74 (5.06)**       |      **4.60 (5.07)**       |         9.89 (10.79)          |   8.30 (9.51)    |  24.51 (25.41)   |     7.15 (9.41)      |     8.16 (9.43)      |
-|   Pico (P) △    |      **4.99 (5.17)**       |      **4.93 (5.20)**       |         9.84 (10.36)          |   8.92 (9.41)    |   8.51 (9.41)    |     8.56 (9.49)      |     8.68 (9.50)      |
-|    Nano (N)     |      **7.48 (8.07)**       |      **7.22 (8.26)**       |         10.04 (11.86)         |   9.74 (11.51)   |  12.64 (14.58)   |     9.75 (11.16)     |     9.62 (11.09)     |
-|    Small (S)    |       11.65 (13.10)        |     **10.82 (13.32)**      |         12.71 (15.89)         |  12.17 (16.73)   |  25.19 (29.14)   |    12.33 (14.55)     |  **11.28 (13.56)**   |
-|   Medium (M)    |       15.98 (18.37)        |       14.71 (20.54)        |         15.58 (18.30)         |  15.11 (20.66)   |  33.75 (36.55)   |    14.73 (16.95)     |  **13.24 (15.34)**   |
-|    Large (L)    |       21.52 (23.59)        |       18.19 (20.13)        |         18.55 (19.14)         |  17.80 (18.24)   |  54.89 (56.16)   |    18.67 (20.25)     |  **16.90 (18.65)**   |
-|  XLarge (XL) △  |       36.25 (39.79)        |       33.31 (33.83)        |         34.43 (34.83)         |  38.46 (39.06)   |  91.62 (92.86)   |    36.93 (38.08)     |  **31.29 (31.80)**   |
-| 2XLarge (2XL) △ |       49.95 (51.37)        |     **41.74 (42.00)**      |       **43.51 (43.80)**       |  50.36 (52.05)   | 128.73 (129.12)  |    50.01 (52.11)     |  **41.74 (42.47)**   |
-
-Cells are median ms (95th percentile), lower is better. Bold marks the fastest median of each row and every median within 5% of it, and those are tied. [How the numbers were measured](latency.md).
-
-Atto is fastest with CoreML FP16 alone, 25% ahead of PyTorch inductor FP16 (3.81 and 4.75 ms). Femto to Small are fastest with PyTorch inductor FP16 (level with inductor FP32 up to Nano and with CoreML GPU FP16 at Small), Medium to XLarge with CoreML GPU FP16, and 2XLarge is a three-way tie.
-
-Femto's CoreML FP16 time in this table (24.51 ms) is not noise: on macOS 26.7.1 the Neural Engine compiler failed on its FP16 package under the default compute units, as the [CoreML page](../../exports/coreml.md#measured-latency-on-apple-silicon) explains. CoreML GPU FP16 avoided that plan and took 8.16 ms. On macOS 27.2.1 the default compute units took about 6 ms with the same `rfdetr_plus` 1.2.0.
+- From Small to 2XLarge, CoreML GPU FP16 is the only bold cell.
+- Atto and Femto are fastest with CoreML FP16 under the default compute units (3.19 and 6.09 ms), but that setting lost 0.6 AP on Atto and 0.1 AP on Femto against PyTorch FP32. With `device="cpu_and_gpu"` the same FP16 package stayed within 0.02 AP (see the [CoreML export page](../../exports/coreml.md)).
+- Nano and Pico have no bold cell, because no configuration stayed within 5% of the fastest in all three runs. For Nano, CoreML GPU FP16 has the lowest median (6.75 ms) but reached 8.05 ms in one run.
+- Femto and Pico varied most between runs: Pico with PyTorch inductor FP16 took from 7.41 to 11.70 ms. Measure on your own device before you choose among configurations whose ranges overlap.
 
 ## Fastest Configuration on an x86 CPU
 
@@ -177,7 +174,7 @@ annotated_image = sv.LabelAnnotator().annotate(annotated_image, detections, labe
 
 !!! note "Using COCO classes vs. fine-tuned model classes"
 
-    `COCO_CLASSES` works for COCO-pretrained models (80 COCO classes, indexed 0-79). For fine-tuned models, use `detections.data["class_name"]` instead — it resolves class names from the checkpoint and works for both COCO and custom datasets.
+    `COCO_CLASSES` works for COCO-pretrained models (80 COCO classes, keyed by sparse COCO category IDs 1–90 with gaps). For fine-tuned models, use `detections.data["class_name"]` instead — it resolves class names from the checkpoint and works for both COCO and custom datasets.
 
 `predict()` resizes without antialiasing by default (`antialias=False`), which matches checkpoints trained with the default CPU augmentation backend when `rfdetr[augment]` is installed (Albumentations). Pass `antialias=True` for checkpoints trained with torchvision resizing: the Kornia/GPU augmentation backend, the CPU backend without `rfdetr[augment]`, or older RF-DETR releases. Antialiasing costs a little extra preprocessing time per image. `RFDETRInference` uses the artifact metadata's `resize_antialias` by default for exported models; pass an explicit `antialias=True` or `antialias=False` to override it. The lower-level `rfdetr.export` runtime preprocessing helpers always resize without antialiasing. On MPS with PyTorch older than 2.7, `antialias=True` resizes on the CPU because MPS has no antialiased resize kernel there.
 
@@ -190,7 +187,7 @@ detections = predictor.predict("image.jpg")
 
 An operator that CUDA Graphs cannot capture makes `inference()` raise a `RuntimeError`. A failed capture can leave CUDA random-number state unusable, so restart the process before choosing another backend.
 
-PyTorch Inductor is another opt-in backend for long-running inference. Cold compilation can have a higher one-time setup cost, but Inductor can apply broader graph optimizations and later processes may reuse its disk cache. Both examples require a compatible CUDA device, operators, and installed PyTorch version; `dtype="float16"` also requires FP16 support:
+PyTorch Inductor is another opt-in backend for long-running inference. Cold compilation can have a higher one-time setup cost, but Inductor can apply broader graph optimizations and later processes may reuse its disk cache. The CUDA Graph example requires a compatible CUDA device; Inductor does not require CUDA. Both need operators and an installed PyTorch version that support them; `dtype="float16"` also requires FP16 support:
 
 ```python
 predictor = model.inference(compile_backend="inductor", batch_size=1, dtype="float16")

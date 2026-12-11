@@ -106,23 +106,23 @@ benchmark_app -m output/rfdetr-medium.xml -data_shape [1,3,576,576] -infer_preci
 
 ## OpenVINO Model Outputs
 
-The exported OpenVINO IR model produces the following outputs:
+The exported OpenVINO IR model produces the following outputs, where `num_queries` comes from the model configuration. Pretrained variants default to 100, 200, or 300 queries:
 
 - **Object Detection Models**:
 
-    - Output 0: Bounding boxes `[batch, 300, 4]` — normalized `cxcywh` (center_x, center_y, width, height), not top-left `xywh`
-    - Output 1: Class logits `[batch, 300, num_classes]`
+    - Output 0: Bounding boxes `[batch, num_queries, 4]` — normalized `cxcywh` (center_x, center_y, width, height), not top-left `xywh`
+    - Output 1: Class logits `[batch, num_queries, num_classes + 1]`
 
 - **Segmentation Models**:
 
-    - Output 0: Bounding boxes `[batch, 300, 4]`
-    - Output 1: Class logits `[batch, 300, num_classes]`
+    - Output 0: Bounding boxes `[batch, num_queries, 4]`
+    - Output 1: Class logits `[batch, num_queries, num_classes + 1]`
     - Output 2: Instance masks (if segmentation head is present)
 
 - **Keypoint Models**:
 
-    - Output 0: Bounding boxes `[batch, 300, 4]`
-    - Output 1: Class logits `[batch, 300, num_classes]`
+    - Output 0: Bounding boxes `[batch, num_queries, 4]`
+    - Output 1: Class logits `[batch, num_queries, num_classes + 1]`
     - Output 2: Keypoints (if keypoint head is present)
 
 ## INT8 Quantization

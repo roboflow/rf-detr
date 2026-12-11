@@ -110,13 +110,13 @@ Filenames are built from the model's variant name (e.g. `rfdetr-medium`, falling
 | `coreai`      | `{variant}_fp32.aimodel` / `{variant}_fp16.aimodel`; without a variant or `output_name`, `inference_model_fp32.aimodel`                                                                                                                                                                                                                      | `coreai_precision`                                                                                                                               |
 | `executorch`  | `{variant}_xnnpack.pte` / `{variant}_coreml.pte` / `{variant}_tensorrt.pte` / `{variant}_qnn_{soc}.pte` (or `{variant}_xnnpack-backbone.pte` if `backbone_only=True`); without a variant or `output_name`, `backbone_model_xnnpack.pte` if `backbone_only=True`                                                                              | `backend` (+ `soc` for `qnn`), plus `-backbone` when named                                                                                       |
 | `tensorrt`    | `{variant}_fp16.trt` / `{variant}_fp32.trt` / `{variant}_int8.trt` (or `{variant}-backbone_fp16.trt` / `{variant}-backbone_fp32.trt` if `backbone_only=True`)                                                                                                                                                                                | `fp16` or `quantization="int8"`, plus `_ampere_plus` / `_same_compute_capability` and `_version_compatible` when set, and `-backbone` when named |
-| `tflite`      | `{variant}_fp32.tflite` + `{variant}_fp16.tflite` (+ `{variant}_dynamic_range_quant.tflite` for `quantization="int8"`)                                                                                                                                                                                                                       | precision / quantization mode                                                                                                                    |
+| `tflite`      | `{variant}_gs_patched_fp32.tflite` + `{variant}_gs_patched_fp16.tflite` (+ `{variant}_gs_patched_dynamic_range_quant.tflite` for `quantization="int8"`)                                                                                                                                                                                      | precision / quantization mode                                                                                                                    |
 | `onnx` (int8) | `{variant}_int8.onnx` beside the FP32 `{variant}.onnx` the quantization was derived from                                                                                                                                                                                                                                                     | `_int8`                                                                                                                                          |
 | `openvino`    | `{variant}.xml` + `{variant}.bin` (or `{variant}-backbone.xml`/`.bin` if `backbone_only=True`); with `quantization="int8"`, `{variant}_int8.xml` + `{variant}_int8.bin` (or `{variant}_int8-backbone.xml`/`.bin`); without a variant or `output_name`, `inference_model.xml`/`.bin` (or `backbone_model.xml`/`.bin` if `backbone_only=True`) | `quantization="int8"` (`_int8`), plus `-backbone` when named; `openvino_precision` controls IR weight compression, not the filename              |
 
 Non-ONNX exports also write an inference metadata sidecar named `<artifact>.rfdetr.json`, including the artifact's extension (for example, `rfdetr-small_fp16.trt.rfdetr.json`). Copy it alongside the artifact when deploying with `RFDETRInference`; without it, loading fails unless you supply the missing metadata through `metadata=`. ONNX embeds its inference metadata in the `.onnx` file.
 
-Pass `output_name="my-model"` to override the variant name and write `{output_name}.{ext}` verbatim — this suppresses the detail suffix for every format **except** `tflite` and `onnx` with `quantization="int8"`. Both write several files from one call: `tflite` keeps its `_fp32`/`_fp16`/`_dynamic_range_quant` suffix even with a custom name (`{output_name}_fp32.tflite`, etc.), and ONNX int8 writes the FP32 `{output_name}.onnx` beside the quantized `{output_name}_int8.onnx`, so dropping the suffix would make the two collide. OpenVINO int8 writes a single IR, so a custom `output_name` is taken verbatim and the `_int8` suffix is dropped.
+Pass `output_name="my-model"` to override the variant name and write `{output_name}.{ext}` verbatim — this suppresses the detail suffix for every format **except** `tflite` and `onnx` with `quantization="int8"`. Both write several files from one call: `tflite` keeps its `_fp32`/`_fp16`/`_dynamic_range_quant` suffix even with a custom name (`{output_name}_gs_patched_fp32.tflite`, etc.), and ONNX int8 writes the FP32 `{output_name}.onnx` beside the quantized `{output_name}_int8.onnx`, so dropping the suffix would make the two collide. OpenVINO int8 writes a single IR, so a custom `output_name` is taken verbatim and the `_int8` suffix is dropped.
 
 With `backbone_only=True`, ONNX, CoreML, ExecuTorch, TensorRT, and OpenVINO retain a `-backbone` marker before the extension even when `output_name` is set, for example `my-model-backbone.onnx`. This distinguishes the backbone artifact from the full detector exported with the same name.
 
@@ -129,7 +129,7 @@ For a native model, use its `inference()` factory to get an independent predicto
 ```python
 from rfdetr import RFDETRInference
 
-predictor = RFDETRInference("output/inference_model.onnx")
+predictor = RFDETRInference("output/rfdetr-small.onnx")
 detections = predictor.predict("image.jpg", threshold=0.5)
 ```
 
@@ -153,7 +153,7 @@ Pass an image-only list to `predict()` to return one result per image. With `str
 ```python
 from rfdetr import RFDETRInference
 
-model = RFDETRInference("output/inference_model.onnx", device="cpu")
+model = RFDETRInference("output/rfdetr-small.onnx", device="cpu")
 results = model.predict("video.mp4", stream=True, batch=1, vid_stride=2)
 try:
     for detections in results:
@@ -197,7 +197,7 @@ The loader selects the runtime from the metadata format and refuses a file whose
 
 When loading an artifact with a sidecar, the constructor reads and hashes the artifact to check that the metadata still matches it. Reuse the loaded `RFDETRInference` instance across predictions. Intermediate ONNX files created while exporting TensorRT or TFLite are conversion inputs, not final artifacts, and do not receive ONNX metadata. To load one directly, pass the missing semantics through `metadata=`.
 
-The shared API prepares images and decodes results on the native model's device or the runtime adapter's tensor device. TensorRT keeps tensors on CUDA through decoding. The other exported adapters currently use CPU tensors for these stages. Runtime outputs belong to each call, so later calls cannot change earlier results. The format guides retain advanced raw-runtime examples and numerical-reference helpers for low-level access and forward-only benchmarks; `RFDETRInference` is the common prediction path. The benchmarks in the overview measure the per-runtime cookbook pipelines.
+The shared API prepares images and decodes results on the native model's device or the runtime adapter's tensor device. TensorRT, and ONNX on the CUDA provider when its outputs allow IO binding, keep tensors on CUDA through decoding. The other exported adapters currently use CPU tensors for these stages. Runtime outputs belong to each call, so later calls cannot change earlier results. The format guides retain advanced raw-runtime examples and numerical-reference helpers for low-level access and forward-only benchmarks; `RFDETRInference` is the common prediction path. The benchmarks in the overview measure the per-runtime cookbook pipelines.
 
 ### Metadata for older exports
 
@@ -282,7 +282,7 @@ For example, this complete metadata object describes an ONNX detection export of
 ```python
 from rfdetr import RFDETRInference
 
-model = RFDETRInference("output/inference_model.onnx", metadata="metadata.json")
+model = RFDETRInference("output/rfdetr-small.onnx", metadata="metadata.json")
 detections = model.predict("image.jpg", threshold=0.5)
 ```
 

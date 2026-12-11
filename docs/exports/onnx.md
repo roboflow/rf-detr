@@ -11,7 +11,7 @@ For the common prediction API, load the ONNX file with `RFDETRInference`. The ex
 ```python
 from rfdetr import RFDETRInference
 
-model = RFDETRInference("output/inference_model.onnx")
+model = RFDETRInference("output/rfdetr-small.onnx")
 detections = model.predict("image.jpg", threshold=0.5)
 ```
 
@@ -38,7 +38,7 @@ import torchvision.transforms.functional as F
 from PIL import Image
 
 # Load the ONNX model
-session = ort.InferenceSession("output/inference_model.onnx")
+session = ort.InferenceSession("output/rfdetr-small.onnx")
 
 # Prepare input image
 input_height, input_width = session.get_inputs()[0].shape[2:4]
@@ -70,7 +70,7 @@ raw_logits = outputs[logits_idx][0]
 # Select this from the checkpoint layout. Use None for official sparse-ID COCO
 # checkpoints, -1 for contiguous-ID/active-first checkpoints, or 0 for legacy
 # background-first keypoint checkpoints.
-background_class_id = -1
+background_class_id = None
 class_slots = np.arange(raw_logits.shape[-1])
 if background_class_id is None:
     logits = raw_logits
@@ -112,8 +112,8 @@ from rfdetr import RFDETRSmall
 
 model = RFDETRSmall()
 model.export(format="onnx", quantization="int8", calibration_data="calibration_images/")
-# output/inference_model.onnx        (FP32, the source)
-# output/inference_model_int8.onnx   (INT8, ~3x smaller)
+# output/rfdetr-small.onnx        (FP32, the source)
+# output/rfdetr-small_int8.onnx   (INT8, ~3x smaller)
 ```
 
 `calibration_data` is **required** and must be representative of your deployment domain. Static quantization reads activation ranges from that data; out-of-domain or synthetic images produce a model that loads, runs, and is quietly wrong. Accepted forms are a directory of images (preprocessed exactly as `predict()` does, capped by `max_images`), a `.npy` file of shape `(N, C, H, W)` already normalized, or an equivalent array. A few dozen to a few hundred images from your validation split is the normal choice.

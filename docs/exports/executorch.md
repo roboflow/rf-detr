@@ -146,13 +146,15 @@ No latency table is published for this format yet. The earlier rows were measure
 
 ## Measured Latency on Apple Silicon
 
-CoreML backend, Apple M4 Max, macOS 26.7.1, `RFDETRSmall`, 5 warmup + 30 timed runs per row, from the [Apple cookbook](../../cookbooks/export-apple/). Every latency is the end-to-end `predict()` call through `RFDETRInference`; `FPS` is images per second at that batch size. `mAP@50:95` is a seeded 500-image COCO val2017 subset, scored on the same batch-1 artifact that was timed. The backend exports fp16 only.
+CoreML backend, `RFDETRSmall` on an Apple M4 Max, 5 warmup + 30 timed runs per row, from the [Apple cookbook](../../cookbooks/export-apple/). Every latency is the end-to-end `predict()` call through `RFDETRInference`; `FPS` is images per second at that batch size. `mAP@50:95` is a seeded 500-image COCO val2017 subset, scored on the same batch-1 artifact that was timed. The backend exports fp16 only.
 
-| Backend | Precision | b1 latency [ms] | Size [MB] | mAP@50:95 [%] | FPS b1 | FPS b4 | FPS b8 |
-| ------- | --------- | --------------- | --------- | ------------- | ------ | ------ | ------ |
-| CoreML  | fp16      | 24.4            | 58.2      | 56.5          | 41.0   | 49.1   | 83.0   |
+| Backend | Precision | b1 latency [ms] | Size [MB] | mAP@50:95 [%] | FPS b1 | FPS b4 | FPS b8      |
+| ------- | --------- | --------------- | --------- | ------------- | ------ | ------ | ----------- |
+| CoreML  | fp16      | 23.4            | 58.2      | 56.5          | 42.5   | 49.0   | 91.0 / 76.9 |
 
-It matches [native CoreML fp16](coreml.md#measured-latency-on-apple-silicon) at batch 1 (24.4 ms) and is slower than native CoreML fp32 (12.7 ms). Another job ran on the machine during this measurement, so the batch-8 deviation is large (± 16.3 ms).
+Each value is the mean of two runs of the cookbook; `a / b` gives run 1 and run 2 where they differ by more than 5% of their mean. Run on an Apple M4 Max (16-core CPU, 40-core GPU) with macOS 27.2.1, `rfdetr` 1.13.1, PyTorch 2.15.0, coremltools 9.0, coreai-torch 0.4.3, ExecuTorch 1.5.1 and ONNX Runtime 1.22.1, on 2026-12-09 UTC. The first run's median one-minute load was 6.5. The second run reached 9.1, above the preset limit of 8, so the two-run summary describes observations under mixed load.
+
+At batch 1 it was within 3% of [native CoreML fp16](coreml.md#measured-latency-on-apple-silicon) (24.0 ms) in both runs, and about twice as slow as native CoreML fp32 (11.0 and 11.7 ms). At batch 8 it was faster than native CoreML fp16 (91.0 and 76.9 img/s against 56.9).
 
 ## Predict with RFDETRInference
 
@@ -169,7 +171,7 @@ This loads the `.pte` with ExecuTorch and returns the shared Supervision result 
 
 !!! warning "torch/executorch ABI compatibility"
 
-    Loading a `.pte` via `executorch.runtime` (below) requires a `torch` version whose ABI matches the `executorch` wheel you installed — `.pte` **export** itself does not need `executorch.runtime` and is unaffected. Each `executorch` release is compiled against one `torch` minor release: 1.3 against `torch` 2.12, 1.4 against 2.13, 1.5 against 2.14 and 1.6 against 2.15. `pip install "rfdetr[executorch]"` installs `executorch` 1.5 with a matching `torch`. A `torch` release newer than the wheel was built for can break `executorch.runtime` with an `undefined symbol` / `dlopen` error at import time, and `executorch` 1.5 next to `torch` 2.12 imports cleanly and then fails every `execute` call with `tensor does not have a device`. In both cases install the matching `torch`, for example `pip install "torch>=2.14,<2.15"` for `executorch` 1.5.
+    Loading a `.pte` via `executorch.runtime` (below) requires a `torch` version whose ABI matches the `executorch` wheel you installed — `.pte` **export** itself does not need `executorch.runtime` and is unaffected. Each `executorch` release is compiled against one `torch` minor release: 1.3 against `torch` 2.12, 1.4 against 2.13, 1.5 against 2.14 and 1.6 against 2.15. `pip install "rfdetr[executorch]"` installs `executorch` 1.5 with `torch` 2.14 or 2.15, and RF-DETR validated 1.5.1 with both, so you do not need to downgrade from 2.15. Outside those two versions, a `torch` release newer than the wheel was built for can break `executorch.runtime` with an `undefined symbol` / `dlopen` error at import time, and `executorch` 1.5 next to `torch` 2.12 imports cleanly and then fails every `execute` call with `tensor does not have a device`. In both cases install the matching `torch`, for example `pip install "torch>=2.14,<2.16"` for `executorch` 1.5.
 
 !!! warning "The input tensor must be contiguous"
 

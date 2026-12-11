@@ -82,20 +82,22 @@ Cells are median ms (95th percentile), lower is better. Bold marks the fastest m
 
 The configuration with the lowest end-to-end latency for each size on an Apple M4 Max, batch 1. Run the [latency cookbook](../../../cookbooks/measure-latency/) on your own device to find yours.
 
-<!-- COPIES: every number comes from the results table of docs/cookbooks/measure-latency.ipynb (HARDWARE = "apple", one run, provenance in docs/learn/run/latency.md). -->
+<!-- COPIES: every number comes from three runs of docs/cookbooks/measure-latency.ipynb (HARDWARE = "apple"); each cell is the median of the three run medians, provenance in docs/learn/run/latency.md. -->
 
-|     Size      | PyTorch inductor FP32 [ms] | PyTorch inductor FP16 [ms] | PyTorch TorchScript FP16 [ms] | CoreML FP32 [ms] | CoreML FP16 [ms] | CoreML GPU FP32 [ms] | CoreML GPU FP16 [ms] |
-| :-----------: | :------------------------: | :------------------------: | :---------------------------: | :--------------: | :--------------: | :------------------: | :------------------: |
-|   Nano (N)    |       10.44 (10.86)        |      **9.82 (10.24)**      |         12.08 (12.67)         |  11.12 (11.97)   |  24.64 (25.38)   |    11.03 (11.74)     |  **10.30 (11.16)**   |
-|   Small (S)   |       12.79 (13.32)        |     **11.90 (12.32)**      |         14.20 (14.62)         |  13.65 (14.50)   |  24.26 (27.45)   |    13.25 (13.90)     |  **12.06 (12.70)**   |
-|  Medium (M)   |       15.92 (16.23)        |     **14.54 (14.91)**      |         16.68 (17.04)         |  17.39 (18.09)   |  31.51 (35.07)   |    17.43 (18.16)     |    15.77 (16.41)     |
-|   Large (L)   |       19.81 (20.21)        |     **18.25 (18.59)**      |         19.96 (20.41)         |  21.28 (21.99)   |  45.28 (48.40)   |    21.36 (22.07)     |  **19.05 (19.80)**   |
-|  XLarge (XL)  |       31.03 (31.56)        |     **27.38 (27.75)**      |       **28.71 (29.13)**       |  36.23 (37.23)   | 125.48 (130.74)  |    36.08 (37.05)     |    30.75 (31.53)     |
-| 2XLarge (2XL) |       53.35 (55.11)        |     **44.99 (45.59)**      |       **43.55 (44.03)**       |  62.08 (63.98)   | 224.85 (226.62)  |    61.81 (68.96)     |    51.73 (53.44)     |
+|     Size      |  PyTorch inductor FP32 [ms]  |  PyTorch inductor FP16 [ms]  | PyTorch TorchScript FP16 [ms] |       CoreML FP32 [ms]       |       CoreML FP16 [ms]       |     CoreML GPU FP32 [ms]     |       CoreML GPU FP16 [ms]       |
+| :-----------: | :--------------------------: | :--------------------------: | :---------------------------: | :--------------------------: | :--------------------------: | :--------------------------: | :------------------------------: |
+|   Nano (N)    | 13.62 (14.05)<br>13.29–14.03 |        13.64 (14.47)         |         13.85 (14.69)         |        10.83 (11.47)         | 22.14 (26.02)<br>20.49–22.77 |        10.84 (11.70)         |         **9.93 (10.78)**         |
+|   Small (S)   | 16.27 (16.87)<br>15.80–17.07 | 15.97 (16.84)<br>15.15–17.50 | 15.95 (16.75)<br>15.88–16.86  | 13.18 (14.30)<br>13.05–13.79 | 24.41 (28.02)<br>22.86–24.53 |        13.25 (13.95)         |        **12.07 (12.93)**         |
+|  Medium (M)   | 18.99 (19.67)<br>18.64–20.07 | 17.94 (18.63)<br>17.76–19.31 | 18.72 (19.65)<br>18.68–20.00  | 17.44 (18.28)<br>17.21–18.52 |        31.84 (36.64)         |        17.31 (18.01)         |        **15.97 (16.83)**         |
+|   Large (L)   |        23.11 (24.18)         | 21.46 (22.32)<br>21.42–22.96 | 22.06 (22.73)<br>21.92–23.58  | 21.91 (23.19)<br>21.33–23.17 |        45.40 (48.42)         | 21.37 (22.27)<br>21.37–29.56 | **19.47 (20.44)**<br>19.31–23.46 |
+|  XLarge (XL)  |        34.89 (35.94)         |      **31.32 (32.52)**       |       **31.62 (32.85)**       |        36.01 (37.34)         |       123.50 (131.11)        |        35.51 (36.59)         |        **30.38 (31.31)**         |
+| 2XLarge (2XL) | 55.23 (57.95)<br>53.88–57.01 | 50.52 (52.23)<br>49.47–52.93 |       **47.81 (49.93)**       | 59.50 (62.67)<br>56.97–61.64 |       218.37 (227.55)        | 59.22 (64.32)<br>57.27–62.61 |          51.20 (56.37)           |
 
-Cells are median ms (95th percentile), lower is better. Bold marks the fastest median of each row and every median within 5% of it, and those are tied. [How the numbers were measured](latency.md).
+Cells are median ms (95th percentile) over three runs, lower is better. A second line gives the lowest and highest median of the three runs, shown where they differ by more than 5%. Bold marks a configuration within 5% of the fastest median of its row in every run. [How the numbers were measured](latency.md#apple-silicon). Run on an Apple M4 Max (16-core CPU, 40-core GPU) with macOS 27.2.1, `rfdetr` 1.13.0 with the FP16 CoreML fix released in 1.13.1, PyTorch 2.14.0 and coremltools 9.0, from 2026-12-08 19:49 to 2026-12-09 02:17 UTC.
 
-PyTorch inductor FP16 is fastest or level at every size. CoreML GPU FP16 is level at Nano, Small and Large, and PyTorch TorchScript FP16 at XLarge and 2XLarge.
+- From Nano to Large, CoreML GPU FP16 is the only bold cell.
+- XLarge is a three-way tie of PyTorch inductor FP16, PyTorch TorchScript FP16 and CoreML GPU FP16. 2XLarge is fastest with PyTorch TorchScript FP16 (47.81 ms).
+- Large with CoreML GPU reached 29.56 ms in FP32 and 23.46 ms in FP16 in one of the three runs, against 21.37 and 19.47 ms at the median.
 
 ## Fastest Configuration on an x86 CPU
 

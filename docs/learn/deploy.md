@@ -22,7 +22,7 @@ To deploy your model to Roboflow, run:
     ```python
     from rfdetr import RFDETRSmall
 
-    x = RFDETRSmall(pretrain_weights="<path/to/pretrain/weights/dir>")
+    x = RFDETRSmall(pretrain_weights="<path/to/checkpoint_best_total.pth>")
     x.deploy_to_roboflow(
         workspace="<your-workspace>",
         project_id="<your-project-id>",
@@ -35,7 +35,7 @@ To deploy your model to Roboflow, run:
     ```python
     from rfdetr import RFDETRSegSmall
 
-    x = RFDETRSegSmall(pretrain_weights="<path/to/pretrain/weights/dir>")
+    x = RFDETRSegSmall(pretrain_weights="<path/to/checkpoint_best_total.pth>")
     x.deploy_to_roboflow(
         workspace="<your-workspace>",
         project_id="<your-project-id>",

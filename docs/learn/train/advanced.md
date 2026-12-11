@@ -114,7 +114,7 @@ Resuming rewrites `training_config.json` in `output_dir` with the resumed run's 
 
 !!! warning "Lightweight checkpoints resume without optimizer/scheduler state"
 
-    The above applies to the trainer's own full checkpoints (`last.ckpt`, `checkpoint_<epoch>.ckpt`). The best-model tracker also writes four lighter `.pth` files — `checkpoint_best_regular.pth`, `checkpoint_best_ema.pth`, `checkpoint_best_total.pth`, `last_ema.pth` — that intentionally omit optimizer/scheduler state to stay small. New files with matching configured callbacks can restore callback state (EMA and early stopping). Best-score tracking additionally requires `output_dir` to be the exact directory where the checkpoint was written. Files created before callback-state persistence (or with an empty callback section) restart callback state. The optimizer and LR scheduler always start cold. `resume=` logs the applicable warning; pass a full trainer checkpoint instead if you need optimizer/scheduler continuity.
+    The above applies to the trainer's own full checkpoints (`last.ckpt`, `checkpoint_<epoch>.ckpt`). The best-model tracker also writes up to four lighter `.pth` files — `checkpoint_best_regular.pth` (only with `eval_base_model=True` or EMA off), `checkpoint_best_ema.pth`, `checkpoint_best_total.pth`, `last_ema.pth` — that intentionally omit optimizer/scheduler state to stay small. New files with matching configured callbacks can restore callback state (EMA and early stopping). Best-score tracking additionally requires `output_dir` to be the exact directory where the checkpoint was written. Files created before callback-state persistence (or with an empty callback section) restart callback state. The optimizer and LR scheduler always start cold. `resume=` logs the applicable warning; pass a full trainer checkpoint instead if you need optimizer/scheduler continuity.
 
 === "Object Detection"
 
@@ -239,7 +239,7 @@ Epoch 11: <selected-metric> = 0.455 (best: 0.455) - counter: 0 (improved)
 Epoch 12: <selected-metric> = 0.454 (best: 0.455) - counter: 1 (no improvement)
 Epoch 13: <selected-metric> = 0.453 (best: 0.455) - counter: 2
 ...
-Epoch 22: <selected-metric> = 0.452 (best: 0.455) - counter: 10 → STOP
+Epoch 21: <selected-metric> = 0.452 (best: 0.455) - counter: 10 → STOP
 ```
 
 ---
@@ -369,9 +369,9 @@ For fine-grained control over strategy, sync batch norm, precision, and other di
 
 ## Custom Augmentations
 
-RF-DETR uses torchvision-native default augmentations during training. Passing a non-empty `aug_config` switches to one of two optional backends, selected by `augmentation_backend`:
+The default training policy prefers Albumentations, then Kornia when CUDA is available, then torchvision. Pass `augmentation_backend="torchvision"` to pin torchvision. For custom non-empty `aug_config` dictionaries, choose one of these optional backends:
 
-- **CPU (default when `aug_config` is set):** [Albumentations](https://albumentations.ai/) integration, with access to over 70 image transformations optimized for object detection.
+- **CPU (`augmentation_backend="albumentations"`):** [Albumentations](https://albumentations.ai/) integration, with access to over 70 image transformations optimized for object detection.
 - **GPU (`augmentation_backend="kornia"` or `"auto"` with CUDA):** [Kornia](https://kornia.readthedocs.io/) integration, applying augmentations on-batch on the GPU instead of per-sample on CPU workers.
 
 Both optional backends share the same `aug_config` dictionary format. See [Augmentation Backend Values](augmentations.md#augmentation-backend-values) for the full set of accepted `augmentation_backend` strings, including `"torchvision"` to force the default pipeline regardless of what's installed. Install the optional augmentation extra before using custom `aug_config` dictionaries or the built-in presets:
@@ -694,7 +694,7 @@ RF-DETR applies built-in augmentations during training:
 - Random cropping
 - Horizontal flipping
 
-These defaults are implemented with torchvision and don't require manual setup. Color jitter and other advanced transforms are available through the optional Albumentations presets and custom `aug_config` dictionaries.
+The [default backend policy](augmentations.md#augmentation-backend-values) selects an installed backend automatically. Color jitter and other advanced transforms are available through the optional Albumentations presets and custom `aug_config` dictionaries.
 
 ---
 

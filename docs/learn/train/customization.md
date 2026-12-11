@@ -301,7 +301,7 @@ trainer.fit(module, datamodule, ckpt_path="output/checkpoint.pth")
 
 When the checkpoint carries optimizer state, `on_load_checkpoint` orders the learning-rate and weight-decay settings (`lr`, `lr_encoder`, `lr_vit_layer_decay`, `lr_component_decay`, `weight_decay`) as `model.train(resume=...)` does: a value the module's `TrainConfig` sets explicitly wins, and one it leaves out takes the value recorded in the checkpoint. Explicit values win even when they equal defaults. A `TrainConfig` built from a complete Python or JSON mapping treats every supplied key as explicit; omit optimizer keys you want to inherit from the checkpoint. LightningCLI tracks the keys supplied in arguments or configuration files before adding defaults, and preserves those choices when merging checkpoint hyperparameters. The optimizer's moments and the schedule's progress carry over. A `configure_optimizers` of your own records nothing to compare with, so the resumed optimizer then keeps its saved learning rates and weight decay, and warns when one of these settings is set.
 
-> **Note:** When `checkpoint_interval=1`, no `last.ckpt` is written. Use `checkpoint_{epoch}.ckpt` (e.g. `output/checkpoint_epoch=4.ckpt`) to resume instead.
+> **Note:** When `checkpoint_interval=1`, no `last.ckpt` is written. Use `checkpoint_{epoch}.ckpt` (e.g. `output/checkpoint_4.ckpt`) to resume instead.
 
 If you need to persist a converted checkpoint on disk (for example to inspect it, share it, or use it outside of PTL), convert it explicitly before passing it to `trainer.fit`:
 
@@ -433,13 +433,13 @@ They reach the `Trainer` together with the built-in callbacks, so Lightning chec
 
 ### Built-in callbacks
 
-| Class                 | Purpose                                                                                     | Enabled when                                            |
-| --------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `RFDETREMACallback`   | Maintains an EMA copy of model weights                                                      | `train_config.use_ema=True` and strategy is not sharded |
-| `DropPathCallback`    | Anneals drop-path rate over training                                                        | `train_config.drop_path > 0`                            |
-| `COCOEvalCallback`    | Computes task validation metrics after each validation epoch                                | Always                                                  |
-| `BestModelCallback`   | Saves `checkpoint_best_regular.pth`, `checkpoint_best_ema.pth`, `checkpoint_best_total.pth` | Always                                                  |
-| `RFDETREarlyStopping` | Stops training when the validation task metric stops improving                              | `train_config.early_stopping=True`                      |
+| Class                 | Purpose                                                                                                                                 | Enabled when                                            |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `RFDETREMACallback`   | Maintains an EMA copy of model weights                                                                                                  | `train_config.use_ema=True` and strategy is not sharded |
+| `DropPathCallback`    | Anneals drop-path rate over training                                                                                                    | `train_config.drop_path > 0`                            |
+| `COCOEvalCallback`    | Computes task validation metrics after each validation epoch                                                                            | Always                                                  |
+| `BestModelCallback`   | Saves `checkpoint_best_ema.pth`, `checkpoint_best_total.pth`; `checkpoint_best_regular.pth` only with `eval_base_model=True` or EMA off | Always                                                  |
+| `RFDETREarlyStopping` | Stops training when the validation task metric stops improving                                                                          | `train_config.early_stopping=True`                      |
 
 ---
 

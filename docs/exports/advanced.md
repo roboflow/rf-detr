@@ -43,7 +43,7 @@ The `export()` method accepts several parameters to customize the export process
 
 ## Format Capabilities
 
-What each format supports, as declared by its exporter. Parameters a format does not use are ignored with a warning.
+What each format supports, as declared by its exporter. Parameters a format does not use are ignored, some with a warning and others silently; see [Export Parameters](#export-parameters).
 
 | Format       | Extra                | `dynamic_batch`            | Embeds `notes` | Experimental |
 | ------------ | -------------------- | -------------------------- | -------------- | ------------ |

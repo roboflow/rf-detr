@@ -56,7 +56,7 @@ The `tflite` extra installs on Python 3.12 only: every package it pins carries a
     model.export(format="tflite", output_dir="output")
     ```
 
-This produces both `output/inference_model_fp32.tflite` and `output/inference_model_fp16.tflite`.
+For `RFDETRSmall` this produces both `output/rfdetr-small_gs_patched_fp32.tflite` and `output/rfdetr-small_gs_patched_fp16.tflite`.
 
 ## INT8 Quantization
 
@@ -73,7 +73,7 @@ model = RFDETRSmall()
 model.export(format="tflite", quantization="int8", output_dir="output")
 ```
 
-This writes `output/inference_model_dynamic_range_quant.tflite` alongside the FP32 and FP16 models. When GridSample ops are patched, the filename includes a `_gs_patched` infix: `output/inference_model_gs_patched_dynamic_range_quant.tflite` (the standard RF-DETR path).
+This writes `output/rfdetr-small_gs_patched_dynamic_range_quant.tflite` alongside the FP32 and FP16 models. The `_gs_patched` infix marks the patched GridSample ops (the standard RF-DETR path).
 
 ## FP16 Export
 
@@ -87,13 +87,13 @@ model.export(format="tflite", quantization="fp16", output_dir="output")
 
 The `onnx2tf` converter **always** produces both FP32 and FP16 TFLite files, regardless of the requested quantization mode. When `quantization="int8"` is specified, it additionally produces the INT8-quantized model.
 
-| File                                         | Description                             |
-| -------------------------------------------- | --------------------------------------- |
-| `inference_model_fp32.tflite`                | FP32 model (always produced)            |
-| `inference_model_fp16.tflite`                | FP16 model (always produced)            |
-| `inference_model_dynamic_range_quant.tflite` | INT8 model (when `quantization="int8"`) |
+| File                                                 | Description                             |
+| ---------------------------------------------------- | --------------------------------------- |
+| `rfdetr-small_gs_patched_fp32.tflite`                | FP32 model (always produced)            |
+| `rfdetr-small_gs_patched_fp16.tflite`                | FP16 model (always produced)            |
+| `rfdetr-small_gs_patched_dynamic_range_quant.tflite` | INT8 model (when `quantization="int8"`) |
 
-Each TFLite artifact also has an inference metadata sidecar named `<artifact>.rfdetr.json`, for example `inference_model_fp32.tflite.rfdetr.json`. Copy the matching sidecar alongside each model you deploy with `RFDETRInference`; without it, loading fails unless you supply the missing metadata through `metadata=`.
+Each TFLite artifact also has an inference metadata sidecar named `<artifact>.rfdetr.json`, for example `rfdetr-small_gs_patched_fp32.tflite.rfdetr.json`. Copy the matching sidecar alongside each model you deploy with `RFDETRInference`; without it, loading fails unless you supply the missing metadata through `metadata=`.
 
 !!! note
 
@@ -116,7 +116,7 @@ No latency table is published for this format yet. The earlier rows were measure
 ```python
 from rfdetr import RFDETRInference
 
-model = RFDETRInference("output/inference_model_fp32.tflite")
+model = RFDETRInference("output/rfdetr-small_gs_patched_fp32.tflite")
 detections = model.predict("image.jpg", threshold=0.5)
 ```
 
@@ -133,7 +133,7 @@ import torchvision.transforms.functional as F
 import tflite_runtime.interpreter as tflite
 
 # Load model
-interpreter = tflite.Interpreter(model_path="output/inference_model_fp32.tflite")
+interpreter = tflite.Interpreter(model_path="output/rfdetr-small_gs_patched_fp32.tflite")
 interpreter.allocate_tensors()
 
 input_details = interpreter.get_input_details()
