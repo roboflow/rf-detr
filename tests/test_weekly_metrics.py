@@ -255,15 +255,18 @@ class TestRecordWeek:
         assert updated.history[-1].used_by == 209
 
     @pytest.mark.parametrize(
-        ("reading", "expected"),
+        ("recorded", "reading", "expected"),
         [
-            pytest.param(215, 215, id="newer-reading-replaces"),
-            pytest.param(None, 209, id="failed-reading-keeps-recorded"),
+            pytest.param(209, 215, 209, id="first-reading-kept"),
+            pytest.param(209, None, 209, id="failed-reading-keeps-recorded"),
+            pytest.param(None, 215, 215, id="missing-reading-filled"),
         ],
     )
-    def test_same_period_rerun_refreshes_used_by_only_when_read(self, reading: int | None, expected: int) -> None:
-        """A rerun must take a fresh used-by reading and keep the recorded one when the scrape fails."""
-        current = _metric(date(2026, 8, 24), stars_total=12_100, new_stars=None, downloads=79_000, used_by=209)
+    def test_same_period_rerun_keeps_the_first_used_by_reading(
+        self, recorded: int | None, reading: int | None, expected: int
+    ) -> None:
+        """A rerun must keep the used-by reading of the first run and take a new one only when none was recorded."""
+        current = _metric(date(2026, 8, 24), stars_total=12_100, new_stars=None, downloads=79_000, used_by=recorded)
 
         updated = update_weekly_metrics.record_week(
             _state(current),
@@ -610,6 +613,18 @@ class TestSvgRendering:
         assert (star_left + star_width / 2 + used_left + used_width / 2) / 2 == pytest.approx(week_centre, abs=0.1)
         assert "NEW USED BY" in svg
         assert "New used-by repos" in svg
+
+    def test_declining_stars_and_used_by_bars_keep_their_series_colours(self) -> None:
+        """A week that loses stars and dependents draws one gold and one purple bar, each below the zero line."""
+        state = _state(
+            _metric(date(2026, 8, 10), stars_total=12_000, new_stars=None, downloads=70_000, used_by=200),
+            _metric(date(2026, 8, 17), stars_total=11_900, new_stars=-100, downloads=80_000, used_by=190),
+        )
+
+        svg = update_weekly_metrics.render_svg(state, window_weeks=12)
+        fills = [fill for _, _, fill in _bars(svg)]
+
+        assert fills == [update_weekly_metrics.STARS_COLOR, update_weekly_metrics.USED_BY_COLOR]
 
     def test_chart_without_used_by_change_keeps_a_single_centred_star_bar(self) -> None:
         """With one used-by reading there is no change to draw: one gold bar centred on its week, no extra legend."""
