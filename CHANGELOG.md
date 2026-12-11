@@ -22,6 +22,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- YOLO dataset loading now raises `ValueError` if the mapping supplying the effective `names` field declares it twice, or if that class map or one of its merge sources declares the same class key twice. Previously the last value could silently give every annotation with that ID the wrong class name. Intentional YAML merge overrides remain supported.
+
 - A custom training batch sampler returned by `RFDETRDataModule.build_train_sampler` now gets the training collate function, so `TrainConfig.pad_targets_to` pads its targets as it does on the default loader. It used the evaluation collate function, which left targets unpadded.
 
 - Under DDP with `Trainer(use_distributed_sampler=False)`, the setting a custom training batch sampler needs, `RFDETRDataModule` now shards the validation, test and predict loaders with a non-shuffling distributed sampler; prediction repeats no image to even out the shards. Every rank used to evaluate the whole split, so the per-class ground-truth support behind `min_class_support` was counted once per rank and evaluation ran `world_size` times over.
