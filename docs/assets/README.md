@@ -61,7 +61,7 @@ All three charts use the same canvas width and panel size. The pages stretch the
 
 ## Diagram style
 
-Every SVG in `docs/` is an opaque rounded card, so it reads on both the light and the dark docs theme. Light diagrams use a white card with a `#E8D2FF` border; the dark `how-it-works` diagrams use a `#1A1224` card.
+Every diagram SVG in `docs/` uses an opaque rounded card for readability on light and dark themes. The logo (`roboflow-logo.svg`) is a circle on a transparent canvas. Light diagrams use a white card with a `#E8D2FF` border; the dark `how-it-works` diagrams use a `#1A1224` card.
 
 | Role                 | Colour                          | Source                                                |
 | -------------------- | ------------------------------- | ----------------------------------------------------- |
