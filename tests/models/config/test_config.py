@@ -1403,10 +1403,16 @@ class TestPretrainWeightsCompatibilityWarning:
         ],
     )
     def test_increase_field_warns(self, field: str, value: object) -> None:
-        """Increasing an integer field above the variant default warns — extra slots are randomly initialised."""
+        """Increasing `group_detr` above the variant default warns that loading the published weights can fail.
+
+        The loader cannot grow the per-group query rows of a checkpoint, so it raises instead of leaving the extra
+        groups randomly initialised; the warning must not promise a partial load.
+        """
         captured = self._capture(RFDETRNanoConfig, **{field: value})
         assert len(captured) == 1
-        assert field in str(captured[0].message)
+        message = str(captured[0].message)
+        assert field in message
+        assert "either fails or leaves" in message
 
     def test_pretrain_weights_none_warns(self) -> None:
         """Explicitly opting out of pretrained weights warns about training from scratch."""
