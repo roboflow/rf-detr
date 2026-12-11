@@ -418,7 +418,7 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
     ModelConfig(amp=False)
 
     # After
-    TrainConfig(amp_dtype=None)
+    TrainConfig(dataset_dir="dataset", amp_dtype=None)
     ```
 
 !!! info "Deprecated: `TrainConfig.fp16_eval`, removal in v1.14"
@@ -631,13 +631,13 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
     ```python
     from rfdetr.datasets.aug_configs import AUG_CONFIG
 
-    train_config = TrainConfig(aug_config=AUG_CONFIG)
+    train_config = TrainConfig(dataset_dir="dataset", aug_config=AUG_CONFIG)
     ```
 
     Installing `rfdetr[augment]` alone is **not** sufficient to pin this behaviour — with Albumentations installed, `augmentation_backend="auto"`/`"cpu"` (the default) auto-selects Albumentations for you, but identical code on a machine without `[augment]` installed silently falls back to torchvision instead. To pin the default torchvision training pipeline regardless of what is installed, leave `aug_config` unset or empty and use the following setting. A non-empty CPU `aug_config` still uses Albumentations and requires `rfdetr[augment]`.
 
     ```python
-    train_config = TrainConfig(augmentation_backend="torchvision")
+    train_config = TrainConfig(dataset_dir="dataset", augmentation_backend="torchvision")
     ```
 
     No setting restores Albumentations for validation/test/predict/export — that path is torchvision-only by design, not a configurable default.
