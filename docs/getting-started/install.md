@@ -91,6 +91,8 @@ If you plan to contribute to RF-DETR or modify the codebase locally, set up a lo
 
 RF-DETR provides several optional extras for additional functionality:
 
+<!-- Keep in sync with `[project.optional-dependencies]` in pyproject.toml. When you add, remove or rename an extra, or change what it installs or where it works (Python version, platform, hardware), update both. -->
+
 | Extra                 | Install command                                         | Purpose                                                                                                                                                                                                                                                             |
 | --------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `train`               | `pip install "rfdetr[train]"`                           | Training dependencies (PyTorch Lightning, etc.)                                                                                                                                                                                                                     |
