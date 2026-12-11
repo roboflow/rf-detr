@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-11T12:48:03">
+  <meta property="article:modified_time" content="2026-12-11T22:35:00">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-11T12:48:03",
+    "dateModified": "2026-12-11T22:35:00",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4034,13 +4034,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span></code></pre></div>
 <p>Segmentation models add a head that turns each query into a mask; the rest of the pipeline is the same. Keypoint models go one step further and give every query a team of keypoint queries that runs through the decoder with it. <a href="#from-boxes-to-masks-instance-segmentation">From boxes to masks</a> and <a href="#from-boxes-to-keypoints-pose-estimation">From boxes to keypoints</a> below show how each works.</p>
 <h2 id="how-it-learns-matching-not-sorting">How it learns: matching, not sorting<a class="headerlink" href="#how-it-learns-matching-not-sorting" title="Permanent link">&para;</a></h2>
-<p>Training is where the "one answer per object" behavior comes from. For each training image, RF-DETR has 300 predictions and, say, 3 ground-truth objects. Which prediction should be compared with which object?</p>
+<p>Training is where the "one answer per object" behavior comes from. Suppose a training image contains 3 ground-truth objects. The model in this example makes 300 predictions per query group, or 3,900 across the 13 training groups. Which prediction should be compared with which object?</p>
 <p><img alt="A cost matrix scores every pair of predicted query and ground-truth object. The Hungarian algorithm picks the cheapest assignment in which each object gets exactly one query. Query 3 is close to object A but loses to query 2, so it is trained to predict no object." loading="lazy" src="../../assets/how-it-works/matching.svg" /></p>
-<p>RF-DETR builds a cost for every (query, object) pair from three terms: how wrong the class is, the L1 distance between the boxes, and their generalized IoU (GIoU). The Hungarian algorithm then finds the cheapest assignment in which every object gets exactly one query. Matched queries are trained toward their object. All other queries are trained toward ∅.</p>
+<p>RF-DETR builds a cost for every (query, object) pair from three terms: how wrong the class is, the L1 distance between the boxes, and their generalized IoU (GIoU). The Hungarian algorithm finds the cheapest one-to-one assignment. Each object gets one query unless there are more objects than queries in the group, in which case the surplus objects go unmatched. Matched queries are trained toward their object. All other queries are trained toward ∅.</p>
 <p>Look at query 3 in the picture. It is a good guess for object A, but query 2 is a better one. So query 3 is told "no object." That is the mechanism that suppresses duplicates: the network is penalized for them during training, so it learns not to produce them. Nothing enforces this at inference, so it is a learned tendency, not a guarantee.</p>
 <p>Three further training details make this converge fast enough to be practical:</p>
 <ul>
-<li><strong>Group DETR.</strong> During training RF-DETR uses 13 independent groups of queries, each matched to the ground truth on its own. Every object therefore gets 13 positive queries per image instead of one, which is much more learning signal. At inference only one group of 300 queries is used, so this costs nothing at deployment time.</li>
+<li><strong>Group DETR.</strong> During training RF-DETR uses 13 independent groups of queries, each matched to the ground truth on its own. With at most 300 objects in this example, each gets 13 positive queries per image, one per group. At inference only one group of 300 queries is used, so this costs nothing at deployment time.</li>
 <li><strong>IoU-aware classification.</strong> The classification target for a matched query is not a plain 1. It blends the predicted score with the IoU of the predicted box, so the model learns to be confident in proportion to how well its box fits. Scores then rank boxes by quality as well as by class.</li>
 <li><strong>A loss on every decoder layer.</strong> Each decoder layer's output is supervised directly. One consequence is that later layers can be removed at inference and the earlier ones still produce useful boxes, which the next section relies on.</li>
 </ul>
@@ -4165,7 +4165,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>The last term is how the model learns its uncertainty without labels. A tight ellipse around the right spot is cheap. A tight ellipse around the wrong spot is very expensive. Widening the ellipse reduces the penalty for a location error, but increases a separate penalty for being vague; the total still depends on how far the prediction is from the true point. Over many images, the cheapest strategy is to draw tight ellipses where the model is reliably right and wide ones where it tends to miss.</p>
 <p>Points that were not labeled (visibility flag 0) still train findable and visible, as points that cannot be found, but they do not train location or uncertainty. As with boxes and masks, the keypoints of every decoder layer are supervised directly.</p>
 <h3 id="reading-the-keypoints">Reading the keypoints<a class="headerlink" href="#reading-the-keypoints" title="Permanent link">&para;</a></h3>
-<p>At inference, the object score goes through one extra step before your threshold sees it: it is combined with the keypoint uncertainty. RF-DETR averages the size of the object's ellipses, weighting each by its findable probability so that a point that is probably not there counts less. Objects with wide ellipses then lose score, and objects with tight ones keep it. With the default strength of 0.2, a score <code>s</code> and a mean ellipse size <code>T</code> become <code>s · T^-0.2 / (1 + s · T^-0.2)</code>, which stays below 1.</p>
+<p>At inference, the object score goes through one extra step before your threshold sees it: it is combined with the keypoint uncertainty. RF-DETR averages the size of the object's ellipses, weighting each by its findable probability so that a point that is probably not there counts less. For the same initial score, wider ellipses give a lower final score. With the default strength of 0.2, a score <code>s</code> and a mean ellipse size <code>T</code> become <code>s · T^-0.2 / (1 + s · T^-0.2)</code>, which stays below 1.</p>
 <p>That transformation puts keypoint scores on a different scale from detection scores, so choose the threshold for a keypoint model separately. To turn the fusion off and get the plain object score, pass <code>postprocess_trace_alpha=0.0</code> when you create the model.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRKeypointPreview</span>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>
@@ -4173,8 +4173,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">key_points</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="s2">"/path/to/people.jpg"</span><span class="p">,</span> <span class="n">threshold</span><span class="o">=</span><span class="mf">0.5</span><span class="p">)</span>
 </span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">key_points</span><span class="o">.</span><span class="n">xy</span>  <span class="c1"># (N, 17, 2) pixel coordinates, one row per person</span>
 </span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="n">key_points</span><span class="o">.</span><span class="n">keypoint_confidence</span>  <span class="c1"># (N, 17) probability that each point is findable</span>
-</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="n">key_points</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="s2">"covariance"</span><span class="p">]</span>  <span class="c1"># (N, 17, 2, 2) uncertainty ellipses in pixels</span>
+</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="n">key_points</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="s2">"covariance"</span><span class="p">]</span>  <span class="c1"># (N, 17, 2, 2) covariance per unit of normalized box area</span>
 </span></code></pre></div>
+<p>For an error covariance in pixel coordinates, multiply each matrix by the person's box area divided by the image area.</p>
 <p>Keypoint accuracy is measured with object keypoint similarity (OKS), the keypoint counterpart of box IoU: each predicted point scores by a Gaussian of its distance to the true point, scaled by the object's size and by a per-keypoint tolerance, since an eye must be placed more precisely than a hip. On COCO val2017 person keypoints, the preview model scores 71.8 AP50:95 at 9.7 ms on an NVIDIA T4 (TensorRT FP16, batch size 1); see <a href="../run/keypoints/">Run Keypoints</a> for the comparison with YOLO pose models.</p>
 <p>The keypoint model uses 12 pixel patches like the segmentation models, at a larger resolution:</p>
 <table>
@@ -4347,7 +4348,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 11, 2026 12:48:03 UTC">2026-12-11 12:48:03</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 11, 2026 22:35:00 UTC">2026-12-11 22:35:00</span>
   </span>
 
     

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 710" role="img" aria-labelledby="title desc">
   <title id="title">RF-DETR inference data flow</title>
-  <desc id="desc">Source loading selects a borrowed live model, a native predictor snapshot created by RFDETR.inference(), or an owned checkpoint or exported runtime, with task and preprocessing metadata. For each call, images are converted and batched, preprocessed, executed once, decoded by the shared pipeline, and returned as Supervision detections or keypoints.</desc>
+  <desc id="desc">Source loading selects a borrowed live model, a native predictor snapshot created by RFDETR.inference(), or an owned checkpoint or exported runtime, with task and preprocessing metadata. A prediction call can span multiple batches. In plain prediction, the runtime runs once per preprocessed batch. The shared pipeline decodes the results into Supervision detections or keypoints.</desc>
   <defs>
     <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L10,5 L0,10 z" fill="#4A176F"/></marker>
     <style>
@@ -31,17 +31,17 @@
   <text class="label" x="600" y="306">Execution context</text>
   <text class="small" x="600" y="337">task · classes · input shape · device policy · metadata</text>
   <path class="flow" d="M600 362 V390 H420 V455" stroke-dasharray="6 6"/>
-  <text class="heading" x="45" y="420">2 · One prediction call</text>
+  <text class="heading" x="45" y="420">2 · Plain prediction by batch</text>
   <rect class="box" x="45" y="465" width="210" height="110"/>
   <text class="label" x="150" y="505">Images</text>
   <text class="small" x="150" y="535">file · PIL · array · tensor</text>
-  <text class="small" x="150" y="557">list/tuple = one batch</text>
+  <text class="small" x="150" y="557">one or more batches</text>
   <rect class="box" x="315" y="465" width="210" height="110"/>
   <text class="label" x="420" y="505">Preprocess</text>
   <text class="small" x="420" y="535">convert · resize · normalize</text>
   <rect class="owner" x="585" y="465" width="210" height="110"/>
   <text class="label" x="690" y="505">Runtime</text>
-  <text class="small" x="690" y="535">one execution; no split/pad</text>
+  <text class="small" x="690" y="535">one execution per batch</text>
   <rect class="owner" x="855" y="465" width="155" height="110"/>
   <text class="label" x="932" y="505">Shared</text>
   <text class="small" x="932" y="535">decode results</text>

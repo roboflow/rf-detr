@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-11-26T09:33:17">
+  <meta property="article:modified_time" content="2026-12-11T22:35:00">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-11-26T09:33:17",
+    "dateModified": "2026-12-11T22:35:00",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3787,7 +3787,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <ul>
 <li><strong>Cost:</strong> every view adds a row on a padded canvas. Larger zooms can increase canvas size and cost per row.</li>
 <li><strong>Batching:</strong> on CUDA, views with the same canvas size can share a forward pass. On MPS and CPU each view is its own pass, so latency grows about linearly with the view count.</li>
-<li><strong>Fusion:</strong> a detection of one view matches a detection of another when both have the same class and a box IoU above 0.6. The fused box is the mean box, and the fused score is the sum of the matched scores divided by the number of views, so a view that missed the object counts as 0. <code>threshold</code> applies only to the fused score. Fused scores sit a little lower than single-view ones, so choose the threshold with TTA on. Segmentation masks keep the pixels that at least half of the matched masks cover.</li>
+<li><strong>Fusion:</strong> a detection of one view matches a detection of another when both have the same class and a box IoU above 0.6. The fused box is the mean box, and the fused score is the sum of the matched scores divided by the number of views, so a view that missed the object counts as 0. A detection must score above <code>threshold</code> to start a group. Lower scores can still contribute to the group, and the fused score must also exceed <code>threshold</code>. Fused scores sit a little lower than single-view ones, so choose the threshold with TTA on. Segmentation masks keep the pixels that at least half of the matched masks cover.</li>
 <li><strong>Limits:</strong> keypoint models, an <code>inference()</code> snapshot and exported runtimes refuse several views before any image is read, because they fix their resolution or batch size.</li>
 <li><strong>Related:</strong> the <a href="../run/detection/#steadier-scores-with-test-time-augmentation">Detection page</a> shows a shift-only recipe on a fine-tuned dataset and how it changes the keep-or-drop decision.</li>
 </ul>
@@ -3804,7 +3804,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>A sweep over every released detection size, from Atto to 2XLarge, on all 5000 COCO val2017 images, with the plain prediction as the baseline.</p>
 <ul>
 <li><strong>Accuracy:</strong> box AP at confidence threshold 0.001, scored through <code>RFDETRInference.predict</code> and the stored predictions. The images are also split into 5 interleaved folds. The gain of a recipe over the plain prediction is paired, scored on the same images, and its error is the fold-to-fold standard error, so a gain well inside it is not a gain.</li>
-<li><strong>Latency:</strong> the median of 50 calls after 10 warm-up calls at threshold 0.5, in milliseconds, for two call shapes: <code>predict</code> with one image, and <code>predict</code> with a list of eight images. A call covers preprocessing, the forward pass, mapping back and fusing. The eight-image time is divided by 8, so both settings are the time per image.</li>
+<li><strong>Latency:</strong> the median of 50 calls after 10 warm-up calls at threshold 0.5, in milliseconds, for two call shapes: <code>predict</code> with one image, and <code>predict</code> with a list of eight images. The benchmark passed predecoded RGB images with <code>include_source_image=False</code>. The default <code>True</code> copies each source image into the result metadata. A call covers preprocessing, the forward pass, mapping back and fusing. The eight-image time is divided by 8, so both settings are the time per image.</li>
 <li><strong>Recipes:</strong> the shift sweep covers all nine sizes with 1, 2, 4, 6 and 8 views. The zoom and shift + zoom recipes and the runtime switches were measured for Nano, Small and Large, and the cost breakdown and memory for Atto to 2XLarge.</li>
 </ul>
 <p>The <a href="../../cookbooks/tta-latency-accuracy/">cookbook</a> reruns the shift sweep, the two zoom recipes and both figures on your hardware. The shift plus zoom recipes, the stage timers, memory and the runtime switches come from the extended version of the same notebook at commit <code>e0131796</code>.</p>
@@ -3907,10 +3907,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tbody>
 </table>
 <p>Box AP in percent for shift views, with the paired gain over one view and its fold-to-fold standard error.</p>
-<p><img alt="Box AP gain over the plain prediction against the number of shift views, one line per model size. Every line rises and flattens: the small models gain about 3 to 3.7 points at 8 views and the large ones about 1 to 1.5. Most of each gain is there by 4 views." loading="lazy" src="../../assets/tta/tta-ap-gain.svg" /></p>
+<p><img alt="Box AP gain over the plain prediction against the number of shift views, one line per model size. The gains generally level off. Atto drops 0.02 AP points from 6 to 8 views. The small models gain about 3 to 3.7 points at 8 views and the large ones about 1 to 1.5. Most of each gain is there by 4 views." loading="lazy" src="../../assets/tta/tta-ap-gain.svg" /></p>
 <ul>
 <li><strong>Size:</strong> the gain at eight views falls from +3.65 for Atto to +1.09 for 2XLarge. XLarge sits slightly above the trend.</li>
-<li><strong>Saturation:</strong> four views give 84 to 92 percent of the eight-view gain for every size. Going from 4 to 8 adds 0.1 to 0.4 points.</li>
+<li><strong>Saturation:</strong> four views give about 84 to 93 percent of the eight-view gain for every size. Going from 4 to 8 adds 0.1 to 0.4 points.</li>
 <li><strong>Steadiness:</strong> the score of a confident detection moves by a fraction of a point when the object shifts inside a patch. For each recipe, the probe selected detections with an unshifted score of at least 0.3, then averaged their score standard deviation across four sub-patch shifts on 100 images. The plain and eight-view recipes measured 0.097 and 0.023 for Atto, 0.071 and 0.018 for Nano, and 0.044 and 0.012 for Large. For a shifted input, the probe used the highest score among boxes matching the reference class with IoU above 0.6, and used zero for a miss. Each recipe can select a different set of detections. The probe did not count threshold crossings.</li>
 </ul>
 <h2 id="cost-latency-and-memory">Cost: Latency and Memory<a class="headerlink" href="#cost-latency-and-memory" title="Permanent link">&para;</a></h2>
@@ -4028,7 +4028,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li><strong>Zoom costs more per view:</strong> the canvas of a zoomed view is larger. At four views on Nano a call takes 8.6 ms with shifts and 17.1 ms with the default zooms.</li>
 <li><strong>Optimized snapshot:</strong> the historical run measured <code>model.inference()</code> at 1.9 to 7.7 ms while repeating one image. Eager timing cycled through distinct images. The cookbook now uses the same image sequence for both.</li>
 </ul>
-<p><img alt="Box AP against latency per image, one curve per model size. The left panel is predict with one image with V view rows. The right panel is predict with eight images and 8 × V total view rows, with time divided by eight. Solid curves are 1, 2, 4, 6 and 8 shift views, labelled at 2 and 8. Dashed curves with square markers are the 2-view and 4-view zoom recipes, measured for Nano, Small and Large at one image per call. Every curve rises slowly while moving right, and the curve of a larger model starts above and to the left of the end of the curve of a smaller one." loading="lazy" src="../../assets/tta/tta-ap-latency.svg" /></p>
+<p><img alt="Box AP against latency per image, one curve per model size. The left panel is predict with one image with V view rows. The right panel is predict with eight images and 8 × V total view rows, with time divided by eight. Solid curves are 1, 2, 4, 6 and 8 shift views, labelled at 2 and 8. Dashed curves with square markers are the 2-view and 4-view zoom recipes, measured for Nano, Small and Large at one image per call. More views generally increase latency and AP. For one image per call, Atto is faster at 6 views than at 4 and loses 0.02 AP points from 6 to 8." loading="lazy" src="../../assets/tta/tta-ap-latency.svg" /></p>
 <p><strong>Memory.</strong> The peak extra CUDA memory of one call grows with the rows in flight and stays small. For one image per call it rises from 7 MiB (Atto, 1 view) to 74 MiB at eight views, and from 146 MiB (2XLarge, 1 view) to 1364 MiB at eight views. In the measured shift sweep with eight images per call, peak extra memory leveled off between 0.35 and 1.7 GiB as the scheduler split views across forwards.</p>
 <p><strong>Where the time goes.</strong> At eight views the work around the network is about 2.1 ms per call whatever the model: placing the views 0.17 to 0.20 ms, mapping boxes back 0.47 to 0.50, decoding 0.48 to 0.52 and fusing 0.80 to 0.98. That is 26 percent of an Atto call and 4 percent of a 2XLarge call. The rest of the cost over plain batching is the larger canvas: V views of one image take 0.2 to 2.0 ms more than a batch of V images up to Medium, and 1.2 to 7.2 ms more for Large to 2XLarge.</p>
 <h2 id="ablation-which-views-to-use">Ablation: Which Views to Use<a class="headerlink" href="#ablation-which-views-to-use" title="Permanent link">&para;</a></h2>
@@ -4210,16 +4210,16 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li><strong>More views can lower AP.</strong> Eight shift + zoom views are worse than four on all four sizes (3.97 against 4.28 on Nano, 2.59 against 2.73 on Medium, 1.95 against 2.05 on Large). The fused score is the mean over all views with a missed view counting as 0, so a weak view dilutes a strong one. Stop at four views for zoom recipes.</li>
 </ul>
 <h2 id="should-you-use-a-larger-model-instead">Should You Use a Larger Model Instead?<a class="headerlink" href="#should-you-use-a-larger-model-instead" title="Permanent link">&para;</a></h2>
-<p>For a single image per call, usually yes. At one image per call and at eight, no smaller model with views is both faster and more accurate than a larger model without them. Plain Femto (37.64 AP, 6.5 ms) beats Atto with eight views (34.32 AP, 7.4 ms), plain Small (52.82 AP, 6.2 ms) beats Nano with shift + zoom at four views (52.30 AP, 16.8 ms), and plain XLarge (58.69 AP, 10.0 ms) beats Large with the default zooms (58.53 AP, 30.9 ms). The plain models from Atto to 2XLarge form the whole latency and accuracy frontier up to 2XLarge. The only points beyond it are 2XLarge with views, reaching 61.18 AP at 51.8 ms with eight shift views.</p>
+<p>For a single image per call, usually yes. At one image per call and at eight, no smaller model with views is both faster and more accurate than a larger model without them. Plain Femto (37.64 AP, 6.5 ms) beats Atto with eight views (34.32 AP, 7.4 ms), plain Small (52.82 AP, 6.2 ms) beats Nano with shift + zoom at four views (52.30 AP, 16.8 ms), and plain XLarge (58.69 AP, 10.0 ms) beats Large with the default zooms (58.53 AP, 30.9 ms). For one image per call, plain Nano (48.02 AP, 5.66 ms) is faster and more accurate than plain Femto and Pico. The other seven plain models form the latency and accuracy frontier up to plain 2XLarge. At eight images per call, all nine plain models lie on the frontier. In both panels, only 2XLarge with shift views extends the frontier beyond plain 2XLarge, reaching 61.18 AP at eight views.</p>
 <p>That result was measured on a GPU where a small forward pass is limited by kernel launches, which flatters a larger model. On a GPU limited by arithmetic, or on a CPU, a larger model costs more and the comparison can change; it was not measured here.</p>
 <h2 id="runtime-switches">Runtime Switches<a class="headerlink" href="#runtime-switches" title="Permanent link">&para;</a></h2>
-<p>TF32 matrix multiplies (<code>torch.set_float32_matmul_precision("high")</code>) sped the calls up 1.21 to 1.45 times for Nano, Small and Large, at one and four shift views and at one and eight images per call. Box AP on the first 1000 images changed by at most 0.08 points in either direction (Nano 1 view 50.62 to 50.58, Large 1 view 58.60 to 58.68). cuDNN autotuning (<code>torch.backends.cudnn.benchmark</code>) added nothing on top. RF-DETR does not set either switch for you; they change float32 precision for the whole process, so check AP on your own data first.</p>
+<p>RF-DETR already calls <code>torch.set_float32_matmul_precision("high")</code> on import. Compared with explicitly setting precision to <code>"highest"</code>, the <code>"high"</code> setting allowed TF32 matrix multiplies and sped the calls up 1.21 to 1.45 times for Nano, Small and Large, at one and four shift views and at one and eight images per call. Box AP on the first 1000 images changed by at most 0.08 points in either direction (Nano 1 view 50.62 to 50.58, Large 1 view 58.60 to 58.68). cuDNN autotuning (<code>torch.backends.cudnn.benchmark</code>) added nothing on top. Check AP on your own data before changing these process-wide settings.</p>
 <h2 id="conclusions-and-suggestions">Conclusions and Suggestions<a class="headerlink" href="#conclusions-and-suggestions" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Use TTA when the model size is fixed.</strong> Offline labeling, evaluation, a model already at the largest size, or a case where a score that swings across the threshold is the problem. For a latency-limited service, a larger model gives more AP for the same time.</li>
 <li><strong>Start with <code>TTAConfig()</code>.</strong> It adds 2.0 to 4.0 points on Nano, Small and Large for 3 to 4 times the latency of one plain call. <code>TTAConfig(zoom=(1.25,))</code> is the cheaper step, +1.3 to +2.8 points for 2.1 to 2.3 times the latency.</li>
 <li><strong>Measure steadiness at your threshold.</strong> The study reports score spread for detections selected separately by each shift recipe. Measure threshold crossings on matched detections if those crossings affect your use case.</li>
-<li><strong>Do not go past four views.</strong> Four shift views give 84 to 92 percent of the eight-view gain, and eight shift + zoom views are worse than four.</li>
+<li><strong>Do not go past four views.</strong> Four shift views give about 84 to 93 percent of the eight-view gain, and eight shift + zoom views are worse than four.</li>
 <li><strong>Re-tune the threshold.</strong> Fused scores are lower than single-view ones. Pick <code>threshold</code> with TTA on.</li>
 <li><strong>Measure on your hardware.</strong> Run the <a href="../../cookbooks/tta-latency-accuracy/">cookbook</a> with your device, and compare against the next larger model before committing.</li>
 </ul>
@@ -4254,7 +4254,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="November 26, 2026 09:33:17 UTC">2026-11-26 09:33:17</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 11, 2026 22:35:00 UTC">2026-12-11 22:35:00</span>
   </span>
 
     
