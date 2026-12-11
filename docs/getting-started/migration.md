@@ -240,6 +240,13 @@ Update any pin in your environment that conflicts with these requirements:
 
 The core `torch>=2.2.0` requirement is unchanged; the narrower `torch` range applies only to the `executorch` extra.
 
+`torch-hungarian` and `torch-linear-assignment` install the same `torch_linear_assignment` package, so uninstalling either one deletes files the other needs. No RF-DETR release depends on `torch-linear-assignment`, but installing from `develop` between 21 November and 2 December 2026 pulled it in. If `pip list` shows both, remove both and reinstall the one RF-DETR needs:
+
+```bash
+pip uninstall -y torch-linear-assignment torch-hungarian
+pip install "torch-hungarian>=0.1.0,<0.2.0"
+```
+
 ---
 
 ## Upgrade 1.11 → 1.12

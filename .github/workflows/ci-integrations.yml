@@ -89,7 +89,8 @@ jobs:
           python -c "import importlib.metadata as m; print('rfdetr_plus', m.version('rfdetr_plus'))"
 
       - name: 🔎 Smoke-test model instantiation, downloads, and inference
-        run: python tests/run_smoke_all_models.py
+        # Two extra attempts per model: a weight download that breaks mid-stream should not fail the job.
+        run: python tests/run_smoke_all_models.py --download-retries 2
 
       - name: Minimize uv cache
         run: uv cache prune --ci
@@ -569,6 +570,99 @@ jobs:
           assert not unexpected, "unexpected skips in the ExecuTorch TensorRT job:\n" + "\n".join(unexpected)
           print("no unexpected skips")
         shell: python
+
+      - name: Minimize uv cache
+        continue-on-error: true
+        run: uv cache prune --ci
+
+  platform-extras:
+    # The parity jobs run each converter on one or two operating systems. These rows cover other platforms the same
+    # extras claim: the extra installs there and its packages import. They export nothing, so they do not prove that a
+    # conversion works. There is no LiteRT row for Windows: litert-converter publishes no wheel for it.
+    name: "[${{ matrix.extras }}] install (py${{ matrix.python-version }}, ${{ matrix.os }})"
+    runs-on: ${{ matrix.os }}
+    concurrency:
+      group: platform-extras-${{ matrix.extras }}-${{ matrix.os }}-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # pyarrow<26 of [tflite] next to the vernier backend of [train], which imports pyarrow.
+          - os: "macos-latest"
+            python-version: "3.12"
+            extras: "train,tflite"
+            imports: "tensorflow,onnx2tf,pyarrow,vernier"
+          - os: "windows-latest"
+            python-version: "3.12"
+            extras: "train,tflite"
+            imports: "tensorflow,onnx2tf,pyarrow,vernier"
+          # The jax<0.12.1 cap of [litert].
+          - os: "macos-latest"
+            python-version: "3.13"
+            extras: "litert"
+            imports: "jax,litert_torch"
+          - os: "windows-latest"
+            python-version: "3.13"
+            extras: "executorch"
+            imports: "executorch.runtime"
+          # tensorrt<11.5 on Windows. Importing TensorRT needs the CUDA runtime, which a hosted runner does not have,
+          # so this row only installs the extra and reads the resolved version.
+          - os: "windows-latest"
+            python-version: "3.12"
+            extras: "tensorrt"
+          # The matcher's solver (torch-hungarian) on Linux arm64. With no GPU it runs its SciPy backend. The matcher
+          # tests load no pretrained weights, so this job restores no weights cache.
+          - os: "ubuntu-24.04-arm"
+            python-version: "3.12"
+            extras: "train"
+            imports: "torch_linear_assignment"
+            tests: "tests/models/matcher"
+    steps:
+      - name: 📥 Checkout the repository
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+
+      - name: 🐍 Install uv and set Python version ${{ matrix.python-version }}
+        uses: astral-sh/setup-uv@61cb8a9741eeb8a550a1b8544337180c0fc8476b # v7.2.0
+        with:
+          version: "0.9.26"
+          python-version: ${{ matrix.python-version }}
+          activate-environment: true
+
+      - name: 🚀 Install Packages (${{ matrix.extras }})
+        timeout-minutes: 12
+        shell: bash
+        run: uv pip install -e ".[${{ matrix.extras }}]" ${{ matrix.tests && '--group tests' || '' }}
+
+      - name: 🔎 Import the packages the extra brings
+        if: matrix.imports
+        env:
+          IMPORTS: ${{ matrix.imports }}
+        run: |
+          import importlib
+          import os
+
+          for name in os.environ["IMPORTS"].split(","):
+              module = importlib.import_module(name)
+              print(name, getattr(module, "__version__", ""), "import OK")
+        shell: python
+
+      - name: 🔎 Verify the TensorRT release
+        # `uv pip install` backtracks to an older release when the newest has no wheel, so check the major.
+        if: matrix.extras == 'tensorrt'
+        run: |
+          import importlib.metadata
+
+          version = importlib.metadata.version("tensorrt")
+          assert version.startswith("11."), f"TensorRT {version} resolved; expected 11.x"
+          print(f"TensorRT {version} installed")
+        shell: python
+
+      - name: 🧪 Run ${{ matrix.tests }}
+        if: matrix.tests
+        shell: bash
+        run: uv run --no-sync pytest ${{ matrix.tests }} -n 2 -m "not gpu" --timeout=240
 
       - name: Minimize uv cache
         continue-on-error: true

@@ -176,6 +176,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
     - `[executorch]` requires `executorch>=1.5,<1.6` and `torch>=2.14,<2.16`, and drops its Python version marker. ([#1777](https://github.com/roboflow/rf-detr/pull/1777))
     - `[tensorrt]` excludes TensorRT 11.5 and newer. ([#1712](https://github.com/roboflow/rf-detr/pull/1712))
     - `[train]` requires `torch-hungarian>=0.1.0,<0.2.0` instead of `==0.1.0rc0`. (4b8f87c)
+        - An environment that also holds `torch-linear-assignment`, which a `develop` install made between 21 November and 2 December 2026 pulled in, must drop both and reinstall, because the two distributions own the same files: `pip uninstall torch-linear-assignment torch-hungarian`, then `pip install "torch-hungarian>=0.1.0,<0.2.0"`.
 - Less overhead:
     - Segmentation evaluation encodes predicted masks to RLE in one `hotcoco` call. ([#1709](https://github.com/roboflow/rf-detr/pull/1709))
     - ONNX and TFLite output decoding skips debug statistics when DEBUG logging is off. ([#1754](https://github.com/roboflow/rf-detr/pull/1754))
@@ -197,6 +198,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
     - The fused `qkv` projection stays in FP16 where its attention runs in FP16, and a graph where a quantized layer reaches FP16 attention through an unidentified path is refused. Other models keep their plan. The INT8 figures in the docs predate this change. ([#1773](https://github.com/roboflow/rf-detr/pull/1773))
 - Static ONNX INT8 export keeps the attention-value `MatMul` in float, reducing an accuracy loss that grew with model size. Validated on six models with 200 val2017 images on arm64 (ONNX Runtime 1.24.3); on x86 only `RFDETRSmall` has been measured since (`docs/exports/onnx.md`). ([#1747](https://github.com/roboflow/rf-detr/pull/1747))
 - Export:
+    - Static ONNX INT8 export no longer fails with `TypeError: object of type 'NoneType' has no len()` on a graph where a `ReduceMax` that takes its axes as a tensor (opset 18 and newer) feeds `TopK`, as proposal selection does. ([#1750](https://github.com/roboflow/rf-detr/pull/1750))
     - A CoreML export given a `coremltools.transform.FP16ComputePrecision` pass as `coreml_precision` is named `_fp16.mlpackage` instead of `_fp32.mlpackage`; a custom `output_name` is kept as given. ([#1692](https://github.com/roboflow/rf-detr/issues/1692)) ([#1751](https://github.com/roboflow/rf-detr/pull/1751))
     - `RFDETR.export()` runs each exporter on the CUDA device of the model, so a model on `cuda:1` is no longer built on GPU 0. ([#1712](https://github.com/roboflow/rf-detr/pull/1712))
 - Install extras:

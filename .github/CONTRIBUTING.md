@@ -343,6 +343,7 @@ This ensures your changes work across all supported platforms and Python version
 
 - **ci-tests-cpu.yml** — CPU tests on Ubuntu across Python 3.10–3.14, plus Windows and macOS on Python 3.10 and 3.13
 - **ci-tests-gpu.yml** — GPU-dependent tests
+- **ci-integrations.yml** — Model smoke tests and per-format export parity, plus `platform-extras`, which installs and imports selected extras on Windows, macOS and Linux arm64 (and runs the matcher tests on arm64) without exporting anything
 - **ci-legacy-checkpoints.yml** — Backward-compatibility checkpoint-loading tests across historical rfdetr releases (advisory only — not a required check; a compat break does not block merge)
 - **build-package.yml** — Build and validate distributions (`uv build` + `twine check`)
 - **ci-build-docs.yml** — Documentation build validation

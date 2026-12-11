@@ -23,6 +23,8 @@ LiteRT (formerly TensorFlow Lite) is Google's on-device runtime. `format="litert
 pip install "rfdetr[litert]"
 ```
 
+The extra installs on Linux x86-64 and on Apple silicon macOS only. `litert-torch` needs `litert-converter`, which publishes no wheel for Windows, Linux arm64 or Intel Macs, so the install fails there.
+
 ## Basic LiteRT Export
 
 === "Object Detection"
