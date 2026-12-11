@@ -46,11 +46,11 @@ pip install "rfdetr[coreml]"
     model.export(format="coreml")
     ```
 
-This produces `output/rfdetr-medium_fp32.mlpackage` — the file is named after the model variant plus the resolved precision (`{variant}_fp32.mlpackage` / `{variant}_fp16.mlpackage`), not a generic `inference_model_fp32.mlpackage`. The precision is always encoded, even at its default value, since fp16 vs fp32 materially changes the bundle.
+Detection produces `output/rfdetr-medium_fp32.mlpackage` and segmentation produces `output/rfdetr-seg-medium_fp32.mlpackage`. The default filename includes the model variant and the resolved precision.
 
 ## Compute Precision
 
-CoreML export defaults to `FLOAT32` for tight CPU parity with eager PyTorch. Pass `coreml_precision="float16"` for a bundle half the size that Core ML can schedule onto the Neural Engine — this also changes the output filename to `output/rfdetr-medium_fp16.mlpackage`:
+CoreML export defaults to `FLOAT32` for tight CPU parity with eager PyTorch. Pass `coreml_precision="float16"` for a bundle half the size that Core ML can schedule onto the Neural Engine — this also changes the output filename to `output/rfdetr-medium_fp16.mlpackage` for detection or `output/rfdetr-seg-medium_fp16.mlpackage` for segmentation.
 
 ```python
 model.export(format="coreml", coreml_precision="float16")
@@ -106,18 +106,19 @@ The loader supports all four [Core ML compute policies](https://apple.github.io/
 
 ## Advanced: Use Core ML directly
 
-The shared `RFDETRInference` loader also uses Core ML's `coremltools` API directly; this example shows that vendor API for callers who need raw outputs.
+The shared `RFDETRInference` loader also uses Core ML's `coremltools` API directly; this example reads raw outputs from the FP32 detection bundle.
 
 ```python
 import coremltools as ct
 import numpy as np
 import torchvision.transforms.functional as F
-from PIL import Image
+from PIL import Image, ImageOps
 
 mlmodel = ct.models.MLModel("output/rfdetr-medium_fp32.mlpackage")
 
 input_height, input_width = 576, 576
-image = Image.open("image.jpg").convert("RGB")
+# Turn tagged photos upright as predict() does for file paths.
+image = ImageOps.exif_transpose(Image.open("image.jpg")).convert("RGB")
 image_tensor = F.to_tensor(image)
 image_tensor = F.resize(image_tensor, [input_height, input_width], antialias=False)
 
