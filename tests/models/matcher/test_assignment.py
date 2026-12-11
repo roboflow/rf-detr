@@ -614,12 +614,14 @@ class TestGpuAssignmentOnCUDA:
         kernel = mocker.spy(solver, "batch_linear_assignment_cuda")
         matcher = HungarianMatcher()
         outputs, targets = _random_detection_batch(seed=920, sizes=[2, 3])
-        cuda_layers = [{key: value.cuda() for key, value in outputs.items()}]
+        auxiliary_outputs, _ = _random_detection_batch(seed=921, sizes=[2, 3])
+        layers = [outputs, auxiliary_outputs]
+        cuda_layers = [{key: value.cuda() for key, value in layer.items()} for layer in layers]
         cuda_targets = [{key: value.cuda() for key, value in target.items()} for target in targets]
 
         actual = matcher._match_many(cuda_layers, cuda_targets)
 
-        expected = matcher._match_many([outputs], targets)
+        expected = matcher._match_many(layers, targets)
         assert actual is not None
         assert expected is not None
         assert kernel.call_count >= 1
