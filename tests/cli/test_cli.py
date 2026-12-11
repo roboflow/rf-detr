@@ -47,6 +47,7 @@ import pytest
 import requests
 import yaml
 from PIL import Image
+from pytest_mock import MockerFixture
 
 from rfdetr.datasets.webdataset.index import read_shard_index
 
@@ -509,7 +510,7 @@ class TestSmokeDownloadRetries:
     @pytest.mark.parametrize(
         "error_type", [requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError]
     )
-    def test_connection_failure_recovers(self, error_type, mocker):
+    def test_connection_failure_recovers(self, error_type: type[Exception], mocker: MockerFixture) -> None:
         """A transient connection failure retries and returns the model."""
         import tests.run_smoke_all_models as smoke
 
@@ -522,7 +523,7 @@ class TestSmokeDownloadRetries:
         sleep.assert_called_once_with(0.25)
 
     @pytest.mark.parametrize("retries", [0, 2])
-    def test_connection_failure_exhausts_attempts(self, retries, mocker):
+    def test_connection_failure_exhausts_attempts(self, retries: int, mocker: MockerFixture) -> None:
         """Persistent connection failure propagates after the allowed attempts."""
         import tests.run_smoke_all_models as smoke
 
@@ -537,7 +538,9 @@ class TestSmokeDownloadRetries:
         assert sleep.call_count == retries
 
     @pytest.mark.parametrize("error_type", [requests.HTTPError, ValueError])
-    def test_non_connection_failure_propagates_immediately(self, error_type, mocker):
+    def test_non_connection_failure_propagates_immediately(
+        self, error_type: type[Exception], mocker: MockerFixture
+    ) -> None:
         """HTTP and checksum failures propagate without retrying."""
         import tests.run_smoke_all_models as smoke
 
