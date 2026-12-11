@@ -3420,6 +3420,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li>
 <p>With <code>RFDETRInference.predict(..., tta=TTAConfig(...))</code>, a query that boxes only the padding around a view no longer takes one of the <code>num_select</code> slots of that view. Such a box was dropped after the selection, so a real object ranked below it lost that view's vote and could be missed.</p>
 </li>
+<li>
+<p><code>plot_metrics</code>, <code>plot_loss_metrics</code> and <code>plot_map_metrics</code> read a <code>metrics.csv</code> that was written in the locale encoding of the host. Lightning's <code>CSVLogger</code> writes it that way, so on a host whose locale is not UTF-8, such as a stock Windows install, a non-ASCII class name in a per-class AP column made the plots raise <code>UnicodeDecodeError</code>. (<a href="https://github.com/roboflow/rf-detr/pull/1841">#1841</a>)</p>
+</li>
 </ul>
 <h2 id="1131-2026-12-08">[1.13.1] — 2026-12-08<a class="headerlink" href="#1131-2026-12-08" title="Permanent link">&para;</a></h2>
 <h3 id="changed_1">Changed<a class="headerlink" href="#changed_1" title="Permanent link">&para;</a></h3>
