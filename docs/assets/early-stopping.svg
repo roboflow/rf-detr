@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="440" viewBox="0 0 1000 440" role="img" aria-labelledby="title desc">
   <title id="title">Early stopping on a rising validation loss with patience 5</title>
-  <desc id="desc">Animated line chart of an illustrative run over 11 epochs. Training loss falls every epoch from 2.40 to 0.86. Validation loss falls to its lowest value of 1.66 at epoch 6, with a small bump at epoch 4, and then rises to 1.88, so the gap between the two curves grows, which is overfitting. A dotted best-so-far line steps down with every new lowest validation loss and a 'best checkpoint saved' tag appears above each new best point. A counter under each epoch resets to 0 at a new best and rises by one per epoch without a new best; it reaches 5, the patience, at epoch 11, and a banner says training stops and the best weights are kept in checkpoint_best_total.pth. A rule panel lists early_stopping_patience = 5, resets the counter on a new best and stops at the patience, and notes that RF-DETR itself watches the validation metric (map) and the loss is shown for intuition. A live panel shows the current epoch, validation loss, best and counter with five patience slots.</desc>
+  <desc id="desc">Animated line chart of an illustrative run over 11 epochs. Training loss falls every epoch from 2.40 to 0.86. Validation loss falls to its lowest value of 1.66 at epoch 6, with a small bump at epoch 4, and then rises to 1.88, so the gap between the two curves grows, which is overfitting. A dotted best-so-far line steps down with every new lowest validation loss and a 'best checkpoint saved' tag appears above each new best point. In this example every new best clears min_delta, so the counter resets to 0 each time and rises by one on other epochs; it reaches 5, the patience, at epoch 11, and a banner says training stops and the best weights are kept in checkpoint_best_total.pth. A rule panel lists early_stopping_patience = 5, explains that only improvements clearing min_delta reset the counter, even though smaller gains can save a checkpoint, and notes that RF-DETR itself watches the validation metric (map) and the loss is shown for intuition. A live panel shows the current epoch, validation loss, best and counter with five patience slots.</desc>
   <defs><marker id="ah" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#4A176F"/></marker></defs>
   <style>
     text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1D1D1F; }
@@ -233,9 +233,9 @@
   <rect x="744" y="80" width="236" height="198" rx="12" fill="#FBF9FF" stroke="#E8D2FF" stroke-width="1.5"/>
   <text class="n" x="760" y="102">Early stopping rule</text>
   <text class="mono" x="760" y="123">early_stopping_patience = 5</text>
-  <text class="b" style="font-size:12.5px;fill:#4A176F" x="760" y="149">After each validation epoch:</text>
-  <text class="t" x="760" y="166">loss below the best so far:</text>
-  <text class="t" x="760" y="183">&#160;&#160;&#160;counter = 0, checkpoint saved</text>
+  <text class="b" style="font-size:12.5px;fill:#4A176F" x="760" y="149">New best? Save a checkpoint.</text>
+  <text class="t" x="760" y="166">If loss &lt; best − min_delta:</text>
+  <text class="t" x="760" y="183">&#160;&#160;&#160;counter = 0</text>
   <text class="t" x="760" y="200">otherwise: counter + 1</text>
   <text class="t" x="760" y="217">counter = 5: training stops</text>
   <text class="xs" x="760" y="240">RF-DETR itself watches the</text>
