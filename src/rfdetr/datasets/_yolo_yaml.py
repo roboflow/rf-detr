@@ -8,18 +8,93 @@
 from __future__ import annotations
 
 import copy
+from collections.abc import Hashable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    import yaml
 
 # Per-process memo for _load_yaml_mapping, keyed on (resolved_path, mtime_ns, size) so a rewritten
 # file at the same path busts the entry. A handful of dataset YAML files are parsed per process, so
 # this never needs eviction; RFDETR._memoized_coco_categories is the closest existing precedent, but
 # that one is a per-instance cache passed in by the caller because it is read from a method — this
 # memo backs a free function called from detection/pose/facade entry points with no owning instance.
-_yaml_mapping_cache: dict[tuple[str, int, int], dict[str, Any]] = {}
+_yaml_mapping_cache: dict[tuple[str, int, int], tuple[dict[str, Any], str | None]] = {}
 
 
-def _load_yaml_mapping(yaml_path: Path) -> dict[str, Any]:
+def _duplicate_class_key(loader: yaml.SafeLoader, root: yaml.Node) -> str | None:
+    """Describe a repeated declaration in the effective class map, before dict construction drops it.
+
+    Args:
+        loader: Safe loader that composed the document.
+        root: Unconstructed document root.
+
+    Returns:
+        A diagnostic if a single contributing mapping repeats a class declaration, otherwise None.
+    """
+    import yaml
+
+    # Flattening root merges can also mutate a donor that is an alias of the names mapping.
+    original_pairs: dict[yaml.MappingNode, list[tuple[yaml.Node, yaml.Node]]] = {}
+
+    def mapping_entries(node: yaml.Node) -> Iterator[list[tuple[yaml.Node, yaml.Node]]]:
+        """Yield each mapping and its merge sources once, without traversing unrelated metadata."""
+        pending = [node]
+        visited: set[yaml.Node] = set()
+        while pending:
+            current = pending.pop()
+            if not isinstance(current, yaml.MappingNode) or current in visited:
+                continue
+            visited.add(current)
+            if current not in original_pairs:
+                original_pairs[current] = list(current.value)
+            pairs = original_pairs[current]
+            yield pairs
+            for key, source in pairs:
+                if key.tag == "tag:yaml.org,2002:merge":
+                    if isinstance(source, yaml.SequenceNode):
+                        pending.extend(source.value)
+                    else:
+                        pending.append(source)
+
+    def is_names(key: yaml.Node) -> bool:
+        """Identify the names key using the same string conversion as the safe constructor."""
+        return key.tag == "tag:yaml.org,2002:str" and loader.construct_object(key) == "names"
+
+    if not isinstance(root, yaml.MappingNode):
+        return None
+
+    root_entries = list(mapping_entries(root))
+    loader.flatten_mapping(root)
+    for key, names in reversed(root.value):
+        if is_names(key):
+            break
+    else:
+        return None
+
+    for pairs in root_entries:
+        if (key, names) in pairs and sum(is_names(field) for field, _ in pairs) > 1:
+            return "Duplicate 'names' declaration"
+
+    for pairs in mapping_entries(names):
+        seen: set[Hashable] = set()
+        for key, _ in pairs:
+            if key.tag == "tag:yaml.org,2002:merge":
+                continue
+            # SafeConstructor treats a YAML value-tagged key as a string when flattening its mapping.
+            if key.tag == "tag:yaml.org,2002:value":
+                key = copy.copy(key)
+                key.tag = "tag:yaml.org,2002:str"
+            class_key = loader.construct_object(key)
+            if isinstance(class_key, Hashable):
+                if class_key in seen:
+                    return f"Duplicate class key {class_key!r} in 'names'"
+                seen.add(class_key)
+    return None
+
+
+def _load_yaml_mapping(yaml_path: Path, *, check_names: bool = True) -> dict[str, Any]:
     """Load a YAML file and require a mapping root.
 
     Training calls this multiple times per ``RFDETR.train()`` invocation (num_classes alignment,
@@ -30,12 +105,13 @@ def _load_yaml_mapping(yaml_path: Path) -> dict[str, Any]:
 
     Args:
         yaml_path: Path to a YAML data file.
+        check_names: Raise on duplicate class keys. Split discovery only needs paths and uses False.
 
     Returns:
         Parsed YAML mapping.
 
     Raises:
-        ValueError: If the YAML root is not a mapping.
+        ValueError: If the YAML root is not a mapping or class keys are repeated.
         OSError: If the file cannot be read.
 
     Example:
@@ -49,16 +125,24 @@ def _load_yaml_mapping(yaml_path: Path) -> dict[str, Any]:
     file_stat = resolved_path.stat()
     cache_key = (str(resolved_path), file_stat.st_mtime_ns, file_stat.st_size)
     cached = _yaml_mapping_cache.get(cache_key)
-    if cached is not None:
-        return copy.deepcopy(cached)
+    if cached is None:
+        import yaml
 
-    import yaml  # type: ignore[import-untyped,unused-ignore]
+        with resolved_path.open(encoding="utf-8") as file:
+            loader = yaml.SafeLoader(file)
+            try:
+                root = loader.get_single_node()
+                duplicate = _duplicate_class_key(loader, root) if root is not None else None
+                data = loader.construct_document(root) if root is not None else None
+            finally:
+                loader.dispose()
+        if not isinstance(data, dict):
+            raise ValueError(f"Expected mapping in data file {str(yaml_path)!r}, got {type(data).__name__}.")
+        cached = _yaml_mapping_cache[cache_key] = (data, duplicate)
 
-    with resolved_path.open(encoding="utf-8") as file:
-        data = yaml.safe_load(file)
-    if not isinstance(data, dict):
-        raise ValueError(f"Expected mapping in data file {str(yaml_path)!r}, got {type(data).__name__}.")
-    _yaml_mapping_cache[cache_key] = data
+    data, duplicate = cached
+    if check_names and duplicate is not None:
+        raise ValueError(f"{duplicate} in data file {str(yaml_path)!r}.")
     return copy.deepcopy(data)
 
 
@@ -102,9 +186,7 @@ def _extract_yolo_class_names_from_data(data: dict[str, Any], data_file: Path) -
 
         sorted_ids = sorted(names_by_id)
         if not sorted_ids or sorted_ids != list(range(len(sorted_ids))) or len(names_by_id) != len(names):
-            # This only catches duplicate IDs from distinct keys colliding after numeric conversion
-            # (e.g. {0, "0"} or {"0", "00"}) — identical literal YAML keys (e.g. two quoted "0" keys)
-            # are already collapsed to one entry by yaml.safe_load before this function ever runs.
+            # Distinct YAML keys can still collide after numeric conversion, e.g. 0 and "00".
             raise ValueError(
                 "Unsupported 'names' mapping in data file "
                 f"{str(data_file)!r}: expected integer keys 0..N-1 with no gaps and no distinct "

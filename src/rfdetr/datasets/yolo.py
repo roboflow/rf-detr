@@ -1040,7 +1040,7 @@ def _declared_split_path(root: Path, data_file: Path, split: str) -> tuple[Path 
         ``(declared_path, notes)``, or ``(None, ())`` when the YAML declares nothing for the split. The path may lie
         outside *root* or not exist.
     """
-    data = _load_yaml_mapping(data_file)
+    data = _load_yaml_mapping(data_file, check_names=False)
     declared_base = data.get("path")
     base_notes: _ResolutionNotes = ()
     if declared_base:
@@ -1269,7 +1269,7 @@ def _resolve_yolo_split_dirs_with_notes(
     """
     if split == "test" and data_file.exists():
         try:
-            declared_test_path = _load_yaml_mapping(data_file).get("test")
+            declared_test_path = _load_yaml_mapping(data_file, check_names=False).get("test")
         except (OSError, ValueError, TypeError, yaml.YAMLError):
             declared_test_path = None
         if declared_test_path is not None:
