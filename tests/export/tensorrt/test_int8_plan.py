@@ -27,6 +27,7 @@ from typing import Any
 import numpy as np
 import pytest
 import torch
+from packaging.version import Version
 from pytest_mock import MockerFixture
 
 from rfdetr.export._onnx import exporter as onnx_export
@@ -34,12 +35,8 @@ from rfdetr.export._tensorrt import exporter as tensorrt_export
 from rfdetr.export._tensorrt import quantize
 from rfdetr.export._tensorrt.exporter import TensorRTConfig, TensorRTExporter
 from rfdetr.export.prepare import ExportGraph
-from tests._markers import (
-    _requires_onnx,
-    _requires_onnx_and_onnxruntime,
-    _requires_onnxconverter_common,
-    _requires_rfdetr_plus,
-)
+from rfdetr.utilities.package import get_version
+from tests._markers import _requires_onnx, _requires_onnx_and_onnxruntime, _requires_onnxconverter_common
 from tests.export.tensorrt.helpers import (
     BACKBONE,
     DECODER,
@@ -1465,9 +1462,16 @@ class TestNanoInt8Plan:
         assert (len(fc1), fc1) == (12, fc2)
 
 
+#: Skip a test node that builds a PE-Core-T model (Atto, Femto, Pico). ``rfdetr_plus`` ships them from 1.2.0, and the
+#: ``plus`` extra still admits 1.1.x, so a check that the package is installed is not enough.
+_requires_rfdetr_plus_pe_models = pytest.mark.skipif(
+    Version(get_version("rfdetr_plus") or "0") < Version("1.2.0"), reason="rfdetr_plus>=1.2.0 not installed"
+)
+
+
 @pytest.mark.gpu
 @_requires_onnx
-@_requires_rfdetr_plus
+@_requires_rfdetr_plus_pe_models
 class TestAttoInt8Plan:
     """The FP16 MLP rule of the PE-Core-T backbone matches the node names of a real RFDETRAtto export.
 
