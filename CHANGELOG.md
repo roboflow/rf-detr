@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
--
+- `predict()` on a four-channel model (`num_channels=4`) reads file paths, URLs and PIL images as RGBA, where it accepted only four-channel arrays and tensors. An image without a fourth channel raises a `ValueError` that says so and names the file or URL.
 
 ### Changed
 

@@ -17,7 +17,7 @@ from concurrent.futures import Future
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, cast
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit, urlunsplit
 
 import numpy as np
 import requests
@@ -104,6 +104,25 @@ class PredictionContext:
     antialias: bool = False
     # The side a snapshot enforces on every batch (an optimized native snapshot), or ``None`` when any shape runs.
     fixed_resolution: int | None = None
+
+
+def _url_without_secrets(url: str) -> str:
+    """Return *url* without user info, query string and fragment, to name an image in an error message.
+
+    Signed URLs carry their credentials in the query string, and callers may log the message.
+
+    Args:
+        url: An HTTP(S) URL.
+
+    Returns:
+        The scheme, host, port and path of *url*.
+
+    Examples:
+        >>> _url_without_secrets("https://user:password@example.com:8443/a.png?signature=abc#part")
+        'https://example.com:8443/a.png'
+    """
+    parts = urlsplit(url)
+    return urlunsplit((parts.scheme, parts.netloc.rpartition("@")[2], parts.path, "", ""))
 
 
 def _tensor_to_source_array(image: torch.Tensor) -> np.ndarray[Any, Any]:
@@ -965,7 +984,8 @@ def _predict_batch(
     Args:
         context_factory: Read execution and decoding rules for this batch.
         images: An image, file path, URL string, or list or tuple of those inputs. PIL and file inputs convert to
-            grayscale for one-channel models and RGB for three-channel models; arrays and tensors supply their channels.
+            grayscale for one-channel models and RGB for three-channel models. For four-channel models they must store a
+            fourth channel and convert to RGBA. Arrays and tensors supply their channels.
         threshold: The confidence score a detection must exceed to be kept. A single float applies to every class. A
             :class:`~rfdetr.ClassThresholds` applies each class's own threshold to its detections, so that a class the
             model finds less reliably can be held to a different bar. It leaves out every detection that belongs to no
@@ -1550,8 +1570,11 @@ def _prepare_batch(
             img, prefetched = img.path, img.decoded
         if isinstance(img, os.PathLike):
             img = os.fspath(img)
+        image_name = "The image"
         if isinstance(img, str):
+            image_name = img
             if urlparse(img).scheme in ("http", "https"):
+                image_name = _url_without_secrets(img)
                 resp = requests.get(img, timeout=30)
                 resp.raise_for_status()
                 img = io.BytesIO(resp.content)
@@ -1581,15 +1604,29 @@ def _prepare_batch(
             if include_source_image:
                 source_images.append(img.permute(1, 2, 0).numpy().copy())
         elif not isinstance(img, torch.Tensor):
-            # PIL owns the one-/three-channel conversion. Other channel counts require an explicit array or tensor.
+            # PIL owns the one-, three- and four-channel conversion. Other channel counts require an explicit array
+            # or tensor.
             if isinstance(img, Image.Image):
-                mode = "L" if context.config.num_channels == 1 else "RGB"
-                if img.mode != mode:
-                    # ``convert`` clips 16-bit grayscale to white; scale it to 8 bits first. The import
-                    # stays local so importing this module never pulls in the dataset package.
-                    from rfdetr.datasets._pillow_worker import to_8bit_grayscale
+                # The imports stay local so importing this module never pulls in the dataset package.
+                if context.config.num_channels == 4:
+                    # Same contract as the dataset readers: the fourth channel is data and is never invented.
+                    from rfdetr.datasets._pillow_worker import convert_image
 
-                    img = to_8bit_grayscale(img).convert(mode)
+                    # Loading can change the mode (an ICNS file reports RGBA until it reads the LA or RGB PNG inside).
+                    try:
+                        img.load()
+                    except (SyntaxError, ValueError) as exc:
+                        # The exception ``convert_image`` raises for a corrupt image.
+                        raise OSError(str(exc)) from exc
+                    if img.mode != "RGBA":
+                        img = convert_image(img, "RGBA", image_name)
+                else:
+                    mode = "L" if context.config.num_channels == 1 else "RGB"
+                    if img.mode != mode:
+                        # ``convert`` clips 16-bit grayscale to white; scale it to 8 bits first.
+                        from rfdetr.datasets._pillow_worker import to_8bit_grayscale
+
+                        img = to_8bit_grayscale(img).convert(mode)
             pil_image = isinstance(img, Image.Image)
             source_array: np.ndarray[Any, Any] | None = None
             if include_source_image:
@@ -1612,7 +1649,7 @@ def _prepare_batch(
                     # ``.copy()``, not ``np.ascontiguousarray``: NumPy ignores the stride of a length-1 axis when
                     # it flags an array C-contiguous, so ``ascontiguousarray`` would hand back the same view.
                     img = img.copy()
-            # PIL conversion above guarantees an 8-bit RGB image, and both conversion paths below
+            # PIL conversion above guarantees an 8-bit L, RGB or RGBA image, and both conversion paths below
             # scale PIL and uint8 NumPy storage into [0, 1]. Their range cannot fail the checks below.
             range_known_valid = pil_image or uint8_array
             if pil_image or (isinstance(img, np.ndarray) and uint8_array and img.ndim in (2, 3)):
