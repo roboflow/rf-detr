@@ -672,7 +672,8 @@ jobs:
     name: Roboflow deploy e2e
     runs-on: ubuntu-latest
     # deploy_to_roboflow() delegates the actual upload to a swallow-and-print try/except deep in
-    # the roboflow SDK (see tests/export/api/test_roboflow_deploy_e2e.py module docstring), so a failed
+    # the roboflow SDK (see the tests/export/api/test_deploy.py module docstring; the live test is
+    # TestDeployToRoboflowEndToEnd), so a failed
     # server-side upload is otherwise indistinguishable from success. This job generates a fresh
     # dataset version, deploys against a real Roboflow workspace/project (version auto-resolved to
     # that fresh latest), and independently polls that version's trained-model status.
@@ -743,21 +744,25 @@ jobs:
     # export-parity is a single matrix job (15 format/os/python/shard rows, see above); GitHub sets
     # its overall `result` to failure if any row fails regardless of fail-fast, so one need covers
     # all 15 — the per-row breakdown lives in the Actions UI (each row's own check run), not here.
-    needs: [export-parity, tensorrt-parity]
+    needs: [export-parity, tensorrt-parity, executorch-tensorrt-parity]
     if: always()
     steps:
       - name: 📋 Display export job results
         run: |
-          echo "export-parity:   ${{ needs.export-parity.result }}"
-          echo "tensorrt-parity: ${{ needs.tensorrt-parity.result }}"
+          echo "export-parity:              ${{ needs.export-parity.result }}"
+          echo "tensorrt-parity:            ${{ needs.tensorrt-parity.result }}"
+          echo "executorch-tensorrt-parity: ${{ needs.executorch-tensorrt-parity.result }}"
       # Fail explicitly on any non-success result (failure, cancelled, or skipped) instead of
       # relying on timeout behavior, so a cancelled or skipped export job still blocks the gate.
       - name: ❌ Fail guardian unless every export job succeeded
         if: >-
           needs.export-parity.result != 'success' ||
-          needs.tensorrt-parity.result != 'success'
+          needs.tensorrt-parity.result != 'success' ||
+          needs.executorch-tensorrt-parity.result != 'success'
         run: |
           echo "One or more export jobs did not succeed; failing explicitly."
           exit 1
+      # The ExecuTorch TensorRT job skips every case on a GPU older than Ampere, so its success there only means the
+      # extra installed and imported; the message says so instead of claiming parity ran.
       - name: ✅ all export jobs succeeded
-        run: echo "All export jobs (export-parity matrix - executorch, coreml, coreai, executorch+coreml, openvino, litert, onnx, tflite; plus tensorrt) completed successfully."
+        run: echo "All export jobs (export-parity matrix - executorch, coreml, coreai, executorch+coreml, openvino, litert, onnx, tflite; plus tensorrt; plus executorch-tensorrt, which on a pre-Ampere runner only installs and imports its extra) completed successfully."

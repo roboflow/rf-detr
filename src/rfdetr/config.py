@@ -929,8 +929,8 @@ class ModelConfig(BaseConfig):
                 f"defaults in ways that prevent the published pretrained weights "
                 f"({default_pretrain!r}) from loading correctly:\n"
                 f"{lines}\n"
-                "Loading the checkpoint with this configuration will leave significant portions "
-                "of the model randomly initialised, which typically produces lower accuracy. "
+                "Loading the checkpoint with this configuration either fails or leaves significant "
+                "portions of the model randomly initialised, which typically produces lower accuracy. "
                 "To suppress this warning: revert the override(s), pick a variant whose defaults "
                 "match, or pass pretrain_weights=None to acknowledge that you intend to train "
                 "from scratch.",
