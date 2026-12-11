@@ -2251,7 +2251,8 @@ class RFDETR:
 
         Args:
             output_dir: Directory to write the exported model to.
-            infer_dir: Optional directory of sample images for dynamic-axes inference.
+            infer_dir: Optional path to a single image file for export tracing with an RGB model
+                (``num_channels=3``). The file is decoded as RGB. Omit it to use a random example input.
             backbone_only: Export the encoder and feature projectors without prediction heads. Returns one NCHW
                 feature map per configured ``projector_scale`` level, followed by cross-attention feature levels
                 when a separate cross-attention projector is present.

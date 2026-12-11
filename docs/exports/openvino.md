@@ -52,10 +52,12 @@ model.export(format="openvino", shape=(608, 608))
 The IR accepts variable batch sizes at the traced spatial resolution, including when you set `shape`. To produce an IR that accepts only the requested batch and resolution, set `openvino_static_shape=True`.
 
 ```python
-model.export(format="openvino", shape=(608, 608), batch_size=2, openvino_static_shape=True)
+model.export(
+    format="openvino", shape=(608, 608), batch_size=2, openvino_static_shape=True, output_name="rfdetr-medium-static"
+)
 ```
 
-Use a separate static artifact for each batch size. For INT8, the exporter calibrates with single images before fixing the input dimensions.
+The separate name prevents the fixed batch of two from replacing the dynamic IR used for single-image prediction. Use a separate static artifact for each batch size. For INT8, the exporter calibrates with single images before fixing the input dimensions.
 
 ## OpenVINO Export with Precision
 
@@ -152,7 +154,7 @@ On the Colab x86 host of the [measured table below](#measured-latency-on-an-x86-
 
 ## Measured Latency on an x86 CPU
 
-Colab x86-64 host, AMD EPYC 7B12 with 4 physical cores (8 logical), Linux 6.6, `RFDETRSmall`, `rfdetr` 1.13.0.dev0 from the `develop` archive (commit not recorded), PyTorch version not recorded, ONNX Runtime 1.22.1, OpenVINO 2026.4.1, NNCF 3.4.0, run on 2026-11-24, 15 warmup + 50 timed runs per row, from the [CPU cookbook](../../cookbooks/export-cpu/). Every latency is the end-to-end `predict()` call (preprocessing, forward, postprocessing) through `RFDETRInference`; OpenVINO is pinned to the physical-core count. `FPS` is images per second. `mAP@50:95` is a seeded 500-image COCO val2017 subset, scored on the same batch-1 artifact that was timed; the INT8 artifacts were calibrated on 100 other val2017 images held out of that subset. The INT8 artifacts are batch 1 only.
+Colab x86-64 host, AMD EPYC 7B12 with 4 physical cores (8 logical), Linux 6.6, `RFDETRSmall`, `rfdetr` 1.13.0.dev0 from the `develop` archive (commit not recorded), PyTorch version not recorded, ONNX Runtime 1.22.1, OpenVINO 2026.4.1, NNCF 3.4.0, run on 2026-11-24, 15 warmup + 50 timed runs per row, from the [CPU cookbook](../../cookbooks/export-cpu/). Every latency is the end-to-end `predict()` call (preprocessing, forward, postprocessing) through `RFDETRInference`; OpenVINO is pinned to the physical-core count. `FPS` is images per second. `mAP@50:95` is a seeded 500-image COCO val2017 subset, scored on the same batch-1 artifact that was timed; the INT8 artifacts were calibrated on 100 other val2017 images held out of that subset. The cookbook exported the INT8 artifacts at batch 1 and timed them only at that batch size.
 
 | Runtime | Precision | Quantization | Batch | end2end [ms] | FPS [img/s] | mAP@50:95 [%] | Size [MB] | Memory [MB] |
 | ------- | --------- | ------------ | ----- | ------------ | ----------- | ------------- | --------- | ----------- |
@@ -168,7 +170,7 @@ What the table supports:
 - The fp16 IR (268.1 ms) is no faster than the fp32 IR, within about one standard deviation of it, and half the size. It saves disk and bandwidth, not arithmetic.
 - The INT8 IR (260.7 ms) is no faster than the fp32 IR on this host, though 3.6 times smaller and within 0.4 mAP. An earlier run of this cookbook on another Colab host had it 1.45 times slower than the fp32 IR (542.1 against 373.7 ms), so INT8 speed on a CPU depends on the host and is worth measuring on the machine you deploy to.
 - Batching helps little on this CPU: 4.1 FPS at batch 1, 4.2 at batch 4 for fp32.
-- Predicting a folder of 64 images gave no more than batch 1: 4.0 img/s for the fp32 IR, 4.2 for fp16 and 4.2 for INT8. The model, not the input side, is the limit on a CPU.
+- Predicting a folder of 64 images was slightly slower than batch 1 for fp32 (4.0 vs 4.1 img/s) and faster for fp16 (4.2 vs 3.7 img/s) and INT8 (4.2 vs 3.8 img/s).
 - Compare rows within this table, never against numbers from another run: the earlier run on another Colab host timed eager PyTorch at 401.6 ms against 329.0 ms here.
 
 ### Every Size on the Run Pages

@@ -8,16 +8,18 @@ For the common prediction API, load the ONNX file with `RFDETRInference`. The ex
 
 ## Predict with RFDETRInference
 
+The examples below load `output/rfdetr-small.onnx`, the file written by `model.export()` for `RFDETRSmall` with the default settings.
+
 ```python
 from rfdetr import RFDETRInference
 
-model = RFDETRInference("output/inference_model.onnx")
+model = RFDETRInference("output/rfdetr-small.onnx")
 detections = model.predict("image.jpg", threshold=0.5)
 ```
 
 This returns `supervision.Detections` for detection and segmentation models, or `supervision.KeyPoints` for keypoint models. See [Predict with RFDETRInference](basics.md#predict-with-rfdetrinference) for checkpoint inputs, metadata, batch behavior, and runtime settings.
 
-On the CPU provider `RFDETRInference` runs ONNX Runtime on every logical core the process may use, where ONNX Runtime alone would use only the physical cores; pass `runtime_options={"num_threads": N}` to choose another pool size.
+On the CPU provider, `RFDETRInference` sizes the ONNX Runtime thread pool to the logical cores available to the process when Python can read its CPU affinity (as on Linux). Otherwise it uses the machine's logical core count. Pass `runtime_options={"num_threads": N}` to choose another pool size.
 
 ## Advanced: Run ONNX Runtime directly
 
@@ -35,14 +37,15 @@ The exported graph returns **raw** tensors — `dets` (`pred_boxes`, normalized 
 import onnxruntime as ort
 import numpy as np
 import torchvision.transforms.functional as F
-from PIL import Image
+from PIL import Image, ImageOps
 
 # Load the ONNX model
-session = ort.InferenceSession("output/inference_model.onnx")
+session = ort.InferenceSession("output/rfdetr-small.onnx")
 
 # Prepare input image
 input_height, input_width = session.get_inputs()[0].shape[2:4]
-image = Image.open("image.jpg").convert("RGB")
+# Match predict() on file paths by turning EXIF-tagged photos upright.
+image = ImageOps.exif_transpose(Image.open("image.jpg")).convert("RGB")
 image_tensor = F.to_tensor(image)
 image_tensor = F.resize(image_tensor, [input_height, input_width], antialias=False)
 
@@ -94,7 +97,8 @@ threshold = 0.5
 keep = scores > threshold
 
 # cxcywh (normalized) -> xyxy (pixel space)
-cx, cy, bw, bh = boxes_cwh[keep].T
+# In FP16, the two corners of a narrow box can round to the same pixel.
+cx, cy, bw, bh = boxes_cwh[keep].astype(np.float32).T
 xyxy = np.stack([cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2], axis=1)
 xyxy *= np.array([image.width, image.height, image.width, image.height], dtype=np.float32)
 
@@ -112,18 +116,24 @@ from rfdetr import RFDETRSmall
 
 model = RFDETRSmall()
 model.export(format="onnx", quantization="int8", calibration_data="calibration_images/")
-# output/inference_model.onnx        (FP32, the source)
-# output/inference_model_int8.onnx   (INT8, ~3x smaller)
+# output/rfdetr-small.onnx        (FP32, the source)
+# output/rfdetr-small_int8.onnx   (INT8, ~3x smaller)
 ```
 
-`calibration_data` is **required** and must be representative of your deployment domain. Static quantization reads activation ranges from that data; out-of-domain or synthetic images produce a model that loads, runs, and is quietly wrong. Accepted forms are a directory of images (preprocessed exactly as `predict()` does, capped by `max_images`), a `.npy` file of shape `(N, C, H, W)` already normalized, or an equivalent array. A few dozen to a few hundred images from your validation split is the normal choice.
+`calibration_data` is **required** and must be representative of your deployment domain. Static quantization reads activation ranges from that data; out-of-domain or synthetic images produce a model that loads, runs, and is quietly wrong. Accepted forms are a directory of images (preprocessed exactly as `predict()` does, capped by `max_images`), a `.npy` file of shape `(N, C, H, W)` already normalized, or an equivalent array. For four-channel models, pass a normalized `(N, 4, H, W)` array or `.npy` file. Directory calibration decodes those images as RGB and cannot supply the fourth channel. A few dozen to a few hundred images from your validation split is the normal choice.
 
 Pass `int8_keep_mlp_float=True` to also keep GELU-fed weighted projections in float. This includes the second layer of backbone MLPs and can include projections in segmentation heads. GELU outputs can have outlier channels that determine the 8-bit step for the entire tensor. The option defaults to `False` and requires `quantization="int8"` for ONNX.
 
-The default favors speed, and the option favors accuracy. It keeps more multiplies in float, so its export runs slower than the default one. Use it when the default INT8 export loses too much accuracy on your data. The larger models are the most likely to need it. The [CPU cookbook](../../cookbooks/export-cpu/) exports, times and scores both placements for one model.
+In the [CPU cookbook](../../cookbooks/export-cpu/) x86 run on `RFDETRSmall`, keeping these projections in float recovered half the accuracy loss and increased inference time by 19% over default INT8. This comparison covered only Small. Compare both settings on your own model and data.
 
 ```python
-model.export(format="onnx", quantization="int8", calibration_data="calibration_images/", int8_keep_mlp_float=True)
+model.export(
+    format="onnx",
+    output_dir="output_mlp_float",
+    quantization="int8",
+    calibration_data="calibration_images/",
+    int8_keep_mlp_float=True,
+)
 ```
 
 !!! warning "What gets quantized, and why it is not everything"
@@ -158,7 +168,7 @@ ONNX Runtime on CUDA scales little with batch: batch 8 is slower per image than 
 
 ### On an x86 CPU
 
-Colab x86-64 host, AMD EPYC 7B12 with 4 physical cores (8 logical), Linux 6.6, `RFDETRSmall`, `rfdetr` 1.13.0.dev0 from the `develop` archive (commit not recorded), PyTorch version not recorded, ONNX Runtime 1.22.1, run on 2026-11-24, 15 warmup + 50 timed runs per row, from the [CPU cookbook](../../cookbooks/export-cpu/). ONNX Runtime is pinned to the 4 physical cores. The INT8 models were calibrated on 100 val2017 images held out of the scored subset and are batch 1 only.
+Colab x86-64 host, AMD EPYC 7B12 with 4 physical cores (8 logical), Linux 6.6, `RFDETRSmall`, `rfdetr` 1.13.0.dev0 from the `develop` archive (commit not recorded), PyTorch version not recorded, ONNX Runtime 1.22.1, run on 2026-11-24, 15 warmup + 50 timed runs per row, from the [CPU cookbook](../../cookbooks/export-cpu/). The cookbook sets `num_threads=4` to match the physical core count without pinning threads to cores. The INT8 models were calibrated on 100 val2017 images held out of the scored subset and are batch 1 only.
 
 | Runtime | Precision | Quantization          | Batch | end2end [ms]   | FPS [img/s] | mAP@50:95 [%] | Size [MB] |
 | ------- | --------- | --------------------- | ----- | -------------- | ----------- | ------------- | --------- |
@@ -188,7 +198,7 @@ On Intel CPUs, [OpenVINO](openvino.md#measured-latency-on-an-x86-cpu) is also a 
 
 ### Compact PE models on CPU
 
-Install `pip install "rfdetr-plus[onnx]"` to export Atto, Femto or Pico with ONNX Runtime's CPU operators. Export a released detector or reload a fine-tuned checkpoint to retain its trained weights, class head and resolution.
+`export_cpu_onnx()` requires RF-DETR Plus 1.3 or newer. Run `pip install "rfdetr_plus[onnx]>=1.3,<2"` to export Atto, Femto or Pico with ONNX Runtime's CPU operators. Export a released detector or reload a fine-tuned checkpoint to retain its trained weights, class head and resolution.
 
 ```python
 from rfdetr import RFDETRInference, from_checkpoint
