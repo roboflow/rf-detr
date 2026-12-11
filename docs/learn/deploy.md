@@ -15,14 +15,14 @@ You can deploy a fine-tuned RF-DETR model to Roboflow.
 
 Deploying to Roboflow allows you to create multi-step computer vision applications that run both in the cloud and your own hardware.
 
-To deploy your model to Roboflow, run:
+Install the Roboflow SDK with `pip install "rfdetr[train]"` before deploying your model.
 
 === "Object Detection"
 
     ```python
     from rfdetr import RFDETRSmall
 
-    x = RFDETRSmall(pretrain_weights="<path/to/pretrain/weights/dir>")
+    x = RFDETRSmall(pretrain_weights="<path/to/checkpoint.pth>")
     x.deploy_to_roboflow(
         workspace="<your-workspace>",
         project_id="<your-project-id>",
@@ -35,7 +35,7 @@ To deploy your model to Roboflow, run:
     ```python
     from rfdetr import RFDETRSegSmall
 
-    x = RFDETRSegSmall(pretrain_weights="<path/to/pretrain/weights/dir>")
+    x = RFDETRSegSmall(pretrain_weights="<path/to/checkpoint.pth>")
     x.deploy_to_roboflow(
         workspace="<your-workspace>",
         project_id="<your-project-id>",
