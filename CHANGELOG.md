@@ -42,6 +42,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - PyTorch 2.16 compatibility: 2.16 removed the public `torch.jit.script`, `torch.jit.trace` and `torch.jit.freeze`, so `RFDETR.inference()` with the TorchScript or CUDA graph backend raised `AttributeError`. Tracing and freezing now use the implementations 2.16 keeps in `torch.jit`'s private modules; the `*_loss_jit` aliases are the plain eager functions there. OpenVINO export, whose PyTorch frontend calls the removed names itself, gets them back for the length of the conversion.
 
+- `ColorJitter` on the Kornia (GPU) augmentation backend, used by `AUG_AGGRESSIVE`, now produces the same image as on the Albumentations backend. It was built on `K.ColorJiggle`, which adds the brightness factor minus one instead of multiplying by it, scales contrast without the image mean and scales the HSV saturation channel, so `brightness=0.2` shifted every pixel by up to 0.2 rather than scaling it by 0.8 to 1.2. It now uses `K.ColorJitter`, which follows the torchvision formulas Albumentations uses.
+
 ## [1.13.2] — 2026-12-11
 
 ### Changed
