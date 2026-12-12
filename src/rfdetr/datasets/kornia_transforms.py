@@ -798,14 +798,16 @@ def _make_shift_scale_rotate(params: dict[str, Any]) -> Any:
 
 
 def _make_color_jitter(params: dict[str, Any]) -> Any:
-    """Build a ``K.ColorJiggle`` from aug_config ``ColorJitter`` params.
+    """Build a ``K.ColorJitter`` from aug_config ``ColorJitter`` params.
 
-    Note: Kornia >=0.7 uses ``ColorJiggle``; the ``ColorJitter`` alias was
-    added in later versions.  We use ``ColorJiggle`` for broad compatibility.
+    Albumentations' ``ColorJitter`` follows torchvision: brightness scales the image, contrast blends it with its
+    grayscale mean, and saturation blends it with its grayscale copy. ``K.ColorJitter`` (available since Kornia 0.7)
+    uses the same formulas. ``K.ColorJiggle`` does not: it shifts brightness additively, scales contrast without the
+    mean, and scales the HSV saturation channel, so the same factors give a different image.
     """
-    from kornia.augmentation import ColorJiggle
+    from kornia.augmentation import ColorJitter
 
-    return ColorJiggle(
+    return ColorJitter(
         brightness=params.get("brightness", 0.0),
         contrast=params.get("contrast", 0.0),
         saturation=params.get("saturation", 0.0),
