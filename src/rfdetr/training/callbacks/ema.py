@@ -414,6 +414,10 @@ class RFDETREMACallback(Callback):
         """Update EMA after optimizer steps on eager accelerators."""
         if pl_module.device.type == "xla":
             return
+        runner = getattr(pl_module, "_full_step_runner", None)
+        if runner is not None and runner.ema is self._average_model:
+            self._latest_update_step = max(self._latest_update_step, trainer.global_step)
+            return
         optimizer: Any = trainer.optimizers[0] if trainer.optimizers else None
         is_fused = self._fused_optimizer is not None and optimizer is self._fused_optimizer
         if is_fused and optimizer.fused_ema_applied:

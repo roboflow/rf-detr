@@ -47,18 +47,13 @@ from pytorch_lightning.plugins.precision import MixedPrecision
 from rfdetr.config import RFDETRBaseConfig, TrainConfig
 from rfdetr.training.module_data import RFDETRDataModule
 from rfdetr.training.module_model import RFDETRModelModule
-from tests._markers import _requires_torch_xla
+from tests._markers import _requires_device_grad_scaler, _requires_torch_xla
 from tests.training.helpers import _fake_postprocess, _FakeCriterion, _FakeDataset, _make_param_dicts, _TinyModel
 
 _CLIP_MAX_NORM = 0.1
 
 
 _INIT_SCALE = 2.0**16
-
-
-#: ``torch.amp.GradScaler`` is the device-agnostic API added in torch 2.3; on torch 2.2 (the project's own floor)
-#: ``torch.amp`` has no ``GradScaler`` attribute at all, so constructing one unconditionally raises ``AttributeError``.
-_HAS_DEVICE_AGNOSTIC_GRAD_SCALER = hasattr(torch.amp, "GradScaler")
 
 
 class _KeypointCriterion(_FakeCriterion):
@@ -179,12 +174,6 @@ def _fit(
     )
     trainer.fit(module, datamodule)
     return module
-
-
-#: Skip a test node that needs ``torch.amp.GradScaler(device, ...)`` (torch 2.3+).
-_requires_device_grad_scaler = pytest.mark.skipif(
-    not _HAS_DEVICE_AGNOSTIC_GRAD_SCALER, reason="torch.amp.GradScaler(device, ...) needs torch>=2.3"
-)
 
 
 class TestClipBeforeOptimizerStep:

@@ -1,0 +1,253 @@
+# ------------------------------------------------------------------------
+# RF-DETR
+# Copyright (c) 2025 Roboflow. All Rights Reserved.
+# Licensed under the Apache License, Version 2.0 [see LICENSE for details]
+# ------------------------------------------------------------------------
+"""Single-device CUDA graph for a fixed-resolution supervised detection update."""
+
+from __future__ import annotations
+
+import importlib
+import sys
+from collections.abc import Iterable
+from typing import TYPE_CHECKING, Any, cast
+
+import torch
+from torch import Tensor, nn
+from torch.optim.swa_utils import AveragedModel
+
+from rfdetr.models._captured_detection import PackedDetectionLoss, pack_targets
+from rfdetr.utilities.logger import get_logger
+from rfdetr.utilities.tensors import NestedTensor
+
+if TYPE_CHECKING:
+    from rfdetr.models.criterion import SetCriterion
+
+logger = get_logger()
+
+
+class FullStepGraph:
+    """Replay the forward, assignment, loss, backward, clipping, AdamW, and optional EMA as one update.
+
+    Warm-up is an ordinary training step. Recording the next step enqueues no kernels until its first replay, so
+    compiling, recording, and rebuilding for a larger target buffer never add updates. Logging and schedules stay in
+    Lightning; the current LR for every group is supplied as graph data. Only the current capture is retained.
+    """
+
+    @staticmethod
+    def backend_available(device: torch.device) -> bool:
+        """Check for the CUDA, compiler and Triton capabilities used by the full-step path."""
+        if device.type != "cuda" or sys.platform != "linux" or torch.version.hip is not None:
+            return False
+        if torch.cuda.get_device_capability(device)[0] < 7:
+            return False
+        if not hasattr(torch, "_assert_async"):
+            return False
+        try:
+            language = importlib.import_module("triton.language")
+        except (ImportError, OSError):
+            return False
+        return hasattr(language, "range")
+
+    def __init__(
+        self,
+        model: nn.Module,
+        criterion: SetCriterion,
+        optimizer: torch.optim.AdamW,
+        clip_norm: float,
+        scaler: Any | None,
+        ema: AveragedModel | None,
+        ema_parameters: Iterable[Tensor],
+        ema_buffers: Iterable[Tensor],
+        ema_decay: float,
+        ema_tau: int,
+        *,
+        autocast_dtype: torch.dtype | None,
+    ) -> None:
+        """Create the runner after device placement and checkpoint restoration.
+
+        Args:
+            model: Live native detector on the training device.
+            criterion: Criterion supplying the matcher configuration and per-exit weights.
+            optimizer: Trainer-owned AdamW with its restored state and scheduled parameter groups.
+            clip_norm: Maximum global gradient norm. Zero disables clipping.
+            scaler: Lightning's FP16 scaler, or None for BF16 and FP32.
+            ema: Callback's averaged model, or None when EMA is disabled.
+            ema_parameters: Live module parameters in the averaged model's registration order.
+            ema_buffers: Live buffers in the averaged model's registration order.
+            ema_decay: Asymptotic EMA decay.
+            ema_tau: Positive warm-up time constant in updates. Nonpositive values use constant decay.
+            autocast_dtype: Lightning’s mixed-precision dtype, or None for FP32.
+        """
+        self.criterion = criterion
+        self.optimizer = optimizer
+        self.clip_norm = clip_norm
+        self.scaler = scaler
+        self.ema = ema
+        self.ema_decay = ema_decay
+        self.ema_tau = ema_tau
+        self.device = next(model.parameters()).device
+        self.params = [parameter for group in optimizer.param_groups for parameter in group["params"]]
+        self.rates = torch.empty(len(optimizer.param_groups), device=self.device)
+        self._last_rates: tuple[float, ...] = ()
+        self._groups = []
+        for group, rate in zip(optimizer.param_groups, self.rates.unbind()):
+            self._groups.append(dict(group, lr=rate, fused=True, foreach=None, capturable=True))
+        for state in optimizer.state.values():
+            if "step" in state:
+                state["step"] = state["step"].to(self.device)
+        if ema is not None:
+            # AveragedModel defaults this counter to CPU, even when its parameters are already on CUDA.
+            ema.n_averaged = ema.n_averaged.to(self.device)
+        # Read once after checkpoint restoration, outside any graph. The first warm-up copies weights exactly.
+        self._first_ema = ema is not None and ema.n_averaged.item() == 0
+        self._averages: dict[torch.dtype, tuple[list[Tensor], list[Tensor]]] = {}
+        self._copied_buffers: list[tuple[Tensor, Tensor]] = []
+        if ema is not None:
+            pairs: list[tuple[Tensor, Tensor]] = list(zip(ema.module.parameters(), ema_parameters, strict=True))
+            buffers = list(zip(ema.module.buffers(), ema_buffers, strict=True))
+            if ema.use_buffers:
+                pairs.extend(buffers)
+            else:
+                self._copied_buffers = buffers
+            for destination, source in pairs:
+                destinations, sources = self._averages.setdefault(destination.dtype, ([], []))
+                destinations.append(destination.detach())
+                sources.append(source.detach())
+        options: dict[str, Any] = {"triton.cudagraphs": False}
+
+        # Capture the detector alone; compiling a method bound to this runner would keep its graph alive after fit.
+        def detector_forward(images: Tensor, mask: Tensor) -> dict[str, Any]:
+            """Run the native detector on a batch and its padding mask."""
+            # The detector's input stays FP32 under both mixed precisions. Put the dtype in the compiled
+            # graph so PyTorch 2.8's AOT cache cannot reuse an FP16 detector in a subsequent BF16 fit.
+            with torch.autocast("cuda", dtype=autocast_dtype, enabled=autocast_dtype is not None):
+                return cast(dict[str, Any], model(NestedTensor(images, mask), None))
+
+        self._forward = torch.compile(detector_forward, fullgraph=True, dynamic=False, options=options)
+        # Near a tie, fusing across eager BF16 rounding boundaries can change the winning query and every
+        # supervised loss. Match the native cost arithmetic without changing detector compilation.
+        loss_options = dict(options, emulate_precision_casts=True) if autocast_dtype is torch.bfloat16 else options
+        self._loss = torch.compile(PackedDetectionLoss(criterion), fullgraph=True, dynamic=False, options=loss_options)
+        self._stream = torch.cuda.Stream(device=self.device)  # type: ignore[no-untyped-call]
+        self._graph: torch.cuda.CUDAGraph | None = None
+        self._signature: tuple[Any, ...] = ()
+        self._capacity = 0
+        self._warm = False
+        self._found_inf = torch.zeros((), device=self.device)
+        self._metrics: dict[str, Tensor] = {}
+
+    @torch.no_grad()
+    def _update_ema(self) -> None:
+        """Copy on the first update and thereafter apply the callback's step-indexed decay to its averages.
+
+        Buffers follow the averaged model's use_buffers setting. The callback's counter advances exactly once, including
+        on steps where FP16 overflow skipped the optimizer update.
+        """
+        if self.ema is None:
+            return
+        count = self.ema.n_averaged
+        decay = count.new_full((), self.ema_decay, dtype=torch.float64)
+        if self.ema_tau > 0:
+            decay = decay * (1 - (-(count.double() + 1) / self.ema_tau).exp())
+        for dtype, (destinations, sources) in self._averages.items():
+            if self._first_ema:
+                for destination, source in zip(destinations, sources, strict=True):
+                    destination.copy_(source)
+            elif dtype.is_floating_point:
+                torch._foreach_mul_(destinations, decay.to(dtype))
+                torch._foreach_add_(destinations, torch._foreach_mul(sources, (1 - decay).to(dtype)))
+            else:
+                for destination, source in zip(destinations, sources):
+                    destination.copy_(destination * decay.float() + source * (1 - decay).float())
+        for destination, source in self._copied_buffers:
+            destination.copy_(source)
+        count.add_(1)
+        self._first_ema = False
+
+    def _compute(self) -> dict[str, Tensor]:
+        """Execute a single update from staged tensors and return detached, unweighted per-exit metrics."""
+        self.optimizer.zero_grad(set_to_none=True)
+        outputs = self._forward(self._images, self._mask)
+        losses = self._loss(outputs, self._targets)
+        weights = self.criterion.weight_dict
+        total = torch.stack([loss * weights[name] for name, loss in losses.items() if name in weights]).sum()
+        with torch.autocast("cuda", enabled=False):
+            if self.scaler is None:
+                total.backward()  # type: ignore[no-untyped-call]
+            else:
+                self.scaler.scale(total).backward()
+                self._found_inf.zero_()
+                scale, growth = self.scaler._check_scale_growth_tracker("full-step capture")
+                grads = [parameter.grad for parameter in self.params if parameter.grad is not None]
+                torch._amp_foreach_non_finite_check_and_unscale_(
+                    grads, self._found_inf, scale.double().reciprocal().float()
+                )
+                self.optimizer.found_inf = self._found_inf  # type: ignore[attr-defined]  # AMP optimizer protocol
+            if self.clip_norm > 0:
+                nn.utils.clip_grad_norm_(self.params, self.clip_norm)
+            # Retain original groups for scheduler/checkpoint compatibility. Only this call uses device LRs.
+            original_groups = self.optimizer.param_groups
+            self.optimizer.param_groups = self._groups
+            try:
+                self.optimizer.step()
+            finally:
+                self.optimizer.param_groups = original_groups
+                if self.scaler is not None:
+                    del self.optimizer.found_inf  # type: ignore[attr-defined]
+            if self.scaler is not None:
+                torch._amp_update_scale_(
+                    scale,
+                    growth,
+                    self._found_inf,
+                    self.scaler.get_growth_factor(),
+                    self.scaler.get_backoff_factor(),
+                    self.scaler.get_growth_interval(),
+                )
+            self._update_ema()
+        return {name: loss.detach() for name, loss in losses.items()}
+
+    def __call__(self, samples: NestedTensor, targets: list[dict[str, Tensor]]) -> dict[str, Tensor]:
+        """Stage this batch, update the model exactly once, and return caller-owned loss metrics."""
+        images, mask = samples.decompose()
+        if mask is None:
+            mask = torch.zeros_like(images[:, 0], dtype=torch.bool)
+        needed = max(len(target["labels"]) for target in targets)
+        capacity = max(self._capacity, 128, 1 << (max(1, needed) - 1).bit_length())
+        packed = pack_targets(targets, capacity)
+        signature = (tuple(images.shape), images.dtype, mask.dtype, packed.boxes.dtype, capacity)
+        if signature != self._signature:
+            self._graph = None
+            self._metrics.clear()
+            self.optimizer.zero_grad(set_to_none=True)
+            self._capacity, self._signature = capacity, signature
+            self._images = torch.empty_like(images)
+            self._mask = torch.empty_like(mask)
+            self._targets = type(packed)(*(torch.empty_like(tensor) for tensor in packed))
+            self._warm = False
+        self._images.copy_(images)
+        self._mask.copy_(mask)
+        for destination, source in zip(self._targets, packed):
+            destination.copy_(source)
+        rates = tuple(float(group["lr"]) for group in self.optimizer.param_groups)
+        if rates != self._last_rates:
+            self.rates.copy_(torch.tensor(rates))
+            self._last_rates = rates
+        if not self._warm:
+            self._stream.wait_stream(torch.cuda.current_stream(self.device))
+            with torch.cuda.stream(self._stream):
+                metrics = self._compute()
+            torch.cuda.current_stream(self.device).wait_stream(self._stream)
+            self._warm = True
+            return metrics
+        if self._graph is None:
+            graph = torch.cuda.CUDAGraph()
+            with torch.cuda.graph(graph, stream=self._stream):
+                metrics = self._compute()
+            # Keep the graph only once recording has finished, so a failed recording is never replayed.
+            self._graph, self._metrics = graph, metrics
+            logger.info(
+                "Captured full detection training step for shape %s and %d target slots.", tuple(images.shape), capacity
+            )
+        self._graph.replay()
+        return {name: loss.clone() for name, loss in self._metrics.items()}
