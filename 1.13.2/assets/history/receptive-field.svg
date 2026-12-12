@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="500" viewBox="0 0 900 500" role="img" aria-labelledby="title desc">
+  <title id="title">Convolution grows its view layer by layer, attention sees every token at once</title>
+  <desc id="desc">Animated one-dimensional illustration with nine tokens. On the left, stacked 3-wide convolution layers: the highlighted token sees 3 tokens after layer 1, 5 after layer 2, 7 after layer 3 and all 9 only after layer 4. On the right, one self-attention layer connects the highlighted token to all 9 tokens at once. Real images are two-dimensional and much larger, so the gap grows with image size.</desc>
+  <style>
+    text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1D1D1F; font-size: 13px; }
+    .title { font-size: 20px; font-weight: 700; fill: #4A176F; }
+    .sub { font-size: 13.5px; fill: #6F6C79; }
+    .b { font-weight: 700; }
+    .c { text-anchor: middle; }
+    .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+
+  </style>
+  <style id="anim">
+    .a { animation-duration: 18s; animation-iteration-count: infinite; animation-timing-function: linear; }
+    .k0 { animation-name: k0; } .k1 { animation-name: k1; } .k2 { animation-name: k2; } .k3 { animation-name: k3; } .k4 { animation-name: k4; } .k5 { animation-name: k5; } .k6 { animation-name: k6; } .k7 { animation-name: k7; } .k8 { animation-name: k8; } .k9 { animation-name: k9; } .k10 { animation-name: k10; } .k11 { animation-name: k11; } .k12 { animation-name: k12; } .k13 { animation-name: k13; } .k14 { animation-name: k14; } .k15 { animation-name: k15; } .k16 { animation-name: k16; } .k17 { animation-name: k17; } .k18 { animation-name: k18; } .k19 { animation-name: k19; } .k20 { animation-name: k20; } .k21 { animation-name: k21; } .k22 { animation-name: k22; }
+        @keyframes k0 { 0%,2.00%{opacity:0} 3.20%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k1 { 0%,2.00%{opacity:0} 3.20%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k2 { 0%,4.00%{opacity:0} 5.20%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k3 { 0%,4.00%{opacity:0} 5.20%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k4 { 0%,16.00%{opacity:0} 17.20%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k5 { 0%,16.00%{opacity:0} 17.20%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k6 { 0%,28.00%{opacity:0} 29.20%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k7 { 0%,28.00%{opacity:0} 29.20%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k8 { 0%,40.00%{opacity:0} 41.20%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k9 { 0%,40.00%{opacity:0} 41.20%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k10 { 0%,52.00%{opacity:0} 53.20%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k11 { 0%,54.80%{opacity:0} 56.00%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k12 { 0%,53.60%{opacity:0} 54.80%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k13 { 0%,52.40%{opacity:0} 53.60%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k14 { 0%,51.20%{opacity:0} 52.40%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k15 { 0%,50.00%{opacity:0} 51.20%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k16 { 0%,51.20%{opacity:0} 52.40%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k17 { 0%,52.40%{opacity:0} 53.60%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k18 { 0%,53.60%{opacity:0} 54.80%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k19 { 0%,54.80%{opacity:0} 56.00%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k20 { 0%,50.00%{opacity:0} 51.20%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k21 { 0%,56.00%{opacity:0} 57.20%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k22 { 0%,80.00%{opacity:0} 81.20%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @media (prefers-reduced-motion: reduce) { .a { animation: none !important; } .hide-static { display: none; } }
+  </style>
+  <rect x="1" y="1" width="898" height="498" rx="16" fill="#FFFFFF" stroke="#E8D2FF" stroke-width="2"/>
+<text class="title" x="28" y="38" style="" >Why transformers changed detection: context in one step</text>
+<text class="sub" x="28" y="60" style="" >A row of 9 tokens stands for an image; the highlighted token is the one asking “what is around me?”</text>
+<rect x="24" y="84" width="408" height="340" rx="12" fill="#FFFFFF" stroke="#E8D2FF" stroke-width="1.5"/>
+<text class="b c" x="228" y="108" style="fill:#0B7A6B;font-size:14px;" >Convolution (3 wide, stacked)</text>
+<g class="a k0"><rect x="40" y="354" width="34" height="34" rx="6" fill="#EDEAF3" stroke="#FFFFFF" stroke-width="1.5"/><rect x="82" y="354" width="34" height="34" rx="6" fill="#EDEAF3" stroke="#FFFFFF" stroke-width="1.5"/><rect x="124" y="354" width="34" height="34" rx="6" fill="#EDEAF3" stroke="#FFFFFF" stroke-width="1.5"/><rect x="166" y="354" width="34" height="34" rx="6" fill="#EDEAF3" stroke="#FFFFFF" stroke-width="1.5"/><rect x="208" y="354" width="34" height="34" rx="6" fill="#0B7A6B" stroke="#FFFFFF" stroke-width="1.5"/><rect x="250" y="354" width="34" height="34" rx="6" fill="#EDEAF3" stroke="#FFFFFF" stroke-width="1.5"/><rect x="292" y="354" width="34" height="34" rx="6" fill="#EDEAF3" stroke="#FFFFFF" stroke-width="1.5"/><rect x="334" y="354" width="34" height="34" rx="6" fill="#EDEAF3" stroke="#FFFFFF" stroke-width="1.5"/><rect x="376" y="354" width="34" height="34" rx="6" fill="#EDEAF3" stroke="#FFFFFF" stroke-width="1.5"/></g>
+<g class="a k1"><text class="b" x="40" y="349" style="fill:#6F6C79;font-size:11.5px;" >image</text></g>
+<g class="a k2"><rect x="40" y="298" width="34" height="34" rx="6" fill="#EDEAF3" stroke="#FFFFFF" stroke-width="1.5"/><rect x="82" y="298" width="34" height="34" rx="6" fill="#EDEAF3" stroke="#FFFFFF" stroke-width="1.5"/><rect x="124" y="298" width="34" height="34" rx="6" fill="#EDEAF3" stroke="#FFFFFF" stroke-width="1.5"/><rect x="166" y="298" width="34" height="34" rx="6" fill="#C8F2EA" stroke="#FFFFFF" stroke-width="1.5"/><rect x="208" y="298" width="34" height="34" rx="6" fill="#0B7A6B" stroke="#FFFFFF" stroke-width="1.5"/><rect x="250" y="298" width="34" height="34" rx="6" fill="#C8F2EA" stroke="#FFFFFF" stroke-width="1.5"/><rect x="292" y="298" width="34" height="34" rx="6" fill="#EDEAF3" stroke="#FFFFFF" stroke-width="1.5"/><rect x="334" y="298" width="34" height="34" rx="6" fill="#EDEAF3" stroke="#FFFFFF" stroke-width="1.5"/><rect x="376" y="298" width="34" height="34" rx="6" fill="#EDEAF3" stroke="#FFFFFF" stroke-width="1.5"/></g>
+<g class="a k3"><text class="b" x="40" y="293" style="fill:#6F6C79;font-size:11.5px;" >layer 1</text><text class="b" x="410" y="293" style="fill:#0B7A6B;font-size:11.5px;text-anchor:end;" >sees 3 of 9</text></g>
+<g class="a k4"><rect x="40" y="242" width="34" height="34" rx="6" fill="#EDEAF3" stroke="#FFFFFF" stroke-width="1.5"/><rect x="82" y="242" width="34" height="34" rx="6" fill="#EDEAF3" stroke="#FFFFFF" stroke-width="1.5"/><rect x="124" y="242" width="34" height="34" rx="6" fill="#C8F2EA" stroke="#FFFFFF" stroke-width="1.5"/><rect x="166" y="242" width="34" height="34" rx="6" fill="#C8F2EA" stroke="#FFFFFF" stroke-width="1.5"/><rect x="208" y="242" width="34" height="34" rx="6" fill="#0B7A6B" stroke="#FFFFFF" stroke-width="1.5"/><rect x="250" y="242" width="34" height="34" rx="6" fill="#C8F2EA" stroke="#FFFFFF" stroke-width="1.5"/><rect x="292" y="242" width="34" height="34" rx="6" fill="#C8F2EA" stroke="#FFFFFF" stroke-width="1.5"/><rect x="334" y="242" width="34" height="34" rx="6" fill="#EDEAF3" stroke="#FFFFFF" stroke-width="1.5"/><rect x="376" y="242" width="34" height="34" rx="6" fill="#EDEAF3" stroke="#FFFFFF" stroke-width="1.5"/></g>
+<g class="a k5"><text class="b" x="40" y="237" style="fill:#6F6C79;font-size:11.5px;" >layer 2</text><text class="b" x="410" y="237" style="fill:#0B7A6B;font-size:11.5px;text-anchor:end;" >sees 5 of 9</text></g>
+<g class="a k6"><rect x="40" y="186" width="34" height="34" rx="6" fill="#EDEAF3" stroke="#FFFFFF" stroke-width="1.5"/><rect x="82" y="186" width="34" height="34" rx="6" fill="#C8F2EA" stroke="#FFFFFF" stroke-width="1.5"/><rect x="124" y="186" width="34" height="34" rx="6" fill="#C8F2EA" stroke="#FFFFFF" stroke-width="1.5"/><rect x="166" y="186" width="34" height="34" rx="6" fill="#C8F2EA" stroke="#FFFFFF" stroke-width="1.5"/><rect x="208" y="186" width="34" height="34" rx="6" fill="#0B7A6B" stroke="#FFFFFF" stroke-width="1.5"/><rect x="250" y="186" width="34" height="34" rx="6" fill="#C8F2EA" stroke="#FFFFFF" stroke-width="1.5"/><rect x="292" y="186" width="34" height="34" rx="6" fill="#C8F2EA" stroke="#FFFFFF" stroke-width="1.5"/><rect x="334" y="186" width="34" height="34" rx="6" fill="#C8F2EA" stroke="#FFFFFF" stroke-width="1.5"/><rect x="376" y="186" width="34" height="34" rx="6" fill="#EDEAF3" stroke="#FFFFFF" stroke-width="1.5"/></g>
+<g class="a k7"><text class="b" x="40" y="181" style="fill:#6F6C79;font-size:11.5px;" >layer 3</text><text class="b" x="410" y="181" style="fill:#0B7A6B;font-size:11.5px;text-anchor:end;" >sees 7 of 9</text></g>
+<g class="a k8"><rect x="40" y="130" width="34" height="34" rx="6" fill="#C8F2EA" stroke="#FFFFFF" stroke-width="1.5"/><rect x="82" y="130" width="34" height="34" rx="6" fill="#C8F2EA" stroke="#FFFFFF" stroke-width="1.5"/><rect x="124" y="130" width="34" height="34" rx="6" fill="#C8F2EA" stroke="#FFFFFF" stroke-width="1.5"/><rect x="166" y="130" width="34" height="34" rx="6" fill="#C8F2EA" stroke="#FFFFFF" stroke-width="1.5"/><rect x="208" y="130" width="34" height="34" rx="6" fill="#0B7A6B" stroke="#FFFFFF" stroke-width="1.5"/><rect x="250" y="130" width="34" height="34" rx="6" fill="#C8F2EA" stroke="#FFFFFF" stroke-width="1.5"/><rect x="292" y="130" width="34" height="34" rx="6" fill="#C8F2EA" stroke="#FFFFFF" stroke-width="1.5"/><rect x="334" y="130" width="34" height="34" rx="6" fill="#C8F2EA" stroke="#FFFFFF" stroke-width="1.5"/><rect x="376" y="130" width="34" height="34" rx="6" fill="#C8F2EA" stroke="#FFFFFF" stroke-width="1.5"/></g>
+<g class="a k9"><text class="b" x="40" y="125" style="fill:#6F6C79;font-size:11.5px;" >layer 4</text><text class="b" x="410" y="125" style="fill:#0B7A6B;font-size:11.5px;text-anchor:end;" >sees 9 of 9</text></g>
+<g class="a k10"><text class="c b" x="228" y="412" style="fill:#0B7A6B;font-size:12.5px;" >all 9 tokens are in view only after 4 layers</text></g>
+<rect x="452" y="84" width="424" height="340" rx="12" fill="#FFFFFF" stroke="#E8D2FF" stroke-width="1.5"/>
+<text class="b c" x="664" y="108" style="fill:#8315F9;font-size:14px;" >Self-attention (one layer)</text>
+<rect x="468" y="354" width="34" height="34" rx="6" fill="#EDEAF3" stroke="#FFFFFF" stroke-width="1.5"/>
+<rect x="510" y="354" width="34" height="34" rx="6" fill="#EDEAF3" stroke="#FFFFFF" stroke-width="1.5"/>
+<rect x="552" y="354" width="34" height="34" rx="6" fill="#EDEAF3" stroke="#FFFFFF" stroke-width="1.5"/>
+<rect x="594" y="354" width="34" height="34" rx="6" fill="#EDEAF3" stroke="#FFFFFF" stroke-width="1.5"/>
+<rect x="636" y="354" width="34" height="34" rx="6" fill="#8315F9" stroke="#FFFFFF" stroke-width="1.5"/>
+<rect x="678" y="354" width="34" height="34" rx="6" fill="#EDEAF3" stroke="#FFFFFF" stroke-width="1.5"/>
+<rect x="720" y="354" width="34" height="34" rx="6" fill="#EDEAF3" stroke="#FFFFFF" stroke-width="1.5"/>
+<rect x="762" y="354" width="34" height="34" rx="6" fill="#EDEAF3" stroke="#FFFFFF" stroke-width="1.5"/>
+<rect x="804" y="354" width="34" height="34" rx="6" fill="#EDEAF3" stroke="#FFFFFF" stroke-width="1.5"/>
+<text class="b" x="468" y="349" style="fill:#6F6C79;font-size:11.5px;" >image</text>
+<line class="a k11" x1="653.0" y1="354" x2="485.0" y2="164" stroke="#8315F9" stroke-width="2" stroke-opacity="0.7"/>
+<line class="a k12" x1="653.0" y1="354" x2="527.0" y2="164" stroke="#8315F9" stroke-width="2" stroke-opacity="0.7"/>
+<line class="a k13" x1="653.0" y1="354" x2="569.0" y2="164" stroke="#8315F9" stroke-width="2" stroke-opacity="0.7"/>
+<line class="a k14" x1="653.0" y1="354" x2="611.0" y2="164" stroke="#8315F9" stroke-width="2" stroke-opacity="0.7"/>
+<line class="a k15" x1="653.0" y1="354" x2="653.0" y2="164" stroke="#8315F9" stroke-width="2" stroke-opacity="0.7"/>
+<line class="a k16" x1="653.0" y1="354" x2="695.0" y2="164" stroke="#8315F9" stroke-width="2" stroke-opacity="0.7"/>
+<line class="a k17" x1="653.0" y1="354" x2="737.0" y2="164" stroke="#8315F9" stroke-width="2" stroke-opacity="0.7"/>
+<line class="a k18" x1="653.0" y1="354" x2="779.0" y2="164" stroke="#8315F9" stroke-width="2" stroke-opacity="0.7"/>
+<line class="a k19" x1="653.0" y1="354" x2="821.0" y2="164" stroke="#8315F9" stroke-width="2" stroke-opacity="0.7"/>
+<rect class="a k20" x="468" y="130" width="34" height="34" rx="6" fill="#E4CCFF" stroke="#FFFFFF" stroke-width="1.5"/>
+<rect class="a k20" x="510" y="130" width="34" height="34" rx="6" fill="#E4CCFF" stroke="#FFFFFF" stroke-width="1.5"/>
+<rect class="a k20" x="552" y="130" width="34" height="34" rx="6" fill="#E4CCFF" stroke="#FFFFFF" stroke-width="1.5"/>
+<rect class="a k20" x="594" y="130" width="34" height="34" rx="6" fill="#E4CCFF" stroke="#FFFFFF" stroke-width="1.5"/>
+<rect class="a k20" x="636" y="130" width="34" height="34" rx="6" fill="#8315F9" stroke="#FFFFFF" stroke-width="1.5"/>
+<rect class="a k20" x="678" y="130" width="34" height="34" rx="6" fill="#E4CCFF" stroke="#FFFFFF" stroke-width="1.5"/>
+<rect class="a k20" x="720" y="130" width="34" height="34" rx="6" fill="#E4CCFF" stroke="#FFFFFF" stroke-width="1.5"/>
+<rect class="a k20" x="762" y="130" width="34" height="34" rx="6" fill="#E4CCFF" stroke="#FFFFFF" stroke-width="1.5"/>
+<rect class="a k20" x="804" y="130" width="34" height="34" rx="6" fill="#E4CCFF" stroke="#FFFFFF" stroke-width="1.5"/>
+<g class="a k20"><text class="b" x="468" y="125" style="fill:#6F6C79;font-size:11.5px;" >layer 1</text><text class="b" x="838" y="125" style="fill:#8315F9;font-size:11.5px;text-anchor:end;" >sees 9 of 9</text></g>
+<g class="a k21"><text class="c b" x="664" y="412" style="fill:#8315F9;font-size:12.5px;" >every token is in view after 1 layer</text></g>
+<g class="a k22"><rect x="24" y="438" width="852" height="40" rx="10" fill="#F3EEFF"/><text class="c b" x="450" y="463" style="fill:#4A176F;font-size:12.5px;" >Global attention cost grows with the square of the token count. RF-DETR Small uses windows in most blocks.</text></g>
+</svg>
