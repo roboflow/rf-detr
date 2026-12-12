@@ -99,7 +99,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-08T22:59:43">
+  <meta property="article:modified_time" content="2026-12-09T22:32:40">
   
   <script type="application/ld+json">
   {
@@ -114,7 +114,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-08T22:59:43",
+    "dateModified": "2026-12-09T22:32:40",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4455,17 +4455,7 @@ run at all, let alone without checking precision, batch size, and scope.</p>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="part-a-tflite">Part A: TFLite<a class="anchor-link" href="#part-a-tflite">¶</a></h2><h3 id="install">Install<a class="anchor-link" href="#install">¶</a></h3><p><code>RFDETR_SPEC</code> holds the install source and pins the 1.13.0 release from PyPI. <code>RFDETRInference</code> and the
-<code>rfdetr.export.benchmark</code> helpers this notebook imports ship in 1.12; the commented <code>&gt;=1.12,&lt;2</code> line installs
-the newest release in that range instead.
-<code>ai_edge_litert</code>, which runs the <code>.tflite</code> files below, comes with <code>[tflite]</code>
-transitively: <code>onnx2tf</code> pins <code>ai-edge-litert==2.1.2</code>, so it is not listed separately (an unpinned
-extra install would fight that pin). The assertion below fails fast on any interpreter other
-than 3.12, before the (slow) install runs. Colab ships mutually inconsistent
-preinstalled packages that otherwise crash <code>import rfdetr</code>, so two are aligned: <code>torchaudio</code> is
-uninstalled (RF-DETR never uses it, but <code>transformers</code> imports it when present and a
-<code>torch</code>/<code>torchaudio</code> CUDA-version mismatch then errors), and <code>pillow</code> is force-reinstalled to a
-clean version (a half-upgraded PIL breaks <code>torchvision</code>'s import with <code>cannot import name '_Ink'</code>).</p>
+<h2 id="part-a-tflite">Part A: TFLite<a class="anchor-link" href="#part-a-tflite">¶</a></h2><h3 id="install">Install<a class="anchor-link" href="#install">¶</a></h3><p><code>RFDETR_SPEC</code> holds the install source and pins the 1.13.1 release from PyPI. The notebook imports helpers that 1.12 does not have, <code>BenchmarkConfig</code> and <code>BenchmarkRows</code> from <code>rfdetr.export._benchmark</code>, so the commented line installs the newest release from 1.13.1 on (<code>&gt;=1.13.1,&lt;2</code>) instead. <code>rfdetr_plus</code> is installed too, so a Plus <code>MODEL_SIZE</code> can load; Setup still asks you to accept its license. <code>ai_edge_litert</code>, which runs the <code>.tflite</code> files below, comes with <code>[tflite]</code> transitively: <code>onnx2tf</code> pins <code>ai-edge-litert==2.1.2</code>, so it is not listed separately (an unpinned extra install would fight that pin). The assertion below fails fast on any interpreter other than 3.12, before the (slow) install runs. Colab ships mutually inconsistent preinstalled packages that otherwise crash <code>import rfdetr</code>, so <code>pillow</code> is force-reinstalled to a clean version (a half-upgraded PIL breaks <code>torchvision</code>'s import with <code>cannot import name '_Ink'</code>).</p>
 <blockquote>
 <p><strong>Colab</strong>: after this cell, <strong>Runtime → Restart session</strong>, then run from the next cell — Colab
 keeps the old package versions loaded until a restart.</p>
@@ -4530,16 +4520,14 @@ assert sys.version_info[:2] == (3, 12), (
 </clipboard-copy>
 </div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="n">RFDETR_SPEC</span> <span class="o">=</span> <span class="s2">"rfdetr[tflite]==1.13.1"</span>
-<span class="c1"># RFDETR_SPEC = "rfdetr[tflite]&gt;=1.12,&lt;2"</span>
-<span class="err">!</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="s2">"</span><span class="si">{RFDETR_SPEC}</span><span class="s2">"</span> <span class="n">psutil</span> <span class="n">supervision</span> <span class="n">pandas</span> <span class="n">tabulate</span> <span class="n">faster</span><span class="o">-</span><span class="n">coco</span><span class="o">-</span><span class="nb">eval</span>
-<span class="err">!</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="o">--</span><span class="n">force</span><span class="o">-</span><span class="n">reinstall</span> <span class="o">--</span><span class="n">no</span><span class="o">-</span><span class="n">deps</span> <span class="s2">"pillow==11.3.0"</span>
-<span class="err">!</span><span class="n">pip</span> <span class="n">uninstall</span> <span class="o">-</span><span class="n">q</span> <span class="o">-</span><span class="n">y</span> <span class="n">torchaudio</span>
+<span class="c1"># RFDETR_SPEC = "rfdetr[tflite]&gt;=1.13.1,&lt;2"</span>
+<span class="o">%</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="s2">"</span><span class="si">{RFDETR_SPEC}</span><span class="s2">"</span> <span class="s2">"rfdetr_plus&gt;=1.3,&lt;2"</span> <span class="n">psutil</span> <span class="n">supervision</span> <span class="n">pandas</span> <span class="n">tabulate</span> <span class="n">faster</span><span class="o">-</span><span class="n">coco</span><span class="o">-</span><span class="nb">eval</span>
+<span class="o">%</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="o">--</span><span class="n">force</span><span class="o">-</span><span class="n">reinstall</span> <span class="o">--</span><span class="n">no</span><span class="o">-</span><span class="n">deps</span> <span class="s2">"pillow==11.3.0"</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-2">RFDETR_SPEC = "rfdetr[tflite]==1.13.1"
-# RFDETR_SPEC = "rfdetr[tflite]&gt;=1.12,&lt;2"
-!pip install -q "{RFDETR_SPEC}" psutil supervision pandas tabulate faster-coco-eval
-!pip install -q --force-reinstall --no-deps "pillow==11.3.0"
-!pip uninstall -q -y torchaudio</div>
+# RFDETR_SPEC = "rfdetr[tflite]&gt;=1.13.1,&lt;2"
+%pip install -q "{RFDETR_SPEC}" "rfdetr_plus&gt;=1.3,&lt;2" psutil supervision pandas tabulate faster-coco-eval
+%pip install -q --force-reinstall --no-deps "pillow==11.3.0"</div>
 </div>
 </div>
 </div>
@@ -5338,7 +5326,7 @@ for batch in BATCH_SIZES:
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h3 id="coco-val2017-accuracy-part-a">COCO val2017 accuracy — Part A<a class="anchor-link" href="#coco-val2017-accuracy-part-a">¶</a></h3><p>A latency number on its own can hide an accuracy loss, so each batch-1 row also gets a box mAP, measured on the same exported artifact that was timed. This runs on a <strong>500-image seeded subset</strong> of COCO val2017, so it is not the full-val2017 number on the <a href="https://rfdetr.roboflow.com/latest/learn/benchmarks/">Benchmarks page</a>; set <code>FULL_VAL = True</code> to score all 5000 images. The first run downloads the 241 MB annotation archive once, plus only the selected images.</p>
-<p>Every row is scored the same way: <code>evaluate_coco_map</code> calls <code>predict(image, threshold=0.001)</code> and reads the returned <code>sv.Detections</code>, whose <code>class_id</code> values are COCO category IDs for a pretrained checkpoint; the 0.001 score floor keeps the whole precision-recall curve. Display and scoring helpers come from the private <code>rfdetr.export._benchmark</code> module; they are not a supported API and do not change what any runtime computes.</p>
+<p>Every row is scored the same way: <code>evaluate_coco_map</code> calls the row's <code>predict</code> once per image and reads the returned <code>sv.Detections</code>, whose <code>class_id</code> values are COCO category IDs for a pretrained checkpoint. The helper passes no threshold to that call and <code>predict</code> defaults to 0.5, so each cell binds <code>threshold=0.001</code> with <code>partial</code>; that floor keeps the whole precision-recall curve. Display and scoring helpers come from the private <code>rfdetr.export._benchmark</code> module; they are not a supported API and do not change what any runtime computes.</p>
 </div>
 </div>
 </div>
@@ -5673,14 +5661,7 @@ each other, but both conflict with <code>[tflite]</code> above — <strong>Colab
 then run from the next cell. This part re-installs, re-imports, and re-downloads the sample
 image and PyTorch baseline independently of Part A.</p>
 </blockquote>
-<h3 id="install">Install<a class="anchor-link" href="#install">¶</a></h3><p><code>RFDETR_SPEC</code> holds the install source and pins the 1.13.0 release from PyPI. <code>RFDETRInference</code> and the
-<code>rfdetr.export.benchmark</code> helpers this notebook imports ship in 1.12; the commented <code>&gt;=1.12,&lt;2</code> line installs
-the newest release in that range instead.
-Colab ships mutually inconsistent preinstalled packages that otherwise crash <code>import rfdetr</code>, so
-two are aligned: <code>torchaudio</code> is uninstalled (RF-DETR never uses it, but <code>transformers</code> imports
-it when present and a <code>torch</code>/<code>torchaudio</code> CUDA-version mismatch then errors), and <code>pillow</code> is
-force-reinstalled to a clean version (a half-upgraded PIL breaks <code>torchvision</code>'s import with
-<code>cannot import name '_Ink'</code>).</p>
+<h3 id="install">Install<a class="anchor-link" href="#install">¶</a></h3><p><code>RFDETR_SPEC</code> holds the install source and pins the 1.13.1 release from PyPI. The notebook imports helpers that 1.12 does not have, <code>BenchmarkConfig</code> and <code>BenchmarkRows</code> from <code>rfdetr.export._benchmark</code>, so the commented line installs the newest release from 1.13.1 on (<code>&gt;=1.13.1,&lt;2</code>) instead. <code>rfdetr_plus</code> is installed too, so a Plus <code>MODEL_SIZE</code> can load; Setup still asks you to accept its license. Colab ships mutually inconsistent preinstalled packages that otherwise crash <code>import rfdetr</code>, so <code>pillow</code> is force-reinstalled to a clean version (a half-upgraded PIL breaks <code>torchvision</code>'s import with <code>cannot import name '_Ink'</code>).</p>
 <blockquote>
 <p><strong><code>flatc</code></strong> — ExecuTorch serializes the <code>.pte</code> with the FlatBuffers compiler. It ships in the
 Linux <code>executorch</code> wheel (so Colab works out of the box); on macOS install it separately with
@@ -5717,16 +5698,14 @@ therefore carries the <code>torch</code> range too, and together with <code>[lit
 </clipboard-copy>
 </div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="n">RFDETR_SPEC</span> <span class="o">=</span> <span class="s2">"rfdetr[litert,executorch]==1.13.1"</span>
-<span class="c1"># RFDETR_SPEC = "rfdetr[litert,executorch]&gt;=1.12,&lt;2"</span>
-<span class="err">!</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="s2">"</span><span class="si">{RFDETR_SPEC}</span><span class="s2">"</span> <span class="n">psutil</span> <span class="n">supervision</span> <span class="n">pandas</span> <span class="n">tabulate</span> <span class="n">faster</span><span class="o">-</span><span class="n">coco</span><span class="o">-</span><span class="nb">eval</span>
-<span class="err">!</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="o">--</span><span class="n">force</span><span class="o">-</span><span class="n">reinstall</span> <span class="o">--</span><span class="n">no</span><span class="o">-</span><span class="n">deps</span> <span class="s2">"pillow==11.3.0"</span>
-<span class="err">!</span><span class="n">pip</span> <span class="n">uninstall</span> <span class="o">-</span><span class="n">q</span> <span class="o">-</span><span class="n">y</span> <span class="n">torchaudio</span>
+<span class="c1"># RFDETR_SPEC = "rfdetr[litert,executorch]&gt;=1.13.1,&lt;2"</span>
+<span class="o">%</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="s2">"</span><span class="si">{RFDETR_SPEC}</span><span class="s2">"</span> <span class="s2">"rfdetr_plus&gt;=1.3,&lt;2"</span> <span class="n">psutil</span> <span class="n">supervision</span> <span class="n">pandas</span> <span class="n">tabulate</span> <span class="n">faster</span><span class="o">-</span><span class="n">coco</span><span class="o">-</span><span class="nb">eval</span>
+<span class="o">%</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="o">--</span><span class="n">force</span><span class="o">-</span><span class="n">reinstall</span> <span class="o">--</span><span class="n">no</span><span class="o">-</span><span class="n">deps</span> <span class="s2">"pillow==11.3.0"</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-22">RFDETR_SPEC = "rfdetr[litert,executorch]==1.13.1"
-# RFDETR_SPEC = "rfdetr[litert,executorch]&gt;=1.12,&lt;2"
-!pip install -q "{RFDETR_SPEC}" psutil supervision pandas tabulate faster-coco-eval
-!pip install -q --force-reinstall --no-deps "pillow==11.3.0"
-!pip uninstall -q -y torchaudio</div>
+# RFDETR_SPEC = "rfdetr[litert,executorch]&gt;=1.13.1,&lt;2"
+%pip install -q "{RFDETR_SPEC}" "rfdetr_plus&gt;=1.3,&lt;2" psutil supervision pandas tabulate faster-coco-eval
+%pip install -q --force-reinstall --no-deps "pillow==11.3.0"</div>
 </div>
 </div>
 </div>
@@ -5904,7 +5883,7 @@ artifacts: dict = {}</div>
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=97c0471d">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=4a774731">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -6048,7 +6027,7 @@ print(f"Sample image: {image.size[0]}×{image.size[1]}")</div>
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=2f8718eb">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=ecf1fccc">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -6059,7 +6038,7 @@ print(f"Sample image: {image.size[0]}×{image.size[1]}")</div>
 </div>
 </div>
 </div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs">
-<div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=c1392a2e">
+<div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=d65cbf58">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -6096,7 +6075,7 @@ visualize_detections(baseline_detections, image)</div>
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=e4c3b0b7">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=19db68fe">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -6107,7 +6086,7 @@ visualize_detections(baseline_detections, image)</div>
 </div>
 </div>
 </div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs">
-<div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=06ab2a9c">
+<div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=2816e1d9">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -6164,7 +6143,7 @@ visualize_detections(baseline_detections, image)</div>
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=73d27423">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=c3752e4f">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -6175,7 +6154,7 @@ visualize_detections(baseline_detections, image)</div>
 </div>
 </div>
 </div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs">
-<div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=8850cb86">
+<div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=539f395c">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -6280,7 +6259,7 @@ for batch in BATCH_SIZES:
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=aa48284a">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=d6eda78f">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -6291,7 +6270,7 @@ for batch in BATCH_SIZES:
 </div>
 </div>
 </div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs">
-<div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=34cc2bb4">
+<div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=1b6472dc">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -6511,7 +6490,7 @@ for batch in BATCH_SIZES:
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h3 id="coco-val2017-accuracy-part-b">COCO val2017 accuracy — Part B<a class="anchor-link" href="#coco-val2017-accuracy-part-b">¶</a></h3><p>A latency number on its own can hide an accuracy loss, so each batch-1 row also gets a box mAP, measured on the same exported artifact that was timed. This runs on a <strong>500-image seeded subset</strong> of COCO val2017, so it is not the full-val2017 number on the <a href="https://rfdetr.roboflow.com/latest/learn/benchmarks/">Benchmarks page</a>; set <code>FULL_VAL = True</code> to score all 5000 images. The first run downloads the 241 MB annotation archive once, plus only the selected images.</p>
-<p>Every row is scored the same way: <code>evaluate_coco_map</code> calls <code>predict(image, threshold=0.001)</code> and reads the returned <code>sv.Detections</code>, whose <code>class_id</code> values are COCO category IDs for a pretrained checkpoint; the 0.001 score floor keeps the whole precision-recall curve. Display and scoring helpers come from the private <code>rfdetr.export._benchmark</code> module; they are not a supported API and do not change what any runtime computes.</p>
+<p>Every row is scored the same way: <code>evaluate_coco_map</code> calls the row's <code>predict</code> once per image and reads the returned <code>sv.Detections</code>, whose <code>class_id</code> values are COCO category IDs for a pretrained checkpoint. The helper passes no threshold to that call and <code>predict</code> defaults to 0.5, so each cell binds <code>threshold=0.001</code> with <code>partial</code>; that floor keeps the whole precision-recall curve. Display and scoring helpers come from the private <code>rfdetr.export._benchmark</code> module; they are not a supported API and do not change what any runtime computes.</p>
 </div>
 </div>
 </div>
@@ -6885,7 +6864,7 @@ option.</li>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 8, 2026 22:59:43 UTC">2026-12-08 22:59:43</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 9, 2026 22:32:40 UTC">2026-12-09 22:32:40</span>
   </span>
 
     

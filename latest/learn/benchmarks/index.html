@@ -103,7 +103,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-11-27T18:44:17">
+  <meta property="article:modified_time" content="2026-12-11T22:35:00">
   
   <script type="application/ld+json">
   {
@@ -118,7 +118,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-11-27T18:44:17",
+    "dateModified": "2026-12-11T22:35:00",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3543,6 +3543,7 @@
 </div>
 <h3 id="how-ap-is-computed">How AP is computed<a class="headerlink" href="#how-ap-is-computed" title="Permanent link">&para;</a></h3>
 <p>A prediction counts as a hit when its box overlaps an unmatched ground-truth box of the same class in the same image by at least the IoU threshold. Detections are processed in descending score order, and each ground-truth object can be matched only once; duplicate detections count as misses. For one class, detections are ranked by score and precision is plotted against recall after each one; the area under the interpolated precision-recall curve illustrates average precision (AP) at the threshold. AP50 uses a threshold of 0.50, AP50:95 averages ten thresholds from 0.50 to 0.95, and mAP averages the result over classes.</p>
+<p>The diagram pools people and dogs into one curve with an area of about 0.69. COCO averages interpolated precision at 101 recall levels for each class separately. The same boxes give an AP50 of 1.00 for people and about 0.50 for dogs, for a mean of about 0.75.</p>
 <p><img alt="Animated, three panels. Panel 1: three sample images, A with two objects and three detections, B with one object and two detections, C with one object and no detections, with ground-truth and scored predicted boxes. Panel 2: the five detections are taken in score order at IoU 0.50; each gets an IoU, a hit or miss verdict, and a precision and recall that add one point to the precision-recall curve (a duplicate box and a box in the wrong place are misses). The area under the smoothed curve is an AP of about 0.69, and the dog in image C is never found, so recall stops at 0.75. Panel 3: the same computation at ten IoU thresholds from 0.50 to 0.95 gives ten bars that fall as the threshold rises, their mean is AP50:95, and averaging over classes gives mAP." loading="lazy" src="../../assets/how-map-works.svg" /></p>
 <div class="admonition note">
 <p class="admonition-title">License note</p>
@@ -4271,7 +4272,7 @@
 </blockquote>
 <h2 id="reproduce-the-coco-accuracy">Reproduce the COCO Accuracy<a class="headerlink" href="#reproduce-the-coco-accuracy" title="Permanent link">&para;</a></h2>
 <p>The tables above are the official numbers, from SAB on an NVIDIA T4 with TensorRT 10.4 in FP16, using the same artifact for accuracy and latency, except for the author-reported rows marked †. The <a href="../../cookbooks/coco-accuracy/">COCO accuracy cookbook</a> rescores every pretrained checkpoint on all 5000 val2017 images through <code>RFDETRInference.predict</code> at a 0.001 score floor, batch 1 and default preprocessing, as eager PyTorch FP32 on any device and as static TensorRT FP16 and INT8 engines on a CUDA GPU. Plus models need <code>rfdetr[plus]</code> and <code>ACCEPT_PLATFORM_MODEL_LICENSE = True</code> in the notebook.</p>
-<p>The Run pages for <a href="../run/detection/#pre-trained-checkpoints">detection</a>, <a href="../run/segmentation/#pre-trained-checkpoints">segmentation</a> and <a href="../run/keypoints/#pre-trained-checkpoints">keypoints</a> list the scores of one cookbook run on an NVIDIA RTX PRO 6000 Blackwell Server Edition with TensorRT 11.4, with the exact versions under each table. Their PyTorch FP32 scores are within 0.7 AP of the official values above; small differences are expected because the harness, runtime and preprocessing differ.</p>
+<p>The Run pages for <a href="../run/detection/#pre-trained-checkpoints">detection</a>, <a href="../run/segmentation/#pre-trained-checkpoints">segmentation</a> and <a href="../run/keypoints/#pre-trained-checkpoints">keypoints</a> list cookbook scores measured on an NVIDIA RTX PRO 6000 Blackwell Server Edition with TensorRT 11.4, with the exact versions under each table. The INT8 detection scores for Atto, Femto and Pico come from a second run. Those models were not rescored after the subsequent change to keep the fused <code>qkv</code> projection in FP16 for attention blocks that run in FP16. The PyTorch FP32 scores are within 0.7 AP of the official values above; small differences are expected because the harness, runtime and preprocessing differ.</p>
 
 
 
@@ -4292,7 +4293,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="November 27, 2026 18:44:17 UTC">2026-11-27 18:44:17</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 11, 2026 22:35:00 UTC">2026-12-11 22:35:00</span>
   </span>
 
     

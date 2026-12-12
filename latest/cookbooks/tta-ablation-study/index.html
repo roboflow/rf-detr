@@ -99,7 +99,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-08T22:59:43">
+  <meta property="article:modified_time" content="2026-12-09T22:14:07">
   
   <script type="application/ld+json">
   {
@@ -114,7 +114,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-08T22:59:43",
+    "dateModified": "2026-12-09T22:14:07",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4137,7 +4137,7 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>Install the package with the COCO scoring backends (<code>train</code>) and the plotting dependencies (<code>visual</code>). The install pins the 1.13.0 release, which includes <code>TTAConfig</code>. For the Plus sizes (Atto, Femto, Pico, XLarge and 2XLarge) add the <code>plus</code> extra and <code>"rfdetr_plus&gt;=1.2.0"</code>. Restart the kernel afterwards so the recorded versions are the ones in use.</p>
+<p>Install the package with the COCO scoring backends (<code>train</code>) and the plotting dependencies (<code>visual</code>). The install pins the 1.13.1 release, which includes <code>TTAConfig</code>. For the Plus sizes (Atto, Femto, Pico, XLarge and 2XLarge) add the <code>plus</code> extra and <code>"rfdetr_plus&gt;=1.2.0"</code>. Restart the kernel afterwards so the recorded versions are the ones in use.</p>
 </div>
 </div>
 </div>
@@ -4160,9 +4160,9 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="err">!</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="o">-</span><span class="n">U</span> <span class="s2">"rfdetr[train,visual]==1.13.1"</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="o">%</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="o">-</span><span class="n">U</span> <span class="s2">"rfdetr[train,visual]==1.13.1"</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-1">!pip install -q -U "rfdetr[train,visual]==1.13.1"</div>
+<div class="clipboard-copy-txt" id="cell-1">%pip install -q -U "rfdetr[train,visual]==1.13.1"</div>
 </div>
 </div>
 </div>
@@ -4198,7 +4198,9 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">hashlib</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="o">%</span><span class="n">matplotlib</span> <span class="n">inline</span>
+<span class="o">%</span><span class="n">config</span> <span class="n">InlineBackend</span><span class="o">.</span><span class="n">close_figures</span> <span class="o">=</span> <span class="kc">True</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">hashlib</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">importlib.metadata</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">platform</span>
@@ -4211,6 +4213,7 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">filelock</span><span class="w"> </span><span class="kn">import</span> <span class="n">FileLock</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">IPython.display</span><span class="w"> </span><span class="kn">import</span> <span class="n">display</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">PIL</span><span class="w"> </span><span class="kn">import</span> <span class="n">Image</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">tqdm.auto</span><span class="w"> </span><span class="kn">import</span> <span class="n">tqdm</span>
@@ -4227,7 +4230,9 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
     <span class="n">time_predict_call</span><span class="p">,</span>
 <span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-2">import hashlib
+<div class="clipboard-copy-txt" id="cell-2">%matplotlib inline
+%config InlineBackend.close_figures = True
+import hashlib
 import importlib.metadata
 import json
 import platform
@@ -4240,6 +4245,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import torch
+from filelock import FileLock
 from IPython.display import display
 from PIL import Image
 from tqdm.auto import tqdm
@@ -4545,13 +4551,13 @@ assert len({arm.name for arm in ARMS}) == len(ARMS), "Arm names identify result 
 </clipboard-copy>
 </div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="n">_download_and_extract</span><span class="p">(</span>
-    <span class="s2">"http://images.cocodataset.org/zips/val2017.zip"</span><span class="p">,</span>
+    <span class="s2">"https://s3.amazonaws.com/images.cocodataset.org/zips/val2017.zip"</span><span class="p">,</span>
     <span class="n">COCO_ROOT</span><span class="p">,</span>
     <span class="n">is_complete</span><span class="o">=</span><span class="k">lambda</span><span class="p">:</span> <span class="nb">sum</span><span class="p">(</span><span class="n">path</span><span class="o">.</span><span class="n">stat</span><span class="p">()</span><span class="o">.</span><span class="n">st_size</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="p">(</span><span class="n">COCO_ROOT</span> <span class="o">/</span> <span class="s2">"val2017"</span><span class="p">)</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">"*.jpg"</span><span class="p">))</span> <span class="o">==</span> <span class="mi">5000</span><span class="p">,</span>
 <span class="p">)</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-6">_download_and_extract(
-    "http://images.cocodataset.org/zips/val2017.zip",
+    "https://s3.amazonaws.com/images.cocodataset.org/zips/val2017.zip",
     COCO_ROOT,
     is_complete=lambda: sum(path.stat().st_size &gt; 0 for path in (COCO_ROOT / "val2017").glob("*.jpg")) == 5000,
 )</div>
@@ -4700,6 +4706,7 @@ print([len(fold) for fold in folds])</div>
     <span class="s2">"torch_threads"</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">get_num_threads</span><span class="p">(),</span>
     <span class="s2">"cuda"</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">version</span><span class="o">.</span><span class="n">cuda</span><span class="p">,</span>
     <span class="s2">"matmul_precision"</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">get_float32_matmul_precision</span><span class="p">(),</span>
+    <span class="s2">"cudnn_benchmark"</span><span class="p">:</span> <span class="n">torch</span><span class="o">.</span><span class="n">backends</span><span class="o">.</span><span class="n">cudnn</span><span class="o">.</span><span class="n">benchmark</span><span class="p">,</span>
     <span class="s2">"supervision"</span><span class="p">:</span> <span class="n">package_version</span><span class="p">(</span><span class="s2">"supervision"</span><span class="p">),</span>
     <span class="s2">"faster_coco_eval"</span><span class="p">:</span> <span class="n">package_version</span><span class="p">(</span><span class="s2">"faster-coco-eval"</span><span class="p">),</span>
     <span class="s2">"python"</span><span class="p">:</span> <span class="n">platform</span><span class="o">.</span><span class="n">python_version</span><span class="p">(),</span>
@@ -4735,6 +4742,7 @@ provenance = {
     "torch_threads": torch.get_num_threads(),
     "cuda": torch.version.cuda,
     "matmul_precision": torch.get_float32_matmul_precision(),
+    "cudnn_benchmark": torch.backends.cudnn.benchmark,
     "supervision": package_version("supervision"),
     "faster_coco_eval": package_version("faster-coco-eval"),
     "python": platform.python_version(),
@@ -5036,7 +5044,7 @@ print(f"Loaded {len(pool)} images.")</div>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="run-the-sweep">Run the sweep<a class="anchor-link" href="#run-the-sweep">¶</a></h2><p>The sweep stores one result file per experiment. The experiment identity records the ordered image IDs, arms, scoring and timing settings, and runtime provenance. A changed setting starts a new file, while the same settings reuse completed rows and retain the original run date. Keep one notebook kernel writing to a given experiment at a time.</p>
+<h2 id="run-the-sweep">Run the sweep<a class="anchor-link" href="#run-the-sweep">¶</a></h2><p>The sweep stores one result file per experiment. The experiment identity records the ordered image IDs, arms, scoring and timing settings, and runtime provenance. A changed setting starts a new file, while the same settings reuse completed rows and retain the original run date. Two kernels may run the same experiment: each save merges the rows already on disk, so neither drops the other's rows.</p>
 </div>
 </div>
 </div>
@@ -5089,9 +5097,12 @@ print(f"Loaded {len(pool)} images.")</div>
 <span class="n">experiment_dir</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="n">manifest_path</span> <span class="o">=</span> <span class="n">experiment_dir</span> <span class="o">/</span> <span class="s2">"experiment.json"</span>
 <span class="k">if</span> <span class="ow">not</span> <span class="n">manifest_path</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
-    <span class="n">manifest_path</span><span class="o">.</span><span class="n">write_text</span><span class="p">(</span>
+    <span class="c1"># Write to a temporary file, then rename it, so an interrupted write never leaves half a manifest.</span>
+    <span class="n">staged_manifest</span> <span class="o">=</span> <span class="n">manifest_path</span><span class="o">.</span><span class="n">with_suffix</span><span class="p">(</span><span class="s2">".tmp"</span><span class="p">)</span>
+    <span class="n">staged_manifest</span><span class="o">.</span><span class="n">write_text</span><span class="p">(</span>
         <span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">({</span><span class="s2">"experiment"</span><span class="p">:</span> <span class="n">experiment</span><span class="p">,</span> <span class="s2">"provenance"</span><span class="p">:</span> <span class="n">provenance</span><span class="p">},</span> <span class="n">indent</span><span class="o">=</span><span class="mi">2</span><span class="p">),</span> <span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span>
     <span class="p">)</span>
+    <span class="n">staged_manifest</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="n">manifest_path</span><span class="p">)</span>
 <span class="n">manifest</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">manifest_path</span><span class="o">.</span><span class="n">read_text</span><span class="p">(</span><span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">))</span>
 <span class="k">assert</span> <span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">manifest</span><span class="p">[</span><span class="s2">"experiment"</span><span class="p">],</span> <span class="n">sort_keys</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span> <span class="o">==</span> <span class="n">experiment_json</span><span class="p">,</span> <span class="s2">"Saved experiment settings differ."</span>
 <span class="n">provenance</span> <span class="o">=</span> <span class="n">manifest</span><span class="p">[</span><span class="s2">"provenance"</span><span class="p">]</span>
@@ -5138,9 +5149,12 @@ experiment_dir = WORK_DIR / experiment_id
 experiment_dir.mkdir(parents=True, exist_ok=True)
 manifest_path = experiment_dir / "experiment.json"
 if not manifest_path.exists():
-    manifest_path.write_text(
+    # Write to a temporary file, then rename it, so an interrupted write never leaves half a manifest.
+    staged_manifest = manifest_path.with_suffix(".tmp")
+    staged_manifest.write_text(
         json.dumps({"experiment": experiment, "provenance": provenance}, indent=2), encoding="utf-8"
     )
+    staged_manifest.replace(manifest_path)
 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 assert json.dumps(manifest["experiment"], sort_keys=True) == experiment_json, "Saved experiment settings differ."
 provenance = manifest["provenance"]
@@ -5168,7 +5182,7 @@ print(f"{len(done)} rows already recorded in {experiment_dir}.")</div>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>Write one row to disk the moment it exists, so a later failure keeps everything before it.</p>
+<p>Write one row to disk the moment it exists, so a later failure keeps everything before it. Each write goes to a temporary file that then replaces the old one, so a write cut off part way cannot leave a broken last row that stops the run from resuming. Before that replace, the rows on disk are merged by key with this kernel's while an exclusive lock file is held, so a second kernel running the same experiment never drops the rows the first one saved.</p>
 </div>
 </div>
 </div>
@@ -5191,7 +5205,11 @@ print(f"{len(done)} rows already recorded in {experiment_dir}.")</div>
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">have</span><span class="p">(</span><span class="n">kind</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">model_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">arm</span><span class="p">:</span> <span class="n">Arm</span><span class="p">,</span> <span class="n">batch_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">fold</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="c1"># Held while a kernel merges and replaces the results file, so a second kernel on this experiment waits its turn.</span>
+<span class="n">results_lock</span> <span class="o">=</span> <span class="n">FileLock</span><span class="p">(</span><span class="n">RESULTS_PATH</span><span class="o">.</span><span class="n">with_suffix</span><span class="p">(</span><span class="s2">".lock"</span><span class="p">))</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">have</span><span class="p">(</span><span class="n">kind</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">model_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">arm</span><span class="p">:</span> <span class="n">Arm</span><span class="p">,</span> <span class="n">batch_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">fold</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return whether the row is already recorded."""</span>
     <span class="k">return</span> <span class="p">(</span><span class="n">kind</span><span class="p">,</span> <span class="n">model_name</span><span class="p">,</span> <span class="n">arm</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">batch_size</span><span class="p">,</span> <span class="n">fold</span><span class="p">)</span> <span class="ow">in</span> <span class="n">done</span>
 
@@ -5199,7 +5217,7 @@ print(f"{len(done)} rows already recorded in {experiment_dir}.")</div>
 <span class="k">def</span><span class="w"> </span><span class="nf">record</span><span class="p">(</span>
     <span class="n">kind</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">model_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">arm</span><span class="p">:</span> <span class="n">Arm</span><span class="p">,</span> <span class="n">batch_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">fold</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">values</span><span class="p">:</span> <span class="nb">object</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Append one result row, with the run's provenance, to ``results.jsonl``."""</span>
+<span class="w">    </span><span class="sd">"""Add one result row, with the run's provenance, to ``results.jsonl``."""</span>
     <span class="n">row</span> <span class="o">=</span> <span class="p">{</span>
         <span class="s2">"experiment_id"</span><span class="p">:</span> <span class="n">experiment_id</span><span class="p">,</span>
         <span class="s2">"kind"</span><span class="p">:</span> <span class="n">kind</span><span class="p">,</span>
@@ -5212,12 +5230,27 @@ print(f"{len(done)} rows already recorded in {experiment_dir}.")</div>
         <span class="o">**</span><span class="n">values</span><span class="p">,</span>
         <span class="o">**</span><span class="n">provenance</span><span class="p">,</span>
     <span class="p">}</span>
-    <span class="k">with</span> <span class="n">RESULTS_PATH</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="s2">"a"</span><span class="p">,</span> <span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">)</span> <span class="k">as</span> <span class="n">handle</span><span class="p">:</span>
-        <span class="n">handle</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">row</span><span class="p">,</span> <span class="n">allow_nan</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span> <span class="o">+</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>
-    <span class="n">saved_rows</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">row</span><span class="p">)</span>
-    <span class="n">done</span><span class="o">.</span><span class="n">add</span><span class="p">((</span><span class="n">kind</span><span class="p">,</span> <span class="n">model_name</span><span class="p">,</span> <span class="n">arm</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">batch_size</span><span class="p">,</span> <span class="n">fold</span><span class="p">))</span>
+    <span class="k">with</span> <span class="n">results_lock</span><span class="p">:</span>
+        <span class="c1"># Another kernel may have saved rows since this one loaded the file: merge them by key, so this save keeps them.</span>
+        <span class="n">on_disk</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="p">[</span><span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">line</span><span class="p">)</span> <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">RESULTS_PATH</span><span class="o">.</span><span class="n">read_text</span><span class="p">(</span><span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">)</span><span class="o">.</span><span class="n">splitlines</span><span class="p">()]</span>
+            <span class="k">if</span> <span class="n">RESULTS_PATH</span><span class="o">.</span><span class="n">exists</span><span class="p">()</span>
+            <span class="k">else</span> <span class="p">[]</span>
+        <span class="p">)</span>
+        <span class="n">merged</span> <span class="o">=</span> <span class="p">{</span><span class="nb">tuple</span><span class="p">(</span><span class="n">saved</span><span class="p">[</span><span class="n">field</span><span class="p">]</span> <span class="k">for</span> <span class="n">field</span> <span class="ow">in</span> <span class="n">KEY</span><span class="p">):</span> <span class="n">saved</span> <span class="k">for</span> <span class="n">saved</span> <span class="ow">in</span> <span class="p">[</span><span class="o">*</span><span class="n">on_disk</span><span class="p">,</span> <span class="o">*</span><span class="n">saved_rows</span><span class="p">,</span> <span class="n">row</span><span class="p">]}</span>
+        <span class="c1"># Write all rows to a temporary file, then rename it: an interrupted write leaves the previous file whole.</span>
+        <span class="n">text</span> <span class="o">=</span> <span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">saved</span><span class="p">,</span> <span class="n">allow_nan</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span> <span class="o">+</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span> <span class="k">for</span> <span class="n">saved</span> <span class="ow">in</span> <span class="n">merged</span><span class="o">.</span><span class="n">values</span><span class="p">())</span>
+        <span class="n">staged</span> <span class="o">=</span> <span class="n">RESULTS_PATH</span><span class="o">.</span><span class="n">with_suffix</span><span class="p">(</span><span class="s2">".tmp"</span><span class="p">)</span>
+        <span class="n">staged</span><span class="o">.</span><span class="n">write_text</span><span class="p">(</span><span class="n">text</span><span class="p">,</span> <span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">)</span>
+        <span class="n">staged</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="n">RESULTS_PATH</span><span class="p">)</span>
+    <span class="n">saved_rows</span><span class="p">[:]</span> <span class="o">=</span> <span class="n">merged</span><span class="o">.</span><span class="n">values</span><span class="p">()</span>
+    <span class="n">done</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">merged</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-16">def have(kind: str, model_name: str, arm: Arm, batch_size: int | None = None, fold: int | None = None) -&gt; bool:
+<div class="clipboard-copy-txt" id="cell-16"># Held while a kernel merges and replaces the results file, so a second kernel on this experiment waits its turn.
+results_lock = FileLock(RESULTS_PATH.with_suffix(".lock"))
+
+
+def have(kind: str, model_name: str, arm: Arm, batch_size: int | None = None, fold: int | None = None) -&gt; bool:
     """Return whether the row is already recorded."""
     return (kind, model_name, arm.name, batch_size, fold) in done
 
@@ -5225,7 +5258,7 @@ print(f"{len(done)} rows already recorded in {experiment_dir}.")</div>
 def record(
     kind: str, model_name: str, arm: Arm, batch_size: int | None = None, fold: int | None = None, **values: object
 ) -&gt; None:
-    """Append one result row, with the run's provenance, to ``results.jsonl``."""
+    """Add one result row, with the run's provenance, to ``results.jsonl``."""
     row = {
         "experiment_id": experiment_id,
         "kind": kind,
@@ -5238,10 +5271,21 @@ def record(
         **values,
         **provenance,
     }
-    with RESULTS_PATH.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(row, allow_nan=True) + "\n")
-    saved_rows.append(row)
-    done.add((kind, model_name, arm.name, batch_size, fold))</div>
+    with results_lock:
+        # Another kernel may have saved rows since this one loaded the file: merge them by key, so this save keeps them.
+        on_disk = (
+            [json.loads(line) for line in RESULTS_PATH.read_text(encoding="utf-8").splitlines()]
+            if RESULTS_PATH.exists()
+            else []
+        )
+        merged = {tuple(saved[field] for field in KEY): saved for saved in [*on_disk, *saved_rows, row]}
+        # Write all rows to a temporary file, then rename it: an interrupted write leaves the previous file whole.
+        text = "".join(json.dumps(saved, allow_nan=True) + "\n" for saved in merged.values())
+        staged = RESULTS_PATH.with_suffix(".tmp")
+        staged.write_text(text, encoding="utf-8")
+        staged.replace(RESULTS_PATH)
+    saved_rows[:] = merged.values()
+    done.update(merged)</div>
 </div>
 </div>
 </div>
@@ -5611,7 +5655,6 @@ display(gains.round(2))</div>
 <span class="n">ax</span><span class="o">.</span><span class="n">grid</span><span class="p">(</span><span class="n">alpha</span><span class="o">=</span><span class="mf">0.3</span><span class="p">)</span>
 <span class="n">ax</span><span class="o">.</span><span class="n">legend</span><span class="p">()</span>
 <span class="n">fig</span><span class="o">.</span><span class="n">tight_layout</span><span class="p">()</span>
-<span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-22">fig, ax = plt.subplots(figsize=(6.5, 4.2))
 plain_line = [gains.loc[f"zoom {z}"] for z in ZOOM_SCALES]
@@ -5640,8 +5683,7 @@ ax.set_xlabel("zoom scale of the second view")
 ax.set_ylabel("box AP gain over plain, points")
 ax.grid(alpha=0.3)
 ax.legend()
-fig.tight_layout()
-plt.show()</div>
+fig.tight_layout()</div>
 </div>
 </div>
 </div>
@@ -6041,7 +6083,7 @@ print(
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 8, 2026 22:59:43 UTC">2026-12-08 22:59:43</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 9, 2026 22:14:07 UTC">2026-12-09 22:14:07</span>
   </span>
 
     

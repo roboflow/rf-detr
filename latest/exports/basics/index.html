@@ -103,7 +103,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-11-20T19:50:55">
+  <meta property="article:modified_time" content="2026-12-11T22:10:50">
   
   <script type="application/ld+json">
   {
@@ -118,7 +118,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-11-20T19:50:55",
+    "dateModified": "2026-12-11T22:10:50",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3530,6 +3530,7 @@
 <div class="tabbed-block">
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"rfdetr[executorch]"</span>
 </span></code></pre></div>
+<p>For <code>backend="tensorrt"</code>, install <code>rfdetr[executorch-tensorrt]</code> instead (Linux with Python 3.11–3.14). The two extras require separate environments.</p>
 </div>
 <div class="tabbed-block">
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"rfdetr[coreml]"</span>
@@ -3563,7 +3564,7 @@
 </div>
 </div>
 </div>
-<p>This command saves the ONNX model to the <code>output</code> directory by default.</p>
+<p>By default, the detection example writes <code>output/rfdetr-small.onnx</code> and the segmentation example writes <code>output/rfdetr-seg-medium.onnx</code>.</p>
 <h2 id="choose-a-format">Choose a Format<a class="headerlink" href="#choose-a-format" title="Permanent link">&para;</a></h2>
 <p>Pass <code>format=</code> to <code>model.export()</code> to pick another target; the extra from <a href="#installation">Installation</a> must be installed first. Which format is fastest depends on the hardware — measured numbers are on the <a href="../#measured-performance-by-hardware">Overview</a>.</p>
 <table>
@@ -3663,7 +3664,7 @@
 </tr>
 </tbody>
 </table>
-<p>Non-ONNX exports also write an inference metadata sidecar named <code>&lt;artifact&gt;.rfdetr.json</code>, including the artifact's extension (for example, <code>rfdetr-small_fp16.trt.rfdetr.json</code>). Copy it alongside the artifact when deploying with <code>RFDETRInference</code>; without it, loading fails unless you supply the missing metadata through <code>metadata=</code>. ONNX embeds its inference metadata in the <code>.onnx</code> file.</p>
+<p>Non-ONNX exports normally write an inference metadata sidecar named <code>&lt;artifact&gt;.rfdetr.json</code>, including the artifact's extension (for example, <code>rfdetr-small_fp16.trt.rfdetr.json</code>). Copy it alongside the artifact when deploying with <code>RFDETRInference</code>; without it, loading fails unless you supply the missing metadata through <code>metadata=</code>. ONNX normally embeds its inference metadata in the <code>.onnx</code> file.</p>
 <p>Pass <code>output_name="my-model"</code> to override the variant name and write <code>{output_name}.{ext}</code> verbatim — this suppresses the detail suffix for every format <strong>except</strong> <code>tflite</code> and <code>onnx</code> with <code>quantization="int8"</code>. Both write several files from one call: <code>tflite</code> keeps its <code>_fp32</code>/<code>_fp16</code>/<code>_dynamic_range_quant</code> suffix even with a custom name (<code>{output_name}_fp32.tflite</code>, etc.), and ONNX int8 writes the FP32 <code>{output_name}.onnx</code> beside the quantized <code>{output_name}_int8.onnx</code>, so dropping the suffix would make the two collide. OpenVINO int8 writes a single IR, so a custom <code>output_name</code> is taken verbatim and the <code>_int8</code> suffix is dropped.</p>
 <p>With <code>backbone_only=True</code>, ONNX, CoreML, ExecuTorch, TensorRT, and OpenVINO retain a <code>-backbone</code> marker before the extension even when <code>output_name</code> is set, for example <code>my-model-backbone.onnx</code>. This distinguishes the backbone artifact from the full detector exported with the same name.</p>
 <p>With <code>trt_metadata=True</code>, <code>format="tensorrt"</code> also writes a JSON description next to the engine, named after it: <code>{variant}_fp16.trt</code> gets <code>{variant}_fp16.json</code>. This optional engine description is separate from the <code>{variant}_fp16.trt.rfdetr.json</code> inference metadata sidecar used by <code>RFDETRInference</code>. See <a href="../tensorrt/#engine-description-file">Engine Description File</a>.</p>
@@ -3671,7 +3672,7 @@
 <p>For a native model, use its <code>inference()</code> factory to get an independent predictor snapshot. <code>RFDETRInference</code> also loads checkpoints and supported full exports, and can explicitly borrow a live model. All paths use the same image inputs and Supervision results as <code>RFDETR.predict()</code>.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRInference</span>
 </span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>
-</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="n">predictor</span> <span class="o">=</span> <span class="n">RFDETRInference</span><span class="p">(</span><span class="s2">"output/inference_model.onnx"</span><span class="p">)</span>
+</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="n">predictor</span> <span class="o">=</span> <span class="n">RFDETRInference</span><span class="p">(</span><span class="s2">"output/rfdetr-small.onnx"</span><span class="p">)</span>
 </span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="n">detections</span> <span class="o">=</span> <span class="n">predictor</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="s2">"image.jpg"</span><span class="p">,</span> <span class="n">threshold</span><span class="o">=</span><span class="mf">0.5</span><span class="p">)</span>
 </span></code></pre></div>
 <p>Detection and segmentation return <code>supervision.Detections</code>. Keypoint models return <code>supervision.KeyPoints</code>. A path ending in <code>.pth</code>, <code>.pt</code>, or <code>.ckpt</code> loads a native checkpoint. To use an existing model instance, pass it directly:</p>
@@ -3686,7 +3687,7 @@
 <p><code>RFDETRInference.predict()</code> also accepts video paths, HTTP video URLs, webcams, RTSP, YouTube, directories, globs, and manifests. <code>RFDETR.predict()</code> takes images only; wrap a loaded model with <code>RFDETRInference(model)</code> for these sources. Install <code>rfdetr[stream]</code> for the optional source dependencies.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRInference</span>
 </span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>
-</span><span id="__span-11-3"><a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="n">model</span> <span class="o">=</span> <span class="n">RFDETRInference</span><span class="p">(</span><span class="s2">"output/inference_model.onnx"</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="s2">"cpu"</span><span class="p">)</span>
+</span><span id="__span-11-3"><a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="n">model</span> <span class="o">=</span> <span class="n">RFDETRInference</span><span class="p">(</span><span class="s2">"output/rfdetr-small.onnx"</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="s2">"cpu"</span><span class="p">)</span>
 </span><span id="__span-11-4"><a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a><span class="n">results</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="s2">"video.mp4"</span><span class="p">,</span> <span class="n">stream</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">batch</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">vid_stride</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
 </span><span id="__span-11-5"><a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a><span class="k">try</span><span class="p">:</span>
 </span><span id="__span-11-6"><a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a>    <span class="k">for</span> <span class="n">detections</span> <span class="ow">in</span> <span class="n">results</span><span class="p">:</span>
@@ -3716,7 +3717,7 @@
 </tr>
 <tr>
 <td>ONNX</td>
-<td><code>num_threads</code>, a positive <code>int</code>: CPU thread pool size, by default every logical core the process may use. CUDA keeps ONNX Runtime's default.</td>
+<td><code>num_threads</code> (positive <code>int</code>) defaults to the logical cores allowed by CPU affinity when available, otherwise all logical cores. CUDA keeps ONNX Runtime's default.</td>
 </tr>
 <tr>
 <td>TFLite, LiteRT</td>
@@ -3732,13 +3733,13 @@
 </span><span id="__span-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>
 </span><span id="__span-12-3"><a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="n">model</span> <span class="o">=</span> <span class="n">RFDETRInference</span><span class="p">(</span><span class="s2">"output/rfdetr-medium.xml"</span><span class="p">,</span> <span class="n">runtime_options</span><span class="o">=</span><span class="p">{</span><span class="s2">"cache_dir"</span><span class="p">:</span> <span class="s2">"output/openvino-cache"</span><span class="p">})</span>
 </span></code></pre></div>
-<p>New exports include versioned inference metadata. ONNX stores it in the model. Other formats use an adjacent <code>&lt;artifact-name&gt;.rfdetr.json</code> file. For example, <code>model.trt</code> uses <code>model.trt.rfdetr.json</code>. Keep this file with the artifact. The file records a SHA-256 hash of the artifact so the loader can refuse a sidecar left over from another export; the hash is a staleness check, not proof that the artifact is authentic. For an older export, load its source checkpoint and call <code>model.write_export_metadata(path, format=...)</code> with the original export settings; without the source checkpoint, pass a JSON path or mapping through <code>metadata=</code>. The metadata must supply missing task, class, output, and preprocessing semantics. The loader rejects missing or conflicting values. User-defined <code>notes</code> are separate from inference metadata.</p>
+<p>New exports normally include versioned inference metadata. ONNX stores it in the model. Other formats use an adjacent <code>&lt;artifact-name&gt;.rfdetr.json</code> file. For example, <code>model.trt</code> uses <code>model.trt.rfdetr.json</code>. Keep this file with the artifact. The file records a SHA-256 hash of the artifact so the loader can refuse a sidecar left over from another export; the hash is a staleness check, not proof that the artifact is authentic. If metadata validation or publication fails, the exporter warns and can still return the artifact. Pass the missing metadata through <code>metadata=</code> when loading it. For an older export, load its source checkpoint and call <code>model.write_export_metadata(path, format=...)</code> with the original export settings; without the source checkpoint, pass a JSON path or mapping through <code>metadata=</code>. The metadata must supply missing task, class, output, and preprocessing semantics. The loader rejects missing or conflicting values. User-defined <code>notes</code> are separate from inference metadata.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRSmall</span>
 </span><span id="__span-13-2"><a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>
 </span><span id="__span-13-3"><a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="n">model</span> <span class="o">=</span> <span class="n">RFDETRSmall</span><span class="p">(</span><span class="n">pretrain_weights</span><span class="o">=</span><span class="s2">"checkpoint.pth"</span><span class="p">)</span>  <span class="c1"># The source checkpoint of this export.</span>
 </span><span id="__span-13-4"><a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="n">model</span><span class="o">.</span><span class="n">write_export_metadata</span><span class="p">(</span><span class="s2">"output/model.xml"</span><span class="p">,</span> <span class="nb">format</span><span class="o">=</span><span class="s2">"openvino"</span><span class="p">)</span>
 </span></code></pre></div>
-<p>The loader selects the runtime from the metadata format and refuses a file whose extension does not belong to that format. TensorRT engines may carry any extension.</p>
+<p>The loader selects the runtime from the metadata format and refuses a file whose extension does not belong to that format. For TensorRT engines, prefer <code>.trt</code> or <code>.engine</code>. Avoid <code>.pt</code>, <code>.pth</code> and <code>.ckpt</code>, which select the native checkpoint loader, and <code>.onnx</code>, which the loader parses as ONNX before reading the sidecar.</p>
 <p>When loading an artifact with a sidecar, the constructor reads and hashes the artifact to check that the metadata still matches it. Reuse the loaded <code>RFDETRInference</code> instance across predictions. Intermediate ONNX files created while exporting TensorRT or TFLite are conversion inputs, not final artifacts, and do not receive ONNX metadata. To load one directly, pass the missing semantics through <code>metadata=</code>.</p>
 <p>The shared API prepares images and decodes results on the native model's device or the runtime adapter's tensor device. TensorRT keeps tensors on CUDA through decoding. The other exported adapters currently use CPU tensors for these stages. Runtime outputs belong to each call, so later calls cannot change earlier results. The format guides retain advanced raw-runtime examples and numerical-reference helpers for low-level access and forward-only benchmarks; <code>RFDETRInference</code> is the common prediction path. The benchmarks in the overview measure the per-runtime cookbook pipelines.</p>
 <h3 id="metadata-for-older-exports">Metadata for older exports<a class="headerlink" href="#metadata-for-older-exports" title="Permanent link">&para;</a></h3>
@@ -3824,7 +3825,7 @@
 </tr>
 <tr>
 <td><code>backend</code></td>
-<td><code>null</code>; export backend label.</td>
+<td><code>null</code> by default. For ExecuTorch, specify the original backend. A TensorRT <code>.pte</code> needs <code>"backend": "tensorrt"</code> to register its delegate. Without a backend, the loader assumes XNNPACK.</td>
 </tr>
 <tr>
 <td><code>input_layout</code></td>
@@ -3918,7 +3919,7 @@
 </span></code></pre></div>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRInference</span>
 </span><span id="__span-15-2"><a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a>
-</span><span id="__span-15-3"><a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a><span class="n">model</span> <span class="o">=</span> <span class="n">RFDETRInference</span><span class="p">(</span><span class="s2">"output/inference_model.onnx"</span><span class="p">,</span> <span class="n">metadata</span><span class="o">=</span><span class="s2">"metadata.json"</span><span class="p">)</span>
+</span><span id="__span-15-3"><a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a><span class="n">model</span> <span class="o">=</span> <span class="n">RFDETRInference</span><span class="p">(</span><span class="s2">"output/rfdetr-small.onnx"</span><span class="p">,</span> <span class="n">metadata</span><span class="o">=</span><span class="s2">"metadata.json"</span><span class="p">)</span>
 </span><span id="__span-15-4"><a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a><span class="n">detections</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="s2">"image.jpg"</span><span class="p">,</span> <span class="n">threshold</span><span class="o">=</span><span class="mf">0.5</span><span class="p">)</span>
 </span></code></pre></div>
 <p>The JSON file or mapping may instead hold an envelope of the form <code>{"artifact_sha256": "&lt;artifact digest&gt;", "metadata": { ... }}</code>, with the complete metadata object under <code>metadata</code>. Both keys must be present for an explicit override to be treated as an envelope. For a single-file ONNX artifact, the digest is the SHA-256 hex digest of its bytes. Automatically loaded <code>&lt;artifact-name&gt;.rfdetr.json</code> sidecars require this envelope. A digest mismatch is rejected, including when you also pass <code>metadata=</code>.</p>
@@ -3945,7 +3946,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="November 20, 2026 19:50:55 UTC">2026-11-20 19:50:55</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 11, 2026 22:10:50 UTC">2026-12-11 22:10:50</span>
   </span>
 
     

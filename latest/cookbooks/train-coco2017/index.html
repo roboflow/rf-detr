@@ -99,7 +99,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-08T22:59:43">
+  <meta property="article:modified_time" content="2026-12-11T13:16:40">
   
   <script type="application/ld+json">
   {
@@ -114,7 +114,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-08T22:59:43",
+    "dateModified": "2026-12-11T13:16:40",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4252,7 +4252,8 @@ one archive alongside the extracted data. The <code>&amp;&amp;</code> chaining i
 on a failed command, so a bare sequence would run <code>unzip</code> on a truncated download and <code>rm</code> on a failed extraction,
 then scroll past — the failure would only surface much later, as a missing-image error part-way into training.
 <code>wget -c</code> resumes an interrupted download instead of restarting it, and <code>unzip -o</code> overwrites files already
-extracted, so re-running this cell after a disconnected Colab session replaces any partially extracted file. The
+extracted, so re-running this cell after a disconnected Colab session replaces any partially extracted file.
+Each archive is extracted only if its SHA-256 matches; if the check fails, delete that zip and rerun the cell. The
 closing <code>df -h</code> shows the disk headroom left; the extracted dataset needs about 19 GB.</p>
 </div>
 </div>
@@ -4277,15 +4278,15 @@ closing <code>df -h</code> shows the disk headroom left; the extracted dataset n
 </clipboard-copy>
 </div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="err">!</span><span class="n">mkdir</span> <span class="o">-</span><span class="n">p</span> <span class="n">datasets</span><span class="o">/</span><span class="n">coco2017</span>
-<span class="err">!</span><span class="n">cd</span> <span class="n">datasets</span><span class="o">/</span><span class="n">coco2017</span> <span class="o">&amp;&amp;</span> <span class="n">wget</span> <span class="o">-</span><span class="n">c</span> <span class="o">-</span><span class="n">q</span> <span class="o">--</span><span class="n">show</span><span class="o">-</span><span class="n">progress</span> <span class="n">http</span><span class="p">:</span><span class="o">//</span><span class="n">images</span><span class="o">.</span><span class="n">cocodataset</span><span class="o">.</span><span class="n">org</span><span class="o">/</span><span class="n">zips</span><span class="o">/</span><span class="n">train2017</span><span class="o">.</span><span class="n">zip</span> <span class="o">&amp;&amp;</span> <span class="n">unzip</span> <span class="o">-</span><span class="n">o</span> <span class="o">-</span><span class="n">q</span> <span class="n">train2017</span><span class="o">.</span><span class="n">zip</span> <span class="o">&amp;&amp;</span> <span class="n">rm</span> <span class="o">-</span><span class="n">f</span> <span class="n">train2017</span><span class="o">.</span><span class="n">zip</span>
-<span class="err">!</span><span class="n">cd</span> <span class="n">datasets</span><span class="o">/</span><span class="n">coco2017</span> <span class="o">&amp;&amp;</span> <span class="n">wget</span> <span class="o">-</span><span class="n">c</span> <span class="o">-</span><span class="n">q</span> <span class="o">--</span><span class="n">show</span><span class="o">-</span><span class="n">progress</span> <span class="n">http</span><span class="p">:</span><span class="o">//</span><span class="n">images</span><span class="o">.</span><span class="n">cocodataset</span><span class="o">.</span><span class="n">org</span><span class="o">/</span><span class="n">zips</span><span class="o">/</span><span class="n">val2017</span><span class="o">.</span><span class="n">zip</span> <span class="o">&amp;&amp;</span> <span class="n">unzip</span> <span class="o">-</span><span class="n">o</span> <span class="o">-</span><span class="n">q</span> <span class="n">val2017</span><span class="o">.</span><span class="n">zip</span> <span class="o">&amp;&amp;</span> <span class="n">rm</span> <span class="o">-</span><span class="n">f</span> <span class="n">val2017</span><span class="o">.</span><span class="n">zip</span>
-<span class="err">!</span><span class="n">cd</span> <span class="n">datasets</span><span class="o">/</span><span class="n">coco2017</span> <span class="o">&amp;&amp;</span> <span class="n">wget</span> <span class="o">-</span><span class="n">c</span> <span class="o">-</span><span class="n">q</span> <span class="o">--</span><span class="n">show</span><span class="o">-</span><span class="n">progress</span> <span class="n">http</span><span class="p">:</span><span class="o">//</span><span class="n">images</span><span class="o">.</span><span class="n">cocodataset</span><span class="o">.</span><span class="n">org</span><span class="o">/</span><span class="n">annotations</span><span class="o">/</span><span class="n">annotations_trainval2017</span><span class="o">.</span><span class="n">zip</span> <span class="o">&amp;&amp;</span> <span class="n">unzip</span> <span class="o">-</span><span class="n">o</span> <span class="o">-</span><span class="n">q</span> <span class="n">annotations_trainval2017</span><span class="o">.</span><span class="n">zip</span> <span class="o">&amp;&amp;</span> <span class="n">rm</span> <span class="o">-</span><span class="n">f</span> <span class="n">annotations_trainval2017</span><span class="o">.</span><span class="n">zip</span>
+<span class="err">!</span><span class="n">cd</span> <span class="n">datasets</span><span class="o">/</span><span class="n">coco2017</span> <span class="o">&amp;&amp;</span> <span class="n">wget</span> <span class="o">-</span><span class="n">c</span> <span class="o">-</span><span class="n">q</span> <span class="o">--</span><span class="n">show</span><span class="o">-</span><span class="n">progress</span> <span class="n">https</span><span class="p">:</span><span class="o">//</span><span class="n">s3</span><span class="o">.</span><span class="n">amazonaws</span><span class="o">.</span><span class="n">com</span><span class="o">/</span><span class="n">images</span><span class="o">.</span><span class="n">cocodataset</span><span class="o">.</span><span class="n">org</span><span class="o">/</span><span class="n">zips</span><span class="o">/</span><span class="n">train2017</span><span class="o">.</span><span class="n">zip</span> <span class="o">&amp;&amp;</span> <span class="n">echo</span> <span class="s2">"69a8bb58ea5f8f99d24875f21416de2e9ded3178e903f1f7603e283b9e06d929  train2017.zip"</span> <span class="o">|</span> <span class="n">sha256sum</span> <span class="o">-</span><span class="n">c</span> <span class="o">-</span> <span class="o">&amp;&amp;</span> <span class="n">unzip</span> <span class="o">-</span><span class="n">o</span> <span class="o">-</span><span class="n">q</span> <span class="n">train2017</span><span class="o">.</span><span class="n">zip</span> <span class="o">&amp;&amp;</span> <span class="n">rm</span> <span class="o">-</span><span class="n">f</span> <span class="n">train2017</span><span class="o">.</span><span class="n">zip</span>
+<span class="err">!</span><span class="n">cd</span> <span class="n">datasets</span><span class="o">/</span><span class="n">coco2017</span> <span class="o">&amp;&amp;</span> <span class="n">wget</span> <span class="o">-</span><span class="n">c</span> <span class="o">-</span><span class="n">q</span> <span class="o">--</span><span class="n">show</span><span class="o">-</span><span class="n">progress</span> <span class="n">https</span><span class="p">:</span><span class="o">//</span><span class="n">s3</span><span class="o">.</span><span class="n">amazonaws</span><span class="o">.</span><span class="n">com</span><span class="o">/</span><span class="n">images</span><span class="o">.</span><span class="n">cocodataset</span><span class="o">.</span><span class="n">org</span><span class="o">/</span><span class="n">zips</span><span class="o">/</span><span class="n">val2017</span><span class="o">.</span><span class="n">zip</span> <span class="o">&amp;&amp;</span> <span class="n">echo</span> <span class="s2">"4f7e2ccb2866ec5041993c9cf2a952bbed69647b115d0f74da7ce8f4bef82f05  val2017.zip"</span> <span class="o">|</span> <span class="n">sha256sum</span> <span class="o">-</span><span class="n">c</span> <span class="o">-</span> <span class="o">&amp;&amp;</span> <span class="n">unzip</span> <span class="o">-</span><span class="n">o</span> <span class="o">-</span><span class="n">q</span> <span class="n">val2017</span><span class="o">.</span><span class="n">zip</span> <span class="o">&amp;&amp;</span> <span class="n">rm</span> <span class="o">-</span><span class="n">f</span> <span class="n">val2017</span><span class="o">.</span><span class="n">zip</span>
+<span class="err">!</span><span class="n">cd</span> <span class="n">datasets</span><span class="o">/</span><span class="n">coco2017</span> <span class="o">&amp;&amp;</span> <span class="n">wget</span> <span class="o">-</span><span class="n">c</span> <span class="o">-</span><span class="n">q</span> <span class="o">--</span><span class="n">show</span><span class="o">-</span><span class="n">progress</span> <span class="n">https</span><span class="p">:</span><span class="o">//</span><span class="n">s3</span><span class="o">.</span><span class="n">amazonaws</span><span class="o">.</span><span class="n">com</span><span class="o">/</span><span class="n">images</span><span class="o">.</span><span class="n">cocodataset</span><span class="o">.</span><span class="n">org</span><span class="o">/</span><span class="n">annotations</span><span class="o">/</span><span class="n">annotations_trainval2017</span><span class="o">.</span><span class="n">zip</span> <span class="o">&amp;&amp;</span> <span class="n">echo</span> <span class="s2">"113a836d90195ee1f884e704da6304dfaaecff1f023f49b6ca93c4aaae470268  annotations_trainval2017.zip"</span> <span class="o">|</span> <span class="n">sha256sum</span> <span class="o">-</span><span class="n">c</span> <span class="o">-</span> <span class="o">&amp;&amp;</span> <span class="n">unzip</span> <span class="o">-</span><span class="n">o</span> <span class="o">-</span><span class="n">q</span> <span class="n">annotations_trainval2017</span><span class="o">.</span><span class="n">zip</span> <span class="o">&amp;&amp;</span> <span class="n">rm</span> <span class="o">-</span><span class="n">f</span> <span class="n">annotations_trainval2017</span><span class="o">.</span><span class="n">zip</span>
 <span class="err">!</span><span class="n">df</span> <span class="o">-</span><span class="n">h</span> <span class="n">datasets</span><span class="o">/</span><span class="n">coco2017</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-1">!mkdir -p datasets/coco2017
-!cd datasets/coco2017 &amp;&amp; wget -c -q --show-progress http://images.cocodataset.org/zips/train2017.zip &amp;&amp; unzip -o -q train2017.zip &amp;&amp; rm -f train2017.zip
-!cd datasets/coco2017 &amp;&amp; wget -c -q --show-progress http://images.cocodataset.org/zips/val2017.zip &amp;&amp; unzip -o -q val2017.zip &amp;&amp; rm -f val2017.zip
-!cd datasets/coco2017 &amp;&amp; wget -c -q --show-progress http://images.cocodataset.org/annotations/annotations_trainval2017.zip &amp;&amp; unzip -o -q annotations_trainval2017.zip &amp;&amp; rm -f annotations_trainval2017.zip
+!cd datasets/coco2017 &amp;&amp; wget -c -q --show-progress https://s3.amazonaws.com/images.cocodataset.org/zips/train2017.zip &amp;&amp; echo "69a8bb58ea5f8f99d24875f21416de2e9ded3178e903f1f7603e283b9e06d929  train2017.zip" | sha256sum -c - &amp;&amp; unzip -o -q train2017.zip &amp;&amp; rm -f train2017.zip
+!cd datasets/coco2017 &amp;&amp; wget -c -q --show-progress https://s3.amazonaws.com/images.cocodataset.org/zips/val2017.zip &amp;&amp; echo "4f7e2ccb2866ec5041993c9cf2a952bbed69647b115d0f74da7ce8f4bef82f05  val2017.zip" | sha256sum -c - &amp;&amp; unzip -o -q val2017.zip &amp;&amp; rm -f val2017.zip
+!cd datasets/coco2017 &amp;&amp; wget -c -q --show-progress https://s3.amazonaws.com/images.cocodataset.org/annotations/annotations_trainval2017.zip &amp;&amp; echo "113a836d90195ee1f884e704da6304dfaaecff1f023f49b6ca93c4aaae470268  annotations_trainval2017.zip" | sha256sum -c - &amp;&amp; unzip -o -q annotations_trainval2017.zip &amp;&amp; rm -f annotations_trainval2017.zip
 !df -h datasets/coco2017</div>
 </div>
 </div>
@@ -4367,13 +4368,8 @@ print("COCO2017 is complete.")</div>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="2-set-up-the-environment">2 - Set up the environment<a class="anchor-link" href="#2-set-up-the-environment">¶</a></h2><p>This cell installs the rfdetr 1.13.1 release, which includes the throughput work described above.
-The install below also includes the CUDA/Transformer Engine dependency, needed only if you opt into the
-FP8 graph route (<code>USE_TE_GRAPHS = True</code> in section 4); this cookbook change and its runtime implementation
-must land together. Older revisions can warn and run FP8 eagerly instead. If you enable it, confirm the
-training log reports <code>Backend: Transformer Engine FP8</code>.</p>
-<p><strong>GPU required.</strong> Training needs a CUDA GPU — in Colab: <strong>Runtime → Change runtime type → GPU</strong>. The default recipe
-below is BF16/FP16 compilation; the optional Transformer Engine FP8 graph route is covered in section 4.</p>
+<h2 id="2-set-up-the-environment">2 - Set up the environment<a class="anchor-link" href="#2-set-up-the-environment">¶</a></h2><p>This cell installs the rfdetr 1.13.1 release, which includes the throughput work described above. The default recipe needs only the <code>train</code>, <code>augment</code> and <code>visual</code> extras. The opt-in FP8 graph route (<code>USE_TE_GRAPHS = True</code> in section 4) also needs the <code>cuda</code> extra, which installs Transformer Engine and builds its PyTorch extension on Linux x86-64: check the prerequisites under <em>Optional: Transformer Engine FP8 graphs</em> in section 5, then set <code>INSTALL_TRANSFORMER_ENGINE = True</code> in the cell below before running it. Without that extra, an FP8 run on a supported GPU (Ada, Hopper or Blackwell, compute capability 8.9 or newer) stops with a <code>ModuleNotFoundError</code> before training starts; on an older GPU, such as an A100 or T4, it stops first with a <code>ValueError</code>, extra or not. If you enable it, confirm the training log reports <code>Backend: Transformer Engine FP8</code>.</p>
+<p><strong>GPU required.</strong> Training needs a CUDA GPU — in Colab: <strong>Runtime → Change runtime type → GPU</strong>. The default recipe below is BF16/FP16 compilation; the optional Transformer Engine FP8 graph route is switched on in section 4 and covered in section 5.</p>
 </div>
 </div>
 </div>
@@ -4396,14 +4392,20 @@ below is BF16/FP16 compilation; the optional Transformer Engine FP8 graph route 
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="o">%</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="o">--</span><span class="n">progress</span><span class="o">-</span><span class="n">bar</span> <span class="n">on</span> <span class="o">--</span><span class="n">no</span><span class="o">-</span><span class="n">build</span><span class="o">-</span><span class="n">isolation</span> <span class="s2">"rfdetr[train,augment,visual,cuda]==1.13.1"</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="c1"># True only for the opt-in FP8 graph route: the `cuda` extra builds Transformer Engine (Linux x86-64).</span>
+<span class="n">INSTALL_TRANSFORMER_ENGINE</span> <span class="o">=</span> <span class="kc">False</span>
+<span class="n">EXTRAS</span> <span class="o">=</span> <span class="s2">"train,augment,visual,cuda"</span> <span class="k">if</span> <span class="n">INSTALL_TRANSFORMER_ENGINE</span> <span class="k">else</span> <span class="s2">"train,augment,visual"</span>
+<span class="o">%</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="o">--</span><span class="n">progress</span><span class="o">-</span><span class="n">bar</span> <span class="n">on</span> <span class="o">--</span><span class="n">no</span><span class="o">-</span><span class="n">build</span><span class="o">-</span><span class="n">isolation</span> <span class="s2">"rfdetr[</span><span class="si">{EXTRAS}</span><span class="s2">]==1.13.1"</span>
 <span class="o">%</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="o">--</span><span class="n">progress</span><span class="o">-</span><span class="n">bar</span> <span class="n">on</span> <span class="s2">"jedi&gt;=0.18"</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
 
 <span class="nb">print</span><span class="p">(</span><span class="s2">"Using interpreter:"</span><span class="p">,</span> <span class="n">sys</span><span class="o">.</span><span class="n">executable</span><span class="p">)</span>
 <span class="err">!</span><span class="p">{</span><span class="n">sys</span><span class="o">.</span><span class="n">executable</span><span class="p">}</span> <span class="o">-</span><span class="n">m</span> <span class="n">pip</span> <span class="n">check</span> <span class="o">||</span> <span class="n">echo</span> <span class="s2">"warning: pip check reported conflicts (may be pre-existing/unrelated)"</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-3">%pip install -q --progress-bar on --no-build-isolation "rfdetr[train,augment,visual,cuda]==1.13.1"
+<div class="clipboard-copy-txt" id="cell-3"># True only for the opt-in FP8 graph route: the `cuda` extra builds Transformer Engine (Linux x86-64).
+INSTALL_TRANSFORMER_ENGINE = False
+EXTRAS = "train,augment,visual,cuda" if INSTALL_TRANSFORMER_ENGINE else "train,augment,visual"
+%pip install -q --progress-bar on --no-build-isolation "rfdetr[{EXTRAS}]==1.13.1"
 %pip install -q --progress-bar on "jedi&gt;=0.18"
 import sys
 
@@ -4476,12 +4478,8 @@ skipped instead of nesting a second copy inside it.</p>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="4-load-the-model">4 - Load the model<a class="anchor-link" href="#4-load-the-model">¶</a></h2><p><code>pretrain_weights=None</code> skips the released COCO-pretrained Nano checkpoint, so the detection transformer and its
-heads start from random initialization — this notebook trains COCO2017 from scratch. The DINOv2 backbone still
-loads its self-supervised hub weights: RF-DETR requests them precisely when <code>pretrain_weights is None</code>, because
-a full checkpoint would otherwise carry the backbone with it.</p>
-<p>Instantiating with <code>pretrain_weights=None</code> raises a <code>PretrainWeightsCompatibilityWarning</code> saying the model is
-initialised from scratch. That is expected here; it is a warning, not an error.</p>
+<h2 id="4-load-the-model">4 - Load the model<a class="anchor-link" href="#4-load-the-model">¶</a></h2><p><code>pretrain_weights=None</code> skips the released COCO-pretrained Nano checkpoint, so the whole model starts from random initialization, the DINOv2 backbone included — this notebook trains COCO2017 from scratch. RF-DETR requests the self-supervised DINOv2 hub weights when <code>pretrain_weights is None</code>, but those weights use 14-pixel patches, and Nano's 16-pixel patches and 24-position encoding grid do not match them, so the backbone is built without them.</p>
+<p>Instantiating with <code>pretrain_weights=None</code> raises a <code>PretrainWeightsCompatibilityWarning</code> saying the model is initialised from scratch, and the log adds two backbone warnings saying the DINOv2 weights are not loaded, one for the positional encodings and one for the patch size. All three are expected here; they are warnings, not errors.</p>
 <blockquote>
 <p><strong>Accuracy expectation.</strong> From scratch in 40 epochs lands far below the published Nano checkpoint. The released
 weights come from a much longer schedule with large-scale detection pretraining behind them. Fine-tune from the
@@ -4531,6 +4529,7 @@ loader already uses, so it does not need to be passed explicitly.</p>
 <span class="n">RAMDISK_ROOT</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"/dev/shm/coco2017"</span><span class="p">)</span>
 <span class="k">if</span> <span class="n">RAMDISK_ROOT</span><span class="o">.</span><span class="n">is_dir</span><span class="p">():</span>
     <span class="n">COCO_ROOT</span> <span class="o">=</span> <span class="n">RAMDISK_ROOT</span>
+<span class="c1"># True also needs the `cuda` extra: set INSTALL_TRANSFORMER_ENGINE = True in section 2 and rerun that cell first.</span>
 <span class="n">USE_TE_GRAPHS</span> <span class="o">=</span> <span class="kc">False</span>  <span class="c1"># Opt-in: True selects the Transformer Engine FP8 CUDA-graph showcase (RTX PRO 6000).</span>
 <span class="n">OUTPUT_DIR</span> <span class="o">=</span> <span class="s2">"output/det_coco2017_nano"</span>
 <span class="n">EPOCHS</span> <span class="o">=</span> <span class="mi">40</span>
@@ -4539,8 +4538,8 @@ loader already uses, so it does not need to be passed explicitly.</p>
 <span class="c1"># Batch 128 saturated the measured RTX PRO 6000 BF16 baseline; FP8 graph memory/throughput needs validation.</span>
 <span class="c1"># Other GPUs: use the configuration table below.</span>
 <span class="n">BATCH_SIZE</span> <span class="o">=</span> <span class="mi">128</span>  <span class="c1"># User-tune this for the available GPU; Transformer Engine evidence below uses synthetic batch 4 only.</span>
-<span class="c1"># FP8 uses Transformer Engine graphs. The compilation alternative enables Inductor graphs only at small batches.</span>
-<span class="n">CUDA_GRAPHS</span> <span class="o">=</span> <span class="n">USE_TE_GRAPHS</span> <span class="ow">or</span> <span class="n">BATCH_SIZE</span> <span class="o">&lt;=</span> <span class="mi">16</span>
+<span class="c1"># FP8 uses Transformer Engine graphs. The compilation alternative enables Inductor graphs only at small integer batches.</span>
+<span class="n">CUDA_GRAPHS</span> <span class="o">=</span> <span class="n">USE_TE_GRAPHS</span> <span class="ow">or</span> <span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">BATCH_SIZE</span><span class="p">,</span> <span class="nb">int</span><span class="p">)</span> <span class="ow">and</span> <span class="n">BATCH_SIZE</span> <span class="o">&lt;=</span> <span class="mi">16</span><span class="p">)</span>
 
 <span class="n">model</span> <span class="o">=</span> <span class="n">RFDETRNano</span><span class="p">(</span>
     <span class="nb">compile</span><span class="o">=</span><span class="ow">not</span> <span class="n">USE_TE_GRAPHS</span><span class="p">,</span>
@@ -4567,6 +4566,7 @@ COCO_ROOT = Path("datasets/coco2017")
 RAMDISK_ROOT = Path("/dev/shm/coco2017")
 if RAMDISK_ROOT.is_dir():
     COCO_ROOT = RAMDISK_ROOT
+# True also needs the `cuda` extra: set INSTALL_TRANSFORMER_ENGINE = True in section 2 and rerun that cell first.
 USE_TE_GRAPHS = False  # Opt-in: True selects the Transformer Engine FP8 CUDA-graph showcase (RTX PRO 6000).
 OUTPUT_DIR = "output/det_coco2017_nano"
 EPOCHS = 40
@@ -4575,8 +4575,8 @@ NUM_WORKERS = min(os.cpu_count() or 2, 16)
 # Batch 128 saturated the measured RTX PRO 6000 BF16 baseline; FP8 graph memory/throughput needs validation.
 # Other GPUs: use the configuration table below.
 BATCH_SIZE = 128  # User-tune this for the available GPU; Transformer Engine evidence below uses synthetic batch 4 only.
-# FP8 uses Transformer Engine graphs. The compilation alternative enables Inductor graphs only at small batches.
-CUDA_GRAPHS = USE_TE_GRAPHS or BATCH_SIZE &lt;= 16
+# FP8 uses Transformer Engine graphs. The compilation alternative enables Inductor graphs only at small integer batches.
+CUDA_GRAPHS = USE_TE_GRAPHS or (isinstance(BATCH_SIZE, int) and BATCH_SIZE &lt;= 16)
 
 model = RFDETRNano(
     compile=not USE_TE_GRAPHS,
@@ -4693,13 +4693,7 @@ changing that shape raises.</p>
 <code>last.ckpt</code> is rewritten every epoch (the archive <code>checkpoint_&lt;epoch&gt;.ckpt</code> files follow <code>checkpoint_interval</code>,
 10 by default), so a disconnect costs at most the epoch in flight.</p>
 <h3 id="training-settings">Training settings<a class="anchor-link" href="#training-settings">¶</a></h3><ul>
-<li><strong><code>batch_size=128</code></strong> — throughput stops improving once the GPU is saturated: on the RTX PRO 6000, 128 and 288
-give the same images per second; on the L4, 32 and 64 do. Pick the batch that leaves memory headroom rather
-than the largest that fits. Two things to know when changing it: the default <code>lr=1e-4</code> was tuned around an
-effective batch of 16, and this notebook leans on cosine-plus-warmup rather than rescaling <code>lr</code> for the 8x
-larger batch — if you tune, the linear-scaling heuristic is the place to start. On a smaller GPU, reduce the
-integer batch size and adjust <code>grad_accum_steps</code> to preserve the desired effective batch; in bf16,
-<code>batch_size="auto"</code> also works and probes for the largest micro-batch that fits.</li>
+<li><strong><code>batch_size=128</code></strong> — throughput stops improving once the GPU is saturated: on the RTX PRO 6000, 128 and 288 give the same images per second; on the L4, 32 and 64 do. Pick the batch that leaves memory headroom rather than the largest that fits. Two things to know when changing it: the default <code>lr=1e-4</code> was tuned around an effective batch of 16, and this notebook leans on cosine-plus-warmup rather than rescaling <code>lr</code> for the 8x larger batch — if you tune, the linear-scaling heuristic is the place to start. On a smaller GPU, reduce the integer batch size and adjust <code>grad_accum_steps</code> to preserve the desired effective batch; in bf16, <code>BATCH_SIZE = "auto"</code> also works: it probes for the largest micro-batch that fits and picks its own <code>grad_accum_steps</code>. It leaves the Inductor graphs off and cannot be combined with <code>USE_TE_GRAPHS = True</code>, which needs an integer batch.</li>
 <li><strong><code>num_workers</code></strong> — the default is <code>2</code>, which is fine for the few-thousand-image datasets in the other
 cookbooks and far too low for COCO2017: 118k JPEGs have to be decoded and resized every epoch, and two worker
 processes cannot keep a modern GPU fed. But more is not simply better — on a 48-core host with this exact
@@ -4719,10 +4713,7 @@ from first step to last, so the mAP curve plateaus noisily with no final refinem
 from the run's own total step count, so it decays correctly no matter how many epochs or how large a batch the
 GPU ends up with, and the one-epoch linear warmup keeps the first steps stable.</li>
 </ul>
-<h3 id="compilation">Compilation<a class="anchor-link" href="#compilation">¶</a></h3><p><code>RFDETRNano(compile=True)</code> is worth 21 % per epoch on the RTX PRO 6000 and 27 % on an L4 at the same batch,
-precision and resolution. Epoch 0 pays the warm-up. Inductor's coalesce tiling analysis is disabled by the
-library at the compile call (torch 2.11 asserts on it and would silently fall back to eager for the whole
-forward), so no user-side flag is needed.</p>
+<h3 id="compilation">Compilation<a class="anchor-link" href="#compilation">¶</a></h3><p><code>RFDETRNano(compile=True)</code> was worth 21 % per epoch on the RTX PRO 6000 and 27 % on an L4 at the same batch, precision and resolution when this notebook was written, before release 1.11.0. Those runs predate the fused AdamW and EMA update added in 1.12.0, which RF-DETR selects only when compilation is on (single-GPU BF16 detection with EMA and without CUDA graphs, as in this recipe), so the gain on 1.13.1 was not measured again and can differ. Epoch 0 pays the warm-up. Inductor's coalesce tiling analysis is disabled by the library at the compile call (torch 2.11 asserts on it and would silently fall back to eager for the whole forward), so no user-side flag is needed.</p>
 <p><code>multi_scale=False</code> trains Nano at a fixed 384 px rather than the multi-scale ladder's 544 px top scale, which
 is the resolution every number above was measured at; it replaces the previous recipe's 544 px workload and may
 change accuracy.</p>
@@ -4771,20 +4762,8 @@ fixed-shape evidence, not an end-to-end COCO measurement. The one wall-clock kno
 <code>eval_interval=N</code> runs the 5,000-
 image COCO evaluation every N epochs instead of every epoch, at the cost of a coarser mAP curve in section 6; its
 saving was not measured for this recipe.</p>
-<h3 id="optional-transformer-engine-fp8-graphs">Optional: Transformer Engine FP8 graphs<a class="anchor-link" href="#optional-transformer-engine-fp8-graphs">¶</a></h3><p>Requires the <code>cuda</code> extra (Transformer Engine, Hopper/Ada/Blackwell, Linux x86-64), an integer <code>batch_size</code>, and
-<code>amp_dtype="fp8"</code>. Measured on Nano, FP8 changes throughput by +3 % per epoch on Blackwell and −11 % on an L4,
-and raises the memory ceiling to 320 from 288 (RTX PRO 6000) and to 72 from 64 (L4). Lightning warns at startup
-that 14 linear layers are not FP8-shaped; those are the per-layer classification heads and they run in bf16.
-Those ordinary-FP8 measurements exclude Transformer Engine graphs; they do not predict this combined route.
-The setup cell above installs <code>transformer-engine[pytorch]</code> through RF-DETR's <code>cuda</code> extra
-and builds its PyTorch extension: CUDA toolkit headers, cuDNN, and a compiler have to be present, Blackwell needs
-CUDA 12.8 or later, and the kernel has to be restarted afterwards. See the <a href="../learn/train/advanced.md#install-the-cuda-extra">advanced FP8 setup guide</a>.</p>
-<p>The install cell above uses RF-DETR's existing <code>cuda</code> extra for Transformer Engine and runs <code>pip check</code> after
-installing Jedi. The Transformer Engine-aware graph path was tested with Transformer Engine 2.19.0; no separate
-CUDA-core package or version override is required. Transformer Engine must match the CUDA toolkit, driver,
-cuDNN, and PyTorch ABI; package resolution alone is not compatibility evidence. Restart the kernel after
-installing compiled dependencies, set <code>USE_TE_GRAPHS = True</code>, and run the full 40-epoch
-training cell with <code>amp_dtype="fp8"</code> below.</p>
+<h3 id="optional-transformer-engine-fp8-graphs">Optional: Transformer Engine FP8 graphs<a class="anchor-link" href="#optional-transformer-engine-fp8-graphs">¶</a></h3><p>Requires the <code>cuda</code> extra (Transformer Engine, Hopper/Ada/Blackwell, Linux x86-64), an integer <code>batch_size</code>, and <code>amp_dtype="fp8"</code>. Measured on Nano, FP8 changes throughput by +3 % per epoch on Blackwell and −11 % on an L4, and raises the memory ceiling to 320 from 288 (RTX PRO 6000) and to 72 from 64 (L4). Lightning warns at startup that 14 linear layers are not FP8-shaped; those are the per-layer classification heads and they run in bf16. Those ordinary-FP8 measurements exclude Transformer Engine graphs; they do not predict this combined route. With <code>INSTALL_TRANSFORMER_ENGINE = True</code>, the setup cell installs <code>transformer-engine[pytorch]</code> through RF-DETR's <code>cuda</code> extra and builds its PyTorch extension: CUDA toolkit headers, cuDNN, and a compiler have to be present, Blackwell needs CUDA 12.8 or later, and the kernel has to be restarted afterwards. See the <a href="../learn/train/advanced.md#install-the-cuda-extra">advanced FP8 setup guide</a>.</p>
+<p>With that flag set, the install cell above takes Transformer Engine from RF-DETR's existing <code>cuda</code> extra; either way it runs <code>pip check</code> after installing Jedi. The Transformer Engine-aware graph path was tested with Transformer Engine 2.19.0; no separate CUDA-core package or version override is required. Transformer Engine must match the CUDA toolkit, driver, cuDNN, and PyTorch ABI; package resolution alone is not compatibility evidence. Restart the kernel after installing compiled dependencies, set <code>USE_TE_GRAPHS = True</code>, and run the full 40-epoch training cell with <code>amp_dtype="fp8"</code> below.</p>
 <p>This path is limited to single-GPU detection with <code>compile=False</code>, <code>grad_accum_steps=1</code>, <code>multi_scale=False</code>
 and <code>square_resize_div_64=True</code>; aspect-preserving batches with the last
 setting disabled stay eager. It captures one fixed batch/resolution signature; unsupported layouts
@@ -4972,7 +4951,7 @@ plt.close(map_figure)</div>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 8, 2026 22:59:43 UTC">2026-12-08 22:59:43</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 11, 2026 13:16:40 UTC">2026-12-11 13:16:40</span>
   </span>
 
     

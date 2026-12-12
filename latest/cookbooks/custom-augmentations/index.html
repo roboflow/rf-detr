@@ -99,7 +99,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-10-30T19:57:56">
+  <meta property="article:modified_time" content="2026-12-11T22:31:38">
   
   <script type="application/ld+json">
   {
@@ -114,7 +114,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-10-30T19:57:56",
+    "dateModified": "2026-12-11T22:31:38",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4124,7 +4124,7 @@ transformer-based detectors with inference speeds suitable for production.
 lets you control exactly how images are transformed during training, with bounding
 boxes and segmentation masks kept in sync automatically.  Four ready-made presets
 cover the most common scenarios out of the box.</li>
-<li><strong>Live progress bars and structured epoch logs</strong> — per-epoch rich / tqdm progress
+<li><strong>Live progress bars and structured epoch logs</strong> — per-epoch tqdm progress bars
 so you can monitor batch-level metrics without parsing raw log output.</li>
 </ol>
 <p>You will learn how to:</p>
@@ -4145,8 +4145,8 @@ so you can monitor batch-level metrics without parsing raw log output.</li>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="1-install-rf-detr-150">1. Install RF-DETR 1.5.0<a class="anchor-link" href="#1-install-rf-detr-150">¶</a></h2><p><code>rfdetr[train,augment]</code> includes the training dependencies and optional Albumentations integration used in
-this cookbook.  <code>supervision</code> handles visualization.</p>
+<h2 id="1-install-rf-detr-150">1. Install RF-DETR 1.5.0<a class="anchor-link" href="#1-install-rf-detr-150">¶</a></h2><p>In 1.5.0 the base <code>rfdetr</code> package already includes the training dependencies and the Albumentations integration
+used in this cookbook.  <code>supervision</code> handles visualization.</p>
 </div>
 </div>
 </div>
@@ -4169,9 +4169,9 @@ this cookbook.  <code>supervision</code> handles visualization.</p>
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="err">!</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="s2">"rfdetr[train,augment]==1.5.0"</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="o">%</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="s2">"rfdetr==1.5.0"</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-1">!pip install -q "rfdetr[train,augment]==1.5.0"</div>
+<div class="clipboard-copy-txt" id="cell-1">%pip install -q "rfdetr==1.5.0"</div>
 </div>
 </div>
 </div>
@@ -4248,7 +4248,7 @@ print(f"Data loader workers: {num_workers}")</div>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="3-download-coco-2017">3. Download COCO 2017<a class="anchor-link" href="#3-download-coco-2017">¶</a></h2><p>We use the official train/val splits — no manual splitting needed.</p>
+<h2 id="3-download-coco-2017">3. Download COCO 2017<a class="anchor-link" href="#3-download-coco-2017">¶</a></h2><p>We use the official train/val splits — no manual splitting needed. Each archive is extracted only if its SHA-256 matches.</p>
 <table>
 <thead>
 <tr>
@@ -4297,13 +4297,13 @@ print(f"Data loader workers: {num_workers}")</div>
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="err">!</span><span class="n">wget</span> <span class="o">-</span><span class="n">q</span> <span class="o">--</span><span class="n">show</span><span class="o">-</span><span class="n">progress</span> <span class="n">http</span><span class="p">:</span><span class="o">//</span><span class="n">images</span><span class="o">.</span><span class="n">cocodataset</span><span class="o">.</span><span class="n">org</span><span class="o">/</span><span class="n">zips</span><span class="o">/</span><span class="n">train2017</span><span class="o">.</span><span class="n">zip</span> <span class="o">-</span><span class="n">O</span> <span class="n">train2017</span><span class="o">.</span><span class="n">zip</span>
-<span class="err">!</span><span class="n">wget</span> <span class="o">-</span><span class="n">q</span> <span class="o">--</span><span class="n">show</span><span class="o">-</span><span class="n">progress</span> <span class="n">http</span><span class="p">:</span><span class="o">//</span><span class="n">images</span><span class="o">.</span><span class="n">cocodataset</span><span class="o">.</span><span class="n">org</span><span class="o">/</span><span class="n">zips</span><span class="o">/</span><span class="n">val2017</span><span class="o">.</span><span class="n">zip</span> <span class="o">-</span><span class="n">O</span> <span class="n">val2017</span><span class="o">.</span><span class="n">zip</span>
-<span class="err">!</span><span class="n">wget</span> <span class="o">-</span><span class="n">q</span> <span class="o">--</span><span class="n">show</span><span class="o">-</span><span class="n">progress</span> <span class="n">http</span><span class="p">:</span><span class="o">//</span><span class="n">images</span><span class="o">.</span><span class="n">cocodataset</span><span class="o">.</span><span class="n">org</span><span class="o">/</span><span class="n">annotations</span><span class="o">/</span><span class="n">annotations_trainval2017</span><span class="o">.</span><span class="n">zip</span> <span class="o">-</span><span class="n">O</span> <span class="n">annotations</span><span class="o">.</span><span class="n">zip</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="err">!</span><span class="n">wget</span> <span class="o">-</span><span class="n">q</span> <span class="o">--</span><span class="n">show</span><span class="o">-</span><span class="n">progress</span> <span class="n">https</span><span class="p">:</span><span class="o">//</span><span class="n">s3</span><span class="o">.</span><span class="n">amazonaws</span><span class="o">.</span><span class="n">com</span><span class="o">/</span><span class="n">images</span><span class="o">.</span><span class="n">cocodataset</span><span class="o">.</span><span class="n">org</span><span class="o">/</span><span class="n">zips</span><span class="o">/</span><span class="n">train2017</span><span class="o">.</span><span class="n">zip</span> <span class="o">-</span><span class="n">O</span> <span class="n">train2017</span><span class="o">.</span><span class="n">zip</span>
+<span class="err">!</span><span class="n">wget</span> <span class="o">-</span><span class="n">q</span> <span class="o">--</span><span class="n">show</span><span class="o">-</span><span class="n">progress</span> <span class="n">https</span><span class="p">:</span><span class="o">//</span><span class="n">s3</span><span class="o">.</span><span class="n">amazonaws</span><span class="o">.</span><span class="n">com</span><span class="o">/</span><span class="n">images</span><span class="o">.</span><span class="n">cocodataset</span><span class="o">.</span><span class="n">org</span><span class="o">/</span><span class="n">zips</span><span class="o">/</span><span class="n">val2017</span><span class="o">.</span><span class="n">zip</span> <span class="o">-</span><span class="n">O</span> <span class="n">val2017</span><span class="o">.</span><span class="n">zip</span>
+<span class="err">!</span><span class="n">wget</span> <span class="o">-</span><span class="n">q</span> <span class="o">--</span><span class="n">show</span><span class="o">-</span><span class="n">progress</span> <span class="n">https</span><span class="p">:</span><span class="o">//</span><span class="n">s3</span><span class="o">.</span><span class="n">amazonaws</span><span class="o">.</span><span class="n">com</span><span class="o">/</span><span class="n">images</span><span class="o">.</span><span class="n">cocodataset</span><span class="o">.</span><span class="n">org</span><span class="o">/</span><span class="n">annotations</span><span class="o">/</span><span class="n">annotations_trainval2017</span><span class="o">.</span><span class="n">zip</span> <span class="o">-</span><span class="n">O</span> <span class="n">annotations</span><span class="o">.</span><span class="n">zip</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-3">!wget -q --show-progress http://images.cocodataset.org/zips/train2017.zip -O train2017.zip
-!wget -q --show-progress http://images.cocodataset.org/zips/val2017.zip -O val2017.zip
-!wget -q --show-progress http://images.cocodataset.org/annotations/annotations_trainval2017.zip -O annotations.zip</div>
+<div class="clipboard-copy-txt" id="cell-3">!wget -q --show-progress https://s3.amazonaws.com/images.cocodataset.org/zips/train2017.zip -O train2017.zip
+!wget -q --show-progress https://s3.amazonaws.com/images.cocodataset.org/zips/val2017.zip -O val2017.zip
+!wget -q --show-progress https://s3.amazonaws.com/images.cocodataset.org/annotations/annotations_trainval2017.zip -O annotations.zip</div>
 </div>
 </div>
 </div>
@@ -4328,13 +4328,13 @@ print(f"Data loader workers: {num_workers}")</div>
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="err">!</span><span class="n">unzip</span> <span class="o">-</span><span class="n">q</span> <span class="n">train2017</span><span class="o">.</span><span class="n">zip</span>
-<span class="err">!</span><span class="n">unzip</span> <span class="o">-</span><span class="n">q</span> <span class="n">val2017</span><span class="o">.</span><span class="n">zip</span>
-<span class="err">!</span><span class="n">unzip</span> <span class="o">-</span><span class="n">q</span> <span class="n">annotations</span><span class="o">.</span><span class="n">zip</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="err">!</span><span class="n">echo</span> <span class="s2">"69a8bb58ea5f8f99d24875f21416de2e9ded3178e903f1f7603e283b9e06d929  train2017.zip"</span> <span class="o">|</span> <span class="n">sha256sum</span> <span class="o">-</span><span class="n">c</span> <span class="o">-</span> <span class="o">&amp;&amp;</span> <span class="n">unzip</span> <span class="o">-</span><span class="n">q</span> <span class="n">train2017</span><span class="o">.</span><span class="n">zip</span>
+<span class="err">!</span><span class="n">echo</span> <span class="s2">"4f7e2ccb2866ec5041993c9cf2a952bbed69647b115d0f74da7ce8f4bef82f05  val2017.zip"</span> <span class="o">|</span> <span class="n">sha256sum</span> <span class="o">-</span><span class="n">c</span> <span class="o">-</span> <span class="o">&amp;&amp;</span> <span class="n">unzip</span> <span class="o">-</span><span class="n">q</span> <span class="n">val2017</span><span class="o">.</span><span class="n">zip</span>
+<span class="err">!</span><span class="n">echo</span> <span class="s2">"113a836d90195ee1f884e704da6304dfaaecff1f023f49b6ca93c4aaae470268  annotations.zip"</span> <span class="o">|</span> <span class="n">sha256sum</span> <span class="o">-</span><span class="n">c</span> <span class="o">-</span> <span class="o">&amp;&amp;</span> <span class="n">unzip</span> <span class="o">-</span><span class="n">q</span> <span class="n">annotations</span><span class="o">.</span><span class="n">zip</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-4">!unzip -q train2017.zip
-!unzip -q val2017.zip
-!unzip -q annotations.zip</div>
+<div class="clipboard-copy-txt" id="cell-4">!echo "69a8bb58ea5f8f99d24875f21416de2e9ded3178e903f1f7603e283b9e06d929  train2017.zip" | sha256sum -c - &amp;&amp; unzip -q train2017.zip
+!echo "4f7e2ccb2866ec5041993c9cf2a952bbed69647b115d0f74da7ce8f4bef82f05  val2017.zip" | sha256sum -c - &amp;&amp; unzip -q val2017.zip
+!echo "113a836d90195ee1f884e704da6304dfaaecff1f023f49b6ca93c4aaae470268  annotations.zip" | sha256sum -c - &amp;&amp; unzip -q annotations.zip</div>
 </div>
 </div>
 </div>
@@ -4449,8 +4449,8 @@ inspect, merge, or extend them like any other dict.</p>
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">rfdetr.datasets.aug_configs</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">aug_config</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.datasets.aug_configs</span><span class="w"> </span><span class="kn">import</span> <span class="n">AUG_AGGRESSIVE</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">rfdetr.datasets.aug_config</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">aug_config</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.datasets.aug_config</span><span class="w"> </span><span class="kn">import</span> <span class="n">AUG_AGGRESSIVE</span>
 
 <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"AUG_CONSERVATIVE"</span><span class="p">,</span> <span class="s2">"AUG_AGGRESSIVE"</span><span class="p">,</span> <span class="s2">"AUG_AERIAL"</span><span class="p">,</span> <span class="s2">"AUG_INDUSTRIAL"</span><span class="p">):</span>
     <span class="n">preset</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">aug_config</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span>
@@ -4458,8 +4458,8 @@ inspect, merge, or extend them like any other dict.</p>
     <span class="k">for</span> <span class="n">transform</span><span class="p">,</span> <span class="n">params</span> <span class="ow">in</span> <span class="n">preset</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
         <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  </span><span class="si">{</span><span class="n">transform</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">params</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-6">import rfdetr.datasets.aug_configs as aug_config
-from rfdetr.datasets.aug_configs import AUG_AGGRESSIVE
+<div class="clipboard-copy-txt" id="cell-6">import rfdetr.datasets.aug_config as aug_config
+from rfdetr.datasets.aug_config import AUG_AGGRESSIVE
 
 for name in ("AUG_CONSERVATIVE", "AUG_AGGRESSIVE", "AUG_AERIAL", "AUG_INDUSTRIAL"):
     preset = getattr(aug_config, name)
@@ -4517,7 +4517,8 @@ flipped labels or extreme colour shifts before committing to a full training run
 <span class="n">OUTPUT_DIR</span> <span class="o">=</span> <span class="s2">"output"</span>
 <span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="n">OUTPUT_DIR</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 
-<span class="n">model</span> <span class="o">=</span> <span class="n">RFDETRNano</span><span class="p">()</span>
+<span class="c1"># `predict()` uses the device the model was built on, so build it on the one training uses.</span>
+<span class="n">model</span> <span class="o">=</span> <span class="n">RFDETRNano</span><span class="p">(</span><span class="n">device</span><span class="o">=</span><span class="n">device</span><span class="p">)</span>
 <span class="n">model</span><span class="o">.</span><span class="n">train</span><span class="p">(</span>
     <span class="n">dataset_dir</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">DATASET_DIR</span><span class="p">),</span>
     <span class="n">epochs</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>  <span class="c1"># one epoch is enough to generate the grids</span>
@@ -4538,7 +4539,8 @@ DATASET_DIR = "coco_demo"
 OUTPUT_DIR = "output"
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
-model = RFDETRNano()
+# `predict()` uses the device the model was built on, so build it on the one training uses.
+model = RFDETRNano(device=device)
 model.train(
     dataset_dir=str(DATASET_DIR),
     epochs=1,  # one epoch is enough to generate the grids
@@ -4588,6 +4590,7 @@ model.train(
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
 
 <span class="o">%</span><span class="n">matplotlib</span> <span class="n">inline</span>
+<span class="o">%</span><span class="n">config</span> <span class="n">InlineBackend</span><span class="o">.</span><span class="n">close_figures</span> <span class="o">=</span> <span class="kc">True</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">matplotlib.image</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">mpimg</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">matplotlib.pyplot</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">plt</span>
@@ -4602,11 +4605,11 @@ model.train(
         <span class="n">ax</span><span class="o">.</span><span class="n">set_title</span><span class="p">(</span><span class="n">grid_path</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
         <span class="n">ax</span><span class="o">.</span><span class="n">axis</span><span class="p">(</span><span class="s2">"off"</span><span class="p">)</span>
     <span class="n">plt</span><span class="o">.</span><span class="n">tight_layout</span><span class="p">()</span>
-    <span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-8">from pathlib import Path
 
 %matplotlib inline
+%config InlineBackend.close_figures = True
 
 import matplotlib.image as mpimg
 import matplotlib.pyplot as plt
@@ -4620,8 +4623,7 @@ if grids:
         ax.imshow(mpimg.imread(grid_path))
         ax.set_title(grid_path.name)
         ax.axis("off")
-    plt.tight_layout()
-    plt.show()</div>
+    plt.tight_layout()</div>
 </div>
 </div>
 </div>
@@ -4713,11 +4715,10 @@ for transform, params in AUG_CONFIG.items():
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h2 id="7-train-with-augmentations">7. Train with augmentations<a class="anchor-link" href="#7-train-with-augmentations">¶</a></h2><p>Run a full training pass with the augmentation config chosen above.  The
-<code>progress_bar="rich"</code> setting activates per-epoch live progress bars — a batch
+<code>progress_bar=True</code> setting activates per-epoch live progress bars — a batch
 counter, loss, and learning rate are updated in real time.  Structured metric
 tables are printed at the end of each epoch.</p>
-<p><code>aug_config</code> accepts any dict of Albumentations transforms, including the
-<code>AUG_CONFIG</code> defined above.  Passing <code>{}</code> disables all augmentations.</p>
+<p>Pass the <code>AUG_CONFIG</code> dictionary you chose above to <code>aug_config</code>. Option D (<code>aug_config={}</code>) disables the augmentation stack, including the default horizontal flip. The resize pipeline can still crop images at random. To disable that crop too, pass <code>scale_jitter=False</code> to <code>model.train()</code>.</p>
 </div>
 </div>
 </div>
@@ -4740,7 +4741,7 @@ tables are printed at the end of each epoch.</p>
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">model</span> <span class="o">=</span> <span class="n">RFDETRNano</span><span class="p">()</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">model</span> <span class="o">=</span> <span class="n">RFDETRNano</span><span class="p">(</span><span class="n">device</span><span class="o">=</span><span class="n">device</span><span class="p">)</span>
 <span class="n">model</span><span class="o">.</span><span class="n">train</span><span class="p">(</span>
     <span class="n">dataset_dir</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">DATASET_DIR</span><span class="p">),</span>
     <span class="n">epochs</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
@@ -4749,11 +4750,11 @@ tables are printed at the end of each epoch.</p>
     <span class="n">output_dir</span><span class="o">=</span><span class="n">OUTPUT_DIR</span><span class="p">,</span>
     <span class="n">device</span><span class="o">=</span><span class="n">device</span><span class="p">,</span>
     <span class="n">num_workers</span><span class="o">=</span><span class="n">num_workers</span><span class="p">,</span>
-    <span class="n">progress_bar</span><span class="o">=</span><span class="s2">"rich"</span><span class="p">,</span>
+    <span class="n">progress_bar</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
     <span class="n">run_test</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
 <span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-10">model = RFDETRNano()
+<div class="clipboard-copy-txt" id="cell-10">model = RFDETRNano(device=device)
 model.train(
     dataset_dir=str(DATASET_DIR),
     epochs=2,
@@ -4762,7 +4763,7 @@ model.train(
     output_dir=OUTPUT_DIR,
     device=device,
     num_workers=num_workers,
-    progress_bar="rich",
+    progress_bar=True,
     run_test=False,
 )</div>
 </div>
@@ -4777,7 +4778,7 @@ model.train(
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="8-run-inference">8. Run inference<a class="anchor-link" href="#8-run-inference">¶</a></h2><p>Load a sample image and run <code>model.inference().predict()</code>.  The method returns a
+<h2 id="8-run-inference">8. Run inference<a class="anchor-link" href="#8-run-inference">¶</a></h2><p>Load a sample image and run <code>model.predict()</code>.  The method returns a
 <code>supervision.Detections</code> object, which makes it straightforward to draw
 bounding boxes and labels with the <code>supervision</code> annotators.</p>
 </div>
@@ -4805,15 +4806,14 @@ bounding boxes and labels with the <code>supervision</code> annotators.</p>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">requests</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">PIL</span><span class="w"> </span><span class="kn">import</span> <span class="n">Image</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.util.coco_classes</span><span class="w"> </span><span class="kn">import</span> <span class="n">COCO_CLASSES</span>
 
 <span class="n">image_url</span> <span class="o">=</span> <span class="s2">"https://media.roboflow.com/dog.jpg"</span>
 <span class="n">image</span> <span class="o">=</span> <span class="n">Image</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">requests</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">image_url</span><span class="p">,</span> <span class="n">stream</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">raw</span><span class="p">)</span>
 
-<span class="n">predictor</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">inference</span><span class="p">(</span><span class="nb">compile</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-<span class="n">detections</span> <span class="o">=</span> <span class="n">predictor</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="n">image</span><span class="p">,</span> <span class="n">threshold</span><span class="o">=</span><span class="mf">0.5</span><span class="p">)</span>
+<span class="n">detections</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="n">image</span><span class="p">,</span> <span class="n">threshold</span><span class="o">=</span><span class="mf">0.5</span><span class="p">)</span>
 
-<span class="n">labels</span> <span class="o">=</span> <span class="p">[</span><span class="n">COCO_CLASSES</span><span class="p">[</span><span class="n">class_id</span><span class="p">]</span> <span class="k">for</span> <span class="n">class_id</span> <span class="ow">in</span> <span class="n">detections</span><span class="o">.</span><span class="n">class_id</span><span class="p">]</span>
+<span class="c1"># Predicted class ids start at 0, while `model.class_names` is keyed from 1.</span>
+<span class="n">labels</span> <span class="o">=</span> <span class="p">[</span><span class="n">model</span><span class="o">.</span><span class="n">class_names</span><span class="p">[</span><span class="n">class_id</span> <span class="o">+</span> <span class="mi">1</span><span class="p">]</span> <span class="k">for</span> <span class="n">class_id</span> <span class="ow">in</span> <span class="n">detections</span><span class="o">.</span><span class="n">class_id</span><span class="p">]</span>
 <span class="n">annotated</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">BoxAnnotator</span><span class="p">()</span><span class="o">.</span><span class="n">annotate</span><span class="p">(</span><span class="n">image</span><span class="o">.</span><span class="n">copy</span><span class="p">(),</span> <span class="n">detections</span><span class="p">)</span>
 <span class="n">annotated</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">LabelAnnotator</span><span class="p">()</span><span class="o">.</span><span class="n">annotate</span><span class="p">(</span><span class="n">annotated</span><span class="p">,</span> <span class="n">detections</span><span class="p">,</span> <span class="n">labels</span><span class="p">)</span>
 <span class="n">sv</span><span class="o">.</span><span class="n">plot_image</span><span class="p">(</span><span class="n">annotated</span><span class="p">)</span>
@@ -4821,15 +4821,14 @@ bounding boxes and labels with the <code>supervision</code> annotators.</p>
 <div class="clipboard-copy-txt" id="cell-11">import requests
 import supervision as sv
 from PIL import Image
-from rfdetr.util.coco_classes import COCO_CLASSES
 
 image_url = "https://media.roboflow.com/dog.jpg"
 image = Image.open(requests.get(image_url, stream=True).raw)
 
-predictor = model.inference(compile=False)
-detections = predictor.predict(image, threshold=0.5)
+detections = model.predict(image, threshold=0.5)
 
-labels = [COCO_CLASSES[class_id] for class_id in detections.class_id]
+# Predicted class ids start at 0, while `model.class_names` is keyed from 1.
+labels = [model.class_names[class_id + 1] for class_id in detections.class_id]
 annotated = sv.BoxAnnotator().annotate(image.copy(), detections)
 annotated = sv.LabelAnnotator().annotate(annotated, detections, labels)
 sv.plot_image(annotated)</div>
@@ -4852,7 +4851,7 @@ through live inspection to a full training run.  From here:</p>
 <li><a href="https://rfdetr.roboflow.com/1.5.0/learn/train/advanced/">Advanced training options</a> — EMA, gradient accumulation, learning rate schedules</li>
 <li><a href="https://rfdetr.roboflow.com/1.5.0/learn/train/loggers/">Logger integrations (ClearML, MLflow, W&amp;B)</a> — experiment tracking</li>
 <li><a href="https://rfdetr.roboflow.com/1.5.0/learn/export/">Export your model</a> — ONNX, TensorRT, CoreML</li>
-<li><a href="https://colab.research.google.com/github/roboflow/rf-detr/blob/develop/notebooks/release-demo_1-6.ipynb">RF-DETR 1.6.0 notebook</a> — PyTorch Lightning building blocks</li>
+<li><a href="https://colab.research.google.com/github/roboflow/rf-detr/blob/develop/docs/cookbooks/pytorch-lightning.ipynb">RF-DETR 1.6.0 notebook</a> — PyTorch Lightning building blocks</li>
 </ul>
 </div>
 </div>
@@ -4885,7 +4884,7 @@ through live inspection to a full training run.  From here:</p>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="October 30, 2026 19:57:56 UTC">2026-10-30 19:57:56</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 11, 2026 22:31:38 UTC">2026-12-11 22:31:38</span>
   </span>
 
     

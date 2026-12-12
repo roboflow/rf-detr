@@ -99,7 +99,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-03T12:26:23">
+  <meta property="article:modified_time" content="2026-12-09T22:35:12">
   
   <script type="application/ld+json">
   {
@@ -114,7 +114,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-03T12:26:23",
+    "dateModified": "2026-12-09T22:35:12",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4144,9 +4144,9 @@ for the dataset download. A GPU is recommended; this small dataset also runs on 
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="err">!</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="s2">"rfdetr[train]&gt;=1.9.0"</span> <span class="n">roboflow</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="o">%</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="s2">"rfdetr[train]&gt;=1.9.0"</span> <span class="n">roboflow</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-1">!pip install -q "rfdetr[train]&gt;=1.9.0" roboflow</div>
+<div class="clipboard-copy-txt" id="cell-1">%pip install -q "rfdetr[train]&gt;=1.9.0" roboflow</div>
 </div>
 </div>
 </div>
@@ -4236,6 +4236,8 @@ from rfdetr.utilities.reproducibility import seed_all</div>
 
 <span class="n">SEED</span> <span class="o">=</span> <span class="mi">7</span>
 <span class="n">EPOCHS</span> <span class="o">=</span> <span class="mi">20</span>
+<span class="c1"># The warmup ramp steps at the scheduler's per-epoch cadence, so it needs at least 2 epochs; RF-DETR skips a shorter one.</span>
+<span class="n">WARMUP_EPOCHS</span> <span class="o">=</span> <span class="mi">2</span>
 <span class="n">BATCH_SIZE</span> <span class="o">=</span> <span class="mi">8</span>
 <span class="n">GRAD_ACCUM_STEPS</span> <span class="o">=</span> <span class="mi">2</span>
 <span class="n">NUM_WORKERS</span> <span class="o">=</span> <span class="mi">8</span>
@@ -4261,6 +4263,8 @@ OUTPUT_DIR = PROJECT_ROOT / "output" / "custom_optimizer_scheduler"
 
 SEED = 7
 EPOCHS = 20
+# The warmup ramp steps at the scheduler's per-epoch cadence, so it needs at least 2 epochs; RF-DETR skips a shorter one.
+WARMUP_EPOCHS = 2
 BATCH_SIZE = 8
 GRAD_ACCUM_STEPS = 2
 NUM_WORKERS = 8
@@ -4447,10 +4451,8 @@ print(f"num_classes={NUM_CLASSES}")</div>
 <li><strong>Optimizer</strong> — <code>"torch.optim.AdamW"</code>. In explicit-path mode RF-DETR builds the class from its own
 parameter groups (which already carry the per-group <code>lr</code> / <code>lr_encoder</code>) plus <code>optimizer_kwargs</code> only;
 it injects no <code>lr</code> or <code>weight_decay</code>, so anything the optimizer needs goes in <code>optimizer_kwargs</code>.</li>
-<li><strong>Scheduler</strong> — <code>"torch.optim.lr_scheduler.CosineAnnealingLR"</code> with <code>T_max=EPOCHS</code>, stepped once per
-epoch (<code>lr_scheduler_interval="epoch"</code>). RF-DETR injects no <code>T_max</code>, so it is passed explicitly.</li>
-<li><strong>Warmup</strong> — with <code>warmup_epochs &gt; 0</code>, an explicit scheduler is automatically prepended with a linear
-warmup ramp via <code>SequentialLR</code> (managed presets bake warmup into their own schedule instead).</li>
+<li><strong>Scheduler</strong> — <code>"torch.optim.lr_scheduler.CosineAnnealingLR"</code> with <code>T_max=EPOCHS - WARMUP_EPOCHS</code>, the epochs left after warmup (all <code>EPOCHS</code> when the warmup is skipped), stepped once per epoch (<code>lr_scheduler_interval="epoch"</code>). RF-DETR injects no <code>T_max</code>, so it is passed explicitly.</li>
+<li><strong>Warmup</strong> — with <code>warmup_epochs &gt; 0</code>, an explicit scheduler is automatically prepended with a linear warmup ramp via <code>SequentialLR</code> (managed presets bake warmup into their own schedule instead). The ramp steps at the scheduler's cadence, so with per-epoch stepping it needs <code>warmup_epochs</code> above 1: RF-DETR warns and skips a warmup of one epoch or less, which is why this run uses <code>WARMUP_EPOCHS = 2</code>.</li>
 </ul>
 <p>Two alternative ways to express the same intent (uncomment to try):</p>
 <div class="highlight"><pre><span></span><span class="c1"># Managed short name — RF-DETR injects lr / weight_decay for you:</span>
@@ -4500,13 +4502,14 @@ warmup ramp via <code>SequentialLR</code> (managed presets bake warmup into thei
     <span class="n">num_workers</span><span class="o">=</span><span class="n">NUM_WORKERS</span><span class="p">,</span>
     <span class="n">lr</span><span class="o">=</span><span class="n">LR</span><span class="p">,</span>
     <span class="n">lr_encoder</span><span class="o">=</span><span class="n">LR_ENCODER</span><span class="p">,</span>
-    <span class="n">warmup_epochs</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
+    <span class="n">warmup_epochs</span><span class="o">=</span><span class="n">WARMUP_EPOCHS</span><span class="p">,</span>
     <span class="c1"># --- custom optimizer (explicit import path) ---</span>
     <span class="n">optimizer</span><span class="o">=</span><span class="s2">"torch.optim.AdamW"</span><span class="p">,</span>
     <span class="n">optimizer_kwargs</span><span class="o">=</span><span class="p">{</span><span class="s2">"betas"</span><span class="p">:</span> <span class="p">(</span><span class="mf">0.9</span><span class="p">,</span> <span class="mf">0.999</span><span class="p">),</span> <span class="s2">"weight_decay"</span><span class="p">:</span> <span class="mf">1e-4</span><span class="p">},</span>
     <span class="c1"># --- custom LR scheduler (explicit import path) ---</span>
     <span class="n">lr_scheduler</span><span class="o">=</span><span class="s2">"torch.optim.lr_scheduler.CosineAnnealingLR"</span><span class="p">,</span>
-    <span class="n">lr_scheduler_kwargs</span><span class="o">=</span><span class="p">{</span><span class="s2">"T_max"</span><span class="p">:</span> <span class="n">EPOCHS</span><span class="p">},</span>
+    <span class="c1"># The cosine spans the epochs after warmup, or all of them when a warmup under 2 epochs is skipped.</span>
+    <span class="n">lr_scheduler_kwargs</span><span class="o">=</span><span class="p">{</span><span class="s2">"T_max"</span><span class="p">:</span> <span class="n">EPOCHS</span> <span class="o">-</span> <span class="n">WARMUP_EPOCHS</span> <span class="k">if</span> <span class="n">WARMUP_EPOCHS</span> <span class="o">&gt;=</span> <span class="mi">2</span> <span class="k">else</span> <span class="n">EPOCHS</span><span class="p">},</span>
     <span class="n">lr_scheduler_interval</span><span class="o">=</span><span class="s2">"epoch"</span><span class="p">,</span>
     <span class="n">use_ema</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
     <span class="n">run_test</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
@@ -4541,13 +4544,14 @@ train_config = TrainConfig(
     num_workers=NUM_WORKERS,
     lr=LR,
     lr_encoder=LR_ENCODER,
-    warmup_epochs=1,
+    warmup_epochs=WARMUP_EPOCHS,
     # --- custom optimizer (explicit import path) ---
     optimizer="torch.optim.AdamW",
     optimizer_kwargs={"betas": (0.9, 0.999), "weight_decay": 1e-4},
     # --- custom LR scheduler (explicit import path) ---
     lr_scheduler="torch.optim.lr_scheduler.CosineAnnealingLR",
-    lr_scheduler_kwargs={"T_max": EPOCHS},
+    # The cosine spans the epochs after warmup, or all of them when a warmup under 2 epochs is skipped.
+    lr_scheduler_kwargs={"T_max": EPOCHS - WARMUP_EPOCHS if WARMUP_EPOCHS &gt;= 2 else EPOCHS},
     lr_scheduler_interval="epoch",
     use_ema=False,
     run_test=False,
@@ -4617,9 +4621,7 @@ effect; scale <code>EPOCHS</code> up for a real run.</p>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="5-verify-the-swap-took-effect">5 - Verify the swap took effect<a class="anchor-link" href="#5-verify-the-swap-took-effect">¶</a></h2><p>After <code>fit</code>, PyTorch Lightning exposes the objects it actually trained with. Confirm the custom optimizer
-and scheduler were selected: an <code>AdamW</code> optimizer and a <code>SequentialLR</code> (the outer wrapper is the automatic
-linear-warmup prepended because <code>warmup_epochs &gt; 0</code>; its second phase is the <code>CosineAnnealingLR</code>).</p>
+<h2 id="5-verify-the-swap-took-effect">5 - Verify the swap took effect<a class="anchor-link" href="#5-verify-the-swap-took-effect">¶</a></h2><p>After <code>fit</code>, PyTorch Lightning exposes the objects it actually trained with. Confirm the custom optimizer and scheduler were selected: an <code>AdamW</code> optimizer and a <code>SequentialLR</code> (the outer wrapper is the automatic linear warmup prepended because <code>WARMUP_EPOCHS = 2</code>; its second phase is the <code>CosineAnnealingLR</code>). With <code>WARMUP_EPOCHS = 1</code> the warmup would be skipped with a warning, the configuration cell would set <code>T_max=EPOCHS</code>, and this cell would report the bare <code>CosineAnnealingLR</code>.</p>
 </div>
 </div>
 </div>
@@ -4704,7 +4706,7 @@ print(f"param_group_lrs = {[round(g['lr'], 6) for g in _optimizer.param_groups]}
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 3, 2026 12:26:23 UTC">2026-12-03 12:26:23</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 9, 2026 22:35:12 UTC">2026-12-09 22:35:12</span>
   </span>
 
     

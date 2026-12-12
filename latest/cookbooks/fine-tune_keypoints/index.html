@@ -99,7 +99,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-08T22:59:43">
+  <meta property="article:modified_time" content="2026-12-09T22:35:12">
   
   <script type="application/ld+json">
   {
@@ -114,7 +114,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-08T22:59:43",
+    "dateModified": "2026-12-09T22:35:12",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4207,9 +4207,9 @@ optional uncertainty ellipses.</p>
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="err">!</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="s2">"rfdetr[train,visual]==1.13.1"</span> <span class="n">roboflow</span> <span class="n">pandas</span> <span class="n">seaborn</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="o">%</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="s2">"rfdetr[train,visual]==1.13.1"</span> <span class="n">roboflow</span> <span class="n">pandas</span> <span class="n">seaborn</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-1">!pip install -q "rfdetr[train,visual]==1.13.1" roboflow pandas seaborn</div>
+<div class="clipboard-copy-txt" id="cell-1">%pip install -q "rfdetr[train,visual]==1.13.1" roboflow pandas seaborn</div>
 </div>
 </div>
 </div>
@@ -4256,6 +4256,7 @@ optional uncertainty ellipses.</p>
 <span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.datasets._keypoint_schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">infer_coco_keypoint_schema</span><span class="p">,</span> <span class="n">infer_yolo_keypoint_schema</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.training</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRDataModule</span><span class="p">,</span> <span class="n">RFDETRModelModule</span><span class="p">,</span> <span class="n">build_trainer</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.training.callbacks.best_model</span><span class="w"> </span><span class="kn">import</span> <span class="n">_save_final_checkpoint</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.utilities.exif</span><span class="w"> </span><span class="kn">import</span> <span class="n">exif_orientation</span><span class="p">,</span> <span class="n">upright_image</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.utilities.files</span><span class="w"> </span><span class="kn">import</span> <span class="n">_find_images</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.utilities.reproducibility</span><span class="w"> </span><span class="kn">import</span> <span class="n">seed_all</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.visualize.keypoints</span><span class="w"> </span><span class="kn">import</span> <span class="n">_key_points_for_display</span><span class="p">,</span> <span class="n">_keypoint_prediction_records</span>
@@ -4283,6 +4284,7 @@ from rfdetr.config import KeypointTrainConfig
 from rfdetr.datasets._keypoint_schema import infer_coco_keypoint_schema, infer_yolo_keypoint_schema
 from rfdetr.training import RFDETRDataModule, RFDETRModelModule, build_trainer
 from rfdetr.training.callbacks.best_model import _save_final_checkpoint
+from rfdetr.utilities.exif import exif_orientation, upright_image
 from rfdetr.utilities.files import _find_images
 from rfdetr.utilities.reproducibility import seed_all
 from rfdetr.visualize.keypoints import _key_points_for_display, _keypoint_prediction_records
@@ -4997,7 +4999,7 @@ else:
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="3-configure-training">3 - Configure training<a class="anchor-link" href="#3-configure-training">¶</a></h2><p><code>KeypointTrainConfig</code> centralises every hyperparameter the training loop needs. A few fields are worth understanding before you customise them for your own dataset. <code>lr</code> and <code>lr_encoder</code> are usually set to the same value for fine-tuning; if you notice the backbone overfitting early you can halve <code>lr_encoder</code> to protect the pre-trained features while the detection head continues to adapt. <code>grad_accum_steps=2</code> means gradients are accumulated over two mini-batches before a weight update, which effectively doubles the batch size without requiring extra GPU memory — useful on smaller GPUs. <code>use_ema=False</code> keeps the demo fast; for a production run you can set this to <code>True</code> to maintain an exponential moving average of weights, which often improves final accuracy by a few tenths of a mAP point. <code>multi_scale=False</code> and <code>expanded_scales=False</code> disable the multi-resolution augmentation that RF-DETR uses during pre-training; turning them off shortens epoch time significantly and is fine for most fine-tuning runs. The <code>notes</code> dict is stored in the checkpoint alongside the weights, giving you a lightweight experiment log that travels with the model file.</p>
+<h2 id="3-configure-training">3 - Configure training<a class="anchor-link" href="#3-configure-training">¶</a></h2><p><code>KeypointTrainConfig</code> centralises every hyperparameter the training loop needs. A few fields are worth understanding before you customise them for your own dataset. <code>lr</code> and <code>lr_encoder</code> are usually set to the same value for fine-tuning; if you notice the backbone overfitting early you can halve <code>lr_encoder</code> to protect the pre-trained features while the detection head continues to adapt. <code>grad_accum_steps=2</code> means gradients are accumulated over two mini-batches before a weight update, which effectively doubles the batch size without requiring extra GPU memory — useful on smaller GPUs. <code>use_ema=False</code> keeps the demo fast; for a production run you can set this to <code>True</code> to maintain an exponential moving average of weights, which often improves final accuracy by a few tenths of a mAP point; with EMA on and the default <code>eval_base_model=False</code>, the validation cell in section 7 scores the trainer's averaged copy of the final weights instead of the best checkpoint (see the note there). <code>multi_scale=False</code> and <code>expanded_scales=False</code> disable the multi-resolution augmentation that RF-DETR uses during pre-training; turning them off shortens epoch time significantly and is fine for most fine-tuning runs. The <code>notes</code> dict is stored in the checkpoint alongside the weights, giving you a lightweight experiment log that travels with the model file.</p>
 </div>
 </div>
 </div>
@@ -5206,10 +5208,20 @@ plt.close(sample_figure)</div>
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="n">trainer</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">datamodule</span><span class="o">=</span><span class="n">datamodule</span><span class="p">,</span> <span class="n">ckpt_path</span><span class="o">=</span><span class="n">train_config</span><span class="o">.</span><span class="n">resume</span> <span class="ow">or</span> <span class="kc">None</span><span class="p">)</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="c1"># BestModelCallback writes checkpoint_best_total.pth only when fit finishes, so remove one left by an earlier run,</span>
+<span class="c1"># unless this run resumes from it.</span>
+<span class="n">best_total_path</span> <span class="o">=</span> <span class="n">OUTPUT_DIR</span> <span class="o">/</span> <span class="s2">"checkpoint_best_total.pth"</span>
+<span class="k">if</span> <span class="ow">not</span> <span class="n">train_config</span><span class="o">.</span><span class="n">resume</span> <span class="ow">or</span> <span class="n">Path</span><span class="p">(</span><span class="n">train_config</span><span class="o">.</span><span class="n">resume</span><span class="p">)</span><span class="o">.</span><span class="n">resolve</span><span class="p">()</span> <span class="o">!=</span> <span class="n">best_total_path</span><span class="o">.</span><span class="n">resolve</span><span class="p">():</span>
+    <span class="n">best_total_path</span><span class="o">.</span><span class="n">unlink</span><span class="p">(</span><span class="n">missing_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">trainer</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">datamodule</span><span class="o">=</span><span class="n">datamodule</span><span class="p">,</span> <span class="n">ckpt_path</span><span class="o">=</span><span class="n">train_config</span><span class="o">.</span><span class="n">resume</span> <span class="ow">or</span> <span class="kc">None</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"output_dir=</span><span class="si">{</span><span class="n">OUTPUT_DIR</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-12">trainer.fit(model, datamodule=datamodule, ckpt_path=train_config.resume or None)
+<div class="clipboard-copy-txt" id="cell-12"># BestModelCallback writes checkpoint_best_total.pth only when fit finishes, so remove one left by an earlier run,
+# unless this run resumes from it.
+best_total_path = OUTPUT_DIR / "checkpoint_best_total.pth"
+if not train_config.resume or Path(train_config.resume).resolve() != best_total_path.resolve():
+    best_total_path.unlink(missing_ok=True)
+trainer.fit(model, datamodule=datamodule, ckpt_path=train_config.resume or None)
 print(f"output_dir={OUTPUT_DIR}")</div>
 </div>
 </div>
@@ -5267,8 +5279,8 @@ print(f"saved_checkpoint_model={final_checkpoint}")</div>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="7-validate-metrics">7 - Validate metrics<a class="anchor-link" href="#7-validate-metrics">¶</a></h2><p>The validation pass that runs at the end of every training epoch uses the best weights seen so far and applies augmentation. This cell runs a clean post-training validation: no augmentation, the best checkpoint loaded from <code>checkpoint_best_total.pth</code> written by <code>BestModelCallback</code>, and results serialised to JSON for downstream comparison. Two metrics are most important to inspect here. <code>bbox/map</code> is the standard COCO bounding-box mAP at IoU 0.50:0.95 — it tells you how reliably the detector finds and bounds each object. <code>keypoint/oks</code> is the OKS-based mAP — it measures how precisely the model places each joint within the detected bounding boxes. A model can have a high <code>bbox/map</code> but a low <code>keypoint/oks</code> if it finds objects well but struggles to localise their joints; addressing that usually means more labelled data or tighter OKS sigmas.</p>
-<p><strong>Note:</strong> <code>checkpoint_best_total.pth</code> is written after the first completed validation epoch. If training was interrupted before any epoch finished, this file will not exist and the cell below will raise <code>FileNotFoundError</code>.</p>
+<h2 id="7-validate-metrics">7 - Validate metrics<a class="anchor-link" href="#7-validate-metrics">¶</a></h2><p>The validation pass at the end of each training epoch scores the weights of that epoch (their moving average when <code>use_ema=True</code>, unless <code>eval_base_model=True</code>); neither it nor this cell applies augmentation. This cell scores the best checkpoint after training: it loads <code>checkpoint_best_total.pth</code>, written by <code>BestModelCallback</code>, and serialises the results to JSON for downstream comparison. Two metrics are most important to inspect here. <code>bbox/map</code> is the standard COCO bounding-box mAP at IoU 0.50:0.95 — it tells you how reliably the detector finds and bounds each object. <code>keypoint/oks</code> is the OKS-based mAP — it measures how precisely the model places each joint within the detected bounding boxes. A model can have a high <code>bbox/map</code> but a low <code>keypoint/oks</code> if it finds objects well but struggles to localise their joints; addressing that usually means more labelled data or tighter OKS sigmas.</p>
+<p><strong>Note:</strong> <code>BestModelCallback</code> writes <code>checkpoint_best_total.pth</code> when <code>trainer.fit</code> finishes and loads those weights into <code>model</code>. Checkpoint selection ignores the first <code>skip_best_epochs</code> epochs, 10 by default for keypoint models, so keep <code>EPOCHS</code> above that. If <code>trainer.fit</code> raised an error or was interrupted, the file does not exist and the cell below raises <code>FileNotFoundError</code>. With <code>use_ema=False</code>, as here, the file is a copy of the best checkpoint saved during training, and it is missing as well when no epoch saved one. With <code>use_ema=True</code> and the default <code>eval_base_model=False</code>, a finished <code>trainer.fit</code> always writes it: if the EMA score never rose above zero, the final EMA weights become the best checkpoint. The fine-tune cell removes a file left by an earlier run, so an old checkpoint is not scored by mistake, but it keeps the file when <code>train_config.resume</code> points to it: if that resumed run fails, the cell below scores the checkpoint it resumed from. With <code>use_ema=True</code> and the default <code>eval_base_model=False</code>, <code>trainer.validate</code> scores the trainer's moving-average copy of the final weights, not the weights loaded into <code>model.model</code>, so the result is not the score of this checkpoint; with <code>eval_base_model=True</code>, its primary metrics score the loaded weights.</p>
 </div>
 </div>
 </div>
@@ -5291,10 +5303,8 @@ print(f"saved_checkpoint_model={final_checkpoint}")</div>
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="c1"># checkpoint_best_total.pth stores plain model weights under key "model", not a full</span>
-<span class="c1"># PTL checkpoint.  Passing it as ckpt_path to trainer.validate() triggers a KeyError</span>
-<span class="c1"># on "validate_loop" because PTL tries to restore loop state that isn't present.</span>
-<span class="c1"># Load the weights directly and run validate without ckpt_path instead.</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="c1"># BestModelCallback wrote checkpoint_best_total.pth when trainer.fit finished and loaded it into `model`.</span>
+<span class="c1"># Loading it again makes those weights explicit and fails here if fit wrote no file (see the note above).</span>
 <span class="n">_ckpt</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="n">OUTPUT_DIR</span> <span class="o">/</span> <span class="s2">"checkpoint_best_total.pth"</span><span class="p">,</span> <span class="n">map_location</span><span class="o">=</span><span class="s2">"cpu"</span><span class="p">,</span> <span class="n">weights_only</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">model</span><span class="o">.</span><span class="n">model</span><span class="o">.</span><span class="n">load_state_dict</span><span class="p">(</span><span class="n">_ckpt</span><span class="p">[</span><span class="s2">"model"</span><span class="p">],</span> <span class="n">strict</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="k">del</span> <span class="n">_ckpt</span>
@@ -5306,10 +5316,8 @@ print(f"saved_checkpoint_model={final_checkpoint}")</div>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"validation_metrics=</span><span class="si">{</span><span class="n">validation_metrics</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"validation_metrics_json=</span><span class="si">{</span><span class="n">VALIDATION_METRICS_JSON</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-14"># checkpoint_best_total.pth stores plain model weights under key "model", not a full
-# PTL checkpoint.  Passing it as ckpt_path to trainer.validate() triggers a KeyError
-# on "validate_loop" because PTL tries to restore loop state that isn't present.
-# Load the weights directly and run validate without ckpt_path instead.
+<div class="clipboard-copy-txt" id="cell-14"># BestModelCallback wrote checkpoint_best_total.pth when trainer.fit finished and loaded it into `model`.
+# Loading it again makes those weights explicit and fails here if fit wrote no file (see the note above).
 _ckpt = torch.load(OUTPUT_DIR / "checkpoint_best_total.pth", map_location="cpu", weights_only=False)
 model.model.load_state_dict(_ckpt["model"], strict=True)
 del _ckpt
@@ -5509,7 +5517,7 @@ print(f"inference_images={[str(path) for path in inference_image_paths]}")</div>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="11-visualize-inference">11 - Visualize inference<a class="anchor-link" href="#11-visualize-inference">¶</a></h2><p>Two thresholds control what you see here. <code>INFERENCE_THRESHOLD</code> is a detection confidence threshold: only detections whose bounding-box score exceeds this value are shown. Raise it to suppress false positives; lower it to surface low-confidence detections. <code>KEYPOINT_THRESHOLD</code> operates within each accepted detection: individual keypoints whose confidence falls below this value are treated as not visible and omitted from the overlay. The uncertainty ellipses (drawn when <code>DRAW_UNCERTAINTY_ELLIPSES = True</code>) visualise the predicted covariance for each keypoint — a larger ellipse means the model is less certain about that joint's exact location.</p>
+<h2 id="11-visualize-inference">11 - Visualize inference<a class="anchor-link" href="#11-visualize-inference">¶</a></h2><p>Two thresholds control what you see here. <code>INFERENCE_THRESHOLD</code> is a detection confidence threshold: only detections whose bounding-box score exceeds this value are shown. Raise it to suppress false positives; lower it to surface low-confidence detections. <code>KEYPOINT_THRESHOLD</code> operates within each accepted detection: individual keypoints whose confidence falls below this value are treated as not visible and omitted from the overlay. The uncertainty ellipses (drawn when <code>DRAW_UNCERTAINTY_ELLIPSES = True</code>) visualise the predicted covariance of each keypoint. That covariance is already in pixel units (squared pixels), but it is per unit of normalised box area, so compare ellipses between the joints of one detection or between detections of similar size: there a larger ellipse means the model is less certain about that joint's location. To get the error covariance of one detection, multiply it by its box area divided by the image area and do not scale it to pixels again; the same ellipse on a larger box therefore means a larger error.</p>
 </div>
 </div>
 </div>
@@ -5536,7 +5544,8 @@ print(f"inference_images={[str(path) for path in inference_image_paths]}")</div>
 <span class="n">keypoint_rows</span> <span class="o">=</span> <span class="p">[]</span>
 <span class="k">for</span> <span class="n">image_path</span> <span class="ow">in</span> <span class="n">inference_image_paths</span><span class="p">:</span>
     <span class="k">with</span> <span class="n">Image</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">image_path</span><span class="p">)</span> <span class="k">as</span> <span class="n">image</span><span class="p">:</span>
-        <span class="n">image</span> <span class="o">=</span> <span class="n">image</span><span class="o">.</span><span class="n">convert</span><span class="p">(</span><span class="s2">"RGB"</span><span class="p">)</span>
+        <span class="c1"># Turn a tagged photo upright, as training read it; predict() keeps a PIL image's pixel order as given.</span>
+        <span class="n">image</span> <span class="o">=</span> <span class="n">upright_image</span><span class="p">(</span><span class="n">image</span><span class="p">,</span> <span class="n">exif_orientation</span><span class="p">(</span><span class="n">image</span><span class="p">))</span><span class="o">.</span><span class="n">convert</span><span class="p">(</span><span class="s2">"RGB"</span><span class="p">)</span>
         <span class="n">key_points_raw</span> <span class="o">=</span> <span class="n">predictor</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="n">image</span><span class="p">,</span> <span class="n">threshold</span><span class="o">=</span><span class="n">INFERENCE_THRESHOLD</span><span class="p">)</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">key_points_raw</span><span class="p">,</span> <span class="n">sv</span><span class="o">.</span><span class="n">KeyPoints</span><span class="p">):</span>
         <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Expected predictor.predict() to return sv.KeyPoints, got </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">key_points_raw</span><span class="p">)</span><span class="si">!r}</span><span class="s2">."</span><span class="p">)</span>
@@ -5555,7 +5564,8 @@ print(f"inference_images={[str(path) for path in inference_image_paths]}")</div>
 keypoint_rows = []
 for image_path in inference_image_paths:
     with Image.open(image_path) as image:
-        image = image.convert("RGB")
+        # Turn a tagged photo upright, as training read it; predict() keeps a PIL image's pixel order as given.
+        image = upright_image(image, exif_orientation(image)).convert("RGB")
         key_points_raw = predictor.predict(image, threshold=INFERENCE_THRESHOLD)
     if not isinstance(key_points_raw, sv.KeyPoints):
         raise RuntimeError(f"Expected predictor.predict() to return sv.KeyPoints, got {type(key_points_raw)!r}.")
@@ -5640,7 +5650,7 @@ if inference_grid_items:
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 8, 2026 22:59:43 UTC">2026-12-08 22:59:43</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 9, 2026 22:35:12 UTC">2026-12-09 22:35:12</span>
   </span>
 
     

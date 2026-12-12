@@ -103,7 +103,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-11-19T16:45:47">
+  <meta property="article:modified_time" content="2026-12-11T22:31:38">
   
   <script type="application/ld+json">
   {
@@ -118,7 +118,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-11-19T16:45:47",
+    "dateModified": "2026-12-11T22:31:38",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3594,6 +3594,34 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#rfdetr.training.module_data.RFDETRDataModule.build_train_sampler" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;build_train_sampler
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label=" build_train_sampler">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#rfdetr.training.module_data.RFDETRDataModule.build_train_sampler(dataset)" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;dataset
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#rfdetr.training.module_data.RFDETRDataModule.train_dataloader" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5603,6 +5631,34 @@
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;stage
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#rfdetr.training.module_data.RFDETRDataModule.build_train_sampler" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;build_train_sampler
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label=" build_train_sampler">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#rfdetr.training.module_data.RFDETRDataModule.build_train_sampler(dataset)" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;dataset
       
     </span>
   </a>
@@ -7912,9 +7968,9 @@ key, <code>_orig_mod</code> strip) and PE interpolation, so the two code paths i
 
     <div class="doc doc-contents ">
 
-        <p>Class names from the training or validation dataset annotation file.</p>
-<p>Reads category names from the first available COCO-style dataset. Returns <code>None</code> if no dataset has been set up
-yet or the dataset does not expose COCO-style category information.</p>
+        <p>Return class names from the first split with category information (train, validation, then test).</p>
+<p>Remapped COCO datasets and WebDataset shards index names by label, with an empty string for unused slots.
+COCO datasets without remapping list names in category ID order.</p>
 
 
     <p><span class="doc-section-title">Returns:</span></p>
@@ -7932,7 +7988,7 @@ yet or the dataset does not expose COCO-style category information.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Sorted list of class name strings, or <code>None</code>.</p>
+                <p>Class names, or <code>None</code> if no split provides category information.</p>
               </div>
             </td>
           </tr>
@@ -8008,6 +8064,121 @@ dataset is only constructed once even if <code>setup</code> is called multiple t
       </tbody>
     </table>
 
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="rfdetr.training.module_data.RFDETRDataModule.build_train_sampler" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code>            <code class="highlight language-python"><span class="n">build_train_sampler</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span></code>
+
+<a href="#rfdetr.training.module_data.RFDETRDataModule.build_train_sampler" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Return a custom training batch sampler, or <code>None</code> to use the default sampling strategy.</p>
+<p>Override this hook to plug in a batch sampler such as
+:class:<code>~rfdetr.datasets.multi_source.WeightedMultiSourceBatchSampler</code> without reimplementing
+:meth:<code>train_dataloader</code>. When this returns a sampler, <code>train_dataloader</code> passes it as the
+DataLoader's <code>batch_sampler</code> and keeps every other DataLoader kwarg from the base configuration
+(<code>num_workers</code>, <code>pin_memory</code>, <code>persistent_workers</code>, <code>prefetch_factor</code>, <code>worker_init_fn</code>, and the
+training <code>collate_fn</code>, which pads targets to <code>TrainConfig.pad_targets_to</code>) — only the batching strategy
+changes. The default <code>batch_size</code>/<code>shuffle</code>/
+<code>drop_last</code>/small-dataset replacement-sampler logic and the :class:<code>GradAccumAlignedDataset</code>
+padding wrapper are all skipped in that case, since a batch sampler already fully owns which
+indices make up each batch and <code>GradAccumAlignedDataset</code> only pads a length that a custom batch
+sampler never consults.</p>
+<p>That skip transfers one responsibility to the sampler: keeping its epoch a whole number of
+gradient-accumulation windows. Padding is how the default path stops PTL firing the optimizer on a short
+final window (Lightning-AI/pytorch-lightning#19987), and it cannot reach a batch sampler. A returned
+sampler whose length is not a multiple of <code>grad_accum_steps</code> is warned about, not rejected;
+:class:<code>~rfdetr.datasets.multi_source.WeightedMultiSourceBatchSampler</code> takes
+<code>batch_multiple=grad_accum_steps</code> to satisfy it.</p>
+<p>A returned sampler is responsible for its own DDP sharding (for example via <code>num_replicas</code>/
+<code>rank</code> constructor arguments), so a distributed run must be started with
+<code>Trainer(use_distributed_sampler=False)</code>. Otherwise Lightning tries to rebuild the batch sampler
+around its own <code>DistributedSampler</code> and fails with a bare <code>TypeError</code> about missing <code>__init__</code>
+arguments; :meth:<code>train_dataloader</code> raises a <code>RuntimeError</code> naming the fix before that happens.</p>
+<p>:meth:<code>train_dataloader</code> also stores the returned sampler on the public <code>self.train_batch_sampler</code>
+attribute, and :meth:<code>RFDETRModelModule.on_train_epoch_start
+&lt;rfdetr.training.module_model.RFDETRModelModule.on_train_epoch_start&gt;</code> forwards the current epoch to
+it every epoch when it exposes <code>set_epoch</code>. PTL never calls epoch hooks on a <code>LightningDataModule</code>
+itself (only <code>setup</code>/<code>teardown</code>/<code>on_exception</code>/<code>state_dict</code>/<code>prepare_data</code> are forwarded), so
+without this bridge a sampler's seeded per-epoch reshuffle would silently stay fixed for the whole run.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+<h4 id="rfdetr.training.module_data.RFDETRDataModule.build_train_sampler(dataset)" class="doc doc-heading doc-heading-parameter">                  <code>dataset</code>
+<a href="#rfdetr.training.module_data.RFDETRDataModule.build_train_sampler(dataset)" class="headerlink" title="Permanent link">&para;</a></h4>            </td>
+            <td>
+                  <code><span title="torch.utils.data.Dataset">Dataset</span>[<span title="typing.Any">Any</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The training dataset built by :meth:<code>setup</code>, i.e. <code>self._dataset_train</code>.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="torch.utils.data.Sampler">Sampler</span>[<span title="list">list</span>[<span title="int">int</span>]] | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>A batch sampler yielding lists of dataset indices, or <code>None</code> to use the default strategy.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<details class="example" open>
+  <summary>Example</summary>
+  <p>Return a :class:<code>~rfdetr.datasets.multi_source.WeightedMultiSourceBatchSampler</code> from a subclass
+without reimplementing :meth:<code>train_dataloader</code>:</p>
+<p>.. code-block:: python</p>
+<div class="language-text highlight"><pre><span></span><code>class MultiSourceDataModule(RFDETRDataModule):
+    def build_train_sampler(self, dataset):
+        return WeightedMultiSourceBatchSampler.from_concat_dataset(
+            dataset,
+            weights=[0.6, 0.3, 0.1],
+            batch_size=self._resolve_batch_size(),
+        )
+</code></pre></div>
+</details>
 
     </div>
 
@@ -8146,7 +8317,7 @@ samplers for a distributed strategy; see :meth:<code>_check_custom_sampler_owns_
             </td>
             <td>
               <div class="doc-md-description">
-                <p>DataLoader for the validation dataset with sequential sampling. With <code>TrainConfig.pack_targets=True</code></p>
+                <p>DataLoader for the validation dataset with sequential sampling, sharded across ranks as described in</p>
               </div>
             </td>
           </tr>
@@ -8156,7 +8327,17 @@ samplers for a distributed strategy; see :meth:<code>_check_custom_sampler_owns_
             </td>
             <td>
               <div class="doc-md-description">
-                <p>(the default), its collated batches contain <code>PackedTargets</code> for losslessly packable target batches.</p>
+                <p>meth:<code>_eval_sampler</code>. With <code>TrainConfig.pack_targets=True</code> (the default), its collated batches contain</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="torch.utils.data.DataLoader">DataLoader</span>[<span title="typing.Any">Any</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p><code>PackedTargets</code> for losslessly packable target batches.</p>
               </div>
             </td>
           </tr>
@@ -8197,7 +8378,7 @@ samplers for a distributed strategy; see :meth:<code>_check_custom_sampler_owns_
             </td>
             <td>
               <div class="doc-md-description">
-                <p>DataLoader for the test dataset with sequential sampling. With <code>TrainConfig.pack_targets=True</code> (the</p>
+                <p>DataLoader for the test dataset with sequential sampling, sharded across ranks as described in</p>
               </div>
             </td>
           </tr>
@@ -8207,7 +8388,17 @@ samplers for a distributed strategy; see :meth:<code>_check_custom_sampler_owns_
             </td>
             <td>
               <div class="doc-md-description">
-                <p>default), its collated batches contain <code>PackedTargets</code> for losslessly packable target batches.</p>
+                <p>meth:<code>_eval_sampler</code>. With <code>TrainConfig.pack_targets=True</code> (the default), its collated batches contain</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="torch.utils.data.DataLoader">DataLoader</span>[<span title="typing.Any">Any</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p><code>PackedTargets</code> for losslessly packable target batches.</p>
               </div>
             </td>
           </tr>
@@ -8271,8 +8462,12 @@ each epoch, otherwise every epoch reuses the same shuffle.</p>
     per source, in the same order. Ranks exchange nothing; each one replays the whole global batch stream from
     <code>source_sizes</code>, <code>weights</code>, <code>seed</code> and the epoch, and yields only its own stride of it. A rank that
     disagrees about the source layout therefore builds a <em>different</em> stream rather than a disjoint share of one
-    stream, and the mismatch is silent — no error, no hang. Deriving the sources from an unsorted directory
-    listing, a rank-dependent subsample, or a size limit applied only on rank 0 breaks this assumption.</p>
+    stream, and nothing checks for it. A mismatch that keeps the epoch length is silent: ranks train on overlapping
+    or missing samples. A mismatch that changes it gives the ranks different step counts (two equal sources of 100
+    samples give 25 batches per rank at <code>batch_size=4</code> and <code>num_replicas=2</code>, two of 80 give 20), so the rank
+    with more steps can hang in the gradient all-reduce or fail with a collective mismatch. Deriving the sources
+    from an unsorted directory listing, a rank-dependent subsample, or a size limit applied only on rank 0 breaks
+    this assumption.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -8896,9 +9091,10 @@ the number of sources; otherwise the lowest-weighted sources receive zero and ar
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Relative sampling weight per source. Weights need not sum to 1; they are normalised internally. All
-weights must be finite, strictly positive, and no smaller than <code>1e-6</code>, which is the precision the
-allocation works at.</p>
+                <p>Relative sampling weight per source. Weights need not sum to 1, and only their ratios matter:
+multiplying every weight by the same factor gives the same counts. All weights must be finite, strictly
+positive, and at least one millionth of the largest weight, since each is compared with the largest as a
+fraction whose denominator is at most one million.</p>
               </div>
             </td>
             <td>
@@ -8948,7 +9144,7 @@ allocation works at.</p>
             <td>
               <div class="doc-md-description">
                 <p>If <code>batch_size</code> is not positive, <code>weights</code> is empty, any weight is not finite and strictly
-positive, or any weight rounds to zero at 1e-6 precision.</p>
+positive, or any weight is too small to represent next to the largest one.</p>
               </div>
             </td>
           </tr>
@@ -9356,7 +9552,9 @@ weights into the module, so the model <code>RFDETR.train()</code> leaves for <co
 one, not the final epoch's.</p>
 <p>When EMA tracking is enabled (<code>monitor_ema</code> set), EMA-named checkpoints are always left on disk for clarity:
 <code>checkpoint_best_ema.pth</code> (backfilled with the final EMA weights if the EMA metric never improved) and
-<code>last_ema.pth</code> (final EMA weights, mirroring <code>last.pth</code> for the live model).</p>
+<code>last_ema.pth</code> (final EMA weights, mirroring <code>last.pth</code> for the live model). When no epoch past
+<code>skip_best_epochs</code> logged the EMA metric, an existing <code>checkpoint_best_ema.pth</code> is left as it is and, as on the
+regular track, nothing is promoted to <code>checkpoint_best_total.pth</code>.</p>
 <p>Each track only updates when its own monitor key is actually logged that epoch, and the two tracks are
 checked independently.  On non-eval epochs (<code>eval_interval &gt; 1</code> skips COCO eval entirely) both keys are
 absent and the callback is a full no-op.  When validation evaluates only the EMA model (the default, see
@@ -10113,8 +10311,8 @@ forward pass, so both models are evaluated from independent predictions.</p>
 <code>"vernier"</code> is the default and computes fastest, <code>"faster_coco_eval"</code> is the previous
 evaluator, <code>"ufcoco"</code> selects ultrafast-pycocotools and <code>"hotcoco_streaming"</code> matches each batch as
 it arrives; all of them ship with <code>rfdetr[train]</code> and return identical metrics.
-Appended after the existing parameters rather than grouped with the other evaluation knobs, so that
-positional callers keep binding the arguments they always did.</p>
+The arguments after <code>in_notebook</code> moved up one position in v1.13, when <code>eval_ema_only</code> was removed, so
+a positional call written for v1.12 binds them to different parameters; pass them by keyword.</p>
               </div>
             </td>
             <td>
@@ -10509,9 +10707,8 @@ rank-zero warning is emitted, mirroring how <code>ProgressBar.get_metrics</code>
 </span></code></pre></div>
 <p>The <code>rfdetr</code> console script and its <code>--config</code> / <code>--print_config</code> flags are provided by <code>jsonargparse</code>, which is included in the <code>cli</code> extra.</p>
 </div>
-<p><code>RFDETRCli</code> is the command-line entry point for RF-DETR. It wraps
-<code>RFDETRModelModule</code> and <code>RFDETRDataModule</code> under a single <code>rfdetr</code> command and
-auto-generates four subcommands from the PyTorch Lightning CLI machinery:</p>
+<p><code>RFDETRCli</code> is the command-line entry point for RF-DETR. It wraps <code>RFDETRModelModule</code> and <code>RFDETRDataModule</code> under a single <code>rfdetr</code> command and uses the PyTorch Lightning CLI to generate four subcommands.</p>
+<p>The wheel omits the repository's <code>configs/</code> directory. Run these commands from the repository root or download <code>configs/rfdetr_small.yaml</code> first and adjust the <code>--config</code> path.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>rfdetr<span class="w"> </span>fit<span class="w">      </span>--config<span class="w"> </span>configs/rfdetr_small.yaml
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>rfdetr<span class="w"> </span>validate<span class="w"> </span>--config<span class="w"> </span>configs/rfdetr_small.yaml<span class="w"> </span>--ckpt_path<span class="w"> </span>output/rfdetr_small/last.ckpt
 </span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>rfdetr<span class="w"> </span><span class="nb">test</span><span class="w">     </span>--config<span class="w"> </span>configs/rfdetr_small.yaml<span class="w"> </span>--ckpt_path<span class="w"> </span>output/rfdetr_small/last.ckpt
@@ -10520,15 +10717,9 @@ auto-generates four subcommands from the PyTorch Lightning CLI machinery:</p>
 <p>Both <code>model_config</code> and <code>train_config</code> are specified once; <code>RFDETRCli</code>
 automatically links them to the datamodule so you do not need to repeat the
 same arguments under <code>--data.*</code>.</p>
-<p><code>rfdetr fit</code> builds its trainer with <code>build_trainer</code>, as <code>RFDETR.train()</code> does.
-<code>train_config</code> sets the epochs, precision, devices, gradient accumulation and
-clipping, the EMA, COCO metric, checkpoint and best-model callbacks, and the
-loggers, and everything is written to its <code>output_dir</code>. A <code>--trainer.*</code>
-argument overrides the value built from <code>train_config</code>. So does a value in a
-config file's <code>trainer:</code> section or in a <code>--trainer</code> file, unless it equals
-Lightning's default: the <code>config.yaml</code> that <code>fit</code> saves lists every trainer
-argument, and running from it again keeps the values from <code>train_config</code>.
-Arguments apply in order, so put <code>--trainer.*</code> after <code>--config</code>, as the
+<p><code>rfdetr fit</code> builds its trainer with <code>build_trainer</code>, as <code>RFDETR.train()</code> does. <code>train_config</code> sets the epochs, precision, devices, gradient accumulation and clipping, the EMA, COCO metric, checkpoint and best-model callbacks, and the loggers, and everything is written to its <code>output_dir</code>.</p>
+<p>A <code>--trainer.*</code> argument overrides the value built from <code>train_config</code>. So does a value in a config file's <code>trainer:</code> section or in a <code>--trainer</code> file, unless it equals Lightning's default. The <code>config.yaml</code> that <code>fit</code> saves lists every trainer argument and records which flags you passed explicitly. When you reuse it, those explicit flags still override <code>train_config</code> even if they equal Lightning's defaults.</p>
+<p>Arguments apply in order, so put <code>--trainer.*</code> after <code>--config</code>, as the
 configs' usage lines do. <code>--trainer.callbacks</code> adds callbacks to the RF-DETR
 ones, and Lightning checks them together, so set the progress bar to <code>tqdm</code> or
 <code>rich</code> with <code>--model.train_config.init_args.progress_bar</code> rather than as a
@@ -10701,7 +10892,7 @@ As in <code>LightningCLI</code>, callbacks in <em>kwargs</em> take the place of 
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="November 19, 2026 16:45:47 UTC">2026-11-19 16:45:47</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 11, 2026 22:31:38 UTC">2026-12-11 22:31:38</span>
   </span>
 
     

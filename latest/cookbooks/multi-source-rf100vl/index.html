@@ -99,7 +99,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-11-19T16:45:47">
+  <meta property="article:modified_time" content="2026-12-11T22:31:38">
   
   <script type="application/ld+json">
   {
@@ -114,7 +114,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-11-19T16:45:47",
+    "dateModified": "2026-12-11T22:31:38",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4124,6 +4124,7 @@ reference.</p>
 <h2 id="setup">Setup<a class="anchor-link" href="#setup">¶</a></h2><p>Install <code>rfdetr</code> with the <code>train</code> extra (PyTorch Lightning, COCO eval) and the <code>visual</code> extra (matplotlib and
 pandas for the training chart), plus the <code>rf100vl</code> package, which downloads RF100-VL datasets through the
 Roboflow API. A GPU is recommended; drop <code>BATCH_SIZE</code> if you hit out-of-memory.</p>
+<p><code>rf100vl</code> is pure Python (one <code>py3-none-any</code> wheel) and depends only on <code>roboflow</code>, which the <code>train</code> extra already installs, so it adds nothing platform-specific to the install. It passes your API key to the <code>roboflow</code> SDK and uses it for nothing else.</p>
 </div>
 </div>
 </div>
@@ -4146,9 +4147,9 @@ Roboflow API. A GPU is recommended; drop <code>BATCH_SIZE</code> if you hit out-
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="err">!</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="s2">"rfdetr[train,visual]&gt;=1.13.0"</span> <span class="s2">"rf100vl&gt;=1.1.2"</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="o">%</span><span class="n">pip</span> <span class="n">install</span> <span class="o">-</span><span class="n">q</span> <span class="s2">"rfdetr[train,visual]&gt;=1.13.0"</span> <span class="s2">"rf100vl&gt;=1.1.2"</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-1">!pip install -q "rfdetr[train,visual]&gt;=1.13.0" "rf100vl&gt;=1.1.2"</div>
+<div class="clipboard-copy-txt" id="cell-1">%pip install -q "rfdetr[train,visual]&gt;=1.13.0" "rf100vl&gt;=1.1.2"</div>
 </div>
 </div>
 </div>
@@ -4482,11 +4483,7 @@ print(f"num_classes={NUM_CLASSES} class_names={CLASS_NAMES}")</div>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="3-compute-inverse-size-weights">3 - Compute inverse-size weights<a class="anchor-link" href="#3-compute-inverse-size-weights">¶</a></h2><p><code>WeightedMultiSourceBatchSampler</code> takes relative weights, not raw sizes - passing the sizes themselves
-back in would just reproduce plain <code>ConcatDataset</code> sampling, the behavior this sampler exists to avoid.
-Weighting by <code>1 / size</code> instead tilts every batch toward the small sources: with a batch of 8,
-<code>wheel-defect-detection</code> (216 images) requests 6 slots, while <code>bees</code> (4,776 images, 22x larger) and
-<code>aerial-cows</code> (774) get the one-slot minimum. The weights need not sum to 1 - the sampler normalises them.</p>
+<h2 id="3-compute-inverse-size-weights">3 - Compute inverse-size weights<a class="anchor-link" href="#3-compute-inverse-size-weights">¶</a></h2><p><code>WeightedMultiSourceBatchSampler</code> takes relative weights, not raw sizes. Passing the sizes themselves would give every batch the same <code>[1, 1, 6]</code> split, with <code>bees</code> in 6 of the 8 slots (it holds 83% of the images): the imbalance this sampler exists to avoid. Weighting by <code>1 / size</code> instead tilts every batch toward the small sources: with a batch of 8, <code>wheel-defect-detection</code> (216 images) requests 6 slots, while <code>bees</code> (4,776 images, 22x larger) and <code>aerial-cows</code> (774) get the one-slot minimum. The weights need not sum to 1 - the sampler normalises them.</p>
 </div>
 </div>
 </div>
@@ -4535,10 +4532,8 @@ display(pd.DataFrame({"train_size": TRAIN_SIZES, "slots_per_batch": slots}, inde
 a size-proportional shuffle, and RF-DETR's own <code>train_dataloader</code> builds the DataLoader around it - so the
 loader keeps its configured <code>collate_fn</code>, worker count, pinning and per-worker augmentation seeding without
 restating any of them. <code>RFDETRModelModule.on_train_epoch_start</code> forwards <code>set_epoch</code> to it automatically
-every epoch, so no extra callback is needed to advance the within-source shuffle.
-<code>epoch_length="smallest"</code> keeps this demo short: the epoch ends once the smallest source
-(<code>wheel-defect-detection</code>) has been seen once, so the larger sources are sub-sampled rather than the small
-one being recycled many times.</p>
+every epoch, so no extra callback is needed to advance the within-source shuffle.</p>
+<p><code>epoch_length="smallest"</code> keeps this demo short by aiming for one pass over <code>wheel-defect-detection</code>. The sampler drops the remainder by default and can skip more images to give each DDP rank the same number of batches and keep accumulation windows complete. If the source cannot fill one batch per rank, the sampler warns and may repeat images.</p>
 <blockquote>
 <p><strong>Note:</strong> Under DDP pass <code>use_distributed_sampler=False</code> to <code>build_trainer</code>. The sampler shards
 batches itself via <code>num_replicas</code> / <code>rank</code>; without this flag the run fails with a <code>RuntimeError</code>
@@ -4566,7 +4561,7 @@ naming the fix.</p>
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="c1"># Only the train split is built: validation is skipped in step 6, so no per-source val/test sets are needed.</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="c1"># One train set per source in the shared label space. Step 6 skips validation, so no per-source val sets are built.</span>
 <span class="n">TRAIN_SETS</span> <span class="o">=</span> <span class="p">[</span>
     <span class="n">CocoDetection</span><span class="p">(</span>
         <span class="n">DATASET_DIRS</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">/</span> <span class="s2">"train"</span><span class="p">,</span>
@@ -4578,7 +4573,7 @@ naming the fix.</p>
     <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">SOURCES</span>
 <span class="p">]</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-10"># Only the train split is built: validation is skipped in step 6, so no per-source val/test sets are needed.
+<div class="clipboard-copy-txt" id="cell-10"># One train set per source in the shared label space. Step 6 skips validation, so no per-source val sets are built.
 TRAIN_SETS = [
     CocoDetection(
         DATASET_DIRS[name] / "train",
@@ -4748,7 +4743,9 @@ variant.model_config.model_name = type(variant).__name__</div>
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="c1"># dataset_dir only feeds the base class's val/test setup; the train set comes from TRAIN_SETS.</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="c1"># The base setup("fit") still builds the train and valid splits of dataset_dir and checks class_names</span>
+<span class="c1"># against them, so a class_names length warning for that one source is expected; the subclass then</span>
+<span class="c1"># swaps in TRAIN_SETS for training.</span>
 <span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span>
     <span class="n">dataset_file</span><span class="o">=</span><span class="s2">"roboflow"</span><span class="p">,</span>
     <span class="n">dataset_dir</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">DATASET_DIRS</span><span class="p">[</span><span class="n">SOURCES</span><span class="p">[</span><span class="mi">0</span><span class="p">]]),</span>
@@ -4759,13 +4756,17 @@ variant.model_config.model_name = type(variant).__name__</div>
     <span class="n">lr_encoder</span><span class="o">=</span><span class="mf">1e-4</span><span class="p">,</span>
     <span class="n">warmup_epochs</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
     <span class="n">use_ema</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
-    <span class="n">multi_scale</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>  <span class="c1"># the train transforms above use one fixed resolution</span>
+    <span class="c1"># TRAIN_SETS resize each image's short side to RESOLUTION or crop it to RESOLUTION x RESOLUTION;</span>
+    <span class="c1"># the default per-batch multi-scale mode would rescale every collated batch to a random square size.</span>
+    <span class="n">multi_scale</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
     <span class="n">tensorboard</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
     <span class="n">class_names</span><span class="o">=</span><span class="n">CLASS_NAMES</span><span class="p">,</span>
     <span class="n">progress_bar</span><span class="o">=</span><span class="s2">"tqdm"</span><span class="p">,</span>
 <span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-13"># dataset_dir only feeds the base class's val/test setup; the train set comes from TRAIN_SETS.
+<div class="clipboard-copy-txt" id="cell-13"># The base setup("fit") still builds the train and valid splits of dataset_dir and checks class_names
+# against them, so a class_names length warning for that one source is expected; the subclass then
+# swaps in TRAIN_SETS for training.
 train_config = TrainConfig(
     dataset_file="roboflow",
     dataset_dir=str(DATASET_DIRS[SOURCES[0]]),
@@ -4776,7 +4777,9 @@ train_config = TrainConfig(
     lr_encoder=1e-4,
     warmup_epochs=1,
     use_ema=False,
-    multi_scale=False,  # the train transforms above use one fixed resolution
+    # TRAIN_SETS resize each image's short side to RESOLUTION or crop it to RESOLUTION x RESOLUTION;
+    # the default per-batch multi-scale mode would rescale every collated batch to a random square size.
+    multi_scale=False,
     tensorboard=False,
     class_names=CLASS_NAMES,
     progress_bar="tqdm",
@@ -5077,10 +5080,7 @@ trainer.fit(model, datamodule=datamodule)</div>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="7-training-loss">7 - Training loss<a class="anchor-link" href="#7-training-loss">¶</a></h2><p>Lightning's CSV logger wrote one row per logged step to <code>metrics.csv</code> in the output directory.
-<code>plot_loss_metrics</code> from <code>rfdetr.visualize.training</code> draws the aggregate loss and its components against
-the epoch, with a band for the spread of the steps inside each epoch. Validation was skipped, so the loss
-is the only signal here; a steady decline across the 20 epochs means the mixed batches are being learned.</p>
+<h2 id="7-training-loss">7 - Training loss<a class="anchor-link" href="#7-training-loss">¶</a></h2><p>Lightning's CSV logger wrote <code>metrics.csv</code> to the output directory. With the default <code>train_log_on_step=False</code> the training losses are logged once per epoch, so <code>plot_loss_metrics</code> from <code>rfdetr.visualize.training</code> draws one point per epoch for the aggregate loss and each component, with no band for the spread inside an epoch. Validation was skipped, so the loss is the only signal here; a steady decline across the 20 epochs means the mixed batches are being learned.</p>
 </div>
 </div>
 </div>
@@ -5125,13 +5125,9 @@ fig = plot_loss_metrics(str(OUTPUT_DIR / "metrics.csv"))</div>
 workspace holds 100 of them across aerial, industrial, flora/fauna, sport, document and lab-imaging
 domains - by editing <code>SOURCES</code> and re-running; the class-union and inverse-size-weighting steps need no
 changes.</li>
-<li>Swap the three RF100-VL projects for your own COCO exports in the Roboflow layout (Universe or
-otherwise); keep the class-union step so labels stay aligned, and the size-measuring step so weights
-adapt automatically.</li>
-<li>Compare against proportional (size-based) weights by setting <code>WEIGHTS = TRAIN_SIZES</code> and re-running the
-inspection cells - <code>bees</code> will then claim most of every batch instead of a single slot.</li>
-<li>Pass <code>epoch_length="largest"</code> to see every image of <code>bees</code> once per epoch; <code>wheel-defect-detection</code> will
-then be recycled, and the sampler logs a warning past a 10x recycle factor.</li>
+<li>Swap the three RF100-VL projects for your own COCO exports in the Roboflow layout (Universe or otherwise); keep the class-union step so labels stay aligned, and the size-measuring step so weights adapt automatically. The first source also needs its <code>valid</code> split: the base <code>setup("fit")</code> builds it even though step 6 skips validation.</li>
+<li>Compare against proportional (size-based) weights: change the <code>WEIGHTS</code> line in step 3 to <code>WEIGHTS = TRAIN_SIZES</code> and re-run steps 3 to 5, which rebuild the data module and its sampler. <code>bees</code> then takes 6 of every 8 slots instead of one.</li>
+<li>Pass <code>epoch_length="largest"</code> to aim for one pass over <code>bees</code> per epoch, subject to the same batch rounding. The sampler recycles <code>wheel-defect-detection</code> and logs a warning past a 10x recycle factor.</li>
 <li>Full API: <a href="../reference/training.md"><code>WeightedMultiSourceBatchSampler</code></a> and
 <a href="../learn/train/customization.md">Mixing datasets with a fixed per-batch ratio</a>.</li>
 </ul>
@@ -5166,7 +5162,7 @@ then be recycled, and the sampler logs a warning past a 10x recycle factor.</li>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="November 19, 2026 16:45:47 UTC">2026-11-19 16:45:47</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 11, 2026 22:31:38 UTC">2026-12-11 22:31:38</span>
   </span>
 
     

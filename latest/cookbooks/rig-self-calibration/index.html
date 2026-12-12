@@ -99,7 +99,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-08T22:59:43">
+  <meta property="article:modified_time" content="2026-12-11T13:16:40">
   
   <script type="application/ld+json">
   {
@@ -114,7 +114,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-08T22:59:43",
+    "dateModified": "2026-12-11T13:16:40",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4125,7 +4125,7 @@ span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>Install the package with the OpenCV extra (<code>stream</code>) the solver and the video reader use, and the plotting dependencies (<code>visual</code>). The helpers this notebook imports are in <code>rfdetr._multiview</code>; the install pins the 1.13.0 release, which includes them. Restart the kernel afterwards so the recorded versions are the ones in use.</p>
+<p>Install the package with the OpenCV extra (<code>stream</code>) the solver and the video reader use, and the plotting dependencies (<code>visual</code>). The helpers this notebook imports are in <code>rfdetr._multiview</code>; the install pins the 1.13.1 release, which includes them. Restart the kernel afterwards so the recorded versions are the ones in use.</p>
 </div>
 </div>
 </div>
@@ -4280,6 +4280,7 @@ from rfdetr.config import DEVICE</div>
 <h2 id="choose-what-to-run">Choose what to run<a class="anchor-link" href="#choose-what-to-run">¶</a></h2><ul>
 <li><code>SEQUENCE</code> is the Panoptic capture. <code>160906_pizza1</code> has a small group of people around a table and five HD cameras.</li>
 <li><code>ROOT</code> holds the downloaded files. Set <code>PANOPTIC_DIR</code> to move it; the videos are about 800 MB each and the camera-pose cookbook uses the same ones.</li>
+<li><code>REFERENCE_SHA256</code> and <code>VIDEO_SHA256</code> hold the SHA-256 digests of the <code>160906_pizza1</code> calibration, annotation and video files. Panoptic serves them over plain HTTP only, so every download is checked against these digests. Replace them all when you change <code>SEQUENCE</code>.</li>
 <li><code>WINDOWS</code> are the problem sizes in annotated frames (every 12th video frame, 0.4 s apart): 5 frames is 2 seconds, 25 frames is 10 seconds. One problem calibrates the rig from the people seen in its window.</li>
 <li><code>FIT_FRACTION</code> and <code>EVAL_START</code> split the problems <strong>in time</strong>: the Student-t parameter of each weighting is fitted on the first part and every number below is measured on the last part, with a gap between them. Neighbouring windows show nearly the same scene, so an interleaved split would leak.</li>
 <li><code>BLOCK_WINDOWS</code> sets the number of consecutive problem windows per descriptive bootstrap block. Keep blocks contiguous to retain some of the temporal dependence.</li>
@@ -4312,6 +4313,17 @@ from rfdetr.config import DEVICE</div>
 <span class="n">BLOCK_WINDOWS</span> <span class="o">=</span> <span class="mi">5</span>
 <span class="n">FIT_FRACTION</span><span class="p">,</span> <span class="n">EVAL_START</span> <span class="o">=</span> <span class="mf">0.3</span><span class="p">,</span> <span class="mf">0.4</span>
 <span class="n">BASE_URL</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"http://domedb.perception.cs.cmu.edu/webdata/dataset/</span><span class="si">{</span><span class="n">SEQUENCE</span><span class="si">}</span><span class="s2">"</span>
+<span class="n">REFERENCE_SHA256</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="sa">f</span><span class="s2">"calibration_</span><span class="si">{</span><span class="n">SEQUENCE</span><span class="si">}</span><span class="s2">.json"</span><span class="p">:</span> <span class="s2">"b5776b4cc688e43f5412910cb110aa54273d3285bffc0e16d5f8728cba10cce7"</span><span class="p">,</span>
+    <span class="s2">"hdPose3d_stage1_coco19.tar"</span><span class="p">:</span> <span class="s2">"5109156bc6158c36ade752108c88b2eb6618a70f4153411ab3c642eb3d56bfeb"</span><span class="p">,</span>
+<span class="p">}</span>
+<span class="n">VIDEO_SHA256</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="s2">"hd_00_03.mp4"</span><span class="p">:</span> <span class="s2">"1291e5ac28c3dc32837e86a7c71e30b3f686e8898a57b8cf01e3c5de94be1bbe"</span><span class="p">,</span>
+    <span class="s2">"hd_00_06.mp4"</span><span class="p">:</span> <span class="s2">"c85089047945d9a91d88db59580c24e4fd4e787e06976485f9392d4225f66805"</span><span class="p">,</span>
+    <span class="s2">"hd_00_12.mp4"</span><span class="p">:</span> <span class="s2">"42820713e862b161ace478ad4ef214558aa39c1ae932a957dd4d42fd43ea9107"</span><span class="p">,</span>
+    <span class="s2">"hd_00_13.mp4"</span><span class="p">:</span> <span class="s2">"d394431632fa6139a7b3f3ab0fa6448f46aad7474926aebf031a693340562c25"</span><span class="p">,</span>
+    <span class="s2">"hd_00_23.mp4"</span><span class="p">:</span> <span class="s2">"1d2f6068ebb8615f36d6bb5a0e777366f90764e0b9a2f0f5ebc0f4d107d3437d"</span><span class="p">,</span>
+<span class="p">}</span>
 <span class="n">display</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">({</span><span class="s2">"sequence"</span><span class="p">:</span> <span class="n">SEQUENCE</span><span class="p">,</span> <span class="s2">"device"</span><span class="p">:</span> <span class="n">DEVICE</span><span class="p">}))</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-3">SEQUENCE = "160906_pizza1"
@@ -4320,6 +4332,17 @@ WINDOWS = (5, 25)
 BLOCK_WINDOWS = 5
 FIT_FRACTION, EVAL_START = 0.3, 0.4
 BASE_URL = f"http://domedb.perception.cs.cmu.edu/webdata/dataset/{SEQUENCE}"
+REFERENCE_SHA256 = {
+    f"calibration_{SEQUENCE}.json": "b5776b4cc688e43f5412910cb110aa54273d3285bffc0e16d5f8728cba10cce7",
+    "hdPose3d_stage1_coco19.tar": "5109156bc6158c36ade752108c88b2eb6618a70f4153411ab3c642eb3d56bfeb",
+}
+VIDEO_SHA256 = {
+    "hd_00_03.mp4": "1291e5ac28c3dc32837e86a7c71e30b3f686e8898a57b8cf01e3c5de94be1bbe",
+    "hd_00_06.mp4": "c85089047945d9a91d88db59580c24e4fd4e787e06976485f9392d4225f66805",
+    "hd_00_12.mp4": "42820713e862b161ace478ad4ef214558aa39c1ae932a957dd4d42fd43ea9107",
+    "hd_00_13.mp4": "d394431632fa6139a7b3f3ab0fa6448f46aad7474926aebf031a693340562c25",
+    "hd_00_23.mp4": "1d2f6068ebb8615f36d6bb5a0e777366f90764e0b9a2f0f5ebc0f4d107d3437d",
+}
 display(pd.Series({"sequence": SEQUENCE, "device": DEVICE}))</div>
 </div>
 </div>
@@ -4333,7 +4356,7 @@ display(pd.Series({"sequence": SEQUENCE, "device": DEVICE}))</div>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="get-the-data">Get the data<a class="anchor-link" href="#get-the-data">¶</a></h2><p>Panoptic's terms apply to everything below; read them on the dataset page before downloading. Two files carry the calibration and the 3D bodies, and one shared-CRF20 HD video per camera carries the images. <code>curl -C -</code> resumes a partial download and does nothing for a finished file, so the cells are safe to rerun.</p>
+<h2 id="get-the-data">Get the data<a class="anchor-link" href="#get-the-data">¶</a></h2><p>Panoptic's terms apply to everything below; read them on the dataset page before downloading. Two files carry the calibration and the 3D bodies, and one shared-CRF20 HD video per camera carries the images. <code>curl -C -</code> resumes a partial download and does nothing for a finished file, so the cells are safe to rerun. The host serves these files over plain HTTP only (its HTTPS certificate does not verify), so the cell right after their download compares the calibration and the annotations with <code>REFERENCE_SHA256</code> before anything reads them. Each video is compared with <code>VIDEO_SHA256</code> right after its download.</p>
 </div>
 </div>
 </div>
@@ -4369,7 +4392,7 @@ display(pd.Series({"sequence": SEQUENCE, "device": DEVICE}))</div>
 </div>
 </div>
 </div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs">
-<div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=d07dac74">
+<div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=e3b1a7c4">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -4378,6 +4401,41 @@ display(pd.Series({"sequence": SEQUENCE, "device": DEVICE}))</div>
 <div class="CodeMirror cm-s-jupyter">
 <div class="zeroclipboard-container">
 <clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-5">
+<div>
+<span class="notice" hidden="">Copied!</span>
+<svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
+<path d="M0 6.75C0 5.784.784 5 1.75 5h1.5a.75.75 0 010 1.5h-1.5a.25.25 0 00-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 00.25-.25v-1.5a.75.75 0 011.5 0v1.5A1.75 1.75 0 019.25 16h-7.5A1.75 1.75 0 010 14.25v-7.5z" fill="currentColor" fill-rule="evenodd"></path>
+<path d="M5 1.75C5 .784 5.784 0 6.75 0h7.5C15.216 0 16 .784 16 1.75v7.5A1.75 1.75 0 0114.25 11h-7.5A1.75 1.75 0 015 9.25v-7.5zm1.75-.25a.25.25 0 00-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 00.25-.25v-7.5a.25.25 0 00-.25-.25h-7.5z" fill="currentColor" fill-rule="evenodd"></path>
+</svg>
+</div>
+</clipboard-copy>
+</div>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="c1"># Plain HTTP gives no integrity guarantee, so check the reference files before anything reads them.</span>
+<span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">expected</span> <span class="ow">in</span> <span class="n">REFERENCE_SHA256</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+    <span class="n">actual</span> <span class="o">=</span> <span class="n">hashlib</span><span class="o">.</span><span class="n">sha256</span><span class="p">((</span><span class="n">ROOT</span> <span class="o">/</span> <span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">read_bytes</span><span class="p">())</span><span class="o">.</span><span class="n">hexdigest</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">actual</span> <span class="o">!=</span> <span class="n">expected</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">ROOT</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">name</span><span class="si">}</span><span class="s2"> has SHA-256 </span><span class="si">{</span><span class="n">actual</span><span class="si">}</span><span class="s2">, expected </span><span class="si">{</span><span class="n">expected</span><span class="si">}</span><span class="s2">; delete it and download again."</span><span class="p">)</span>
+</pre></div>
+<div class="clipboard-copy-txt" id="cell-5"># Plain HTTP gives no integrity guarantee, so check the reference files before anything reads them.
+for name, expected in REFERENCE_SHA256.items():
+    actual = hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
+    if actual != expected:
+        raise RuntimeError(f"{ROOT / name} has SHA-256 {actual}, expected {expected}; delete it and download again.")</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs">
+<div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=d07dac74">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea">
+<div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
+<div class="CodeMirror cm-s-jupyter">
+<div class="zeroclipboard-container">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-6">
 <div>
 <span class="notice" hidden="">Copied!</span>
 <svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
@@ -4396,7 +4454,7 @@ display(pd.Series({"sequence": SEQUENCE, "device": DEVICE}))</div>
 <span class="n">pose_folder</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">pose_extract</span><span class="o">.</span><span class="n">name</span><span class="p">)</span> <span class="o">/</span> <span class="s2">"hdPose3d_stage1_coco19"</span>
 <span class="k">assert</span> <span class="n">pose_folder</span><span class="o">.</span><span class="n">is_dir</span><span class="p">(),</span> <span class="sa">f</span><span class="s2">"Missing extracted annotation folder: </span><span class="si">{</span><span class="n">pose_folder</span><span class="si">}</span><span class="s2">"</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-5"># A fresh destination keeps old or partially extracted annotations out of this run.
+<div class="clipboard-copy-txt" id="cell-6"># A fresh destination keeps old or partially extracted annotations out of this run.
 pose_extract = TemporaryDirectory(prefix="panoptic-poses-", dir=ROOT)
 !tar -xf "{ROOT}/hdPose3d_stage1_coco19.tar" -C "{pose_extract.name}"
 exit_code = get_ipython().user_ns["_exit_code"]
@@ -4429,7 +4487,7 @@ assert pose_folder.is_dir(), f"Missing extracted annotation folder: {pose_folder
 <div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="CodeMirror cm-s-jupyter">
 <div class="zeroclipboard-container">
-<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-6">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-7">
 <div>
 <span class="notice" hidden="">Copied!</span>
 <svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
@@ -4441,11 +4499,31 @@ assert pose_folder.is_dir(), f"Missing extracted annotation folder: {pose_folder
 </div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="k">for</span> <span class="n">camera_id</span> <span class="ow">in</span> <span class="n">panoptic</span><span class="o">.</span><span class="n">CAMERAS</span><span class="p">:</span>
     <span class="n">name</span> <span class="o">=</span> <span class="n">panoptic</span><span class="o">.</span><span class="n">video_name</span><span class="p">(</span><span class="n">camera_id</span><span class="p">)</span>
-    <span class="err">!</span><span class="n">curl</span> <span class="o">-</span><span class="n">sSfL</span> <span class="o">--</span><span class="n">retry</span> <span class="mi">5</span> <span class="o">-</span><span class="n">C</span> <span class="o">-</span> <span class="o">-</span><span class="n">o</span> <span class="s2">"</span><span class="si">{ROOT}</span><span class="s2">/hdVideos/</span><span class="si">{name}</span><span class="s2">"</span> <span class="s2">"</span><span class="si">{BASE_URL}</span><span class="s2">/videos/hd_shared_crf20/</span><span class="si">{name}</span><span class="s2">"</span>
+    <span class="n">video_path</span> <span class="o">=</span> <span class="n">ROOT</span> <span class="o">/</span> <span class="s2">"hdVideos"</span> <span class="o">/</span> <span class="n">name</span>
+    <span class="err">!</span><span class="n">curl</span> <span class="o">-</span><span class="n">sSfL</span> <span class="o">--</span><span class="n">retry</span> <span class="mi">5</span> <span class="o">-</span><span class="n">C</span> <span class="o">-</span> <span class="o">-</span><span class="n">o</span> <span class="s2">"</span><span class="si">{video_path}</span><span class="s2">"</span> <span class="s2">"</span><span class="si">{BASE_URL}</span><span class="s2">/videos/hd_shared_crf20/</span><span class="si">{name}</span><span class="s2">"</span>
+    <span class="n">digest</span> <span class="o">=</span> <span class="n">hashlib</span><span class="o">.</span><span class="n">sha256</span><span class="p">()</span>
+    <span class="k">with</span> <span class="n">video_path</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="s2">"rb"</span><span class="p">)</span> <span class="k">as</span> <span class="n">stream</span><span class="p">:</span>
+        <span class="k">while</span> <span class="n">chunk</span> <span class="o">:=</span> <span class="n">stream</span><span class="o">.</span><span class="n">read</span><span class="p">(</span><span class="mi">1</span> <span class="o">&lt;&lt;</span> <span class="mi">20</span><span class="p">):</span>
+            <span class="n">digest</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">chunk</span><span class="p">)</span>
+    <span class="n">actual</span> <span class="o">=</span> <span class="n">digest</span><span class="o">.</span><span class="n">hexdigest</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">actual</span> <span class="o">!=</span> <span class="n">VIDEO_SHA256</span><span class="p">[</span><span class="n">name</span><span class="p">]:</span>
+        <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">video_path</span><span class="si">}</span><span class="s2"> has SHA-256 </span><span class="si">{</span><span class="n">actual</span><span class="si">}</span><span class="s2">, expected </span><span class="si">{</span><span class="n">VIDEO_SHA256</span><span class="p">[</span><span class="n">name</span><span class="p">]</span><span class="si">}</span><span class="s2">; delete it and download again."</span>
+        <span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-6">for camera_id in panoptic.CAMERAS:
+<div class="clipboard-copy-txt" id="cell-7">for camera_id in panoptic.CAMERAS:
     name = panoptic.video_name(camera_id)
-    !curl -sSfL --retry 5 -C - -o "{ROOT}/hdVideos/{name}" "{BASE_URL}/videos/hd_shared_crf20/{name}"</div>
+    video_path = ROOT / "hdVideos" / name
+    !curl -sSfL --retry 5 -C - -o "{video_path}" "{BASE_URL}/videos/hd_shared_crf20/{name}"
+    digest = hashlib.sha256()
+    with video_path.open("rb") as stream:
+        while chunk := stream.read(1 &lt;&lt; 20):
+            digest.update(chunk)
+    actual = digest.hexdigest()
+    if actual != VIDEO_SHA256[name]:
+        raise RuntimeError(
+            f"{video_path} has SHA-256 {actual}, expected {VIDEO_SHA256[name]}; delete it and download again."
+        )</div>
 </div>
 </div>
 </div>
@@ -4471,7 +4549,7 @@ assert pose_folder.is_dir(), f"Missing extracted annotation folder: {pose_folder
 <div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="CodeMirror cm-s-jupyter">
 <div class="zeroclipboard-container">
-<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-7">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-8">
 <div>
 <span class="notice" hidden="">Copied!</span>
 <svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
@@ -4485,7 +4563,7 @@ assert pose_folder.is_dir(), f"Missing extracted annotation folder: {pose_folder
 <span class="n">frames</span> <span class="o">=</span> <span class="n">panoptic</span><span class="o">.</span><span class="n">load_frames</span><span class="p">(</span><span class="n">pose_folder</span><span class="p">,</span> <span class="n">include_empty</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="n">display</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">({</span><span class="s2">"annotated frames"</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">frames</span><span class="p">),</span> <span class="s2">"cameras"</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">cameras</span><span class="p">)},</span> <span class="n">name</span><span class="o">=</span><span class="s2">"count"</span><span class="p">))</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-7">cameras = panoptic.load_cameras(ROOT / f"calibration_{SEQUENCE}.json")
+<div class="clipboard-copy-txt" id="cell-8">cameras = panoptic.load_cameras(ROOT / f"calibration_{SEQUENCE}.json")
 frames = panoptic.load_frames(pose_folder, include_empty=True)
 display(pd.Series({"annotated frames": len(frames), "cameras": len(cameras)}, name="count"))</div>
 </div>
@@ -4500,7 +4578,7 @@ display(pd.Series({"annotated frames": len(frames), "cameras": len(cameras)}, na
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="predict-keypoints-for-every-camera">Predict keypoints for every camera<a class="anchor-link" href="#predict-keypoints-for-every-camera">¶</a></h2><p>Running the model over the annotated frames of five videos takes a while, so the predictions of each camera are saved as an <code>.npz</code> file the first time. The file name holds a digest of the model identity and the requested frame IDs. The loop below loads the file when it exists and otherwise runs <code>predict_people</code> on the video and saves the result. The file name does not include the video, so point the cache at a fresh folder when a video changes. The camera-pose cookbook runs its own predictions. The detection threshold is <strong>0.1</strong>, far below a usual 0.5, on purpose: RF-DETR already folds the keypoint uncertainty into <code>detection_confidence</code>, so a normal threshold would remove uncertain people before any row of the comparison saw them, including the row that uses no uncertainty.</p>
+<h2 id="predict-keypoints-for-every-camera">Predict keypoints for every camera<a class="anchor-link" href="#predict-keypoints-for-every-camera">¶</a></h2><p>Running the model over the annotated frames of five videos takes a while, so the predictions of each camera are saved as an <code>.npz</code> file the first time. The file name holds a digest of the model identity, the SHA-256 of the camera's video and the requested frame IDs, so a changed model, a replaced video or another frame selection gets a new file. The loop below hashes each video, loads the file when it exists and otherwise runs <code>predict_people</code> on the video and saves the result. The camera-pose cookbook runs its own predictions. The detection threshold is <strong>0.1</strong>, far below a usual 0.5, on purpose: RF-DETR already folds the keypoint uncertainty into <code>detection_confidence</code>, so a normal threshold would remove uncertain people before any row of the comparison saw them, including the row that uses no uncertainty.</p>
 </div>
 </div>
 </div>
@@ -4513,7 +4591,7 @@ display(pd.Series({"annotated frames": len(frames), "cameras": len(cameras)}, na
 <div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="CodeMirror cm-s-jupyter">
 <div class="zeroclipboard-container">
-<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-8">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-9">
 <div>
 <span class="notice" hidden="">Copied!</span>
 <svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
@@ -4525,7 +4603,7 @@ display(pd.Series({"annotated frames": len(frames), "cameras": len(cameras)}, na
 </div>
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="n">model</span> <span class="o">=</span> <span class="n">RFDETRKeypointPreview</span><span class="p">(</span><span class="n">device</span><span class="o">=</span><span class="n">DEVICE</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-8">model = RFDETRKeypointPreview(device=DEVICE)</div>
+<div class="clipboard-copy-txt" id="cell-9">model = RFDETRKeypointPreview(device=DEVICE)</div>
 </div>
 </div>
 </div>
@@ -4540,7 +4618,7 @@ display(pd.Series({"annotated frames": len(frames), "cameras": len(cameras)}, na
 <div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="CodeMirror cm-s-jupyter">
 <div class="zeroclipboard-container">
-<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-9">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-10">
 <div>
 <span class="notice" hidden="">Copied!</span>
 <svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
@@ -4564,7 +4642,7 @@ display(pd.Series({"annotated frames": len(frames), "cameras": len(cameras)}, na
     <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">DEVICE</span><span class="si">}</span><span class="s2">:</span><span class="si">{</span><span class="n">importlib</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">version</span><span class="p">(</span><span class="s1">'rfdetr'</span><span class="p">)</span><span class="si">}</span><span class="s2">:</span><span class="si">{</span><span class="n">torch</span><span class="o">.</span><span class="n">__version__</span><span class="si">}</span><span class="s2">:</span><span class="si">{</span><span class="n">cv2</span><span class="o">.</span><span class="n">__version__</span><span class="si">}</span><span class="s2">:</span><span class="si">{</span><span class="n">np</span><span class="o">.</span><span class="n">__version__</span><span class="si">}</span><span class="s2">"</span>
 <span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-9"># A dynamic development version can stay the same while the prediction code changes.
+<div class="clipboard-copy-txt" id="cell-10"># A dynamic development version can stay the same while the prediction code changes.
 checkpoint = Path(model.model_config.pretrain_weights)
 checkpoint_sha256 = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
 package_source = Path(panoptic.__file__).resolve().parents[1]
@@ -4591,7 +4669,7 @@ model_identity = (
 <div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="CodeMirror cm-s-jupyter">
 <div class="zeroclipboard-container">
-<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-10">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-11">
 <div>
 <span class="notice" hidden="">Copied!</span>
 <svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
@@ -4601,14 +4679,18 @@ model_identity = (
 </div>
 </clipboard-copy>
 </div>
-<div class="highlight-ipynb hl-python"><pre><span></span><span class="c1"># Load the saved predictions of a camera when they exist for this model and these frames, and run the model otherwise.</span>
+<div class="highlight-ipynb hl-python"><pre><span></span><span class="c1"># Load the saved predictions of a camera when they exist for this model, video and frames, and run the model otherwise.</span>
 <span class="n">frame_ids</span> <span class="o">=</span> <span class="p">[</span><span class="nb">int</span><span class="p">(</span><span class="n">frame</span><span class="p">[</span><span class="s2">"frame"</span><span class="p">])</span> <span class="k">for</span> <span class="n">frame</span> <span class="ow">in</span> <span class="n">frames</span><span class="p">]</span>
-<span class="n">digest</span> <span class="o">=</span> <span class="n">hashlib</span><span class="o">.</span><span class="n">sha256</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">([</span><span class="n">model_identity</span><span class="p">,</span> <span class="n">frame_ids</span><span class="p">])</span><span class="o">.</span><span class="n">encode</span><span class="p">())</span><span class="o">.</span><span class="n">hexdigest</span><span class="p">()[:</span><span class="mi">16</span><span class="p">]</span>
 <span class="n">cache_folder</span> <span class="o">=</span> <span class="n">ROOT</span> <span class="o">/</span> <span class="s2">"rfdetr_cache"</span>
 <span class="n">cache_folder</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="n">detections</span> <span class="o">=</span> <span class="p">[]</span>
 <span class="k">for</span> <span class="n">camera_id</span> <span class="ow">in</span> <span class="n">panoptic</span><span class="o">.</span><span class="n">CAMERAS</span><span class="p">:</span>
     <span class="n">video</span> <span class="o">=</span> <span class="n">ROOT</span> <span class="o">/</span> <span class="s2">"hdVideos"</span> <span class="o">/</span> <span class="n">panoptic</span><span class="o">.</span><span class="n">video_name</span><span class="p">(</span><span class="n">camera_id</span><span class="p">)</span>
+    <span class="n">video_digest</span> <span class="o">=</span> <span class="n">hashlib</span><span class="o">.</span><span class="n">sha256</span><span class="p">()</span>
+    <span class="k">with</span> <span class="n">video</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="s2">"rb"</span><span class="p">)</span> <span class="k">as</span> <span class="n">stream</span><span class="p">:</span>
+        <span class="k">while</span> <span class="n">chunk</span> <span class="o">:=</span> <span class="n">stream</span><span class="o">.</span><span class="n">read</span><span class="p">(</span><span class="mi">1</span> <span class="o">&lt;&lt;</span> <span class="mi">24</span><span class="p">):</span>
+            <span class="n">video_digest</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">chunk</span><span class="p">)</span>
+    <span class="n">digest</span> <span class="o">=</span> <span class="n">hashlib</span><span class="o">.</span><span class="n">sha256</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">([</span><span class="n">model_identity</span><span class="p">,</span> <span class="n">video_digest</span><span class="o">.</span><span class="n">hexdigest</span><span class="p">(),</span> <span class="n">frame_ids</span><span class="p">])</span><span class="o">.</span><span class="n">encode</span><span class="p">())</span><span class="o">.</span><span class="n">hexdigest</span><span class="p">()[:</span><span class="mi">16</span><span class="p">]</span>
     <span class="n">saved</span> <span class="o">=</span> <span class="n">cache_folder</span> <span class="o">/</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">video</span><span class="o">.</span><span class="n">stem</span><span class="si">}</span><span class="s2">-</span><span class="si">{</span><span class="n">digest</span><span class="si">}</span><span class="s2">.npz"</span>
     <span class="k">if</span> <span class="n">saved</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
         <span class="k">with</span> <span class="n">np</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="n">saved</span><span class="p">)</span> <span class="k">as</span> <span class="n">arrays</span><span class="p">:</span>
@@ -4623,14 +4705,18 @@ model_identity = (
         <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"camera </span><span class="si">{</span><span class="n">camera_id</span><span class="si">}</span><span class="s2">: predicted and saved </span><span class="si">{</span><span class="n">saved</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
     <span class="n">detections</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">found</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-10"># Load the saved predictions of a camera when they exist for this model and these frames, and run the model otherwise.
+<div class="clipboard-copy-txt" id="cell-11"># Load the saved predictions of a camera when they exist for this model, video and frames, and run the model otherwise.
 frame_ids = [int(frame["frame"]) for frame in frames]
-digest = hashlib.sha256(json.dumps([model_identity, frame_ids]).encode()).hexdigest()[:16]
 cache_folder = ROOT / "rfdetr_cache"
 cache_folder.mkdir(exist_ok=True)
 detections = []
 for camera_id in panoptic.CAMERAS:
     video = ROOT / "hdVideos" / panoptic.video_name(camera_id)
+    video_digest = hashlib.sha256()
+    with video.open("rb") as stream:
+        while chunk := stream.read(1 &lt;&lt; 24):
+            video_digest.update(chunk)
+    digest = hashlib.sha256(json.dumps([model_identity, video_digest.hexdigest(), frame_ids]).encode()).hexdigest()[:16]
     saved = cache_folder / f"{video.stem}-{digest}.npz"
     if saved.exists():
         with np.load(saved) as arrays:
@@ -4669,7 +4755,7 @@ for camera_id in panoptic.CAMERAS:
 <div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="CodeMirror cm-s-jupyter">
 <div class="zeroclipboard-container">
-<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-11">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-12">
 <div>
 <span class="notice" hidden="">Copied!</span>
 <svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
@@ -4691,7 +4777,7 @@ for camera_id in panoptic.CAMERAS:
     <span class="n">ax</span><span class="o">.</span><span class="n">set_title</span><span class="p">(</span><span class="sa">f</span><span class="s2">"camera </span><span class="si">{</span><span class="n">camera_id</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
     <span class="n">ax</span><span class="o">.</span><span class="n">axis</span><span class="p">(</span><span class="s2">"off"</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-11">frame = int(frames[len(frames) // 2]["frame"])
+<div class="clipboard-copy-txt" id="cell-12">frame = int(frames[len(frames) // 2]["frame"])
 fig, axes = plt.subplots(1, len(cameras), figsize=(18, 3.2))
 for ax, camera_id, found in zip(axes, panoptic.CAMERAS, detections):
     image = next(panoptic.read_frames(ROOT / "hdVideos" / panoptic.video_name(camera_id), [frame]))[1]
@@ -4739,7 +4825,7 @@ for ax, camera_id, found in zip(axes, panoptic.CAMERAS, detections):
 <div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="CodeMirror cm-s-jupyter">
 <div class="zeroclipboard-container">
-<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-12">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-13">
 <div>
 <span class="notice" hidden="">Copied!</span>
 <svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
@@ -4758,7 +4844,7 @@ for ax, camera_id, found in zip(axes, panoptic.CAMERAS, detections):
     <span class="p">)</span>
 <span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-12">obs = panoptic.build_observations(frames, cameras, detections)
+<div class="clipboard-copy-txt" id="cell-13">obs = panoptic.build_observations(frames, cameras, detections)
 display(
     pd.Series(
         np.bincount(obs.mask.sum(1), minlength=len(cameras) + 1)[2:],
@@ -4791,7 +4877,7 @@ display(
 <div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="CodeMirror cm-s-jupyter">
 <div class="zeroclipboard-container">
-<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-13">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-14">
 <div>
 <span class="notice" hidden="">Copied!</span>
 <svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
@@ -4809,7 +4895,7 @@ display(
 <span class="p">}</span>
 <span class="n">display</span><span class="p">(</span><span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">distance</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"median keypoint error, px"</span><span class="p">)</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">1</span><span class="p">))</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-13">distance = {
+<div class="clipboard-copy-txt" id="cell-14">distance = {
     f"camera {c}": float(
         np.median(np.linalg.norm(obs.xy[obs.mask[:, v], v] - cameras[v].project(obs.points[obs.mask[:, v]]), axis=1))
     )
@@ -4841,16 +4927,16 @@ display(pd.Series(distance, name="median keypoint error, px").round(1))</div>
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h2 id="how-the-rig-is-calibrated">How the rig is calibrated<a class="anchor-link" href="#how-the-rig-is-calibrated">¶</a></h2><p>Every row starts from the same reconstruction and differs only in the weights of the final bundle adjustment:</p>
 <ol>
-<li><strong>Start (<code>ransac</code>).</strong> OpenCV's five-point RANSAC essential matrix of cameras 0 and 1, the matches triangulated, then OpenCV's RANSAC PnP for each other camera. No weights, no refinement.</li>
+<li><strong>Start (<code>ransac</code>).</strong> OpenCV's five-point RANSAC essential matrix of cameras 0 and 1, the matches triangulated, then OpenCV's RANSAC PnP for each other camera, and every point triangulated again from all cameras that see it. Every keypoint counts equally. Each 3D point is refined on its own by least squares when it is triangulated, and each PnP pose is refined on its RANSAC inliers, but cameras and points are never refined together: that is what bundle adjustment adds.</li>
 <li><strong>Bundle adjustment.</strong> Sparse nonlinear least squares (<code>scipy.optimize.least_squares</code>) on the Mahalanobis reprojection error of every camera and 3D point, with camera 0 fixed and the distance between cameras 0 and 1 set to one (the scale of a rig seen only by images is arbitrary). Each row gives every keypoint a different pixel covariance:<ul>
 <li><code>unweighted</code>: every keypoint equal. <strong>The standard bundle adjustment.</strong></li>
 <li><code>confidence</code>: each keypoint weighted by its findable probability, the per-keypoint score any pose model offers.</li>
 <li><code>isotropic</code>: each keypoint weighted by the size of its covariance, dropping its shape.</li>
 <li><code>covariance</code>: the full rescaled 2x2 covariance.</li>
-<li><code>permuted</code>: the covariances shuffled among keypoints of the same joint, which has the model's distribution of sizes and shapes but not which keypoint gets which.</li>
+<li><code>permuted</code>: the covariances shuffled among keypoints of the same joint, each rescaled to the box of the keypoint that receives it. It keeps the model's covariance shapes and sizes per unit box area, but not which keypoint gets which.</li>
 </ul>
 </li>
-<li><strong><code>&lt;row&gt;+robust</code>.</strong> The same weights under a Student-t reprojection model, so a keypoint far from the fit loses weight smoothly. <code>unweighted+robust</code> is what a careful engineer would run today (a robust loss on equal weights), so it is <strong>the fair standard</strong> and the row to beat.</li>
+<li><strong><code>&lt;row&gt;+robust</code>.</strong> The same weights under a Student-t reprojection model, so a keypoint far from the fit loses weight smoothly. The degrees of freedom <code>nu</code> are tuned per weighting below. One candidate is <code>inf</code>, which turns the reweighting off, so a row whose tuned <code>nu</code> is <code>inf</code> is the same fit as its row without <code>+robust</code>. <code>unweighted+robust</code> is what a careful engineer would run today (a robust loss on equal weights), so it is <strong>the fair standard</strong> and the row to beat.</li>
 </ol>
 <p>The score is taken after the similarity (scale, rotation, translation) that maps the estimated camera centres onto the calibration, because the rig is only defined up to one. It reports the mean camera-rotation error in degrees, the mean camera-centre error in millimetres, and the error of the 3D joints (MPJPE) after the same alignment.</p>
 </div>
@@ -4877,7 +4963,7 @@ display(pd.Series(distance, name="median keypoint error, px").round(1))</div>
 <div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="CodeMirror cm-s-jupyter">
 <div class="zeroclipboard-container">
-<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-14">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-15">
 <div>
 <span class="notice" hidden="">Copied!</span>
 <svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
@@ -4905,7 +4991,7 @@ display(pd.Series(distance, name="median keypoint error, px").round(1))</div>
     <span class="p">)</span><span class="o">.</span><span class="n">rename_axis</span><span class="p">(</span><span class="n">columns</span><span class="o">=</span><span class="s2">"frames per problem"</span><span class="p">)</span>
 <span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-14">frame_ids = np.array([frame["frame"] for frame in frames])
+<div class="clipboard-copy-txt" id="cell-15">frame_ids = np.array([frame["frame"] for frame in frames])
 groups = {window: window_rows(obs, window, frame_ids=frame_ids) for window in WINDOWS}
 assert 0 &lt; FIT_FRACTION &lt; EVAL_START &lt; 1, "choose 0 &lt; FIT_FRACTION &lt; EVAL_START &lt; 1 for a chronological holdout"
 fit_groups, eval_groups = {}, {}
@@ -4934,7 +5020,7 @@ display(
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="fit-the-robust-parameter-on-the-held-out-part">Fit the robust parameter on the held-out part<a class="anchor-link" href="#fit-the-robust-parameter-on-the-held-out-part">¶</a></h2><p>The Student-t degrees of freedom <code>nu</code> (small = more skeptical of far keypoints) is chosen per weighting by the lowest camera-centre error on the <strong>fit</strong> problems and then frozen. This is the slow step (every candidate refits every fit problem): a few minutes per window size on a laptop.</p>
+<h2 id="fit-the-robust-parameter-on-the-held-out-part">Fit the robust parameter on the held-out part<a class="anchor-link" href="#fit-the-robust-parameter-on-the-held-out-part">¶</a></h2><p>The Student-t degrees of freedom <code>nu</code> (small = more skeptical of far keypoints) is chosen per weighting by the lowest camera-centre error on the <strong>fit</strong> problems and then frozen. The candidates run from 0.1 to <code>inf</code>, and <code>inf</code> keeps the bundle adjustment without reweighting: a weighting tuned to <code>inf</code> in the table below has a <code>+robust</code> row equal to its plain row. This is the slow step (every candidate refits every fit problem): a few minutes per window size on a laptop.</p>
 </div>
 </div>
 </div>
@@ -4947,7 +5033,7 @@ display(
 <div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="CodeMirror cm-s-jupyter">
 <div class="zeroclipboard-container">
-<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-15">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-16">
 <div>
 <span class="notice" hidden="">Copied!</span>
 <svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
@@ -4968,7 +5054,7 @@ display(
     <span class="o">.</span><span class="n">rename_axis</span><span class="p">(</span><span class="n">index</span><span class="o">=</span><span class="s2">"weighting"</span><span class="p">,</span> <span class="n">columns</span><span class="o">=</span><span class="s2">"nu, unitless, by frames per problem"</span><span class="p">)</span>
 <span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-15">nus = {window: {} for window in WINDOWS}
+<div class="clipboard-copy-txt" id="cell-16">nus = {window: {} for window in WINDOWS}
 steps = tqdm(list(product(WINDOWS, WEIGHTINGS)), desc="fit nu, window x weighting")
 for window, weighting in steps:
     steps.set_postfix(window=window, weighting=weighting)
@@ -5003,7 +5089,7 @@ display(
 <div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="CodeMirror cm-s-jupyter">
 <div class="zeroclipboard-container">
-<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-16">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-17">
 <div>
 <span class="notice" hidden="">Copied!</span>
 <svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
@@ -5016,7 +5102,7 @@ display(
 <div class="highlight-ipynb hl-python"><pre><span></span><span class="n">results</span> <span class="o">=</span> <span class="p">{</span><span class="n">window</span><span class="p">:</span> <span class="n">rig_ladder</span><span class="p">(</span><span class="n">obs</span><span class="p">,</span> <span class="n">cameras</span><span class="p">,</span> <span class="n">eval_groups</span><span class="p">[</span><span class="n">window</span><span class="p">],</span> <span class="n">nus</span><span class="p">[</span><span class="n">window</span><span class="p">])</span> <span class="k">for</span> <span class="n">window</span> <span class="ow">in</span> <span class="n">WINDOWS</span><span class="p">}</span>
 <span class="nb">print</span><span class="p">({</span><span class="n">window</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">r</span><span class="p">[</span><span class="s2">"frame"</span><span class="p">])</span> <span class="k">for</span> <span class="n">window</span><span class="p">,</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">results</span><span class="o">.</span><span class="n">items</span><span class="p">()})</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-16">results = {window: rig_ladder(obs, cameras, eval_groups[window], nus[window]) for window in WINDOWS}
+<div class="clipboard-copy-txt" id="cell-17">results = {window: rig_ladder(obs, cameras, eval_groups[window], nus[window]) for window in WINDOWS}
 print({window: len(r["frame"]) for window, r in results.items()})</div>
 </div>
 </div>
@@ -5043,7 +5129,7 @@ print({window: len(r["frame"]) for window, r in results.items()})</div>
 <div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="CodeMirror cm-s-jupyter">
 <div class="zeroclipboard-container">
-<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-17">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-18">
 <div>
 <span class="notice" hidden="">Copied!</span>
 <svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
@@ -5057,17 +5143,17 @@ print({window: len(r["frame"]) for window, r in results.items()})</div>
 <span class="n">footer</span> <span class="o">=</span> <span class="p">(</span>
     <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">SEQUENCE</span><span class="si">}</span><span class="s2"> | </span><span class="si">{</span><span class="n">checkpoint</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2"> sha256=</span><span class="si">{</span><span class="n">checkpoint_sha256</span><span class="si">}</span><span class="s2"> | "</span>
     <span class="sa">f</span><span class="s2">"rfdetr </span><span class="si">{</span><span class="n">importlib</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">version</span><span class="p">(</span><span class="s1">'rfdetr'</span><span class="p">)</span><span class="si">}</span><span class="s2"> source sha256=</span><span class="si">{</span><span class="n">source_sha256</span><span class="si">}</span><span class="s2"> | torch </span><span class="si">{</span><span class="n">torch</span><span class="o">.</span><span class="n">__version__</span><span class="si">}</span><span class="s2"> | "</span>
-    <span class="sa">f</span><span class="s2">"opencv </span><span class="si">{</span><span class="n">cv2</span><span class="o">.</span><span class="n">__version__</span><span class="si">}</span><span class="s2"> | numpy </span><span class="si">{</span><span class="n">np</span><span class="o">.</span><span class="n">__version__</span><span class="si">}</span><span class="s2"> | "</span>
+    <span class="sa">f</span><span class="s2">"opencv </span><span class="si">{</span><span class="n">cv2</span><span class="o">.</span><span class="n">__version__</span><span class="si">}</span><span class="s2"> | numpy </span><span class="si">{</span><span class="n">np</span><span class="o">.</span><span class="n">__version__</span><span class="si">}</span><span class="s2"> | scipy </span><span class="si">{</span><span class="n">importlib</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">version</span><span class="p">(</span><span class="s1">'scipy'</span><span class="p">)</span><span class="si">}</span><span class="s2"> | "</span>
     <span class="sa">f</span><span class="s2">"device </span><span class="si">{</span><span class="n">DEVICE</span><span class="si">}</span><span class="s2"> (</span><span class="si">{</span><span class="n">hardware</span><span class="si">}</span><span class="s2">, </span><span class="si">{</span><span class="n">platform</span><span class="o">.</span><span class="n">processor</span><span class="p">()</span><span class="w"> </span><span class="ow">or</span><span class="w"> </span><span class="n">platform</span><span class="o">.</span><span class="n">machine</span><span class="p">()</span><span class="si">}</span><span class="s2">, </span><span class="si">{</span><span class="n">platform</span><span class="o">.</span><span class="n">platform</span><span class="p">()</span><span class="si">}</span><span class="s2">) | "</span>
     <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">datetime</span><span class="o">.</span><span class="n">now</span><span class="p">(</span><span class="n">timezone</span><span class="o">.</span><span class="n">utc</span><span class="p">)</span><span class="si">:</span><span class="s2">%Y-%m-%d</span><span class="si">}</span><span class="s2"> UTC"</span>
 <span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">footer</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-17">hardware = torch.cuda.get_device_name() if DEVICE == "cuda" else "Apple GPU (Metal)" if DEVICE == "mps" else "CPU"
+<div class="clipboard-copy-txt" id="cell-18">hardware = torch.cuda.get_device_name() if DEVICE == "cuda" else "Apple GPU (Metal)" if DEVICE == "mps" else "CPU"
 footer = (
     f"{SEQUENCE} | {checkpoint.name} sha256={checkpoint_sha256} | "
     f"rfdetr {importlib.metadata.version('rfdetr')} source sha256={source_sha256} | torch {torch.__version__} | "
-    f"opencv {cv2.__version__} | numpy {np.__version__} | "
+    f"opencv {cv2.__version__} | numpy {np.__version__} | scipy {importlib.metadata.version('scipy')} | "
     f"device {DEVICE} ({hardware}, {platform.processor() or platform.machine()}, {platform.platform()}) | "
     f"{datetime.now(timezone.utc):%Y-%m-%d} UTC"
 )
@@ -5092,7 +5178,7 @@ print(footer)</div>
 <li>Each table shows the <strong>geometric mean</strong> of one of these over all evaluation windows: the typical error, which the few windows that fail badly do not dominate.</li>
 <li><strong><code>ratio to &lt;row&gt;, unitless</code></strong>: a row's geometric-mean error divided by the reference row's on the same windows. A ratio of 1 means the same, 0.60 means 40% smaller errors, 2.00 means twice as large.</li>
 <li><strong><code>ci low, unitless</code> and <code>ci high, unitless</code></strong>: the 95% bootstrap interval of that ratio. It resamples contiguous blocks of <code>BLOCK_WINDOWS</code> windows, with the windows of each block kept paired across rows. These intervals describe sensitivity to the sampled blocks in this recording. They cannot establish an effect across recordings, and few blocks can yield unstable or degenerate intervals.</li>
-<li><strong>The five <code>True</code>/<code>False</code> columns</strong> say which inputs the row uses: <code>confidence</code>, <code>covariance size</code>, <code>covariance shape</code>, <code>shuffled covariance</code> and <code>robust</code> are <code>True</code> when the row uses it.</li>
+<li><strong>The five <code>True</code>/<code>False</code> columns</strong> say which inputs the row uses: <code>confidence</code>, <code>covariance size</code>, <code>covariance shape</code>, <code>shuffled covariance</code> and <code>robust</code> are <code>True</code> when the row uses it. <code>robust</code> is <code>True</code> for every <code>+robust</code> row, including one whose tuned <code>nu</code> is <code>inf</code> and which therefore applies no reweighting.</li>
 <li><strong>Colours.</strong> In the charts, <strong>grey</strong> <code>standard</code> rows use no model uncertainty, <strong>violet</strong> <code>RF-DETR confidence</code> rows use the keypoint's findable probability, <strong>teal</strong> <code>RF-DETR covariance</code> rows use the learned covariance, and the <strong>amber</strong> <code>control</code> row uses the same covariances shuffled among keypoints.</li>
 </ul>
 <p>The provenance printed with the results identifies the run that produced them.</p>
@@ -5108,7 +5194,7 @@ print(footer)</div>
 <div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="CodeMirror cm-s-jupyter">
 <div class="zeroclipboard-container">
-<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-18">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-19">
 <div>
 <span class="notice" hidden="">Copied!</span>
 <svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
@@ -5142,7 +5228,7 @@ print(footer)</div>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">plot_window</span><span class="si">}</span><span class="s2"> frames per window, </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">unique</span><span class="p">(</span><span class="n">cluster_ids</span><span class="p">[</span><span class="n">plot_window</span><span class="p">]))</span><span class="si">}</span><span class="s2"> temporal blocks"</span><span class="p">)</span>
 <span class="n">display</span><span class="p">(</span><span class="n">summary</span><span class="p">(</span><span class="n">plot_window</span><span class="p">,</span> <span class="s2">"centre"</span><span class="p">)</span><span class="o">.</span><span class="n">rename</span><span class="p">(</span><span class="n">index</span><span class="o">=</span><span class="n">row_label</span><span class="p">))</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-18">METRIC_NAMES = {
+<div class="clipboard-copy-txt" id="cell-19">METRIC_NAMES = {
     "centre": ("camera-centre error", "mm"),
     "rotation": ("camera-rotation error", "degrees"),
     "mpjpe": ("joint position error (MPJPE)", "mm"),
@@ -5190,7 +5276,7 @@ display(summary(plot_window, "centre").rename(index=row_label))</div>
 <div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="CodeMirror cm-s-jupyter">
 <div class="zeroclipboard-container">
-<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-19">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-20">
 <div>
 <span class="notice" hidden="">Copied!</span>
 <svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
@@ -5218,7 +5304,7 @@ display(summary(plot_window, "centre").rename(index=row_label))</div>
 <span class="n">ax</span><span class="o">.</span><span class="n">grid</span><span class="p">(</span><span class="kc">True</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="s2">"x"</span><span class="p">,</span> <span class="n">alpha</span><span class="o">=</span><span class="mf">0.25</span><span class="p">)</span>
 <span class="n">kind_legend</span><span class="p">(</span><span class="n">ax</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-19">shown = ["unweighted+robust", "confidence+robust", "isotropic+robust", "covariance+robust", "permuted+robust"]
+<div class="clipboard-copy-txt" id="cell-20">shown = ["unweighted+robust", "confidence+robust", "isotropic+robust", "covariance+robust", "permuted+robust"]
 table = summary(plot_window, "centre", "unweighted+robust").loc[shown]
 ratio = table["ratio to unweighted+robust, unitless"]
 fig, ax = plt.subplots(figsize=(8.5, 3.6))
@@ -5434,7 +5520,7 @@ kind_legend(ax)</div>
 <div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="CodeMirror cm-s-jupyter">
 <div class="zeroclipboard-container">
-<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-20">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-21">
 <div>
 <span class="notice" hidden="">Copied!</span>
 <svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
@@ -5456,7 +5542,7 @@ kind_legend(ax)</div>
 <span class="n">ax</span><span class="o">.</span><span class="n">set_xlabel</span><span class="p">(</span><span class="s2">"camera-centre error after alignment, mm"</span><span class="p">)</span>
 <span class="n">ax</span><span class="o">.</span><span class="n">legend</span><span class="p">()</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-20">fig, ax = plt.subplots(figsize=(7, 3.8))
+<div class="clipboard-copy-txt" id="cell-21">fig, ax = plt.subplots(figsize=(7, 3.8))
 curves = ["unweighted+robust", "confidence+robust", "covariance+robust", "permuted+robust"]
 plot_error_cdf(
     ax,
@@ -5503,7 +5589,7 @@ ax.legend()</div>
 <div class="jp-InputPrompt jp-InputArea-prompt">In [ ]:</div><div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="CodeMirror cm-s-jupyter">
 <div class="zeroclipboard-container">
-<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-21">
+<clipboard-copy ,="" aria-label="Copy to Clipboard" for="cell-22">
 <div>
 <span class="notice" hidden="">Copied!</span>
 <svg aria-hidden="true" class="clipboard-copy-icon" data-view-component="true" height="20" version="1.1" viewbox="0 0 16 16" width="20">
@@ -5536,7 +5622,7 @@ ax.legend()</div>
 <span class="p">)</span><span class="o">.</span><span class="n">T</span><span class="o">.</span><span class="n">rename_axis</span><span class="p">(</span><span class="n">index</span><span class="o">=</span><span class="s2">"error ratio first / second, unitless [95</span><span class="si">% i</span><span class="s2">nterval]"</span><span class="p">)</span>
 <span class="n">display</span><span class="p">(</span><span class="n">comparison</span><span class="p">)</span>
 </pre></div>
-<div class="clipboard-copy-txt" id="cell-21">pairs_to_compare = [
+<div class="clipboard-copy-txt" id="cell-22">pairs_to_compare = [
     ("covariance+robust", "unweighted+robust"),
     ("covariance+robust", "confidence+robust"),
     ("isotropic+robust", "confidence+robust"),
@@ -5695,7 +5781,7 @@ display(comparison)</div>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 8, 2026 22:59:43 UTC">2026-12-08 22:59:43</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 11, 2026 13:16:40 UTC">2026-12-11 13:16:40</span>
   </span>
 
     
