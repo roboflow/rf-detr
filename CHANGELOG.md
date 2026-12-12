@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
--
+- `Affine` `shear` on the Kornia (GPU) augmentation backend shears both axes, as on the Albumentations backend. Kornia reads a scalar or `(min, max)` shear as an x-only range, so `AUG_AGGRESSIVE`'s `shear=(-5, 5)` never sheared y, a scalar `shear=v` became a random `(-v, v)` x shear instead of a fixed `v` on both axes, and a per-axis mapping such as `{"x": 3, "y": (-7, -2)}` raised `TypeError`. The range is now passed to Kornia for x and y.
 
 ## [1.13.2] — 2026-12-11
 
