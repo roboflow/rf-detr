@@ -919,3 +919,32 @@ class TestGaussianDefaultsMatchAlbumentations:
         torch.manual_seed(0)
 
         torch.testing.assert_close(transform(image), expected, rtol=1e-4, atol=1e-6)
+
+
+@_requires_kornia
+@_requires_albumentations
+class TestColorJitterMatchesAlbumentations:
+    """``ColorJitter`` must produce the same image on the Kornia backend as on the Albumentations backend."""
+
+    @pytest.mark.parametrize(
+        "factors",
+        [
+            pytest.param({"brightness": (1.3, 1.3)}, id="brightness"),
+            pytest.param({"contrast": (1.3, 1.3)}, id="contrast"),
+            pytest.param({"saturation": (1.3, 1.3)}, id="saturation"),
+            pytest.param({"hue": (0.1, 0.1)}, id="hue"),
+        ],
+    )
+    def test_fixed_factor_matches_albumentations(self, factors: dict[str, tuple[float, float]]) -> None:
+        """A fixed factor gives the Albumentations image: brightness scales, it does not shift."""
+        import albumentations
+
+        params = {"brightness": (1.0, 1.0), "contrast": (1.0, 1.0), "saturation": (1.0, 1.0), "hue": (0.0, 0.0)}
+        params.update(factors)
+        generator = torch.Generator().manual_seed(0)
+        image = torch.rand(1, 3, 16, 16, generator=generator) * 0.6 + 0.1
+
+        cpu = albumentations.ColorJitter(p=1.0, **params)(image=image[0].permute(1, 2, 0).numpy())["image"]
+        gpu = kornia_transforms._make_color_jitter({**params, "p": 1.0})(image)
+
+        torch.testing.assert_close(gpu[0], torch.from_numpy(cpu).permute(2, 0, 1), rtol=1e-4, atol=1e-5)
