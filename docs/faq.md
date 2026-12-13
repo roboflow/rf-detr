@@ -19,7 +19,7 @@ model = RFDETRSmall(num_queries=600, num_select=600)
 - `num_queries` — decoder object slots; the hard cap on distinct objects.
 - `num_select` — predictions kept by post-processing. It must track `num_queries`, otherwise the output is capped at the lower value. Raising `num_select` alone returns duplicate boxes (same object, different label), not new objects.
 
-Raising `num_queries` above a variant's default keeps the pretrained queries and adds new ones, and RF-DETR warns that the new slots start untrained. **Fine-tune after raising `num_queries`.** More queries also cost more compute (decoder attention scales with the square of the query count), so keep the default unless your scenes really are that crowded.
+Raising `num_queries` above a variant's default keeps the pretrained queries and adds new ones, and RF-DETR warns that the new slots start untrained. **Fine-tune after raising `num_queries`.** If RF-DETR cannot infer the checkpoint's query layout, it rejects custom settings that change the total number of query rows (`num_queries * group_detr`). More queries also cost more compute (decoder attention scales with the square of the query count), so keep the default unless your scenes really are that crowded.
 
 ## Which model size should I use?
 
@@ -61,7 +61,7 @@ Resolution rules:
 
 - **Bare filename** (no directory, e.g. `rf-detr-small.pth`) → resolved to the model cache directory (see below) and downloaded there if not already present.
 - **Path with a directory** (e.g. `./my.pth`, `/abs/my.pth`, `~/models/my.pth`) → used as-is.
-- **`None`** → train from randomly initialized weights (no pretrained checkpoint).
+- **`None`** → skip the RF-DETR checkpoint. Most models start with random weights. Compatible DINOv2 configurations with a patch size of 14, such as the deprecated RF-DETR Base, load backbone weights from the Hugging Face Hub and require `pip install huggingface_hub safetensors`.
 
 ## Where does RF-DETR store downloaded weights, and how do I change it?
 
@@ -69,8 +69,8 @@ Published checkpoints follow the [XDG Base Directory Specification](https://spec
 
 1. `RF_HOME`, when set and not empty, is used as the exact directory.
 2. `ROBOFLOW_HOME` (an alias of `RF_HOME`), when set and not empty, is used as the exact directory.
-3. Otherwise the cache is `$XDG_CACHE_HOME/roboflow/models` when `XDG_CACHE_HOME` is an absolute path as written, or `~/.cache/roboflow/models` when it is unset, empty or relative. A `~` in `XDG_CACHE_HOME` is not expanded, so `XDG_CACHE_HOME=~/cache` counts as relative and is ignored.
-4. Exception to rule 3: when `~/.roboflow/models` already exists, RF-DETR keeps using it for as long as the directory from rule 3 does not exist, so existing checkpoints are not downloaded again. Once the directory from rule 3 exists, it wins and `~/.roboflow/models` is ignored; move or remove it to avoid keeping two copies.
+3. Otherwise the cache is `$XDG_CACHE_HOME/roboflow/models` when `XDG_CACHE_HOME` is an absolute path as written, or `~/.cache/roboflow/models` when it is unset, empty or relative. Bash expands `XDG_CACHE_HOME=~/cache` to an absolute path. If you quote the value (`XDG_CACHE_HOME='~/cache'`), RF-DETR receives a literal `~` and ignores the relative path.
+4. Exception to rule 3: when `~/.roboflow/models` already exists, RF-DETR keeps using it for as long as the directory from rule 3 does not exist, so existing checkpoints are not downloaded again. Once the new directory exists, even if it is empty, RF-DETR ignores `~/.roboflow/models`. Copy any checkpoints you need to the new directory and verify the copies before removing the old directory.
 
 Override the exact model cache directory for all models by setting `RF_HOME` (canonical) or its alias `ROBOFLOW_HOME`:
 
@@ -110,13 +110,17 @@ See [Advanced FP8 setup](learn/train/advanced.md#fp8-training-on-nvidia-cuda) fo
 
 ## What export formats are supported?
 
-ONNX, TFLite (FP32/FP16/INT8), LiteRT (`.tflite` straight from PyTorch via litert-torch), TensorRT (`.trt`), ExecuTorch (XNNPACK, CoreML, QNN, TensorRT), native CoreML (`.mlpackage`), and OpenVINO IR. Install the matching extra — `rfdetr[onnx]`, `rfdetr[tflite]`, `rfdetr[litert]`, `rfdetr[tensorrt]`, `rfdetr[executorch]` (`rfdetr[executorch-tensorrt]` for the ExecuTorch TensorRT backend), `rfdetr[coreml]`, or `rfdetr[openvino]` — then call `model.export(format=...)`. `format="tensorrt"` (alias `"trt"`) exports ONNX and builds the engine in-process, so it is one call rather than a separate conversion step. Native CoreML (`format="coreml"`) is distinct from the ExecuTorch CoreML backend (`format="executorch", backend="coreml"`) — the former produces a `.mlpackage` directly, the latter a `.pte`. See [Export Model](exports/index.md).
+ONNX, TFLite (FP32/FP16/INT8), LiteRT (`.tflite` straight from PyTorch via litert-torch), TensorRT (`.trt`), ExecuTorch (XNNPACK, CoreML, QNN, TensorRT), native CoreML (`.mlpackage`), and OpenVINO IR. Install the matching extra — `rfdetr[onnx]`, `rfdetr[tflite]`, `rfdetr[litert]`, `rfdetr[tensorrt]`, `rfdetr[executorch]` (`rfdetr[executorch-tensorrt]` for the ExecuTorch TensorRT backend), `rfdetr[coreml]`, or `rfdetr[openvino]` — then call `model.export(format=...)`. ExecuTorch also requires a backend. For example, use `model.export(format="executorch", backend="tensorrt")` for ExecuTorch with TensorRT. `format="tensorrt"` (alias `"trt"`) exports ONNX and builds the engine in-process, so it is one call rather than a separate conversion step. Native CoreML (`format="coreml"`) is distinct from the ExecuTorch CoreML backend (`format="executorch", backend="coreml"`) — the former produces a `.mlpackage` directly, the latter a `.pte`. See [Export Model](exports/index.md).
 
 ## Why is an inductor predictor slower after I built several models in one process?
 
-`model.inference(compile_backend="inductor")` (the default on Apple Silicon) compiles through `torch.compile`, and PyTorch Dynamo stops compiling a function after `torch._dynamo.config.recompile_limit` compiled variants (also named `cache_size_limit`, default 8). Every RF-DETR size runs the same `forward`, so each inductor predictor built in one process, per size, dtype and resolution, uses one variant. After the eighth, Dynamo logs `torch._dynamo hit config.recompile_limit (8)` and later predictors run several times slower, with no exception.
+On Apple Silicon, `model.inference()` defaults to Inductor on MPS when PyTorch includes the MPS code generator. Otherwise it uses TorchScript.
 
-`RFDETR.inference()` now holds the limit at 64 (or your higher value) while it compiles and restores it afterwards, so building predictors through it is not affected. It also compiles with `dynamic=False`: with the limit lifted but dynamic shapes left on, Femto in fp16 failed to compile on Apple Silicon (`no 'buffer' resource location available`) after several other sizes had been built in the same process, and with `dynamic=False` the same sequence compiled. You can still hit the limit when you call `torch.compile` on RF-DETR modules yourself, or on an installed version without that change. If timings depend on the order in which you build predictors, look for the warning in the log, then raise the limit before building them, or build each predictor in its own process:
+`model.inference(compile_backend="inductor")` uses `torch.compile`. PyTorch Dynamo stops compiling a function after `torch._dynamo.config.recompile_limit` compiled variants (also named `cache_size_limit`, default 8). Every RF-DETR size runs the same `forward`, so each inductor predictor built in one process, per size, dtype and resolution, uses one variant. With the default limit of 8, Dynamo logs `torch._dynamo hit config.recompile_limit (8)` on the ninth variant. Later predictors can run several times slower without raising an exception.
+
+`RFDETR.inference()` now holds the limit at 64 (or your higher value) while it compiles and restores it afterwards. If you need more than 64 variants, set a higher limit before building predictors or build each predictor in its own process. `RFDETR.inference()` also compiles with `dynamic=False`. With the limit raised but dynamic shapes left on, Femto in fp16 failed to compile on Apple Silicon (`no 'buffer' resource location available`) after several other sizes had been built in the same process, and with `dynamic=False` the same sequence compiled.
+
+If you call `torch.compile` directly or use an older RF-DETR version, you can raise the default limit from 8 to 64 before building predictors.
 
 ```python
 import torch._dynamo
@@ -128,4 +132,10 @@ On an Apple M4 Max, Atto with inductor in fp16 took 12.20 ms when built after Na
 
 ## How do I evaluate a trained model and get mAP?
 
-Call `model.evaluate(split="test")` (or `split="val"`). It returns a dictionary of metrics including mAP. See the [Custom Training API](learn/train/customization.md).
+Pass the dataset directory and choose the test or validation split (`split="val"`).
+
+```python
+metrics = model.evaluate(dataset_dir="<DATASET_PATH>", split="test")
+```
+
+The returned dictionary includes mAP. See the [Custom Training API](learn/train/customization.md).

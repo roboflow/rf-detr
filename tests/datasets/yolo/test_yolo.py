@@ -1196,6 +1196,10 @@ class TestExtractYoloClassNames:
             pytest.param("names: {0: cat, false: dog}", id="boolean-collision"),
             pytest.param("!!value names: [cat]\nnames: [dog]", id="yaml-value-root"),
             pytest.param('names:\n  "0": cat\n  ? !!str {=: "0"}\n  : dog', id="constructed-string-key"),
+            pytest.param(
+                "&k names: &v [cat]\n? *k\n: *v",
+                id="same-mapping-aliased-duplicate",
+            ),
             pytest.param("names: [cat]\nnames: [dog]", id="repeated-names"),
             pytest.param("labels: &labels {0: cat, 0: dog}\nnames: *labels", id="alias"),
             pytest.param("defaults: &base {names: {0: cat, 0: dog}}\n<<: *base", id="root-merge"),
@@ -1214,6 +1218,11 @@ class TestExtractYoloClassNames:
         "yaml_content, expected_names",
         [
             pytest.param("labels: &labels {0: cat}\nnames: {<<: *labels, 0: dog}", ["dog"], id="class-override"),
+            pytest.param(
+                "defaults: &base {&k names: &v [cat], names: [old]}\n<<: *base\n? *k\n: *v",
+                ["cat"],
+                id="override-aliases-both-donor-nodes",
+            ),
             pytest.param("<<: {names: [cat]}\nnames: [dog]", ["dog"], id="root-override"),
             pytest.param("<<: {names: {0: bad, 0: old}}\nnames: [dog]", ["dog"], id="overridden-map"),
             pytest.param("metadata: {0: a, 0: b}\nnames: [dog]", ["dog"], id="unrelated-metadata"),

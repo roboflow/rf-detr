@@ -89,15 +89,16 @@ class TestLoadCameras:
                 "K": np.eye(3).tolist(),
                 "distCoef": [0.0] * 5,
                 "R": np.eye(3).tolist(),
-                "t": [[1.0], [2.0], [3.0]],
+                "t": [[float(node)], [2.0], [3.0]],
             }
             for node in (3, 12)
         ]
         path = tmp_path / "calibration.json"
         path.write_text(json.dumps({"cameras": calibrations}))
         loaded = panoptic.load_cameras(path, ((0, 12), (0, 3)))
-        assert len(loaded) == 2
-        np.testing.assert_array_equal(loaded[0].translation, [10.0, 20.0, 30.0])
+        np.testing.assert_array_equal(
+            [loaded_camera.translation for loaded_camera in loaded], [[120.0, 20.0, 30.0], [30.0, 20.0, 30.0]]
+        )
 
 
 class TestLoadFrames:

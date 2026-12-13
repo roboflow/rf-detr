@@ -141,9 +141,9 @@ This page documents the training primitives that power RF-DETR. For a narrative 
 
     The `rfdetr` console script and its `--config` / `--print_config` flags are provided by `jsonargparse`, which is included in the `cli` extra.
 
-`RFDETRCli` is the command-line entry point for RF-DETR. It wraps
-`RFDETRModelModule` and `RFDETRDataModule` under a single `rfdetr` command and
-auto-generates four subcommands from the PyTorch Lightning CLI machinery:
+`RFDETRCli` is the command-line entry point for RF-DETR. It wraps `RFDETRModelModule` and `RFDETRDataModule` under a single `rfdetr` command and uses the PyTorch Lightning CLI to generate four subcommands.
+
+The wheel omits the repository's `configs/` directory. Run these commands from the repository root or download `configs/rfdetr_small.yaml` first and adjust the `--config` path.
 
 ```bash
 rfdetr fit      --config configs/rfdetr_small.yaml
@@ -156,14 +156,10 @@ Both `model_config` and `train_config` are specified once; `RFDETRCli`
 automatically links them to the datamodule so you do not need to repeat the
 same arguments under `--data.*`.
 
-`rfdetr fit` builds its trainer with `build_trainer`, as `RFDETR.train()` does.
-`train_config` sets the epochs, precision, devices, gradient accumulation and
-clipping, the EMA, COCO metric, checkpoint and best-model callbacks, and the
-loggers, and everything is written to its `output_dir`. A `--trainer.*`
-argument overrides the value built from `train_config`. So does a value in a
-config file's `trainer:` section or in a `--trainer` file, unless it equals
-Lightning's default: the `config.yaml` that `fit` saves lists every trainer
-argument, and running from it again keeps the values from `train_config`.
+`rfdetr fit` builds its trainer with `build_trainer`, as `RFDETR.train()` does. `train_config` sets the epochs, precision, devices, gradient accumulation and clipping, the EMA, COCO metric, checkpoint and best-model callbacks, and the loggers, and everything is written to its `output_dir`.
+
+A `--trainer.*` argument overrides the value built from `train_config`. So does a value in a config file's `trainer:` section or in a `--trainer` file, unless it equals Lightning's default. The `config.yaml` that `fit` saves lists every trainer argument and records which flags you passed explicitly. When you reuse it, those explicit flags still override `train_config` even if they equal Lightning's defaults.
+
 Arguments apply in order, so put `--trainer.*` after `--config`, as the
 configs' usage lines do. `--trainer.callbacks` adds callbacks to the RF-DETR
 ones, and Lightning checks them together, so set the progress bar to `tqdm` or

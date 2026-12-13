@@ -58,7 +58,7 @@ On macOS the extra needs Apple silicon and macOS 14 or newer: `onnx2tf` pins `on
     model.export(format="tflite", output_dir="output")
     ```
 
-This produces both `output/inference_model_fp32.tflite` and `output/inference_model_fp16.tflite`.
+The detection example writes `output/rfdetr-small_gs_patched_fp32.tflite` and `output/rfdetr-small_gs_patched_fp16.tflite`. The segmentation example uses `rfdetr-seg-nano` in place of `rfdetr-small`. The `_gs_patched` infix appears only when the exporter rewrites GridSample operations.
 
 ## INT8 Quantization
 
@@ -75,7 +75,7 @@ model = RFDETRSmall()
 model.export(format="tflite", quantization="int8", output_dir="output")
 ```
 
-This writes `output/inference_model_dynamic_range_quant.tflite` alongside the FP32 and FP16 models. When GridSample ops are patched, the filename includes a `_gs_patched` infix: `output/inference_model_gs_patched_dynamic_range_quant.tflite` (the standard RF-DETR path).
+This writes `output/rfdetr-small_gs_patched_dynamic_range_quant.tflite` alongside the FP32 and FP16 models.
 
 ## FP16 Export
 
@@ -89,13 +89,13 @@ model.export(format="tflite", quantization="fp16", output_dir="output")
 
 The `onnx2tf` converter **always** produces both FP32 and FP16 TFLite files, regardless of the requested quantization mode. When `quantization="int8"` is specified, it additionally produces the INT8-quantized model.
 
-| File                                         | Description                             |
-| -------------------------------------------- | --------------------------------------- |
-| `inference_model_fp32.tflite`                | FP32 model (always produced)            |
-| `inference_model_fp16.tflite`                | FP16 model (always produced)            |
-| `inference_model_dynamic_range_quant.tflite` | INT8 model (when `quantization="int8"`) |
+| File                                                 | Description                             |
+| ---------------------------------------------------- | --------------------------------------- |
+| `rfdetr-small_gs_patched_fp32.tflite`                | FP32 model (always produced)            |
+| `rfdetr-small_gs_patched_fp16.tflite`                | FP16 model (always produced)            |
+| `rfdetr-small_gs_patched_dynamic_range_quant.tflite` | INT8 model (when `quantization="int8"`) |
 
-Each TFLite artifact also has an inference metadata sidecar named `<artifact>.rfdetr.json`, for example `inference_model_fp32.tflite.rfdetr.json`. Copy the matching sidecar alongside each model you deploy with `RFDETRInference`; without it, loading fails unless you supply the missing metadata through `metadata=`.
+Each TFLite artifact normally has an inference metadata sidecar named `<artifact>.rfdetr.json`, for example `rfdetr-small_gs_patched_fp32.tflite.rfdetr.json`. Export can succeed with a warning if metadata capture or writing fails. Copy the matching sidecar alongside each model you deploy with `RFDETRInference`. If the sidecar is missing, supply the metadata through `metadata=`.
 
 !!! note
 
@@ -118,7 +118,7 @@ No latency table is published for this format yet. The earlier rows were measure
 ```python
 from rfdetr import RFDETRInference
 
-model = RFDETRInference("output/inference_model_fp32.tflite")
+model = RFDETRInference("output/rfdetr-small_gs_patched_fp32.tflite")
 detections = model.predict("image.jpg", threshold=0.5)
 ```
 
@@ -128,14 +128,14 @@ The loader reads the TFLite input layout from export metadata. It returns the sa
 
 ```python
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 import torchvision.transforms.functional as F
 
 # pip install tflite-runtime  (or use tensorflow.lite)
 import tflite_runtime.interpreter as tflite
 
 # Load model
-interpreter = tflite.Interpreter(model_path="output/inference_model_fp32.tflite")
+interpreter = tflite.Interpreter(model_path="output/rfdetr-small_gs_patched_fp32.tflite")
 interpreter.allocate_tensors()
 
 input_details = interpreter.get_input_details()
@@ -143,7 +143,8 @@ output_details = interpreter.get_output_details()
 
 # Prepare input — TFLite model expects NHWC, ImageNet-normalized
 input_height, input_width = input_details[0]["shape"][1:3]
-image = Image.open("image.jpg").convert("RGB")
+# Turn tagged photos upright as predict() does for file paths.
+image = ImageOps.exif_transpose(Image.open("image.jpg")).convert("RGB")
 image_tensor = F.to_tensor(image)
 image_tensor = F.resize(image_tensor, [input_height, input_width], antialias=False)
 

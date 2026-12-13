@@ -23,8 +23,8 @@ if TYPE_CHECKING:
 _yaml_mapping_cache: dict[tuple[str, int, int], tuple[dict[str, Any], str | None]] = {}
 
 
-def _duplicate_class_key(loader: yaml.SafeLoader, root: yaml.Node) -> str | None:
-    """Describe a repeated declaration in the effective class map, before dict construction drops it.
+def _find_duplicate_class_declaration(loader: yaml.SafeLoader, root: yaml.Node) -> str | None:
+    """Return the first duplicate declaration error for the effective names mapping, without deduplicating it.
 
     Args:
         loader: Safe loader that composed the document.
@@ -67,16 +67,21 @@ def _duplicate_class_key(loader: yaml.SafeLoader, root: yaml.Node) -> str | None
 
     root_entries = list(mapping_entries(root))
     loader.flatten_mapping(root)
-    for key, names in reversed(root.value):
-        if is_names(key):
+    for entry in reversed(root.value):
+        if is_names(entry[0]):
             break
     else:
         return None
 
+    # PyYAML moves the original pairs when flattening merges. Two declarations can
+    # alias both nodes, so only the pair itself identifies the winning declaration.
     for pairs in root_entries:
-        if (key, names) in pairs and sum(is_names(field) for field, _ in pairs) > 1:
-            return "Duplicate 'names' declaration"
+        if any(pair is entry for pair in pairs):
+            if sum(is_names(field) for field, _ in pairs) > 1:
+                return "Duplicate 'names' declaration"
+            break
 
+    names = entry[1]
     for pairs in mapping_entries(names):
         seen: set[Hashable] = set()
         for key, _ in pairs:
@@ -132,7 +137,7 @@ def _load_yaml_mapping(yaml_path: Path, *, check_names: bool = True) -> dict[str
             loader = yaml.SafeLoader(file)
             try:
                 root = loader.get_single_node()
-                duplicate = _duplicate_class_key(loader, root) if root is not None else None
+                duplicate = _find_duplicate_class_declaration(loader, root) if root is not None else None
                 data = loader.construct_document(root) if root is not None else None
             finally:
                 loader.dispose()

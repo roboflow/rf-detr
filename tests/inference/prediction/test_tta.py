@@ -789,7 +789,11 @@ class TestGroupedForward:
         np.testing.assert_array_equal(actual[1].mask, expected[1].mask)
 
     def test_views_are_fused_in_their_original_order_whichever_group_runs_first(self, mocker: MockerFixture) -> None:
-        """A zoom view that shares no canvas with the shifts still counts as the view it is in the config."""
+        """A later zoom view that runs before an earlier one still counts as the view it is in the config.
+
+        The 0.85 zoom fits on the canvas of the two shifts, so it runs with them, before the 1.5 zoom that comes ahead
+        of it in the config and needs a larger canvas of its own.
+        """
         seen: list[list[sv.Detections]] = []
         original = core.group_passes
 
@@ -807,10 +811,10 @@ class TestGroupedForward:
         mocker.patch.object(core, "group_passes", side_effect=spy)
         mocker.patch.object(core, "map_to_image", side_effect=tag_view)
         mocker.patch.object(core, "_views_per_forward", return_value=3)
-        _predict_tta(_square_image(20), TTAConfig(shift=2, zoom=(1.5,)))
+        _predict_tta(_square_image(20), TTAConfig(shift=2, zoom=(1.5, 0.85)))
         (passes,) = seen
         boxes = sv.Detections.merge(passes).xyxy
-        np.testing.assert_allclose((boxes[:, 0] + boxes[:, 2]) / (2 * _SIDE), [0.2, 0.28, 0.25])
+        np.testing.assert_allclose((boxes[:, 0] + boxes[:, 2]) / (2 * _SIDE), [0.2, 0.28, 0.25, 0.185])
 
     @pytest.mark.gpu
     @_requires_cuda
@@ -998,7 +1002,7 @@ class TestChunkedForward:
         "model_class", [pytest.param(RFDETRNano, id="detection"), pytest.param(RFDETRSegNano, id="segmentation")]
     )
     def test_real_cuda_out_of_memory_is_retried_with_fewer_views(
-        self, model_class: type, mocker: MockerFixture
+        self, model_class: type, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Cap the allocator between the peak of one view and the peak of every view, so the grouped forward fails."""
         torch.manual_seed(0)
@@ -1007,7 +1011,7 @@ class TestChunkedForward:
         images = [_square_image(16)]
         recipe = TTAConfig(shift=7, zoom=(1.5,))
         forward_rows: list[int] = []
-        grouped_outputs: list[Any] = []
+        ran_out_of_memory: list[bool] = []
         run_forward, run_views = model._run_inference_batch, core._run_views
 
         def record_forward(batch: torch.Tensor, *args: Any, **kwargs: Any) -> Any:
@@ -1017,13 +1021,15 @@ class TestChunkedForward:
             return outputs
 
         def record_views(*args: Any, **kwargs: Any) -> Any:
-            """Run the views and keep what they returned, ``None`` for a forward that ran out of memory."""
+            """Run the views and note whether the forward ran out of memory, which returns ``None``."""
             outputs = run_views(*args, **kwargs)
-            grouped_outputs.append(outputs)
+            ran_out_of_memory.append(outputs is None)
             return outputs
 
-        mocker.patch.object(model, "_run_inference_batch", side_effect=record_forward)
-        mocker.patch.object(core, "_run_views", side_effect=record_views)
+        # Plain functions, not mocks: a mock keeps every call's arguments, so CUDA tensors of earlier predictions would
+        # stay allocated and inflate the peaks measured below.
+        monkeypatch.setattr(model, "_run_inference_batch", record_forward)
+        monkeypatch.setattr(core, "_run_views", record_views)
         # A budget of one pixel gives one view per forward; a huge one gives the CUDA policy of every view at once.
         mocker.patch.object(core, "_MAX_PIXELS_PER_FORWARD", 1)
         self._peak_reserved(predictor, images, recipe)  # warm up kernels and workspaces before measuring
@@ -1036,7 +1042,7 @@ class TestChunkedForward:
             pytest.skip(f"no room between one view ({one_view_peak} B) and every view ({every_view_peak} B) to cap")
 
         forward_rows.clear()
-        grouped_outputs.clear()
+        ran_out_of_memory.clear()
         device = torch.cuda.current_device()
         cap = (one_view_peak + every_view_peak) // 2
         torch.cuda.empty_cache()
@@ -1047,7 +1053,7 @@ class TestChunkedForward:
             torch.cuda.set_per_process_memory_fraction(1.0, device)
             torch.cuda.empty_cache()
 
-        assert any(outputs is None for outputs in grouped_outputs), "the capped allocator never ran out of memory"
+        assert any(ran_out_of_memory), "the capped allocator never ran out of memory"
         assert max(forward_rows) < views, "a forward of every view finished under the cap"
         assert sum(forward_rows) == views, "a view ran twice or not at all"
         TestGroupedForward._assert_cuda_result(actual, reference, masks=model.model_config.segmentation_head)
