@@ -24,6 +24,7 @@ layer's masks alone unless ``all_layer_masks=True`` asks for the rest.
 
 import builtins
 import json
+import math
 import warnings
 from pathlib import Path
 from types import SimpleNamespace
@@ -36,12 +37,12 @@ from pytest_mock import MockerFixture
 from torch import Tensor
 
 from rfdetr import RFDETR, RFDETRLarge, RFDETRNano
-from rfdetr.config import TrainConfig
+from rfdetr.config import RFDETRNanoConfig, TrainConfig
 from rfdetr.datasets._aug_utils import cycle_channel_stats
 from rfdetr.datasets.kornia_transforms import IMAGENET_MEAN, IMAGENET_STD
 from rfdetr.detr import _device_move_lock
 from rfdetr.models.heads.segmentation import SegmentationHead
-from rfdetr.models.lwdetr import LWDETR
+from rfdetr.models.lwdetr import LWDETR, build_model_from_config
 from rfdetr.utilities.tensors import NestedTensor
 
 
@@ -938,3 +939,26 @@ class TestEvalForwardMasks:
 
         layers = [outputs, *outputs["aux_outputs"], outputs["enc_outputs"]]
         assert [isinstance(layer.get("pred_masks"), dict) for layer in layers] == [True] * (_LAYERS + 1)
+
+
+@pytest.fixture(scope="module")
+def untrained_nano_lwdetr() -> LWDETR:
+    """A freshly built three-class Nano ``LWDETR`` with no pretrained weights."""
+    return build_model_from_config(RFDETRNanoConfig(pretrain_weights=None, num_classes=3))
+
+
+class TestHeadConstantInit:
+    """The detection heads of a freshly built model start from fixed values, which no random-state digest can see."""
+
+    def test_class_bias_starts_at_focal_prior(self, untrained_nano_lwdetr: LWDETR) -> None:
+        """Every class bias starts at a 1% foreground probability, the prior the focal loss expects."""
+        bias = untrained_nano_lwdetr.class_embed.bias.detach()
+
+        torch.testing.assert_close(bias, torch.full_like(bias, -math.log(99)))
+
+    @pytest.mark.parametrize("parameter_name", ["weight", "bias"])
+    def test_box_output_layer_starts_at_zero(self, untrained_nano_lwdetr: LWDETR, parameter_name: str) -> None:
+        """The last box layer starts at zero, so the first box deltas leave every reference box unchanged."""
+        parameter = getattr(untrained_nano_lwdetr.bbox_embed.layers[-1], parameter_name).detach()
+
+        torch.testing.assert_close(parameter, torch.zeros_like(parameter), rtol=0, atol=0)

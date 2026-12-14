@@ -92,7 +92,8 @@ def solve(
     """Minimize the Mahalanobis reprojection error of one problem by Levenberg-Marquardt.
 
     Args:
-        points: Known 3D joints, shape ``(m, 3)``.
+        points: Known 3D joints, shape ``(m, 3)`` with ``m`` at least 3. Zero-weight rows count toward ``m``, but the
+            pose is determined only by at least three points with nonzero precision.
         normalized: Observations in undistorted normalized coordinates, shape ``(m, 2)``.
         precision: Inverse covariances in the same coordinates, shape ``(m, 2, 2)``. Zero blocks have no weight.
         rotation: Starting rotation, shape ``(3, 3)``.
@@ -101,6 +102,10 @@ def solve(
     Returns:
         The fitted rotation and translation, or the starting pose if the fit fails to improve a valid pose or places
         a used point behind the camera.
+
+    Raises:
+        ValueError: From SciPy, if ``points`` has fewer than three rows while at least one has nonzero precision:
+            Levenberg-Marquardt needs as many residuals, two per row, as the six pose parameters.
 
     Examples:
         >>> points = np.random.default_rng(0).normal(size=(8, 3))

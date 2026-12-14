@@ -28,6 +28,7 @@ import json
 import os
 import platform
 import shutil
+import statistics
 import subprocess
 import threading
 import time
@@ -48,11 +49,12 @@ from tqdm.auto import tqdm
 
 from rfdetr.assets.coco_classes import COCO_CLASSES
 from rfdetr.export._runtime.decode import decode_detections
-from rfdetr.utilities.exif import exif_orientation, upright_image
+from rfdetr.export._runtime.preprocess import load_upright_rgb
 from rfdetr.utilities.logger import get_logger
 
 if TYPE_CHECKING:
     import torch
+    from faster_coco_eval import COCO
 
 logger = get_logger()
 
@@ -590,7 +592,7 @@ def im_predict(im_model: Any, frames: list[npt.NDArray[Any]], threshold: float) 
 
 
 def time_folder(predictor: Any, folder: Path, n_images: int, repeats: int, **predict_kwargs: Any) -> float:
-    """Time ``predictor.predict(folder)`` end to end and return the median images per second.
+    """Time ``predictor.predict(folder)`` end to end and return the images per second of the median pass time.
 
     One untimed pass warms the predictor up first.
 
@@ -602,7 +604,8 @@ def time_folder(predictor: Any, folder: Path, n_images: int, repeats: int, **pre
         **predict_kwargs: Keywords passed to every ``predict`` call.
 
     Returns:
-        Images per second of the median pass.
+        *n_images* divided by the median pass time; for an even *repeats* that median is the mean of the two middle
+        passes.
 
     Raises:
         ValueError: If a pass returns a different number of results than *n_images*.
@@ -622,7 +625,7 @@ def time_folder(predictor: Any, folder: Path, n_images: int, repeats: int, **pre
         seconds.append(time.perf_counter() - start)
         if len(results) != n_images:
             raise ValueError(f"{folder} gave {len(results)} results, expected {n_images}.")
-    return n_images / sorted(seconds)[len(seconds) // 2]
+    return n_images / statistics.median(seconds)
 
 
 def time_predict_call(
@@ -1171,6 +1174,31 @@ def _coco_ap_prediction(
     return prediction
 
 
+def _load_coco_ground_truth(annotations_path: Path) -> COCO:
+    """Load a COCO annotation file as UTF-8 into a ``faster_coco_eval`` index.
+
+    ``COCO(path)`` opens the file with the locale encoding of the host. On a host whose locale is not UTF-8, a
+    non-ASCII file or category name then raises ``UnicodeDecodeError`` or comes back as the wrong characters, so
+    the image it names is not found.
+
+    Args:
+        annotations_path: Path to a COCO annotation JSON file.
+
+    Returns:
+        The indexed ground truth.
+
+    Examples:
+        Skipped when run as a doctest: it needs ``faster-coco-eval`` and an annotation file.
+
+        >>> coco_gt = _load_coco_ground_truth(subset.annotations_path)  # doctest: +SKIP
+        >>> coco_gt.loadImgs([1])[0]["file_name"]  # doctest: +SKIP
+        'café.jpg'
+    """
+    from faster_coco_eval import COCO
+
+    return COCO(json.loads(Path(annotations_path).read_text(encoding="utf-8")))
+
+
 def evaluate_coco_ap(
     run: Callable[[Image.Image], sv.Detections | sv.KeyPoints],
     subset: CocoValSubset,
@@ -1179,6 +1207,11 @@ def evaluate_coco_ap(
     progress: bool = True,
 ) -> CocoApResult:
     """Score box and task AP from public predictions, one RGB image at a time.
+
+    Single process only: it scores the whole subset in the calling process. Under an initialized ``torch.distributed``
+    process group with more than one rank, the COCO evaluator gathers its results across ranks, so a rank that calls it
+    alone, or returns early because all its predictions are empty, leaves that gather waiting for the others. Call it
+    where no such group is initialized, for example after ``torch.distributed.destroy_process_group()``.
 
     Args:
         run: Callable wrapping ``RFDETRInference.predict(image, threshold=0.001, include_source_image=False)``.
@@ -1204,8 +1237,6 @@ def evaluate_coco_ap(
         >>> result.box_ap  # doctest: +SKIP
         0.41
     """
-    from faster_coco_eval import COCO
-
     from rfdetr.evaluation.coco_eval import CocoEvaluator
 
     if task not in ("detect", "segment", "keypoints"):
@@ -1213,14 +1244,13 @@ def evaluate_coco_ap(
     task_iou = {"segment": "segm", "keypoints": "keypoints"}.get(task)
     iou_types = ["bbox"] if task_iou is None else ["bbox", task_iou]
     annotations_path = subset.keypoints_annotations_path if task == "keypoints" else subset.annotations_path
-    coco_gt = COCO(str(annotations_path))
+    coco_gt = _load_coco_ground_truth(annotations_path)
     evaluator = None
     empty_predictions: dict[int, dict[str, torch.Tensor]] = {}
     for image_id in tqdm(subset.image_ids, desc="COCO AP", disable=not progress):
         file_name = coco_gt.loadImgs([image_id])[0]["file_name"]
-        with Image.open(_coco_image_path(subset.images_dir, file_name)) as image:
-            # Upright, as predict(path) and the training readers decode it, so the scores match.
-            rgb = upright_image(image, exif_orientation(image)).convert("RGB")
+        # Read as predict(path) and the training readers decode it, so the scores match.
+        rgb = load_upright_rgb(_coco_image_path(subset.images_dir, file_name))
         prediction = _coco_ap_prediction(run(rgb), task)
         if evaluator is None:
             if not prediction:
@@ -1276,6 +1306,7 @@ def evaluate_coco_predictions(
 
     :func:`evaluate_coco_ap` scores a run as it goes. This scores predictions kept from an earlier run, so one run can
     be scored on the whole subset and on parts of it, for example to see how far AP moves between disjoint folds.
+    Single process only, for the reason :func:`evaluate_coco_ap` gives.
 
     Args:
         predictions: One prediction per image ID, as ``predict`` returned it.
@@ -1297,8 +1328,6 @@ def evaluate_coco_predictions(
         >>> evaluate_coco_predictions(stored, subset, "detect", image_ids=subset.image_ids[:1000])  # doctest: +SKIP
         CocoApResult(box_ap=0.41, box_ap50=0.58, task_ap=None, task_ap50=None, n_images=1000)
     """
-    from faster_coco_eval import COCO
-
     from rfdetr.evaluation.coco_eval import CocoEvaluator
 
     if task not in ("detect", "segment", "keypoints"):
@@ -1313,7 +1342,9 @@ def evaluate_coco_predictions(
         task_zero = None if task == "detect" else 0.0
         return CocoApResult(0.0, 0.0, task_zero, task_zero, len(ids))
     evaluator = CocoEvaluator(
-        COCO(str(annotations_path)), ["bbox"] if task_iou is None else ["bbox", task_iou], log_summary=False
+        _load_coco_ground_truth(annotations_path),
+        ["bbox"] if task_iou is None else ["bbox", task_iou],
+        log_summary=False,
     )
     evaluator.update(converted)
     return _accumulate_ap(evaluator, task_iou, len(ids))
@@ -1360,15 +1391,14 @@ def evaluate_coco_map(
         >>> result.map50_95  # doctest: +SKIP
         0.41
     """
-    from faster_coco_eval import COCO, COCOeval_faster
+    from faster_coco_eval import COCOeval_faster
 
-    coco_gt = COCO(str(subset.annotations_path))
+    coco_gt = _load_coco_ground_truth(subset.annotations_path)
     records: list[dict[str, Any]] = []
     for image_id in tqdm(subset.image_ids, desc="COCO mAP", disable=not progress):
         file_name = coco_gt.loadImgs([image_id])[0]["file_name"]
-        with Image.open(_coco_image_path(subset.images_dir, file_name)) as image:
-            # Upright, as predict(path) and the training readers decode it, so the scores match.
-            rgb = upright_image(image, exif_orientation(image)).convert("RGB")
+        # Read as predict(path) and the training readers decode it, so the scores match.
+        rgb = load_upright_rgb(_coco_image_path(subset.images_dir, file_name))
         records += _coco_records(run(rgb), image_id, rgb.size, num_select, background_class_id)
     if not records:
         if subset.image_ids:

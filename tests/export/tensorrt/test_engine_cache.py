@@ -10,16 +10,18 @@ They monkeypatch the polygraphy entry points, so they run without TensorRT, a GP
 
 from __future__ import annotations
 
+import contextlib
 import inspect
 import os
 import sys
 import types
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import get_args, get_type_hints
 
 import pytest
 import torch
+from pytest_mock import MockerFixture
 
 from rfdetr.detr import RFDETR
 from rfdetr.export._tensorrt import exporter as tensorrt_export
@@ -30,6 +32,7 @@ from tests._markers import (
     _requires_symlink_privilege,
     _requires_tensorrt,
 )
+from tests.export.helpers import _make_tensorrt_export_model
 from tests.export.tensorrt.helpers import (
     _STATIC_INPUT,
     _fake_tensorrt,
@@ -382,6 +385,44 @@ def _literal_spellings(annotation: object) -> set[str]:
     return {value for member in get_args(annotation) if member is not type(None) for value in get_args(member)}
 
 
+class _TwoGpuHost:
+    """Stand in for ``torch.cuda`` on a host with two GPUs of the given compute capabilities, GPU 0 current.
+
+    ``device`` makes a GPU current for the length of a ``with`` block, as ``torch.cuda.device`` does.
+
+    Examples:
+        >>> host = _TwoGpuHost((7, 5), (8, 6))
+        >>> with host.device(torch.device("cuda", 1)):
+        ...     host.get_device_capability(host.current_device())
+        (8, 6)
+        >>> host.get_device_capability(host.current_device())
+        (7, 5)
+    """
+
+    def __init__(self, first: tuple[int, int], second: tuple[int, int]) -> None:
+        """Record the compute capabilities of GPU 0 and GPU 1, and make GPU 0 current."""
+        self.capabilities = (first, second)
+        self.current = 0
+
+    def current_device(self) -> int:
+        """Return the index of the current GPU."""
+        return self.current
+
+    def get_device_capability(self, index: int) -> tuple[int, int]:
+        """Return the compute capability of the GPU at *index*."""
+        return self.capabilities[index]
+
+    @contextlib.contextmanager
+    def device(self, device: torch.device) -> Iterator[None]:
+        """Make *device* current inside the block; an index-less device keeps the current GPU."""
+        previous = self.current
+        self.current = previous if device.index is None else device.index
+        try:
+            yield
+        finally:
+            self.current = previous
+
+
 def _cannot_load(name: str) -> None:
     """Stand in for the dynamic loader failing to find the library *name*.
 
@@ -554,6 +595,51 @@ class TestPortableEngines:
         monkeypatch.setattr(torch.cuda, "get_device_capability", _cannot_load)
 
         TensorRTExporter(TensorRTConfig(hardware_compatibility="ampere_plus")).check_environment()
+
+    @pytest.mark.parametrize(
+        ("current_gpu", "model_gpu", "expected_error", "match"),
+        [
+            pytest.param((7, 5), (8, 6), RuntimeError, "stop after the preflight", id="model-on-ampere"),
+            pytest.param((8, 6), (7, 5), ValueError, r"ampere_plus.*compute capability 7\.5", id="model-on-turing"),
+        ],
+    )
+    def test_export_preflight_checks_the_models_gpu(
+        self,
+        mocker: MockerFixture,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        current_gpu: tuple[int, int],
+        model_gpu: tuple[int, int],
+        expected_error: type[Exception],
+        match: str,
+    ) -> None:
+        """``RFDETR.export`` checks ``ampere_plus`` against the GPU the model is on, not whichever GPU is current.
+
+        GPU 0 is current and the model is on ``cuda:1``, where the engine is built. The check must pass for an Ampere
+        ``cuda:1`` next to a Turing GPU 0 and refuse a Turing ``cuda:1`` next to an Ampere GPU 0. The export stops right
+        after the preflight, at the forward pass, so no GPU is needed.
+        """
+        host = _TwoGpuHost(current_gpu, model_gpu)
+        monkeypatch.setitem(
+            sys.modules, "tensorrt", _tensorrt_with_hardware_levels("11.3.0.99", AMPERE_PLUS="ampere-plus-level")
+        )
+        monkeypatch.setattr(TensorRTExporter, "check_dependencies", classmethod(lambda _cls: None))
+        monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+        monkeypatch.setattr(torch.cuda, "current_device", host.current_device)
+        monkeypatch.setattr(torch.cuda, "get_device_capability", host.get_device_capability)
+        monkeypatch.setattr(torch.cuda, "device", host.device)
+        monkeypatch.setattr("rfdetr.detr.deepcopy", lambda module: module)
+        mocker.patch("rfdetr.export.prepare.prepare_export_graph", side_effect=RuntimeError("stop after the preflight"))
+        model = _make_tensorrt_export_model(device="cuda:1")
+
+        with pytest.raises(expected_error, match=match):
+            RFDETR.export(
+                model,
+                output_dir=str(tmp_path),
+                format="tensorrt",
+                shape=(14, 14),
+                trt_hardware_compatibility="ampere_plus",
+            )
 
     @pytest.mark.parametrize("level", [pytest.param("", id="empty"), "AMPERE_PLUS", "ampere", "none", 3, True])
     def test_an_unknown_hardware_level_is_refused(self, level: object) -> None:

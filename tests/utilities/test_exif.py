@@ -15,8 +15,8 @@ import pytest
 from PIL import Image, ImageOps, features
 from pytest_mock import MockerFixture
 
-from rfdetr.utilities.exif import exif_orientation, swaps_axes, upright_image
-from tests._exif import move_exif_after_pixels
+from rfdetr.utilities.exif import exif_orientation, load_with_orientation, swaps_axes, upright_image
+from tests._exif import exif_with_distant_orientation, move_exif_after_pixels
 
 _requires_webp = pytest.mark.skipif(not features.check("webp"), reason="Pillow was built without WebP support")
 
@@ -300,6 +300,23 @@ class TestExifOrientation:
             orientation = exif_orientation(image)
 
         assert (stream_was_released, orientation) == (True, expected)
+
+
+class TestLoadWithOrientation:
+    """``load_with_orientation`` reads the orientation ``exif_orientation`` reads, from the decoded pixels."""
+
+    def test_trailing_exif_past_read_cap_reads_as_upright(self) -> None:
+        """An orientation more than 1 MiB into an eXIf chunk after the pixels counts for neither function."""
+        encoded = io.BytesIO()
+        Image.new("RGB", (4, 2)).save(encoded, format="PNG", exif=exif_with_distant_orientation(6, 3 << 19))
+        data = move_exif_after_pixels(encoded.getvalue())
+
+        orientations = (
+            load_with_orientation(Image.open(io.BytesIO(data))),
+            exif_orientation(Image.open(io.BytesIO(data))),
+        )
+
+        assert orientations == (1, 1)
 
 
 class TestSwapsAxes:

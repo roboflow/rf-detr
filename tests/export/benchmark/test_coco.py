@@ -814,6 +814,17 @@ _ANNOTATION_READERS = {
 }
 
 
+#: Scorer under test -> the expression that calls it. It runs in the directory that holds ``annotations/`` and
+#: ``val2017/``, with ``subset`` and a ``predict`` that returns one box for any image already defined.
+_ANNOTATION_SCORERS = {
+    "evaluate_coco_ap": 'evaluate_coco_ap(predict, subset, "detect", progress=False)',
+    "evaluate_coco_predictions": (
+        'evaluate_coco_predictions({image_id: predict(None) for image_id in subset.image_ids}, subset, "detect")'
+    ),
+    "evaluate_coco_map": "evaluate_coco_map(predict, subset, progress=False)",
+}
+
+
 def run_under_non_utf8_locale(source: str, directory: Path) -> subprocess.CompletedProcess[str]:
     """Run *source* as a script in an interpreter whose default encoding is not UTF-8.
 
@@ -884,3 +895,44 @@ class TestAnnotationsAreReadAsUtf8:
 
         assert result.returncode == 0, result.stderr
         assert json.loads((tmp_path / "result.json").read_text(encoding="utf-8")) == expected
+
+    @pytest.mark.parametrize("scorer", list(_ANNOTATION_SCORERS))
+    def test_scores_non_ascii_categories_whatever_default_encoding(self, tmp_path: Path, scorer: str) -> None:
+        """Each scorer loads ground truth whose category names are not ASCII on a host that is not UTF-8."""
+        subset = _write_coco(tmp_path)
+        coco = json.loads(subset.annotations_path.read_text(encoding="utf-8"))
+        for category, name in zip(coco["categories"], ["fahrzeugtür", "Área", "café"]):
+            category["name"] = name
+        subset.annotations_path.write_text(json.dumps(coco, ensure_ascii=False), encoding="utf-8")
+        source = "\n".join(
+            [
+                "import json",
+                "from pathlib import Path",
+                "",
+                "import numpy as np",
+                "import supervision as sv",
+                "",
+                "from rfdetr.export._benchmark import (",
+                "    CocoValSubset, evaluate_coco_ap, evaluate_coco_map, evaluate_coco_predictions",
+                ")",
+                "",
+                "",
+                "def predict(image):",
+                "    return sv.Detections(",
+                "        xyxy=np.array([[0.0, 0.0, 30.0, 30.0]], dtype=np.float32),",
+                "        confidence=np.array([0.9], dtype=np.float32),",
+                "        class_id=np.array([1]),",
+                "    )",
+                "",
+                "",
+                'subset = CocoValSubset(Path("val2017"), Path("annotations/instances_val2017.json"), (1, 2, 3))',
+                f"result = {_ANNOTATION_SCORERS[scorer]}.n_images",
+                'Path("result.json").write_text(json.dumps(result), encoding="utf-8")',
+                "",
+            ]
+        )
+
+        result = run_under_non_utf8_locale(source, tmp_path)
+
+        assert result.returncode == 0, result.stderr
+        assert json.loads((tmp_path / "result.json").read_text(encoding="utf-8")) == len(subset.image_ids)

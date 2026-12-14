@@ -712,7 +712,7 @@ class TestEncOutputsMaskLossThroughRealForwardPath:
     ``enc_outputs["pred_masks"]`` with ``skip_blocks=True``, then ``SetCriterion.forward()``'s ``"enc_outputs"`` branch
     (``lwdetr.py``'s two-stage block, ``criterion.py``'s ``_enc``-suffixed losses).
 
-    The other tests in this module and in ``test_matcher.py`` call ``SegmentationHead.sparse_forward()``,
+    The other tests in this module and in ``tests/models/matcher/`` call ``SegmentationHead.sparse_forward()``,
     ``loss_masks()``, and ``HungarianMatcher.__call__()`` directly instead — real coverage of each unit, but none of
     them exercise the forward/criterion wiring that actually reaches ``enc_outputs`` in training, where ``two_stage``
     and ``aux_loss`` both default to ``True`` for every released ``RFDETRSeg*`` model.

@@ -475,6 +475,12 @@ class TestLoadPretrainWeightsKeypointClassRows(_PatchWeightsIO):
             pytest.param([0, 17], 2, [21], 1, [1, 0], id="other_keypoint_count"),
             pytest.param([0, 17], 2, [17, 4], 2, [1, 0, 0], id="keypoint_class_added_starts_from_background"),
             pytest.param([0, 0, 17], 3, [17], 1, [2, 0], id="head_cut_before_the_keypoint_row"),
+            pytest.param([0, 17, 0], 4, [17], 1, [1, 3], id="no_object_row_from_checkpoint_no_object_row"),
+            pytest.param([17, 0], 3, [17], 1, [0, 2], id="box_only_class_dropped_keeps_no_object_row"),
+            # A schema shorter than the class count, kept when the user's [17] matches the dataset's [17, 0]: row 1 is
+            # the box-only class and only the last row holds the no-object logits.
+            pytest.param([17, 0], 3, [17], 2, [0, 1, 2], id="box_only_class_past_short_schema_keeps_row"),
+            pytest.param([0, 17], 3, [17], 2, [1, 0, 2], id="no_object_row_stays_last_past_short_schema"),
         ],
     )
     def test_keypoint_class_keeps_its_checkpoint_rows(
@@ -493,7 +499,8 @@ class TestLoadPretrainWeightsKeypointClassRows(_PatchWeightsIO):
         so the person class started fine-tuning from the background row. The rows are taken from the loaded head in one
         step that also sizes it, so a head grown for box-only classes, or cut below the keypoint row, keeps the person
         row too, and a keypoint class with another count, or an added one, never inherits the person logits in the no-
-        object row.
+        object row. The no-object row takes the checkpoint's own no-object row, past its schema, before any keypoint-
+        free row inside the schema, which in a trained ``[0, 17, 0]`` or ``[17, 0]`` is a real box-only class.
         """
         model, _ = self._load(monkeypatch, checkpoint_schema, checkpoint_rows, configured_schema, num_classes)
 
@@ -522,15 +529,81 @@ class TestLoadPretrainWeightsKeypointClassRows(_PatchWeightsIO):
 
         assert not any("no class-head row mapping" in message for message in captured)
 
+    def test_fewer_keypoint_classes_warn_about_pairing_in_order(
+        self, monkeypatch: pytest.MonkeyPatch, captured: list[str]
+    ) -> None:
+        """Dropping a class with keypoints, ``[17, 4]`` loaded as ``[17]``, warns that the classes pair up in order.
+
+        The configured class with keypoints takes the rows of the checkpoint's first one whatever it is, so a user who
+        meant to keep the second class gets the first class's logits; the warning names both schemas.
+        """
+        self._load(monkeypatch, [17, 4], 3, [17], 1, class_names=["person", "hand"])
+
+        assert any("pair up in order" in message and "[17, 4]" in message for message in captured), captured
+
+    def test_same_keypoint_class_count_does_not_warn_about_pairing(
+        self, monkeypatch: pytest.MonkeyPatch, captured: list[str]
+    ) -> None:
+        """``[0, 17]`` loaded as ``[17]`` keeps its one class with keypoints, so no pairing warning is logged."""
+        self._load(monkeypatch, [0, 17], 2, [17], 1)
+
+        assert not any("pair up in order" in message for message in captured)
+
     def test_class_names_follow_the_rows(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The returned class names are permuted with the rows, so name ``i`` still describes row ``i``."""
         _, names = self._load(monkeypatch, [17, 0, 4], 4, [17, 4, 0], 3, class_names=["a", "b", "c"])
 
         assert names == ["a", "c", "b"]
 
-    def test_class_names_dropped_when_a_row_has_no_name(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """A new row that takes a row the checkpoint gave no name returns no names rather than a wrong list."""
-        _, names = self._load(monkeypatch, [0, 17], 2, [17], 1, class_names=["person"])
+    @pytest.mark.parametrize(
+        ("checkpoint_rows", "class_names"),
+        [
+            pytest.param(2, ["athlete"], id="one_name_per_keypoint_class"),
+            pytest.param(2, ["", "athlete"], id="one_name_per_row_with_unused_slot"),
+            pytest.param(3, ["box", "athlete"], id="one_name_per_row_with_box_only_class"),
+        ],
+    )
+    def test_background_first_names_follow_keypoint_class(
+        self, monkeypatch: pytest.MonkeyPatch, checkpoint_rows: int, class_names: list[str]
+    ) -> None:
+        """A ``[0, 17]`` checkpoint loaded as ``[17]`` names its keypoint class, however the checkpoint stored names.
+
+        ``class_names=["athlete"]`` names only the class with keypoints, as ``class_id_to_name`` reads a background-
+        first schema, while training without ``class_names`` stores the dataset's names by row, ``""`` for a slot no
+        category uses. Every form must give the one configured class its name instead of dropping the list, which made
+        the model fall back to the COCO names.
+        """
+        _, names = self._load(monkeypatch, [0, 17], checkpoint_rows, [17], 1, class_names=class_names)
+
+        assert names == ["athlete"]
+
+    def test_active_first_names_follow_class_into_background_first_schema(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A ``[17]`` checkpoint loaded as ``[0, 17]`` names the person slot, in the one-name-per-active-slot form."""
+        _, names = self._load(monkeypatch, [17], 2, [0, 17], 1, class_names=["athlete"])
+
+        assert names == ["athlete"]
+
+    def test_names_per_row_past_short_schema_follow_rows(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A ``[0, 17]`` checkpoint with three class rows keeps all three names when loaded as ``[17, 0, 0]``."""
+        _, names = self._load(monkeypatch, [0, 17], 4, [17, 0, 0], 3, class_names=["box", "person", "dog"])
+
+        assert names == ["person", "box", "dog"]
+
+    def test_box_only_class_keeps_name_in_background_first_schema(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A ``[17, 0]`` checkpoint loaded as ``[0, 17]`` names the box-only class as well as the person."""
+        _, names = self._load(monkeypatch, [17, 0], 3, [0, 17], 2, class_names=["person", "box"])
+
+        assert names == ["box", "person"]
+
+    def test_class_names_dropped_when_their_count_fits_no_layout(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A background-first name list neither one per class with keypoints nor one per row returns no names.
+
+        ``[0, 17, 4]`` has two classes with keypoints and three rows, so a single name cannot be placed on a row and a
+        guess could label the wrong class.
+        """
+        _, names = self._load(monkeypatch, [0, 17, 4], 3, [17, 4], 2, class_names=["athlete"])
 
         assert names == []
 
@@ -1416,26 +1489,58 @@ class TestLoadPretrainWeightsPerGroupQuerySlice(_PatchWeightsIO):
         [
             pytest.param((2, 3), (4, 3), id="shorter_query_count"),
             pytest.param((4, 1), (8, 1), id="single_target_group"),
-            pytest.param((100, 3), (150, 2), id="same_total_different_layout"),
         ],
     )
     def test_unknown_layout_rejects_changed_configuration(
         self, monkeypatch, config_shape: tuple, checkpoint_shape: tuple
     ) -> None:
-        """Changed layouts cannot be inferred from the total number of checkpoint rows."""
+        """A changed row total cannot be sliced per group when the checkpoint records no layout."""
         _serve_checkpoint(monkeypatch, _query_checkpoint(*checkpoint_shape, args={}))
 
         with pytest.raises(ValueError, match="layout"):
             load_pretrain_weights(_fake_nn_model(), _query_config(*config_shape))
 
-    def test_unknown_layout_with_default_configuration_keeps_rows(self, monkeypatch) -> None:
-        """An unchanged legacy default continues to load its query tensors without repartitioning."""
-        checkpoint = _query_checkpoint(300, 13, args={})
+    @pytest.mark.parametrize(
+        ("config_shape", "checkpoint_shape"),
+        [
+            pytest.param((300, 13), (300, 13), id="default_layout"),
+            pytest.param((200, 13), (200, 13), id="custom_layout_passed_again"),
+            # The total alone cannot tell 150 x 2 from 100 x 3, so the split the caller passes is taken on trust.
+            pytest.param((100, 3), (150, 2), id="same_total_other_split"),
+        ],
+    )
+    def test_unknown_layout_with_matching_total_keeps_rows(
+        self, monkeypatch, config_shape: tuple, checkpoint_shape: tuple
+    ) -> None:
+        """A checkpoint with no layout loads unchanged into a config whose ``num_queries x group_detr`` equals its rows.
+
+        Checkpoints written by RF-DETR 1.11 and earlier record no layout, and the training docs load them with the
+        architecture settings from ``training_config.json``; a non-default ``num_queries`` used to be refused there.
+        """
+        checkpoint = _query_checkpoint(*checkpoint_shape, args={})
         expected = checkpoint["model"]["query_feat.weight"].clone()
         _serve_checkpoint(monkeypatch, checkpoint)
         nn_model = _fake_nn_model()
 
-        load_pretrain_weights(nn_model, _query_config(300, 13))
+        load_pretrain_weights(nn_model, _query_config(*config_shape))
+
+        assert torch.equal(nn_model.load_state_dict.call_args[0][0]["query_feat.weight"], expected)
+
+    def test_lightning_checkpoint_without_layout_keeps_custom_rows(self, monkeypatch) -> None:
+        """A 1.11 ``last.ckpt``, Lightning weights with no layout in its hyper-parameters, loads a custom layout.
+
+        This is the file the training docs route through ``pretrain_weights=`` with the settings of the run.
+        """
+        flat = _query_checkpoint(200, 13)
+        expected = flat["model"]["query_feat.weight"].clone()
+        checkpoint = {
+            "state_dict": {f"model.{key}": value for key, value in flat["model"].items()},
+            "hyper_parameters": {"lr": 1e-4},
+        }
+        _serve_checkpoint(monkeypatch, checkpoint)
+        nn_model = _fake_nn_model()
+
+        load_pretrain_weights(nn_model, _query_config(200, 13))
 
         assert torch.equal(nn_model.load_state_dict.call_args[0][0]["query_feat.weight"], expected)
 

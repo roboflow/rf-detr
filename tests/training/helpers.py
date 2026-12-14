@@ -126,7 +126,7 @@ def _fake_postprocess(outputs, orig_sizes):
         >>> len(batch)
         2
         >>> sorted(batch[0])
-        ['boxes', 'labels', 'scores']
+        ['boxes', 'labels', 'query_indices', 'scores']
     """
     n = orig_sizes.shape[0]
     return [
@@ -134,6 +134,7 @@ def _fake_postprocess(outputs, orig_sizes):
             "boxes": torch.tensor([[5.0, 5.0, 20.0, 20.0]]),
             "scores": torch.tensor([0.9]),
             "labels": torch.tensor([1]),
+            "query_indices": torch.tensor([0]),
         }
         for _ in range(n)
     ]

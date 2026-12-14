@@ -102,5 +102,5 @@
   <text class="lbl" x="370" y="405">class vote</text>
   <text class="s" x="370" y="425">summed over the keypoints and added to the object's class score</text>
 
-  <text class="s" x="370" y="452">At inference, wide ellipses lower the object's score; tight ones keep it.</text>
+  <text class="s" x="370" y="452">For the same raw score, wider ellipses give a lower fused score.</text>
 </svg>

@@ -36,13 +36,14 @@ from rfdetr.datasets.io_utils import (
     _IMAGE_READ_ATTEMPTS,
     _IMAGE_READ_BACKOFF_SECONDS,
     _MAX_SUBSTITUTIONS,
+    _is_process_resource_error,
     _KnownUnreadableImageError,
     decode_image,
     read_image_or_substitute,
     read_image_with_retries,
 )
 from rfdetr.datasets.kornia_transforms import is_gpu_postprocess, resolve_backend_for_build
-from rfdetr.utilities.exif import exif_orientation, swaps_axes
+from rfdetr.utilities.exif import exif_orientation, swaps_axes, swaps_axes_on_load
 from rfdetr.utilities.logger import get_logger
 
 logger = get_logger()
@@ -273,7 +274,12 @@ def _parse_yolo_label_line(
     # Report float32 conversion and scaling overflow with the source label location.
     with np.errstate(over="ignore", invalid="ignore"):
         if len(values) == 5:
-            box = _parse_yolo_box(values[1:])
+            try:
+                box = _parse_yolo_box(values[1:])
+            except ValueError as exc:
+                raise ValueError(
+                    f"Malformed label in {str(label_path)!r} at line {line_num}: could not parse box values as floats."
+                ) from exc
             # Skip polygon creation on the detection path — only the bbox is needed.
             polygon: NDArray[np.float32] | None = _box_to_polygon(box) if parse_polygons else None
         else:
@@ -393,8 +399,9 @@ def _read_image_size(image_path: str) -> tuple[int, int]:
     """Return the upright ``(width, height)`` from an image header without decoding its pixels."""
     with Image.open(image_path) as image:
         width, height = image.size
-        # YOLO coordinates are relative to the photo as shown upright, which is how decode_image returns it.
-        if swaps_axes(exif_orientation(image)):
+        # YOLO coordinates are relative to the photo as shown upright, which is how decode_image returns it. Pillow
+        # turns a TIFF itself, but swaps the size of one turned only by its XMP packet when it loads the pixels.
+        if swaps_axes(exif_orientation(image)) or swaps_axes_on_load(image):
             width, height = height, width
     return width, height
 
@@ -565,7 +572,9 @@ def _build_yolo_samples(
             image whose header stays unreadable is kept as a sample marked ``readable=False`` with no labels, instead of
             raising.  Its label file is still parsed, so a malformed one raises.  More than ``_MAX_SUBSTITUTIONS`` such
             images in a row, counting on from the last sample to the first as a read-time substitution does, or every
-            image of a dataset too small to have that many, raises :class:`RuntimeError` instead.
+            image of a dataset too small to have that many, raises :class:`RuntimeError` instead.  A header read that
+            fails because this process ran out of file descriptors, memory or processes is retried the same way, but
+            then raises its ``OSError``: the file is no less readable, so its sample is not marked.
 
     Returns:
         A ``(classes, samples)`` tuple where ``classes`` is the ordered list of class names and ``samples`` is a list of
@@ -577,6 +586,8 @@ def _build_yolo_samples(
             for more than ``_MAX_SUBSTITUTIONS`` consecutive samples, a run that ends the dataset and continues from
             its first sample included: the dataset or its filesystem is broken, and the run would only fail at its
             first read.
+        OSError: If ``skip_unreadable`` is ``True`` and a header read still fails after its retries because this
+            process ran out of a resource (see :func:`~rfdetr.datasets.io_utils._is_process_resource_error`).
 
     Examples:
         >>> # Used internally by _build_lazy_yolo_detection_dataset and
@@ -612,6 +623,11 @@ def _build_yolo_samples(
             try:
                 width, height = header_reader(image_path)
             except OSError as exc:
+                if _is_process_resource_error(exc):
+                    # This process ran out of file descriptors, memory or processes, which says nothing about the file:
+                    # marking it unreadable would replace a healthy image for the whole run, so the build ends instead,
+                    # as a read during training does.
+                    raise
                 # Keep the sample so indices and the dataset length do not change; its labels are still parsed below,
                 # against a nominal size, so that a malformed label file raises as it would for a readable image.
                 logger.error(
@@ -1456,15 +1472,20 @@ class YoloDetection(VisionDataset):  # type: ignore[misc]  # torchvision ships n
             of all header retries reach a fixed total budget, after which each remaining header is read once), and an
             image that stays unreadable is replaced
             by the next readable sample, image and labels together, with an error naming the file logged (see
-            :func:`~rfdetr.datasets.io_utils.read_image_or_substitute`).  ``False`` (the default) raises ``ValueError``
-            on the first failed read.  The same applies while the dataset is built: an image whose header stays
-            unreadable is kept at its index, to be substituted when requested, instead of raising from the
-            constructor.  That sample stays substituted for the rest of the run, even if its file is repaired, because
-            its labels were not kept; one warning at the end of the build counts such samples.  The constructor still
-            raises ``RuntimeError`` when more than 10 headers in a row are unreadable, counting on from the last image
-            to the first, or every header of a dataset with fewer images, since the dataset or its filesystem is then
-            broken.  Meant for training splits only: a substituted sample is a duplicate, which would distort
-            evaluation.
+            :func:`~rfdetr.datasets.io_utils.read_image_or_substitute`).  The same applies while the dataset is built:
+            an image whose header stays unreadable is kept at its index, to be substituted when requested, instead of
+            raising from the constructor.  That sample stays substituted for the rest of the run, even if its file is
+            repaired, because its labels were not kept; one warning at the end of the build counts such samples.  The
+            constructor still raises ``RuntimeError`` when more than 10 headers in a row are unreadable, counting on
+            from the last image to the first, or every header of a dataset with fewer images, since the dataset or its
+            filesystem is then broken.  Meant for training splits only: a substituted sample is a duplicate, which
+            would distort evaluation.  ``False`` (the default) raises on the first failed read, with an error type that
+            depends on when the image fails.  A header that cannot be read while the dataset is built raises Pillow's
+            own error from the constructor, not wrapped: an ``OSError`` such as ``FileNotFoundError`` or
+            ``PIL.UnidentifiedImageError`` for a missing or unidentifiable file, or a ``ValueError`` or
+            ``SyntaxError`` for some corrupt headers, such as a PNG ``pHYs`` chunk shorter than its 9 bytes.  An image
+            whose header reads but whose pixels do not raises ``ValueError("Could not read image from path: ...")``,
+            chained to the decoder's error, when its sample is requested.
     """
 
     def __init__(

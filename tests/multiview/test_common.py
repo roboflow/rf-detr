@@ -77,6 +77,26 @@ class TestCamera:
         with pytest.raises(ValueError, match="undistortion did not converge"):
             camera.undistort(pixel)
 
+    @_requires_opencv
+    def test_undistort_without_iter_passes_criteria_to_undistort_points(
+        self,
+        camera: Camera,
+        scene: tuple[np.ndarray, np.ndarray],
+        monkeypatch: pytest.MonkeyPatch,
+        mocker: MockerFixture,
+    ) -> None:
+        """Without ``undistortPointsIter``, as in OpenCV 5, ``undistortPoints`` gets the stopping criteria instead."""
+        import cv2
+
+        points, pixels = scene
+        camera_points = points @ camera.rotation.T + camera.translation
+        normalized = camera_points[:, :2] / camera_points[:, 2:3]
+        monkeypatch.delattr(cv2, "undistortPointsIter", raising=False)
+        undistort_points = mocker.patch.object(cv2, "undistortPoints", return_value=normalized.reshape(-1, 1, 2))
+        np.testing.assert_allclose(camera.undistort(pixels), normalized)
+        expected_criteria = (cv2.TERM_CRITERIA_COUNT | cv2.TERM_CRITERIA_EPS, 100, 1e-12)
+        assert undistort_points.call_args.kwargs == {"criteria": expected_criteria}
+
     def test_rejects_nonzero_intrinsic_skew(self, camera: Camera) -> None:
         """A camera with nonzero intrinsic skew is rejected."""
         intrinsics = camera.intrinsics.copy()

@@ -127,7 +127,8 @@ def load_export_runtime(path: Path, metadata: ExportMetadata, device: str, optio
                 raise
             raise ImportError(
                 "Running an ExecuTorch TensorRT .pte requires the Torch-TensorRT delegate. "
-                "Install it with: pip install rfdetr[executorch-tensorrt]"
+                "Install it with: pip install rfdetr[executorch-tensorrt] (Linux with Python 3.11 to 3.14 only; "
+                "the extra installs nothing elsewhere)"
             ) from exc
         target = "cuda"
     else:

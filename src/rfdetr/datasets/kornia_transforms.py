@@ -25,7 +25,10 @@ Usage::
     pipeline = build_kornia_pipeline(aug_config, resolution=560)
     normalize = build_normalize()
     boxes_padded, valid = collate_boxes(targets, device)
-    img_aug, boxes_aug = pipeline(img, boxes_padded)
+    # Kornia flips a pixel index x to width - 1 - x; RF-DETR boxes are continuous (x flips to width - x), so they are
+    # shifted half a pixel into Kornia's frame and back.
+    img_aug, boxes_aug = pipeline(img, boxes_padded - 0.5)
+    boxes_aug = boxes_aug + 0.5
     img_aug = normalize(img_aug)
     targets = unpack_boxes(boxes_aug, valid, targets, H, W)
 
@@ -34,7 +37,8 @@ Usage::
     normalize = build_normalize()
     boxes_padded, valid = collate_boxes(targets, device)
     masks_padded = collate_masks(targets, device, n_max=valid.shape[1], image_height=H, image_width=W)
-    img_aug, boxes_aug, masks_aug = pipeline(img, boxes_padded, masks_padded)
+    img_aug, boxes_aug, masks_aug = pipeline(img, boxes_padded - 0.5, masks_padded)
+    boxes_aug = boxes_aug + 0.5
     img_aug = normalize(img_aug)
     targets = unpack_boxes(boxes_aug, valid, targets, H, W, masks_aug=masks_aug)
 """

@@ -43,6 +43,7 @@ from rfdetr.export._benchmark import (
     time_predict_call,
     visualize_detections,
 )
+from rfdetr.export.benchmark import load_image
 
 
 class TestMeasureLatency:
@@ -457,6 +458,19 @@ class TestDecodeBatch:
             assert kwargs == {"threshold": 0.5}
 
 
+class TestLoadImage:
+    """``load_image`` reads a file into the RGB pixels ``predict()`` sees for the same path."""
+
+    def test_16_bit_grayscale_is_scaled_not_clipped(self, tmp_path: Path) -> None:
+        """A 16-bit grayscale PNG at half range loads as mid gray, not clipped to white."""
+        path = tmp_path / "gray16.png"
+        Image.fromarray(np.full((4, 6), 32768, dtype=np.uint16)).save(path)
+
+        image = load_image(str(path))
+
+        assert (image.mode, image.getpixel((0, 0))) == ("RGB", (127, 127, 127))
+
+
 class TestArtifactSizeMb:
     """Check on-disk size summation across single files, directories, and multiple paths."""
 
@@ -739,6 +753,16 @@ class TestTimeFolder:
         predictor = Mock(predict=Mock(return_value=[None] * 8))
 
         img_s = time_folder(predictor, Path("images"), 8, 3)
+
+        assert img_s == pytest.approx(4.0)
+
+    def test_even_repeats_report_the_mean_of_the_two_middle_passes(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Passes of 1 and 3 seconds have a median of 2 seconds: 8 images in 2 seconds is 4 images per second."""
+        clock = Mock(side_effect=[0.0, 1.0, 10.0, 13.0])
+        monkeypatch.setattr("rfdetr.export._benchmark.time.perf_counter", clock)
+        predictor = Mock(predict=Mock(return_value=[None] * 8))
+
+        img_s = time_folder(predictor, Path("images"), 8, 2)
 
         assert img_s == pytest.approx(4.0)
 

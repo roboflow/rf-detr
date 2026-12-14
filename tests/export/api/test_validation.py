@@ -466,6 +466,37 @@ class TestExportSeamInventory:
         assert Path(result).name == expected_name
 
 
+class TestExportOnnxInt8Settings:
+    """ONNX INT8 settings given to ``RFDETR.export()`` reach the quantizer."""
+
+    @pytest.mark.parametrize("keep_mlp_float", [False, True])
+    def test_keep_mlp_float_reaches_quantizer(
+        self, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture, tmp_path: Path, keep_mlp_float: bool
+    ) -> None:
+        """``int8_keep_mlp_float`` given to ``RFDETR.export()`` arrives at ``quantize_int8`` unchanged."""
+        real_convert = OnnxExporter.__dict__["_convert"]
+        _stub_export_dependencies(monkeypatch, tmp_path, export_format="onnx")
+        # The real conversion step is what hands the setting on, so only its slow or file-reading parts are replaced.
+        monkeypatch.setattr(OnnxExporter, "_convert", real_convert)
+        mocker.patch.object(OnnxExporter, "_trace")
+        mocker.patch.object(OnnxExporter, "_embed_notes")
+        quantizer = mocker.patch(
+            "rfdetr.export._onnx.exporter.quantize_int8", return_value=tmp_path / "inference_model_int8.onnx"
+        )
+
+        _detr_module.RFDETR.export(
+            _make_tensorrt_export_model(),
+            output_dir=str(tmp_path),
+            format="onnx",
+            shape=(14, 14),
+            quantization="int8",
+            calibration_data=np.zeros((2, 3, 14, 14), dtype=np.float32),
+            int8_keep_mlp_float=keep_mlp_float,
+        )
+
+        assert quantizer.call_args.kwargs["keep_mlp_float"] is keep_mlp_float
+
+
 class TestExportRejectsBeforeForwardPass:
     """An invalid ``RFDETR.export()`` argument is refused before the model's forward pass, not after it.
 

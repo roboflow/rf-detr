@@ -311,8 +311,9 @@ def map_to_image(
     """Map raw model outputs for a canvas from :func:`place_view` back to the image it holds.
 
     Boxes are normalized ``cxcywh`` and become relative to the image instead of the canvas. Boxes outside the image
-    content have zero area. Mask logits are resampled from the image's region of the canvas to ``mask_size``. The
-    result reads as if the model had seen the image directly, so the usual post-processing applies unchanged.
+    content have zero area, and their class logits are ``-inf``, so they take no top-k slot from a detection in the
+    image. Mask logits are resampled from the image's region of the canvas to ``mask_size``. The result reads as if
+    the model had seen the image directly, so the usual post-processing applies unchanged.
 
     Args:
         outputs: Model outputs with ``pred_logits``, ``pred_boxes`` and optionally ``pred_masks``.
@@ -323,7 +324,8 @@ def map_to_image(
             of different views stack; ignored without ``pred_masks``.
 
     Returns:
-        A copy of ``outputs`` with ``pred_boxes`` and ``pred_masks`` in the image's frame.
+        A copy of ``outputs`` with ``pred_boxes`` and ``pred_masks`` in the image's frame, and with the
+        ``pred_logits`` of queries outside the image masked.
 
     Examples:
         >>> out = {"pred_boxes": torch.tensor([[[0.5, 0.5, 0.25, 0.25]]])}
@@ -343,6 +345,9 @@ def map_to_image(
     w = (w * canvas_w / cw).masked_fill(outside_x, 0)
     h = (h * canvas_h / ch).masked_fill(outside_y, 0)
     mapped["pred_boxes"] = torch.stack((cx, cy, w, h), dim=-1)
+    logits = outputs.get("pred_logits")
+    if logits is not None:
+        mapped["pred_logits"] = logits.masked_fill((outside_x | outside_y).unsqueeze(-1), -torch.inf)
 
     masks = outputs.get("pred_masks")
     if masks is not None and mask_size is not None:
