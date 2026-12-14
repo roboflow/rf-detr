@@ -20,7 +20,7 @@ import yaml
 if TYPE_CHECKING:
     from supervision import Detections
 from numpy.typing import NDArray
-from PIL import Image, ImageDraw, UnidentifiedImageError
+from PIL import Image, UnidentifiedImageError
 from torchvision.datasets import VisionDataset
 
 from rfdetr.config import MultiScale
@@ -30,6 +30,7 @@ from rfdetr.datasets._pillow_worker import image_mode
 from rfdetr.datasets._torchvision import Compose
 from rfdetr.datasets._yolo_yaml import _extract_yolo_class_names_from_data, _load_yaml_mapping
 from rfdetr.datasets.coco import (
+    convert_coco_poly_to_mask,
     make_coco_transforms,
     make_coco_transforms_square_div_64,
 )
@@ -98,14 +99,23 @@ def _parse_yolo_polygon(values: list[str]) -> NDArray[np.float32]:
 def _polygon_to_mask(polygon: NDArray[np.float32], resolution_wh: tuple[int, int]) -> NDArray[np.bool_]:
     """Rasterize a polygon into a dense boolean mask.
 
+    Polygon vertices are continuous pixel coordinates, as boxes are: a rectangle from ``x=2`` to ``x=6`` covers the
+    pixel columns 2 to 5. The polygon is filled by :func:`~rfdetr.datasets.coco.convert_coco_poly_to_mask`, the
+    ``pycocotools`` fill of the COCO loader, so a dataset gives the same masks in YOLO and COCO format.
+    ``ImageDraw.polygon`` would treat each vertex as a pixel index and also fill the pixels on the right and bottom
+    edges, one column and one row outside the box.
+
     TODO: remove once supervision ships a direct CompactMask.from_polygon factory;
     at that point the dense intermediate array is no longer needed.
+
+    Examples:
+        >>> square = np.array([[2, 0], [6, 0], [6, 3], [2, 3]], dtype=np.float32)
+        >>> int(_polygon_to_mask(square, (8, 6)).sum())
+        12
     """
     width, height = resolution_wh
-    mask = Image.new("L", (width, height), 0)
-    if polygon.size > 0:
-        ImageDraw.Draw(mask).polygon([tuple(point) for point in polygon.tolist()], fill=1)
-    return np.array(mask, dtype=bool)
+    mask = convert_coco_poly_to_mask([[polygon.reshape(-1).tolist()]], height=height, width=width)[0]
+    return mask.numpy().astype(bool)
 
 
 def _polygons_to_masks(polygons: tuple[NDArray[np.float32], ...], resolution_wh: tuple[int, int]) -> NDArray[np.bool_]:
@@ -312,8 +322,9 @@ def _parse_yolo_label_line(
     if polygon is None:
         return cid, xyxy_px, None
     polygon_px = polygon * np.array([width, height], dtype=np.float32)
-    polygon_px[:, 0] = np.clip(polygon_px[:, 0], 0.0, float(width - 1))
-    polygon_px[:, 1] = np.clip(polygon_px[:, 1], 0.0, float(height - 1))
+    # Continuous coordinates: the far image edge is x = width, so a polygon reaching it still covers the last column.
+    polygon_px[:, 0] = np.clip(polygon_px[:, 0], 0.0, float(width))
+    polygon_px[:, 1] = np.clip(polygon_px[:, 1], 0.0, float(height))
     return cid, xyxy_px, polygon_px.astype(np.float32)
 
 

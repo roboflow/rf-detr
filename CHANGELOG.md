@@ -92,6 +92,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `CocoDetection` reads its annotation file as UTF-8. It was read with the locale encoding of the host, so on a host whose locale is not UTF-8, such as a stock Windows install, an image with a non-ASCII `file_name` was not found or the file failed to load with `UnicodeDecodeError`. ([#1904](https://github.com/roboflow/rf-detr/pull/1904))
 
+- YOLO segmentation masks now cover the same pixels as the COCO loader gives for the same polygon. Polygons were filled with `ImageDraw.polygon`, which also fills the pixels on the right and bottom edges, so every mask was one column wider and one row taller than its box: a 50 x 50 square filled 2601 pixels instead of 2500, and a 4 x 4 one 25 instead of 16. A box re-derived from the mask by the random crop or the Albumentations wrapper then grew by one pixel too. Polygons reaching the far image edge still cover the last column and row. ([#PR](https://github.com/roboflow/rf-detr/pull/PR))
+
 ## [1.13.2] — 2026-12-11
 
 ### Changed
