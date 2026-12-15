@@ -134,9 +134,7 @@ RF-DETR automatically handles bounding boxes for **geometric transforms** (flips
 
 ## Troubleshooting
 
-**Kornia rejects a transform such as `RandomCrop`**: Some transforms are available in Albumentations but not Kornia.
-Pass `augmentation_backend="albumentations"` to `model.train()` to keep that transform, even when CUDA is available.
-Install the optional dependencies with `pip install 'rfdetr[augment]'` if needed.
+**Kornia rejects a transform such as `RandomCrop`**: Some transforms are available in Albumentations but not Kornia. Pass `augmentation_backend="albumentations"` to `model.train()` to keep that transform, even when CUDA is available. Install the optional dependencies with `pip install 'rfdetr[augment]'` if needed.
 
 **Training is slow** — reduce the number of transforms or increase `num_workers`.
 
