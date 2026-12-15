@@ -89,15 +89,16 @@ class TestLoadCameras:
                 "K": np.eye(3).tolist(),
                 "distCoef": [0.0] * 5,
                 "R": np.eye(3).tolist(),
-                "t": [[1.0], [2.0], [3.0]],
+                "t": [[float(node)], [2.0], [3.0]],
             }
             for node in (3, 12)
         ]
         path = tmp_path / "calibration.json"
         path.write_text(json.dumps({"cameras": calibrations}))
         loaded = panoptic.load_cameras(path, ((0, 12), (0, 3)))
-        assert len(loaded) == 2
-        np.testing.assert_array_equal(loaded[0].translation, [10.0, 20.0, 30.0])
+        np.testing.assert_array_equal(
+            [loaded_camera.translation for loaded_camera in loaded], [[120.0, 20.0, 30.0], [30.0, 20.0, 30.0]]
+        )
 
 
 class TestLoadFrames:
@@ -209,9 +210,14 @@ class TestMatchBoxes:
 class TestVideo:
     """Reading frames from a video and running a model over them."""
 
-    @pytest.fixture
-    def video(self, tmp_path: Path) -> Path:
-        """A 6-frame MJPG video whose frame ``i`` is a flat image of intensity ``40 * i``.
+    @pytest.fixture(
+        params=[pytest.param(("clip.avi", "MJPG"), id="avi-mjpg"), pytest.param(("clip.mp4", "mp4v"), id="mp4-mpeg4")]
+    )
+    def video(self, tmp_path: Path, request: pytest.FixtureRequest) -> Path:
+        """A 6-frame video whose frame ``i`` is a flat image of intensity ``40 * i``, in an AVI or an MP4 file.
+
+        Panoptic ships MP4 files. The OpenCV wheels cannot be relied on to write H.264, so the MP4 case covers the
+        container with MPEG-4 Part 2, not the codec of the real videos.
 
         Examples:
             A pytest fixture, injected by name, so the example is skipped.
@@ -220,8 +226,10 @@ class TestVideo:
         """
         import cv2
 
-        path = tmp_path / "clip.avi"
-        writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 10, (32, 24))
+        name, fourcc = request.param
+        path = tmp_path / name
+        writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*fourcc), 10, (32, 24))
+        assert writer.isOpened(), f"OpenCV cannot write {fourcc} on this platform"
         for index in range(6):
             writer.write(np.full((24, 32, 3), 40 * index, np.uint8))
         writer.release()

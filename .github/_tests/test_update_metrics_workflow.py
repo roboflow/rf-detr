@@ -372,11 +372,18 @@ class TestUpdateMetricsWorkflow:
         assert metrics_steps[PR_STEP]["env"]["GH_TOKEN"] == token
 
     def test_publish_can_recover_after_generation_failure(self, metrics_steps: dict[str, dict[str, Any]]) -> None:
-        """An existing checkpoint can still publish after a transient generation failure."""
+        """An existing checkpoint can still publish after a transient generation failure.
+
+        The publish step learns of that failure only through ``GENERATION_FAILED``, read from the outcome of the step
+        whose id is ``generate``; the recovery sandbox below sets the variable itself, so only this wiring check ties it
+        to the workflow.
+        """
         publish = metrics_steps[PR_STEP]
         assert "steps.generate.outcome == 'failure'" in publish.get("if", "")
         assert "steps.restore.outcome == 'success'" in publish["if"]
         assert "steps.sync.outcome == 'success'" in publish["if"]
+        assert publish["env"]["GENERATION_FAILED"] == "${{ steps.generate.outcome == 'failure' }}"
+        assert metrics_steps[GENERATE_STEP]["id"] == "generate"
 
     def test_checkout_reads_the_default_branch(self, metrics_steps: dict[str, dict[str, Any]]) -> None:
         """Checkout must read the default branch rather than the automation branch.

@@ -1199,7 +1199,7 @@ class TestTargetSideSafetyCaching:
 
         The mask hybrid's below-threshold skip is pinned by the test above; this pins the separate keypoint exclusion
         (``"pred_keypoints" in outputs and "keypoints" in targets[0]``), which otherwise has no matcher-level cache
-        test -- ``tests/models/test_criterion_keypoints.py`` drives keypoint losses through a matcher stub and never
+        test -- ``tests/models/lwdetr/test_keypoints.py`` drives keypoint losses through a matcher stub and never
         reaches ``_precompute_target_side_safety`` at all.
 
         Like the mask case, ``_precompute_target_side_safety`` itself still runs and returns None; what this pins is

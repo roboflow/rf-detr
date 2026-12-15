@@ -1166,19 +1166,20 @@ def _predict_shifted(
                 continue
             start += len(chunk)
             split = {key: torch.chunk(outputs[key], len(chunk)) for key in _FUSED_OUTPUT_KEYS if key in outputs}
-            mapped_boxes = []
+            mapped_logits, mapped_boxes = [], []
             for position, index in enumerate(chunk):
                 view_outputs = {key: parts[position] for key, parts in split.items()}
                 masks = view_outputs.get("pred_masks")
                 mask_size = None if masks is None else _mask_size(masks, size, canvas, ratio, len(groups))
                 view_outputs = map_to_image(view_outputs, views[index], size, canvas, mask_size)
+                mapped_logits.append(view_outputs["pred_logits"])
                 mapped_boxes.append(view_outputs["pred_boxes"])
                 mask_logits[index] = view_outputs.get("pred_masks")
             # One top-k and one copy to the host for every view of the forward, not one pair per view: the rows are
             # independent, so the result is the one a per-view call gives.
             rows = _shift_candidates(
                 context.postprocess,
-                {"pred_logits": outputs["pred_logits"], "pred_boxes": torch.cat(mapped_boxes)},
+                {"pred_logits": torch.cat(mapped_logits), "pred_boxes": torch.cat(mapped_boxes)},
                 prepared.target_sizes.repeat(len(chunk), 1),
             )
             for position, index in enumerate(chunk):

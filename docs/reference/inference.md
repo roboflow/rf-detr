@@ -14,3 +14,12 @@ For a narrative guide with runnable examples, see [Inference](../learn/inference
         - predict
         - class_names
         - runtime_info
+
+## TTAConfig
+
+Test-time augmentation settings for `RFDETRInference.predict(tta=...)`. See [Test-Time Augmentation](../learn/tta.md).
+
+::: rfdetr.TTAConfig
+    options:
+      show_source: false
+      members: false
