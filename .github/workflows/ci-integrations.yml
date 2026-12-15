@@ -525,6 +525,7 @@ jobs:
           version: "0.9.26"
           python-version: ${{ matrix.python-version }}
           activate-environment: true
+          enable-cache: false
 
       - name: 🚀 Install Packages (${{ matrix.extras }})
         timeout-minutes: 12
