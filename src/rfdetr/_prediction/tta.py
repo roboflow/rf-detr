@@ -18,10 +18,9 @@ views and ``zoom`` scaled views.
 
 from __future__ import annotations
 
-import copy
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -390,8 +389,8 @@ def fuse_views(
         The fused detections and their groups. There is one detection per group, sorted by fused score, highest first;
         boxes and scores keep the dtypes of the first view. Each group lists the rows behind the detection at the same
         position, the highest-scoring member first, numbered as in ``Detections.merge(passes)``; a row left out is in no
-        group. When every view is empty, the detections are a copy of the first one, which keeps the views' ``data``
-        keys and dtypes, and there is no group.
+        group. When every view is empty, so are the detections, which keep the ``data`` keys and dtypes the views
+        share, and there is no group.
 
     Examples:
         >>> import supervision as sv
@@ -407,14 +406,21 @@ def fuse_views(
     """
     from supervision import Detections
 
-    if all(len(detections) == 0 for detections in passes):
-        # Fusing only empty inputs drops the views' data keys.
-        return copy.deepcopy(passes[0]), []
+    # supervision deprecates float32 boxes or scores beside int64 class ids: until 0.37.0 the ids widen the result to
+    # float64, with a warning. float64 inputs give that same result in every release, without the warning.
+    views = [
+        replace(
+            detections,
+            xyxy=detections.xyxy.astype(np.float64),
+            confidence=np.asarray(detections.confidence, dtype=np.float64),
+        )
+        for detections in passes
+    ]
     result = Detections.fuse(
-        *passes, threshold=_SAME_OBJECT_IOU, box_weights="uniform", can_seed=can_seed, return_groups=with_groups
+        *views, threshold=_SAME_OBJECT_IOU, box_weights="uniform", can_seed=can_seed, return_groups=with_groups
     )
     fused, groups = result if isinstance(result, tuple) else (result, [])
-    # Fusion widens to the common dtype with the integer class ids; the per-class thresholds are float32.
+    # The per-class thresholds are float32, so the scores compared against them must be too.
     fused.xyxy = fused.xyxy.astype(passes[0].xyxy.dtype)
     fused.confidence = np.asarray(fused.confidence, dtype=np.asarray(passes[0].confidence).dtype)
     return fused, groups

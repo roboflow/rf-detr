@@ -14,7 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 -
 
-- Test-time augmentation views are fused with `supervision`'s Weighted Box Fusion; `supervision>=0.33.0` is now required. `inference` 1.10.0 and its `inference-cpu`, `inference-gpu` and `inference-core` packages require `supervision<0.31.0`, so they cannot be installed in the same environment as this release; keep the two in separate environments, or stay on `rfdetr` 1.13.x until an `inference` release accepts `supervision` 0.33.
+- Test-time augmentation views are fused with `supervision`'s Weighted Box Fusion; `supervision>=0.34.0` is now required. `inference` 1.10.1 and its `inference-cpu`, `inference-gpu` and `inference-core` packages require `supervision<0.31.0`, so they cannot be installed in the same environment as this release; keep the two in separate environments, or stay on `rfdetr` 1.13.x until an `inference` release accepts `supervision` 0.34.
 
     - A detection joins the group whose running mean box it overlaps most, instead of being matched against the group's highest-scoring detection only, so some fused boxes and scores differ from 1.13.0. With 8 views of RF-DETR Nano on 12 COCO images, of the 52 detections 1.13.0 kept at threshold 0.5, 51 have a counterpart in the new result, and of 103 at 0.25, 89 do (same class, IoU above 0.9, score within 0.02). On COCO val2017 with three recipes of 2 and 4 views, box AP of RF-DETR Nano (5000 images) differs from the 1.13.0 fusion by at most 0.02 points and mask AP of Seg Nano (1000 images) by at most 0.04; AP at 8 views was not measured.
     - Fusing 8 views of those images on a CPU took about 0.8 ms per image at threshold 0.5 instead of 0.6 ms, and 2.3 ms instead of 1.3 ms at 0.25.

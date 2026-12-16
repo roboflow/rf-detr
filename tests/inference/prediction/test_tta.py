@@ -6,6 +6,7 @@
 """Tests for test-time augmentation views, ``RFDETRInference.predict(..., tta=TTAConfig(...))`` (issue #1599)."""
 
 import math
+import warnings
 from dataclasses import replace
 from functools import partial
 from types import SimpleNamespace
@@ -403,6 +404,20 @@ class TestFuseViews:
         fused, _ = fuse_views([_detections([[0, 0, 10, 10]], [0.9], [0]), _detections([[1, 1, 11, 11]], [0.5], [0])])
         assert fused.xyxy.dtype == np.float32
         assert fused.confidence.dtype == np.float32
+
+    def test_float32_boxes_with_integer_class_ids_fuse_without_a_warning(self) -> None:
+        """The views predict() builds, float32 boxes and scores with int64 class ids, fuse without any warning."""
+        views = [_detections([[0, 0, 10, 10]], [0.9], [0]), _detections([[1, 1, 11, 11]], [0.5], [0])]
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            fused, _ = fuse_views(views)
+        assert len(fused) == 1
+
+    def test_views_are_left_unchanged(self) -> None:
+        """Fusing converts copies, so the boxes and scores of the caller's views keep their dtype."""
+        views = [_detections([[0, 0, 10, 10]], [0.9], [0]), _detections([[1, 1, 11, 11]], [0.5], [0])]
+        fuse_views(views)
+        assert {array.dtype for view in views for array in (view.xyxy, view.confidence)} == {np.dtype(np.float32)}
 
 
 class TestVoteMasks:
