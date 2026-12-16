@@ -1,0 +1,245 @@
+# ------------------------------------------------------------------------
+# RF-DETR
+# Copyright (c) 2025 Roboflow. All Rights Reserved.
+# Licensed under the Apache License, Version 2.0 [see LICENSE for details]
+# ------------------------------------------------------------------------
+"""Unit tests for ConfusionMatrixCallback lifecycle, DDP reduction, and outputs."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import numpy as np
+import pytest
+import torch
+from pytest_mock import MockerFixture
+from supervision.metrics.core import MetricTarget
+from torch.utils.data import DistributedSampler
+
+from rfdetr.training.callbacks.confusion_matrix import ConfusionMatrixCallback
+from tests._markers import _requires_matplotlib
+
+
+def _make_coco_datamodule(*, remapped: bool = True) -> SimpleNamespace:
+    """Return a minimal DataModule stand-in carrying COCO metadata."""
+    cats = {10: {"name": "bolt"}, 20: {"name": "crack"}}
+    coco = SimpleNamespace(cats=cats)
+    if remapped:
+        coco.label2cat = {0: 10, 1: 20}
+    dataset = SimpleNamespace(coco=coco)
+    return SimpleNamespace(_dataset_test=dataset, _dataset_val=dataset, class_names=["bolt", "crack"])
+
+
+def _make_trainer(*, datamodule: Any = None, is_global_zero: bool = True, dataloaders: Any = None) -> SimpleNamespace:
+    """Return a minimal PTL Trainer stand-in."""
+    return SimpleNamespace(
+        datamodule=datamodule,
+        is_global_zero=is_global_zero,
+        test_dataloaders=dataloaders,
+        val_dataloaders=dataloaders,
+        callbacks=[],
+    )
+
+
+class TestConfusionMatrixCallback:
+    """End-to-end callback accumulation, DDP sync, and artifact persistence."""
+
+    @_requires_matplotlib
+    @pytest.mark.parametrize("stage_hook", ["test", "val"])
+    def test_accumulates_batches_and_writes_artifacts(self, tmp_path: Path, stage_hook: str) -> None:
+        """Both test and validate hooks accumulate batches, store ConfusionMatrix, and save CSV/JSON/PNG."""
+        callback = ConfusionMatrixCallback(
+            output_dir=tmp_path,
+            conf_threshold=0.5,
+            iou_threshold=0.5,
+            normalize=True,
+            print_table=False,
+        )
+        trainer = _make_trainer(datamodule=_make_coco_datamodule(remapped=True))
+        pl_module = SimpleNamespace(model_config=SimpleNamespace(use_grouppose_keypoints=False, num_classes=2))
+
+        callback.setup(trainer, pl_module, stage="test" if stage_hook == "test" else "validate")
+        if stage_hook == "test":
+            callback.on_test_start(trainer, pl_module)
+            callback.on_test_epoch_start(trainer, pl_module)
+        else:
+            callback.on_validation_start(trainer, pl_module)
+            callback.on_validation_epoch_start(trainer, pl_module)
+
+        outputs = {
+            "results": [
+                {
+                    "boxes": torch.tensor([[0.0, 0.0, 20.0, 20.0]]),
+                    "scores": torch.tensor([0.9]),
+                    "labels": torch.tensor([0]),
+                }
+            ],
+            "targets": [
+                {
+                    "boxes": torch.tensor([[0.10, 0.10, 0.20, 0.20]]),
+                    "labels": torch.tensor([0]),
+                    "orig_size": torch.tensor([100, 100]),
+                }
+            ],
+        }
+        if stage_hook == "test":
+            callback.on_test_batch_end(trainer, pl_module, outputs, batch=None, batch_idx=0)
+            callback.on_test_epoch_end(trainer, pl_module)
+        else:
+            callback.on_validation_batch_end(trainer, pl_module, outputs, batch=None, batch_idx=0)
+            callback.on_validation_epoch_end(trainer, pl_module)
+
+        assert callback.confusion_matrix is not None
+        assert callback.confusion_matrix.classes == ["bolt", "crack"]
+        assert callback.confusion_matrix.metric_target == MetricTarget.BOXES
+        np.testing.assert_array_equal(
+            callback.confusion_matrix.matrix,
+            np.array([[1, 0, 0], [0, 0, 0], [0, 0, 0]], dtype=np.int32),
+        )
+        assert (tmp_path / "confusion_matrix.csv").exists()
+        assert (tmp_path / "confusion_matrix.json").exists()
+        assert (tmp_path / "confusion_matrix.png").exists()
+        payload = json.loads((tmp_path / "confusion_matrix.json").read_text(encoding="utf-8"))
+        assert payload["normalize"] is True
+
+    def test_raw_coco_category_ids_resolve_without_label2cat(self, tmp_path: Path) -> None:
+        """Datasets without label2cat map sparse COCO category IDs to class names cleanly."""
+        callback = ConfusionMatrixCallback(output_dir=tmp_path, save_outputs=False, print_table=False)
+        trainer = _make_trainer(datamodule=_make_coco_datamodule(remapped=False))
+        pl_module = SimpleNamespace(model_config=SimpleNamespace(use_grouppose_keypoints=False, num_classes=90))
+
+        callback.setup(trainer, pl_module, stage="test")
+        callback.on_test_start(trainer, pl_module)
+        callback.on_test_epoch_start(trainer, pl_module)
+        outputs = {
+            "results": [
+                {
+                    "boxes": torch.tensor([[0.0, 0.0, 20.0, 20.0]]),
+                    "scores": torch.tensor([0.95]),
+                    "labels": torch.tensor([20]),
+                }
+            ],
+            "targets": [
+                {
+                    "boxes": torch.tensor([[0.10, 0.10, 0.20, 0.20]]),
+                    "labels": torch.tensor([20]),
+                    "orig_size": torch.tensor([100, 100]),
+                }
+            ],
+        }
+        callback.on_test_batch_end(trainer, pl_module, outputs, batch=None, batch_idx=0)
+        callback.on_test_epoch_end(trainer, pl_module)
+
+        assert callback.confusion_matrix is not None
+        assert callback.confusion_matrix.classes == ["bolt", "crack"]
+        np.testing.assert_array_equal(
+            callback.confusion_matrix.matrix,
+            np.array([[0, 0, 0], [0, 1, 0], [0, 0, 0]], dtype=np.int32),
+        )
+
+    def test_skips_distributed_sampler_padding_duplicates(self, tmp_path: Path) -> None:
+        """Padded duplicate indices injected by DistributedSampler are skipped during accumulation."""
+        dataset = list(range(3))
+        sampler = DistributedSampler(dataset, num_replicas=2, rank=1, shuffle=False, drop_last=False)
+        loader = SimpleNamespace(sampler=sampler)
+
+        callback = ConfusionMatrixCallback(
+            output_dir=tmp_path,
+            save_outputs=False,
+            print_table=False,
+            fallback_class_names=["obj"],
+        )
+        trainer = _make_trainer(dataloaders=loader)
+        pl_module = SimpleNamespace(model_config=SimpleNamespace(use_grouppose_keypoints=False, num_classes=1))
+
+        callback.setup(trainer, pl_module, stage="test")
+        callback.on_test_start(trainer, pl_module)
+        callback.on_test_epoch_start(trainer, pl_module)
+
+        # Rank 1 with dataset_len=3, num_replicas=2 sees global positions [1, 3] -> second sample is padding.
+        outputs = {
+            "results": [
+                {
+                    "boxes": torch.tensor([[0.0, 0.0, 10.0, 10.0]]),
+                    "scores": torch.tensor([0.9]),
+                    "labels": torch.tensor([0]),
+                },
+                {
+                    "boxes": torch.tensor([[0.0, 0.0, 10.0, 10.0]]),
+                    "scores": torch.tensor([0.9]),
+                    "labels": torch.tensor([0]),
+                },
+            ],
+            "targets": [
+                {
+                    "boxes": torch.tensor([[0.05, 0.05, 0.1, 0.1]]),
+                    "labels": torch.tensor([0]),
+                    "orig_size": torch.tensor([100, 100]),
+                },
+                {
+                    "boxes": torch.tensor([[0.05, 0.05, 0.1, 0.1]]),
+                    "labels": torch.tensor([0]),
+                    "orig_size": torch.tensor([100, 100]),
+                },
+            ],
+        }
+        callback.on_test_batch_end(trainer, pl_module, outputs, batch=None, batch_idx=0)
+        callback.on_test_epoch_end(trainer, pl_module)
+
+        assert callback.confusion_matrix is not None
+        assert int(callback.confusion_matrix.matrix[0, 0]) == 1
+
+    def test_ddp_reduces_matrix_and_skips_file_writes_off_rank_zero(
+        self, tmp_path: Path, mocker: MockerFixture
+    ) -> None:
+        """Under distributed mode, counts are all-reduced across ranks while non-zero ranks write no files."""
+        mocker.patch("rfdetr.training.callbacks.confusion_matrix.is_dist_avail_and_initialized", return_value=True)
+
+        def _fake_all_reduce(tensor: torch.Tensor, op: Any = None) -> None:
+            tensor.mul_(2)
+
+        all_reduce_spy = mocker.patch(
+            "rfdetr.training.callbacks.confusion_matrix.dist.all_reduce", side_effect=_fake_all_reduce
+        )
+
+        callback = ConfusionMatrixCallback(
+            output_dir=tmp_path,
+            save_outputs=True,
+            print_table=False,
+            fallback_class_names=["obj"],
+        )
+        trainer = _make_trainer(is_global_zero=False)
+        pl_module = SimpleNamespace(
+            device=torch.device("cpu"),
+            model_config=SimpleNamespace(use_grouppose_keypoints=False, num_classes=1),
+        )
+        callback.setup(trainer, pl_module, stage="test")
+        callback.on_test_start(trainer, pl_module)
+        callback.on_test_epoch_start(trainer, pl_module)
+        outputs = {
+            "results": [
+                {
+                    "boxes": torch.tensor([[0.0, 0.0, 10.0, 10.0]]),
+                    "scores": torch.tensor([0.9]),
+                    "labels": torch.tensor([0]),
+                }
+            ],
+            "targets": [
+                {
+                    "boxes": torch.tensor([[0.05, 0.05, 0.1, 0.1]]),
+                    "labels": torch.tensor([0]),
+                    "orig_size": torch.tensor([100, 100]),
+                }
+            ],
+        }
+        callback.on_test_batch_end(trainer, pl_module, outputs, batch=None, batch_idx=0)
+        callback.on_test_epoch_end(trainer, pl_module)
+
+        all_reduce_spy.assert_called_once()
+        assert callback.confusion_matrix is not None
+        assert int(callback.confusion_matrix.matrix[0, 0]) == 2
+        assert not (tmp_path / "confusion_matrix.csv").exists()
+        assert not (tmp_path / "confusion_matrix.json").exists()

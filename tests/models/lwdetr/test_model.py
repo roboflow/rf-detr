@@ -32,6 +32,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+import supervision as sv
 import torch
 from pytest_mock import MockerFixture
 from torch import Tensor
@@ -44,6 +45,7 @@ from rfdetr.detr import _device_move_lock
 from rfdetr.models.heads.segmentation import SegmentationHead
 from rfdetr.models.lwdetr import LWDETR, build_model_from_config
 from rfdetr.utilities.tensors import NestedTensor
+from tests._markers import _requires_matplotlib
 
 
 def _num_classes(dataset_dir: Path) -> int:
@@ -102,6 +104,7 @@ def evaluation_result(
         state_after=nano_model.model.model.state_dict(),
         num_classes_before=num_classes_before,
         model=nano_model,
+        confusion_matrix=nano_model.confusion_matrix,
     )
 
 
@@ -162,6 +165,138 @@ class TestEvaluateNoSideEffects:
     def test_no_metrics_csv(self, evaluation_result: SimpleNamespace) -> None:
         """No CSVLogger ``metrics.csv`` is produced during evaluation."""
         assert not list(Path(evaluation_result.output_dir).rglob("metrics.csv"))
+
+
+class TestEvaluateConfusionMatrix:
+    """``RFDETR.evaluate()`` generates, exports, and stores confusion matrix artifacts."""
+
+    def test_default_evaluate_populates_confusion_matrix_attribute(
+        self,
+        evaluation_result: SimpleNamespace,
+    ) -> None:
+        """By default, ``evaluate()`` stores a ``sv.ConfusionMatrix`` instance on the model."""
+        assert isinstance(evaluation_result.confusion_matrix, sv.ConfusionMatrix)
+        assert evaluation_result.confusion_matrix.matrix.ndim == 2
+
+    def test_default_evaluate_writes_csv_and_json(
+        self,
+        evaluation_result: SimpleNamespace,
+    ) -> None:
+        """By default, ``evaluate()`` writes ``confusion_matrix.csv`` and ``confusion_matrix.json``."""
+        output_dir = Path(evaluation_result.output_dir)
+        assert (output_dir / "confusion_matrix.csv").is_file()
+        json_path = output_dir / "confusion_matrix.json"
+        assert json_path.is_file()
+        payload = json.loads(json_path.read_text(encoding="utf-8"))
+        assert payload["normalize"] is False
+        assert payload["conf_threshold"] == pytest.approx(0.5)
+        assert payload["iou_threshold"] == pytest.approx(0.5)
+        assert "matrix" in payload
+        assert "classes" in payload
+
+    @_requires_matplotlib
+    def test_default_evaluate_writes_png(
+        self,
+        evaluation_result: SimpleNamespace,
+    ) -> None:
+        """By default, ``evaluate()`` saves ``confusion_matrix.png`` when matplotlib is available."""
+        png_path = Path(evaluation_result.output_dir) / "confusion_matrix.png"
+        assert png_path.is_file()
+        assert png_path.stat().st_size > 0
+
+    def test_confusion_matrix_disabled_skips_artifacts_and_clears_attribute(
+        self,
+        nano_model: RFDETRNano,
+        synthetic_shape_dataset_dir: Path,
+        tmp_path: Path,
+    ) -> None:
+        """Passing ``confusion_matrix=False`` clears ``self.confusion_matrix`` and writes no files."""
+        nano_model.evaluate(
+            dataset_dir=str(synthetic_shape_dataset_dir),
+            split="test",
+            device="cpu",
+            output_dir=str(tmp_path),
+            batch_size=4,
+            num_workers=0,
+            tensorboard=False,
+            confusion_matrix=False,
+        )
+        assert nano_model.confusion_matrix is None
+        assert not (tmp_path / "confusion_matrix.csv").exists()
+        assert not (tmp_path / "confusion_matrix.json").exists()
+        assert not (tmp_path / "confusion_matrix.png").exists()
+
+    def test_custom_thresholds_and_normalize_are_recorded(
+        self,
+        nano_model: RFDETRNano,
+        synthetic_shape_dataset_dir: Path,
+        tmp_path: Path,
+    ) -> None:
+        """Custom ``conf_threshold``, ``iou_threshold``, and ``normalize=True`` appear in JSON output."""
+        nano_model.evaluate(
+            dataset_dir=str(synthetic_shape_dataset_dir),
+            split="test",
+            device="cpu",
+            output_dir=str(tmp_path),
+            batch_size=4,
+            num_workers=0,
+            tensorboard=False,
+            conf_threshold=0.25,
+            iou_threshold=0.6,
+            normalize=True,
+        )
+        assert isinstance(nano_model.confusion_matrix, sv.ConfusionMatrix)
+        payload = json.loads((tmp_path / "confusion_matrix.json").read_text(encoding="utf-8"))
+        assert payload["conf_threshold"] == pytest.approx(0.25)
+        assert payload["iou_threshold"] == pytest.approx(0.6)
+        assert payload["normalize"] is True
+        assert (tmp_path / "confusion_matrix.csv").is_file()
+
+    @pytest.mark.parametrize(
+        "threshold_kwargs",
+        [
+            pytest.param({"conf_threshold": -0.1}, id="negative-conf"),
+            pytest.param({"conf_threshold": 1.1}, id="over-one-conf"),
+            pytest.param({"iou_threshold": -0.1}, id="negative-iou"),
+            pytest.param({"iou_threshold": 1.1}, id="over-one-iou"),
+        ],
+    )
+    def test_invalid_thresholds_raise_value_error(
+        self,
+        nano_model: RFDETRNano,
+        synthetic_shape_dataset_dir: Path,
+        tmp_path: Path,
+        threshold_kwargs: dict[str, float],
+    ) -> None:
+        """Out-of-range ``conf_threshold`` or ``iou_threshold`` raises ``ValueError`` before evaluation."""
+        with pytest.raises(ValueError, match="between 0.0 and 1.0"):
+            nano_model.evaluate(
+                dataset_dir=str(synthetic_shape_dataset_dir),
+                split="test",
+                device="cpu",
+                output_dir=str(tmp_path),
+                **threshold_kwargs,
+            )
+
+    def test_val_split_also_populates_confusion_matrix(
+        self,
+        nano_model: RFDETRNano,
+        synthetic_shape_dataset_dir: Path,
+        tmp_path: Path,
+    ) -> None:
+        """Evaluating with ``split='val'`` still populates ``self.confusion_matrix`` and writes outputs."""
+        nano_model.evaluate(
+            dataset_dir=str(synthetic_shape_dataset_dir),
+            split="val",
+            device="cpu",
+            output_dir=str(tmp_path),
+            batch_size=4,
+            num_workers=0,
+            tensorboard=False,
+        )
+        assert isinstance(nano_model.confusion_matrix, sv.ConfusionMatrix)
+        assert (tmp_path / "confusion_matrix.csv").is_file()
+        assert (tmp_path / "confusion_matrix.json").is_file()
 
 
 def _mock_trainer() -> Any:
