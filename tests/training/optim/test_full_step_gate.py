@@ -132,6 +132,14 @@ class TestCombinedUpdateWithFullStepCapture:
 
         assert module._full_step_unsupported_reason() is None
 
+    def test_rectangular_resolution_declines_capture(self, tmp_path: Path) -> None:
+        """A rectangular resolution with a matching positional grid stays on the ordinary training path."""
+        module = _capture_eligible_module(tmp_path)
+        module.model_config.resolution = (320, 448)
+        module.model_config.positional_encoding_size = (20, 28)
+
+        assert module._full_step_unsupported_reason() == "full-step CUDA capture requires a square resolution"
+
     def test_capture_eligible_run_builds_plain_adamw(self, mocker: MockerFixture, tmp_path: Path) -> None:
         """A run that capture will take gets plain AdamW, which the captured step updates itself."""
         module = _capture_eligible_module(tmp_path)

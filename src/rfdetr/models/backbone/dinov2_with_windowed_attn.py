@@ -571,13 +571,13 @@ class WindowedDinov2WithRegistersEmbeddings(nn.Module):
     @torch.compiler.disable  # type: ignore[untyped-decorator]
     def _resize_pos_encoding(self, embeddings: Tensor, height: int, width: int) -> Tensor:
         """Keep antialiased bicubic backward eager for symbolic spatial dimensions."""
-        num_positions = self.position_embeddings.shape[1] - 1
         # Handle class token and patch embeddings separately
         class_pos_embed = self.position_embeddings[:, 0]
         patch_pos_embed = self.position_embeddings[:, 1:]
         dim = embeddings.shape[-1]
 
         # Reshape for interpolation
+        grid_height, grid_width = self.patch_grid_size
         patch_pos_embed = patch_pos_embed.reshape(1, grid_height, grid_width, dim)
         patch_pos_embed = patch_pos_embed.permute(0, 3, 1, 2)
 

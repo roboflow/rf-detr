@@ -891,6 +891,7 @@ class RFDETRModelModule(LightningModule):
     def _full_step_unsupported_reason(self) -> str | None:
         """Check eligibility before optimizer selection, and again after Lightning restores the training state."""
         tc, trainer = self.train_config, self.trainer
+        resolution = self.model_config.resolution
         callbacks: list[Callback] = getattr(trainer, "callbacks", [])
         ema_callbacks = [cb for cb in callbacks if isinstance(cb, RFDETREMACallback)]
         reason = self._inductor_cudagraphs_unsupported_reason(self.model_config, tc)
@@ -921,7 +922,9 @@ class RFDETRModelModule(LightningModule):
             or tc.pad_targets_to is not None
         ):
             reason = "use fixed resolution without model-only graphs, scheduled drop path, or target padding"
-        elif self.model_config.positional_encoding_size != self.model_config.resolution // self.model_config.patch_size:
+        elif not isinstance(resolution, int):
+            reason = "full-step CUDA capture requires a square resolution"
+        elif self.model_config.positional_encoding_size != resolution // self.model_config.patch_size:
             reason = "full-step compilation requires a native-resolution positional embedding table"
         elif tc.compute_train_metrics:
             reason = "computing training-set AP requires live model outputs"
