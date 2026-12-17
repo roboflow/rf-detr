@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
--
+- Warn when multiple images in a YOLO split share a nonempty label file, without changing the loaded targets.
 
 ### Removed
 
