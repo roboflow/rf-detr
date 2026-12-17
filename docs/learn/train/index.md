@@ -100,6 +100,8 @@ The pretrained keypoint preview checkpoint predicts 17 COCO person keypoints. Fi
 
 Use COCO keypoint JSON or Ultralytics YOLO pose labels for custom keypoint training. Roboflow COCO exports are supported when split annotations are named `train/_annotations.coco.json`, `valid/_annotations.coco.json`, and optionally `test/_annotations.coco.json`. YOLO pose datasets use the existing RF-DETR YOLO directory layout with `data.yaml`, `train/images`, `train/labels`, `valid/images`, and `valid/labels`.
 
+If you keep the 17 COCO person keypoints and add other classes with keypoints, give the person class the lowest category ID among classes with keypoints. RF-DETR matches these classes in order. If the keypoint counts don't match, it logs a warning and keeps the original class rows, which can assign the pretrained person weights to a box-only class.
+
 The keypoint fine-tuning demo infers the class names and keypoint schema from the training annotation file, then passes those values into `RFDETRKeypointPreview` and `model.train()`:
 
 ```python
@@ -194,15 +196,17 @@ During training, multiple model checkpoints are saved to the output directory:
 
     Both `.ckpt` files also store the training config, the model class name and the model config, the same fields as the `.pth` files below, so `RFDETR.from_checkpoint("output/last.ckpt")` rebuilds the model with that epoch's non-EMA weights and the dataset's class names.
 
-- `checkpoint_best_ema.pth` – best checkpoint based on validation score, using the EMA (Exponential Moving Average) weights. EMA weights are a smoothed version of the model's parameters across training steps, often yielding better generalization.
+- `checkpoint_best_ema.pth` – best checkpoint based on validation score when EMA (Exponential Moving Average) is enabled, as it is by default. EMA weights are a smoothed version of the model's parameters across training steps, often yielding better generalization.
 
-- `checkpoint_best_regular.pth` – best checkpoint based on validation score, using the raw (non-EMA) model weights.
+- `checkpoint_best_regular.pth` – best checkpoint using the raw model weights, written only when validation evaluates the base model (`eval_base_model=True` or EMA disabled).
 
-- `checkpoint_best_total.pth` – final checkpoint selected for inference and benchmarking. It contains model weights, the model config (so `RFDETR.from_checkpoint()` rebuilds the trained resolution and architecture), epoch/PTL metadata, and callback state when available, but no optimizer or scheduler state. It is chosen as the better of the EMA and non-EMA models based on validation performance. When a best checkpoint is produced, `model.train()` loads these weights into the model before it returns, so `predict()`, `export()` and `evaluate()` on the same object use them, not the final epoch's.
+- `checkpoint_best_total.pth` – final checkpoint selected for inference and benchmarking. By default, validation evaluates only EMA weights, so this file uses the best EMA checkpoint. With EMA disabled, it uses the best regular checkpoint. When validation evaluates both, the higher validation score wins. It contains model weights, the model config (so `RFDETR.from_checkpoint()` rebuilds the trained resolution and architecture), epoch/PTL metadata, and callback state when available, but no optimizer or scheduler state. When a best checkpoint is produced, `model.train()` loads these weights into the model before it returns, so `predict()`, `export()` and `evaluate()` on the same object use them, not the final epoch's.
 
 - `last_ema.pth` – final EMA weights, written at the end of training when EMA is enabled (the default). Mirrors `last.ckpt` for the EMA model.
 
-For detection models, the validation score is box mAP (`val/mAP_50_95`). For segmentation models, it is mask mAP (`val/segm_mAP_50_95`), not box mAP. For keypoint preview models, best-checkpoint selection uses COCO keypoint AP (`val/keypoint_map_50_95`) and checkpoints persist the model keypoint schema so `RFDETR.from_checkpoint()` can reconstruct the same label/keypoint slots. `TrainConfig.best_model_metric="mar"` selects on mAR instead — unlike mAP, detection and segmentation share the same unprefixed `val/mAR` key; keypoint models still use their own `val/keypoint_mAR`.
+By default, the validation score is box mAP (`val/mAP_50_95`) for detection and mask mAP (`val/segm_mAP_50_95`) for segmentation. With `best_model_metric="map"` and `min_class_support > 0`, checkpoint selection and early stopping use `val/mAP_50_95_gated` for detection and `val/segm_mAP_50_95_gated` for segmentation, with corresponding `ema_` keys for EMA weights.
+
+For keypoint preview models, best-checkpoint selection uses COCO keypoint AP (`val/keypoint_map_50_95`) and checkpoints persist the model keypoint schema so `RFDETR.from_checkpoint()` can reconstruct the same label/keypoint slots. `TrainConfig.best_model_metric="mar"` selects on mAR instead — detection and segmentation share the same unprefixed `val/mAR` key, while keypoint models use `val/keypoint_mAR`.
 
 The output directory also holds `training_config.json`, a record of how the run was configured: the full `TrainConfig` and `ModelConfig`, the model config class name, and the dataset's class names. It is written when training starts, so a run you interrupt with Ctrl-C still leaves one behind, and rewritten when training finishes — at which point `class_names` is the list you passed as `class_names`, or the dataset's own labels when you passed none. Because the start-of-run copy is written before the first batch, the file's presence does not by itself mean a run reached training, and it replaces any copy an earlier run left in the same `output_dir`.
 
@@ -242,7 +246,7 @@ The output directory also holds `training_config.json`, a record of how the run 
 
 ## Evaluate a Fine-Tuned Model
 
-`model.evaluate()` runs a single evaluation pass over a dataset split and returns (and prints) the COCO metrics — mAP, mAR, and the macro-F1 sweep. It works both right after `model.train()` and on a model loaded from a checkpoint; the weights already in memory are evaluated, so no checkpoint file is re-loaded. Right after `model.train()`, those are the weights of `checkpoint_best_total.pth` when a best checkpoint was produced; otherwise the model retains the weights training ended with.
+`model.evaluate()` runs a single evaluation pass over a dataset split. It prints and returns mAP, mAR and the macro F1, precision and recall values at the confidence threshold that maximizes macro F1. It evaluates the weights already in memory, whether you just trained the model or loaded it from a checkpoint. After `model.train()`, these are the weights of `checkpoint_best_total.pth` when a best checkpoint was produced. Otherwise, the model retains the weights training ended with.
 
 ```python
 from rfdetr import RFDETRMedium

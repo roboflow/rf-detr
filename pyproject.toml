@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rfdetr"
-version = "1.13.1"
+version = "1.13.2"
 description = "RF-DETR: real-time transformer for object detection, instance segmentation and keypoint detection"
 readme = "README.md"
 authors = [
@@ -54,6 +54,8 @@ dependencies = [
     "pyDeprecate>=0.12,<0.17",             # deprecation warnings for legacy APIs; >=0.12 for message_template
 ]
 
+# Keep in sync with the "Optional Extras" table in docs/getting-started/install.md. When you add, remove or rename
+# an extra, or change what it installs or where it works (Python version, platform, hardware), update its row there.
 [project.optional-dependencies]
 stream = [
     "opencv-python-headless>=4.8.1.78",  # Same cv2 distribution albumentations ([augment]) requires; two would both own cv2
@@ -104,8 +106,8 @@ train = [
     # Triton backend needs Linux + compute capability >= 8.0 + torch >= 2.4; everywhere else it
     # falls back internally to the same SciPy solve the matcher would have called, so only speed
     # differs. Measurement evidence: .plans/active/plan-native-linear-assignment.md Phase M3 Item 2.
-    # The `>=0.1.0` floor excludes the 0.0.x line, whose sdist compiled against nvcc.
-    "torch-hungarian>=0.1.0,<0.2.0",
+    # The `>=0.2.0` floor is where `batch_linear_assignment_indices` and its `validate` mode appear.
+    "torch-hungarian>=0.2.0,<0.3.0",
     "roboflow",
 ]
 # Transformer Engine's PyTorch extension needs NVIDIA CUDA and a Linux x86-64 build environment.

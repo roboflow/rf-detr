@@ -11,7 +11,7 @@ Validates: imports, download, MD5 hash, model instantiation, from_checkpoint rou
 checks.
 
 Usage:
-    python tests/run_smoke_all_models.py
+    python tests/run_smoke_all_models.py [--download-retries N]
 """
 
 import argparse
@@ -19,8 +19,11 @@ import importlib.metadata
 import os
 import sys
 import tempfile
+import time
+from collections.abc import Callable
 from functools import partial
 
+import requests
 import torch
 from PIL import Image
 from tqdm.auto import tqdm
@@ -264,8 +267,60 @@ def _test_coco_class_name_mapping(model_instance: object) -> None:
     )
 
 
+# Failures a fresh attempt can fix: the connection never opened, stalled or broke mid-download. An HTTP error status,
+# an MD5 mismatch or a model bug is not listed and fails at once.
+_CONNECTION_ERRORS = (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError)
+_RETRY_DELAY_SECONDS = 5.0
+
+
+def _retry_on_connection_error(
+    build: Callable[[], object], name: str, retries: int, delay: float = _RETRY_DELAY_SECONDS
+) -> object:
+    """Call ``build``, trying again when the connection fails.
+
+    Args:
+        build: Zero-argument callable that may download weights.
+        name: Model name shown in the retry message.
+        retries: Extra attempts after the first one; ``0`` disables retrying.
+        delay: Seconds to wait before each new attempt.
+
+    Returns:
+        Whatever ``build`` returns.
+
+    Raises:
+        requests.RequestException: If the last attempt still fails to connect.
+
+    Examples:
+        >>> outcomes = [requests.ConnectionError("dropped"), "model"]
+        >>> def build():
+        ...     outcome = outcomes.pop(0)
+        ...     if isinstance(outcome, Exception):
+        ...         raise outcome
+        ...     return outcome
+        >>> _retry_on_connection_error(build, "nano", retries=2, delay=0)
+        [RETRY] nano 1/2 after connection failure: dropped
+        'model'
+    """
+    for attempt in range(1, retries + 1):
+        try:
+            return build()
+        except _CONNECTION_ERRORS as ex:
+            print(f"[RETRY] {name} {attempt}/{retries} after connection failure: {ex}", flush=True)
+            time.sleep(delay)
+    return build()
+
+
 def main() -> None:
     """Download, validate, instantiate all models, and test from_checkpoint round-trip."""
+    parser = argparse.ArgumentParser(description="Smoke-test every RF-DETR model.")
+    parser.add_argument(
+        "--download-retries",
+        type=int,
+        default=0,
+        help="Extra attempts for a model whose weight download hits a connection failure (default: 0).",
+    )
+    args = parser.parse_args()
+
     print("Model Instantiation & Download Validation\n")
 
     succeeded = 0
@@ -292,7 +347,9 @@ def main() -> None:
             pbar.set_description(f"Testing {model_name}")
             try:
                 # Instantiate model class - triggers download, MD5 validation, and loading
-                model_instance = actual_cls(**instantiate_kwargs)
+                model_instance = _retry_on_connection_error(
+                    partial(actual_cls, **instantiate_kwargs), model_name, args.download_retries
+                )
 
                 # Verify model was created
                 assert model_instance is not None, "Model instance is None"

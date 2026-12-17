@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="800" height="852" viewBox="0 0 800 852" role="img" aria-labelledby="title desc">
   <title id="title">Export once, predict with the native model or the exported artifact</title>
-  <desc id="desc">A schematic of exporting an RF-DETR model and predicting with it. A trained model goes through export(), which makes one artifact in a chosen format (ONNX, TensorRT, OpenVINO, TFLite, CoreML and more) together with its metadata. Below, two columns compare standard predict with the native model, which needs no export, and predict with the exported artifact. The load step and the forward pass differ: PyTorch versus a format runtime and its adapter. Preprocess, postprocess and the Detections result are shared.</desc>
+  <desc id="desc">A schematic of exporting an RF-DETR model and predicting with it. A trained model goes through export(), which writes one or more files in the chosen format (ONNX, TensorRT, OpenVINO, TFLite, CoreML and more) along with metadata. OpenVINO needs both the .xml graph and the .bin weights. Below, two columns compare standard predict with the native model, which needs no export, and predict with the exported artifact. The load step and the forward pass differ: PyTorch versus a format runtime and its adapter. Both paths share preprocessing and postprocessing and return Detections or KeyPoints depending on the task.</desc>
   <defs>
     <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
       <path d="M0 0 L10 5 L0 10 Z" fill="#4A176F"/>
@@ -99,5 +99,5 @@
   <path d="M314 799 l9 -9 l6 6 l5 -5 l9 8 z" fill="#B58AF5"/>
   <rect x="316" y="778" width="13" height="17" fill="none" stroke="#6706CE" stroke-width="2"/>
   <rect x="331" y="787" width="11" height="10" fill="none" stroke="#0B7A6B" stroke-width="2"/>
-  <text class="n" x="356" y="793" text-anchor="start">Detections</text>
+  <text class="n" x="356" y="793" text-anchor="start">Detections or KeyPoints</text>
 </svg>

@@ -20,6 +20,7 @@ Usage::
 
 from __future__ import annotations
 
+import locale
 import os
 import re
 import warnings
@@ -235,7 +236,12 @@ def _read_metrics_csv(metrics_csv: str) -> tuple[Any, Any]:
     if not csv_path.exists():
         raise FileNotFoundError(f"metrics.csv not found: {csv_path}")
 
-    df = pd.read_csv(csv_path)
+    try:
+        df = pd.read_csv(csv_path, encoding="utf-8")
+    except UnicodeDecodeError:
+        # Lightning's CSVLogger writes with the locale encoding of the host that trained. With a non-ASCII class
+        # name in a per-class AP column, the file from a host whose locale is not UTF-8 is not UTF-8 either.
+        df = pd.read_csv(csv_path, encoding=locale.getpreferredencoding(False))
     if "epoch" not in df.columns:
         raise ValueError("metrics.csv does not contain an 'epoch' column.")
     raw_df = _drop_trailing_validation_only_epochs(df)
