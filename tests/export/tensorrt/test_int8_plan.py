@@ -27,6 +27,7 @@ from typing import Any
 import numpy as np
 import pytest
 import torch
+from packaging.version import Version
 from pytest_mock import MockerFixture
 
 from rfdetr.export._onnx import exporter as onnx_export
@@ -34,7 +35,8 @@ from rfdetr.export._tensorrt import exporter as tensorrt_export
 from rfdetr.export._tensorrt import quantize
 from rfdetr.export._tensorrt.exporter import TensorRTConfig, TensorRTExporter
 from rfdetr.export.prepare import ExportGraph
-from tests._markers import _requires_onnx_and_onnxruntime, _requires_onnxconverter_common
+from rfdetr.utilities.package import get_version
+from tests._markers import _requires_onnx, _requires_onnx_and_onnxruntime, _requires_onnxconverter_common
 from tests.export.tensorrt.helpers import (
     BACKBONE,
     DECODER,
@@ -1458,6 +1460,39 @@ class TestNanoInt8Plan:
         fc1 = {n.replace("fc1", "fc") for n in plan.weighted if "/mlp/fc1/" in n}
         fc2 = {n.replace("fc2", "fc") for n in plan.weighted if "/mlp/fc2/" in n}
         assert (len(fc1), fc1) == (12, fc2)
+
+
+#: Skip a test node that builds a PE-Core-T model (Atto, Femto, Pico). ``rfdetr_plus`` ships them from 1.2.0, and the
+#: ``plus`` extra still admits 1.1.x, so a check that the package is installed is not enough.
+_requires_rfdetr_plus_pe_models = pytest.mark.skipif(
+    Version(get_version("rfdetr_plus") or "0") < Version("1.2.0"), reason="rfdetr_plus>=1.2.0 not installed"
+)
+
+
+@pytest.mark.gpu
+@_requires_onnx
+@_requires_rfdetr_plus_pe_models
+class TestAttoInt8Plan:
+    """The FP16 MLP rule of the PE-Core-T backbone matches the node names of a real RFDETRAtto export.
+
+    The test runs on the CPU. It is marked ``gpu`` because only the GPU job installs both ``onnx`` and ``rfdetr_plus``.
+    """
+
+    def test_only_mlps_of_last_six_backbone_blocks_are_quantized(self, tmp_path: Path) -> None:
+        """Of 12 backbone blocks, only blocks 6 to 11 have both MLP projections in the INT8 plan."""
+        from rfdetr import RFDETRAtto
+        from rfdetr.utilities.reproducibility import seed_all
+
+        seed_all(7)
+        path = RFDETRAtto(pretrain_weights=None, device="cpu").export(
+            output_dir=str(tmp_path), format="onnx", verbose=False
+        )
+
+        plan = quantize.plan_int8(onnx.load(str(path)))
+
+        matches = [re.search(r"encoder/blocks\.(\d+)/mlp/fc[12]/", name) for name in plan.weighted]
+        quantized_blocks = sorted(int(match.group(1)) for match in matches if match)
+        assert quantized_blocks == [block for block in range(6, 12) for _ in ("fc1", "fc2")]
 
 
 #: Per model: the FP16 head prefix, then the plan's quantized layers and activation inputs: 24 (12 backbone MLPs) + 6

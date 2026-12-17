@@ -16,10 +16,13 @@ from types import ModuleType
 from unittest.mock import Mock, patch
 
 import pytest
+from pytest_mock import MockerFixture
 
 from rfdetr.assets import ModelWeightAsset, ModelWeights, ModelWeightsBase
 from rfdetr.assets.model_weights import _log_legacy_cache_hint, download_pretrain_weights, get_model_cache_dir
-from rfdetr.platform import _IS_RFDETR_PLUS_AVAILABLE
+from rfdetr.config import RFDETRNanoConfig
+from rfdetr.detr import RFDETR
+from tests._markers import _requires_rfdetr_plus
 
 
 @pytest.fixture
@@ -32,12 +35,6 @@ def mock_file_operations(mocker):
     mock_download = mocker.patch("rfdetr.assets.model_weights._download_file")
     mock_validate = mocker.patch("rfdetr.assets.model_weights._validate_file_md5", return_value=True)
     return {"exists": mock_exists, "download": mock_download, "validate": mock_validate}
-
-
-#: Skip a test node that needs the ``rfdetr_plus`` package.
-_requires_rfdetr_plus = pytest.mark.skipif(
-    not _IS_RFDETR_PLUS_AVAILABLE, reason="rf-detr-plus not installed - skip priority test"
-)
 
 
 class TestDownloadPretrainWeights:
@@ -320,6 +317,20 @@ class TestMaybeDownloadPretrainWeightsCacheDir:
         self._make_rfdetr("rf-detr-base.pth").maybe_download_pretrain_weights()
 
         assert downloaded == [str(tmp_path / "rf-detr-base.pth")]
+
+    def test_omitted_pretrain_weights_resolved_to_rf_home(
+        self, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture, tmp_path: Path
+    ) -> None:
+        """With pretrain_weights omitted, the default filename is joined with RF_HOME before download."""
+        monkeypatch.setenv("RF_HOME", str(tmp_path))
+        download = mocker.patch("rfdetr.detr.download_pretrain_weights")
+        model = object.__new__(RFDETR)
+        # A field default skips the validator that resolves an explicit value, so the config still holds a bare name.
+        model.model_config = RFDETRNanoConfig()
+
+        model.maybe_download_pretrain_weights()
+
+        download.assert_called_once_with(str(tmp_path / "rf-detr-nano.pth"))
 
     def test_bare_filename_resolved_to_xdg_default_without_rf_home(self, isolated_home, monkeypatch):
         """With no RF_HOME, ROBOFLOW_HOME, XDG_CACHE_HOME or legacy directory, a bare filename lands in ~/.cache."""

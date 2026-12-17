@@ -457,9 +457,9 @@ def dice_loss(
         num_masks: Normalizing denominator. Pass a Tensor to keep it on-device so the
                  caller never has to sync it to the host (a host read cuts XLA's lazy
                  graph every step). This eager function accepts Python and NumPy scalars.
-                 On Python 3.10–3.13, the scripted ``dice_loss_jit`` wrapper accepts only
-                 Tensor, float, or int; on Python 3.14+, or where TorchScript compilation
-                 fails, it is this eager function.
+                 On Python 3.10–3.13 with torch < 2.16, the scripted ``dice_loss_jit`` wrapper
+                 accepts only Tensor, float, or int; on Python 3.14+, torch 2.16+, or where
+                 TorchScript compilation fails, it is this eager function.
     """
     inputs = inputs.sigmoid()
     inputs = inputs.flatten(1)
@@ -481,7 +481,7 @@ def dice_loss(
 
 
 #: Preserve the historical scripted alias; ``script_or_eager`` returns the eager function
-#: where TorchScript is unsupported (Python 3.14+) or fails to compile on the host.
+#: where TorchScript is unavailable (Python 3.14+, torch 2.16+) or fails to compile on the host.
 dice_loss_jit = script_or_eager(dice_loss)
 
 
@@ -500,9 +500,9 @@ def sigmoid_ce_loss(
         num_masks: Normalizing denominator. Pass a Tensor to keep it on-device so the
                  caller never has to sync it to the host (a host read cuts XLA's lazy
                  graph every step). This eager function accepts Python and NumPy scalars.
-                 On Python 3.10–3.13, the scripted ``sigmoid_ce_loss_jit`` wrapper accepts
-                 only Tensor, float, or int; on Python 3.14+, or where TorchScript
-                 compilation fails, it is this eager function.
+                 On Python 3.10–3.13 with torch < 2.16, the scripted ``sigmoid_ce_loss_jit``
+                 wrapper accepts only Tensor, float, or int; on Python 3.14+, torch 2.16+, or
+                 where TorchScript compilation fails, it is this eager function.
 
     Returns:
         Loss tensor

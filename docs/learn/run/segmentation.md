@@ -123,18 +123,17 @@ Cells are median ms (95th percentile), lower is better. Bold marks the fastest m
 
 ## Run on an Image
 
-Perform inference on an image with the `rfdetr` package. To use a different model size, select the corresponding class from the table above.
+Perform inference on an image with the `rfdetr` package. To use a different model size, use the class for that size, such as `RFDETRSegMedium`.
 
 ```python
 import supervision as sv
 from rfdetr import RFDETRSegSmall
-from rfdetr.assets.coco_classes import COCO_CLASSES
 
 model = RFDETRSegSmall()
 
 detections = model.predict("https://media.roboflow.com/dog.jpg", threshold=0.5)
 
-labels = [f"{COCO_CLASSES[class_id]}" for class_id in detections.class_id]
+labels = list(detections.data["class_name"])
 
 annotated_image = sv.MaskAnnotator().annotate(detections.metadata["source_image"], detections)
 annotated_image = sv.LabelAnnotator().annotate(annotated_image, detections, labels)
@@ -166,7 +165,7 @@ Instances scoring below `threshold` are dropped before their masks are upsampled
 
 `predict()` resizes without antialiasing by default (`antialias=False`), which matches checkpoints trained with the default CPU augmentation backend when `rfdetr[augment]` is installed (Albumentations). Pass `antialias=True` for checkpoints trained with torchvision resizing: the Kornia/GPU augmentation backend, the CPU backend without `rfdetr[augment]`, or older RF-DETR releases. Antialiasing costs a little extra preprocessing time per image. `RFDETRInference` uses the artifact metadata's `resize_antialias` by default for exported models; pass an explicit `antialias=True` or `antialias=False` to override it. The lower-level `rfdetr.export` runtime preprocessing helpers always resize without antialiasing.
 
-For repeated inference with the `rfdetr` package on CUDA, a fixed batch size, and a fixed resolution, the direct CUDA Graph backend records the TorchScript forward once and replays it. Capture allocates a graph-private memory pool that persists for the graph's lifetime and scales with batch size, resolution and model. Segmentation models also carry the mask outputs in that pool, so expect higher memory cost than for detection. The backend was measured on detection RF-DETR Nano at batch size 1; segmentation models use the same path but are unmeasured. It is the default on CUDA; pass `compile_backend="torchscript"` to trace without capturing:
+For repeated inference with the `rfdetr` package on CUDA, a fixed batch size, and a fixed resolution, the direct CUDA Graph backend records the TorchScript forward once and replays it. Capture allocates a graph-private memory pool that persists for the graph's lifetime and scales with batch size, resolution and model. Segmentation models also carry the mask outputs in that pool, so expect higher memory cost than for detection. The NVIDIA tables above report end-to-end segmentation latency with this backend at batch size 1. They do not measure memory use. It is the default on CUDA; pass `compile_backend="torchscript"` to trace without capturing:
 
 ```python
 predictor = model.inference(compile_backend="cudagraph", batch_size=1, dtype="float16")
@@ -203,7 +202,6 @@ These examples use OpenCV for decoding and display. Replace `<SOURCE_VIDEO_PATH>
     import cv2
     import supervision as sv
     from rfdetr import RFDETRSegMedium
-    from rfdetr.assets.coco_classes import COCO_CLASSES
 
     model = RFDETRSegMedium()
 
@@ -219,7 +217,7 @@ These examples use OpenCV for decoding and display. Replace `<SOURCE_VIDEO_PATH>
         frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
         detections = model.predict(frame_rgb, threshold=0.5)
 
-        labels = [COCO_CLASSES[class_id] for class_id in detections.class_id]
+        labels = list(detections.data["class_name"])
 
         annotated_frame = sv.MaskAnnotator().annotate(frame_bgr, detections)
         annotated_frame = sv.LabelAnnotator().annotate(annotated_frame, detections, labels)
@@ -238,7 +236,6 @@ These examples use OpenCV for decoding and display. Replace `<SOURCE_VIDEO_PATH>
     import cv2
     import supervision as sv
     from rfdetr import RFDETRSegMedium
-    from rfdetr.assets.coco_classes import COCO_CLASSES
 
     model = RFDETRSegMedium()
 
@@ -255,7 +252,7 @@ These examples use OpenCV for decoding and display. Replace `<SOURCE_VIDEO_PATH>
         frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
         detections = model.predict(frame_rgb, threshold=0.5)
 
-        labels = [COCO_CLASSES[class_id] for class_id in detections.class_id]
+        labels = list(detections.data["class_name"])
 
         annotated_frame = sv.MaskAnnotator().annotate(frame_bgr, detections)
         annotated_frame = sv.LabelAnnotator().annotate(annotated_frame, detections, labels)
@@ -274,7 +271,6 @@ These examples use OpenCV for decoding and display. Replace `<SOURCE_VIDEO_PATH>
     import cv2
     import supervision as sv
     from rfdetr import RFDETRSegMedium
-    from rfdetr.assets.coco_classes import COCO_CLASSES
 
     model = RFDETRSegMedium()
 
@@ -290,7 +286,7 @@ These examples use OpenCV for decoding and display. Replace `<SOURCE_VIDEO_PATH>
         frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
         detections = model.predict(frame_rgb, threshold=0.5)
 
-        labels = [COCO_CLASSES[class_id] for class_id in detections.class_id]
+        labels = list(detections.data["class_name"])
 
         annotated_frame = sv.MaskAnnotator().annotate(frame_bgr, detections)
         annotated_frame = sv.LabelAnnotator().annotate(annotated_frame, detections, labels)

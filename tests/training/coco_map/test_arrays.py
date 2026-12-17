@@ -63,9 +63,9 @@ def _warning_messages(records: list[logging.LogRecord]) -> list[str]:
 class TestUfcocoArraysMatchPycocotools:
     """The evaluator arrays the per-class reduction reads must be byte-identical to pycocotools' on the same datasets.
 
-    The parity tests above compare the float32 tensors RF-DETR reports; this one goes one level down, through the
-    adapter's own datasets, and checks the float64 precision, recall and score arrays the per-class AP/AR reduction is
-    computed from. pycocotools is the reference ufcoco reproduces, and ``rfdetr[train]`` installs it.
+    The parity tests in ``test_backends.py`` compare the float32 tensors RF-DETR reports; this one goes one level down,
+    through the adapter's own datasets, and checks the float64 precision, recall and score arrays the per-class AP/AR
+    reduction is computed from. pycocotools is the reference ufcoco reproduces, and ``rfdetr[train]`` installs it.
     """
 
     @_requires_ufcoco

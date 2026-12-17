@@ -25,11 +25,11 @@ pip install "rfdetr[executorch]"
 
 For `backend="tensorrt"`, install `rfdetr[executorch-tensorrt]` instead; see [TensorRT Backend](#tensorrt-backend-nvidia-gpu-fp32).
 
-CI tests the `rfdetr[executorch]` extra on Linux with Python 3.10 and 3.13, and on macOS with Python 3.13. ExecuTorch 1.5 also ships wheels for Windows, Linux aarch64 and Python 3.14, but RF-DETR export and prediction are not tested there.
+CI tests the `rfdetr[executorch]` extra on Linux with Python 3.10 and 3.13, and on macOS with Python 3.13. The macOS wheels for ExecuTorch 1.5.1 require Apple silicon (arm64) and macOS 14 or newer. ExecuTorch 1.5 also ships wheels for Windows, Linux aarch64 and Python 3.14, but RF-DETR export and prediction are not tested there.
 
 ## XNNPACK Backend (Portable CPU, fp32)
 
-The `"xnnpack"` backend targets any CPU platform and runs in fp32. It is the recommended, portable backend and requires only the standard `rfdetr[executorch]` wheel. `backend` has no default — it must always be passed explicitly for `format="executorch"`.
+The `"xnnpack"` backend targets CPUs on platforms supported by ExecuTorch and runs in fp32. It is the recommended, portable backend and requires only the standard `rfdetr[executorch]` wheel. `backend` has no default — it must always be passed explicitly for `format="executorch"`.
 
 On this backend the export rewrites attention without a mask as two batched matrix multiplications and a softmax, and computes the query, key and value slices of the decoder's packed `in_proj_weight` at export time. XNNPACK then runs the encoder and decoder attention, which `F.scaled_dot_product_attention` and `nn.MultiheadAttention` otherwise split into portable kernels between many small XNNPACK partitions. The outputs are the same to float32 rounding, and the median CPU latency is 33–54% lower (1.5–2.2x faster) in the measurements of the changelog entry for this change (ExecuTorch 1.5.1, 16 threads, Xeon and Apple M4 Max).
 
@@ -61,7 +61,7 @@ This produces `output/rfdetr-seg-medium_xnnpack.pte` — the file is named after
 
     This is the ExecuTorch delegate — `format="executorch", backend="coreml"` — which produces a `.pte` file for the ExecuTorch runtime. It is distinct from `format="coreml"`, which produces a native `.mlpackage` directly (no ExecuTorch runtime involved); see [Native CoreML Export](coreml.md).
 
-The `"coreml"` backend targets Apple devices (iPhone, iPad, Mac) and runs in fp16 on the Neural Engine. It requires `coremltools`, which is **not** included in the `rfdetr[executorch]` extra — install it separately:
+The `"coreml"` backend targets Apple devices (iPhone, iPad, Mac) and runs in fp16 on the Neural Engine. It requires `coremltools`. On macOS and Linux x86-64 below Python 3.14, `executorch` 1.5 (the version `rfdetr[executorch]` installs) depends on `coremltools` 9.0, so the extra brings it; elsewhere, install it separately:
 
 ```bash
 pip install coremltools
@@ -105,7 +105,7 @@ The `soc` parameter is required for QNN and must be a `QcomChipset` name matchin
 
 The `"tensorrt"` backend targets NVIDIA GPUs. Torch-TensorRT builds a TensorRT engine from the `torch.export` graph and stores it in the `.pte`, so there is no ONNX step. For the models we checked (detection Nano to Large, segmentation Nano and the keypoint preview model), TensorRT converts every operator, so the program runs as one TensorRT engine. It takes and returns CPU tensors, like the other backends.
 
-It needs its own extra, on Linux with Python 3.11 or newer. It is validated on Linux x86-64; aarch64 is untested. On aarch64 it needs glibc 2.39 or newer, because the Torch-TensorRT 2.15 wheels for that architecture are built for `manylinux_2_39`. It needs an NVIDIA Ampere or newer GPU (compute capability 8.0 or higher): TensorRT 11.4, which Torch-TensorRT 2.15 installs, builds attention with a layer that older GPUs such as the Tesla T4 reject, so the engine build fails there. The extra installs Torch-TensorRT and the ExecuTorch release it was built with, which is newer than the one `rfdetr[executorch]` pins, so the two extras cannot share an environment. Use this environment for `backend="tensorrt"`; the other backends are tested with `rfdetr[executorch]`.
+It needs its own extra, on Linux with Python 3.11 to 3.14. It is validated on Linux x86-64; aarch64 is untested. On aarch64 it needs glibc 2.39 or newer, because the Torch-TensorRT 2.15 wheels for that architecture are built for `manylinux_2_39`. It needs an NVIDIA Ampere or newer GPU (compute capability 8.0 or higher): TensorRT 11.4, which Torch-TensorRT 2.15 installs, builds attention with a layer that older GPUs such as the Tesla T4 reject, so `export()` refuses such a GPU before it runs the model. The extra installs Torch-TensorRT and the ExecuTorch release it was built with, which is newer than the one `rfdetr[executorch]` pins, so the two extras cannot share an environment. Use this environment for `backend="tensorrt"`; the other backends are tested with `rfdetr[executorch]`.
 
 ```bash
 pip install "rfdetr[executorch-tensorrt]"
@@ -169,7 +169,7 @@ This loads the `.pte` with ExecuTorch and returns the shared Supervision result 
 
 !!! warning "torch/executorch ABI compatibility"
 
-    Loading a `.pte` via `executorch.runtime` (below) requires a `torch` version whose ABI matches the `executorch` wheel you installed — `.pte` **export** itself does not need `executorch.runtime` and is unaffected. Each `executorch` release is compiled against one `torch` minor release: 1.3 against `torch` 2.12, 1.4 against 2.13, 1.5 against 2.14 and 1.6 against 2.15. `pip install "rfdetr[executorch]"` installs `executorch` 1.5 with a matching `torch`. A `torch` release newer than the wheel was built for can break `executorch.runtime` with an `undefined symbol` / `dlopen` error at import time, and `executorch` 1.5 next to `torch` 2.12 imports cleanly and then fails every `execute` call with `tensor does not have a device`. In both cases install the matching `torch`, for example `pip install "torch>=2.14,<2.15"` for `executorch` 1.5.
+    Loading a `.pte` via `executorch.runtime` (below) requires a `torch` version whose ABI matches the `executorch` wheel you installed — `.pte` **export** itself does not need `executorch.runtime` and is unaffected. Each `executorch` release is compiled against one `torch` minor release: 1.3 against `torch` 2.12, 1.4 against 2.13, 1.5 against 2.14 and 1.6 against 2.15. `pip install "rfdetr[executorch]"` allows `executorch` 1.5 with `torch` 2.14 or 2.15. A `torch` release newer than the wheel was built for can break `executorch.runtime` with an `undefined symbol` / `dlopen` error at import time, and `executorch` 1.5 next to `torch` 2.12 imports cleanly and then fails every `execute` call with `tensor does not have a device`. In both cases install the matching `torch`, for example `pip install "torch>=2.14,<2.15"` for `executorch` 1.5.
 
 !!! warning "The input tensor must be contiguous"
 
@@ -178,7 +178,7 @@ This loads the `.pte` with ExecuTorch and returns the shared Supervision result 
 ```python
 import torch
 from executorch.runtime import Runtime
-from PIL import Image
+from PIL import Image, ImageOps
 import torchvision.transforms.functional as F
 
 # Load the exported .pte program
@@ -187,7 +187,8 @@ method = runtime.load_program("output/rfdetr-medium_xnnpack.pte").load_method("f
 
 # Prepare input — the .pte expects the same NCHW, ImageNet-normalized input as the ONNX export
 input_height, input_width = 576, 576
-image = Image.open("image.jpg").convert("RGB")
+# Turn tagged photos upright as predict() does for file paths.
+image = ImageOps.exif_transpose(Image.open("image.jpg")).convert("RGB")
 image_tensor = F.to_tensor(image)
 image_tensor = F.resize(image_tensor, [input_height, input_width], antialias=False)
 

@@ -86,5 +86,5 @@
 <rect class="a k20" x="804" y="130" width="34" height="34" rx="6" fill="#E4CCFF" stroke="#FFFFFF" stroke-width="1.5"/>
 <g class="a k20"><text class="b" x="468" y="125" style="fill:#6F6C79;font-size:11.5px;" >layer 1</text><text class="b" x="838" y="125" style="fill:#8315F9;font-size:11.5px;text-anchor:end;" >sees 9 of 9</text></g>
 <g class="a k21"><text class="c b" x="664" y="412" style="fill:#8315F9;font-size:12.5px;" >every token is in view after 1 layer</text></g>
-<g class="a k22"><rect x="24" y="438" width="852" height="40" rx="10" fill="#F3EEFF"/><text class="c b" x="450" y="463" style="fill:#4A176F;font-size:12.5px;" >The price: attention compares all token pairs, so cost grows with the square of the tokens. RF-DETR windows most blocks to cap it.</text></g>
+<g class="a k22"><rect x="24" y="438" width="852" height="40" rx="10" fill="#F3EEFF"/><text class="c b" x="450" y="463" style="fill:#4A176F;font-size:12.5px;" >Global attention cost grows with the square of the token count. RF-DETR Small uses windows in most blocks.</text></g>
 </svg>

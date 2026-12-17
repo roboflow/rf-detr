@@ -22,6 +22,7 @@ from rfdetr.export._runtime.calibration_checks import check_calibration_data
 from rfdetr.export._runtime.metadata import ExportMetadata, positional_metadata
 from rfdetr.export.base import ExportConfig, Exporter
 from rfdetr.export.prepare import ExportGraph
+from rfdetr.utilities.compiler import restored_torchscript_api
 from rfdetr.utilities.logger import get_logger
 
 logger = get_logger()
@@ -300,7 +301,8 @@ class OpenVINOExporter(Exporter[OpenVINOConfig]):
         """
         convert_model, save_model = converters
         try:
-            with torch.no_grad():
+            # `convert_model` traces with `torch.jit` itself, through names PyTorch 2.16 removed.
+            with torch.no_grad(), restored_torchscript_api():
                 if self.config.static_input_shape and self.config.quantization != "int8":
                     ov_model = convert_model(
                         wrapped_model, input=list(input_tensors.shape), example_input=input_tensors
