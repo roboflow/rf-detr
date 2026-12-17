@@ -25,6 +25,7 @@ from rfdetr.models.transformer import (
     _LinearReLU,
     _module_call_is_plain,
 )
+from rfdetr.utilities.compiler import torchscript_trace
 from tests._markers import _cuda_marks, _requires_cuda
 from tests.models.transformer.helpers import decoder_layer, record_apply_calls
 
@@ -1007,7 +1008,7 @@ class TestPlainModuleCallGate:
             return x + 1
 
         outside = _is_tracing()
-        torch.jit.trace(probe, (torch.zeros(1),), check_trace=False)
+        torchscript_trace(probe, (torch.zeros(1),), check_trace=False)
 
         assert outside is False
         assert seen == [True]
