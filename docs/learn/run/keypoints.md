@@ -66,15 +66,15 @@ TensorRT INT8 graph is among the fastest on every GPU. FP16 graph is level with 
 
 The configuration with the lowest end-to-end latency on an Apple M4 Max, batch 1. Run the [latency cookbook](../../../cookbooks/measure-latency/) on your own device to find yours.
 
-<!-- COPIES: every number comes from the results table of docs/cookbooks/measure-latency.ipynb (HARDWARE = "apple", one run, provenance in docs/learn/run/latency.md). -->
+<!-- COPIES: every number comes from three runs of docs/cookbooks/measure-latency.ipynb (HARDWARE = "apple"); each cell is the median of the three run medians, provenance in docs/learn/run/latency.md. -->
 
-|        Size        | PyTorch inductor FP32 [ms] | PyTorch inductor FP16 [ms] | PyTorch TorchScript FP16 [ms] | CoreML FP32 [ms] | CoreML FP16 [ms] | CoreML GPU FP32 [ms] | CoreML GPU FP16 [ms] |
-| :----------------: | :------------------------: | :------------------------: | :---------------------------: | :--------------: | :--------------: | :------------------: | :------------------: |
-| Keypoint (Preview) |       26.32 (27.01)        |       23.55 (24.08)        |         26.04 (26.55)         |  24.75 (25.12)   |  75.02 (78.57)   |    24.84 (25.47)     |  **21.34 (21.63)**   |
+|        Size        | PyTorch inductor FP32 [ms] | PyTorch inductor FP16 [ms] | PyTorch TorchScript FP16 [ms] |       CoreML FP32 [ms]       | CoreML FP16 [ms] | CoreML GPU FP32 [ms] | CoreML GPU FP16 [ms] |
+| :----------------: | :------------------------: | :------------------------: | :---------------------------: | :--------------------------: | :--------------: | :------------------: | :------------------: |
+| Keypoint (Preview) |       30.38 (31.52)        |       28.12 (29.10)        |         29.41 (30.14)         | 26.49 (27.35)<br>25.11–26.75 |  72.62 (77.55)   |    24.71 (25.40)     |  **21.64 (22.32)**   |
 
-Cells are median ms (95th percentile), lower is better. Bold marks the fastest median of each row and every median within 5% of it, and those are tied. [How the numbers were measured](latency.md).
+Cells are median ms (95th percentile) over three runs, lower is better. A second line gives the lowest and highest median of the three runs, shown where they differ by more than 5%. Bold marks a configuration within 5% of the fastest median of its row in every run. [How the numbers were measured](latency.md#apple-silicon). Run on an Apple M4 Max (16-core CPU, 40-core GPU) with macOS 27.2.1, `rfdetr` 1.13.0 with the FP16 CoreML fix released in 1.13.1, PyTorch 2.14.0 and coremltools 9.0, from 2026-12-08 19:49 to 2026-12-09 02:17 UTC.
 
-The FP32 configurations are about 16% slower: CoreML FP32 takes 24.75 ms and CoreML GPU FP32 takes 24.84 ms.
+CoreML GPU FP16 is fastest (21.64 ms). The next fastest, CoreML GPU FP32, takes 14% longer (24.71 ms).
 
 ## Fastest Configuration on an x86 CPU
 

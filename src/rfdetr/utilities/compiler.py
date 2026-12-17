@@ -3,31 +3,45 @@
 # Copyright (c) 2025 Roboflow. All Rights Reserved.
 # Licensed under the Apache License, Version 2.0 [see LICENSE for details]
 # ------------------------------------------------------------------------
-"""Version-compatible access to torch's compile, trace and CUDA autocast state predicates."""
+"""Version-compatible access to torch's compile, TorchScript and CUDA autocast APIs."""
 
 from __future__ import annotations
 
 import sys
-from collections.abc import Callable
-from typing import Any
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any, cast
 
 import torch
 
 from rfdetr.utilities.logger import get_logger
 
-__all__ = ["cuda_autocast_dtype", "is_compiling", "is_tracing", "script_or_eager"]
+__all__ = [
+    "cuda_autocast_dtype",
+    "is_compiling",
+    "is_tracing",
+    "restored_torchscript_api",
+    "script_or_eager",
+    "torchscript_freeze",
+    "torchscript_trace",
+]
 
 logger = get_logger()
+
+#: Serializes :func:`restored_torchscript_api`, so one thread cannot remove the names another is still using.
+_TORCHSCRIPT_API_LOCK = threading.RLock()
 
 
 def script_or_eager(fn: Callable[..., Any]) -> Callable[..., Any]:
     """Compile a function with TorchScript where the interpreter allows it, else return it unchanged.
 
-    Python 3.14 makes TorchScript unsupported, so the eager function is returned without trying. Earlier
-    versions keep the historical scripted function, but fall back to the eager one when compilation raises:
-    hosts that replace ``warnings.warn`` (Databricks notebooks do) break TorchScript's identity-keyed builtin
-    lookup, so scripting anything that reaches a torch warning fails, and doing that at import time would
-    otherwise make ``import rfdetr`` fail. Both forms compute the same result.
+    Python 3.14 makes TorchScript unsupported, and PyTorch 2.16 removed the public ``torch.jit.script``, so on
+    either one the eager function is returned without trying. Elsewhere the historical scripted function is kept,
+    falling back to the eager one when compilation raises: hosts that replace ``warnings.warn`` (Databricks
+    notebooks do) break TorchScript's identity-keyed builtin lookup, so scripting anything that reaches a torch
+    warning fails, and doing that at import time would otherwise make ``import rfdetr`` fail. Both forms compute
+    the same result.
 
     Args:
         fn: Function to compile; it must also be valid TorchScript source.
@@ -40,17 +54,91 @@ def script_or_eager(fn: Callable[..., Any]) -> Callable[..., Any]:
         >>> script_or_eager(batch_dice_loss)(torch.zeros(1, 4), torch.zeros(1, 4)).shape
         torch.Size([1, 1])
     """
-    if sys.version_info >= (3, 14):
+    script = getattr(torch.jit, "script", None)
+    if sys.version_info >= (3, 14) or script is None:
         return fn
     # Import-time boundary: scripting a loss that reaches a replaced ``warnings.warn`` raises ``RuntimeError``,
     # ``OSError`` (no retrievable source), ``TypeError`` (``functools.wraps`` wrapper) or ``SyntaxError`` (lambda
     # wrapper). Eager is the documented equivalent, so any failure falls back instead of failing ``import rfdetr``.
     try:
-        scripted: Callable[..., Any] = torch.jit.script(fn)
+        scripted: Callable[..., Any] = script(fn)
     except Exception as error:
         logger.debug("TorchScript compilation of %s failed, using the eager function: %s", fn.__qualname__, error)
         return fn
     return scripted
+
+
+def torchscript_trace(
+    func: Callable[..., Any], example_inputs: torch.Tensor | tuple[torch.Tensor, ...], **kwargs: Any
+) -> torch.jit.ScriptModule:
+    """Record a module or function with the TorchScript tracer.
+
+    PyTorch 2.16 removed the public ``torch.jit.trace`` and keeps the tracer in ``torch.jit._trace``. The public
+    name is used where it exists and looked up on every call. There is no eager fallback: a caller that asks for
+    a trace gets one or an error.
+
+    Args:
+        func: Module or function to trace.
+        example_inputs: Input the trace runs on.
+        **kwargs: Further ``torch.jit.trace`` arguments, such as ``check_trace``.
+
+    Returns:
+        The traced module. A traced plain function comes back as a ``torch.jit.ScriptFunction``.
+
+    Examples:
+        >>> torchscript_trace(torch.nn.ReLU(), torch.zeros(2))(torch.tensor([-1.0, 1.0]))
+        tensor([0., 1.])
+    """
+    trace = getattr(torch.jit, "trace", None) or torch.jit._trace.trace
+    return cast("torch.jit.ScriptModule", trace(func, example_inputs, **kwargs))
+
+
+def torchscript_freeze(module: torch.jit.ScriptModule) -> torch.jit.ScriptModule:
+    """Inline a traced module's weights and attributes into its graph.
+
+    PyTorch 2.16 removed the public ``torch.jit.freeze`` and keeps it in ``torch.jit._freeze``; the public name is
+    used where it exists.
+
+    Args:
+        module: Traced or scripted module in eval mode.
+
+    Returns:
+        The frozen module.
+
+    Examples:
+        >>> traced = torchscript_trace(torch.nn.ReLU().eval(), torch.zeros(2))
+        >>> torchscript_freeze(traced)(torch.tensor([-1.0, 1.0]))
+        tensor([0., 1.])
+    """
+    freeze = getattr(torch.jit, "freeze", None) or torch.jit._freeze.freeze
+    return cast("torch.jit.ScriptModule", freeze(module))
+
+
+@contextmanager
+def restored_torchscript_api() -> Iterator[None]:
+    """Put back the ``torch.jit`` names PyTorch 2.16 removed, for third-party code that still calls them.
+
+    OpenVINO's PyTorch frontend calls ``torch.jit.script``, ``trace`` and ``freeze`` itself. Only missing names
+    are added, and they are removed on exit, so torch before 2.16 is left untouched.
+
+    Yields:
+        Nothing; the three names exist on ``torch.jit`` inside the block.
+
+    Examples:
+        >>> with restored_torchscript_api():
+        ...     all(hasattr(torch.jit, name) for name in ("script", "trace", "freeze"))
+        True
+    """
+    with _TORCHSCRIPT_API_LOCK:
+        added = [name for name in ("script", "trace", "freeze") if not hasattr(torch.jit, name)]
+        try:
+            for name in added:
+                setattr(torch.jit, name, getattr(getattr(torch.jit, f"_{name}"), name))
+            yield
+        finally:
+            for name in added:
+                if hasattr(torch.jit, name):
+                    delattr(torch.jit, name)
 
 
 def is_compiling() -> bool:

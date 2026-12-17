@@ -32,6 +32,7 @@ from rfdetr.config import RFDETRNanoConfig, RFDETRSegNanoConfig
 from rfdetr.models.backbone.dinov2 import DinoV2
 from rfdetr.models.backbone.dinov2_with_windowed_attn import WindowedDinov2WithRegistersEmbeddings
 from rfdetr.models.lwdetr import build_model_from_config
+from rfdetr.utilities.compiler import torchscript_trace
 from rfdetr.utilities.tensors import nested_tensor_from_tensor_list
 from tests._markers import _requires_huggingface_hub, _requires_peft, _requires_safetensors
 from tests.models.backbone._dinov2_goldens import (
@@ -368,7 +369,7 @@ class TestTracedPositionEmbeddings:
         the first size into the trace, and the second size would then produce a wrong-length output.
         """
         embeddings = WindowedDinov2WithRegistersEmbeddings(tiny_config()).eval()
-        traced = torch.jit.trace(embeddings, torch.randn(1, 3, 24, 32), check_trace=False)
+        traced = torchscript_trace(embeddings, torch.randn(1, 3, 24, 32), check_trace=False)
         inputs = torch.randn(1, 3, 32, 20)
 
         torch.testing.assert_close(traced(inputs), embeddings(inputs), **_GOLDEN_TOLERANCE)

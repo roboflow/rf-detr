@@ -109,6 +109,25 @@ Common resolution values for currently documented checkpoints:
 
 For example, `RFDETRSegXLarge` uses `624x624`, which is valid because `624` is divisible by `24`.
 
+### Non-square resolution
+
+`resolution` also accepts a `(height, width)` pair, so that wide or tall imagery is not squashed into a square. Each side must be divisible by `patch_size * num_windows` for the selected model. The `rfdetr` models (Nano, Small, Medium, Large, all segmentation sizes, and keypoints) support the pair form, while the Plus models (Atto, Femto, Pico, XLarge, and 2XLarge) from `rfdetr_plus` accept only an integer `resolution` for now.
+
+```python
+from rfdetr import RFDETRMedium
+
+model = RFDETRMedium(resolution=(384, 672))  # height 384, width 672
+
+model.train(dataset_dir="path/to/dataset", epochs=20)
+detections = model.predict("frame.jpg")
+```
+
+- The pair is `(height, width)`, the order of an image tensor's last two dimensions. `(384, 672)` and `(672, 384)` are different models.
+- Pretrained weights load into a non-square model: the backbone's positional embeddings are interpolated from the checkpoint's grid to the model's `(height / patch_size, width / patch_size)` grid, as they are for a custom square resolution.
+- `predict()`, `inference()`, `export()` and `evaluate()` default to the model's `(height, width)`. `train(resolution=(height, width))` and `evaluate(resolution=(height, width))` accept a pair as well.
+- With the default `square_resize_div_64=True`, training and validation images are resized to exactly `(height, width)` without keeping their aspect ratio, as they are resized to a square for an integer resolution. Pick a pair close to the aspect ratio of your images. The scale-jitter crop is taken at the pair's aspect ratio, so it adds no stretch of its own. With `square_resize_div_64=False` the pipeline keeps each image's aspect ratio and treats the pair as its shorter side: `(384, 672)` resizes and crops training and validation images exactly as `384` does, and the model still builds its positional embeddings for 384x672.
+- Multi-scale training steps the shorter side by `patch_size * num_windows` and scales the longer side with it, rounded to a multiple of `patch_size * num_windows`. The default `multi_scale="per-batch"` resizes each collated batch to one of these `(height, width)` scales whatever `square_resize_div_64` is, as it resizes a batch to a square for an integer resolution; with `square_resize_div_64=False` only the per-image resize and crop before collation follow the shorter side.
+
 ## Regularization Parameters
 
 | Parameter      | Type    | Default | Description                                                                           |
@@ -117,12 +136,12 @@ For example, `RFDETRSegXLarge` uses `624x624`, which is valid because `624` is d
 
 ## Hardware Parameters
 
-| Parameter                | Type   | Default | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ------------------------ | ------ | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `device`                 | `str`  | `None`  | Device to run training on. `None` means auto-detected by PyTorch Lightning. Options: `"cuda"`, `"cpu"`, `"mps"` (Apple Silicon).                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `compile`                | `bool` | `False` | **Constructor-only parameter.** Compile the detector with `torch.compile`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `cuda_graphs`            | `bool` | `False` | **Constructor-only parameter.** Capture and replay the detection training forward on one CUDA GPU with BF16 precision. Each input shape pays a first-use capture cost and retains graph memory. Unsupported configurations use eager training with a warning. Combined with `compile=True`, replay is delegated to Inductor CUDA graph trees (single-GPU detection, no gradient accumulation); capture errors stop training and require a process restart before retrying eagerly. See [Advanced Training](advanced.md#cuda-graph-training). |
-| `gradient_checkpointing` | `bool` | `False` | **Constructor-only parameter** — pass to the model constructor (`RFDETRMedium(gradient_checkpointing=True)`), not to `train()`. Re-computes activations during backprop to reduce memory usage by ~30-40% at the cost of ~20% slower training.                                                                                                                                                                                                                                                                                               |
+| Parameter                | Type   | Default | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------ | ------ | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `device`                 | `str`  | `None`  | Device to run training on. `None` means auto-detected by PyTorch Lightning. Options: `"cuda"`, `"cpu"`, `"mps"` (Apple Silicon).                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `compile`                | `bool` | `False` | **Constructor-only parameter.** Compile the detector with `torch.compile`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `cuda_graphs`            | `bool` | `False` | **Constructor-only parameter.** Capture and replay the detection training forward on one CUDA GPU with BF16 precision, or with `amp_dtype="fp8"` through Transformer Engine. Each input shape pays a first-use capture cost and retains graph memory. Unsupported configurations use eager training with a warning. Combined with `compile=True`, replay is delegated to Inductor CUDA graph trees (single-GPU detection, no gradient accumulation); capture errors stop training and require a process restart before retrying eagerly. See [Advanced Training](advanced.md#cuda-graph-training). |
+| `gradient_checkpointing` | `bool` | `False` | **Constructor-only parameter** — pass to the model constructor (`RFDETRMedium(gradient_checkpointing=True)`), not to `train()`. Re-computes activations during backprop to reduce memory usage by ~30-40% at the cost of ~20% slower training.                                                                                                                                                                                                                                                                                                                                                     |
 
 ### Training precision
 
@@ -151,36 +170,36 @@ The first EMA update copies the model weights. For subsequent EMA updates, the e
 
 ## Checkpoint Parameters
 
-| Parameter             | Type  | Default | Description                                                                                                                            |
-| --------------------- | ----- | ------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `checkpoint_interval` | `int` | `10`    | Frequency (in epochs) at which model checkpoints are saved. More frequent saves provide better coverage but consume more storage.      |
-| `skip_best_epochs`    | `int` | `0`     | Ignore the first N epochs when tracking best checkpoints and early-stopping patience. Useful when fine-tuning from a prior checkpoint. |
+| Parameter             | Type  | Default | Description                                                                                                                                                             |
+| --------------------- | ----- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `checkpoint_interval` | `int` | `10`    | Frequency (in epochs) at which model checkpoints are saved. More frequent saves provide better coverage but consume more storage.                                       |
+| `skip_best_epochs`    | `int` | `0`     | Ignore the first N epochs when tracking best checkpoints and early-stopping patience. Useful when fine-tuning from a prior checkpoint. Keypoint models default to `10`. |
 
 ### Checkpoint Files
 
 By default, validation scores only EMA weights and promotes `checkpoint_best_ema.pth` to `checkpoint_best_total.pth`. RF-DETR writes `checkpoint_best_regular.pth` only when it validates the base model (`eval_base_model=True` or EMA disabled). When it validates both models, the better score determines the final checkpoint.
 
-| File                          | Description                                                  |
-| ----------------------------- | ------------------------------------------------------------ |
-| `last.ckpt`                   | Most recent full checkpoint (for resuming)                   |
-| `checkpoint_<epoch>.ckpt`     | Periodic full checkpoint at an epoch                         |
-| `checkpoint_best_ema.pth`     | Best EMA weights; lightweight callback state when available  |
-| `checkpoint_best_regular.pth` | Best raw weights; lightweight callback state when available  |
-| `checkpoint_best_total.pth`   | Final best model; lightweight callback state when available  |
-| `last_ema.pth`                | Final EMA weights; lightweight callback state when available |
+| File                          | Description                                                                                                      |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `last.ckpt`                   | Most recent full checkpoint (for resuming)                                                                       |
+| `checkpoint_<epoch>.ckpt`     | Periodic full checkpoint at an epoch                                                                             |
+| `checkpoint_best_ema.pth`     | Best EMA weights; lightweight callback state when available                                                      |
+| `checkpoint_best_regular.pth` | Best raw weights, written only with `eval_base_model=True` or EMA off; lightweight callback state when available |
+| `checkpoint_best_total.pth`   | Final best model; lightweight callback state when available                                                      |
+| `last_ema.pth`                | Final EMA weights; lightweight callback state when available                                                     |
 
 Best validation performance uses the task metric for the model family (`best_model_metric="map"`, the default): box mAP for detection, mask mAP for segmentation, and COCO keypoint AP for keypoint models. Set `best_model_metric="mar"` to rank checkpoints by mAR instead: detection and segmentation use box mAR, while keypoint models use keypoint mAR. mAR for detection and segmentation is evaluated using the configured `eval_max_dets` limit; keypoint mAR uses fixed COCO `maxDets=20`.
 
 ## Early Stopping Parameters
 
-| Parameter                  | Type                   | Default | Description                                                                              |
-| -------------------------- | ---------------------- | ------- | ---------------------------------------------------------------------------------------- |
-| `early_stopping`           | `bool`                 | `False` | Enable early stopping based on the validation task metric.                               |
-| `early_stopping_patience`  | `int`                  | `10`    | Number of epochs without improvement before stopping.                                    |
-| `early_stopping_min_delta` | `float`                | `0.001` | Minimum metric change to qualify as an improvement.                                      |
-| `early_stopping_use_ema`   | `bool`                 | `False` | Whether to track improvements using EMA model metrics.                                   |
-| `best_model_metric`        | `Literal["map","mar"]` | `"map"` | Metric family for best-checkpoint selection and early stopping — mAP or mAR.             |
-| `skip_best_epochs`         | `int`                  | `0`     | Ignore the first N epochs (0..N-1) for best-model selection and early-stopping patience. |
+| Parameter                  | Type                   | Default | Description                                                                                                               |
+| -------------------------- | ---------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `early_stopping`           | `bool`                 | `False` | Enable early stopping based on the validation task metric.                                                                |
+| `early_stopping_patience`  | `int`                  | `10`    | Number of epochs without improvement before stopping.                                                                     |
+| `early_stopping_min_delta` | `float`                | `0.001` | Minimum metric change to qualify as an improvement.                                                                       |
+| `early_stopping_use_ema`   | `bool`                 | `False` | Whether to track improvements using EMA model metrics.                                                                    |
+| `best_model_metric`        | `Literal["map","mar"]` | `"map"` | Metric family for best-checkpoint selection and early stopping — mAP or mAR.                                              |
+| `skip_best_epochs`         | `int`                  | `0`     | Ignore the first N epochs (0..N-1) for best-model selection and early-stopping patience. Keypoint models default to `10`. |
 
 ### Early Stopping Example
 
@@ -357,7 +376,7 @@ Below is a summary table of all training parameters:
 | `lr_encoder`                 | float                                                                          | 1.5e-4         | Learning rate for the backbone encoder.                                                                                                                                                                                      |
 | `resolution`                 | int                                                                            | Model-specific | Input image size (must be divisible by the selected model's `patch_size * num_windows`).                                                                                                                                     |
 | `weight_decay`               | float                                                                          | 1e-4           | L2 regularization coefficient.                                                                                                                                                                                               |
-| `device`                     | str                                                                            | "cuda"         | Training device: cuda, cpu, or mps.                                                                                                                                                                                          |
+| `device`                     | str                                                                            | None           | Training device: cuda, cpu, or mps; None auto-detects.                                                                                                                                                                       |
 | `use_ema`                    | bool                                                                           | True           | Enable Exponential Moving Average of weights.                                                                                                                                                                                |
 | `ema_decay`                  | `float`                                                                        | `0.993`        | Base EMA decay coefficient; the effective coefficient warms up according to `ema_tau`. Must be in `[0, 1]`. Only used when `use_ema=True`.                                                                                   |
 | `ema_tau`                    | int                                                                            | 100            | EMA warm-up time constant in EMA updates; 0 or less uses `ema_decay` directly.                                                                                                                                               |
