@@ -8,6 +8,8 @@ Welcome to RF-DETR! This guide will help you install and set up RF-DETR for your
 
 ## Installation Methods
 
+RF-DETR requires PyTorch 2.2 or later, below 2.16. PyTorch 2.16 removed the TorchScript APIs used by compiled inference.
+
 RF-DETR supports several installation methods. Choose the option which best fits your workflow.
 
 --8<-- "docs/snippets/license-rfdetr.md"

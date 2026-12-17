@@ -80,7 +80,7 @@ See `pyproject.toml` for complete dependency specifications:
 
 **Important version constraints:**
 
-- PyTorch: >=2.2.0, \<3.0.0
+- PyTorch: >=2.2.0, \<2.16
 
 ## Testing
 

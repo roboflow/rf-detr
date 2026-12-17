@@ -278,7 +278,7 @@ Update any pin in your environment that conflicts with these requirements:
 | `rfdetr[tensorrt]`   | `tensorrt>=8.6.1`                     | `tensorrt>=8.6.1,<11.5`                     |
 | `rfdetr[train]`      | `torch-hungarian==0.1.0rc0`           | `torch-hungarian>=0.1.0,<0.2.0`             |
 
-The core `torch>=2.2.0` requirement is unchanged; the narrower `torch` range applies only to the `executorch` extra.
+The `executorch` extra raises the PyTorch minimum from 2.2 to 2.14. For the current core requirements, see [Installation](install.md).
 
 `torch-hungarian` and `torch-linear-assignment` install the same `torch_linear_assignment` package, so uninstalling either one deletes files the other needs. No RF-DETR release depends on `torch-linear-assignment`, but installing from `develop` between 21 November and 2 December 2026 pulled it in. If `pip list` shows both, remove both and reinstall the one RF-DETR needs:
 

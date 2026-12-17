@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
--
+- Keep PyTorch below 2.16 so compiled inference can still trace models with TorchScript.
 
 ## [1.13.2] — 2026-12-11
 

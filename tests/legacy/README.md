@@ -16,7 +16,9 @@ Verifies that the *current* codebase can load RF-DETR checkpoints produced by ev
 
 ## Why `frozen_dependencies/` is a *partial* freeze, not a full lockfile
 
-Each `req-<version>.txt` pins `rfdetr==<version>` and a bounded `transformers` range (the narrowest range still compatible with that historical release, documented per-file), but leaves `numpy`/`torch`/`supervision`/`pillow` unpinned. This is deliberate: those are shared, frequently-updated dependencies where full pinning would require maintaining N separate lock files indefinitely. The tradeoff is that a future major bump in one of the unpinned packages could occasionally break an older `generate` job for reasons unrelated to the checkpoint-format compatibility this suite exists to test — if that happens, add a targeted pin to the affected version's `req-*.txt` (see `req-1.4.3.txt` for an example of a targeted `transformers` bound added for exactly this reason).
+Each `req-<version>.txt` selects the latest patch in that minor series and bounds `transformers` for the historical release. Versions 1.4–1.8 also require `torch<2.16` because they call `torch.jit.script` at import time. The generator installs the released package, so it does not inherit bounds from the current `pyproject.toml`.
+
+Leave other shared dependencies such as `numpy`, `supervision` and `pillow` unpinned. If an update breaks checkpoint generation, add a targeted bound to the affected version's `req-*.txt` rather than maintaining a full lock file for every release.
 
 ## Pretrained-checkpoint fetch: skip vs. fail
 
