@@ -41,8 +41,7 @@ from rfdetr._prediction.tta import (
     _View,
     build_views,
     canvas_shape,
-    fuse_passes,
-    group_passes,
+    fuse_views,
     map_to_image,
     place_view,
     view_count,
@@ -102,8 +101,8 @@ class PredictionContext:
     batch_size: int | None = None
     max_batch_size: int | None = None
     antialias: bool = False
-    # The side a snapshot enforces on every batch (an optimized native snapshot), or ``None`` when any shape runs.
-    fixed_resolution: int | None = None
+    # The side length or (height, width) an optimized native snapshot enforces, or None for any shape.
+    fixed_resolution: int | tuple[int, int] | None = None
 
 
 def _url_without_secrets(url: str) -> str:
@@ -1147,8 +1146,9 @@ def _predict_shifted(
     one forward pass over ``B * V`` rows on CUDA (see :func:`_views_per_forward`), view-major, and the original view
     order is restored before fusion. A forward that runs out of CUDA memory is retried with half the views, down to
     one, and the smaller size holds for the rest of the request. Each view keeps every top-k detection scoring above
-    0, with no threshold of its own, so the fused score of :func:`~rfdetr._prediction.tta.fuse_passes` is the plain
-    mean over the views; ``threshold`` applies to that fused score only. Masks are built only for the detections kept.
+    0, with no threshold of its own, so the fused score of :func:`~rfdetr._prediction.tta.fuse_views` is the plain
+    mean over the views; ``threshold`` keeps the fused detections above it and decides which rows may seed a group
+    (see that function). Masks are built only for the detections kept.
 
     Args:
         prepared: The batch :func:`_prepare_batch` built, with at least two views.
@@ -1186,19 +1186,20 @@ def _predict_shifted(
                 continue
             start += len(chunk)
             split = {key: torch.chunk(outputs[key], len(chunk)) for key in _FUSED_OUTPUT_KEYS if key in outputs}
-            mapped_boxes = []
+            mapped_logits, mapped_boxes = [], []
             for position, index in enumerate(chunk):
                 view_outputs = {key: parts[position] for key, parts in split.items()}
                 masks = view_outputs.get("pred_masks")
                 mask_size = None if masks is None else _mask_size(masks, size, canvas, ratio, len(groups))
                 view_outputs = map_to_image(view_outputs, views[index], size, canvas, mask_size)
+                mapped_logits.append(view_outputs["pred_logits"])
                 mapped_boxes.append(view_outputs["pred_boxes"])
                 mask_logits[index] = view_outputs.get("pred_masks")
             # One top-k and one copy to the host for every view of the forward, not one pair per view: the rows are
             # independent, so the result is the one a per-view call gives.
             rows = _shift_candidates(
                 context.postprocess,
-                {"pred_logits": outputs["pred_logits"], "pred_boxes": torch.cat(mapped_boxes)},
+                {"pred_logits": torch.cat(mapped_logits), "pred_boxes": torch.cat(mapped_boxes)},
                 prepared.target_sizes.repeat(len(chunk), 1),
             )
             for position, index in enumerate(chunk):
@@ -1313,8 +1314,8 @@ def _fuse_shifted_image(
 ) -> Detections:
     """Fuse one image's shifted passes, keep the fused detections above threshold, and build their masks.
 
-    Only rows above their own threshold may seed a group (see :func:`~rfdetr._prediction.tta.group_passes`):
-    every group that can be kept stays the same, and the many low-score rows of every pass still join groups as members.
+    Only rows above their own threshold may seed a group (see :func:`~rfdetr._prediction.tta.fuse_views`); the low-score
+    rows of every pass still join groups as members.
 
     Args:
         prepared: The batch :func:`_prepare_batch` built.
@@ -1331,8 +1332,8 @@ def _fuse_shifted_image(
 
     detections = [candidates.detections for candidates in passes]
     seeds = _above_threshold(Detections.merge(detections), prepared.score_floor, thresholds)
-    groups = group_passes(detections, can_seed=seeds)
-    fused = fuse_passes(detections, groups)
+    # Only the mask vote reads the groups.
+    fused, groups = fuse_views(detections, can_seed=seeds, with_groups=mask_logits[0] is not None)
     keep = _above_threshold(fused, prepared.score_floor, thresholds)
     kept = cast("Detections", fused[keep])
     if mask_logits[0] is not None:
@@ -1452,10 +1453,9 @@ def _plan_views(
     block_size = patch_size * num_windows
 
     if shape is None:
-        default_res = context.default_shape[0]
-        if default_res % block_size != 0:
+        if any(side % block_size for side in context.default_shape):
             raise ValueError(
-                f"Model's default resolution ({default_res}) is not divisible by "
+                f"Model's default resolution {tuple(context.default_shape)!r} is not divisible by "
                 f"block_size={block_size} (patch_size={patch_size} * num_windows={num_windows}). "
                 f"Provide an explicit shape divisible by {block_size}.",
             )

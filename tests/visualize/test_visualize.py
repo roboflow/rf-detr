@@ -266,6 +266,23 @@ def test_metrics_reader_drops_trailing_post_fit_validation_epoch(tmp_path: Path)
     assert epoch_df["val/mAP_50_95"].tolist() == pytest.approx([0.1, 0.2])
 
 
+@_requires_pandas
+@pytest.mark.parametrize("file_encoding", ["cp1252", "utf-8"])
+def test_metrics_reader_reads_non_ascii_class_name(tmp_path: Path, mocker: MockerFixture, file_encoding: str) -> None:
+    """A per-class AP column with a non-ASCII class name is read, written as UTF-8 or in the host's locale encoding.
+
+    Lightning's ``CSVLogger`` writes ``metrics.csv`` with the locale encoding of the host, which is ``cp1252`` on a
+    stock Windows install, so the file a training run leaves there is not UTF-8.
+    """
+    metrics_csv = tmp_path / "metrics.csv"
+    metrics_csv.write_bytes("epoch,train/loss,val/AP/café\n0,1.0,0.4\n1,0.9,0.5\n".encode(file_encoding))
+    mocker.patch("locale.getpreferredencoding", return_value="cp1252")
+
+    _, epoch_df = _read_metrics_csv(str(metrics_csv))
+
+    assert epoch_df["val/AP/café"].tolist() == pytest.approx([0.4, 0.5])
+
+
 @_requires_plotting
 def test_map_plot_uses_line_style_for_train_and_val_splits(tmp_path: Path) -> None:
     """MAP plot should use one axes with dotted train lines and solid val lines."""

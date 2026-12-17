@@ -55,9 +55,9 @@ class OnnxConfig(ExportConfig):
     def derive(cls, config: ExportConfig, *, opset_version: int) -> OnnxConfig:
         """Build the intermediate configuration a two-stage format exports through.
 
-        TFLite and TensorRT both write an ONNX graph first and convert it. The intermediate graph inherits every
-        setting the ONNX stage understands, so the artifact a two-stage export passes on is named and annotated
-        exactly as a direct ``format="onnx"`` export would be.
+        TFLite and TensorRT both write an ONNX graph first and convert it. The ONNX stage inherits the shared
+        filename settings and embeds any supplied notes. The prepared graph carries inference metadata for the final
+        format, so pass ONNX inference metadata via ``metadata=`` to load the intermediate with ``RFDETRInference``.
 
         Args:
             config: The two-stage format's configuration.

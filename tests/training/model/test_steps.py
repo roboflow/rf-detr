@@ -19,6 +19,7 @@ from pytorch_lightning.core.optimizer import LightningOptimizer
 from torch import nn
 
 from rfdetr.config import RFDETRNanoConfig, RFDETRSmallConfig
+from rfdetr.datasets.coco import compute_multi_scale_scales
 from rfdetr.models.lwdetr import build_criterion_from_config, build_model_from_config
 from rfdetr.training.cuda_graph_step import CudaGraphTrainingRunner
 from rfdetr.training.module_data import RFDETRDataModule
@@ -224,6 +225,28 @@ class TestOnTrainBatchStart:
 
         assert samples.tensors.shape == original_shape
 
+    @pytest.mark.parametrize("square_resize_div_64", [True, False])
+    def test_multi_scale_resize_uses_height_width_scales_for_a_non_square_model(self, tmp_path, square_resize_div_64):
+        """A non-square model resizes the batch and its padding mask to one of its ``(height, width)`` scales.
+
+        The dataset resize mode does not change that: the batch takes the model's shape, as it takes a square for an
+        integer resolution.
+        """
+        model_config = _base_model_config(resolution=(448, 672))
+        train_config = _base_train_config(tmp_path, multi_scale="per-batch", square_resize_div_64=square_resize_div_64)
+        module, _, _, _ = _build_module(model_config=model_config, train_config=train_config)
+        _attach_trainer(module, global_step=0)
+        samples, targets = _make_batch(batch_size=2, h=16, w=24)
+
+        module.on_train_batch_start((samples, targets), batch_idx=0)
+
+        scales = compute_multi_scale_scales(
+            (448, 672), train_config.expanded_scales, model_config.patch_size, model_config.num_windows
+        )
+        assert tuple(samples.tensors.shape[2:]) in scales
+        assert samples.mask.shape[1:] == samples.tensors.shape[2:]
+        assert samples.tensors.shape[2] < samples.tensors.shape[3]
+
 
 class TestTrainingStep:
     """Tests for training_step().
@@ -427,7 +450,8 @@ class TestTrainingStep:
 
         Lightning's ``ClosureResult.from_training_step_output`` divides the returned loss by
         ``trainer.accumulate_grad_batches`` before ``backward()``. Dividing here as well would scale every accumulated
-        gradient by ``1/N**2`` (``tests/training/optim/test_grad_accumulation.py`` holds the gradient-level proof).
+        gradient by ``1/N**2`` (``TestAutomaticOptimizationAccumulationScaling`` in
+        ``tests/training/optim/test_gradient_clipping.py`` holds the gradient-level proof).
         """
         loss_dict = {"loss_ce": torch.tensor(4.0)}
         weight_dict = {"loss_ce": 1.0}

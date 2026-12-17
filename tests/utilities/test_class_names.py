@@ -79,6 +79,30 @@ class TestClassIdToNameBackgroundFirst:
         """A list as long as the schema is read per slot, as training writes it; a shorter one skips slot 0."""
         assert class_id_to_name(names, 2, [0, 17]) == expected
 
+    def test_names_per_row_past_short_schema_land_on_rows(self) -> None:
+        """A head with more class rows than the schema lists, and a name for each row, labels every row by position."""
+        names = ["box", "person", "dog"]
+
+        assert class_id_to_name(names, 3, [0, 17]) == {0: "box", 1: "person", 2: "dog"}
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            pytest.param(SimpleNamespace(num_classes=2, num_keypoints_per_class=[0, 17]), id="two-class-head"),
+            pytest.param(SimpleNamespace(num_classes=80, num_keypoints_per_class=[0, 17]), id="head-as-wide-as-names"),
+            pytest.param(None, id="no-args"),
+        ],
+    )
+    def test_default_coco_names_still_label_keypoint_slot_as_person(self, args: SimpleNamespace | None) -> None:
+        """A model that stores no names falls back to the COCO list, whose first entry belongs to the keypoint slot."""
+        model = SimpleNamespace(
+            class_names=list(COCO_CLASS_NAMES),
+            model=SimpleNamespace(args=args),
+            model_config=SimpleNamespace(num_keypoints_per_class=[0, 17]),
+        )
+
+        assert prediction_labels(model).class_id_to_name == {1: "person"}
+
 
 class TestClassIdToNameOrder:
     """Verify the order that a per-class ``predict`` threshold relies on to find a class from its raw ID."""
