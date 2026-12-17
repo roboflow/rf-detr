@@ -2,19 +2,23 @@ name: PR Conflict Labeler
 
 on:
   # So that PRs touching the same files as the push are updated
-  # The same run removes `dirtyLabel` from resolved PRs, at the next push to their base branch.
-  # `pull_request_target` is left out on purpose: GitHub blocks it by default in public repositories.
   push:
     branches: ["main", "release/*", "develop"]
+  # So that the `dirtyLabel` is removed if conflicts are resolved
+  # We recommend `pull_request_target` so that github secrets are available.
+  # In `pull_request` we wouldn't be able to change labels of fork PRs
+  pull_request_target:
+    types: [synchronize]
 
-permissions:
-  pull-requests: write
-  issues: write
+permissions: {}
 
 jobs:
   labeling:
     timeout-minutes: 5
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
       - name: check if prs are dirty
         uses: eps1lon/actions-label-merge-conflict@1df065ebe6e3310545d4f4c4e862e43bdca146f0 # v3

@@ -102,9 +102,9 @@ from numpy.typing import NDArray
 from rfdetr.export._onnx.exporter import OnnxConfig, OnnxExporter
 from rfdetr.export._resize import _bilinear_resize_half_pixel
 from rfdetr.export._runtime.metadata import ExportMetadata
+from rfdetr.export._runtime.preprocess import load_upright_rgb
 from rfdetr.export.base import ExportConfig, Exporter
 from rfdetr.export.prepare import ExportGraph
-from rfdetr.utilities.exif import exif_orientation, upright_image
 from rfdetr.utilities.logger import get_logger
 from rfdetr.utilities.package import is_installed
 
@@ -881,8 +881,6 @@ def _load_calibration_images(
         FileNotFoundError: If *image_dir* does not exist or contains no
             supported image files.
     """
-    from PIL import Image
-
     if not image_dir.is_dir():
         raise FileNotFoundError(f"Calibration image directory not found: {image_dir}")
 
@@ -899,8 +897,7 @@ def _load_calibration_images(
     arrays: list[NDArray[np.float32]] = []
     for img_path in image_paths:
         try:
-            with Image.open(img_path) as _img:
-                img = upright_image(_img, exif_orientation(_img)).convert("RGB")
+            img = load_upright_rgb(img_path)
             # Retain predict()'s resize convention (bilinear, half-pixel, no antialias) for pixel-distribution
             # fidelity if the conditional validation hook consumes these images; model building does not use them.
             # PIL's default resize (BICUBIC + adaptive antialias) diverges from that distribution.

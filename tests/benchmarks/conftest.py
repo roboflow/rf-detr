@@ -18,8 +18,8 @@ from tests._online import is_online
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _DATA_DIR = _PROJECT_ROOT / "data"
-_COCO_HOST = "images.cocodataset.org"
-_COCO_PORT = 80
+_COCO_HOST = "s3.amazonaws.com"
+_COCO_PORT = 443
 
 
 def _ensure_coco_images(images_root: Path, asset: str) -> None:

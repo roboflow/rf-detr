@@ -17,8 +17,10 @@
 from __future__ import annotations
 
 import inspect
-from collections.abc import Sequence
-from functools import cache
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
+from functools import cache, partial
+from threading import RLock
 from typing import Any
 
 try:
@@ -136,6 +138,7 @@ GEOMETRIC_TRANSFORMS = {
     # Crops
     "RandomCrop",
     "RandomSizedCrop",
+    "AspectRandomSizedCrop",
     "CenterCrop",
     "Crop",
     "CropNonEmptyMaskIfExists",
@@ -167,11 +170,33 @@ GEOMETRIC_TRANSFORMS = {
     "Pad",
 } | HFLIP_TRANSFORM_NAMES
 
+#: Transforms whose keypoints use the continuous image origin rather than pixel-index coordinates.
+_ORIGIN_KEYPOINT_TRANSFORMS = frozenset(
+    {
+        "Resize",
+        "SmallestMaxSize",
+        "LongestMaxSize",
+        "CappedLongestMaxSize",
+        "RandomScale",
+        "RandomSizedCrop",
+        "RandomResizedCrop",
+        "RandomSizedBBoxSafeCrop",
+        "CropAndPad",
+        "RandomGridShuffle",
+    }
+)
+
+#: Serialize temporary target dispatch changes across wrappers that share transform instances.
+_ALBU_KEYPOINT_LOCK = RLock()
+
 # Albumentations container/meta transforms that hold nested transforms
 ALBUMENTATIONS_CONTAINERS = frozenset({"OneOf", "SomeOf", "Sequential"})
 
 # Config name for the conditional-cap resize transform built by _capped_longest_max_size_cls().
 _CAPPED_LONGEST_MAX_SIZE_NAME = "CappedLongestMaxSize"
+
+# Config name for the aspect-keeping crop built by _aspect_random_sized_crop_cls().
+_ASPECT_RANDOM_SIZED_CROP_NAME = "AspectRandomSizedCrop"
 
 
 @cache
@@ -202,6 +227,48 @@ def _capped_longest_max_size_cls() -> type:
     return CappedLongestMaxSize
 
 
+@cache
+def _aspect_random_sized_crop_cls() -> type:
+    """Build a ``RandomSizedCrop`` subclass whose crop keeps its aspect ratio when it does not fit the image.
+
+    Standard ``alb.RandomSizedCrop`` samples the crop height, derives the width from ``w2h_ratio`` and then clips each
+    side to the image on its own, so a crop wider or taller than the image takes another aspect ratio and the resize to
+    ``size`` stretches it. This subclass shrinks both sides by one factor instead, as
+    :class:`rfdetr.datasets._torchvision.RandomSizedCrop` does. A crop that fits the image keeps the standard crop box
+    and random draws. Lazily defined (not at module scope) so importing this module never requires Albumentations to
+    be installed.
+
+    Returns:
+        A ``RandomSizedCrop`` subclass that keeps the crop's aspect ratio.
+    """
+
+    class AspectRandomSizedCrop(alb.RandomSizedCrop):  # type: ignore[misc]
+        """``RandomSizedCrop`` that shrinks both crop sides by one factor to fit the image."""
+
+        def get_params_dependent_on_data(self, params: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
+            image_height, image_width = params["shape"][:2]
+            crop_height = self.py_random.randint(*self.min_max_height)
+            crop_width = max(1, int(crop_height * self.w2h_ratio))
+            fit = min(1.0, image_height / crop_height, image_width / crop_width)
+            if fit < 1.0:
+                crop_height = min(image_height, max(1, round(crop_height * fit)))
+                crop_width = min(image_width, max(1, round(crop_width * fit)))
+            h_start = self.py_random.random()
+            w_start = self.py_random.random()
+            y_min = int((image_height - crop_height + 1) * h_start)
+            x_min = int((image_width - crop_width + 1) * w_start)
+            return {"crop_coords": (x_min, y_min, x_min + crop_width, y_min + crop_height)}
+
+    return AspectRandomSizedCrop
+
+
+# Config names of the RF-DETR transform classes, each built on first use by its factory.
+_CUSTOM_TRANSFORM_FACTORIES: dict[str, Callable[[], type]] = {
+    _CAPPED_LONGEST_MAX_SIZE_NAME: _capped_longest_max_size_cls,
+    _ASPECT_RANDOM_SIZED_CROP_NAME: _aspect_random_sized_crop_cls,
+}
+
+
 def _is_geometric_transform(transform: alb.BasicTransform) -> bool:
     """Return True if transform (or any nested transform) affects spatial coordinates.
 
@@ -229,6 +296,45 @@ def _is_geometric_transform(transform: alb.BasicTransform) -> bool:
     if hasattr(transform, "transforms"):
         return any(_is_geometric_transform(t) for t in transform.transforms)
     return False
+
+
+def _apply_in_pixel_coordinates(
+    keypoints: NDArray[Any], *, apply: Callable[..., NDArray[Any]], **params: Any
+) -> NDArray[Any]:
+    """Apply one Albumentations transform in its pixel-index coordinate frame."""
+    if keypoints.size == 0:
+        return apply(keypoints, **params)
+    shifted = keypoints.copy()
+    shifted[:, :2] -= 0.5
+    transformed = apply(shifted, **params)
+    transformed[:, :2] += 0.5
+    return transformed
+
+
+@contextmanager
+def _align_albu_keypoint_transforms(transform: alb.BasicTransform) -> Iterator[None]:
+    """Adapt executed geometric leaves and restore the caller's transforms after the batch."""
+    adapted: list[tuple[dict[str, Any], Callable[..., Any]]] = []
+
+    def adapt(node: alb.BasicTransform) -> None:
+        children = getattr(node, "transforms", None)
+        if children is not None:
+            for child in children:
+                adapt(child)
+        elif type(node).__name__ in GEOMETRIC_TRANSFORMS - _ORIGIN_KEYPOINT_TRANSFORMS:
+            targets = node._key2func
+            if "keypoints" in targets and not any(targets is prior for prior, _ in adapted):
+                original = targets["keypoints"]
+                adapted.append((targets, original))
+                targets["keypoints"] = partial(_apply_in_pixel_coordinates, apply=original)
+
+    with _ALBU_KEYPOINT_LOCK:
+        try:
+            adapt(transform)
+            yield
+        finally:
+            for targets, original in adapted:
+                targets["keypoints"] = original
 
 
 def _build_albu_transform(name: str, params: dict[str, Any]) -> alb.BasicTransform:
@@ -305,7 +411,8 @@ def _build_albu_transform(name: str, params: dict[str, Any]) -> alb.BasicTransfo
             raise ValueError(f"Unknown Albumentations container: {name!r}")
         return container_cls(transforms=nested_transforms, **other_params)
 
-    aug_cls = _capped_longest_max_size_cls() if name == _CAPPED_LONGEST_MAX_SIZE_NAME else getattr(alb, name, None)
+    factory = _CUSTOM_TRANSFORM_FACTORIES.get(name)
+    aug_cls = factory() if factory is not None else getattr(alb, name, None)
     if aug_cls is None:
         raise ValueError(f"Unknown Albumentations transform: {name!r}")
     return aug_cls(**_normalize_albu_params(name, params, aug_cls))
@@ -332,8 +439,9 @@ def _random_sized_crop_uses_size_param(aug_cls: type) -> bool:
 def _normalize_albu_params(name: str, params: dict[str, Any], aug_cls: type) -> dict[str, Any]:
     """Normalize transform params across Albumentations API variations.
 
-    Currently this adapts ``RandomSizedCrop`` arguments so a config using ``height``/``width`` works on Albumentations
-    2.x and a config using ``size=(height, width)`` still works on Albumentations 1.x.
+    Currently this adapts ``RandomSizedCrop`` and ``AspectRandomSizedCrop`` arguments so a config using
+    ``height``/``width`` works on Albumentations 2.x and a config using ``size=(height, width)`` still works on
+    Albumentations 1.x.
 
     Args:
         name: Albumentations transform name.
@@ -354,7 +462,7 @@ def _normalize_albu_params(name: str, params: dict[str, Any], aug_cls: type) -> 
         {'min_max_height': [384, 600], 'size': (640, 640)}
     """
     normalized_params = dict(params)
-    if name != "RandomSizedCrop":
+    if name not in {"RandomSizedCrop", _ASPECT_RANDOM_SIZED_CROP_NAME}:
         return normalized_params
 
     uses_size = _random_sized_crop_uses_size_param(aug_cls)
@@ -813,22 +921,17 @@ class AlbumentationsWrapper:
             pt_ids = augmented.get("keypoint_point_ids", [])
             visible = augmented.get("keypoint_visibility", [])
             xy = np.asarray([(float(p[0]), float(p[1])) for p in albu_kps], dtype=np.float32)
+            # A point on an image edge stays visible even when float32 rounding puts it just outside.
+            xy_inside = np.clip(xy, 0, [width, height])
+            inside = (np.abs(xy - xy_inside) < 1e-3).all(axis=1)
             inst = np.array([kept_position_by_idx.get(int(ii), -1) for ii in inst_ids], dtype=np.intp)
             ptid = np.array([int(p) for p in pt_ids], dtype=np.intp)
             vis = np.asarray([float(v) for v in visible], dtype=np.float32)
-            valid = (
-                (inst >= 0)
-                & (ptid >= 0)
-                & (ptid < num_keypoints)
-                & (vis > 0)
-                & (xy[:, 0] >= 0)
-                & (xy[:, 0] < width)
-                & (xy[:, 1] >= 0)
-                & (xy[:, 1] < height)
-            )
+            valid = (inst >= 0) & (ptid >= 0) & (ptid < num_keypoints) & (vis > 0) & inside
             valid_idx = np.where(valid)[0]
             if len(valid_idx) > 0:
-                keypoints_out[inst[valid_idx], ptid[valid_idx]] = np.column_stack([xy[valid_idx], vis[valid_idx]])
+                keypoints_out[inst[valid_idx], ptid[valid_idx], :2] = xy_inside[valid_idx]
+                keypoints_out[inst[valid_idx], ptid[valid_idx], 2] = vis[valid_idx]
 
         result = torch.as_tensor(keypoints_out, dtype=torch.float32)
 
@@ -1072,7 +1175,12 @@ class AlbumentationsWrapper:
                     "keypoint_visibility": [],
                 }
             )
-        augmented = self.transform(**transform_kwargs)
+        if keypoints_np is None:
+            augmented = self.transform(**transform_kwargs)
+        else:
+            # Adapt selected leaves without changing image or box geometry.
+            with _align_albu_keypoint_transforms(self.transform):
+                augmented = self.transform(**transform_kwargs)
         target_out: dict[str, Any] = target.copy()
         bboxes_aug = augmented["bboxes"]
         category_ids = augmented["category_ids"]

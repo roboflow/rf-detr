@@ -25,6 +25,7 @@ from rfdetr.datasets.aug_configs import (
 )
 from rfdetr.datasets.coco import make_coco_transforms
 from rfdetr.datasets.kornia_transforms import (
+    KorniaPreResize,
     build_kornia_pipeline,
     resolve_augmentation_backend,
     resolve_backend_for_build,
@@ -563,6 +564,22 @@ class TestKorniaPipelineForwardPass:
 
         assert img_out.shape == (batch_size, channels, image_height, image_width)
         assert boxes_out.shape == (batch_size, 0, 4)
+
+
+@_requires_kornia
+class TestKorniaPreResizeMaskPlanes:
+    """The pre-resize stage runs at source resolution, so it sends Kornia only the mask planes it needs."""
+
+    def test_detection_target_sends_only_the_placeholder_plane(self, mocker):
+        """A detection target with three boxes costs one mask plane, not one full-resolution plane per box."""
+        pre_resize = KorniaPreResize({"Rotate": {"limit": 15, "p": 1.0}}, 64, None)
+        pipeline = mocker.patch.object(pre_resize, "pipeline", wraps=pre_resize.pipeline)
+        image = torch.zeros(3, 60, 80, dtype=torch.uint8)
+        boxes = torch.tensor([[10.0, 10.0, 30.0, 30.0], [20.0, 15.0, 50.0, 45.0], [40.0, 20.0, 70.0, 50.0]])
+
+        pre_resize(image, {"boxes": boxes, "labels": torch.zeros(3, dtype=torch.int64)})
+
+        assert pipeline.call_args.args[2].shape == (1, 1, 60, 80)
 
 
 @_requires_kornia

@@ -34,10 +34,11 @@ from torchvision.transforms.v2 import Compose, Resize, ToDtype, ToImage
 from rfdetr.datasets.transforms import Normalize
 from rfdetr.export._backend import _BackboneExport
 from rfdetr.export._runtime.metadata import ExportMetadata
+from rfdetr.export._runtime.preprocess import load_upright_rgb
 from rfdetr.models.backbone.backbone import Backbone
 from rfdetr.models.backbone.dinov2 import DinoV2
-from rfdetr.utilities.exif import exif_orientation, upright_image
 from rfdetr.utilities.logger import get_logger
+from rfdetr.utilities.shapes import as_pair
 
 logger = get_logger()
 
@@ -150,7 +151,7 @@ def validate_export_shape(
     shape: tuple[int, int] | None,
     patch_size: int | None,
     model_config: object,
-    resolution: int,
+    resolution: int | tuple[int, int],
     *,
     resolve_patch_size: Callable[[int | None, object, str], int],
     validate_shape_dims: Callable[[object, int, int, int], tuple[int, int]],
@@ -162,10 +163,11 @@ def validate_export_shape(
     copies instead of duplicating or publicizing them.
 
     Args:
-        shape: ``(height, width)`` supplied by the caller, or ``None`` to default to a square at *resolution*.
+        shape: ``(height, width)`` supplied by the caller, or ``None`` to default to *resolution*.
         patch_size: Backbone patch size supplied by the caller, or ``None`` to read it from *model_config*.
         model_config: The model's configuration object; read for ``patch_size`` and ``num_windows``.
-        resolution: The model's default resolution, used when *shape* is ``None``.
+        resolution: The model's default resolution, a side length or ``(height, width)``, used when *shape* is
+            ``None``.
         resolve_patch_size: ``rfdetr.detr._resolve_patch_size``.
         validate_shape_dims: ``rfdetr.detr._validate_shape_dims``.
 
@@ -183,8 +185,8 @@ def validate_export_shape(
         raise ValueError(f"num_windows must be a positive integer, got {num_windows!r}")
     block_size = patch_size * num_windows
     if shape is None:
-        shape = (resolution, resolution)
-        if shape[0] % block_size != 0:
+        shape = as_pair(resolution)
+        if shape[0] % block_size != 0 or shape[1] % block_size != 0:
             raise ValueError(
                 f"Model's default resolution ({resolution}) is not divisible by "
                 f"block_size={block_size} (patch_size={patch_size} * num_windows={num_windows}). "
@@ -239,8 +241,7 @@ def make_infer_image(
                 "Providing `infer_dir` is only supported for RGB models (num_channels=3). "
                 "For non-RGB models, omit `infer_dir` to use a synthetic dummy input."
             )
-        with Image.open(infer_dir) as _img:
-            image = upright_image(_img, exif_orientation(_img)).convert("RGB")
+        image = load_upright_rgb(infer_dir)
 
     # Tensorize-then-resize with antialias=False mirrors RFDETR.predict()'s preprocessing, so the
     # traced example input (and any export sanity check run on it) sees production-domain tensors.

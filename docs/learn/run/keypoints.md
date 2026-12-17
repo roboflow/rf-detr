@@ -103,17 +103,16 @@ Perform inference on an image using the `rfdetr` package. `model.predict()` retu
 === "rfdetr"
 
     ```python
-    import cv2
     import supervision as sv
     from rfdetr import RFDETRKeypointPreview
 
     model = RFDETRKeypointPreview()
 
-    image_bgr = cv2.imread("/path/to/image.jpg")
-    image_rgb = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2RGB)
-    key_points = model.predict(image_rgb, threshold=0.5)
+    key_points = model.predict("/path/to/image.jpg", threshold=0.5)
 
-    annotated_image = sv.VertexAnnotator().annotate(image_rgb, key_points)
+    if len(key_points):
+        image_rgb = key_points.data["source_image"][0]
+        annotated_image = sv.VertexAnnotator().annotate(image_rgb, key_points)
     ```
 
 ![People walking on a bridge — RF-DETR keypoint skeleton visualization without bounding boxes](../../assets/keypoints/bridge-2.jpg)
@@ -262,7 +261,7 @@ These examples use OpenCV for decoding and display. Replace `<SOURCE_VIDEO_PATH>
 
 === "VertexEllipseAnnotator"
 
-    Draws covariance ellipses from `key_points.data["covariance"]`, giving a visual footprint of per-keypoint uncertainty.
+    Draws covariance ellipses from `key_points.data["covariance"]`, which stores uncertainty per unit of normalized box area. To compare pixel errors across people of different sizes, multiply each covariance matrix by the person’s box area divided by the image area before drawing the ellipses.
 
     ```python
     annotated = sv.VertexEllipseAnnotator().annotate(image, key_points)

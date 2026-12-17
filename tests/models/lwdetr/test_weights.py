@@ -25,9 +25,11 @@ from rfdetr.models.lwdetr import LWDETR
 from rfdetr.models.weights import (
     _adapt_input_conv,
     _pad_query_param_per_group,
+    _recorded_pe_grid,
     _slice_query_param_per_group,
     _warn_on_partial_load,
     apply_lora,
+    interpolate_position_embeddings,
     load_pretrain_weights,
 )
 from rfdetr.training.module_model import RFDETRModelModule
@@ -475,6 +477,12 @@ class TestLoadPretrainWeightsKeypointClassRows(_PatchWeightsIO):
             pytest.param([0, 17], 2, [21], 1, [1, 0], id="other_keypoint_count"),
             pytest.param([0, 17], 2, [17, 4], 2, [1, 0, 0], id="keypoint_class_added_starts_from_background"),
             pytest.param([0, 0, 17], 3, [17], 1, [2, 0], id="head_cut_before_the_keypoint_row"),
+            pytest.param([0, 17, 0], 4, [17], 1, [1, 3], id="no_object_row_from_checkpoint_no_object_row"),
+            pytest.param([17, 0], 3, [17], 1, [0, 2], id="box_only_class_dropped_keeps_no_object_row"),
+            # A schema shorter than the class count, kept when the user's [17] matches the dataset's [17, 0]: row 1 is
+            # the box-only class and only the last row holds the no-object logits.
+            pytest.param([17, 0], 3, [17], 2, [0, 1, 2], id="box_only_class_past_short_schema_keeps_row"),
+            pytest.param([0, 17], 3, [17], 2, [1, 0, 2], id="no_object_row_stays_last_past_short_schema"),
         ],
     )
     def test_keypoint_class_keeps_its_checkpoint_rows(
@@ -493,7 +501,8 @@ class TestLoadPretrainWeightsKeypointClassRows(_PatchWeightsIO):
         so the person class started fine-tuning from the background row. The rows are taken from the loaded head in one
         step that also sizes it, so a head grown for box-only classes, or cut below the keypoint row, keeps the person
         row too, and a keypoint class with another count, or an added one, never inherits the person logits in the no-
-        object row.
+        object row. The no-object row takes the checkpoint's own no-object row, past its schema, before any keypoint-
+        free row inside the schema, which in a trained ``[0, 17, 0]`` or ``[17, 0]`` is a real box-only class.
         """
         model, _ = self._load(monkeypatch, checkpoint_schema, checkpoint_rows, configured_schema, num_classes)
 
@@ -522,15 +531,81 @@ class TestLoadPretrainWeightsKeypointClassRows(_PatchWeightsIO):
 
         assert not any("no class-head row mapping" in message for message in captured)
 
+    def test_fewer_keypoint_classes_warn_about_pairing_in_order(
+        self, monkeypatch: pytest.MonkeyPatch, captured: list[str]
+    ) -> None:
+        """Dropping a class with keypoints, ``[17, 4]`` loaded as ``[17]``, warns that the classes pair up in order.
+
+        The configured class with keypoints takes the rows of the checkpoint's first one whatever it is, so a user who
+        meant to keep the second class gets the first class's logits; the warning names both schemas.
+        """
+        self._load(monkeypatch, [17, 4], 3, [17], 1, class_names=["person", "hand"])
+
+        assert any("pair up in order" in message and "[17, 4]" in message for message in captured), captured
+
+    def test_same_keypoint_class_count_does_not_warn_about_pairing(
+        self, monkeypatch: pytest.MonkeyPatch, captured: list[str]
+    ) -> None:
+        """``[0, 17]`` loaded as ``[17]`` keeps its one class with keypoints, so no pairing warning is logged."""
+        self._load(monkeypatch, [0, 17], 2, [17], 1)
+
+        assert not any("pair up in order" in message for message in captured)
+
     def test_class_names_follow_the_rows(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The returned class names are permuted with the rows, so name ``i`` still describes row ``i``."""
         _, names = self._load(monkeypatch, [17, 0, 4], 4, [17, 4, 0], 3, class_names=["a", "b", "c"])
 
         assert names == ["a", "c", "b"]
 
-    def test_class_names_dropped_when_a_row_has_no_name(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """A new row that takes a row the checkpoint gave no name returns no names rather than a wrong list."""
-        _, names = self._load(monkeypatch, [0, 17], 2, [17], 1, class_names=["person"])
+    @pytest.mark.parametrize(
+        ("checkpoint_rows", "class_names"),
+        [
+            pytest.param(2, ["athlete"], id="one_name_per_keypoint_class"),
+            pytest.param(2, ["", "athlete"], id="one_name_per_row_with_unused_slot"),
+            pytest.param(3, ["box", "athlete"], id="one_name_per_row_with_box_only_class"),
+        ],
+    )
+    def test_background_first_names_follow_keypoint_class(
+        self, monkeypatch: pytest.MonkeyPatch, checkpoint_rows: int, class_names: list[str]
+    ) -> None:
+        """A ``[0, 17]`` checkpoint loaded as ``[17]`` names its keypoint class, however the checkpoint stored names.
+
+        ``class_names=["athlete"]`` names only the class with keypoints, as ``class_id_to_name`` reads a background-
+        first schema, while training without ``class_names`` stores the dataset's names by row, ``""`` for a slot no
+        category uses. Every form must give the one configured class its name instead of dropping the list, which made
+        the model fall back to the COCO names.
+        """
+        _, names = self._load(monkeypatch, [0, 17], checkpoint_rows, [17], 1, class_names=class_names)
+
+        assert names == ["athlete"]
+
+    def test_active_first_names_follow_class_into_background_first_schema(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A ``[17]`` checkpoint loaded as ``[0, 17]`` names the person slot, in the one-name-per-active-slot form."""
+        _, names = self._load(monkeypatch, [17], 2, [0, 17], 1, class_names=["athlete"])
+
+        assert names == ["athlete"]
+
+    def test_names_per_row_past_short_schema_follow_rows(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A ``[0, 17]`` checkpoint with three class rows keeps all three names when loaded as ``[17, 0, 0]``."""
+        _, names = self._load(monkeypatch, [0, 17], 4, [17, 0, 0], 3, class_names=["box", "person", "dog"])
+
+        assert names == ["person", "box", "dog"]
+
+    def test_box_only_class_keeps_name_in_background_first_schema(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A ``[17, 0]`` checkpoint loaded as ``[0, 17]`` names the box-only class as well as the person."""
+        _, names = self._load(monkeypatch, [17, 0], 3, [0, 17], 2, class_names=["person", "box"])
+
+        assert names == ["box", "person"]
+
+    def test_class_names_dropped_when_their_count_fits_no_layout(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A background-first name list neither one per class with keypoints nor one per row returns no names.
+
+        ``[0, 17, 4]`` has two classes with keypoints and three rows, so a single name cannot be placed on a row and a
+        guess could label the wrong class.
+        """
+        _, names = self._load(monkeypatch, [0, 17, 4], 3, [17, 4], 2, class_names=["athlete"])
 
         assert names == []
 
@@ -1416,26 +1491,58 @@ class TestLoadPretrainWeightsPerGroupQuerySlice(_PatchWeightsIO):
         [
             pytest.param((2, 3), (4, 3), id="shorter_query_count"),
             pytest.param((4, 1), (8, 1), id="single_target_group"),
-            pytest.param((100, 3), (150, 2), id="same_total_different_layout"),
         ],
     )
     def test_unknown_layout_rejects_changed_configuration(
         self, monkeypatch, config_shape: tuple, checkpoint_shape: tuple
     ) -> None:
-        """Changed layouts cannot be inferred from the total number of checkpoint rows."""
+        """A changed row total cannot be sliced per group when the checkpoint records no layout."""
         _serve_checkpoint(monkeypatch, _query_checkpoint(*checkpoint_shape, args={}))
 
         with pytest.raises(ValueError, match="layout"):
             load_pretrain_weights(_fake_nn_model(), _query_config(*config_shape))
 
-    def test_unknown_layout_with_default_configuration_keeps_rows(self, monkeypatch) -> None:
-        """An unchanged legacy default continues to load its query tensors without repartitioning."""
-        checkpoint = _query_checkpoint(300, 13, args={})
+    @pytest.mark.parametrize(
+        ("config_shape", "checkpoint_shape"),
+        [
+            pytest.param((300, 13), (300, 13), id="default_layout"),
+            pytest.param((200, 13), (200, 13), id="custom_layout_passed_again"),
+            # The total alone cannot tell 150 x 2 from 100 x 3, so the split the caller passes is taken on trust.
+            pytest.param((100, 3), (150, 2), id="same_total_other_split"),
+        ],
+    )
+    def test_unknown_layout_with_matching_total_keeps_rows(
+        self, monkeypatch, config_shape: tuple, checkpoint_shape: tuple
+    ) -> None:
+        """A checkpoint with no layout loads unchanged into a config whose ``num_queries x group_detr`` equals its rows.
+
+        Checkpoints written by RF-DETR 1.11 and earlier record no layout, and the training docs load them with the
+        architecture settings from ``training_config.json``; a non-default ``num_queries`` used to be refused there.
+        """
+        checkpoint = _query_checkpoint(*checkpoint_shape, args={})
         expected = checkpoint["model"]["query_feat.weight"].clone()
         _serve_checkpoint(monkeypatch, checkpoint)
         nn_model = _fake_nn_model()
 
-        load_pretrain_weights(nn_model, _query_config(300, 13))
+        load_pretrain_weights(nn_model, _query_config(*config_shape))
+
+        assert torch.equal(nn_model.load_state_dict.call_args[0][0]["query_feat.weight"], expected)
+
+    def test_lightning_checkpoint_without_layout_keeps_custom_rows(self, monkeypatch) -> None:
+        """A 1.11 ``last.ckpt``, Lightning weights with no layout in its hyper-parameters, loads a custom layout.
+
+        This is the file the training docs route through ``pretrain_weights=`` with the settings of the run.
+        """
+        flat = _query_checkpoint(200, 13)
+        expected = flat["model"]["query_feat.weight"].clone()
+        checkpoint = {
+            "state_dict": {f"model.{key}": value for key, value in flat["model"].items()},
+            "hyper_parameters": {"lr": 1e-4},
+        }
+        _serve_checkpoint(monkeypatch, checkpoint)
+        nn_model = _fake_nn_model()
+
+        load_pretrain_weights(nn_model, _query_config(200, 13))
 
         assert torch.equal(nn_model.load_state_dict.call_args[0][0]["query_feat.weight"], expected)
 
@@ -1615,6 +1722,195 @@ class TestPartialLoadWiring(_PatchWeightsIO):
         load_pretrain_weights(nn_model, _base_config())
 
         assert any("partially" in m for m in captured) is expect_warning, f"Unexpected warnings: {captured}"
+
+
+_PE_KEY = "backbone.0.encoder.encoder.embeddings.position_embeddings"
+
+
+def _pe_state(grid: tuple[int, int], dim: int = 8) -> dict[str, torch.Tensor]:
+    """Return a state dict whose position embeddings lie on ``grid``, each token holding its own index.
+
+    Examples:
+        >>> _pe_state((2, 3))[_PE_KEY].shape
+        torch.Size([1, 7, 8])
+    """
+    tokens = grid[0] * grid[1] + 1
+    return {_PE_KEY: torch.arange(tokens * dim, dtype=torch.float32).reshape(1, tokens, dim)}
+
+
+def _resized(position_embeddings: torch.Tensor, source: tuple[int, int], target: tuple[int, int]) -> torch.Tensor:
+    """Return ``position_embeddings`` laid out on ``source`` and bicubic-resized to ``target``.
+
+    Examples:
+        >>> _resized(_pe_state((2, 3))[_PE_KEY], (2, 3), (4, 6)).shape
+        torch.Size([1, 25, 8])
+    """
+    dim = position_embeddings.shape[-1]
+    patches = position_embeddings[:, 1:].reshape(1, *source, dim).permute(0, 3, 1, 2)
+    patches = torch.nn.functional.interpolate(patches, size=target, mode="bicubic", align_corners=False, antialias=True)
+    patches = patches.permute(0, 2, 3, 1).reshape(1, target[0] * target[1], dim)
+    return torch.cat([position_embeddings[:, :1], patches], dim=1)
+
+
+class TestInterpolatePositionEmbeddingsGrids:
+    """``interpolate_position_embeddings`` works on ``(height, width)`` grids, not on token counts."""
+
+    @pytest.mark.parametrize("target", [(6, 10), (10, 6)])
+    def test_square_source_is_resized_to_a_non_square_target(self, target: tuple[int, int]) -> None:
+        """A square checkpoint grid is resized to the target's height and width, in that order."""
+        state = _pe_state((4, 4))
+        original = state[_PE_KEY].clone()
+
+        interpolate_position_embeddings(state, target)
+
+        torch.testing.assert_close(state[_PE_KEY], _resized(original, (4, 4), target))
+
+    def test_square_source_with_the_token_count_of_the_target_is_resized(self) -> None:
+        """A 4x4 grid has the 16 tokens of a 2x8 grid and is still resized to it."""
+        state = _pe_state((4, 4))
+        original = state[_PE_KEY].clone()
+
+        interpolate_position_embeddings(state, (2, 8))
+
+        assert not torch.equal(state[_PE_KEY], original)
+        torch.testing.assert_close(state[_PE_KEY], _resized(original, (4, 4), (2, 8)))
+
+    def test_transposed_source_grid_is_resized(self) -> None:
+        """With its grid given, a source is resized to the transposed target although the token counts match."""
+        state = _pe_state((2, 6))
+        original = state[_PE_KEY].clone()
+
+        interpolate_position_embeddings(state, (6, 2), source_pe_size=(2, 6))
+
+        assert not torch.equal(state[_PE_KEY], original)
+        torch.testing.assert_close(state[_PE_KEY], _resized(original, (2, 6), (6, 2)))
+
+    @pytest.mark.parametrize("source_pe_size", [(2, 6), None])
+    def test_matching_non_square_grid_is_left_untouched(self, source_pe_size: tuple[int, int] | None) -> None:
+        """A source on the target grid is not resampled, whether its grid is given or assumed from the count."""
+        state = _pe_state((2, 6))
+        original = state[_PE_KEY]
+
+        interpolate_position_embeddings(state, (2, 6), source_pe_size=source_pe_size)
+
+        assert state[_PE_KEY] is original
+
+    def test_non_square_source_is_resized_to_a_square_target(self) -> None:
+        """A non-square checkpoint loads into a square model when its grid is given."""
+        state = _pe_state((2, 6))
+        original = state[_PE_KEY].clone()
+
+        interpolate_position_embeddings(state, 4, source_pe_size=(2, 6))
+
+        torch.testing.assert_close(state[_PE_KEY], _resized(original, (2, 6), (4, 4)))
+
+    def test_source_grid_that_does_not_match_the_token_count_raises(self) -> None:
+        """A given source grid must account for every patch token."""
+        with pytest.raises(ValueError, match="source_pe_size"):
+            interpolate_position_embeddings(_pe_state((4, 4)), (2, 6), source_pe_size=(3, 5))
+
+    def test_square_grids_keep_the_int_behaviour(self) -> None:
+        """An ``int`` target gives the result the same square pair gives."""
+        from_int, from_pair = _pe_state((4, 4)), _pe_state((4, 4))
+
+        interpolate_position_embeddings(from_int, 6)
+        interpolate_position_embeddings(from_pair, (6, 6))
+
+        assert torch.equal(from_int[_PE_KEY], from_pair[_PE_KEY])
+
+
+class TestRecordedPeGrid:
+    """``_recorded_pe_grid`` reads a checkpoint's grid and refuses one its weights contradict."""
+
+    @pytest.mark.parametrize(
+        ("checkpoint", "expected"),
+        [
+            pytest.param({"model_config": {"positional_encoding_size": (2, 6)}}, (2, 6), id="model-config-pair"),
+            pytest.param({"model_config": {"positional_encoding_size": [6, 2]}}, (6, 2), id="model-config-list"),
+            pytest.param({"args": SimpleNamespace(positional_encoding_size=(2, 6))}, (2, 6), id="args-namespace"),
+            pytest.param({"args": {"positional_encoding_size": (2, 6)}}, (2, 6), id="args-dict"),
+            pytest.param({"args": {"lr": 1e-4}}, None, id="not-recorded"),
+            pytest.param({}, None, id="no-metadata"),
+            pytest.param({"model_config": {"positional_encoding_size": 4}}, None, id="contradicts-token-count"),
+            pytest.param({"model_config": {"positional_encoding_size": "(2, 6)"}}, None, id="not-a-size"),
+        ],
+    )
+    def test_reads_the_grid_the_weights_agree_with(
+        self, checkpoint: dict[str, Any], expected: tuple[int, int] | None
+    ) -> None:
+        """The grid comes from ``model_config`` or ``args`` and must have the token count of the weights."""
+        assert _recorded_pe_grid(checkpoint, _pe_state((2, 6))) == expected
+
+
+class TestLoadPretrainWeightsNonSquareGrid(_PatchWeightsIO):
+    """``load_pretrain_weights`` resizes position embeddings between square and non-square grids."""
+
+    @staticmethod
+    def _load(monkeypatch, resolution: tuple[int, int], grid: tuple[int, int], **metadata: Any) -> torch.Tensor:
+        """Load a checkpoint whose position embeddings lie on ``grid`` into a Nano config at ``resolution``."""
+        state = _pe_state(grid)
+        state["class_embed.bias"] = torch.zeros(91)
+        _serve_checkpoint(monkeypatch, {"model": state, **metadata})
+        model_config = RFDETRNanoConfig(pretrain_weights="/fake/weights.pth", device="cpu", resolution=resolution)
+
+        load_pretrain_weights(_fake_nn_model(), model_config)
+
+        return state[_PE_KEY]
+
+    def test_square_checkpoint_loads_into_a_non_square_model(self, monkeypatch) -> None:
+        """A 24x24 checkpoint is resized to the 20x28 grid of a 320x448 model."""
+        original = _pe_state((24, 24))[_PE_KEY]
+
+        loaded = self._load(monkeypatch, (320, 448), (24, 24))
+
+        torch.testing.assert_close(loaded, _resized(original, (24, 24), (20, 28)))
+
+    def test_square_checkpoint_with_the_token_count_of_the_model_is_resized(self, monkeypatch) -> None:
+        """A 288x512 Nano has an 18x32 grid: 576 tokens, like the 24x24 checkpoint, which must still be resized."""
+        original = _pe_state((24, 24))[_PE_KEY]
+
+        loaded = self._load(monkeypatch, (288, 512), (24, 24))
+
+        torch.testing.assert_close(loaded, _resized(original, (24, 24), (18, 32)))
+
+    def test_warns_when_only_the_token_count_matches(self, monkeypatch) -> None:
+        """Reading an unrecorded grid as square is reported when the model's grid has the same token count."""
+        with pytest.warns(UserWarning, match="24x24 source grid.*18x32 target grid.*Pass source_pe_size"):
+            self._load(monkeypatch, (288, 512), (24, 24))
+
+    def test_warns_when_assuming_the_transposed_target_grid(self, monkeypatch) -> None:
+        """An unrecorded 20x28 checkpoint is assumed to have the target's 28x20 grid."""
+        original = _pe_state((20, 28))[_PE_KEY]
+
+        with pytest.warns(UserWarning, match="28x20 source grid.*28x20 target grid.*Pass source_pe_size"):
+            loaded = self._load(monkeypatch, (448, 320), (20, 28))
+
+        assert torch.equal(loaded, original)
+
+    def test_warns_when_inferred_square_grid_has_a_different_token_count(self, monkeypatch) -> None:
+        """An unrecorded 16x36 checkpoint is read as 24x24 before resizing to a 20x28 grid."""
+        original = _pe_state((16, 36))[_PE_KEY]
+
+        with pytest.warns(UserWarning, match="24x24 source grid.*20x28 target grid.*Pass source_pe_size"):
+            loaded = self._load(monkeypatch, (320, 448), (16, 36))
+
+        torch.testing.assert_close(loaded, _resized(original, (24, 24), (20, 28)))
+
+    def test_non_square_checkpoint_loads_unchanged_into_the_same_grid(self, monkeypatch) -> None:
+        """A checkpoint that records its 18x32 grid is not mistaken for a 24x24 one."""
+        original = _pe_state((18, 32))[_PE_KEY]
+
+        loaded = self._load(monkeypatch, (288, 512), (18, 32), model_config={"positional_encoding_size": (18, 32)})
+
+        assert torch.equal(loaded, original)
+
+    def test_non_square_checkpoint_loads_into_the_transposed_model(self, monkeypatch) -> None:
+        """A recorded 18x32 grid is resized for a 512x288 model, whose 32x18 grid has the same token count."""
+        original = _pe_state((18, 32))[_PE_KEY]
+
+        loaded = self._load(monkeypatch, (512, 288), (18, 32), model_config={"positional_encoding_size": (18, 32)})
+
+        torch.testing.assert_close(loaded, _resized(original, (18, 32), (32, 18)))
 
 
 # ---------------------------------------------------------------------------

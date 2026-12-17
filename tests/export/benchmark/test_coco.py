@@ -350,7 +350,8 @@ class TestFetchCocoVal2017:
         subset = fetch_coco_val2017(tmp_path, n_images=None)
 
         download.assert_called_once_with(
-            "http://images.cocodataset.org/val2017/000000000002.jpg", tmp_path / "val2017" / "000000000002.jpg"
+            "https://s3.amazonaws.com/images.cocodataset.org/val2017/000000000002.jpg",
+            tmp_path / "val2017" / "000000000002.jpg",
         )
         assert subset.image_ids == (1, 2, 3)
 
@@ -382,7 +383,7 @@ class TestFetchCocoVal2017:
     def test_file_name_outside_images_dir_is_refused(self, tmp_path: Path, file_name: str, download: Mock) -> None:
         """A ``file_name`` that is not a bare name inside ``val2017/`` raises before anything is downloaded.
 
-        The annotation file travels over plain HTTP, so its ``file_name`` is untrusted: a ``../`` component or an
+        The annotation file is downloaded third-party data, so its ``file_name`` is untrusted: a ``../`` component or an
         absolute path would otherwise choose where the image is written. ``..`` and the empty name pass a basename-only
         check, which is why the destination is also resolved against ``val2017/``.
         """
@@ -408,7 +409,8 @@ class TestFetchCocoVal2017:
         fetch_coco_val2017(tmp_path, n_images=None)
 
         download.assert_called_once_with(
-            "http://images.cocodataset.org/val2017/000000000002.jpg", tmp_path / "val2017" / "000000000002.jpg"
+            "https://s3.amazonaws.com/images.cocodataset.org/val2017/000000000002.jpg",
+            tmp_path / "val2017" / "000000000002.jpg",
         )
 
     def test_missing_annotations_use_shared_zip_downloader(self, tmp_path: Path, mocker: MockerFixture) -> None:
@@ -428,7 +430,9 @@ class TestFetchCocoVal2017:
         fetch_coco_val2017(tmp_path, n_images=None)
 
         download_and_extract.assert_called_once_with(
-            "http://images.cocodataset.org/annotations/annotations_trainval2017.zip", tmp_path, is_complete=ANY
+            "https://s3.amazonaws.com/images.cocodataset.org/annotations/annotations_trainval2017.zip",
+            tmp_path,
+            is_complete=ANY,
         )
         assert download_and_extract.call_args.kwargs["is_complete"]() is True
 
@@ -810,6 +814,17 @@ _ANNOTATION_READERS = {
 }
 
 
+#: Scorer under test -> the expression that calls it. It runs in the directory that holds ``annotations/`` and
+#: ``val2017/``, with ``subset`` and a ``predict`` that returns one box for any image already defined.
+_ANNOTATION_SCORERS = {
+    "evaluate_coco_ap": 'evaluate_coco_ap(predict, subset, "detect", progress=False)',
+    "evaluate_coco_predictions": (
+        'evaluate_coco_predictions({image_id: predict(None) for image_id in subset.image_ids}, subset, "detect")'
+    ),
+    "evaluate_coco_map": "evaluate_coco_map(predict, subset, progress=False)",
+}
+
+
 def run_under_non_utf8_locale(source: str, directory: Path) -> subprocess.CompletedProcess[str]:
     """Run *source* as a script in an interpreter whose default encoding is not UTF-8.
 
@@ -880,3 +895,44 @@ class TestAnnotationsAreReadAsUtf8:
 
         assert result.returncode == 0, result.stderr
         assert json.loads((tmp_path / "result.json").read_text(encoding="utf-8")) == expected
+
+    @pytest.mark.parametrize("scorer", list(_ANNOTATION_SCORERS))
+    def test_scores_non_ascii_categories_whatever_default_encoding(self, tmp_path: Path, scorer: str) -> None:
+        """Each scorer loads ground truth whose category names are not ASCII on a host that is not UTF-8."""
+        subset = _write_coco(tmp_path)
+        coco = json.loads(subset.annotations_path.read_text(encoding="utf-8"))
+        for category, name in zip(coco["categories"], ["fahrzeugtür", "Área", "café"]):
+            category["name"] = name
+        subset.annotations_path.write_text(json.dumps(coco, ensure_ascii=False), encoding="utf-8")
+        source = "\n".join(
+            [
+                "import json",
+                "from pathlib import Path",
+                "",
+                "import numpy as np",
+                "import supervision as sv",
+                "",
+                "from rfdetr.export._benchmark import (",
+                "    CocoValSubset, evaluate_coco_ap, evaluate_coco_map, evaluate_coco_predictions",
+                ")",
+                "",
+                "",
+                "def predict(image):",
+                "    return sv.Detections(",
+                "        xyxy=np.array([[0.0, 0.0, 30.0, 30.0]], dtype=np.float32),",
+                "        confidence=np.array([0.9], dtype=np.float32),",
+                "        class_id=np.array([1]),",
+                "    )",
+                "",
+                "",
+                'subset = CocoValSubset(Path("val2017"), Path("annotations/instances_val2017.json"), (1, 2, 3))',
+                f"result = {_ANNOTATION_SCORERS[scorer]}.n_images",
+                'Path("result.json").write_text(json.dumps(result), encoding="utf-8")',
+                "",
+            ]
+        )
+
+        result = run_under_non_utf8_locale(source, tmp_path)
+
+        assert result.returncode == 0, result.stderr
+        assert json.loads((tmp_path / "result.json").read_text(encoding="utf-8")) == len(subset.image_ids)

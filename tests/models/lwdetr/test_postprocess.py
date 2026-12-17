@@ -257,6 +257,26 @@ class TestPostProcessForward:
         torch.testing.assert_close(actual.to(expected_dtype), expected, rtol=0, atol=0)
         assert actual.dtype == expected_dtype
 
+    @pytest.mark.parametrize("head", ["boxes", "masks", "keypoints"])
+    def test_rows_carry_their_query_index(self, head: str) -> None:
+        """Every result row names the query it came from, the same query select_queries reports for that row."""
+        generator = torch.Generator().manual_seed(0)
+        outputs = {
+            "pred_logits": torch.tensor([[[3.0, 2.0], [1.0, 4.0], [0.0, -1.0]]]),
+            "pred_boxes": torch.rand(1, 3, 4, generator=generator),
+        }
+        post_process = PostProcess(num_select=4)
+        if head == "masks":
+            outputs["pred_masks"] = torch.randn(1, 3, 4, 4, generator=generator)
+        if head == "keypoints":
+            outputs["pred_keypoints"] = torch.randn(1, 3, 4, 7, generator=generator)
+            post_process = PostProcess(num_select=4, num_keypoints_per_class=[2, 2])
+        sizes = torch.tensor([[8, 8]])
+
+        queries = post_process.select_queries(outputs, sizes)[3]
+
+        assert post_process(outputs, sizes)[0]["query_indices"].tolist() == queries[0].tolist() == [1, 0, 0, 1]
+
     def test_clamps_edge_boxes_to_bounds(self):
         """PostProcess.forward returns non-negative in-bounds boxes for edge-hugging predictions."""
         post_process = PostProcess(num_select=2)

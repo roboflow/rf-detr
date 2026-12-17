@@ -50,6 +50,7 @@ from rfdetr.models.math import MLP
 from rfdetr.models.postprocess import PostProcess
 from rfdetr.models.transformer import Transformer, build_transformer
 from rfdetr.utilities.logger import get_logger
+from rfdetr.utilities.shapes import as_pair
 from rfdetr.utilities.tensors import NestedTensor, nested_tensor_from_tensor_list
 
 logger = get_logger()
@@ -186,8 +187,9 @@ class LWDETR(nn.Module):
             segmentation_head: Mask head applied to the decoder outputs, or None for a model without masks.
             num_classes: Number of outputs of the classification head: one more than the largest class id
                          (``build_model`` passes ``args.num_classes + 1``).
-            num_queries: Number of object queries per group. This is the maximal number of objects the model can
-                         detect in a single image.
+            num_queries: Number of object queries per group. It does not cap the detections: ``PostProcess`` ranks
+                         query/class pairs and keeps at most ``num_select`` of them, so one query can give detections
+                         of several classes.
             aux_loss: True if auxiliary decoding losses (loss at each decoder layer) are to be used.
             group_detr: Number of query groups. Training runs ``num_queries * group_detr`` queries, evaluation
                          runs the first ``num_queries``. Default is 1.
@@ -960,7 +962,7 @@ def build_model(args: "BuilderArgs") -> LWDETR | tuple[Any, None, None]:
         target_shape=(
             args.shape
             if hasattr(args, "shape")
-            else ((args.resolution, args.resolution) if hasattr(args, "resolution") else (640, 640))
+            else (as_pair(args.resolution) if hasattr(args, "resolution") else (640, 640))
         ),
         rms_norm=args.rms_norm,
         backbone_lora=args.backbone_lora,

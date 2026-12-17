@@ -437,6 +437,7 @@ class TestSaveFinalCheckpoint:
         builder together with the model name.
         """
         model = torch.nn.Linear(2, 1)
+        expected_weights = {key: value.clone() for key, value in model.state_dict().items()}
         module = SimpleNamespace(model=model)
         trainer = MagicMock()
         train_config = MagicMock(model_dump=MagicMock(return_value={"epochs": 3}))
@@ -446,6 +447,7 @@ class TestSaveFinalCheckpoint:
         _save_final_checkpoint(module, trainer, train_config, model_config, tmp_path / "final.pth", "RFDETRSmall")
 
         args, kwargs = build.call_args
+        torch.testing.assert_close(args[0], expected_weights, rtol=0, atol=0)
         assert args[1:] == ({"epochs": 3}, trainer)
         assert kwargs == {"model_name": "RFDETRSmall", "model_config_dict": {"resolution": 384}}
         assert torch.load(tmp_path / "final.pth") == {"marker": 1}
@@ -453,13 +455,14 @@ class TestSaveFinalCheckpoint:
     def test_unwraps_a_compiled_model_before_taking_its_weights(self, mocker: MockerFixture, tmp_path: Path) -> None:
         """A ``torch.compile`` wrapper prefixes every key with ``_orig_mod.``, so the weights come from inside it."""
         raw = torch.nn.Linear(2, 1)
+        expected_weights = {key: value.clone() for key, value in raw.state_dict().items()}
         module = SimpleNamespace(model=SimpleNamespace(_orig_mod=raw))
         configs = MagicMock()
         build = mocker.patch.object(BestModelCallback, "_build_checkpoint_payload", return_value={})
 
         _save_final_checkpoint(module, MagicMock(), configs, configs, tmp_path / "final.pth", "RFDETRSmall")
 
-        assert list(build.call_args.args[0]) == list(raw.state_dict())
+        torch.testing.assert_close(build.call_args.args[0], expected_weights, rtol=0, atol=0)
 
     def test_creates_the_missing_parent_directories(self, mocker: MockerFixture, tmp_path: Path) -> None:
         """The cookbooks save under a fresh output folder, so the directory is created and the path is returned."""
@@ -636,7 +639,8 @@ class TestRFDETREarlyStopping:
     def test_single_available_metric_is_tracked(self, metrics: dict, expected_best: float) -> None:
         """When only the regular or only the EMA monitor key is logged, that metric alone sets the baseline.
 
-        Only-EMA is the shape EMA-only evaluation produces (``val/mAP_50_95`` never populated, see #1285). Unlike
+        Only-EMA is a metrics dict with the EMA key alone, as a callback sees it without ``COCOEvalCallback``'s
+        mirroring onto the primary key ``val/mAP_50_95`` (see #1285). Unlike
         ``BestModelCallback.on_validation_end``, where that shape was an outright bug (see
         ``test_ema_checkpoint_saved_when_regular_monitor_absent``), this callback's ``regular_val is None`` branching
         already handled it; this case locks that in.

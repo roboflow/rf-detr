@@ -47,6 +47,11 @@ ROOT: int = 2
 CONFIDENCE: float = 0.1
 #: Image size ``(width, height)`` of the HD videos.
 IMAGE_SIZE: tuple[int, int] = (1920, 1080)
+#: Smallest ratio of the smaller to the larger eigenvalue of a kept keypoint covariance: the float32 machine epsilon.
+#: RF-DETR returns covariances in float32, and rounding a singular covariance to float32 leaves this ratio under about
+#: half that epsilon, with a determinant of either sign. Scaling a covariance does not change the ratio, so a kept
+#: covariance has an inverse both per unit area and in pixels.
+MIN_EIGENVALUE_RATIO: float = float(np.finfo(np.float32).eps)
 
 
 def video_name(camera: tuple[int, int]) -> str:
@@ -130,13 +135,15 @@ def gt_boxes(
 ) -> tuple[NDArray[np.float64], NDArray[np.bool_]]:
     """Return person boxes from the projected valid joints and whether each person is in view.
 
-    The box is the extent of the projected joints widened by ``margin`` on each side and clipped to the image.
+    The box is the extent of the projected joints widened by ``margin`` on each side and clipped to the image. Only
+    joints in front of the camera count: one on or behind the camera plane can still project inside the image.
 
     Args:
         joints: Joints in millimetres, shape ``(B, J, 3)``.
         valid: Valid-joint mask, shape ``(B, J)``.
         camera: The camera to project into.
-        min_joints: A person is in view when at least this many valid joints project inside the image.
+        min_joints: A person is in view when at least this many valid joints in front of the camera project inside
+            the image.
         margin: Fraction of the extent added on each side.
 
     Returns:
@@ -144,8 +151,14 @@ def gt_boxes(
     """
     width, height = IMAGE_SIZE
     pixels = camera.project(joints)
+    depth = joints @ camera.rotation[2] + camera.translation[2]
     inside = (
-        valid & (pixels[..., 0] >= 0) & (pixels[..., 0] < width) & (pixels[..., 1] >= 0) & (pixels[..., 1] < height)
+        valid
+        & (depth > 0)
+        & (pixels[..., 0] >= 0)
+        & (pixels[..., 0] < width)
+        & (pixels[..., 1] >= 0)
+        & (pixels[..., 1] < height)
     )
     boxes = np.zeros((len(joints), 4))
     for body, keep in enumerate(inside):
@@ -301,11 +314,19 @@ def _associate_people(
         body = int(bodies[target])
         row = rows[detection]
         xy, confidence = detected["xy"][row], detected["confidence"][row]
+        finite_covariance = np.isfinite(covariance[detection]).all(axis=(-2, -1))
+        # Float32 rounding of a very elongated covariance can leave it singular, with a determinant of either sign and
+        # no usable inverse to weight a keypoint by. Comparing the eigenvalues drops it, and any indefinite or zero
+        # covariance, whatever the sign of the rounded determinant. Nonfinite entries are zeroed first for eigvalsh.
+        checked = np.where(finite_covariance[:, None, None], covariance[detection], 0.0)
+        eigenvalues = np.linalg.eigvalsh(checked)
+        invertible = eigenvalues[:, 0] > MIN_EIGENVALUE_RATIO * eigenvalues[:, 1]
         valid = (
             frame["valid"][body]
             & np.isfinite(xy).all(axis=-1)
             & np.isfinite(confidence)
-            & np.isfinite(covariance[detection]).all(axis=(-2, -1))
+            & finite_covariance
+            & invertible
         )
         yield body, xy, confidence, covariance[detection], float(areas[detection]), valid
 
@@ -323,8 +344,8 @@ def build_problems(
     The pairing uses the ground-truth calibration to project each body and takes the detection with the largest box
     overlap: an oracle association that isolates the weighting of the keypoints from the harder problem of telling
     people apart without a camera. A problem is one camera and ``window`` consecutive annotated frames.
-    A keypoint is used when its 3D joint is valid and its predicted pixels, confidence, and rescaled covariance are
-    all finite.
+    A keypoint is used when its 3D joint is valid, its predicted pixels, confidence, and rescaled covariance are all
+    finite, and that covariance is positive definite to float32 precision (:data:`MIN_EIGENVALUE_RATIO`).
 
     Args:
         frames: Output of :func:`load_frames`.
@@ -386,7 +407,7 @@ def build_observations(
 
     The pairing is the oracle association of :func:`build_problems`, made per view. A row is a joint with a valid 3D
     ground truth that at least two views predicted. A keypoint counts as seen only when its pixels, confidence and
-    covariance are finite.
+    covariance are finite and its covariance is positive definite to float32 precision (:data:`MIN_EIGENVALUE_RATIO`).
 
     Args:
         frames: Output of :func:`load_frames`.

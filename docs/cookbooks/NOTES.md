@@ -62,6 +62,8 @@ Keep every notebook as simple and straightforward as it can be: cells that run t
 
 | File                                    | Card title                                                            | Version |
 | --------------------------------------- | --------------------------------------------------------------------- | ------- |
+| `camera-pose-from-people.ipynb`         | Locate a Camera from People with RF-DETR Keypoint Uncertainty         | v1.13.0 |
+| `rig-self-calibration.ipynb`            | Calibrate a Camera Rig from People with RF-DETR Keypoint Uncertainty  | v1.13.0 |
 | `tta-ablation-study.ipynb`              | TTA Ablation for One RF-DETR Size: Zoom Range, Antialiasing and Masks | v1.13.0 |
 | `tta-latency-accuracy.ipynb`            | TTA Views: Latency, Memory and Accuracy                               | v1.13.0 |
 | `coco-accuracy.ipynb`                   | Reproduce the COCO Accuracy of Pretrained Models                      | v1.13.0 |
@@ -71,7 +73,7 @@ Keep every notebook as simple and straightforward as it can be: cells that run t
 | `export-cpu.ipynb`                      | RF-DETR on CPU — Export, Inference & Latency                          | v1.11.0 |
 | `export-mobile.ipynb`                   | RF-DETR on Mobile & Edge — Export, Inference & Latency                | v1.11.0 |
 | `export-apple.ipynb`                    | RF-DETR on Apple Silicon — Export, Inference & Latency                | v1.11.0 |
-| `measure-latency.ipynb`                 | Find the Fastest RF-DETR Configuration on Your GPU                    | v1.13.0 |
+| `measure-latency.ipynb`                 | Find the Fastest RF-DETR Configuration on Your Hardware               | v1.13.0 |
 | `multi-source-rf100vl.ipynb`            | Train on RF100-VL sources with size-balanced weights                  | v1.13.0 |
 | `fine-tune_detection.ipynb`             | Fine-Tune RF-DETR Object Detection                                    | v1.8.0  |
 | `fine-tune_keypoints.ipynb`             | Fine-Tune RF-DETR Keypoint Detection                                  | v1.8.0  |

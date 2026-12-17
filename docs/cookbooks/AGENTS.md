@@ -11,4 +11,5 @@ Rules for every notebook in `docs/cookbooks/`. The full guidance, with the card,
 - Use a package the project already installs before writing a helper: `rfdetr.config.DEVICE` for the device, `tqdm.auto` for progress, `supervision` for box overlap, OpenCV for sparse frame reads, `scipy` and `pandas` for numerics and binning. A package outside the `%pip install` line goes into it.
 - Keep a helper that two or more cookbooks share in a private package module (see `AGENTS.md` at the repository root), and import it in the notebook.
 - A local import goes first in its function body, right after the docstring.
+- Do not add tests under `tests/` that read or execute a notebook: notebooks are verified by running them in Colab, not in the regular CI. Test the package helpers a notebook imports instead.
 - The `cookbook-rules` pre-commit hook checks the badge and install commands in all cookbooks. It also checks the camera notebooks for shell pip, explicit plot display, and process-launch commands.

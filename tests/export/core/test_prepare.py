@@ -15,11 +15,18 @@ import types
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 import torch
 from PIL import Image
 
-from rfdetr.export.prepare import ExportGraph, make_infer_image, prepare_export_graph, resolve_output_names
+from rfdetr.export.prepare import (
+    ExportGraph,
+    make_infer_image,
+    prepare_export_graph,
+    resolve_output_names,
+    validate_export_shape,
+)
 from tests._oriented_photo import upright_reference, write_oriented_photo
 
 
@@ -238,6 +245,38 @@ class TestExportShapeFreezeThroughWrappers:
         assert encoder.export_shapes == [(32, 48)]
 
 
+class TestValidateExportShapeDefault:
+    """With no ``shape``, ``validate_export_shape`` exports at the model's resolution."""
+
+    @staticmethod
+    def _default_shape(resolution: int | tuple[int, int]) -> tuple[int, int]:
+        """Return the shape an export without ``shape`` gets for a patch-16, two-window model."""
+        return validate_export_shape(
+            None,
+            None,
+            types.SimpleNamespace(patch_size=16, num_windows=2),
+            resolution,
+            resolve_patch_size=lambda patch_size, model_config, caller: model_config.patch_size,
+            validate_shape_dims=lambda shape, block_size, patch_size, num_windows: shape,
+        )
+
+    @pytest.mark.parametrize(
+        ("resolution", "expected"),
+        [pytest.param(64, (64, 64), id="int"), pytest.param((64, 96), (64, 96), id="pair")],
+    )
+    def test_default_shape_is_the_model_resolution(
+        self, resolution: int | tuple[int, int], expected: tuple[int, int]
+    ) -> None:
+        """A side length exports as a square; a ``(height, width)`` resolution exports at that shape."""
+        assert self._default_shape(resolution) == expected
+
+    @pytest.mark.parametrize("resolution", [(64, 80), (80, 64)])
+    def test_non_square_default_must_be_divisible_on_both_sides(self, resolution: tuple[int, int]) -> None:
+        """Either side of a ``(height, width)`` resolution can make the default shape invalid."""
+        with pytest.raises(ValueError, match="default resolution"):
+            self._default_shape(resolution)
+
+
 class TestMakeInferImageExifOrientation:
     """``make_infer_image`` reads a tagged sample image upright, as ``predict()`` reads a file."""
 
@@ -249,5 +288,20 @@ class TestMakeInferImageExifOrientation:
         expected = make_infer_image(str(upright), (48, 24), 1, device="cpu")
 
         inputs = make_infer_image(str(tagged), (48, 24), 1, device="cpu")
+
+        torch.testing.assert_close(inputs, expected, rtol=0, atol=0)
+
+
+class TestMakeInferImageGrayscale:
+    """``make_infer_image`` reads deep grayscale sample images as ``predict()`` reads them."""
+
+    def test_16_bit_grayscale_matches_its_8_bit_copy(self, tmp_path: Path) -> None:
+        """A 16-bit grayscale PNG at half range gives the example input of an 8-bit PNG at 127, not of white."""
+        deep, shallow = tmp_path / "gray16.png", tmp_path / "gray8.png"
+        Image.fromarray(np.full((32, 64), 32768, dtype=np.uint16)).save(deep)
+        Image.fromarray(np.full((32, 64), 127, dtype=np.uint8)).save(shallow)
+        expected = make_infer_image(str(shallow), (48, 24), 1, device="cpu")
+
+        inputs = make_infer_image(str(deep), (48, 24), 1, device="cpu")
 
         torch.testing.assert_close(inputs, expected, rtol=0, atol=0)

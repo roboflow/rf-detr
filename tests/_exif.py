@@ -11,6 +11,30 @@ import struct
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
+def exif_with_distant_orientation(orientation: int, offset: int) -> bytes:
+    """Return a big-endian EXIF block whose first IFD, holding only ``orientation``, starts ``offset`` bytes in.
+
+    The bytes before the IFD are zero, so a reader that stops before ``offset`` finds no orientation.
+
+    Args:
+        orientation: Value of the orientation tag.
+        offset: Byte offset of the first IFD; at least 8.
+
+    Returns:
+        The EXIF block, without the six-byte ``Exif`` header a JPEG stores before it.
+
+    Examples:
+        >>> from PIL import Image
+        >>> exif = Image.Exif()
+        >>> exif.load(exif_with_distant_orientation(6, 64))
+        >>> exif[0x0112]
+        6
+    """
+    header = b"MM\x00\x2a" + struct.pack(">I", offset)
+    entry = struct.pack(">HHIHH", 0x0112, 3, 1, orientation, 0)
+    return header + bytes(offset - len(header)) + struct.pack(">H", 1) + entry + struct.pack(">I", 0)
+
+
 def move_exif_after_pixels(png: bytes) -> bytes:
     """Move a PNG's eXIf chunk from before its pixel data to just before IEND, keeping every other chunk in order.
 

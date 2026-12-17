@@ -96,8 +96,10 @@ class RFDETRInference:
             trust_checkpoint: Allow loading a checkpoint that contains custom Python objects.
             runtime_options: Settings for an exported artifact's runtime. Each format reads only its own keys and
                 raises ``ValueError`` for any other: TensorRT takes ``cuda_graph``, ``engine_host_code_allowed`` and
-                ``verbose`` (each a ``bool``); OpenVINO takes ``cache_dir``, ``inference_precision`` and ``config``;
-                TFLite and LiteRT take ``num_threads`` (a positive ``int``); the other formats take none.
+                ``verbose`` (each a ``bool``); OpenVINO takes ``cache_dir``, ``inference_precision``, ``config`` and
+                ``num_threads``; ONNX, TFLite and LiteRT take ``num_threads``; the other formats take none.
+                ``num_threads`` is a positive ``int``. Unset on ONNX Runtime's CPU provider, it is every logical core
+                the process may use.
 
         Raises:
             FileNotFoundError: If the artifact or metadata file is missing.
@@ -264,9 +266,10 @@ class RFDETRInference:
                 prediction, and ``TTAConfig()`` runs the plain image and three zoomed copies. Each view is one more
                 forward pass, on a canvas at least as large as the image, so the cost grows with the number of views
                 and, for zoom, with the canvas area; the views are batched on CUDA and run one at a time elsewhere. Only
-                a predictor built from a live model or a checkpoint path accepts it: a snapshot from ``inference()`` and
-                an exported runtime fix their resolution or batch size and refuse it before any image is read. Keypoint
-                models are refused.
+                a predictor built from a live model or a checkpoint path accepts more than one view: a snapshot from
+                ``inference()`` and an exported runtime fix their resolution or batch size and refuse such a request
+                before any image is read. Keypoint models refuse more than one view too. A single view, such as
+                ``TTAConfig(zoom=())``, runs the plain prediction on every predictor.
 
         Returns:
             A generator with stream enabled, otherwise a scalar image result or a list.
@@ -317,7 +320,7 @@ class ModelContext:
         device: Device the model lives on. An index-less ``torch.device("cuda")`` is replaced by the concrete
             device (e.g. ``cuda:0``) that ``rfdetr.detr._move_model_context_to_device`` resolves on the deferred
             first-use move, so every later caller targets that same GPU whatever its own thread selected.
-        resolution: Input resolution (square side length in pixels).
+        resolution: Input resolution in pixels: a square side length, or ``(height, width)``.
         args: Namespace of resolved training/model configuration.
         class_names: Optional list of class name strings loaded from checkpoint.
     """
@@ -327,7 +330,7 @@ class ModelContext:
         model: LWDETR,
         postprocess: PostProcess,
         device: torch.device,
-        resolution: int,
+        resolution: int | tuple[int, int],
         args: Any,
         class_names: list[str] | None = None,
     ) -> None:

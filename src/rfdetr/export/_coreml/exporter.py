@@ -34,6 +34,7 @@ Note:
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -43,6 +44,7 @@ import torch
 from rfdetr.export._coreml import _IS_COREMLTOOLS_AVAILABLE
 from rfdetr.export._coreml.op_coverage import unsupported_coreml_ops
 from rfdetr.export._coreml.passes import rfdetr_pass_pipeline
+from rfdetr.export._coreml.rope import interleaved_rope
 from rfdetr.export._naming import append_backbone_marker, resolve_export_stem
 from rfdetr.export._neural_engine import neural_engine_model
 from rfdetr.export._runtime.metadata import ExportMetadata, positional_metadata
@@ -302,11 +304,13 @@ class CoreMLExporter(Exporter[CoreMLConfig]):
         )
         return output_dir / f"{export_name}.mlpackage"
 
-    def _export_program(self, graph: ExportGraph) -> ExportedProgram:
+    def _export_program(self, graph: ExportGraph, *, float16: bool = False) -> ExportedProgram:
         """Trace the model into a decomposed ``torch.export`` program.
 
         Args:
             graph: The prepared model and its graph metadata.
+            float16: Whether the package computes in float16, which decides the RoPE order a windowed PE-Core-T
+                encoder is traced with (see :mod:`rfdetr.export._coreml.rope`).
 
         Returns:
             The exported program, after ``run_decompositions``.
@@ -315,8 +319,9 @@ class CoreMLExporter(Exporter[CoreMLConfig]):
         model = model.eval()
         # strict=False: same rationale as ExecuTorch — submodule-lifted spatial_shapes constants
         # break lowering under strict=True on current torch.export + converter stacks.
-        exported_program = torch.export.export(model, (graph.input_tensors,), strict=False)
-        decomposed: ExportedProgram = exported_program.run_decompositions({})
+        with interleaved_rope(model) if float16 else nullcontext():
+            exported_program = torch.export.export(model, (graph.input_tensors,), strict=False)
+            decomposed: ExportedProgram = exported_program.run_decompositions({})
         return decomposed
 
     @staticmethod
@@ -368,7 +373,7 @@ class CoreMLExporter(Exporter[CoreMLConfig]):
         """
         try:
             with torch.no_grad():
-                exported_program = self._export_program(graph)
+                exported_program = self._export_program(graph, float16=compute_precision != api.float32)
                 self._check_op_coverage(exported_program)
                 return api.convert(
                     exported_program,

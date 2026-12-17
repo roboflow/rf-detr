@@ -167,6 +167,22 @@ class TestResolveResumedParamGroupSettings:
         resolved, _, _ = _resolve_resumed_param_group_settings(config, {"args": {setting: _CHECKPOINT_VALUE}})
         assert getattr(resolved, setting) == TrainConfig.model_fields[setting].default
 
+    @pytest.mark.parametrize(
+        ("setting", "recorded"),
+        [("lr_vit_layer_decay", -0.8), ("lr_vit_layer_decay", 0.0), ("lr_component_decay", -0.5)],
+    )
+    def test_out_of_range_checkpoint_value_is_refused(self, setting: str, recorded: float) -> None:
+        """A decay the config would refuse is refused when it comes from an older checkpoint too."""
+        config = TrainConfig(dataset_dir="data")
+        with pytest.raises(ValueError, match=f"checkpoint records {setting}="):
+            _resolve_resumed_param_group_settings(config, {"args": {setting: recorded}})
+
+    def test_explicit_setting_replaces_out_of_range_checkpoint_value(self) -> None:
+        """Passing the setting on resume is the way past an out-of-range recorded value."""
+        config = TrainConfig(dataset_dir="data", lr_vit_layer_decay=0.8)
+        resolved, _, _ = _resolve_resumed_param_group_settings(config, {"args": {"lr_vit_layer_decay": -0.8}})
+        assert resolved.lr_vit_layer_decay == 0.8
+
     def test_restored_setting_is_not_marked_explicit(self) -> None:
         """A value restored from the checkpoint does not count as explicitly set on the config."""
         config = TrainConfig(dataset_dir="data")

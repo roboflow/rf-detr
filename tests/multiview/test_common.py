@@ -16,6 +16,7 @@ from scipy.spatial.transform import Rotation
 
 from rfdetr._multiview.common import (
     CHI2_MEDIAN,
+    ERROR_FLOOR,
     FLOOR,
     ROW_COLORS,
     ROW_KINDS,
@@ -75,6 +76,26 @@ class TestCamera:
         pixel = camera.project(np.array([1.0, 0.0, 1.0]))
         with pytest.raises(ValueError, match="undistortion did not converge"):
             camera.undistort(pixel)
+
+    @_requires_opencv
+    def test_undistort_without_iter_passes_criteria_to_undistort_points(
+        self,
+        camera: Camera,
+        scene: tuple[np.ndarray, np.ndarray],
+        monkeypatch: pytest.MonkeyPatch,
+        mocker: MockerFixture,
+    ) -> None:
+        """Without ``undistortPointsIter``, as in OpenCV 5, ``undistortPoints`` gets the stopping criteria instead."""
+        import cv2
+
+        points, pixels = scene
+        camera_points = points @ camera.rotation.T + camera.translation
+        normalized = camera_points[:, :2] / camera_points[:, 2:3]
+        monkeypatch.delattr(cv2, "undistortPointsIter", raising=False)
+        undistort_points = mocker.patch.object(cv2, "undistortPoints", return_value=normalized.reshape(-1, 1, 2))
+        np.testing.assert_allclose(camera.undistort(pixels), normalized)
+        expected_criteria = (cv2.TERM_CRITERIA_COUNT | cv2.TERM_CRITERIA_EPS, 100, 1e-12)
+        assert undistort_points.call_args.kwargs == {"criteria": expected_criteria}
 
     def test_rejects_nonzero_intrinsic_skew(self, camera: Camera) -> None:
         """A camera with nonzero intrinsic skew is rejected."""
@@ -278,6 +299,16 @@ class TestPairedRatio:
         first = 0.7 * second * rng.lognormal(sigma=0.1, size=200)
         assert paired_ratio(first, second, np.arange(200) // 4).high < 1.0
 
+    def test_zero_errors_on_both_sides_count_as_tie(self) -> None:
+        """Zero errors on both sides count as a tie that pulls the ratio toward 1 instead of dropping the problem."""
+        out = paired_ratio(np.array([0.0, 1.0]), np.array([0.0, 4.0]), np.arange(2))
+        assert out.ratio == pytest.approx(0.5)
+
+    def test_zero_error_on_one_side_counts_as_error_floor(self) -> None:
+        """A zero error against an error of 1 counts as the error floor, so the ratio is finite and below 1."""
+        out = paired_ratio(np.array([0.0, 1.0]), np.array([1.0, 1.0]), np.arange(2))
+        assert out.ratio == pytest.approx(np.sqrt(ERROR_FLOOR))
+
 
 class TestGeometricMean:
     """The geometric mean used to average errors."""
@@ -286,6 +317,10 @@ class TestGeometricMean:
         """One huge error moves the geometric mean much less than the arithmetic mean."""
         errors = np.array([1.0, 1.0, 1.0, 1000.0])
         assert geometric_mean(errors) < errors.mean()
+
+    def test_zero_error_counts_as_error_floor(self) -> None:
+        """An exact zero error is averaged as the error floor, so the geometric mean stays positive."""
+        assert geometric_mean(np.array([0.0, 1.0])) == pytest.approx(np.sqrt(ERROR_FLOOR))
 
 
 @_requires_matplotlib

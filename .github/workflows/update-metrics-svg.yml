@@ -19,8 +19,9 @@ on:
     # Monday 06:17 UTC leaves a buffer for Sunday data after the prior Mon–Sun week closes; the
     # off-hour minute avoids the top-of-hour peak, when GitHub delays or drops scheduled runs.
     # Tuesday through Thursday are retries: every run of the same calendar week resolves to the
-    # same completed Mon–Sun period, and re-recording that period refreshes only its download
-    # total, so a Monday lost to missing upstream data is recovered instead of skipped forever.
+    # same completed Mon–Sun period, and re-recording that period refreshes its download total and fills
+    # a Used By reading that was missing, never replacing one already recorded, so a Monday lost to
+    # missing upstream data is recovered instead of skipped forever.
     - cron: "17 6 * * 1-4"
   workflow_dispatch: {}
 

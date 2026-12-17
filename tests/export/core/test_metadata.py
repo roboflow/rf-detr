@@ -1003,8 +1003,8 @@ class TestExporterMetadataPublication:
         )
 
     @staticmethod
-    def _graph(metadata: ExportMetadata) -> ExportGraph:
-        """Build a tiny graph that carries prediction metadata.
+    def _graph(metadata: ExportMetadata | None) -> ExportGraph:
+        """Build a tiny graph that carries prediction metadata, or none.
 
         Examples:
             >>> graph = TestExporterMetadataPublication._graph(TestExporterMetadataPublication._metadata())
@@ -1190,6 +1190,109 @@ class TestExporterMetadataPublication:
 
         assert result == artifact
         assert read_metadata(artifact) == metadata
+
+    @staticmethod
+    def _reexport(exporter: Exporter, artifact: Path) -> None:
+        """Give *artifact* the companion of an earlier export, then make *exporter* convert it to new bytes.
+
+        Examples:
+            >>> from tempfile import TemporaryDirectory
+            >>> with TemporaryDirectory() as directory:
+            ...     artifact = Path(directory) / "model.tflite"
+            ...     exporter = TestExporterMetadataPublication._exporter(Path(directory))
+            ...     TestExporterMetadataPublication._reexport(exporter, artifact)
+            ...     exporter._convert(None) == artifact, artifact.read_bytes()
+            (True, b're-export')
+        """
+        artifact.write_bytes(b"earlier export")
+        write_metadata(artifact, TestExporterMetadataPublication._metadata())
+
+        def convert(_graph: ExportGraph | None) -> Path:
+            """Overwrite the artifact of the earlier export with new bytes.
+
+            Examples:
+                Requires the artifact path of the enclosing helper.
+                >>> convert(None)  # doctest: +SKIP
+            """
+            artifact.write_bytes(b"re-export")
+            return artifact
+
+        exporter._convert = convert
+
+    @pytest.mark.parametrize(
+        "failing",
+        [
+            pytest.param("rfdetr.export._tflite.exporter.TFLiteExporter._metadata_artifacts", id="select"),
+            pytest.param("rfdetr.export._tflite.exporter.TFLiteExporter._metadata_for_artifact", id="derive"),
+            pytest.param("rfdetr.export.base.write_metadata", id="write"),
+        ],
+    )
+    def test_failed_publication_after_reexport_loads_from_json_file(
+        self,
+        mocker: MockerFixture,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+        failing: str,
+    ) -> None:
+        """A re-export whose metadata is not published loads from the logged JSON over an earlier export's companion.
+
+        The companion the earlier export wrote is bound to the bytes the conversion has just replaced. Left in place, it
+        is refused as stale before the ``metadata=`` file is read, so the recovery the warning describes would fail.
+        """
+        metadata = self._metadata()
+        exporter = self._exporter(tmp_path)
+        artifact = tmp_path / "model.tflite"
+        self._reexport(exporter, artifact)
+        # TFLite reads signature names from a real model, which these bytes are not; only the hook under test fails.
+        mocker.patch.object(TFLiteExporter, "_metadata_for_artifact", side_effect=lambda contract, _artifact: contract)
+        mocker.patch(failing, side_effect=OSError("metadata publication failed"))
+        monkeypatch.setattr(logging.getLogger("rf-detr"), "propagate", True)
+
+        with caplog.at_level(logging.DEBUG, logger="rf-detr"):
+            exporter(self._graph(metadata))
+        debug_record = next(record for record in caplog.records if "Unpublished inference metadata" in record.msg)
+        metadata_path = tmp_path / "meta.json"
+        metadata_path.write_text(debug_record.args[1], encoding="utf-8")
+
+        assert read_metadata(artifact, metadata_path) == metadata
+
+    def test_export_without_metadata_loads_from_mapping_after_reexport(self, tmp_path: Path) -> None:
+        """An export that captured no metadata loads with ``metadata=`` even where an earlier export left a companion.
+
+        ``RFDETR.export`` warns to pass ``RFDETRInference(metadata=<json>)`` when it cannot capture the metadata, and a
+        companion bound to the bytes this export replaced would be refused before that mapping is read.
+        """
+        metadata = self._metadata()
+        exporter = self._exporter(tmp_path)
+        artifact = tmp_path / "model.tflite"
+        self._reexport(exporter, artifact)
+
+        exporter(self._graph(None))
+
+        assert read_metadata(artifact, metadata.model_dump(mode="json")) == metadata
+
+    def test_companion_that_cannot_be_deleted_is_named_in_warning(self, mocker: MockerFixture, tmp_path: Path) -> None:
+        """A stale companion the export cannot delete is named in a warning, and the artifact is still returned.
+
+        A directory stands in for the companion, so deleting it fails on every platform with an ``OSError``.
+        """
+        import rfdetr.export.base as export_base
+
+        exporter = self._exporter(tmp_path)
+        artifact = tmp_path / "model.tflite"
+        exporter._convert = MagicMock(return_value=artifact)
+        artifact.write_bytes(b"re-export")
+        companion = tmp_path / "model.tflite.rfdetr.json"
+        companion.mkdir()
+        (companion / "keep").write_bytes(b"")
+        warning = mocker.patch.object(export_base.logger, "warning")
+
+        result = exporter(self._graph(None))
+
+        assert result == artifact
+        warning.assert_called_once()
+        assert companion in warning.call_args.args
 
     def test_conversion_error_still_propagates(self, tmp_path: Path) -> None:
         """Metadata recovery does not swallow converter errors."""
