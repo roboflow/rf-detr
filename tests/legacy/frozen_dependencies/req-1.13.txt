@@ -1,0 +1,8 @@
+# Frozen dependency set for generating the rfdetr~=1.13.0 legacy checkpoint
+# (floats to the latest 1.13.x patch — currently 1.13.2).
+# Installed with CPU-only torch (UV_TORCH_BACKEND=cpu / --extra-index-url
+# https://download.pytorch.org/whl/cpu) by .github/workflows/ci-legacy-checkpoints.yml.
+# Add extra pins below (e.g. numpy==X.Y.Z) if a newer transitive dependency
+# breaks checkpoint generation for this version.
+rfdetr~=1.13.0
+# rfdetr 1.13.x declares no transformers dependency in its core install, so there is nothing to bound here.

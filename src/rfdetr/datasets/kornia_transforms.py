@@ -1267,7 +1267,7 @@ def split_aug_config_for_gpu(
 
 def build_kornia_pipeline(
     aug_config: dict[str, dict[str, Any]],
-    resolution: int,
+    resolution: int | tuple[int, int],
     with_masks: bool = False,
     include_keypoints: bool = False,
     with_keypoints: bool = False,
@@ -1394,7 +1394,12 @@ def build_kornia_pipeline(
 class KorniaPreResize:
     """Apply a Kornia augmentation prefix to one image and its annotations before resizing."""
 
-    def __init__(self, config: dict[str, dict[str, Any]], resolution: int, keypoint_flip_pairs: list[int] | None):
+    def __init__(
+        self,
+        config: dict[str, dict[str, Any]],
+        resolution: int | tuple[int, int],
+        keypoint_flip_pairs: list[int] | None,
+    ):
         self.keypoint_flip_pairs = keypoint_flip_pairs
         self.with_keypoints = keypoint_flip_pairs is not None
         self.pipeline = build_kornia_pipeline(
