@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-17T14:46:35">
+  <meta property="article:modified_time" content="2026-12-17T15:11:52">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-17T14:46:35",
+    "dateModified": "2026-12-17T15:11:52",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3986,11 +3986,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </ul>
 <h2 id="fastest-configuration-on-apple-silicon">Fastest Configuration on Apple Silicon<a class="headerlink" href="#fastest-configuration-on-apple-silicon" title="Permanent link">&para;</a></h2>
 <p>The configuration with the lowest end-to-end latency for each size on an Apple M4 Max, batch 1. Run the <a href="../../../cookbooks/measure-latency/">latency cookbook</a> on your own device to find yours.</p>
-<div class="admonition warning">
-<p class="admonition-title">These Apple rows did not reproduce on macOS 27.2.1</p>
-<p>The table is from macOS 26.7.1 (2026-11-13). Reruns on the same M4 Max with macOS 27.2.1 (2026-12-08) gave slower PyTorch inductor times for Femto, Pico and Nano, lower CoreML and TorchScript times for Atto, lower CoreML FP32 and CoreML GPU times for Nano to Medium, and about 6 ms for Femto with CoreML FP16. The published CoreML times for Nano, Small and Medium were also higher than those of a second full run on macOS 26.7.1 the same day, so the macOS update does not explain all of the gap. The cause is not established and the table is due for a new measurement, so measure on your own device before you choose a configuration.</p>
-</div>
-<!-- COPIES: every number comes from the results table of docs/cookbooks/measure-latency.ipynb (HARDWARE = "apple", one run, provenance in docs/learn/run/latency.md). -->
+<!-- COPIES: every number comes from three runs of docs/cookbooks/measure-latency.ipynb (HARDWARE = "apple"); each cell is the median of the three run medians, provenance in docs/learn/run/latency.md. -->
 
 <table>
 <thead>
@@ -4008,99 +4004,103 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <tbody>
 <tr>
 <td style="text-align: center;">Atto (A) △</td>
-<td style="text-align: center;">4.92 (5.38)</td>
-<td style="text-align: center;">4.75 (5.20)</td>
-<td style="text-align: center;">9.98 (11.54)</td>
-<td style="text-align: center;">7.82 (9.53)</td>
-<td style="text-align: center;"><strong>3.81 (4.03)</strong></td>
-<td style="text-align: center;">8.07 (9.55)</td>
-<td style="text-align: center;">6.93 (9.58)</td>
+<td style="text-align: center;">5.15 (5.62)</td>
+<td style="text-align: center;">5.18 (5.58)</td>
+<td style="text-align: center;">5.94 (6.56)</td>
+<td style="text-align: center;">3.93 (5.17)</td>
+<td style="text-align: center;"><strong>3.19 (3.49)</strong></td>
+<td style="text-align: center;">4.01 (4.49)</td>
+<td style="text-align: center;">3.70 (4.12)</td>
 </tr>
 <tr>
 <td style="text-align: center;">Femto (F) △</td>
-<td style="text-align: center;"><strong>4.74 (5.06)</strong></td>
-<td style="text-align: center;"><strong>4.60 (5.07)</strong></td>
-<td style="text-align: center;">9.89 (10.79)</td>
-<td style="text-align: center;">8.30 (9.51)</td>
-<td style="text-align: center;">24.51 (25.41)</td>
-<td style="text-align: center;">7.15 (9.41)</td>
-<td style="text-align: center;">8.16 (9.43)</td>
+<td style="text-align: center;">9.82 (12.40)<br>6.23–10.04</td>
+<td style="text-align: center;">7.48 (12.05)<br>6.35–10.83</td>
+<td style="text-align: center;">11.19 (12.32)<br>7.56–11.36</td>
+<td style="text-align: center;">7.95 (9.45)<br>6.83–8.45</td>
+<td style="text-align: center;"><strong>6.09 (8.20)</strong><br>5.88–7.07</td>
+<td style="text-align: center;">7.71 (9.07)<br>6.98–8.01</td>
+<td style="text-align: center;">7.32 (8.87)<br>7.11–8.05</td>
 </tr>
 <tr>
 <td style="text-align: center;">Pico (P) △</td>
-<td style="text-align: center;"><strong>4.99 (5.17)</strong></td>
-<td style="text-align: center;"><strong>4.93 (5.20)</strong></td>
-<td style="text-align: center;">9.84 (10.36)</td>
-<td style="text-align: center;">8.92 (9.41)</td>
-<td style="text-align: center;">8.51 (9.41)</td>
-<td style="text-align: center;">8.56 (9.49)</td>
-<td style="text-align: center;">8.68 (9.50)</td>
+<td style="text-align: center;">8.00 (9.93)<br>7.38–11.41</td>
+<td style="text-align: center;">7.44 (8.09)<br>7.41–11.70</td>
+<td style="text-align: center;">8.92 (11.27)<br>8.76–11.82</td>
+<td style="text-align: center;">8.48 (9.26)<br>7.64–9.13</td>
+<td style="text-align: center;">8.53 (9.63)<br>7.82–9.04</td>
+<td style="text-align: center;">8.59 (9.68)<br>7.96–9.08</td>
+<td style="text-align: center;">8.61 (9.68)<br>8.58–9.15</td>
 </tr>
 <tr>
 <td style="text-align: center;">Nano (N)</td>
-<td style="text-align: center;"><strong>7.48 (8.07)</strong></td>
-<td style="text-align: center;"><strong>7.22 (8.26)</strong></td>
-<td style="text-align: center;">10.04 (11.86)</td>
-<td style="text-align: center;">9.74 (11.51)</td>
-<td style="text-align: center;">12.64 (14.58)</td>
-<td style="text-align: center;">9.75 (11.16)</td>
-<td style="text-align: center;">9.62 (11.09)</td>
+<td style="text-align: center;">10.15 (12.07)<br>9.36–11.00</td>
+<td style="text-align: center;">9.60 (11.68)<br>9.39–10.27</td>
+<td style="text-align: center;">9.93 (11.93)</td>
+<td style="text-align: center;">7.52 (8.12)<br>7.23–7.76</td>
+<td style="text-align: center;">11.61 (12.39)</td>
+<td style="text-align: center;">7.73 (8.75)<br>7.41–8.00</td>
+<td style="text-align: center;">6.75 (7.94)<br>6.73–8.05</td>
 </tr>
 <tr>
 <td style="text-align: center;">Small (S)</td>
-<td style="text-align: center;">11.65 (13.10)</td>
-<td style="text-align: center;"><strong>10.82 (13.32)</strong></td>
-<td style="text-align: center;">12.71 (15.89)</td>
-<td style="text-align: center;">12.17 (16.73)</td>
-<td style="text-align: center;">25.19 (29.14)</td>
-<td style="text-align: center;">12.33 (14.55)</td>
-<td style="text-align: center;"><strong>11.28 (13.56)</strong></td>
+<td style="text-align: center;">13.52 (14.25)</td>
+<td style="text-align: center;">12.73 (13.37)<br>12.43–13.33</td>
+<td style="text-align: center;">13.12 (13.74)</td>
+<td style="text-align: center;">10.73 (11.21)</td>
+<td style="text-align: center;">23.66 (24.63)</td>
+<td style="text-align: center;">10.66 (11.10)</td>
+<td style="text-align: center;"><strong>9.63 (10.04)</strong></td>
 </tr>
 <tr>
 <td style="text-align: center;">Medium (M)</td>
-<td style="text-align: center;">15.98 (18.37)</td>
-<td style="text-align: center;">14.71 (20.54)</td>
-<td style="text-align: center;">15.58 (18.30)</td>
-<td style="text-align: center;">15.11 (20.66)</td>
-<td style="text-align: center;">33.75 (36.55)</td>
-<td style="text-align: center;">14.73 (16.95)</td>
-<td style="text-align: center;"><strong>13.24 (15.34)</strong></td>
+<td style="text-align: center;">16.34 (17.13)</td>
+<td style="text-align: center;">15.16 (16.09)</td>
+<td style="text-align: center;">15.70 (16.54)</td>
+<td style="text-align: center;">13.14 (13.52)</td>
+<td style="text-align: center;">32.72 (33.78)</td>
+<td style="text-align: center;">13.05 (13.46)</td>
+<td style="text-align: center;"><strong>11.69 (12.18)</strong></td>
 </tr>
 <tr>
 <td style="text-align: center;">Large (L)</td>
-<td style="text-align: center;">21.52 (23.59)</td>
-<td style="text-align: center;">18.19 (20.13)</td>
-<td style="text-align: center;">18.55 (19.14)</td>
-<td style="text-align: center;">17.80 (18.24)</td>
-<td style="text-align: center;">54.89 (56.16)</td>
-<td style="text-align: center;">18.67 (20.25)</td>
-<td style="text-align: center;"><strong>16.90 (18.65)</strong></td>
+<td style="text-align: center;">20.96 (21.71)</td>
+<td style="text-align: center;">19.25 (19.99)</td>
+<td style="text-align: center;">19.17 (19.78)</td>
+<td style="text-align: center;">18.33 (19.09)</td>
+<td style="text-align: center;">56.29 (59.04)</td>
+<td style="text-align: center;">17.61 (17.98)</td>
+<td style="text-align: center;"><strong>15.65 (16.22)</strong></td>
 </tr>
 <tr>
 <td style="text-align: center;">XLarge (XL) △</td>
-<td style="text-align: center;">36.25 (39.79)</td>
-<td style="text-align: center;">33.31 (33.83)</td>
-<td style="text-align: center;">34.43 (34.83)</td>
-<td style="text-align: center;">38.46 (39.06)</td>
-<td style="text-align: center;">91.62 (92.86)</td>
-<td style="text-align: center;">36.93 (38.08)</td>
-<td style="text-align: center;"><strong>31.29 (31.80)</strong></td>
+<td style="text-align: center;">39.51 (40.97)</td>
+<td style="text-align: center;">37.11 (38.21)</td>
+<td style="text-align: center;">36.30 (37.01)</td>
+<td style="text-align: center;">37.61 (39.18)</td>
+<td style="text-align: center;">91.57 (93.70)</td>
+<td style="text-align: center;">38.39 (42.35)<br>35.75–43.13</td>
+<td style="text-align: center;"><strong>33.33 (36.27)</strong><br>30.87–33.60</td>
 </tr>
 <tr>
 <td style="text-align: center;">2XLarge (2XL) △</td>
-<td style="text-align: center;">49.95 (51.37)</td>
-<td style="text-align: center;"><strong>41.74 (42.00)</strong></td>
-<td style="text-align: center;"><strong>43.51 (43.80)</strong></td>
-<td style="text-align: center;">50.36 (52.05)</td>
-<td style="text-align: center;">128.73 (129.12)</td>
-<td style="text-align: center;">50.01 (52.11)</td>
-<td style="text-align: center;"><strong>41.74 (42.47)</strong></td>
+<td style="text-align: center;">53.63 (60.19)<br>51.06–60.36</td>
+<td style="text-align: center;">49.66 (50.84)<br>46.73–50.24</td>
+<td style="text-align: center;">47.57 (49.02)</td>
+<td style="text-align: center;">49.66 (54.85)<br>48.27–52.12</td>
+<td style="text-align: center;">125.76 (129.61)</td>
+<td style="text-align: center;">48.44 (52.44)<br>47.70–53.09</td>
+<td style="text-align: center;"><strong>41.47 (41.99)</strong><br>41.37–44.80</td>
 </tr>
 </tbody>
 </table>
-<p>Cells are median ms (95th percentile), lower is better. Bold marks the fastest median of each row and every median within 5% of it, and those are tied. <a href="../latency/">How the numbers were measured</a>.</p>
-<p>Atto is fastest with CoreML FP16 alone, 25% ahead of PyTorch inductor FP16 (3.81 and 4.75 ms). Femto to Small are fastest with PyTorch inductor FP16 (level with inductor FP32 up to Nano and with CoreML GPU FP16 at Small), Medium to XLarge with CoreML GPU FP16, and 2XLarge is a three-way tie.</p>
-<p>Femto's CoreML FP16 time in this table (24.51 ms) is not noise: on macOS 26.7.1 the Neural Engine compiler failed on its FP16 package under the default compute units, as the <a href="../../../exports/coreml/#measured-latency-on-apple-silicon">CoreML page</a> explains. CoreML GPU FP16 avoided that plan and took 8.16 ms. On macOS 27.2.1 the default compute units took about 6 ms with the same <code>rfdetr_plus</code> 1.2.0.</p>
+<p>Cells are median ms (95th percentile) over three runs, lower is better. A second line gives the lowest and highest median of the three runs, shown where they differ by more than 5%. Bold marks a configuration within 5% of the fastest median of its row in every run. <a href="../latency/#apple-silicon">How the numbers were measured</a>. Run on an Apple M4 Max (16-core CPU, 40-core GPU) with macOS 27.2.1, <code>rfdetr</code> 1.13.0 with the FP16 CoreML fix released in 1.13.1, <code>rfdetr_plus</code> 1.3.1, PyTorch 2.14.0 and coremltools 9.0, from 2026-12-08 19:49 to 2026-12-09 02:17 UTC.</p>
+<ul>
+<li>From Small to 2XLarge, CoreML GPU FP16 is the only bold cell.</li>
+<li>Atto and Femto are fastest with CoreML FP16 under the default compute units (3.19 and 6.09 ms), but that setting lost 0.6 AP on Atto and 0.1 AP on Femto against PyTorch FP32. With <code>device="cpu_and_gpu"</code> the same FP16 package stayed within 0.02 AP (see the <a href="../../../exports/coreml/">CoreML export page</a>).</li>
+<li>Nano and Pico have no bold cell, because no configuration stayed within 5% of the fastest in all three runs. For Nano, CoreML GPU FP16 has the lowest median (6.75 ms) but reached 8.05 ms in one run.</li>
+<li>Femto and Pico varied most between runs: Pico with PyTorch inductor FP16 took from 7.41 to 11.70 ms. Measure on your own device before you choose among configurations whose ranges overlap.</li>
+</ul>
 <h2 id="fastest-configuration-on-an-x86-cpu">Fastest Configuration on an x86 CPU<a class="headerlink" href="#fastest-configuration-on-an-x86-cpu" title="Permanent link">&para;</a></h2>
 <p>The configuration with the lowest end-to-end latency for each size on a Colab x86 CPU (AMD EPYC 7B12, 8 logical cores), batch 1. Run the <a href="../../../cookbooks/measure-latency/">latency cookbook</a> on your own CPU to find yours.</p>
 <!-- COPIES: every number comes from the results of docs/cookbooks/measure-latency.ipynb (HARDWARE = "cpu"; Atto, Femto and Pico from the run of 2026-12-07, every other size from the run of 2026-11-22 and 2026-11-23; provenance in docs/learn/run/latency.md). -->
@@ -4246,7 +4246,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="n">detections</span> <span class="o">=</span> <span class="n">predictor</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="s2">"image.jpg"</span><span class="p">)</span>
 </span></code></pre></div>
 <p>An operator that CUDA Graphs cannot capture makes <code>inference()</code> raise a <code>RuntimeError</code>. A failed capture can leave CUDA random-number state unusable, so restart the process before choosing another backend.</p>
-<p>PyTorch Inductor is another opt-in backend for long-running inference. Cold compilation can have a higher one-time setup cost, but Inductor can apply broader graph optimizations and later processes may reuse its disk cache. Both examples require a compatible CUDA device, operators, and installed PyTorch version; <code>dtype="float16"</code> also requires FP16 support:</p>
+<p>PyTorch Inductor is another opt-in backend for long-running inference. Cold compilation can have a higher one-time setup cost, but Inductor can apply broader graph optimizations and later processes may reuse its disk cache. The CUDA Graph example requires a compatible CUDA device; Inductor does not require CUDA. Both need operators and an installed PyTorch version that support them; <code>dtype="float16"</code> also requires FP16 support:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">predictor</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">inference</span><span class="p">(</span><span class="n">compile_backend</span><span class="o">=</span><span class="s2">"inductor"</span><span class="p">,</span> <span class="n">batch_size</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="s2">"float16"</span><span class="p">)</span>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="n">detections</span> <span class="o">=</span> <span class="n">predictor</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="s2">"image.jpg"</span><span class="p">)</span>
 </span></code></pre></div>
@@ -4416,7 +4416,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 17, 2026 14:46:35 UTC">2026-12-17 14:46:35</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 17, 2026 15:11:52 UTC">2026-12-17 15:11:52</span>
   </span>
 
     

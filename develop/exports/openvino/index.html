@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-11T22:10:50">
+  <meta property="article:modified_time" content="2026-12-17T15:11:52">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-11T22:10:50",
+    "dateModified": "2026-12-17T15:11:52",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3656,28 +3656,28 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>benchmark_app<span class="w"> </span>-m<span class="w"> </span>output/rfdetr-medium.xml<span class="w"> </span>-data_shape<span class="w"> </span><span class="o">[</span><span class="m">1</span>,3,576,576<span class="o">]</span><span class="w"> </span>-infer_precision<span class="w"> </span>f32
 </span></code></pre></div>
 <h2 id="openvino-model-outputs">OpenVINO Model Outputs<a class="headerlink" href="#openvino-model-outputs" title="Permanent link">&para;</a></h2>
-<p>The exported OpenVINO IR model produces the following outputs:</p>
+<p>The exported OpenVINO IR model produces the following outputs, where <code>num_queries</code> comes from the model configuration. Pretrained variants default to 100, 200, or 300 queries:</p>
 <ul>
 <li>
 <p><strong>Object Detection Models</strong>:</p>
 <ul>
-<li>Output 0: Bounding boxes <code>[batch, 300, 4]</code> — normalized <code>cxcywh</code> (center_x, center_y, width, height), not top-left <code>xywh</code></li>
-<li>Output 1: Class logits <code>[batch, 300, num_classes]</code></li>
+<li>Output 0: Bounding boxes <code>[batch, num_queries, 4]</code> — normalized <code>cxcywh</code> (center_x, center_y, width, height), not top-left <code>xywh</code></li>
+<li>Output 1: Class logits <code>[batch, num_queries, num_classes + 1]</code></li>
 </ul>
 </li>
 <li>
 <p><strong>Segmentation Models</strong>:</p>
 <ul>
-<li>Output 0: Bounding boxes <code>[batch, 300, 4]</code></li>
-<li>Output 1: Class logits <code>[batch, 300, num_classes]</code></li>
+<li>Output 0: Bounding boxes <code>[batch, num_queries, 4]</code></li>
+<li>Output 1: Class logits <code>[batch, num_queries, num_classes + 1]</code></li>
 <li>Output 2: Instance masks (if segmentation head is present)</li>
 </ul>
 </li>
 <li>
 <p><strong>Keypoint Models</strong>:</p>
 <ul>
-<li>Output 0: Bounding boxes <code>[batch, 300, 4]</code></li>
-<li>Output 1: Class logits <code>[batch, 300, num_classes]</code></li>
+<li>Output 0: Bounding boxes <code>[batch, num_queries, 4]</code></li>
+<li>Output 1: Class logits <code>[batch, num_queries, num_classes + 1]</code></li>
 <li>Output 2: Keypoints (if keypoint head is present)</li>
 </ul>
 </li>
@@ -3813,7 +3813,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 11, 2026 22:10:50 UTC">2026-12-11 22:10:50</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 17, 2026 15:11:52 UTC">2026-12-17 15:11:52</span>
   </span>
 
     

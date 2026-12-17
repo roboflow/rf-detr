@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-11T22:10:50">
+  <meta property="article:modified_time" content="2026-12-17T15:11:52">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-11T22:10:50",
+    "dateModified": "2026-12-17T15:11:52",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3990,7 +3990,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="6-document-the-format">6. Document the format<a class="headerlink" href="#6-document-the-format" title="Permanent link">&para;</a></h3>
 <p>Add it to <code>RFDETR.export()</code>'s <code>format</code> docstring in <code>src/rfdetr/detr.py</code> and to the user-facing export docs (<a href="../">Overview</a>, <a href="../basics/">Export Basics</a>, <a href="../advanced/">Advanced Export</a>) — installation extra, a basic example, output files, and an <code>RFDETRInference</code> prediction snippet. Keep raw tensor examples clearly marked as advanced. Existing ONNX and TFLite NumPy reference helpers remain useful for dependency-light numerical checks and share raw execution with their adapters. TensorRT and OpenVINO session loading and execution live in shared module-level functions. Their deprecated classes delegate to these functions for compatibility. Adapters call the functions directly, so removing the classes needs no runtime changes. CoreML and Core AI loaders use their vendor APIs directly.</p>
 <h3 id="7-test-it">7. Test it<a class="headerlink" href="#7-test-it" title="Permanent link">&para;</a></h3>
-<p>Tests parametrized from <code>REGISTRY</code> automatically cover your format. In <code>tests/export/core/test_registry.py</code>, they check the capability mirrors and the dynamic-batch guard, which verifies that fixed-batch formats explain what to do instead. In <code>tests/export/api/test_validation.py</code>, they check that an exporter handed a graph directly runs <code>check_dependencies</code> before <code>_convert</code>. Add your format to the configuration-type list in <code>TestBuildConfig</code> in <code>tests/export/core/test_registry.py</code> and to the per-format lists in <code>tests/export/api/test_validation.py</code> (<code>TestExportDependencyCheck</code> for its missing package, <code>TestExportWarningLocation</code> if constructing it warns, and <code>TestExportRejectsBeforeForwardPass</code> for each setting it validates). Write <code>tests/export/myformat/test_export.py</code> for filename resolution, the backbone marker, the missing-dependency message, and numerical parity against eager PyTorch if the runtime can be installed in CI.</p>
+<p>Tests parametrized from <code>REGISTRY</code> automatically cover your format. In <code>tests/export/core/test_registry.py</code>, they check the capability mirrors and the dynamic-batch guard, which verifies that fixed-batch formats explain what to do instead. In <code>tests/export/api/test_validation.py</code>, they check that an exporter handed a graph directly runs <code>check_dependencies</code> before <code>_convert</code>. Add your format to the configuration-type list in <code>TestBuildConfig</code> in <code>tests/export/core/test_registry.py</code> and to the per-format lists in <code>tests/export/api/test_validation.py</code> (<code>TestExportDependencyCheck</code> for its missing package, <code>TestExportWarningLocation</code> if constructing it warns, and <code>TestExportRejectsBeforeForwardPass</code> for each setting it validates). Write <code>tests/export/myformat/test_export.py</code> (in a package with an <code>__init__.py</code>) for filename resolution, the backbone marker, the missing-dependency message, and numerical parity against eager PyTorch if the runtime can be installed in CI.</p>
 <p>Add a per-format adapter test class in <code>tests/export/runtime/test_adapter_contract.py</code>, following <code>TestONNXRuntimeAdapter</code>, to exercise device selection, metadata-to-output mapping, and output ownership through <code>load_runtime()</code> and <code>runtime.run()</code>.</p>
 <p>Most of those need no real model: build a throwaway <code>ExportGraph</code> around a <code>MagicMock</code> the way <code>tests/export/executorch/test_export.py</code> does, and only the parity test has to trace anything.</p>
 <h2 id="patterns-worth-copying">Patterns worth copying<a class="headerlink" href="#patterns-worth-copying" title="Permanent link">&para;</a></h2>
@@ -4018,7 +4018,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>    <span class="k">return</span> <span class="p">{</span><span class="s2">"backend"</span><span class="p">:</span> <span class="n">backend</span><span class="p">,</span> <span class="s2">"soc"</span><span class="p">:</span> <span class="n">settings</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"soc"</span><span class="p">)}</span>
 </span></code></pre></div>
 <h3 id="worked-example">Worked example<a class="headerlink" href="#worked-example" title="Permanent link">&para;</a></h3>
-<p><code>src/rfdetr/export/_openvino/exporter.py</code> is the smallest complete exporter: config dataclass, lazy dependency import, name resolution, one setting translated into the converter's own flag, and a <code>_convert</code> that is six lines of sequencing. Read that one before writing a new format.</p>
+<p><code>src/rfdetr/export/_openvino/exporter.py</code> is a compact complete exporter: config dataclass, lazy dependency import, name resolution, one setting translated into the converter's own flag, and a short <code>_convert</code> that only sequences those steps. Read that one before writing a new format.</p>
 <h2 id="known-limitations">Known limitations<a class="headerlink" href="#known-limitations" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>There is no plugin API.</strong> <code>REGISTRY</code> is a module-level literal with no <code>register()</code> hook, so an external package cannot add a format without editing RF-DETR. Formats live in-tree because each one carries CI matrix entries, a dependency extra, and parity tests that only make sense inside the repository.</li>
@@ -4050,7 +4050,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 11, 2026 22:10:50 UTC">2026-12-11 22:10:50</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 17, 2026 15:11:52 UTC">2026-12-17 15:11:52</span>
   </span>
 
     

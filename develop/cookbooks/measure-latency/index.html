@@ -101,7 +101,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-11T22:35:00">
+  <meta property="article:modified_time" content="2026-12-17T15:11:52">
   
   <script type="application/ld+json">
   {
@@ -116,7 +116,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-11T22:35:00",
+    "dateModified": "2026-12-17T15:11:52",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4386,8 +4386,10 @@ warnings.filterwarnings("ignore", category=torch.jit.TracerWarning)</div>
 <span class="c1"># The CPU calls take 10 to 100 times longer than accelerator calls, so 200 images keep the sweep affordable and still leave 10 calls above the 95th percentile.</span>
 <span class="n">NUM_IMAGES</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"cuda"</span><span class="p">:</span> <span class="mi">500</span><span class="p">,</span> <span class="s2">"apple"</span><span class="p">:</span> <span class="mi">500</span><span class="p">,</span> <span class="s2">"cpu"</span><span class="p">:</span> <span class="mi">200</span><span class="p">}[</span><span class="n">HARDWARE</span><span class="p">]</span>
 <span class="n">NUM_WARMUP</span> <span class="o">=</span> <span class="mi">50</span>
-<span class="c1"># A median within this fraction of the fastest one is inside the run-to-run noise (repeated runs of the largest models</span>
-<span class="c1"># differed by 5 to 7% on an M4 Max), so every such configuration counts as fastest. Raise it if your own runs spread more.</span>
+<span class="c1"># A median within this fraction of the fastest one counts as tied with it, because a gap that small is inside run-to-run</span>
+<span class="c1"># noise. To measure a close result again, set a new RESULTS_PATH so matching saved rows do not skip timing.</span>
+<span class="c1"># This marks ties from one run. The Apple Run pages are stricter: they bold a configuration only when it stays within the</span>
+<span class="c1"># band in each of three runs. Raise the tolerance if your own repeated runs differ by more than this.</span>
 <span class="n">TIE_TOLERANCE</span> <span class="o">=</span> <span class="mf">0.05</span>
 <span class="n">NUM_CALIB</span> <span class="o">=</span> <span class="mi">128</span>
 </pre></div>
@@ -4448,8 +4450,10 @@ RESULTS_PATH = WORK_DIR / "results.jsonl"
 # The CPU calls take 10 to 100 times longer than accelerator calls, so 200 images keep the sweep affordable and still leave 10 calls above the 95th percentile.
 NUM_IMAGES = {"cuda": 500, "apple": 500, "cpu": 200}[HARDWARE]
 NUM_WARMUP = 50
-# A median within this fraction of the fastest one is inside the run-to-run noise (repeated runs of the largest models
-# differed by 5 to 7% on an M4 Max), so every such configuration counts as fastest. Raise it if your own runs spread more.
+# A median within this fraction of the fastest one counts as tied with it, because a gap that small is inside run-to-run
+# noise. To measure a close result again, set a new RESULTS_PATH so matching saved rows do not skip timing.
+# This marks ties from one run. The Apple Run pages are stricter: they bold a configuration only when it stays within the
+# band in each of three runs. Raise the tolerance if your own repeated runs differ by more than this.
 TIE_TOLERANCE = 0.05
 NUM_CALIB = 128</div>
 </div>
@@ -5647,7 +5651,8 @@ current = current.assign(
 <span class="n">table</span> <span class="o">=</span> <span class="n">table</span><span class="o">.</span><span class="n">sort_values</span><span class="p">([</span><span class="s2">"model_order"</span><span class="p">,</span> <span class="s2">"median_ms"</span><span class="p">])</span>
 <span class="nb">print</span><span class="p">(</span>
     <span class="sa">f</span><span class="s2">"A model lists every configuration within </span><span class="si">{</span><span class="n">TIE_TOLERANCE</span><span class="si">:</span><span class="s2">.0%</span><span class="si">}</span><span class="s2"> of its fastest median. Their gaps are smaller "</span>
-    <span class="s2">"than the run-to-run noise, so the data cannot say which of them is faster."</span>
+    <span class="s2">"than the run-to-run noise, so the data cannot say which of them is faster. This is one run: the Apple Run "</span>
+    <span class="s2">"pages require a configuration to stay within the band in each of three runs."</span>
 <span class="p">)</span>
 <span class="n">display</span><span class="p">(</span><span class="n">table</span><span class="p">[[</span><span class="s2">"model"</span><span class="p">,</span> <span class="s2">"task"</span><span class="p">,</span> <span class="s2">"engine"</span><span class="p">,</span> <span class="s2">"precision"</span><span class="p">,</span> <span class="s2">"ms"</span><span class="p">,</span> <span class="s2">"p95"</span><span class="p">,</span> <span class="s2">"configs_done"</span><span class="p">]]</span><span class="o">.</span><span class="n">reset_index</span><span class="p">(</span><span class="n">drop</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
 </pre></div>
@@ -5667,7 +5672,8 @@ table = best.assign(
 table = table.sort_values(["model_order", "median_ms"])
 print(
     f"A model lists every configuration within {TIE_TOLERANCE:.0%} of its fastest median. Their gaps are smaller "
-    "than the run-to-run noise, so the data cannot say which of them is faster."
+    "than the run-to-run noise, so the data cannot say which of them is faster. This is one run: the Apple Run "
+    "pages require a configuration to stay within the band in each of three runs."
 )
 display(table[["model", "task", "engine", "precision", "ms", "p95", "configs_done"]].reset_index(drop=True))</div>
 </div>
@@ -5774,7 +5780,7 @@ display(
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 11, 2026 22:35:00 UTC">2026-12-11 22:35:00</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 17, 2026 15:11:52 UTC">2026-12-17 15:11:52</span>
   </span>
 
     

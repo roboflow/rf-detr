@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-11T22:10:50">
+  <meta property="article:modified_time" content="2026-12-17T15:11:52">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-11T22:10:50",
+    "dateModified": "2026-12-17T15:11:52",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3652,7 +3652,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h2 id="measured-latency-on-a-laptop-cpu">Measured Latency on a Laptop CPU<a class="headerlink" href="#measured-latency-on-a-laptop-cpu" title="Permanent link">&para;</a></h2>
 <p>No latency table is published for this format yet. The earlier rows were measured before the cookbook pinned one thread count for every runtime, so they were not comparable across runtimes and have been removed pending a rerun of the <a href="../../cookbooks/export-mobile/">mobile cookbook</a>.</p>
 <h2 id="measured-latency-on-apple-silicon">Measured Latency on Apple Silicon<a class="headerlink" href="#measured-latency-on-apple-silicon" title="Permanent link">&para;</a></h2>
-<p>CoreML backend, Apple M4 Max, macOS 26.7.1, <code>RFDETRSmall</code>, 5 warmup + 30 timed runs per row, from the <a href="../../cookbooks/export-apple/">Apple cookbook</a>. Every latency is the end-to-end <code>predict()</code> call through <code>RFDETRInference</code>; <code>FPS</code> is images per second at that batch size. <code>mAP@50:95</code> is a seeded 500-image COCO val2017 subset, scored on the same batch-1 artifact that was timed. The backend exports fp16 only.</p>
+<p>CoreML backend, <code>RFDETRSmall</code> on an Apple M4 Max, 5 warmup + 30 timed runs per row, from the <a href="../../cookbooks/export-apple/">Apple cookbook</a>. Every latency is the end-to-end <code>predict()</code> call through <code>RFDETRInference</code>; <code>FPS</code> is images per second at that batch size. <code>mAP@50:95</code> is a seeded 500-image COCO val2017 subset, scored on the same batch-1 artifact that was timed. The backend exports fp16 only.</p>
 <table>
 <thead>
 <tr>
@@ -3670,16 +3670,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <tr>
 <td>CoreML</td>
 <td>fp16</td>
-<td>24.4</td>
+<td>23.4</td>
 <td>58.2</td>
 <td>56.5</td>
-<td>41.0</td>
-<td>49.1</td>
-<td>83.0</td>
+<td>42.5</td>
+<td>49.0</td>
+<td>91.0 / 76.9</td>
 </tr>
 </tbody>
 </table>
-<p>It matches <a href="../coreml/#measured-latency-on-apple-silicon">native CoreML fp16</a> at batch 1 (24.4 ms) and is slower than native CoreML fp32 (12.7 ms). Another job ran on the machine during this measurement, so the batch-8 deviation is large (± 16.3 ms).</p>
+<p>Each value is the mean of two runs of the cookbook; <code>a / b</code> gives run 1 and run 2 where they differ by more than 5% of their mean. Run on an Apple M4 Max (16-core CPU, 40-core GPU) with macOS 27.2.1, <code>rfdetr</code> 1.13.1, PyTorch 2.15.0, coremltools 9.0, coreai-torch 0.4.3, ExecuTorch 1.5.1 and ONNX Runtime 1.22.1, on 2026-12-09 UTC. The first run's median one-minute load was 6.5. The second run reached 9.1, above the preset limit of 8, so the two-run summary describes observations under mixed load.</p>
+<p>At batch 1 it was within 3% of <a href="../coreml/#measured-latency-on-apple-silicon">native CoreML fp16</a> (24.0 ms) in both runs, and about twice as slow as native CoreML fp32 (11.0 and 11.7 ms). At batch 8 it was faster than native CoreML fp16 (91.0 and 76.9 img/s against 56.9).</p>
 <h2 id="predict-with-rfdetrinference">Predict with RFDETRInference<a class="headerlink" href="#predict-with-rfdetrinference" title="Permanent link">&para;</a></h2>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRInference</span>
 </span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>
@@ -3690,7 +3691,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h2 id="advanced-use-the-executorch-runtime-directly">Advanced: Use the ExecuTorch runtime directly<a class="headerlink" href="#advanced-use-the-executorch-runtime-directly" title="Permanent link">&para;</a></h2>
 <div class="admonition warning">
 <p class="admonition-title">torch/executorch ABI compatibility</p>
-<p>Loading a <code>.pte</code> via <code>executorch.runtime</code> (below) requires a <code>torch</code> version whose ABI matches the <code>executorch</code> wheel you installed — <code>.pte</code> <strong>export</strong> itself does not need <code>executorch.runtime</code> and is unaffected. Each <code>executorch</code> release is compiled against one <code>torch</code> minor release: 1.3 against <code>torch</code> 2.12, 1.4 against 2.13, 1.5 against 2.14 and 1.6 against 2.15. <code>pip install "rfdetr[executorch]"</code> allows <code>executorch</code> 1.5 with <code>torch</code> 2.14 or 2.15. A <code>torch</code> release newer than the wheel was built for can break <code>executorch.runtime</code> with an <code>undefined symbol</code> / <code>dlopen</code> error at import time, and <code>executorch</code> 1.5 next to <code>torch</code> 2.12 imports cleanly and then fails every <code>execute</code> call with <code>tensor does not have a device</code>. In both cases install the matching <code>torch</code>, for example <code>pip install "torch&gt;=2.14,&lt;2.15"</code> for <code>executorch</code> 1.5.</p>
+<p>Loading a <code>.pte</code> via <code>executorch.runtime</code> (below) requires a <code>torch</code> version whose ABI matches the <code>executorch</code> wheel you installed — <code>.pte</code> <strong>export</strong> itself does not need <code>executorch.runtime</code> and is unaffected. Each <code>executorch</code> release is compiled against one <code>torch</code> minor release: 1.3 against <code>torch</code> 2.12, 1.4 against 2.13, 1.5 against 2.14 and 1.6 against 2.15. <code>pip install "rfdetr[executorch]"</code> allows <code>executorch</code> 1.5 with <code>torch</code> 2.14 or 2.15, and RF-DETR validated 1.5.1 with both, so you do not need to downgrade from 2.15. Outside those two versions, a <code>torch</code> release newer than the wheel was built for can break <code>executorch.runtime</code> with an <code>undefined symbol</code> / <code>dlopen</code> error at import time, and <code>executorch</code> 1.5 next to <code>torch</code> 2.12 imports cleanly and then fails every <code>execute</code> call with <code>tensor does not have a device</code>. In both cases install the matching <code>torch</code>, for example <code>pip install "torch&gt;=2.14,&lt;2.16"</code> for <code>executorch</code> 1.5.</p>
 </div>
 <div class="admonition warning">
 <p class="admonition-title">The input tensor must be contiguous</p>
@@ -3743,7 +3744,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 11, 2026 22:10:50 UTC">2026-12-11 22:10:50</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 17, 2026 15:11:52 UTC">2026-12-17 15:11:52</span>
   </span>
 
     
