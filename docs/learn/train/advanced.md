@@ -243,7 +243,7 @@ Epoch 11: <selected-metric> = 0.455 (best: 0.455) - counter: 0 (improved)
 Epoch 12: <selected-metric> = 0.454 (best: 0.455) - counter: 1 (no improvement)
 Epoch 13: <selected-metric> = 0.453 (best: 0.455) - counter: 2
 ...
-Epoch 22: <selected-metric> = 0.452 (best: 0.455) - counter: 10 → STOP
+Epoch 21: <selected-metric> = 0.452 (best: 0.455) - counter: 10 → STOP
 ```
 
 ---
@@ -373,7 +373,7 @@ For fine-grained control over strategy, sync batch norm, precision, and other di
 
 ## Custom Augmentations
 
-By default, `augmentation_backend="cpu"` prefers Albumentations. If Albumentations is missing, RF-DETR uses Kornia when installed with CUDA available and torchvision otherwise. When Albumentations is selected and `aug_config` is omitted, RF-DETR uses `AUG_CONFIG`.
+By default, `augmentation_backend="cpu"` prefers Albumentations. If Albumentations is missing, RF-DETR uses Kornia when installed with CUDA available and torchvision otherwise. When Albumentations is selected and `aug_config` is omitted, RF-DETR uses `AUG_CONFIG`. Pass `augmentation_backend="torchvision"` and omit `aug_config` to pin torchvision.
 
 - **CPU:** [Albumentations](https://albumentations.ai/) integration, with access to over 70 image transformations optimized for object detection.
 - **GPU (`augmentation_backend="kornia"` or `"auto"` with CUDA and Kornia installed):** [Kornia](https://kornia.readthedocs.io/) integration, applying augmentations on-batch on the GPU instead of per-sample on CPU workers.
@@ -722,7 +722,7 @@ RF-DETR applies built-in augmentations during training:
 - Random cropping
 - Horizontal flipping
 
-The default training backend depends on installed packages and CUDA availability. Color jitter and other advanced transforms are available through the optional Albumentations presets and custom `aug_config` dictionaries.
+The [default backend policy](augmentations.md#augmentation-backend-values) selects an installed backend automatically. Color jitter and other advanced transforms are available through the optional Albumentations presets and custom `aug_config` dictionaries.
 
 ---
 
