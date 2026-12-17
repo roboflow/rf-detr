@@ -32,8 +32,7 @@ from rfdetr.datasets.webdataset.pack import pack_coco_to_shards
 from rfdetr.datasets.yolo import YoloDetection
 from rfdetr.training.module_model import RFDETRModelModule
 from rfdetr.utilities.tensors import NestedTensor
-from tests._markers import _requires_webdataset
-from tests._markers import _requires_albumentations
+from tests._markers import _requires_albumentations, _requires_webdataset
 
 _requires_webdataset = pytest.mark.skipif(not _IS_WEBDATASET_INSTALLED, reason="webdataset not installed")
 
