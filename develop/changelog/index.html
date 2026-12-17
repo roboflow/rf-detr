@@ -3304,7 +3304,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="removed">Removed<a class="headerlink" href="#removed" title="Permanent link">&para;</a></h3>
 <p>-</p>
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
-<p>-</p>
+<ul>
+<li>PyTorch 2.16 compatibility: 2.16 removed the public <code>torch.jit.script</code>, <code>torch.jit.trace</code> and <code>torch.jit.freeze</code>, so <code>RFDETR.inference()</code> with the TorchScript or CUDA graph backend raised <code>AttributeError</code>. Tracing and freezing now use the implementations 2.16 keeps in <code>torch.jit</code>'s private modules; the <code>*_loss_jit</code> aliases are the plain eager functions there. OpenVINO export, whose PyTorch frontend calls the removed names itself, gets them back for the length of the conversion.</li>
+</ul>
 <h2 id="1132-2026-12-11">[1.13.2] — 2026-12-11<a class="headerlink" href="#1132-2026-12-11" title="Permanent link">&para;</a></h2>
 <h3 id="changed_1">Changed<a class="headerlink" href="#changed_1" title="Permanent link">&para;</a></h3>
 <ul>
