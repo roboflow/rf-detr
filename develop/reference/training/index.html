@@ -7731,7 +7731,10 @@ applied in order:</p>
    saved at a different image resolution than the current model, the DINOv2 <code>position_embeddings</code> tensor shape
    will mismatch. :func:<code>~rfdetr.models.weights.interpolate_position_embeddings</code> is called to bicubic-resize the
    PE to <code>model_config.positional_encoding_size</code> before PTL applies the state dict.  Regression fix for
-   :issue:<code>998</code>.</p>
+   :issue:<code>998</code>. The EMA weights the checkpoint carries (the EMA callback's state and
+   <code>"legacy_ema_state_dict"</code>) are resized the same way. The saved optimizer state of embeddings that were
+   resized is dropped, so they restart from fresh optimizer state; see
+   :meth:<code>_reset_resized_pe_optimizer_state</code>.</p>
 </li>
 <li>
 <p><strong>FP8 extra-state removal</strong> — under Transformer Engine (<code>amp_dtype="fp8"</code>), the live module's
@@ -7815,7 +7818,8 @@ key, <code>_orig_mod</code> strip) and PE interpolation, so the two code paths i
             </td>
             <td>
               <div class="doc-md-description">
-                <p>If the checkpoint's stem is 3 channels wide and <code>num_channels</code> is not 3.</p>
+                <p>If the checkpoint's stem is 3 channels wide and <code>num_channels</code> is not 3, or if the saved
+optimizer state of resized positional embeddings cannot be identified.</p>
               </div>
             </td>
           </tr>
