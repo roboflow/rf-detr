@@ -23,6 +23,8 @@ LiteRT (formerly TensorFlow Lite) is Google's on-device runtime. `format="litert
 pip install "rfdetr[litert]"
 ```
 
+The extra installs on Linux x86-64 and on Apple silicon macOS only. `litert-torch` needs `litert-converter`, which publishes no wheel for Windows, Linux arm64 or Intel Macs, so the install fails there.
+
 ## Basic LiteRT Export
 
 === "Object Detection"
@@ -64,7 +66,7 @@ LiteRT artifacts use their metadata to identify the NCHW input layout. The share
 
 ## Advanced: Use the LiteRT interpreter directly
 
-The file has one input (NCHW float32, ImageNet-normalized like `predict()`) and positional outputs: boxes `[batch, num_queries, 4]` in normalized `cxcywh`, class logits `[batch, num_queries, num_classes + 1]`, and — for segmentation models — mask logits as a third output. Output tensor names are litert-torch's own (`serving_default_output_<i>_output`), so match outputs by position, as for the CoreML and OpenVINO exports.
+The file has one input (NCHW float32, ImageNet-normalized like `predict()`) and positional outputs: boxes `[batch, num_queries, 4]` in normalized `cxcywh`, class logits `[batch, num_queries, num_classes + 1]`, and — for segmentation models — mask logits as a third output. `num_queries` defaults to 300 for `RFDETRSmall` and 100 for `RFDETRSegSmall`. Output tensor names are litert-torch's own (`serving_default_output_<i>_output`), so match outputs by position, as for the CoreML and OpenVINO exports.
 
 ```python
 import numpy as np

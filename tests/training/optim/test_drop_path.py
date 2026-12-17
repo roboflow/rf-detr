@@ -13,6 +13,7 @@ from unittest.mock import MagicMock
 import pytest
 import torch
 import torch.nn as nn
+from pytest_mock import MockerFixture
 
 import rfdetr.models.backbone.dinov2 as dinov2_module
 import rfdetr.models.lwdetr as lwdetr_module
@@ -22,6 +23,7 @@ from rfdetr.models import build_model
 from rfdetr.models.backbone.dinov2 import DinoV2
 from rfdetr.models.backbone.dinov2_with_windowed_attn import (
     Dinov2WithRegistersDropPath,
+    drop_path,
 )
 from rfdetr.models.lwdetr import LWDETR
 
@@ -110,6 +112,31 @@ def test_near_one_drop_path_remains_finite(model_with_drop_path: LWDETR, dtype: 
     output.sum().backward()
     assert torch.isfinite(output).all()
     assert torch.isfinite(inputs.grad).all()
+
+
+@pytest.mark.parametrize(
+    "dtype",
+    [
+        pytest.param(torch.float32, id="float32"),
+        pytest.param(torch.float16, id="float16"),
+        pytest.param(torch.bfloat16, id="bfloat16"),
+    ],
+)
+def test_drop_path_doubles_kept_sample_and_zeroes_dropped_one_at_half_rate(
+    mocker: MockerFixture, dtype: torch.dtype
+) -> None:
+    """At rate 0.5 the kept sample and its gradient are doubled, and the dropped sample and its gradient are zero."""
+    # One uniform draw per sample: 0.9 keeps the first (0.5 + 0.9 floors to 1), 0.1 drops the second.
+    rand = mocker.patch("torch.rand", autospec=True, return_value=torch.tensor([[0.9], [0.1]], dtype=dtype))
+    inputs = torch.ones(2, 4, dtype=dtype, requires_grad=True)
+
+    output = drop_path(inputs, 0.5, training=True)
+    output.sum().backward()
+
+    rand.assert_called_once()
+    expected = torch.tensor([[2.0] * 4, [0.0] * 4], dtype=dtype)
+    torch.testing.assert_close(output.detach(), expected, rtol=0, atol=0)
+    torch.testing.assert_close(inputs.grad, expected, rtol=0, atol=0)
 
 
 def test_drop_path_module_is_identity_only_for_zero_rate(

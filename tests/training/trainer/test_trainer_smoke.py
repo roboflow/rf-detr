@@ -621,7 +621,7 @@ def test_ddp_spawn_validation_scores_each_image_once(
 ):
     """A 3-image validation split on 2 ranks must merge to 3 images, not the 4 the padded sampler forwards.
 
-    ``TestDistributedSamplerPaddingFilter`` in ``callbacks/test_coco_eval_callback.py`` covers the arithmetic against a
+    ``TestDistributedSamplerPaddingFilter`` in ``callbacks/coco_eval/test_batch_end.py`` covers the arithmetic against a
     real ``DistributedSampler``; this test exercises Lightning's own sampler injection under ``ddp_spawn`` end to end
     and fails (via ``_DDPValImageCountModule.on_validation_epoch_end``) if a padded repeat reaches the accumulator.
     The 1-image case gives rank 1 nothing but padding; it must still take part in the epoch-end collectives so the

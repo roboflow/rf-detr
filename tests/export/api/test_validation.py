@@ -207,6 +207,16 @@ class TestExportPatchSize:
         with pytest.raises(ValueError, match="default resolution"):
             _detr_module.RFDETR.export(model, output_dir=str(tmp_path))
 
+    @pytest.mark.parametrize("resolution", [(84, 50), (50, 84)])
+    def test_non_square_default_resolution_is_checked_on_both_sides(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, resolution: tuple[int, int]
+    ) -> None:
+        """Export() with shape=None checks the height and the width of a ``(height, width)`` resolution."""
+        model = self._scaffold(monkeypatch, tmp_path, patch_size=14, num_windows=3)
+        model.model.resolution = resolution
+        with pytest.raises(ValueError, match="default resolution"):
+            _detr_module.RFDETR.export(model, output_dir=str(tmp_path))
+
 
 def _make_export_graph(*, backbone_only: bool = False) -> ExportGraph:
     """Build a minimal prepared graph an exporter can be handed without a real model.
@@ -464,6 +474,37 @@ class TestExportSeamInventory:
         )
 
         assert Path(result).name == expected_name
+
+
+class TestExportOnnxInt8Settings:
+    """ONNX INT8 settings given to ``RFDETR.export()`` reach the quantizer."""
+
+    @pytest.mark.parametrize("keep_mlp_float", [False, True])
+    def test_keep_mlp_float_reaches_quantizer(
+        self, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture, tmp_path: Path, keep_mlp_float: bool
+    ) -> None:
+        """``int8_keep_mlp_float`` given to ``RFDETR.export()`` arrives at ``quantize_int8`` unchanged."""
+        real_convert = OnnxExporter.__dict__["_convert"]
+        _stub_export_dependencies(monkeypatch, tmp_path, export_format="onnx")
+        # The real conversion step is what hands the setting on, so only its slow or file-reading parts are replaced.
+        monkeypatch.setattr(OnnxExporter, "_convert", real_convert)
+        mocker.patch.object(OnnxExporter, "_trace")
+        mocker.patch.object(OnnxExporter, "_embed_notes")
+        quantizer = mocker.patch(
+            "rfdetr.export._onnx.exporter.quantize_int8", return_value=tmp_path / "inference_model_int8.onnx"
+        )
+
+        _detr_module.RFDETR.export(
+            _make_tensorrt_export_model(),
+            output_dir=str(tmp_path),
+            format="onnx",
+            shape=(14, 14),
+            quantization="int8",
+            calibration_data=np.zeros((2, 3, 14, 14), dtype=np.float32),
+            int8_keep_mlp_float=keep_mlp_float,
+        )
+
+        assert quantizer.call_args.kwargs["keep_mlp_float"] is keep_mlp_float
 
 
 class TestExportRejectsBeforeForwardPass:

@@ -7,9 +7,9 @@
 """Tests for ONNX Runtime inference decoding (``_run_inference`` in ``rfdetr/export/_onnx/inference.py``).
 
 Before this file, ``_run_inference``'s detection decode had no dedicated unit test at all — only its preprocessing half
-was covered (``test_preprocess_parity.py``). This file covers the multi-label query/class selection, using the same
-``types.SimpleNamespace`` fake-session pattern the rest of the export test suite uses for mocking backend objects (see
-``tests/export/api/test_validation.py``).
+was covered (``TestOnnxPreprocessingParity`` below). This file covers the multi-label query/class selection, using the
+same ``types.SimpleNamespace`` fake-session pattern the rest of the export test suite uses for mocking backend objects
+(see ``tests/export/api/test_validation.py``).
 
 Tests for the ``notes`` setting on :class:`~rfdetr.export._onnx.exporter.OnnxConfig`, embedded by
 ``OnnxExporter``.
@@ -72,12 +72,13 @@ def _make_logits(high_conf_idx: int | None = 0) -> np.ndarray:
 
 
 class _FakeSession:
-    """Minimal ``onnxruntime.InferenceSession`` stand-in for ``_run_inference``."""
+    """Minimal ``onnxruntime.InferenceSession`` stand-in for ``_run_inference``; ``feeds`` keeps the last input."""
 
     def __init__(self, boxes: np.ndarray, logits: np.ndarray, input_shape: list[int] | None = None) -> None:
         self._boxes = boxes
         self._logits = logits
         self._input_shape = input_shape if input_shape is not None else _INPUT_SHAPE
+        self.feeds: dict[str, np.ndarray] = {}
 
     def get_inputs(self) -> list[SimpleNamespace]:
         return [SimpleNamespace(name="input", shape=self._input_shape)]
@@ -86,7 +87,8 @@ class _FakeSession:
         return [SimpleNamespace(name="dets"), SimpleNamespace(name="labels")]
 
     def run(self, output_names: list[str] | None, feeds: dict[str, np.ndarray]) -> list[np.ndarray]:
-        del output_names, feeds
+        del output_names
+        self.feeds = feeds
         return [self._boxes, self._logits]
 
 
@@ -157,6 +159,17 @@ class TestRunInferenceExifOrientation:
         dets, _ = _run_inference(_FakeSession(_make_boxes(), _make_logits()), photo, threshold=0.3)
 
         np.testing.assert_allclose(dets.xyxy[0], [14.4, 28.8, 17.6, 35.2], rtol=1e-5)
+
+    def test_session_receives_upright_pixels(self, tmp_path: Path) -> None:
+        """The tensor the session receives is preprocessed from the upright photo, not from the stored pixels."""
+        photo = tmp_path / "photo.png"
+        write_oriented_photo(photo, 6, width=64, height=32)
+        session = _FakeSession(_make_boxes(), _make_logits())
+
+        _run_inference(session, photo)
+
+        expected = preprocess_to_nchw(PILImage.fromarray(upright_reference(photo)), 224, 224, 3)
+        np.testing.assert_array_equal(session.feeds["input"], expected)
 
 
 class TestMulticlassSelection:
