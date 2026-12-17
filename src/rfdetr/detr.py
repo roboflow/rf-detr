@@ -56,6 +56,7 @@ from rfdetr.models.postprocess import PostProcess
 # The lightweight package holds the symbol set; rfdetr.platform.models would import rfdetr_plus, which imports rfdetr.
 from rfdetr.platform import _PLUS_EXPORTS
 from rfdetr.utilities.class_names import _task_of, prediction_labels
+from rfdetr.utilities.compiler import torchscript_freeze, torchscript_trace
 from rfdetr.utilities.distributed import _is_launcher_main_process, is_main_process
 from rfdetr.utilities.files import _mkstemp_default_mode, _replace_keeping_mode
 from rfdetr.utilities.keypoints import _is_bg_first_schema
@@ -334,7 +335,7 @@ def _trace_for_prediction(module: torch.nn.Module, example_input: torch.Tensor) 
         >>> traced(torch.ones(1, 3, 2, 2)).shape
         torch.Size([1, 3, 2, 2])
     """
-    return cast("torch.jit.ScriptModule", torch.jit.trace(module, example_input))  # type: ignore[no-untyped-call]
+    return torchscript_trace(module, example_input)
 
 
 #: Compiled variants per function that an inductor predictor build allows Dynamo to keep. Dynamo's default of 8 is
@@ -2012,7 +2013,7 @@ class RFDETR:
                     inference_model = _trace_for_prediction(inference_model, dummy_input)
                     if compile_backend == "cudagraph":
                         # The existing CUDA parity/latency measurements use a frozen trace; retain that capture path.
-                        inference_model = torch.jit.freeze(inference_model)
+                        inference_model = torchscript_freeze(inference_model)
                         inference_model = _CUDAGraphInferenceModel(inference_model, dummy_input, device)
                 else:
                     with _raised_dynamo_recompile_limit():

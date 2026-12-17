@@ -29,7 +29,15 @@ from rfdetr.export import imports as export_imports
 from rfdetr.utilities import decorators
 from rfdetr.utilities import imports as utilities_imports
 from rfdetr.utilities.box_ops import batch_dice_loss
-from rfdetr.utilities.compiler import cuda_autocast_dtype, is_compiling, is_tracing, script_or_eager
+from rfdetr.utilities.compiler import (
+    cuda_autocast_dtype,
+    is_compiling,
+    is_tracing,
+    restored_torchscript_api,
+    script_or_eager,
+    torchscript_freeze,
+    torchscript_trace,
+)
 from rfdetr.utilities.decorators import _warn_deprecated_module
 
 
@@ -90,9 +98,35 @@ def test_is_tracing_returns_true_inside_a_jit_trace() -> None:
         seen.append(is_tracing())
         return x * 2
 
-    torch.jit.trace(record, torch.ones(2), check_trace=False)
+    torchscript_trace(record, torch.ones(2), check_trace=False)
 
     assert seen == [True]
+
+
+class TestRestoredTorchScriptApi:
+    """restored_torchscript_api adds the removed ``torch.jit`` names for the length of the block only."""
+
+    def test_removes_added_names_when_block_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A name missing before the block is usable inside it and missing again after an exception."""
+        monkeypatch.delattr(torch.jit, "trace", raising=False)
+        traced: list[torch.Tensor] = []
+
+        with pytest.raises(RuntimeError, match="conversion failed"), restored_torchscript_api():
+            traced.append(torch.jit.trace(torch.nn.ReLU(), torch.zeros(2))(torch.ones(2)))
+            raise RuntimeError("conversion failed")
+
+        assert torch.equal(traced[0], torch.ones(2))
+        assert not hasattr(torch.jit, "trace")
+
+    def test_keeps_names_torch_still_has(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A name torch already provides is neither replaced nor removed."""
+        original = MagicMock()
+        monkeypatch.setattr(torch.jit, "trace", original, raising=False)
+
+        with restored_torchscript_api():
+            assert torch.jit.trace is original
+
+        assert torch.jit.trace is original
 
 
 class TestCudaAutocastDtype:
@@ -132,20 +166,22 @@ def _sum_variadic(*tensors: torch.Tensor) -> torch.Tensor:
     return torch.stack(tensors).sum(0)
 
 
-#: Skip a test node that compiles with TorchScript, which predict() stops using on Python 3.14.
-_requires_torchscript = pytest.mark.skipif(
-    sys.version_info >= (3, 14), reason="TorchScript is not used on Python 3.14+"
+#: Skip a test node that compiles with ``torch.jit.script``, which Python 3.14 does not support and PyTorch 2.16
+#: removed.
+_requires_torch_jit_script = pytest.mark.skipif(
+    sys.version_info >= (3, 14) or not hasattr(torch.jit, "script"),
+    reason="torch.jit.script needs Python < 3.14 and torch < 2.16",
 )
 
 
 class TestScriptOrEager:
     """script_or_eager compiles where TorchScript works and returns the eager function where it cannot."""
 
-    @_requires_torchscript
+    @_requires_torch_jit_script
     def test_returns_script_function_when_scripting_succeeds(self) -> None:
-        """A scriptable function comes back as a TorchScript function before Python 3.14.
+        """A scriptable function comes back as a TorchScript function before Python 3.14 and PyTorch 2.16.
 
-        This is the historical contract of the ``*_jit`` loss aliases on every interpreter where TorchScript works.
+        This is the historical contract of the ``*_jit`` loss aliases wherever ``torch.jit.script`` works.
         """
         assert isinstance(script_or_eager(batch_dice_loss), torch.jit.ScriptFunction)
 
@@ -172,11 +208,11 @@ class TestScriptOrEager:
         wrapper and ``SyntaxError`` for a lambda whose source line does not parse alone.
         """
         monkeypatch.setattr(sys, "version_info", (3, 13, 0))
-        monkeypatch.setattr(torch.jit, "script", MagicMock(side_effect=error))
+        monkeypatch.setattr(torch.jit, "script", MagicMock(side_effect=error), raising=False)
 
         assert script_or_eager(batch_dice_loss) is batch_dice_loss
 
-    @_requires_torchscript
+    @_requires_torch_jit_script
     def test_returns_eager_function_when_frontend_rejects_source(self) -> None:
         """A TorchScript frontend error falls back to the eager function instead of propagating.
 
@@ -193,10 +229,38 @@ class TestScriptOrEager:
         """
         monkeypatch.setattr(sys, "version_info", (3, 14, 0))
         script = MagicMock()
-        monkeypatch.setattr(torch.jit, "script", script)
+        monkeypatch.setattr(torch.jit, "script", script, raising=False)
 
         assert script_or_eager(batch_dice_loss) is batch_dice_loss
         script.assert_not_called()
+
+    def test_returns_eager_function_when_torch_has_no_jit_script(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """PyTorch 2.16 removed ``torch.jit.script``, so the eager function is returned.
+
+        Scripting at import time raised ``AttributeError`` there in releases that called it unguarded.
+        """
+        monkeypatch.setattr(sys, "version_info", (3, 13, 0))
+        monkeypatch.delattr(torch.jit, "script", raising=False)
+
+        assert script_or_eager(batch_dice_loss) is batch_dice_loss
+
+
+class TestTorchScriptHelpers:
+    """torchscript_trace and torchscript_freeze find the tracer wherever the installed torch keeps it."""
+
+    def test_uses_private_tracer_and_freezer_without_public_names(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A traced and frozen module still matches eager output when ``torch.jit`` has no ``trace`` or ``freeze``.
+
+        This is the PyTorch 2.16 layout; older torch keeps both implementations in the same private modules.
+        """
+        monkeypatch.delattr(torch.jit, "trace", raising=False)
+        monkeypatch.delattr(torch.jit, "freeze", raising=False)
+        module = torch.nn.Linear(3, 2).eval()
+        value = torch.ones(1, 3)
+
+        frozen = torchscript_freeze(torchscript_trace(module, value))
+
+        torch.testing.assert_close(frozen(value), module(value))
 
 
 class TestPublicSurface:
