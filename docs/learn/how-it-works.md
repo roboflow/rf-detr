@@ -265,7 +265,7 @@ model = RFDETRKeypointPreview()
 key_points = model.predict("/path/to/people.jpg", threshold=0.5)
 key_points.xy  # (N, 17, 2) pixel coordinates, one row per person
 key_points.keypoint_confidence  # (N, 17) probability that each point is findable
-key_points.data["covariance"]  # (N, 17, 2, 2) covariance per unit of normalized box area
+key_points.data["covariance"]  # (N, 17, 2, 2) per unit of normalized box area
 ```
 
 For an error covariance in pixel coordinates, multiply each matrix by the person's box area divided by the image area.
