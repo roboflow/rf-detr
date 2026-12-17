@@ -49,6 +49,9 @@ def one_hot_top_rows(scores: Tensor, k: int) -> Callable[[Tensor], Tensor]:
     token count. A row that is not selected multiplies by 0, so the selected rows are exact only when every row is
     finite: ``0 * inf`` is NaN.
 
+    ``P`` comes from an equality test, not from ``relu(1 - |rank_i - r|)``. The Neural Engine compiler joins a
+    subtraction and the activation after it into one step, and that step returns wrong values on some chips.
+
     Preconditions, which the graph does not check at run time: every score is finite and not NaN, and
     ``k <= tokens``. A NaN score compares false with everything, so it takes rank 0 and its row is added to the best
     row. ``k > tokens`` would select all-zero rows, so it is refused here, like ``torch.topk`` refuses it.
@@ -76,7 +79,7 @@ def one_hot_top_rows(scores: Tensor, k: int) -> Callable[[Tensor], Tensor]:
     beats = (score_j > score_i).to(scores.dtype) + (score_j == score_i).to(scores.dtype) * lower_index
     rank = beats.sum(dim=-1)
     positions = torch.arange(k, dtype=scores.dtype, device=scores.device)[:, None]
-    one_hot = torch.relu(1 - (rank[..., None, :] - positions).abs())  # (batch, k, tokens)
+    one_hot = (rank[..., None, :] == positions).to(scores.dtype)  # (batch, k, tokens)
     return lambda rows: torch.matmul(one_hot.to(rows.dtype), rows)
 
 

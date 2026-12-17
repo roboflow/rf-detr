@@ -23,12 +23,14 @@ from rfdetr.export.imports import (
     _IS_ONNXRUNTIME_INSTALLED,
     _IS_OPENVINO_INSTALLED,
 )
+from rfdetr.platform import _IS_RFDETR_PLUS_AVAILABLE
 from rfdetr.utilities.imports import (
     _IS_ALBUMENTATIONS_INSTALLED,
     _IS_FASTER_COCO_EVAL_INSTALLED,
     _IS_HOTCOCO_INSTALLED,
     _IS_HUGGINGFACE_HUB_INSTALLED,
     _IS_KORNIA_INSTALLED,
+    _IS_OPENCV_INSTALLED,
     _IS_PEFT_INSTALLED,
     _IS_PYCOCOTOOLS_INSTALLED,
     _IS_SAFETENSORS_INSTALLED,
@@ -77,6 +79,11 @@ _requires_safetensors = pytest.mark.skipif(
 #: Skip a test node that applies LoRA adapters, which need the optional ``peft`` package (``rfdetr[lora]``).
 _requires_peft = pytest.mark.skipif(not _IS_PEFT_INSTALLED, reason="peft not installed; `pip install rfdetr[lora]`")
 
+#: Skip a test node that needs the ``rfdetr_plus`` package (the ``plus`` extra).
+_requires_rfdetr_plus = pytest.mark.skipif(
+    not _IS_RFDETR_PLUS_AVAILABLE, reason="rfdetr_plus not installed; `pip install rfdetr[plus]`"
+)
+
 #: Skip a test node that needs the ``onnx`` package (graph construction, export, checker).
 _requires_onnx = pytest.mark.skipif(not _IS_ONNX_INSTALLED, reason="onnx not installed; skip ONNX tests")
 
@@ -123,6 +130,9 @@ _requires_albumentations = pytest.mark.skipif(not _IS_ALBUMENTATIONS_INSTALLED, 
 
 #: Skip a test node that needs ``kornia`` (the ``augment`` extra).
 _requires_kornia = pytest.mark.skipif(not _IS_KORNIA_INSTALLED, reason="kornia not installed")
+
+#: Skip a test node that needs OpenCV (``cv2``, the ``stream`` extra).
+_requires_opencv = pytest.mark.skipif(not _IS_OPENCV_INSTALLED, reason="opencv not installed")
 
 #: Skip a test node that decodes JPEG files through ``simplejpeg`` (the ``train`` extra); Pillow decodes without it.
 _requires_simplejpeg = pytest.mark.skipif(not _IS_SIMPLEJPEG_INSTALLED, reason="simplejpeg is not installed")

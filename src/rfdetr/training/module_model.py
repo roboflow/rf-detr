@@ -656,6 +656,8 @@ class RFDETRModelModule(LightningModule):
             return "keypoint training is not supported"
         if model_config.gradient_checkpointing:
             return "gradient checkpointing is not supported"
+        if train_config.batch_size == "auto":
+            return "distributed automatic batch sizing is unresolved during model construction"
         if int(train_config.grad_accum_steps) > 1:
             return f"gradient accumulation (grad_accum_steps={train_config.grad_accum_steps}) is not supported"
         devices = train_config.devices

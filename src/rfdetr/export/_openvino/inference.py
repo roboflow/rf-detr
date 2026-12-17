@@ -161,12 +161,12 @@ class OpenVINOInference:
 
     # Deprecate __init__ rather than the class: deprecated_class returns a proxy, and callers using
     # OpenVINOInference.__new__(OpenVINOInference) need the real class.
-    @deprecated(  # type: ignore[untyped-decorator]  # pyDeprecate types its wrapper as Callable[..., Any]
+    @deprecated(
         target=TargetMode.NOTIFY,
         deprecated_in="1.12.0",
         remove_in="1.15.0",
         num_warns=-1,
-        template_mgs=_OPENVINO_INFERENCE_DEPRECATION,
+        message_template=_OPENVINO_INFERENCE_DEPRECATION,
     )
     def __init__(
         self,

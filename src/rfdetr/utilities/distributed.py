@@ -110,6 +110,43 @@ def _is_launcher_main_process() -> bool:
     )
 
 
+#: Environment variables in which a launcher gives a process its index among the processes of its node, in the order
+#: Lightning's cluster environments read them: ``LOCAL_RANK`` from ``torchrun`` and Lightning's own subprocess launcher,
+#: ``SLURM_LOCALID`` from ``srun``, ``JSM_NAMESPACE_LOCAL_RANK`` from LSF's ``jsrun``, and Open MPI's
+#: ``OMPI_COMM_WORLD_LOCAL_RANK``, which Lightning's ``MPIEnvironment`` derives through ``mpi4py``.
+_LOCAL_RANK_ENV_VARS = ("LOCAL_RANK", "SLURM_LOCALID", "JSM_NAMESPACE_LOCAL_RANK", "OMPI_COMM_WORLD_LOCAL_RANK")
+
+
+def _launcher_local_rank() -> int:
+    """Return this process's index among the processes of its node, as the process launcher set it.
+
+    The counterpart to :func:`_is_launcher_main_process` for the node-local rank, for code that runs before
+    ``torch.distributed`` is initialized. Lightning trains each process on the entry of the run's ``devices`` at this
+    index. A process without any of these variables is the only one, or the parent process of Lightning's subprocess
+    launcher, which the launcher keeps as local rank 0.
+
+    Returns:
+        The node-local rank, 0 when no launcher variable is set.
+
+    Examples:
+        >>> from unittest.mock import patch
+        >>> with patch.dict("os.environ", {"LOCAL_RANK": "1"}):
+        ...     _launcher_local_rank()
+        1
+        >>> with patch.dict("os.environ", {"SLURM_LOCALID": "2"}, clear=True):
+        ...     _launcher_local_rank()
+        2
+        >>> with patch.dict("os.environ", {}, clear=True):
+        ...     _launcher_local_rank()
+        0
+    """
+    for name in _LOCAL_RANK_ENV_VARS:
+        value = os.environ.get(name, "").strip()
+        if value.isdigit():
+            return int(value)
+    return 0
+
+
 def save_on_master(obj: Any, f: Any, *args: Any, **kwargs: Any) -> None:
     """Save *obj* to *f* only on the main process (rank 0).
 

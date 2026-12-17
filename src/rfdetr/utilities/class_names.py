@@ -44,7 +44,10 @@ def class_id_to_name(
     """Map model class IDs to names for COCO, keypoint, and regular models.
 
     Args:
-        class_names: Names for active classes in model order.
+        class_names: Names for active classes in model order. A background-first keypoint schema also takes one name per
+            slot, as training without ``class_names`` stores them, ``""`` for a slot no category uses. That holds too
+            for ``num_classes`` names on a head with more slots than the schema lists, unless they are the default COCO
+            names.
         num_classes: Number of logit slots in the model.
         num_keypoints_per_class: Keypoint counts for each model slot.
 
@@ -56,6 +59,8 @@ def class_id_to_name(
         {0: 'cat', 1: 'dog'}
         >>> class_id_to_name(["person"], 2, [0, 17])
         {1: 'person'}
+        >>> class_id_to_name(["", "person"], 2, [0, 17])
+        {0: '', 1: 'person'}
         >>> class_id_to_name(COCO_CLASS_NAMES, 90, [])[18]
         'dog'
     """
@@ -65,7 +70,12 @@ def class_id_to_name(
             for index, category_id in enumerate(COCO_CLASSES)
             if index < len(class_names)
         }
-    if _is_bg_first_schema(num_keypoints_per_class):
+    # A list as long as the schema, or as a head wider than it, names every slot, the background one included. The
+    # default COCO names do not: they stand in for a model that stores none, and "person" belongs to the keypoint slot.
+    names_every_slot = len(class_names) == len(num_keypoints_per_class) or (
+        len(class_names) == num_classes > len(num_keypoints_per_class) and class_names != COCO_CLASS_NAMES
+    )
+    if _is_bg_first_schema(num_keypoints_per_class) and not names_every_slot:
         active_slots = [slot for slot, count in enumerate(num_keypoints_per_class) if count > 0]
         return {slot: class_names[index] for index, slot in enumerate(active_slots) if index < len(class_names)}
     return dict(enumerate(class_names))

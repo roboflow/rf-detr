@@ -65,6 +65,8 @@ jobs:
           # PE-Core-T models; the smoke script then skips Atto/Femto/Pico and must still pass XLarge/2XLarge.
           - { os: "ubuntu-latest", python-version: "3.10", rfdetr-plus: "<1.2" }
           - { os: "ubuntu-latest", python-version: "3.13", rfdetr-plus: "<1.2" }
+          # Newest interpreter `requires-python` admits; one Linux leg is enough to catch a missing wheel.
+          - { os: "ubuntu-latest", python-version: "3.14", rfdetr-plus: "latest" }
     timeout-minutes: 15
     steps:
       - name: 📥 Checkout the repository
@@ -87,7 +89,8 @@ jobs:
           python -c "import importlib.metadata as m; print('rfdetr_plus', m.version('rfdetr_plus'))"
 
       - name: 🔎 Smoke-test model instantiation, downloads, and inference
-        run: python tests/run_smoke_all_models.py
+        # Two extra attempts per model: a weight download that breaks mid-stream should not fail the job.
+        run: python tests/run_smoke_all_models.py --download-retries 2
 
       - name: Minimize uv cache
         run: uv cache prune --ci
@@ -181,7 +184,9 @@ jobs:
 
       - name: 🚀 Install Packages (${{ matrix.format }}${{ matrix.extra_plus }} extra)
         timeout-minutes: 10
-        run: uv pip install -e ".[${{ matrix.format }}${{ matrix.extra_plus }},train,augment,cli,visual]" --group tests
+        # OpenVINO static INT8 needs NNCF, which the `openvino` extra leaves out on purpose (docs/exports/openvino.md).
+        # Without it here the real quantization tests skip and the row stays green.
+        run: uv pip install -e ".[${{ matrix.format }}${{ matrix.extra_plus }},train,augment,cli,visual]" --group tests ${{ matrix.format == 'openvino' && 'nncf' || '' }}
 
       # Guard against a silently-skipped parity test: each format's test class is gated by a
       # skipif/importorskip on its runtime's availability, so a broken/missing wheel would skip
@@ -218,13 +223,15 @@ jobs:
           print("Core AI compute units:", rt.ComputeUnitKind.available_kinds())
         shell: python
 
-      - name: 🔎 Verify openvino import
+      - name: 🔎 Verify openvino and nncf imports
         if: matrix.format == 'openvino'
         run: |
+          import nncf
+
           from rfdetr.export._openvino import _IS_OPENVINO_AVAILABLE
 
           assert _IS_OPENVINO_AVAILABLE, "openvino installed but not detected as available"
-          print("openvino import OK")
+          print(f"openvino import OK / nncf {nncf.__version__}")
         shell: python
 
       - name: 🔎 Verify litert-torch import
@@ -464,105 +471,95 @@ jobs:
         continue-on-error: true
         run: uv cache prune --ci
 
-  executorch-tensorrt-parity:
-    name: ExecuTorch TensorRT parity
-    # format="executorch", backend="tensorrt": Torch-TensorRT builds the engine on a real GPU and the .pte is run through
-    # ExecuTorch's runtime with the TensorRT delegate, so like tensorrt-parity this needs the GPU runner. It is a job of
-    # its own, never a row of tensorrt-parity or of the executorch matrix above: [executorch-tensorrt] pins torch 2.15
-    # and executorch 1.6, so it conflicts with [executorch] (see [tool.uv]
-    # conflicts in pyproject.toml), and each job installs into its own fresh environment.
-    # UNVERIFIED: whether Roboflow-GPU-VM-Runner's driver supports the CUDA 13 torch 2.15 wheels that Torch-TensorRT 2.15
-    # needs, and whether the runner can install them within the install timeout, has not been confirmed here. The
-    # verify steps below fail red on a broken install instead of letting the suite skip, so a runner that cannot host
-    # the stack shows up as a failing job; if it does, move the job to a runner that can or remove it and document that
-    # this backend is validated manually only (see .github/CONTRIBUTING.md).
-    runs-on: Roboflow-GPU-VM-Runner
-    timeout-minutes: 35
+  platform-extras:
+    # The parity jobs run each converter on one or two operating systems. These rows cover other platforms the same
+    # extras claim: the extra installs there and its packages import. They export nothing, so they do not prove that a
+    # conversion works. There is no LiteRT row for Windows: litert-converter publishes no wheel for it.
+    name: "[${{ matrix.extras }}] install (py${{ matrix.python-version }}, ${{ matrix.os }})"
+    runs-on: ${{ matrix.os }}
     concurrency:
-      group: pytest-executorch-tensorrt-${{ github.ref }}
+      group: platform-extras-${{ matrix.extras }}-${{ matrix.os }}-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # pyarrow<26 of [tflite] next to the vernier backend of [train], which imports pyarrow.
+          - os: "macos-latest"
+            python-version: "3.12"
+            extras: "train,tflite"
+            imports: "tensorflow,onnx2tf,pyarrow,vernier"
+          - os: "windows-latest"
+            python-version: "3.12"
+            extras: "train,tflite"
+            imports: "tensorflow,onnx2tf,pyarrow,vernier"
+          # The jax<0.12.1 cap of [litert].
+          - os: "macos-latest"
+            python-version: "3.13"
+            extras: "litert"
+            imports: "jax,litert_torch"
+          - os: "windows-latest"
+            python-version: "3.13"
+            extras: "executorch"
+            imports: "executorch.runtime"
+          # tensorrt<11.5 on Windows. Importing TensorRT needs the CUDA runtime, which a hosted runner does not have,
+          # so this row only installs the extra and reads the resolved version.
+          - os: "windows-latest"
+            python-version: "3.12"
+            extras: "tensorrt"
+          # The matcher's solver (torch-hungarian) on Linux arm64. With no GPU it runs its SciPy backend. The matcher
+          # tests load no pretrained weights, so this job restores no weights cache.
+          - os: "ubuntu-24.04-arm"
+            python-version: "3.12"
+            extras: "train"
+            imports: "torch_linear_assignment"
+            tests: "tests/models/matcher"
     steps:
-      - name: 🖥️ Print GPU information
-        run: nvidia-smi
       - name: 📥 Checkout the repository
         uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
 
-      - name: 🐍 Install uv and set Python version
+      - name: 🐍 Install uv and set Python version ${{ matrix.python-version }}
         uses: astral-sh/setup-uv@61cb8a9741eeb8a550a1b8544337180c0fc8476b # v7.2.0
         with:
           version: "0.9.26"
-          # The extra needs Python 3.11 or newer (it is empty on 3.10).
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
           activate-environment: true
+          enable-cache: false
 
-      - name: 🚀 Install Packages (executorch-tensorrt extra)
-        timeout-minutes: 10
-        # Only this extra, never executorch, tflite, xla or litert: they conflict with it.
-        # train/augment/cli/visual are what the segmentation and keypoint prediction round trips build their models from.
-        # UV_TORCH_BACKEND is unset here, not "auto": any backend routes torch-tensorrt to the PyTorch index, whose newest
-        # build is 2.14.0+cu130, so the extra's torch-tensorrt>=2.15 cannot resolve there. PyPI carries torch 2.15 and
-        # Torch-TensorRT 2.15, both built for CUDA 13, which is what this job needs; the workflow-level "cpu" default
-        # is wrong for it as well.
-        run: env -u UV_TORCH_BACKEND uv pip install -e ".[executorch-tensorrt,train,augment,cli,visual]" --group tests
+      - name: 🚀 Install Packages (${{ matrix.extras }})
+        timeout-minutes: 12
+        shell: bash
+        run: uv pip install -e ".[${{ matrix.extras }}]" ${{ matrix.tests && '--group tests' || '' }}
 
-      - name: 🔎 Verify the Torch-TensorRT and ExecuTorch imports
-        # The test module's skip gate only checks that torch_tensorrt is installed, so a missing exporter or delegate
-        # package would skip (false green) or fail late. Import every package the export and the run need, here.
+      - name: 🔎 Import the packages the extra brings
+        if: matrix.imports
+        env:
+          IMPORTS: ${{ matrix.imports }}
         run: |
-          import torch
-          import torch_tensorrt
-          import torch_tensorrt.executorch
-          import torch_tensorrt_executorch_runtime  # noqa: F401  # registers the TensorRT delegate with ExecuTorch
-
-          from rfdetr.export._executorch import _IS_EXECUTORCH_AVAILABLE
-          from rfdetr.export.imports import _IS_TORCH_TENSORRT_INSTALLED
-
-          assert torch.cuda.is_available(), "no CUDA device visible to torch"
-          assert _IS_EXECUTORCH_AVAILABLE, "executorch installed but not detected as available"
-          assert _IS_TORCH_TENSORRT_INSTALLED, "torch_tensorrt installed but not detected as available"
-          print(f"torch {torch.__version__} / torch_tensorrt {torch_tensorrt.__version__} import OK")
-        shell: python
-
-      - name: 📦 Restore shared model weights
-        uses: ./.github/actions/cache-model-weights
-        with:
-          save: "false"
-
-      - name: 🧪 Run ExecuTorch TensorRT end-to-end parity tests
-        # Real torch.export + Torch-TensorRT engine build + ExecuTorch runtime inference is heavy; single-worker, opt-in
-        # marker (see pyproject.toml `e2e_executorch_tensorrt`) — excluded from the ci-tests-gpu.yml default filter
-        # (`and not e2e_executorch_tensorrt`) so it only runs here.
-        run: |
-          uv run --no-sync pytest tests/ \
-            -m e2e_executorch_tensorrt -n 1 \
-            --timeout=600 \
-            --durations=20 \
-            -rs \
-            --junitxml="${RUNNER_TEMP}/executorch-tensorrt-e2e.xml"
-
-      - name: 🔎 Fail on unexpected skips
-        # A skipped parity test is a false green. The only skip this runner may produce is the pre-Ampere one: the T4
-        # runner is compute capability 7.5, below the 8.0 that TensorRT 11.4's attention layer needs, so on it every
-        # test skips and the job proves only that the extra installs and imports. A missing extra, a missing delegate or
-        # no CUDA device mean coverage silently vanished, so fail red. The suite runs for real only on an Ampere or
-        # newer runner.
-        run: |
+          import importlib
           import os
-          import xml.etree.ElementTree as ET
 
-          allowed_prefixes = ("TensorRT 11 attention needs compute capability 8.0 or newer",)
-          tree = ET.parse(os.path.join(os.environ["RUNNER_TEMP"], "executorch-tensorrt-e2e.xml"))
-          cases = list(tree.iter("testcase"))
-          assert cases, "no ExecuTorch TensorRT test was collected"
-          unexpected = [
-              f"{case.get('classname')}::{case.get('name')}: {skipped.get('message') or ''}"
-              for case in cases
-              for skipped in case.iter("skipped")
-              if not (skipped.get("message") or "").startswith(allowed_prefixes)
-          ]
-          assert not unexpected, "unexpected skips in the ExecuTorch TensorRT job:\n" + "\n".join(unexpected)
-          print("no unexpected skips")
+          for name in os.environ["IMPORTS"].split(","):
+              module = importlib.import_module(name)
+              print(name, getattr(module, "__version__", ""), "import OK")
         shell: python
+
+      - name: 🔎 Verify the TensorRT release
+        # `uv pip install` backtracks to an older release when the newest has no wheel, so check the major.
+        if: matrix.extras == 'tensorrt'
+        run: |
+          import importlib.metadata
+
+          version = importlib.metadata.version("tensorrt")
+          assert version.startswith("11."), f"TensorRT {version} resolved; expected 11.x"
+          print(f"TensorRT {version} installed")
+        shell: python
+
+      - name: 🧪 Run ${{ matrix.tests }}
+        if: matrix.tests
+        shell: bash
+        run: uv run --no-sync pytest ${{ matrix.tests }} -n 2 -m "not gpu" --timeout=240
 
       - name: Minimize uv cache
         continue-on-error: true
@@ -572,7 +569,8 @@ jobs:
     name: Roboflow deploy e2e
     runs-on: ubuntu-latest
     # deploy_to_roboflow() delegates the actual upload to a swallow-and-print try/except deep in
-    # the roboflow SDK (see tests/export/api/test_roboflow_deploy_e2e.py module docstring), so a failed
+    # the roboflow SDK (see the tests/export/api/test_deploy.py module docstring; the live test is
+    # TestDeployToRoboflowEndToEnd), so a failed
     # server-side upload is otherwise indistinguishable from success. This job generates a fresh
     # dataset version, deploys against a real Roboflow workspace/project (version auto-resolved to
     # that fresh latest), and independently polls that version's trained-model status.

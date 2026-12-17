@@ -49,7 +49,13 @@ from rfdetr.datasets.io_utils import (
     decode_pil_image,
     read_image_or_substitute,
 )
-from rfdetr.datasets.kornia_transforms import is_gpu_postprocess, resolve_backend_for_build
+from rfdetr.datasets.kornia_transforms import (
+    KorniaPreResize,
+    _pixel_affine_requires_albumentations,
+    is_gpu_postprocess,
+    resolve_backend_for_build,
+    split_aug_config_for_gpu,
+)
 from rfdetr.datasets.transforms import AlbumentationsWrapper, Normalize
 from rfdetr.utilities.logger import get_logger
 from rfdetr.utilities.shapes import as_pair
@@ -752,8 +758,10 @@ class CocoDetection(torchvision.datasets.CocoDetection):  # type: ignore[misc]
         skip_unreadable: If ``True``, a failed image read is retried, and an image that stays unreadable is replaced
             by the next readable sample, image and annotations together, with an error naming the file logged (see
             :func:`~rfdetr.datasets.io_utils.read_image_or_substitute`).  ``False`` (the default) raises the decoder's
-            ``OSError`` on the first failed read.  Meant for training splits only: a substituted sample is a
-            duplicate, which would distort evaluation.
+            ``OSError`` on the first failed read.  Only an ``OSError`` counts as unreadable: an image above the pixel
+            limit (``PIL.Image.DecompressionBombError``) or one that cannot supply ``num_channels`` channels
+            (``ValueError``) ends the run with or without this option.  Meant for training splits only: a substituted
+            sample is a duplicate, which would distort evaluation.
     """
 
     def __init__(
@@ -862,13 +870,16 @@ class CocoDetection(torchvision.datasets.CocoDetection):  # type: ignore[misc]
             image_id = self.ids[idx]
             img, (x_scale, y_scale) = self._decode_image(image_id)
         annotations = self._load_target(image_id)
-        if (x_scale, y_scale) != (1.0, 1.0):
-            annotations = [scale_coco_annotation(annotation, x_scale, y_scale) for annotation in annotations]
         if not self._warned_stored_frame_labels:
             path = self._image_path(image_id)
+            # Checked at full resolution, where the boxes were drawn: a draft rounds each axis up on its own, which can
+            # push a box on the stored edge past what the turned frame allows once it is scaled.
+            full_size = (round(img.width / x_scale), round(img.height / y_scale))
             self._warned_stored_frame_labels = _warn_if_labels_follow_stored_pixels(
-                path, annotations, img.size, label=str(path), max_image_pixels=self._max_image_pixels
+                path, annotations, full_size, label=str(path), max_image_pixels=self._max_image_pixels
             )
+        if (x_scale, y_scale) != (1.0, 1.0):
+            annotations = [scale_coco_annotation(annotation, x_scale, y_scale) for annotation in annotations]
         target = {"image_id": image_id, "annotations": annotations}
         img, target = self.prepare(img, target)
         if self._transforms is not None:
@@ -1163,6 +1174,7 @@ def _build_train_resize_transforms(
     square: bool,
     max_size: Optional[int] = None,
     scale_jitter: bool = True,
+    recompute_boxes_from_masks: bool = True,
 ) -> Compose | RandomChoice | RandomResize | RandomSelect:
     """Build the default torchvision-native training resize pipeline.
 
@@ -1174,6 +1186,7 @@ def _build_train_resize_transforms(
         scale_jitter: If ``True`` (default), randomly picks between a direct resize
             (Option A) and a resize → crop → resize sequence (Option B). If ``False``,
             only Option A is used — no random crop.
+        recompute_boxes_from_masks: Use tight mask bounds after the crop.
 
     Returns:
         Random two-branch resize transform matching the historical DETR-style pipeline,
@@ -1188,7 +1201,10 @@ def _build_train_resize_transforms(
             [
                 RandomResize([400, 500, 600]),
                 RandomChoice(
-                    [RandomSizedCrop((384, 600), pair) for pair in pairs],
+                    [
+                        RandomSizedCrop((384, 600), pair, recompute_boxes_from_masks=recompute_boxes_from_masks)
+                        for pair in pairs
+                    ],
                 ),
             ]
         )
@@ -1208,10 +1224,62 @@ def _build_train_resize_transforms(
     resize_b = Compose(
         [
             RandomResize([400, 500, 600]),
-            RandomChoice([RandomSizedCrop((384, 600), (scale, scale)) for scale in capped_scales]),
+            RandomChoice(
+                [
+                    RandomSizedCrop((384, 600), (scale, scale), recompute_boxes_from_masks=recompute_boxes_from_masks)
+                    for scale in capped_scales
+                ]
+            ),
         ]
     )
     return RandomSelect(resize, resize_b)
+
+
+def _pad_small_crops(transform: Any) -> Any:
+    """Pad only when a fixed-size Albumentations crop is selected and the image is too small."""
+    children = getattr(transform, "transforms", None)
+    if children is not None:
+        transform.transforms = [_pad_small_crops(child) for child in children]
+        return transform
+
+    name = type(transform).__name__
+    if name in {"RandomCrop", "CenterCrop", "CropNonEmptyMaskIfExists"}:
+        height, width = transform.height, transform.width
+    elif name == "Crop":
+        height, width = transform.y_max, transform.x_max
+    elif name == "RandomSizedCrop":
+        height = transform.min_max_height[1]
+        width = int(height * transform.w2h_ratio)
+    else:
+        return transform
+    if getattr(transform, "pad_if_needed", False):
+        return transform
+
+    # A container shares the crop's probability so padding is skipped whenever the crop is skipped.
+    import albumentations as alb
+
+    probability = transform.p
+    transform.p = 1.0
+    return alb.Sequential(
+        [alb.PadIfNeeded(min_height=height, min_width=width, border_mode=0, p=1.0), transform], p=probability
+    )
+
+
+def _requires_source_geometry(transform: Any) -> bool:
+    """Detect rotation or perspective inside an Albumentations container."""
+    children = getattr(transform, "transforms", None)
+    if children is not None:
+        return any(_requires_source_geometry(child) for child in children)
+    return type(transform).__name__ in {
+        "Rotate",
+        "SafeRotate",
+        "RandomRotate90",
+        "D4",
+        "SquareSymmetry",
+        "ShiftScaleRotate",
+        "Affine",
+        "Perspective",
+    }
 
 
 def _build_albumentations_pipeline(
@@ -1232,7 +1300,8 @@ def _build_albumentations_pipeline(
         resolution: Target resolution: a side length, or ``(height, width)``.
         scales: Candidate train resize scales.
         square: Whether to resize to exactly the target resolution instead of preserving the aspect ratio.
-        aug_config: Custom Albumentations config.
+        aug_config: Custom Albumentations config. The ordered prefix through the last source-geometry transform runs
+            before resizing; earlier fixed-size crops pad images that are too small.
         scale_jitter: If ``True`` (default), the training resize pipeline randomly picks between
             a direct resize (Option A) and a resize → crop → resize sequence (Option B). Set to
             ``False`` to use Option A only — no random crop.
@@ -1255,13 +1324,29 @@ def _build_albumentations_pipeline(
                 scale_jitter=scale_jitter,
             )
         )
-        pipeline: list[Any] = [*resize_wrappers]
+        pipeline: list[Any] = []
         if not gpu_postprocess:
             aug_wrappers = AlbumentationsWrapper.from_config(
                 aug_config if aug_config is not None else AUG_CONFIG,
                 keypoint_flip_pairs=keypoint_flip_pairs,
             )
-            pipeline += [*aug_wrappers]
+            # Keep configured order through the final source-geometry transform; later transforms retain their
+            # original post-resize pixel scale and crop dimensions.
+            split = max(
+                (
+                    index + 1
+                    for index, wrapper in enumerate(aug_wrappers)
+                    if _requires_source_geometry(wrapper.transform)
+                ),
+                default=0,
+            )
+            for wrapper in aug_wrappers[:split]:
+                wrapper.transform = _pad_small_crops(wrapper.transform)
+            pipeline += aug_wrappers[:split]
+            pipeline += resize_wrappers
+            pipeline += aug_wrappers[split:]
+        else:
+            pipeline += resize_wrappers
         pipeline += [to_image, to_float]
         if not gpu_postprocess:
             pipeline += [normalize]
@@ -1293,6 +1378,7 @@ def _build_torchvision_pipeline(
     scale_jitter: bool = True,
     gpu_postprocess: bool,
     keypoint_flip_pairs: Optional[List[int]],
+    pre_resize_aug_config: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> Compose:
     """Build the default torchvision-native transform pipeline.
 
@@ -1307,6 +1393,7 @@ def _build_torchvision_pipeline(
             ``False`` to use Option A only — no random crop.
         gpu_postprocess: Whether GPU augmentation/normalization will run later.
         keypoint_flip_pairs: Keypoint left/right swap pairs.
+        pre_resize_aug_config: Kornia augmentation prefix to apply on the CPU before resizing, on the train split only.
 
     Returns:
         Transform pipeline.
@@ -1329,14 +1416,41 @@ def _build_torchvision_pipeline(
                 UserWarning,
                 stacklevel=4,
             )
-        pipeline: list[Any] = [
+        pipeline: list[Any] = []
+        if pre_resize_aug_config:
+            # Keep Kornia semantics unless the pixel-affine options need Albumentations' richer implementation.
+            if _pixel_affine_requires_albumentations(pre_resize_aug_config):
+                entries = list(pre_resize_aug_config.items())
+                affine_index = next(index for index, (name, _) in enumerate(entries) if name == "Affine")
+                before = dict(entries[:affine_index])
+                after = dict(entries[affine_index + 1 :])
+                affine = dict(entries[affine_index][1])
+                if before:
+                    pipeline.append(KorniaPreResize(before, resolution, keypoint_flip_pairs))
+                    # Albumentations uses byte-scale fill on PIL input but receives floats after Kornia.
+                    if "fill" in affine:
+                        fill = affine["fill"]
+                        affine["fill"] = (
+                            tuple(value / 255 for value in fill) if isinstance(fill, (list, tuple)) else fill / 255
+                        )
+                pipeline += AlbumentationsWrapper.from_config(
+                    {"Affine": affine}, keypoint_flip_pairs=keypoint_flip_pairs, strict=True
+                )
+                if after:
+                    pipeline.append(KorniaPreResize(after, resolution, keypoint_flip_pairs))
+            else:
+                pipeline.append(KorniaPreResize(pre_resize_aug_config, resolution, keypoint_flip_pairs))
+        # Kornia derives tight boxes after augmentation. Keep the clipped fallback in case the CPU resize
+        # removes the remaining mask pixels before Kornia sees them.
+        pipeline.append(
             _build_train_resize_transforms(
                 scales,
                 square=square,
                 max_size=None if square else _COCO_MAX_SIZE,
                 scale_jitter=scale_jitter,
+                recompute_boxes_from_masks=not gpu_postprocess,
             )
-        ]
+        )
         if aug_config is None and not gpu_postprocess:
             if keypoint_flip_pairs is not None and not keypoint_flip_pairs:
                 # Keypoint pipeline with no flip pairs defined: mirror the Albumentations path's
@@ -1371,6 +1485,12 @@ def _route_transforms(
 ) -> Compose:
     """Route transform construction to Albumentations or torchvision backend.
 
+    On the Kornia GPU path (``gpu_postprocess=True``) the geometric ``aug_config`` entries run on the CPU before
+    the resize — applying them on the GPU after the square resize would produce shapes no camera produces
+    (roboflow/rf-detr#1769) — while the remaining entries run on the GPU pipeline built by
+    :meth:`rfdetr.training.module_data.RFDETRDataModule._setup_kornia_pipeline` from the same split (see
+    :func:`rfdetr.datasets.kornia_transforms.split_aug_config_for_gpu`).
+
     Args:
         image_set: Dataset split name.
         resolution: Target resolution in pixels: a side length, or ``(height, width)``.
@@ -1396,6 +1516,19 @@ def _route_transforms(
             scale_jitter=scale_jitter,
             gpu_postprocess=gpu_postprocess,
             keypoint_flip_pairs=keypoint_flip_pairs,
+        )
+    if image_set == "train" and gpu_postprocess and aug_config is not None and aug_config != {}:
+        pre_resize_aug_config, _gpu_aug_config = split_aug_config_for_gpu(aug_config)
+        return _build_torchvision_pipeline(
+            image_set,
+            resolution,
+            scales,
+            square=square,
+            aug_config=aug_config,
+            scale_jitter=scale_jitter,
+            gpu_postprocess=gpu_postprocess,
+            keypoint_flip_pairs=keypoint_flip_pairs,
+            pre_resize_aug_config=pre_resize_aug_config or None,
         )
     return _build_torchvision_pipeline(
         image_set,
@@ -1429,9 +1562,10 @@ def make_coco_transforms(
     statistics. Non-empty custom ``aug_config`` values continue to use the optional Albumentations path.
 
     For the ``"train"`` split the pipeline uses a two-branch ``OneOf`` between a direct resize and a resize →
-    random-crop → resize sequence (built via :func:`_build_train_resize_config`), followed by the
-    augmentation stack and normalisation.  For ``"val"``, ``"test"``, and ``"val_speed"`` only resize
-    and normalisation are applied — no augmentation.
+    random-crop → resize sequence (built via :func:`_build_train_resize_config`). The augmentation prefix through the
+    last source-geometry transform runs before that resize; remaining transforms run afterward. Fixed-size crops in
+    the prefix pad small images before cropping. Normalisation comes last.
+    For ``"val"``, ``"test"``, and ``"val_speed"`` only resize and normalisation are applied — no augmentation.
 
     When *gpu_postprocess* is ``True``, both the Albumentations augmentation wrappers and the ``Normalize`` step are
     omitted from the ``"train"`` pipeline. The ``RFDETRDataModule`` then applies
@@ -1475,7 +1609,10 @@ def make_coco_transforms(
             image borders stay intact.
         gpu_postprocess: When ``True``, skip CPU augmentation and
             ``Normalize`` from the CPU pipeline.  The ``RFDETRDataModule`` then applies both augmentation and
-            normalization on the GPU in ``on_after_batch_transfer``.  Has no effect on val/test splits.
+            normalization on the GPU in ``on_after_batch_transfer`` — except the geometric ``aug_config`` entries
+            (rotation, shear, perspective), which run on the CPU before the resize instead, since applying them on
+            the GPU after the square resize would produce shapes no camera produces (roboflow/rf-detr#1769).
+            Has no effect on val/test splits.
         keypoint_flip_pairs: Keypoint left/right swap pairs, or ``None`` for a
             detection-only pipeline.  On the torchvision-native default backend
             (``aug_config=None``), an empty list disables ``RandomHorizontalFlip``
@@ -1574,7 +1711,10 @@ def make_coco_transforms_square_div_64(
             image borders stay intact.
         gpu_postprocess: When ``True``, skip Albumentations augmentation wrappers and
             ``Normalize`` from the CPU pipeline.  The ``RFDETRDataModule`` then applies both augmentation and
-            normalization on the GPU in ``on_after_batch_transfer``.  Has no effect on val/test splits.
+            normalization on the GPU in ``on_after_batch_transfer`` — except the geometric ``aug_config`` entries
+            (rotation, shear, perspective), which run on the CPU before the resize instead, since applying them on
+            the GPU after the square resize would produce shapes no camera produces (roboflow/rf-detr#1769).
+            Has no effect on val/test splits.
         keypoint_flip_pairs: Keypoint left/right swap pairs, or ``None`` for a
             detection-only pipeline.  On the torchvision-native default backend
             (``aug_config=None``), an empty list disables ``RandomHorizontalFlip``

@@ -13,7 +13,12 @@ import pytest
 import torch
 from pytorch_lightning.utilities.rank_zero import rank_zero_only
 
-from rfdetr.utilities.distributed import _is_launcher_main_process, all_gather
+from rfdetr.utilities.distributed import (
+    _LOCAL_RANK_ENV_VARS,
+    _is_launcher_main_process,
+    _launcher_local_rank,
+    all_gather,
+)
 from tests._markers import _requires_torch_xla
 
 _RANK_ENV_VARS = (
@@ -160,6 +165,36 @@ class TestIsLauncherMainProcessEnvPrecedence:
         )
 
         assert result.stdout.strip() == str(expected), result.stderr
+
+
+class TestLauncherLocalRank:
+    """_launcher_local_rank() reads the node-local rank the launcher sets, before torch.distributed exists."""
+
+    @pytest.mark.parametrize(
+        ("env_vars", "expected"),
+        [
+            pytest.param({}, 0, id="single-process"),
+            pytest.param({"LOCAL_RANK": "1"}, 1, id="torchrun-or-lightning-child"),
+            pytest.param({"SLURM_LOCALID": "2"}, 2, id="srun-task"),
+            pytest.param({"LOCAL_RANK": "1", "SLURM_LOCALID": "0"}, 1, id="torchrun-inside-one-srun-task"),
+            pytest.param({"JSM_NAMESPACE_LOCAL_RANK": "3"}, 3, id="lsf-jsrun"),
+            pytest.param({"OMPI_COMM_WORLD_LOCAL_RANK": "1"}, 1, id="open-mpi"),
+        ],
+    )
+    def test_reads_the_launcher_variable(
+        self, monkeypatch: pytest.MonkeyPatch, env_vars: dict[str, str], expected: int
+    ) -> None:
+        """Each launcher's variable gives the local rank; ``LOCAL_RANK`` wins, as Lightning's TorchElastic does.
+
+        ``torchrun`` started inside a single ``srun`` task sets ``LOCAL_RANK`` per worker while every worker shares
+        ``SLURM_LOCALID=0``, so reading SLURM's variable first would give all of them local rank 0.
+        """
+        for name in _LOCAL_RANK_ENV_VARS:
+            monkeypatch.delenv(name, raising=False)
+        for name, value in env_vars.items():
+            monkeypatch.setenv(name, value)
+
+        assert _launcher_local_rank() == expected
 
 
 class TestAllGather:

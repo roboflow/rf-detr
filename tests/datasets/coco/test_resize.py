@@ -17,7 +17,7 @@ import torch
 from PIL import Image
 
 from rfdetr.datasets._torchvision import RandomChoice, RandomResize, RandomSizedCrop
-from rfdetr.datasets.coco import _build_train_resize_config, _build_train_resize_transforms
+from rfdetr.datasets.coco import _build_torchvision_pipeline, _build_train_resize_config, _build_train_resize_transforms
 
 #: Every scale-count / squareness combination the builder distinguishes.
 _SCALE_SQUARE_CASES = [
@@ -331,6 +331,29 @@ class TestSquareCropBranchUnchanged:
 
         assert all(isinstance(crop, RandomSizedCrop) for crop in crops)
         assert [crop.size for crop in crops] == [(scale, scale) for scale in scales]
+
+
+class TestKorniaPreprocessingCrop:
+    """CPU size jitter preserves the clipped box passed to Kornia."""
+
+    @pytest.mark.parametrize("square", [True, False])
+    def test_resize_erases_mask_pixel_but_preserves_clipped_box(self, square: bool) -> None:
+        """Kornia receives the clipped box when nearest-neighbor resize removes the mask."""
+        pipeline = _build_torchvision_pipeline(
+            "train", 6, [6], square=square, aug_config={}, gpu_postprocess=True, keypoint_flip_pairs=None
+        )
+        # Select the crop stage directly so the preceding random resize cannot move the foreground pixel.
+        crop_stage = pipeline.transforms[0].transform2.transforms[1]
+        image = Image.new("RGB", (12, 12))
+        masks = torch.zeros((1, 12, 12), dtype=torch.bool)
+        masks[0, 3, 3] = True
+        target = {"boxes": torch.tensor([[2.0, 2.0, 8.0, 8.0]]), "masks": masks, "area": torch.tensor([36.0])}
+
+        _, transformed = crop_stage(image, target)
+
+        assert not transformed["masks"].any()
+        torch.testing.assert_close(transformed["boxes"], torch.tensor([[1.0, 1.0, 4.0, 4.0]]))
+        torch.testing.assert_close(transformed["area"], torch.tensor([9.0]))
 
 
 class TestDirectResizeBranch:

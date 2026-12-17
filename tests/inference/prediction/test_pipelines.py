@@ -28,6 +28,7 @@ from PIL import Image
 from pytest_mock import MockerFixture
 
 from rfdetr._prediction import core, pipelines
+from rfdetr._prediction.tta import TTAConfig
 from rfdetr.inference import RFDETRInference
 from tests._markers import _cuda_marks, _requires_cuda, _requires_mps
 from tests.inference.helpers import _DummyRFDETR, _image_dir, _source_pixels
@@ -598,6 +599,31 @@ class TestPreparedAhead:
 
         assert prepared_ahead.call_count == expected_prepared_ahead
         assert serial.call_count == 1 - expected_prepared_ahead
+
+    @pytest.mark.parametrize(
+        "tta,expected_prepared_ahead",
+        [pytest.param(TTAConfig(shift=2), 0, id="two-views"), pytest.param(TTAConfig(zoom=()), 1, id="one-view")],
+    )
+    def test_several_views_never_prepare_ahead_on_owned_cuda(
+        self, tmp_path: Path, mocker: MockerFixture, tta: TTAConfig, expected_prepared_ahead: int
+    ) -> None:
+        """An owned CUDA predictor asked for several TTA views runs each batch serially, where the views are fused.
+
+        Preparing ahead runs the forward pass itself and never reaches the multi-view path, so taking it would return
+        the plain prediction without a word. A single view still prepares ahead, so the owned CUDA route is open here.
+        The CUDA device is only reported and the prediction functions are replaced, so this checks the routing alone.
+        """
+        Image.new("RGB", (8, 6)).save(tmp_path / "a.png")
+        model = _DummyRFDETR()
+        context = dataclasses.replace(model._prediction_context(), device=torch.device("cuda"))
+        mocker.patch.object(model, "_prediction_context", return_value=context)
+        prepared_ahead = mocker.patch.object(pipelines, "_predict_prepared_ahead", return_value=iter([]))
+        serial = mocker.patch.object(pipelines, "_predict_batch", return_value=[])
+
+        RFDETRInference._from_owned_model(model).predict(tmp_path, batch=1, tta=tta)
+
+        assert prepared_ahead.call_count == expected_prepared_ahead
+        assert [call.kwargs["tta"] for call in serial.call_args_list] == [tta] * (1 - expected_prepared_ahead)
 
     @pytest.mark.gpu
     @_requires_cuda

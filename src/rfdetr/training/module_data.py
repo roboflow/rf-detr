@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 import torch
 import torch.utils.data
 from pytorch_lightning import LightningDataModule
+from pytorch_lightning.overrides.distributed import UnrepeatedDistributedSampler
 from torch.utils.data import DataLoader
 
 from rfdetr._namespace import _namespace_from_configs
@@ -564,8 +565,9 @@ class RFDETRDataModule(LightningDataModule):
         :class:`~rfdetr.datasets.multi_source.WeightedMultiSourceBatchSampler` without reimplementing
         :meth:`train_dataloader`. When this returns a sampler, ``train_dataloader`` passes it as the
         DataLoader's ``batch_sampler`` and keeps every other DataLoader kwarg from the base configuration
-        (``num_workers``, ``pin_memory``, ``persistent_workers``, ``prefetch_factor``, ``worker_init_fn``,
-        ``collate_fn``) — only the batching strategy changes. The default ``batch_size``/``shuffle``/
+        (``num_workers``, ``pin_memory``, ``persistent_workers``, ``prefetch_factor``, ``worker_init_fn``, and the
+        training ``collate_fn``, which pads targets to ``TrainConfig.pad_targets_to``) — only the batching strategy
+        changes. The default ``batch_size``/``shuffle``/
         ``drop_last``/small-dataset replacement-sampler logic and the :class:`GradAccumAlignedDataset`
         padding wrapper are all skipped in that case, since a batch sampler already fully owns which
         indices make up each batch and ``GradAccumAlignedDataset`` only pads a length that a custom batch
@@ -782,10 +784,18 @@ class RFDETRDataModule(LightningDataModule):
         if custom_batch_sampler is not None:
             self._check_custom_sampler_owns_ddp(custom_batch_sampler)
             self._warn_on_unaligned_batch_sampler(custom_batch_sampler)
+            # A resumed run starts its workers, which prefetch from the sampler, before
+            # RFDETRModelModule.on_train_epoch_start forwards the epoch, so the sampler needs it here already.
+            # ``current_epoch`` still names the last finished epoch at this point; the fit loop's processed count
+            # already names the epoch about to run.
+            set_epoch = getattr(custom_batch_sampler, "set_epoch", None)
+            if callable(set_epoch) and self.trainer is not None:
+                # Lightning annotates this tracker with the base class; the epoch tracker it builds has the count.
+                set_epoch(self.trainer.fit_loop.epoch_progress.current.processed)  # type: ignore[attr-defined]
             return DataLoader(
                 dataset,
                 batch_sampler=custom_batch_sampler,
-                collate_fn=self._collate_fn,
+                collate_fn=self._collate_fn_train,
                 num_workers=num_workers,
                 pin_memory=self._pin_memory,
                 persistent_workers=self._persistent_workers,
@@ -858,12 +868,54 @@ class RFDETRDataModule(LightningDataModule):
             worker_init_fn=_worker_init_fn,
         )
 
+    def _eval_sampler(
+        self, dataset: torch.utils.data.Dataset[Any], *, predicting: bool = False
+    ) -> torch.utils.data.Sampler[int]:
+        """Return the sampler of a validation, test or predict loader.
+
+        Lightning swaps a sequential sampler for a non-shuffling ``DistributedSampler`` under DDP, unless the Trainer
+        runs with ``use_distributed_sampler=False`` (the setting a custom training batch sampler needs). The flag is
+        Trainer-wide, so without this every rank would then evaluate the whole split, and the rank merge would count
+        each class's ground truth once per rank. This returns the sampler Lightning would have injected in that case.
+        The internal flag is read defensively, like :meth:`_check_custom_sampler_owns_ddp`: when a Lightning version no
+        longer exposes it, the sequential sampler is kept.
+
+        Args:
+            dataset: The evaluation dataset.
+            predicting: Whether the loader is for prediction. ``DistributedSampler`` repeats samples so that every rank
+                gets as many, and ``COCOEvalCallback`` drops those repeats from the metrics. Nothing drops them from
+                predictions, so prediction takes Lightning's ``UnrepeatedDistributedSampler``, whose shards may differ
+                in length by one.
+
+        Returns:
+            A non-shuffling distributed sampler that keeps every sample when the run is distributed and Lightning
+            injects no sampler, otherwise a ``SequentialSampler``.
+        """
+        trainer = self.trainer
+        sampler_kwargs = getattr(trainer, "distributed_sampler_kwargs", None) if trainer is not None else None
+        connector = getattr(trainer, "_accelerator_connector", None)
+        if (
+            isinstance(sampler_kwargs, dict)
+            and sampler_kwargs.get("num_replicas", 1) > 1
+            and getattr(connector, "use_distributed_sampler", None) is False
+        ):
+            sampler_class = UnrepeatedDistributedSampler if predicting else torch.utils.data.DistributedSampler
+            return sampler_class(
+                dataset,
+                num_replicas=sampler_kwargs["num_replicas"],
+                rank=sampler_kwargs["rank"],
+                shuffle=False,
+                drop_last=False,
+            )
+        return torch.utils.data.SequentialSampler(dataset)  # type: ignore[arg-type]
+
     def val_dataloader(self) -> DataLoader[Any]:
         """Return the validation DataLoader.
 
         Returns:
-            DataLoader for the validation dataset with sequential sampling. With ``TrainConfig.pack_targets=True``
-            (the default), its collated batches contain ``PackedTargets`` for losslessly packable target batches.
+            DataLoader for the validation dataset with sequential sampling, sharded across ranks as described in
+            :meth:`_eval_sampler`. With ``TrainConfig.pack_targets=True`` (the default), its collated batches contain
+            ``PackedTargets`` for losslessly packable target batches.
         """
         dataset = self._require_dataset(self._dataset_val, "validate")
         if isinstance(dataset, WebDatasetDetection):
@@ -871,7 +923,7 @@ class RFDETRDataModule(LightningDataModule):
         return DataLoader(
             dataset,
             batch_size=self._resolve_eval_batch_size(),
-            sampler=torch.utils.data.SequentialSampler(dataset),  # type: ignore[arg-type]
+            sampler=self._eval_sampler(dataset),
             drop_last=False,
             collate_fn=self._collate_fn,
             num_workers=self._num_workers,
@@ -885,8 +937,9 @@ class RFDETRDataModule(LightningDataModule):
         """Return the test DataLoader.
 
         Returns:
-            DataLoader for the test dataset with sequential sampling. With ``TrainConfig.pack_targets=True`` (the
-            default), its collated batches contain ``PackedTargets`` for losslessly packable target batches.
+            DataLoader for the test dataset with sequential sampling, sharded across ranks as described in
+            :meth:`_eval_sampler`. With ``TrainConfig.pack_targets=True`` (the default), its collated batches contain
+            ``PackedTargets`` for losslessly packable target batches.
         """
         dataset = self._require_dataset(self._dataset_test, "test")
         if isinstance(dataset, WebDatasetDetection):
@@ -894,7 +947,7 @@ class RFDETRDataModule(LightningDataModule):
         return DataLoader(
             dataset,
             batch_size=self._resolve_eval_batch_size(),
-            sampler=torch.utils.data.SequentialSampler(dataset),  # type: ignore[arg-type]
+            sampler=self._eval_sampler(dataset),
             drop_last=False,
             collate_fn=self._collate_fn,
             num_workers=self._num_workers,
@@ -908,8 +961,9 @@ class RFDETRDataModule(LightningDataModule):
         """Return the predict DataLoader (reuses the validation dataset, no augmentation).
 
         Returns:
-            DataLoader for the validation dataset with sequential sampling. With ``TrainConfig.pack_targets=True``
-            (the default), its collated batches contain ``PackedTargets`` for losslessly packable target batches.
+            DataLoader for the validation dataset with sequential sampling, sharded across ranks without repeating any
+            sample, as described in :meth:`_eval_sampler`. With ``TrainConfig.pack_targets=True`` (the default), its
+            collated batches contain ``PackedTargets`` for losslessly packable target batches.
         """
         dataset = self._require_dataset(self._dataset_val, "predict")
         if isinstance(dataset, WebDatasetDetection):
@@ -917,7 +971,7 @@ class RFDETRDataModule(LightningDataModule):
         return DataLoader(
             dataset,
             batch_size=self._resolve_eval_batch_size(),
-            sampler=torch.utils.data.SequentialSampler(dataset),  # type: ignore[arg-type]
+            sampler=self._eval_sampler(dataset, predicting=True),
             drop_last=False,
             collate_fn=self._collate_fn,
             num_workers=self._num_workers,
@@ -1133,6 +1187,13 @@ class RFDETRDataModule(LightningDataModule):
         ``TV`` and ``ALBU`` are no-ops.  ``KORNIA`` validates that kornia is installed then builds the pipeline on
         whatever device the batch arrives on.
 
+        The pipeline holds only the GPU entries of the aug_config: geometric entries that rotate, shear or displace
+        corners run on the CPU before the resize instead (roboflow/rf-detr#1769) — the dataset builders apply them
+        there via :func:`rfdetr.datasets.kornia_transforms.split_aug_config_for_gpu` — because applying them on the
+        GPU after the square resize would produce shapes no camera produces. Pure-scale and ``translate_percent``
+        ``Affine`` entries stay here; a ``translate_px`` entry runs on the CPU before the resize instead, because a
+        whole-pixel offset is in source-image pixels there and resized-image pixels here.
+
         ``self._resolved_augmentation_backend`` (set by :meth:`setup` just before this call) is the concrete backend
         returned by :func:`rfdetr.datasets.kornia_transforms.resolve_augmentation_backend`.
         """
@@ -1150,6 +1211,7 @@ class RFDETRDataModule(LightningDataModule):
             IMAGENET_STD,
             build_kornia_pipeline,
             build_normalize,
+            split_aug_config_for_gpu,
         )
 
         pipeline_kwargs: dict[str, Any] = {"with_masks": True}
@@ -1157,8 +1219,10 @@ class RFDETRDataModule(LightningDataModule):
             pipeline_kwargs.update(
                 include_keypoints=True, with_keypoints=True, keypoint_flip_pairs=self.train_config.keypoint_flip_pairs
             )
+        aug_config = self.train_config.aug_config if self.train_config.aug_config is not None else AUG_CONFIG
+        _, gpu_aug_config = split_aug_config_for_gpu(aug_config)
         self._kornia_pipeline = build_kornia_pipeline(
-            self.train_config.aug_config if self.train_config.aug_config is not None else AUG_CONFIG,
+            gpu_aug_config,
             self.model_config.resolution,
             **pipeline_kwargs,
         )
@@ -1287,13 +1351,13 @@ class RFDETRDataModule(LightningDataModule):
 
     @property
     def class_names(self) -> list[str] | None:
-        """Class names from the training or validation dataset annotation file.
+        """Return class names from the first split with category information (train, validation, then test).
 
-        Reads category names from the first available COCO-style dataset. Returns ``None`` if no dataset has been set up
-        yet or the dataset does not expose COCO-style category information.
+        Remapped COCO datasets and WebDataset shards index names by label, with an empty string for unused slots.
+        COCO datasets without remapping list names in category ID order.
 
         Returns:
-            Sorted list of class name strings, or ``None``.
+            Class names, or ``None`` if no split provides category information.
         """
         return self._dataset_label_space()[0]
 

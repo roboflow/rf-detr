@@ -791,7 +791,7 @@ class TestExecuTorchRuntimeAdapter:
     def test_tensorrt_without_its_delegate_names_the_extra(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        """A TensorRT program without the delegate package fails with the extra that installs it."""
+        """A TensorRT program without the delegate package names the extra and the platforms where it installs."""
         path = tmp_path / "model.pte"
         path.write_bytes(b"pte")
         monkeypatch.setitem(sys.modules, "torch_tensorrt_executorch_runtime", None)
@@ -804,7 +804,7 @@ class TestExecuTorchRuntimeAdapter:
             outputs={"pred_boxes": 0, "pred_logits": 1},
         )
 
-        with pytest.raises(ImportError, match=r"rfdetr\[executorch-tensorrt\]"):
+        with pytest.raises(ImportError, match=r"rfdetr\[executorch-tensorrt\].*Linux.*Python 3\.11 to 3\.14"):
             load_runtime(path, metadata)
 
     def test_tensorrt_rejects_a_cpu_device(self, tmp_path: Path) -> None:

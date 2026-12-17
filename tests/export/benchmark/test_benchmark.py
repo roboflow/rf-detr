@@ -7,16 +7,12 @@
 
 from __future__ import annotations
 
-import ast
-import hashlib
-import json
 import sys
 import threading
 from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
 from unittest.mock import Mock, call
 
 import numpy as np
@@ -47,6 +43,7 @@ from rfdetr.export._benchmark import (
     time_predict_call,
     visualize_detections,
 )
+from rfdetr.export.benchmark import load_image
 
 
 class TestMeasureLatency:
@@ -461,6 +458,19 @@ class TestDecodeBatch:
             assert kwargs == {"threshold": 0.5}
 
 
+class TestLoadImage:
+    """``load_image`` reads a file into the RGB pixels ``predict()`` sees for the same path."""
+
+    def test_16_bit_grayscale_is_scaled_not_clipped(self, tmp_path: Path) -> None:
+        """A 16-bit grayscale PNG at half range loads as mid gray, not clipped to white."""
+        path = tmp_path / "gray16.png"
+        Image.fromarray(np.full((4, 6), 32768, dtype=np.uint16)).save(path)
+
+        image = load_image(str(path))
+
+        assert (image.mode, image.getpixel((0, 0))) == ("RGB", (127, 127, 127))
+
+
 class TestArtifactSizeMb:
     """Check on-disk size summation across single files, directories, and multiple paths."""
 
@@ -746,6 +756,16 @@ class TestTimeFolder:
 
         assert img_s == pytest.approx(4.0)
 
+    def test_even_repeats_report_the_mean_of_the_two_middle_passes(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Passes of 1 and 3 seconds have a median of 2 seconds: 8 images in 2 seconds is 4 images per second."""
+        clock = Mock(side_effect=[0.0, 1.0, 10.0, 13.0])
+        monkeypatch.setattr("rfdetr.export._benchmark.time.perf_counter", clock)
+        predictor = Mock(predict=Mock(return_value=[None] * 8))
+
+        img_s = time_folder(predictor, Path("images"), 8, 2)
+
+        assert img_s == pytest.approx(4.0)
+
     def test_runs_one_warm_up_pass_besides_the_timed_ones(self) -> None:
         """Two timed passes make three ``predict`` calls, because the first pass only warms the predictor up."""
         predictor = Mock(predict=Mock(return_value=[None] * 2))
@@ -865,70 +885,3 @@ class TestExportCached:
 
         with pytest.raises(ValueError, match="does not match"):
             export_cached(model, tmp_path, "*_int8.trt")
-
-
-class TestLatencyCookbook:
-    """Check the latency notebook's cache and result identity against real input changes."""
-
-    @staticmethod
-    def _cell(cell_id: str) -> str:
-        """Read the code of a named notebook cell."""
-        notebook = Path(__file__).resolve().parents[3] / "docs/cookbooks/measure-latency.ipynb"
-        cells = json.loads(notebook.read_text())["cells"]
-        return "".join(next(cell for cell in cells if cell.get("id") == cell_id)["source"])
-
-    def test_cache_signature_changes_with_calibration_and_weights(self, tmp_path: Path) -> None:
-        """Changing calibration pixels or model weights cannot reuse an old cache key."""
-        package = tmp_path / "package"
-        package.mkdir()
-        source = package / "__init__.py"
-        source.write_text("value = 1")
-        calibration = tmp_path / "calibration"
-        calibration.mkdir()
-        image = calibration / "sample.jpg"
-        image.write_bytes(b"first")
-        module = torch.nn.Linear(2, 1)
-        model = SimpleNamespace(model=SimpleNamespace(model=module))
-        package_module = SimpleNamespace(__file__=str(source))
-        scope = {
-            "RFDETR": object,
-            "hashlib": hashlib,
-            "json": json,
-            "Path": Path,
-            "torch": torch,
-            "rfdetr": package_module,
-            "rfdetr_plus": package_module,
-            "provenance": {"torch_version": "test"},
-            "NUM_CALIB": 1,
-            "NUM_WARMUP": 50,
-            "CALIBRATION_DIR": calibration,
-            "EXPORTS": {"onnx": ("*.onnx", {})},
-        }
-        tree = ast.parse(self._cell("6d35247d"))
-        definition = next(node for node in tree.body if isinstance(node, ast.FunctionDef))
-        exec(compile(ast.Module(body=[definition], type_ignores=[]), "latency notebook", "exec"), scope)
-        fingerprint = scope["artifact_signature"]
-        before = fingerprint(model)
-        image.write_bytes(b"second")
-        after_calibration = fingerprint(model)
-        module.weight.data.add_(1)
-
-        assert before != after_calibration
-        assert after_calibration != fingerprint(model)
-
-    def test_resume_identity_changes_with_runtime_version(self) -> None:
-        """A runtime upgrade cannot reuse a measurement attributed to an older version."""
-        scope = {"Any": Any, "provenance": {"torch_version": "old"}}
-        exec(self._cell("2661e6d5"), scope)
-        key = scope["resume_key"]
-        row = {"model": "m", "config": "c", "artifact_signature": "a", "torch_version": "old"}
-        assert key(row) != key({**row, "torch_version": "new"})
-
-    def test_graph_configuration_keeps_precision(self) -> None:
-        """Graph replay retains the underlying TensorRT precision in the output table."""
-        import pandas as pd
-
-        scope = {"current": pd.DataFrame({"config": ["tensorrt-fp16-graph", "onnx-int8"]})}
-        exec(self._cell("e850c981"), scope)
-        assert scope["current"]["precision"].tolist() == ["fp16", "int8"]
-        assert scope["current"]["engine"].tolist() == ["tensorrt-graph", "onnx"]

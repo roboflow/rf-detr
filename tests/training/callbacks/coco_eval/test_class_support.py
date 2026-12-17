@@ -83,7 +83,11 @@ def _two_class_batches() -> list[dict]:
         >>> [len(batch["targets"][0]["labels"]) for batch in _two_class_batches()]
         [1, 2]
     """
-    hit = {"boxes": torch.tensor([[90.0, 45.0, 110.0, 55.0]]), "scores": torch.tensor([0.9])}
+    hit = {
+        "boxes": torch.tensor([[90.0, 45.0, 110.0, 55.0]]),
+        "scores": torch.tensor([0.9]),
+        "query_indices": torch.tensor([0]),
+    }
     return [
         {
             "results": [{**hit, "labels": torch.tensor([0])}],
@@ -475,7 +479,8 @@ class TestClassAgnosticEval:
         cb.setup(_make_trainer(), _cpu_module(), stage="fit")
         cb.map_metric = MagicMock(name="map_metric")
         cb.map_metric_agnostic = MagicMock(name="map_metric_agnostic")
-        outputs = {"results": _detection_preds(2), "targets": _detection_targets()}
+        results = [{**pred, "query_indices": torch.arange(2)} for pred in _detection_preds(2)]
+        outputs = {"results": results, "targets": _detection_targets()}
 
         getattr(cb, hook)(_make_trainer(), _cpu_module(), outputs, None, 0)
 
@@ -500,6 +505,7 @@ class TestClassAgnosticEval:
                     "boxes": torch.tensor([first, first, second]),
                     "scores": torch.tensor([0.9, 0.8, 0.7]),
                     "labels": torch.tensor([0, 1, 1]),
+                    "query_indices": torch.tensor([0, 0, 1]),
                 }
             ],
             "targets": [
@@ -519,25 +525,82 @@ class TestClassAgnosticEval:
         # The class-aware metric still sees every row: class 0 AP 1, class 1 AP 0.5 (the repeat ranks above its hit).
         assert float(trainer.callback_metrics["val/mAP_50_95"]) == pytest.approx(0.75, abs=1e-2)
 
-    def test_repeated_boxes_keep_their_best_row(self) -> None:
-        """Only a box's highest-scoring row survives, whatever order the rows arrive in; other rows are untouched."""
+    def test_repeated_query_keeps_its_best_row(self) -> None:
+        """Only a query's highest-scoring row survives, whatever order the rows arrive in; other rows are untouched."""
         box, other = [1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0]
         preds = [
             {
                 "boxes": torch.tensor([box, other, box, box]),
                 "scores": torch.tensor([0.3, 0.5, 0.9, 0.9]),
                 "labels": torch.tensor([0, 1, 2, 3]),
+                "query_indices": torch.tensor([7, 2, 7, 7]),
             },
-            {"boxes": torch.zeros(0, 4), "scores": torch.zeros(0), "labels": torch.zeros(0, dtype=torch.long)},
+            {
+                "boxes": torch.zeros(0, 4),
+                "scores": torch.zeros(0),
+                "labels": torch.zeros(0, dtype=torch.long),
+                "query_indices": torch.zeros(0, dtype=torch.long),
+            },
         ]
 
-        kept = COCOEvalCallback._keep_best_row_per_box(preds)
+        kept = COCOEvalCallback._keep_best_row_per_query(preds)
 
         assert kept[0]["scores"].tolist() == pytest.approx([0.5, 0.9])
         assert kept[0]["labels"].tolist() == [1, 2]
         assert kept[0]["boxes"].tolist() == [other, box]
         assert kept[1]["boxes"].shape == (0, 4)
         assert preds[0]["boxes"].shape == (4, 4)
+
+    def test_distinct_queries_with_one_box_are_both_kept(self) -> None:
+        """Two queries whose boxes coincide, such as two clamped to the same image corner, stay two detections."""
+        box = [0.0, 0.0, 100.0, 50.0]
+        preds = [
+            {
+                "boxes": torch.tensor([box, box]),
+                "scores": torch.tensor([0.9, 0.8]),
+                "labels": torch.tensor([0, 1]),
+                "query_indices": torch.tensor([3, 4]),
+            }
+        ]
+
+        kept = COCOEvalCallback._keep_best_row_per_query(preds)
+
+        assert kept[0]["scores"].tolist() == pytest.approx([0.9, 0.8])
+
+    def test_distinct_queries_with_coincident_boxes_both_count(self, mocker: MockerFixture) -> None:
+        """Two queries with one box, matched to two overlapping objects, give agnostic AP50 1.0, not one hit."""
+        cb = COCOEvalCallback(class_agnostic=True, eval_backend="faster_coco_eval", in_notebook=False)
+        trainer = _make_trainer()
+        trainer.callback_metrics = {}
+        module = _cpu_module()
+        module.model_config.num_classes = 2
+        cb.setup(trainer, module, stage="fit")
+        cb.on_validation_epoch_start(trainer, module)
+        box = [0.0, 0.0, 100.0, 50.0]
+        outputs = {
+            "results": [
+                {
+                    "boxes": torch.tensor([box, box]),
+                    "scores": torch.tensor([0.9, 0.8]),
+                    "labels": torch.tensor([0, 1]),
+                    "query_indices": torch.tensor([3, 4]),
+                }
+            ],
+            "targets": [
+                {
+                    # [0, 0, 100, 50] and [0, 0, 100, 45] in pixels on a 100 x 200 image: IoU 0.9 with the box.
+                    "boxes": torch.tensor([[0.25, 0.25, 0.5, 0.5], [0.25, 0.225, 0.5, 0.45]]),
+                    "labels": torch.tensor([0, 1]),
+                    "orig_size": torch.tensor([100, 200]),
+                }
+            ],
+        }
+        cb.on_validation_batch_end(trainer, module, outputs, None, 0)
+        mocker.patch.object(cb, "_print_metrics_tables")
+
+        cb.on_validation_epoch_end(trainer, module)
+
+        assert float(trainer.callback_metrics["val/mAP_50_agnostic"]) == pytest.approx(1.0, abs=1e-4)
 
     def test_no_agnostic_key_logged_without_state(self) -> None:
         """An epoch that accumulated nothing must not log a -1 sentinel as a score."""

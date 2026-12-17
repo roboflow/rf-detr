@@ -9,6 +9,7 @@
 No-network tests for private COCO developer helper URL selection.
 """
 
+import hashlib
 import io
 import threading
 import time
@@ -16,8 +17,10 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from pytest_mock import MockerFixture
 
 from rfdetr.datasets._develop import (
+    _COCO_SHA256,
     _COCO_URLS,
     _coco_val_images_complete,
     _download_and_extract,
@@ -248,6 +251,58 @@ class TestConcurrentDownloadSafety:
 
         assert len(attempts) == 2, f"expected one retry after EOFError, saw {len(attempts)} attempt(s)"
         assert (tmp_path / "extracted.json").exists()
+
+
+class TestPinnedDigest:
+    """A URL with a pinned SHA-256 is extracted only when the downloaded bytes match the pin."""
+
+    #: Synthetic URL whose expected digest is supplied by each test.
+    _URL = "https://example.com/pinned.zip"
+
+    @pytest.fixture
+    def archive(self) -> bytes:
+        """Small in-memory ZIP archive standing in for a pinned COCO asset.
+
+        Examples:
+            Skipped when run as a doctest: calling a pytest fixture directly raises.
+
+            >>> TestPinnedDigest().archive()  # doctest: +SKIP
+        """
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("member.txt", "payload")
+        return buf.getvalue()
+
+    def test_matching_digest_extracts(self, tmp_path: Path, mocker: MockerFixture, archive: bytes) -> None:
+        """An archive whose SHA-256 equals the pin is extracted."""
+        mocker.patch.dict(_COCO_SHA256, {self._URL: hashlib.sha256(archive).hexdigest()})
+        mocker.patch("rfdetr.datasets._develop.urlretrieve", side_effect=_urlretrieve_writing(archive))
+
+        _download_and_extract(self._URL, tmp_path)
+
+        assert (tmp_path / "member.txt").read_text() == "payload"
+
+    def test_mismatch_raises_once_and_extracts_nothing(
+        self, tmp_path: Path, mocker: MockerFixture, archive: bytes
+    ) -> None:
+        """A full-length archive with other bytes fails without a retry and leaves no member or archive behind."""
+        mocker.patch.dict(_COCO_SHA256, {self._URL: "0" * 64})
+        urlretrieve = mocker.patch("rfdetr.datasets._develop.urlretrieve", side_effect=_urlretrieve_writing(archive))
+
+        with pytest.raises(RuntimeError, match="SHA-256 mismatch"):
+            _download_and_extract(self._URL, tmp_path)
+
+        assert urlretrieve.call_count == 1
+        assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("asset", ["train2017", "val2017", "annotations"])
+def test_coco_archive_uses_https_and_has_pinned_digest(asset: str) -> None:
+    """Every COCO archive is fetched over HTTPS and has a SHA-256 to check it against."""
+    url = get_coco_download_url(asset)
+
+    assert url.startswith("https://")
+    assert len(bytes.fromhex(_COCO_SHA256[url])) == 32
 
 
 @pytest.mark.parametrize(

@@ -356,6 +356,49 @@ class TestSdpaFallbackWithOutputAttentions:
             with pytest.raises(AssertionError, match="output_attentions is not supported for windowed attention"):
                 model(pixel_values, output_attentions=True)
 
+    @pytest.fixture
+    def fallback_warnings(self, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+        """Collect the messages the backbone module passes to ``logger.warning_once``.
+
+        Examples:
+            Pytest fixtures cannot be called directly outside fixture injection.
+
+            >>> TestSdpaFallbackWithOutputAttentions().fallback_warnings(None)  # doctest: +SKIP
+        """
+        messages: list[str] = []
+        monkeypatch.setattr(
+            "rfdetr.models.backbone.dinov2_with_windowed_attn.logger.warning_once",
+            lambda message, *args, **kwargs: messages.append(message),
+        )
+        return messages
+
+    def test_fallback_warning_names_config_attribute(self, fallback_warnings: list[str]) -> None:
+        """An SDPA attention module asked for its weights warns with advice the config can follow.
+
+        The models refuse ``output_attentions=True``, so only a direct call reaches this warning. It advised
+        ``set_attn_implementation``, which the backbone RF-DETR builds lacks and which cannot lift that refusal, and an
+        ``attn_implementation`` keyword the config rejects.
+        """
+        attention = Dinov2WithRegistersSdpaAttention(_minimal_backbone_config())
+
+        with torch.no_grad():
+            attention(torch.randn(1, 5, 32), output_attentions=True)
+
+        assert len(fallback_warnings) == 1
+        assert '_attn_implementation = "eager"' in fallback_warnings[0]
+
+    def test_eager_config_attention_returns_weights_without_fallback(self, fallback_warnings: list[str]) -> None:
+        """An attention module built from a config set to ``"eager"``, as the warning advises, returns the weights."""
+        config = _minimal_backbone_config()
+        config._attn_implementation = "eager"
+        attention = WindowedDinov2WithRegistersModel(config).encoder.layer[0].attention
+
+        with torch.no_grad():
+            outputs = attention(torch.randn(1, 5, 32), output_attentions=True)
+
+        assert outputs[1].shape == (1, 2, 5, 5)
+        assert fallback_warnings == []
+
 
 class TestSetAttnImplementation:
     """Tests for WindowedDinov2WithRegistersModel.set_attn_implementation."""

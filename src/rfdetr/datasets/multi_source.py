@@ -14,8 +14,9 @@ keeps the gradient signal from a small high-quality source from being drowned ou
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
+from fractions import Fraction
 from itertools import pairwise
-from math import ceil, frexp, isfinite, ldexp
+from math import ceil, isfinite, lcm
 from typing import Any, Literal, TypeAlias
 
 import torch
@@ -29,28 +30,35 @@ logger = get_logger()
 #: Which source defines the length of an epoch — the two named strategies, or the index of a specific source.
 EpochLength: TypeAlias = Literal["largest", "smallest"] | int
 
-# Weights are converted to integers on this scale so the largest-remainder allocation below is exact. Float remainders
-# would make ties resolve by rounding error (e.g. ``0.6 * 16 - 9`` compares as slightly less than ``0.1 * 16 - 1``).
-_WEIGHT_SCALE = 1_000_000
+# Weights are converted to integers so the largest-remainder allocation below is exact. Float remainders would make
+# ties resolve by rounding error (e.g. ``0.6 * 16 - 9`` compares as slightly less than ``0.1 * 16 - 1``). Each weight is
+# read as its ratio to the largest one, taken as the closest fraction whose denominator is at most this. That removes
+# both a common factor and its float rounding: ``[0.6, 0.3, 0.1]``, ``[6/11, 3/11, 1/11]`` and ``[6, 3, 1]`` all give
+# the ratios 1, 1/2 and 1/6.
+_MAX_RATIO_DENOMINATOR = 1_000_000
 
 
 def _validate_and_scale_weights(batch_size: int, weights: Sequence[float]) -> list[int]:
-    """Check the allocation inputs and convert the weights to the internal integer scale.
+    """Check the allocation inputs and convert the weights to integers in the same ratio.
 
     Args:
         batch_size: Number of samples in one batch.
         weights: Relative sampling weight per source.
 
     Returns:
-        The weights on the ``_WEIGHT_SCALE`` integer scale, in the same order as ``weights``.
+        The smallest integers in the ratios of the weights, in the same order as ``weights``, with each ratio to the
+        largest weight taken as the closest fraction whose denominator is at most ``_MAX_RATIO_DENOMINATOR``.
 
     Raises:
         ValueError: If ``batch_size`` is not positive, ``weights`` is empty, any weight is not finite and strictly
-            positive, or any weight rounds to zero at 1e-6 precision.
+            positive, or any ratio to the largest weight comes out as zero, which a weight below one millionth of the
+            largest can.
 
     Example:
         >>> _validate_and_scale_weights(8, [0.6, 0.4])
-        [600000, 400000]
+        [3, 2]
+        >>> _validate_and_scale_weights(8, [6 / 11, 3 / 11, 1 / 11])
+        [6, 3, 1]
     """
     if batch_size < 1:
         raise ValueError(f"batch_size must be >= 1, got {batch_size}")
@@ -63,27 +71,22 @@ def _validate_and_scale_weights(batch_size: int, weights: Sequence[float]) -> li
             "To exclude a source, drop it from the sampler instead of giving it zero weight."
         )
 
-    values = [float(weight) for weight in weights]
+    # Fraction converts a float exactly and cannot overflow, even for weights near the float maximum.
+    values = [Fraction(float(weight)) for weight in weights]
     largest = max(values)
-    if largest * _WEIGHT_SCALE == float("inf"):
-        # A finite weight can still overflow the integer scale (1e308 * 1e6 is inf), which would surface as a bare
-        # OverflowError from round(). Only ratios matter, so divide every weight by a power of two large enough to
-        # bring the largest back in range. Halving is exact in binary floating point, so the ratios survive
-        # unchanged, and the rescale is skipped entirely for weights that never threatened to overflow.
-        shift = frexp(largest)[1] - 1
-        values = [ldexp(value, -shift) for value in values]
-    scaled = [round(value * _WEIGHT_SCALE) for value in values]
-    # A weight that survives the positivity check can still round to zero, which the allocation below would silently
+    ratios = [(value / largest).limit_denominator(_MAX_RATIO_DENOMINATOR) for value in values]
+    # A weight that survives the positivity check can still come out as zero, which the allocation below would silently
     # turn into a full guaranteed slot — the opposite of what such a weight asks for.
-    underflowed = [(index, weights[index]) for index, value in enumerate(scaled) if value == 0]
+    underflowed = [(index, weights[index]) for index, ratio in enumerate(ratios) if ratio == 0]
     if underflowed:
         raise ValueError(
-            f"weights are too small to be represented at 1e-6 precision, at (index, value): {underflowed}. "
-            "A weight is measured relative to the largest one, so this also fires for a weight that is merely "
-            "negligible beside its peers. To exclude a source, drop it from the sampler instead of giving it a "
-            "negligible weight."
+            f"weights are too small to be represented next to the largest one, at (index, value): {underflowed}. "
+            "Each weight is compared with the largest as a fraction with a denominator up to "
+            f"{_MAX_RATIO_DENOMINATOR}, so a weight below one millionth of it can become zero. To exclude a source, "
+            "drop it from the sampler instead of giving it a negligible weight."
         )
-    return scaled
+    common_denominator = lcm(*(ratio.denominator for ratio in ratios))
+    return [int(ratio * common_denominator) for ratio in ratios]
 
 
 def _rebalance_counts(counts: list[int], remainders: list[int], scaled: list[int], shortfall: int) -> list[int]:
@@ -98,7 +101,7 @@ def _rebalance_counts(counts: list[int], remainders: list[int], scaled: list[int
     Args:
         counts: Per-source slot counts, over-allocated by ``-shortfall`` slots.
         remainders: Largest-remainder tie-breaker per source, in the same order as ``counts``.
-        scaled: Weights on the ``_WEIGHT_SCALE`` integer scale, in the same order as ``counts``.
+        scaled: Integer weights from :func:`_validate_and_scale_weights`, in the same order as ``counts``.
         shortfall: Negative number of slots that have to be handed back.
 
     Returns:
@@ -131,16 +134,17 @@ def compute_source_batch_sizes(batch_size: int, weights: Sequence[float]) -> lis
 
     Args:
         batch_size: Number of samples in one batch.
-        weights: Relative sampling weight per source. Weights need not sum to 1; they are normalised internally. All
-            weights must be finite, strictly positive, and no smaller than ``1e-6``, which is the precision the
-            allocation works at.
+        weights: Relative sampling weight per source. Weights need not sum to 1, and only their ratios matter:
+            multiplying every weight by the same factor gives the same counts. All weights must be finite, strictly
+            positive, and at least one millionth of the largest weight, since each is compared with the largest as a
+            fraction whose denominator is at most one million.
 
     Returns:
         Per-source sample counts, in the same order as ``weights``, summing to ``batch_size``.
 
     Raises:
         ValueError: If ``batch_size`` is not positive, ``weights`` is empty, any weight is not finite and strictly
-            positive, or any weight rounds to zero at 1e-6 precision.
+            positive, or any weight is too small to represent next to the largest one.
 
     Example:
         >>> compute_source_batch_sizes(16, [0.6, 0.3, 0.1])
@@ -266,8 +270,12 @@ class WeightedMultiSourceBatchSampler(Sampler[list[int]]):
         per source, in the same order. Ranks exchange nothing; each one replays the whole global batch stream from
         ``source_sizes``, ``weights``, ``seed`` and the epoch, and yields only its own stride of it. A rank that
         disagrees about the source layout therefore builds a *different* stream rather than a disjoint share of one
-        stream, and the mismatch is silent — no error, no hang. Deriving the sources from an unsorted directory
-        listing, a rank-dependent subsample, or a size limit applied only on rank 0 breaks this assumption.
+        stream, and nothing checks for it. A mismatch that keeps the epoch length is silent: ranks train on overlapping
+        or missing samples. A mismatch that changes it gives the ranks different step counts (two equal sources of 100
+        samples give 25 batches per rank at ``batch_size=4`` and ``num_replicas=2``, two of 80 give 20), so the rank
+        with more steps can hang in the gradient all-reduce or fail with a collective mismatch. Deriving the sources
+        from an unsorted directory listing, a rank-dependent subsample, or a size limit applied only on rank 0 breaks
+        this assumption.
 
     Args:
         source_sizes: Number of samples in each source, in ``ConcatDataset`` order. Every source must be non-empty.

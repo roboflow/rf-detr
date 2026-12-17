@@ -595,10 +595,10 @@ class TestOnValidationEpochEnd:
     def test_ema_score_mirrored_onto_primary_keys_when_base_metric_empty(self, cb: COCOEvalCallback) -> None:
         """The EMA score must also reach val/mAP_50_95 when the base model was not evaluated this epoch.
 
-        Leaving the primary key unpopulated — what the deprecated eval_ema_only flag did — is safe for an opt-in
-        but not for a default: every scheduler, early-stopping hook, checkpoint monitor and dashboard watching
-        val/mAP_50_95 would silently see nothing. The mirrored value must be the EMA one, not a stale or zero
-        reading, so BestModelCallback's EMA track and external monitors agree on the epoch's score.
+        Leaving the primary key unpopulated is not safe for the default policy: every scheduler, early-stopping hook,
+        checkpoint monitor and dashboard watching val/mAP_50_95 would silently see nothing. The mirrored value must
+        be the EMA one, not a stale or zero reading, so BestModelCallback's EMA track and external monitors agree on
+        the epoch's score.
         """
         trainer = _make_trainer()
         trainer.callback_metrics = {}  # the mirror republishes whatever the EMA block wrote here
@@ -1096,6 +1096,16 @@ class TestNoValidPerClassAp:
         assert "min_class_support" not in text
         assert print_tables.call_args.args[2]["gated applied"] == 0.0
         assert float(trainer.callback_metrics["val/mAP_50_95_gated"]) == pytest.approx(0.4)
+
+    def test_sentinel_aps_report_their_own_fallback_reason(self, mocker: MockerFixture) -> None:
+        """The table is told the fallback came from missing AP, so it does not claim the support floor was unmet."""
+        mocker.patch(_WARNING)
+        cb = COCOEvalCallback(min_class_support=10)
+        metrics = _metrics_with_per_class({0: -1.0, 1: -1.0})
+
+        _, print_tables = _compute(cb, {0: _matching_entry(100), 1: _matching_entry(50)}, metrics)
+
+        assert print_tables.call_args.args[2]["gated no valid AP"] == 1.0
 
     def test_sentinel_message_is_silent_off_rank_zero(self, mocker: MockerFixture) -> None:
         """The all-sentinel message is rank-zero only."""

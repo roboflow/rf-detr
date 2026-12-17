@@ -17,8 +17,10 @@
 from __future__ import annotations
 
 import inspect
-from collections.abc import Callable, Sequence
-from functools import cache
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
+from functools import cache, partial
+from threading import RLock
 from typing import Any
 
 try:
@@ -168,6 +170,25 @@ GEOMETRIC_TRANSFORMS = {
     "Pad",
 } | HFLIP_TRANSFORM_NAMES
 
+#: Transforms whose keypoints use the continuous image origin rather than pixel-index coordinates.
+_ORIGIN_KEYPOINT_TRANSFORMS = frozenset(
+    {
+        "Resize",
+        "SmallestMaxSize",
+        "LongestMaxSize",
+        "CappedLongestMaxSize",
+        "RandomScale",
+        "RandomSizedCrop",
+        "RandomResizedCrop",
+        "RandomSizedBBoxSafeCrop",
+        "CropAndPad",
+        "RandomGridShuffle",
+    }
+)
+
+#: Serialize temporary target dispatch changes across wrappers that share transform instances.
+_ALBU_KEYPOINT_LOCK = RLock()
+
 # Albumentations container/meta transforms that hold nested transforms
 ALBUMENTATIONS_CONTAINERS = frozenset({"OneOf", "SomeOf", "Sequential"})
 
@@ -275,6 +296,45 @@ def _is_geometric_transform(transform: alb.BasicTransform) -> bool:
     if hasattr(transform, "transforms"):
         return any(_is_geometric_transform(t) for t in transform.transforms)
     return False
+
+
+def _apply_in_pixel_coordinates(
+    keypoints: NDArray[Any], *, apply: Callable[..., NDArray[Any]], **params: Any
+) -> NDArray[Any]:
+    """Apply one Albumentations transform in its pixel-index coordinate frame."""
+    if keypoints.size == 0:
+        return apply(keypoints, **params)
+    shifted = keypoints.copy()
+    shifted[:, :2] -= 0.5
+    transformed = apply(shifted, **params)
+    transformed[:, :2] += 0.5
+    return transformed
+
+
+@contextmanager
+def _align_albu_keypoint_transforms(transform: alb.BasicTransform) -> Iterator[None]:
+    """Adapt executed geometric leaves and restore the caller's transforms after the batch."""
+    adapted: list[tuple[dict[str, Any], Callable[..., Any]]] = []
+
+    def adapt(node: alb.BasicTransform) -> None:
+        children = getattr(node, "transforms", None)
+        if children is not None:
+            for child in children:
+                adapt(child)
+        elif type(node).__name__ in GEOMETRIC_TRANSFORMS - _ORIGIN_KEYPOINT_TRANSFORMS:
+            targets = node._key2func
+            if "keypoints" in targets and not any(targets is prior for prior, _ in adapted):
+                original = targets["keypoints"]
+                adapted.append((targets, original))
+                targets["keypoints"] = partial(_apply_in_pixel_coordinates, apply=original)
+
+    with _ALBU_KEYPOINT_LOCK:
+        try:
+            adapt(transform)
+            yield
+        finally:
+            for targets, original in adapted:
+                targets["keypoints"] = original
 
 
 def _build_albu_transform(name: str, params: dict[str, Any]) -> alb.BasicTransform:
@@ -605,8 +665,8 @@ class AlbumentationsWrapper:
         transform_type = "geometric" if self._is_geometric else "pixel-level"
         return f"{self.__class__.__name__}(transform={transform}, type={transform_type})"
 
-    def _image_from_output(self, image_in: NDArray[Any], augmented: dict[str, Any]) -> Image.Image:
-        """Convert the transformed image back to PIL, refusing a transform that changed its channel count.
+    def _image_from_output(self, image_in: NDArray[Any], augmented: dict[str, Any]) -> Image.Image | Tensor:
+        """Restore the image type, refusing a transform that changed its channel count.
 
         The loaders decode every image to the model's channel count and ``Normalize`` reuses its statistics for any
         width, so a channel dropped or added here would otherwise reach the model without an error.
@@ -616,7 +676,7 @@ class AlbumentationsWrapper:
             augmented: Albumentations output holding the transformed ``"image"``.
 
         Returns:
-            Transformed image as a PIL Image.
+            Transformed image as a PIL Image or a float tensor matching the input representation.
 
         Raises:
             ValueError: If the transformed image has another channel count than *image_in*, for example ``ToGray``
@@ -642,6 +702,9 @@ class AlbumentationsWrapper:
                 f"{channels_out} channels, but the model takes the channel count the images were loaded with. "
                 f"Remove it from aug_config or use a transform that keeps {channels_in}-channel images."
             )
+        # A Kornia prefix can produce float values outside [0, 1]; preserve them across a geometric fallback.
+        if np.issubdtype(image_in.dtype, np.floating):
+            return torch.from_numpy(np.ascontiguousarray(image_out)).permute(2, 0, 1)
         return Image.fromarray(image_out)
 
     @staticmethod
@@ -858,22 +921,17 @@ class AlbumentationsWrapper:
             pt_ids = augmented.get("keypoint_point_ids", [])
             visible = augmented.get("keypoint_visibility", [])
             xy = np.asarray([(float(p[0]), float(p[1])) for p in albu_kps], dtype=np.float32)
+            # A point on an image edge stays visible even when float32 rounding puts it just outside.
+            xy_inside = np.clip(xy, 0, [width, height])
+            inside = (np.abs(xy - xy_inside) < 1e-3).all(axis=1)
             inst = np.array([kept_position_by_idx.get(int(ii), -1) for ii in inst_ids], dtype=np.intp)
             ptid = np.array([int(p) for p in pt_ids], dtype=np.intp)
             vis = np.asarray([float(v) for v in visible], dtype=np.float32)
-            valid = (
-                (inst >= 0)
-                & (ptid >= 0)
-                & (ptid < num_keypoints)
-                & (vis > 0)
-                & (xy[:, 0] >= 0)
-                & (xy[:, 0] < width)
-                & (xy[:, 1] >= 0)
-                & (xy[:, 1] < height)
-            )
+            valid = (inst >= 0) & (ptid >= 0) & (ptid < num_keypoints) & (vis > 0) & inside
             valid_idx = np.where(valid)[0]
             if len(valid_idx) > 0:
-                keypoints_out[inst[valid_idx], ptid[valid_idx]] = np.column_stack([xy[valid_idx], vis[valid_idx]])
+                keypoints_out[inst[valid_idx], ptid[valid_idx], :2] = xy_inside[valid_idx]
+                keypoints_out[inst[valid_idx], ptid[valid_idx], 2] = vis[valid_idx]
 
         result = torch.as_tensor(keypoints_out, dtype=torch.float32)
 
@@ -1049,8 +1107,8 @@ class AlbumentationsWrapper:
         )
 
     def _apply_geometric_transform(
-        self, image_np: NDArray[np.uint8], target: dict[str, Any], labels: list[int]
-    ) -> tuple[Image.Image, dict[str, Any]]:
+        self, image_np: NDArray[Any], target: dict[str, Any], labels: list[int]
+    ) -> tuple[Image.Image | Tensor, dict[str, Any]]:
         """Apply geometric transform to image with boxes and optionally masks.
 
         Converts data to Albumentations format, applies the transform, and converts back to RF-DETR format. Handles box
@@ -1117,7 +1175,12 @@ class AlbumentationsWrapper:
                     "keypoint_visibility": [],
                 }
             )
-        augmented = self.transform(**transform_kwargs)
+        if keypoints_np is None:
+            augmented = self.transform(**transform_kwargs)
+        else:
+            # Adapt selected leaves without changing image or box geometry.
+            with _align_albu_keypoint_transforms(self.transform):
+                augmented = self.transform(**transform_kwargs)
         target_out: dict[str, Any] = target.copy()
         bboxes_aug = augmented["bboxes"]
         category_ids = augmented["category_ids"]
@@ -1157,15 +1220,15 @@ class AlbumentationsWrapper:
         return image_out, target_out
 
     def __call__(
-        self, image: PIL.Image.Image, target: dict[str, Any] | None
-    ) -> tuple[PIL.Image.Image, dict[str, Any] | None]:
+        self, image: PIL.Image.Image | Tensor, target: dict[str, Any] | None
+    ) -> tuple[PIL.Image.Image | Tensor, dict[str, Any] | None]:
         """Apply the Albumentations transform to image and target.
 
         This method handles the data format conversion between RF-DETR and Albumentations:
-        1. Converts PIL Image to numpy array (required by Albumentations)
+        1. Converts PIL Image or CPU tensor to numpy array (required by Albumentations)
         2. Converts PyTorch tensors to numpy/lists (required by Albumentations)
         3. Applies the transform
-        4. Converts results back to PIL Image and PyTorch tensors
+        4. Converts results back to the original image representation and PyTorch targets
 
         For geometric transforms with bounding boxes, this method also:
         - Validates box shapes and coordinates
@@ -1174,7 +1237,7 @@ class AlbumentationsWrapper:
         - Transforms masks when present to stay aligned with the image
 
         Args:
-            image: Input PIL Image in RGB format.
+            image: Input PIL Image or CPU float tensor in CHW format.
             target: Target dictionary containing:
                 - 'labels': PyTorch tensor of shape (N,) with class labels
                 - 'boxes' (optional): PyTorch tensor of shape (N, 4) in (x1, y1, x2, y2) format
@@ -1185,7 +1248,7 @@ class AlbumentationsWrapper:
 
         Returns:
             Tuple of (transformed_image, transformed_target):
-                - transformed_image: PIL Image after augmentation
+                - transformed_image: PIL Image or tensor after augmentation
                 - transformed_target: Dictionary with augmented boxes and labels, or ``None`` if
                   ``target`` was ``None``.
 
@@ -1203,7 +1266,7 @@ class AlbumentationsWrapper:
         """
         # === Inference mode: no ground-truth annotations ===
         if target is None:
-            image_np = np.array(image)
+            image_np = image.permute(1, 2, 0).numpy() if isinstance(image, Tensor) else np.array(image)
             if self._is_geometric:
                 # Geometric A.Compose requires label_fields even when there are no boxes
                 augmented = self.transform(
@@ -1228,7 +1291,7 @@ class AlbumentationsWrapper:
 
         # === Format Conversion: PyTorch/PIL → Albumentations ===
         # Convert PIL Image to numpy array (HWC format expected by Albumentations)
-        image_np = np.array(image)
+        image_np = image.permute(1, 2, 0).numpy() if isinstance(image, Tensor) else np.array(image)
 
         # Convert labels tensor to Python list (required by Albumentations category_ids)
         labels = target["labels"].cpu().tolist() if torch.is_tensor(target["labels"]) else list(target["labels"])
@@ -1251,7 +1314,7 @@ class AlbumentationsWrapper:
         # Ensure 'size' (if present) matches the transformed image size (h, w)
         if "size" in target_out:
             # PIL.Image.size is (width, height); many detectors expect (height, width)
-            width, height = image_out.size
+            height, width = image_out.shape[-2:] if isinstance(image_out, Tensor) else image_out.size[::-1]
             target_out["size"] = torch.as_tensor([height, width], dtype=torch.int64)
         return image_out, target_out
 

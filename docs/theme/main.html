@@ -17,7 +17,7 @@
    The link is hardcoded because site_url points at the current version, never latest. #}
 {% block outdated %}{%- set doc_version = (config.site_url or "").rstrip("/").split("/") | last -%}
 {%- if doc_version == "develop" -%}
-You are reading the unreleased development version of the documentation, built from the <code>develop</code> branch.<br>
+You are reading the in-development version of the documentation, built from the <code>develop</code> branch.<br>
 APIs described here may change or may never ship in a release, so use the <a href="https://rfdetr.roboflow.com/latest/"><strong>latest stable release</strong></a> instead.
 {%- elif doc_version[:1].isdigit() -%}
 You are reading the documentation for an older version of RF-DETR, kept online for reference.<br>
@@ -233,7 +233,7 @@ APIs described here may have changed or been removed, so use the <a href="https:
         "name": "How do I export RF-DETR to ONNX or TensorRT?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Call model.export(format='onnx') after training or loading a checkpoint. ONNX export works on CPU and produces a single .onnx file compatible with ONNX Runtime and OpenCV DNN. For TensorRT deployment, use model.export(format='tensorrt'), which builds a .trt engine in-process via the TensorRT Python API; this requires pip install rfdetr[trt] and a CUDA GPU."
+          "text": "Call model.export(format='onnx') after training or loading a checkpoint. ONNX export works on CPU and produces a single .onnx file compatible with ONNX Runtime and OpenCV DNN. For TensorRT deployment, use model.export(format='tensorrt'), which builds a .trt engine in-process via the TensorRT Python API; this requires pip install rfdetr[tensorrt] and a CUDA GPU."
         }
       },
       {

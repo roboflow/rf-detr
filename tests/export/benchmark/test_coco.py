@@ -12,6 +12,9 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import ANY, Mock
@@ -294,7 +297,7 @@ class TestSelectCocoValIds:
         path = _write_ids_file(tmp_path / "instances.json", 50)
         assert select_coco_val_ids(path, 10, seed=0) != select_coco_val_ids(path, 10, seed=1)
 
-    def test_subset_has_requested_size_and_distinct_members_of_the_split(self, tmp_path: Path) -> None:
+    def test_subset_has_requested_size_and_distinct_members_of_split(self, tmp_path: Path) -> None:
         """The subset has exactly *n_images* IDs, none repeated, all from the split."""
         path = _write_ids_file(tmp_path / "instances.json", 50)
         ids = select_coco_val_ids(path, 10)
@@ -347,11 +350,12 @@ class TestFetchCocoVal2017:
         subset = fetch_coco_val2017(tmp_path, n_images=None)
 
         download.assert_called_once_with(
-            "http://images.cocodataset.org/val2017/000000000002.jpg", tmp_path / "val2017" / "000000000002.jpg"
+            "https://s3.amazonaws.com/images.cocodataset.org/val2017/000000000002.jpg",
+            tmp_path / "val2017" / "000000000002.jpg",
         )
         assert subset.image_ids == (1, 2, 3)
 
-    def test_n_images_downloads_only_the_selected_subset(self, tmp_path: Path, download: Mock) -> None:
+    def test_n_images_downloads_only_selected_subset(self, tmp_path: Path, download: Mock) -> None:
         """With ``n_images`` set, only the selected images are fetched, not the whole split."""
         subset = _write_coco(tmp_path)
         for path in (tmp_path / "val2017").iterdir():
@@ -379,7 +383,7 @@ class TestFetchCocoVal2017:
     def test_file_name_outside_images_dir_is_refused(self, tmp_path: Path, file_name: str, download: Mock) -> None:
         """A ``file_name`` that is not a bare name inside ``val2017/`` raises before anything is downloaded.
 
-        The annotation file travels over plain HTTP, so its ``file_name`` is untrusted: a ``../`` component or an
+        The annotation file is downloaded third-party data, so its ``file_name`` is untrusted: a ``../`` component or an
         absolute path would otherwise choose where the image is written. ``..`` and the empty name pass a basename-only
         check, which is why the destination is also resolved against ``val2017/``.
         """
@@ -392,7 +396,7 @@ class TestFetchCocoVal2017:
         assert "Refusing COCO image file name" in str(exc_info.value)
         download.assert_not_called()
 
-    def test_image_url_ignores_the_annotation_coco_url(self, tmp_path: Path, download: Mock) -> None:
+    def test_image_url_ignores_annotation_coco_url(self, tmp_path: Path, download: Mock) -> None:
         """Each image is fetched from the fixed val2017 host, never from the record's own ``coco_url``.
 
         A tampered ``coco_url`` (``file://``, another host) would otherwise turn the fetch into a local-file copy or a
@@ -405,10 +409,11 @@ class TestFetchCocoVal2017:
         fetch_coco_val2017(tmp_path, n_images=None)
 
         download.assert_called_once_with(
-            "http://images.cocodataset.org/val2017/000000000002.jpg", tmp_path / "val2017" / "000000000002.jpg"
+            "https://s3.amazonaws.com/images.cocodataset.org/val2017/000000000002.jpg",
+            tmp_path / "val2017" / "000000000002.jpg",
         )
 
-    def test_missing_annotations_use_the_shared_zip_downloader(self, tmp_path: Path, mocker: MockerFixture) -> None:
+    def test_missing_annotations_use_shared_zip_downloader(self, tmp_path: Path, mocker: MockerFixture) -> None:
         """Without ``instances_val2017.json`` the annotation archive goes through the shared retrying zip downloader.
 
         That downloader rejects truncated archives, guards extraction against path traversal, and serializes concurrent
@@ -425,7 +430,9 @@ class TestFetchCocoVal2017:
         fetch_coco_val2017(tmp_path, n_images=None)
 
         download_and_extract.assert_called_once_with(
-            "http://images.cocodataset.org/annotations/annotations_trainval2017.zip", tmp_path, is_complete=ANY
+            "https://s3.amazonaws.com/images.cocodataset.org/annotations/annotations_trainval2017.zip",
+            tmp_path,
+            is_complete=ANY,
         )
         assert download_and_extract.call_args.kwargs["is_complete"]() is True
 
@@ -448,7 +455,7 @@ class TestDownload:
         assert "Truncated download" in str(exc_info.value)
         assert list(dest.parent.iterdir()) == []
 
-    def test_stale_part_file_is_replaced_by_the_complete_image(self, tmp_path: Path, mocker: MockerFixture) -> None:
+    def test_stale_part_file_is_replaced_by_complete_image(self, tmp_path: Path, mocker: MockerFixture) -> None:
         """A ``.part`` left by a killed run is overwritten, and the complete body lands at the destination.
 
         A process killed mid-transfer leaves only the ``.part`` sibling; the rerun must recover from it, not keep it.
@@ -461,7 +468,7 @@ class TestDownload:
 
         assert [(path.name, path.read_bytes()) for path in tmp_path.iterdir()] == [("000000000002.jpg", b"jpeg-bytes")]
 
-    def test_request_carries_a_timeout(self, tmp_path: Path, mocker: MockerFixture) -> None:
+    def test_request_carries_timeout(self, tmp_path: Path, mocker: MockerFixture) -> None:
         """Each request is opened with a socket timeout, so a stalled server fails the cell instead of hanging it."""
         urlopen = mocker.patch("rfdetr.export._benchmark.urlopen", return_value=_FakeResponse(b"jpeg-bytes", 10))
 
@@ -483,14 +490,14 @@ class TestEvaluateCocoPredictions:
         """
         return {image_id: _gt_detections(Image.new("RGB", size)) for image_id, size in _IMAGE_SIZES.items()}
 
-    def test_stored_predictions_score_as_the_run_did(self, tmp_path: Path) -> None:
+    def test_stored_predictions_score_as_run_did(self, tmp_path: Path) -> None:
         """Scoring what a run returned gives the AP :func:`evaluate_coco_ap` gives the run itself."""
         subset = _write_coco(tmp_path)
         stored = evaluate_coco_predictions(self._perfect_predictions(), subset, "detect")
         live = evaluate_coco_ap(_gt_detections, subset, "detect", progress=False)
         assert stored == live
 
-    def test_scores_only_the_requested_images(self, tmp_path: Path) -> None:
+    def test_scores_only_requested_images(self, tmp_path: Path) -> None:
         """A part of the subset is scored on its own: a miss outside it does not count, one inside it does."""
         subset = _write_coco(tmp_path)
         predictions = self._perfect_predictions() | {3: sv.Detections.empty()}
@@ -499,7 +506,7 @@ class TestEvaluateCocoPredictions:
         assert (part.n_images, part.box_ap) == (2, pytest.approx(1.0))
         assert (whole.n_images, whole.box_ap) == (3, pytest.approx(2 / 3))
 
-    def test_all_empty_predictions_score_zero_without_an_evaluator(self, tmp_path: Path, mocker: MockerFixture) -> None:
+    def test_all_empty_predictions_score_zero_without_evaluator(self, tmp_path: Path, mocker: MockerFixture) -> None:
         evaluator = mocker.patch("rfdetr.evaluation.coco_eval.CocoEvaluator", autospec=True)
         empty = {image_id: sv.Detections.empty() for image_id in _IMAGE_SIZES}
         result = evaluate_coco_predictions(empty, _write_coco(tmp_path), "detect")
@@ -678,7 +685,7 @@ class TestEvaluateCocoMap:
         result = evaluate_coco_map(run, _write_coco(tmp_path), progress=False)
         assert (result.map50_95, result.map50, result.n_images) == (pytest.approx(1.0), pytest.approx(1.0), 3)
 
-    def test_background_class_id_is_forwarded_to_the_decoder(self, tmp_path: Path) -> None:
+    def test_background_class_id_is_forwarded_to_decoder(self, tmp_path: Path) -> None:
         """``background_class_id=-1`` reaches the decoder, which then drops slot 90 and misses that image's object."""
         result = evaluate_coco_map(_gt_raw_outputs, _write_coco(tmp_path), background_class_id=-1, progress=False)
         assert result.map50 < 1.0
@@ -694,7 +701,7 @@ class TestEvaluateCocoMap:
 
         assert "confidence" in str(exc_info.value)
 
-    def test_image_name_outside_images_dir_is_refused_before_the_runtime_runs(self, tmp_path: Path) -> None:
+    def test_image_name_outside_images_dir_is_refused_before_runtime_runs(self, tmp_path: Path) -> None:
         """A tampered annotation file, or a hand-built subset, cannot make the scorer open a file outside ``val2017/``.
 
         ``fetch_coco_val2017`` validates names when it downloads, but ``evaluate_coco_map`` reads them again from the
@@ -724,14 +731,14 @@ class TestEvaluateCocoMap:
         result = evaluate_coco_map(lambda image: sv.Detections.empty(), _write_coco(tmp_path), progress=False)
         assert (result.map50_95, result.map50) == (0.0, 0.0)
 
-    def test_no_detections_log_a_warning(self, tmp_path: Path, logger: Mock) -> None:
+    def test_no_detections_log_warning(self, tmp_path: Path, logger: Mock) -> None:
         """An all-empty run reports 0.0 but says why: that is the symptom of collapsed reduced-precision logits."""
         evaluate_coco_map(lambda image: sv.Detections.empty(), _write_coco(tmp_path), progress=False)
 
         logger.warning.assert_called_once()
         assert "no detections" in logger.warning.call_args.args[0]
 
-    def test_empty_subset_does_not_blame_the_runtime(self, tmp_path: Path, logger: Mock) -> None:
+    def test_empty_subset_does_not_blame_runtime(self, tmp_path: Path, logger: Mock) -> None:
         """With no images to score nothing ran, so the collapsed-logits warning would be misleading."""
         subset = _write_coco(tmp_path)
         empty = CocoValSubset(subset.images_dir, subset.annotations_path, ())
@@ -753,7 +760,7 @@ class TestCocoImagesAreUpright:
             pytest.param(lambda run, subset: evaluate_coco_map(run, subset, progress=False), id="map"),
         ],
     )
-    def test_runtime_receives_a_tagged_photo_upright(
+    def test_runtime_receives_tagged_photo_upright(
         self, tmp_path: Path, mocker: MockerFixture, evaluate: Callable[[Mock, CocoValSubset], object]
     ) -> None:
         """A photo stored 80 x 64 with EXIF orientation 6 reaches the runtime as ``ImageOps.exif_transpose`` shows it.
@@ -768,3 +775,164 @@ class TestCocoImagesAreUpright:
         evaluate(run, subset)
 
         np.testing.assert_array_equal(np.asarray(run.call_args_list[1].args[0]), upright_reference(photo))
+
+
+#: A COCO file whose image and category names are not ASCII, as a dataset in any non-English language has.
+#: ``Á`` holds a byte that ``cp1252`` has no character for, so that encoding fails on it as well.
+_NON_ASCII_COCO = {
+    "images": [{"id": 1, "file_name": "fahrzeugtür.jpg"}, {"id": 2, "file_name": "café.jpg"}],
+    "categories": [{"id": 1, "name": "fahrzeugtür"}, {"id": 2, "name": "Área"}],
+}
+
+#: The same, with image names the child process can look up on disk whatever its filesystem encoding is.
+_NON_ASCII_CATEGORY_COCO = {
+    "images": [{"id": 1, "file_name": "000000000001.jpg"}, {"id": 2, "file_name": "000000000002.jpg"}],
+    "categories": [{"id": 1, "name": "fahrzeugtür"}, {"id": 2, "name": "Área"}],
+}
+
+#: Reader under test -> the COCO file it reads, the statement that calls it, and what it should return.
+#: The statement runs in the directory that holds ``annotations/instances_val2017.json``.
+_ANNOTATION_READERS = {
+    "select_coco_val_ids": (
+        _NON_ASCII_COCO,
+        "from rfdetr.export._benchmark import select_coco_val_ids\n"
+        "result = select_coco_val_ids('annotations/instances_val2017.json', None)\n",
+        [1, 2],
+    ),
+    "get_image_list": (
+        _NON_ASCII_COCO,
+        "from rfdetr.export.benchmark import get_image_list\n"
+        "result = [image['file_name'] for image in get_image_list('annotations/instances_val2017.json')]\n",
+        ["fahrzeugtür.jpg", "café.jpg"],
+    ),
+    "fetch_coco_val2017": (
+        _NON_ASCII_CATEGORY_COCO,
+        "from rfdetr.export._benchmark import fetch_coco_val2017\n"
+        "result = list(fetch_coco_val2017(Path('.'), n_images=None).image_ids)\n",
+        [1, 2],
+    ),
+}
+
+
+#: Scorer under test -> the expression that calls it. It runs in the directory that holds ``annotations/`` and
+#: ``val2017/``, with ``subset`` and a ``predict`` that returns one box for any image already defined.
+_ANNOTATION_SCORERS = {
+    "evaluate_coco_ap": 'evaluate_coco_ap(predict, subset, "detect", progress=False)',
+    "evaluate_coco_predictions": (
+        'evaluate_coco_predictions({image_id: predict(None) for image_id in subset.image_ids}, subset, "detect")'
+    ),
+    "evaluate_coco_map": "evaluate_coco_map(predict, subset, progress=False)",
+}
+
+
+def run_under_non_utf8_locale(source: str, directory: Path) -> subprocess.CompletedProcess[str]:
+    """Run *source* as a script in an interpreter whose default encoding is not UTF-8.
+
+    On Linux and macOS a C locale gives ASCII, which rejects the UTF-8 outright; ``cp1252`` on a stock Windows
+    install decodes the same bytes to the wrong characters instead. It has to be a subprocess, because the
+    default encoding is fixed when the interpreter starts, and a script file rather than ``-c``, because the
+    command line itself is decoded with that same encoding.
+
+    The script runs with *directory* as its working directory and is started by its bare name, so neither the
+    command line nor *source* has to spell out a path that the child may not be able to encode.
+
+    Args:
+        source: Python source to run. Keep it ASCII, for the reason above, and refer to files by a name
+            relative to *directory*.
+        directory: Where to write the script, and the working directory it runs in.
+
+    Returns:
+        The finished process, with its output decoded as UTF-8.
+
+    Examples:
+        >>> import tempfile
+        >>> source = "import sys; print(sys.flags.utf8_mode)"
+        >>> run_under_non_utf8_locale(source, Path(tempfile.mkdtemp())).stdout.strip()
+        '0'
+    """
+    (directory / "probe.py").write_text(source, encoding="utf-8")
+    return subprocess.run(
+        [sys.executable, "probe.py"],
+        cwd=directory,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+        env={**os.environ, "LC_ALL": "C", "LANG": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"},
+    )
+
+
+class TestAnnotationsAreReadAsUtf8:
+    """COCO annotations are UTF-8 by the JSON spec, whatever default encoding the host happens to have.
+
+    Read without an explicit encoding they are decoded with the host's locale encoding instead, so a dataset whose
+    category or file names are not ASCII loads on one machine and fails on another.
+    """
+
+    @pytest.mark.parametrize("reader", list(_ANNOTATION_READERS))
+    def test_reads_non_ascii_names_whatever_default_encoding(self, tmp_path: Path, reader: str) -> None:
+        """Each reader of an annotation file decodes it as UTF-8 rather than as the host's locale encoding."""
+        coco, call, expected = _ANNOTATION_READERS[reader]
+        annotations = tmp_path / "annotations" / "instances_val2017.json"
+        annotations.parent.mkdir()
+        annotations.write_text(json.dumps(coco, ensure_ascii=False), encoding="utf-8")
+        # Already on disk, so that ``fetch_coco_val2017`` has nothing to download.
+        (tmp_path / "val2017").mkdir()
+        for image in _NON_ASCII_CATEGORY_COCO["images"]:
+            (tmp_path / "val2017" / image["file_name"]).touch()
+        source = "\n".join(
+            [
+                "import json",
+                "from pathlib import Path",
+                "",
+                call.rstrip("\n"),
+                'Path("result.json").write_text(json.dumps(result), encoding="utf-8")',
+                "",
+            ]
+        )
+
+        result = run_under_non_utf8_locale(source, tmp_path)
+
+        assert result.returncode == 0, result.stderr
+        assert json.loads((tmp_path / "result.json").read_text(encoding="utf-8")) == expected
+
+    @pytest.mark.parametrize("scorer", list(_ANNOTATION_SCORERS))
+    def test_scores_non_ascii_categories_whatever_default_encoding(self, tmp_path: Path, scorer: str) -> None:
+        """Each scorer loads ground truth whose category names are not ASCII on a host that is not UTF-8."""
+        subset = _write_coco(tmp_path)
+        coco = json.loads(subset.annotations_path.read_text(encoding="utf-8"))
+        for category, name in zip(coco["categories"], ["fahrzeugtür", "Área", "café"]):
+            category["name"] = name
+        subset.annotations_path.write_text(json.dumps(coco, ensure_ascii=False), encoding="utf-8")
+        source = "\n".join(
+            [
+                "import json",
+                "from pathlib import Path",
+                "",
+                "import numpy as np",
+                "import supervision as sv",
+                "",
+                "from rfdetr.export._benchmark import (",
+                "    CocoValSubset, evaluate_coco_ap, evaluate_coco_map, evaluate_coco_predictions",
+                ")",
+                "",
+                "",
+                "def predict(image):",
+                "    return sv.Detections(",
+                "        xyxy=np.array([[0.0, 0.0, 30.0, 30.0]], dtype=np.float32),",
+                "        confidence=np.array([0.9], dtype=np.float32),",
+                "        class_id=np.array([1]),",
+                "    )",
+                "",
+                "",
+                'subset = CocoValSubset(Path("val2017"), Path("annotations/instances_val2017.json"), (1, 2, 3))',
+                f"result = {_ANNOTATION_SCORERS[scorer]}.n_images",
+                'Path("result.json").write_text(json.dumps(result), encoding="utf-8")',
+                "",
+            ]
+        )
+
+        result = run_under_non_utf8_locale(source, tmp_path)
+
+        assert result.returncode == 0, result.stderr
+        assert json.loads((tmp_path / "result.json").read_text(encoding="utf-8")) == len(subset.image_ids)

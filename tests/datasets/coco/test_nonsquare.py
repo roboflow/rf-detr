@@ -286,7 +286,10 @@ class TestNonSquareTransforms:
         width, height = source
         boxes: list[tuple[int, ...]] = []
         monkeypatch.setattr(
-            _torchvision, "crop", lambda image, target, *box: boxes.append(box) or (image, target), raising=True
+            _torchvision,
+            "crop",
+            lambda image, target, *box, recompute_boxes_from_masks: boxes.append(box) or (image, target),
+            raising=True,
         )
 
         torch.manual_seed(0)

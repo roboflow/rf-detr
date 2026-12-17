@@ -982,8 +982,8 @@ class ModelConfig(BaseConfig):
                 f"defaults in ways that prevent the published pretrained weights "
                 f"({default_pretrain!r}) from loading correctly:\n"
                 f"{lines}\n"
-                "Loading the checkpoint with this configuration will leave significant portions "
-                "of the model randomly initialised, which typically produces lower accuracy. "
+                "Loading the checkpoint with this configuration either fails or leaves significant "
+                "portions of the model randomly initialised, which typically produces lower accuracy. "
                 "To suppress this warning: revert the override(s), pick a variant whose defaults "
                 "match, or pass pretrain_weights=None to acknowledge that you intend to train "
                 "from scratch.",
@@ -1297,7 +1297,7 @@ class TrainConfig(BaseConfig):
     # autograd activation storage, but in-fit validation still shares device memory with the model and optimizer
     # state and needs memory for its own forward outputs. A train batch_size lowered to fit an optimizer step can
     # therefore still unnecessarily shrink eval batches. The `eval_` prefix (not `val_`) matches the other
-    # evaluation-side knobs here (eval_ema_only, eval_max_dets, eval_interval, eval_masks_head_resolution)
+    # evaluation-side knobs here (eval_base_model, eval_max_dets, eval_interval, eval_masks_head_resolution)
     # and reflects that this governs all three eval loaders, not validation alone. Unlike batch_size it
     # accepts no "auto": it is never probed, and an explicit value stays usable even when batch_size="auto"
     # has not been resolved.
@@ -1376,10 +1376,6 @@ class TrainConfig(BaseConfig):
     # accumulator and always follows validation_step's own forward — under the default that is the EMA
     # model, which now agrees with the mAP under the same key.
     eval_base_model: bool = False
-    # Deprecated: superseded by eval_base_model (removal in v1.13). Evaluating only the EMA model is now
-    # the default, so this no-op flag remains through the 0.3-cycle deprecation window; setting it emits a
-    # FutureWarning. It still requires use_ema=True and contradicts eval_base_model=True.
-    eval_ema_only: bool = False
     num_workers: int = 2
     weight_decay: float = 1e-4
     amp_dtype: AmpDtype = Field(
@@ -1436,7 +1432,8 @@ class TrainConfig(BaseConfig):
             "confidence-threshold sweep maximises. With log_per_class_metrics=True, classes below the floor are still "
             "reported per class (table rows with a Support column, and AP keys). When above "
             "0 and best_model_metric='map', best-checkpoint selection and early stopping monitor the gated metric, "
-            "so a class with a handful of instances cannot swing model selection. 0 disables gating."
+            "so a class with a handful of instances cannot swing model selection; keypoint models keep their ungated "
+            "OKS monitor. 0 disables gating."
         ),
     )
     class_agnostic_eval: bool = Field(
@@ -1447,7 +1444,7 @@ class TrainConfig(BaseConfig):
             "classification quality. Adds a second box-metric accumulation to every evaluation: one more host copy "
             "of the boxes, scores and ground truth, and one more all_gather per list state under DDP. It is never "
             "streamed, even with eval_backend='hotcoco_streaming'. The agnostic rows come from the class-aware "
-            "top-num_select query x class selection, de-duplicated per box afterwards; queries displaced by a "
+            "top-num_select query x class selection, de-duplicated per query afterwards; queries displaced by a "
             "neighbour's extra labels are not recovered, so agnostic recall can read lower than a selection made "
             "directly over queries."
         ),
@@ -1761,49 +1758,6 @@ class TrainConfig(BaseConfig):
                 "probe Transformer Engine layers. Choose batch_size manually or use amp_dtype='bf16'/'fp16'."
             )
         return self
-
-    @model_validator(mode="after")
-    def validate_eval_ema_only(self) -> "TrainConfig":
-        """``eval_ema_only`` has no EMA model to evaluate without ``use_ema=True``, and contradicts ``eval_base_model``.
-
-        The flag is deprecated (see ``_warn_deprecated_eval_ema_only``) but still validated: absorbing a contradictory
-        pair into the no-op alias would leave one of the two settings silently without effect.
-        """
-        if self.eval_ema_only and not self.use_ema:
-            raise ValueError("eval_ema_only=True requires use_ema=True.")
-        if self.eval_ema_only and self.eval_base_model:
-            raise ValueError(
-                "eval_ema_only=True contradicts eval_base_model=True. Drop the deprecated eval_ema_only: "
-                "evaluating only the selected model is now the default."
-            )
-        return self
-
-    @model_validator(mode="before")
-    @classmethod
-    def _warn_deprecated_eval_ema_only(cls, data: Any) -> Any:
-        """Warn that ``eval_ema_only`` is superseded by the default single-model evaluation policy.
-
-        Legacy input that contains ``eval_ema_only`` without the new ``eval_base_model`` field is migrated to the
-        equivalent old base-plus-EMA policy and warns. New dumps contain both fields, so reloading them stays silent.
-        """
-        if not isinstance(data, dict):
-            return data
-        if "eval_ema_only" not in data:
-            return data
-        if "eval_base_model" in data and not data["eval_base_model"]:
-            return data
-        data = dict(data)
-        if "eval_base_model" not in data:
-            data["eval_base_model"] = not bool(data["eval_ema_only"])
-        if data.get("eval_ema_only") is not None:
-            warnings.warn(
-                "eval_ema_only is deprecated. New configurations evaluate only the selected model "
-                "(EMA when use_ema=True) by default; legacy configurations are migrated from this flag. "
-                "Set eval_base_model=True to also evaluate the base model.",
-                FutureWarning,
-                stacklevel=2,
-            )
-        return data
 
     @model_validator(mode="before")
     @classmethod

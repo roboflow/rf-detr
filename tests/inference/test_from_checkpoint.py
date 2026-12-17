@@ -92,7 +92,8 @@ def _call_from_checkpoint(ckpt: dict, path: Path, cls_patch_target: str, **kwarg
     mock_instance = MagicMock()
     with (
         patch("rfdetr.detr.torch.load", return_value=ckpt),
-        patch(cls_patch_target) as mock_cls,
+        # pyDeprecate below 0.15 makes a deprecated_class proxy look async to mock, which would patch in an AsyncMock.
+        patch(cls_patch_target, new_callable=MagicMock) as mock_cls,
     ):
         mock_cls.return_value = mock_instance
         result = RFDETR.from_checkpoint(path, **kwargs)

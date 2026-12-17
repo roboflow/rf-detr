@@ -16,6 +16,10 @@ description: A visual, intuition-first explanation of how RF-DETR works, why it 
 
 This page builds the idea up from scratch, one picture at a time. No prior knowledge of transformers is assumed. If you only want numbers, go to [Benchmarks](benchmarks.md); if you want to train, go to [Train Model](train/index.md).
 
+Prefer to watch? The video version walks through the same ideas, from detection to segmentation and keypoints.
+
+[![How RF-DETR works: a visual walkthrough of detection, segmentation and keypoints. Click to watch on YouTube.](../assets/how-it-works/thumbnail_how_it_works.jpg){ width="1280" height="720" loading="lazy" }](https://www.youtube.com/watch?v=v8TolAE2Tcg)
+
 ## A question to start with
 
 Look at a photo of a street. You see a cyclist, two cars, and a dog. You did not consider ten thousand possible boxes and then throw most of them away. You just *saw* four things.
@@ -131,17 +135,17 @@ Segmentation models add a head that turns each query into a mask; the rest of th
 
 ## How it learns: matching, not sorting
 
-Training is where the "one answer per object" behavior comes from. For each training image, RF-DETR has 300 predictions and, say, 3 ground-truth objects. Which prediction should be compared with which object?
+Training is where the "one answer per object" behavior comes from. Suppose a training image contains 3 ground-truth objects. The model in this example makes 300 predictions per query group, or 3,900 across the 13 training groups. Which prediction should be compared with which object?
 
 ![A cost matrix scores every pair of predicted query and ground-truth object. The Hungarian algorithm picks the cheapest assignment in which each object gets exactly one query. Query 3 is close to object A but loses to query 2, so it is trained to predict no object.](../assets/how-it-works/matching.svg){ loading=lazy }
 
-RF-DETR builds a cost for every (query, object) pair from three terms: how wrong the class is, the L1 distance between the boxes, and their generalized IoU (GIoU). The Hungarian algorithm then finds the cheapest assignment in which every object gets exactly one query. Matched queries are trained toward their object. All other queries are trained toward ∅.
+RF-DETR builds a cost for every (query, object) pair from three terms: how wrong the class is, the L1 distance between the boxes, and their generalized IoU (GIoU). The Hungarian algorithm finds the cheapest one-to-one assignment. Each object gets one query unless there are more objects than queries in the group, in which case the surplus objects go unmatched. Matched queries are trained toward their object. All other queries are trained toward ∅.
 
 Look at query 3 in the picture. It is a good guess for object A, but query 2 is a better one. So query 3 is told "no object." That is the mechanism that suppresses duplicates: the network is penalized for them during training, so it learns not to produce them. Nothing enforces this at inference, so it is a learned tendency, not a guarantee.
 
 Three further training details make this converge fast enough to be practical:
 
-- **Group DETR.** During training RF-DETR uses 13 independent groups of queries, each matched to the ground truth on its own. Every object therefore gets 13 positive queries per image instead of one, which is much more learning signal. At inference only one group of 300 queries is used, so this costs nothing at deployment time.
+- **Group DETR.** During training RF-DETR uses 13 independent groups of queries, each matched to the ground truth on its own. With at most 300 objects in this example, each gets 13 positive queries per image, one per group. At inference only one group of 300 queries is used, so this costs nothing at deployment time.
 - **IoU-aware classification.** The classification target for a matched query is not a plain 1. It blends the predicted score with the IoU of the predicted box, so the model learns to be confident in proportion to how well its box fits. Scores then rank boxes by quality as well as by class.
 - **A loss on every decoder layer.** Each decoder layer's output is supervised directly. One consequence is that later layers can be removed at inference and the earlier ones still produce useful boxes, which the next section relies on.
 
@@ -250,7 +254,7 @@ Points that were not labeled (visibility flag 0) still train findable and visibl
 
 ### Reading the keypoints
 
-At inference, the object score goes through one extra step before your threshold sees it: it is combined with the keypoint uncertainty. RF-DETR averages the size of the object's ellipses, weighting each by its findable probability so that a point that is probably not there counts less. Objects with wide ellipses then lose score, and objects with tight ones keep it. With the default strength of 0.2, a score `s` and a mean ellipse size `T` become `s · T^-0.2 / (1 + s · T^-0.2)`, which stays below 1.
+At inference, the object score goes through one extra step before your threshold sees it: it is combined with the keypoint uncertainty. RF-DETR averages the size of the object's ellipses, weighting each by its findable probability so that a point that is probably not there counts less. For the same initial score, wider ellipses give a lower final score. With the default strength of 0.2, a score `s` and a mean ellipse size `T` become `s · T^-0.2 / (1 + s · T^-0.2)`, which stays below 1.
 
 That transformation puts keypoint scores on a different scale from detection scores, so choose the threshold for a keypoint model separately. To turn the fusion off and get the plain object score, pass `postprocess_trace_alpha=0.0` when you create the model.
 
@@ -261,8 +265,10 @@ model = RFDETRKeypointPreview()
 key_points = model.predict("/path/to/people.jpg", threshold=0.5)
 key_points.xy  # (N, 17, 2) pixel coordinates, one row per person
 key_points.keypoint_confidence  # (N, 17) probability that each point is findable
-key_points.data["covariance"]  # (N, 17, 2, 2) uncertainty ellipses in pixels
+key_points.data["covariance"]  # (N, 17, 2, 2) covariance per unit of normalized box area
 ```
+
+For an error covariance in pixel coordinates, multiply each matrix by the person's box area divided by the image area.
 
 Keypoint accuracy is measured with object keypoint similarity (OKS), the keypoint counterpart of box IoU: each predicted point scores by a Gaussian of its distance to the true point, scaled by the object's size and by a per-keypoint tolerance, since an eye must be placed more precisely than a hip. On COCO val2017 person keypoints, the preview model scores 71.8 AP50:95 at 9.7 ms on an NVIDIA T4 (TensorRT FP16, batch size 1); see [Run Keypoints](run/keypoints.md) for the comparison with YOLO pose models.
 
@@ -286,7 +292,7 @@ You can run the same search on your own dataset on the [Roboflow platform](https
 
 | Question                    | Classic convolutional detector (YOLOv8, YOLO11)                                                                          | RF-DETR                                                                                                |
 | :-------------------------- | :----------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
-| How many predictions?       | One per grid cell per scale, thousands in total                                                                          | A fixed set of 300 queries                                                                             |
+| How many predictions?       | One per grid cell per scale, thousands in total                                                                          | A fixed set of queries (300 in Nano to Large)                                                          |
 | How are duplicates removed? | NMS after the network, with a tuned IoU threshold                                                                        | Learned during training through one-to-one matching; no NMS                                            |
 | How far can a feature see?  | Grows layer by layer with the receptive field                                                                            | Whole image in one global attention block                                                              |
 | Backbone pretraining        | Supervised, learned from labeled images                                                                                  | DINOv2, self-supervised on a large curated image collection                                            |

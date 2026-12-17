@@ -416,6 +416,7 @@ class TestBuildTrainerDDPStaticGraph:
             pytest.param(False, False, {"strategy": "ddp_spawn"}, True, id="ddp-spawn-via-interactive-spawn"),
             pytest.param(False, False, {"strategy": "auto", "devices": 2}, True, id="auto-with-multiple-devices"),
             pytest.param(False, False, {"strategy": "ddp", "grad_accum_steps": 2}, False, id="grad-accum-disables"),
+            pytest.param(False, False, {"strategy": "ddp", "batch_size": "auto"}, False, id="deferred-auto-disables"),
             pytest.param(True, False, {"strategy": "ddp"}, False, id="keypoint-disables"),
         ],
     )

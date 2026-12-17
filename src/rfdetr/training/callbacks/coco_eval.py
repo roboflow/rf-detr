@@ -12,7 +12,6 @@ import importlib
 import io
 import logging
 import numbers
-import warnings
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, cast
 
@@ -100,24 +99,6 @@ def _is_running_in_notebook() -> bool:
     return False
 
 
-def _resolve_eval_base_model(eval_base_model: bool | None, eval_ema_only: bool | None) -> bool:
-    """Resolve current and deprecated evaluation flags.
-
-    Examples:
-        >>> _resolve_eval_base_model(True, None)
-        True
-        >>> _resolve_eval_base_model(None, True)
-        False
-        >>> _resolve_eval_base_model(None, None)
-        False
-    """
-    if eval_base_model is not None:
-        return bool(eval_base_model)
-    if eval_ema_only is not None:
-        return not eval_ema_only
-    return False
-
-
 #: Datamodule attribute holding each split's dataset. An unknown split (anything but these three) falls back to
 #: trying all three in this order, which is what the keypoint metric needs for its ``val_ema`` pseudo-split.
 _SPLIT_DATASET_ATTRS: dict[str, tuple[str, ...]] = {
@@ -186,9 +167,6 @@ class COCOEvalCallback(Callback):
             always computed when ``trainer.test()`` is called.
         log_per_class_metrics: When ``False``, skip per-class AP computation
             (``MeanAveragePrecision(class_metrics=False)``) as well as the per-class logging/table.
-        eval_ema_only: Deprecated compatibility flag from the pre-1.10 callback API. When explicitly supplied,
-            ``True`` selects EMA-only evaluation and ``False`` selects base-plus-EMA evaluation, preserving the old
-            keyword and positional behavior. Omit it for the new default.
         eval_base_model: When ``False`` (default), ``validation_step`` already forwarded through
             the EMA model directly (see ``TrainConfig.eval_base_model``), so the independent
             duplicate EMA forward pass this callback would otherwise run every validation batch
@@ -199,8 +177,8 @@ class COCOEvalCallback(Callback):
             ``"vernier"`` is the default and computes fastest, ``"faster_coco_eval"`` is the previous
             evaluator, ``"ufcoco"`` selects ultrafast-pycocotools and ``"hotcoco_streaming"`` matches each batch as
             it arrives; all of them ship with ``rfdetr[train]`` and return identical metrics.
-            Appended after the existing parameters rather than grouped with the other evaluation knobs, so that
-            positional callers keep binding the arguments they always did.
+            The arguments after ``in_notebook`` moved up one position in v1.13, when ``eval_ema_only`` was removed, so
+            a positional call written for v1.12 binds them to different parameters; pass them by keyword.
         min_class_support: Minimum ground-truth instances a class needs before it counts toward the gated headline
             ``<split>/mAP_50_95_gated`` (``segm_mAP_50_95_gated`` too for segmentation, and the ``ema_`` variants)
             and toward the macro-F1 the threshold sweep maximises. Classes below the floor still appear in the
@@ -219,8 +197,7 @@ class COCOEvalCallback(Callback):
         log_per_class_metrics: bool = True,
         keypoint_oks_sigmas: list[float] | None = None,
         in_notebook: bool | None = None,
-        eval_ema_only: bool | None = None,
-        eval_base_model: bool | None = None,
+        eval_base_model: bool = False,
         eval_backend: CocoEvalBackend = "vernier",
         min_class_support: int = 0,
         class_agnostic: bool = False,
@@ -236,15 +213,7 @@ class COCOEvalCallback(Callback):
         # Built in setup(), alongside map_metric and for the same DDP reason.
         self.map_metric_agnostic: Any = None
         self._num_classes: int | None = None
-        if eval_ema_only is not None:
-            warnings.warn(
-                "COCOEvalCallback.eval_ema_only is deprecated; use eval_base_model to opt into base-model evaluation.",
-                FutureWarning,
-                stacklevel=2,
-            )
-        if eval_ema_only is not None and eval_base_model is not None:
-            raise ValueError("eval_ema_only and eval_base_model cannot both be supplied")
-        self._eval_base_model = _resolve_eval_base_model(eval_base_model, eval_ema_only)
+        self._eval_base_model = bool(eval_base_model)
         self._class_names: list[str] = []
         self._cat_id_to_name: dict[int, str] = {}
         self._f1_local: dict[int, dict[str, Any]] = init_matching_accumulator()
@@ -888,8 +857,8 @@ class COCOEvalCallback(Callback):
         Called only from the branch where the base ``metric`` accumulated nothing, so the primary keys are
         genuinely unwritten this epoch and nothing can be overwritten. Without the mirror, the epoch's real
         score reaches ``val/ema_mAP_50_95`` alone and every scheduler, early-stopping hook, checkpoint monitor
-        and dashboard watching ``val/mAP_50_95`` silently sees nothing — tolerable for the opt-in
-        ``eval_ema_only`` flag this replaces, not for a default (``TrainConfig.eval_base_model``).
+        and dashboard watching ``val/mAP_50_95`` silently sees nothing, which the default evaluation policy
+        (``TrainConfig.eval_base_model=False``) cannot afford.
 
         Mirroring the whole ``ema_`` prefix rather than an enumerated key list keeps the primary namespace in
         step with whatever the EMA track logged for the task at hand — box, segmentation and keypoint keys
@@ -1250,7 +1219,7 @@ class COCOEvalCallback(Callback):
         Recomputed from ``map_per_class``, because ``map`` is the mean over every class carrying ground truth. Falls
         back to that all-class ``map`` when no eligible class has a valid per-class AP, so a monitored metric never
         goes NaN. An empty ``eligible`` set is warned about once per split by :meth:`_warn_if_no_eligible_class`; this
-        method only warns when eligible classes exist but none produced a valid AP (for example with no detections).
+        method only warns when eligible classes exist but none produced a valid AP (a backend's ``-1`` sentinel).
 
         Args:
             metrics: Output of the mAP metric's ``compute()`` (base or EMA).
@@ -1277,8 +1246,7 @@ class COCOEvalCallback(Callback):
         if not values:
             if eligible and is_main_process():
                 logger.warning(
-                    "%s: no valid per-class %smAP for the %d eligible classes (no detections?), falling back to the "
-                    "all-class value",
+                    "%s: no valid per-class %smAP for the %d eligible classes, falling back to the all-class value",
                     split,
                     pfx,
                     len(eligible),
@@ -1309,7 +1277,8 @@ class COCOEvalCallback(Callback):
 
         Returns:
             Summary-table entries keyed by label, plus ``"gated applied"``: ``1.0`` when every logged gated value is a
-            real gated mean, ``0.0`` when any is the all-class fallback (the console header then says so).
+            real gated mean, ``0.0`` when any is the all-class fallback (the console header then says so), and
+            ``"gated no valid AP"``: ``1.0`` when that fallback happened although some class reached the floor.
         """
         overall: dict[str, float] = {}
         variants = [(pfx, "", "mAP")]
@@ -1326,13 +1295,15 @@ class COCOEvalCallback(Callback):
             all_applied = all_applied and applied[0]
             overall[f"gated {label} 50:95"] = gated
         overall["gated applied"] = float(all_applied)
+        # A fallback with eligible classes means they had no valid AP, not that the support floor was unmet.
+        overall["gated no valid AP"] = float(not all_applied and bool(eligible))
         return overall
 
     def _update_agnostic_metric(self, preds: list[dict[str, Tensor]], targets: list[dict[str, Tensor]]) -> None:
         """Feed one batch to the class-agnostic metric, when enabled."""
         if self.map_metric_agnostic is not None:
             # A query selected under several labels is one detection once the labels collapse.
-            collapsed_preds = self._keep_best_row_per_box(self._collapse_labels(preds))
+            collapsed_preds = self._keep_best_row_per_query(self._collapse_labels(preds))
             self.map_metric_agnostic.update(collapsed_preds, self._collapse_labels(targets))
 
     def _reset_agnostic_metric(self) -> None:
@@ -1675,6 +1646,10 @@ class COCOEvalCallback(Callback):
                 ema_gated_applied = ema_gated_applied and self._gated_applied_by_key.get(gated_key, True)
         if "gated mAP 50:95" in overall_ema:
             overall_ema["gated applied"] = float(ema_gated_applied)
+            has_eligible = support_by_cid is not None and any(
+                count >= self._min_class_support for count in support_by_cid.values()
+            )
+            overall_ema["gated no valid AP"] = float(not ema_gated_applied and has_eligible)
 
         ar_pc_key = f"{pfx}mar_{self._max_dets}_per_class"
         ar_by_cid: dict[int, float] = {}
@@ -1952,46 +1927,58 @@ class COCOEvalCallback(Callback):
         return out
 
     @staticmethod
-    def _keep_best_row_per_box(preds: list[dict[str, Tensor]]) -> list[dict[str, Tensor]]:
-        """Copy prediction dicts keeping, for every distinct box, only its highest-scoring row.
+    def _keep_best_row_per_query(preds: list[dict[str, Tensor]]) -> list[dict[str, Tensor]]:
+        """Copy prediction dicts keeping, for every decoder query, only its highest-scoring row.
 
         ``PostProcess`` ranks query/class pairs, so one query can be selected under several labels and reaches the
         callback as rows with one box and different scores. With the labels collapsed those rows are repeats of one
-        detection, and all but the first would count as false positives. Rows keep their order; a score tie keeps
-        the earlier row. Queries the repeats pushed out of the top-k are not recovered.
+        detection, and all but the first would count as false positives. Rows are matched by the ``query_indices``
+        ``PostProcess`` returns, not by box: two queries whose boxes coincide (for example both clamped to the same
+        image corner) stay two detections. Rows keep their order; a score tie keeps the earlier row. Queries the
+        repeats pushed out of the top-k are not recovered. The cost is one sort per image, linear in memory.
 
         Agnostic rows are therefore a subset of the class-aware top-``num_select`` selection: ``PostProcess`` keeps
         ``num_select`` flattened query x class pairs before this deduplication, and a query displaced by another query's
         extra labels is never added back. When one query claims several of those pairs, fewer than ``num_select``
-        distinct boxes remain, so the agnostic recall, and with it the agnostic AP, can read lower than a selection
+        distinct queries remain, so the agnostic recall, and with it the agnostic AP, can read lower than a selection
         made directly over queries would give.
 
         Args:
-            preds: Per-image prediction dicts with ``boxes`` and ``scores``; not mutated.
+            preds: Per-image prediction dicts with ``scores`` and ``query_indices``; not mutated.
 
         Returns:
             Per-image dicts with every per-detection tensor filtered to the kept rows.
 
+        Raises:
+            KeyError: If a prediction dict has no ``query_indices``, which every ``PostProcess`` result carries.
+
         Examples:
             >>> import torch
-            >>> preds = [{"boxes": torch.tensor([[0.0, 0.0, 2.0, 2.0]] * 2), "scores": torch.tensor([0.9, 0.4])}]
-            >>> COCOEvalCallback._keep_best_row_per_box(preds)[0]["scores"].tolist()
-            [0.8999999761581421]
+            >>> preds = [{"scores": torch.tensor([0.4, 0.9, 0.8]), "query_indices": torch.tensor([5, 5, 2])}]
+            >>> COCOEvalCallback._keep_best_row_per_query(preds)[0]["query_indices"].tolist()
+            [5, 2]
         """
         out = []
         for pred in preds:
-            boxes, scores = pred["boxes"], pred["scores"]
-            count = boxes.shape[0]
+            if "query_indices" not in pred:
+                raise KeyError(
+                    "class-agnostic evaluation needs the 'query_indices' of every prediction row, which "
+                    "rfdetr.models.PostProcess returns; a custom postprocess must return them too."
+                )
+            scores, queries = pred["scores"], pred["query_indices"]
+            count = scores.shape[0]
             if count < 2:
                 out.append(dict(pred))
                 continue
-            same_box = (boxes[:, None, :] == boxes[None, :, :]).all(dim=-1)
-            rows = torch.arange(count, device=boxes.device)
-            # outranks[i, j]: row j beats row i (higher score, or equal score and earlier).
-            outranks = (scores[None, :] > scores[:, None]) | (
-                (scores[None, :] == scores[:, None]) & (rows[None, :] < rows[:, None])
-            )
-            keep = ~(same_box & outranks).any(dim=1)
+            # Highest score first, earlier row first on a tie; a stable sort by query then groups each query's rows
+            # in that order, so the first row of every group is the one to keep.
+            order = torch.argsort(scores, descending=True, stable=True)
+            order = order[torch.argsort(queries[order], stable=True)]
+            sorted_queries = queries[order]
+            first_of_query = torch.ones(count, dtype=torch.bool, device=scores.device)
+            first_of_query[1:] = sorted_queries[1:] != sorted_queries[:-1]
+            keep = torch.zeros(count, dtype=torch.bool, device=scores.device)
+            keep[order[first_of_query]] = True
             out.append(
                 {
                     key: value[keep] if isinstance(value, Tensor) and value.shape[:1] == (count,) else value
@@ -2011,8 +1998,8 @@ class COCOEvalCallback(Callback):
             items: Per-image prediction or target dicts.
 
         Returns:
-            Per-image dicts holding ``boxes``, zeroed ``labels``, and ``scores`` / ``iscrowd`` where the source had
-            them.
+            Per-image dicts holding ``boxes``, zeroed ``labels``, and ``scores`` / ``iscrowd`` / ``query_indices``
+            where the source had them.
 
         Examples:
             >>> import torch
@@ -2024,7 +2011,7 @@ class COCOEvalCallback(Callback):
         out = []
         for item in items:
             entry: dict[str, Tensor] = {"boxes": item["boxes"], "labels": torch.zeros_like(item["labels"])}
-            for key in ("scores", "iscrowd"):
+            for key in ("scores", "iscrowd", "query_indices"):
                 if key in item:
                     entry[key] = item[key]
             out.append(entry)

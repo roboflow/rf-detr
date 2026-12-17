@@ -61,7 +61,7 @@ All three charts use the same canvas width and panel size. The pages stretch the
 
 ## Diagram style
 
-Every SVG in `docs/` is an opaque rounded card, so it reads on both the light and the dark docs theme. Light diagrams use a white card with a `#E8D2FF` border; the dark `how-it-works` diagrams use a `#1A1224` card.
+Every diagram SVG in `docs/` uses an opaque rounded card for readability on light and dark themes. The logo (`roboflow-logo.svg`) is a circle on a transparent canvas. Light diagrams use a white card with a `#E8D2FF` border; the dark `how-it-works` diagrams use a `#1A1224` card.
 
 | Role                 | Colour                          | Source                                                |
 | -------------------- | ------------------------------- | ----------------------------------------------------- |
@@ -74,4 +74,4 @@ Every SVG in `docs/` is an opaque rounded card, so it reads on both the light an
 | Ink, grey, tint      | `#1D1D1F`, `#6F6C79`, `#F3EEFF` | shared by the docs diagrams, not defined in the theme |
 | Teal, rule grey      | `#0B7A6B`, `#4FD6BF`, `#B9B4C6` | derived for the diagrams, not brand colours           |
 
-Animated diagrams (`training-loop.svg`, `early-stopping.svg`, `how-map-works.svg`) use plain CSS keyframes, with no JavaScript or SMIL, so they play inside an `<img>`. The static markup is the final frame: with `prefers-reduced-motion` the animation is switched off and the finished picture shows. Keyframes cannot use variables, so these files are generated; the generators are not in the repo, so edit the SVG by hand only for small changes.
+Animated diagrams (`training-loop.svg`, `early-stopping.svg`, `how-map-works.svg` and the four in `history/`: `timeline.svg`, `convolution.svg`, `detector-cost.svg`, `receptive-field.svg`, embedded by `docs/learn/history.md`) use plain CSS keyframes, with no JavaScript or SMIL, so they play inside an `<img>`. The static markup is the final frame: with `prefers-reduced-motion` the animation is switched off and the finished picture shows. Keyframes cannot use variables, so these files are generated; the generators are not in the repo, so edit the SVG by hand only for small changes.

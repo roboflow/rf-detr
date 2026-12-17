@@ -13,6 +13,7 @@ These functions handle session creation, image preprocessing, and detection deco
 
 from __future__ import annotations
 
+import contextlib
 import os
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -111,7 +112,7 @@ def _logical_cpu_count() -> int:
     """Return the logical cores this process may run on, which is what a CPU thread pool should be sized to.
 
     ``os.sched_getaffinity`` honours ``taskset`` and container CPU sets where the platform has it, so a pool is never
-    larger than the cores the process can use; elsewhere this is ``os.cpu_count``.
+    larger than the cores the process can use; elsewhere, or when that query fails, this is ``os.cpu_count``.
 
     Returns:
         The number of usable logical cores, at least 1.
@@ -121,7 +122,8 @@ def _logical_cpu_count() -> int:
         True
     """
     if hasattr(os, "sched_getaffinity"):
-        return max(1, len(os.sched_getaffinity(0)))
+        with contextlib.suppress(OSError):
+            return max(1, len(os.sched_getaffinity(0)))
     return max(1, os.cpu_count() or 1)
 
 

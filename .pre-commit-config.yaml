@@ -27,7 +27,7 @@ repos:
       - id: mixed-line-ending
 
   - repo: https://github.com/JoC0de/pre-commit-prettier
-    rev: v3.9.10 # using tag; previously pinned SHA when tags were not persistent
+    rev: v3.10.2 # using tag; previously pinned SHA when tags were not persistent
     hooks:
       - id: prettier
         files: \.(ya?ml|toml)$
@@ -35,7 +35,7 @@ repos:
         args: ["--print-width=120"]
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.3
+    rev: v0.17.6
     hooks:
       - id: ruff-check
         args: ["--exit-non-zero-on-fix"]
@@ -102,10 +102,20 @@ repos:
         # Two groups of files stay out. Fake import finders and module-path lookups call find_spec on purpose:
         # training/shim/test_detr_shim.py, training/optim/test_fused_adamw_ema_routing.py,
         # test_from_checkpoint, export/core/test_public_facades.py, export/api/test_validation.py.
-        # The export/tensorrt/test_int8_* modules keep one module-level importorskip("onnx") each, because their parametrized cases build ONNX nodes at
-        # collection time; moving them behind local imports is a follow-up.
+        # export/tensorrt/test_int8_plan.py and test_int8_graph.py keep one module-level importorskip("onnx") each, because
+        # their parametrized cases build ONNX nodes at collection time; moving them behind local imports is a follow-up.
         exclude: >-
-          ^tests/(training/shim/test_detr_shim|training/optim/test_fused_adamw_ema_routing|inference/test_from_checkpoint|export/core/test_public_facades|export/api/test_validation|export/tensorrt/test_int8_(plan|graph|calibration))\.py$
+          ^tests/(training/shim/test_detr_shim|training/optim/test_fused_adamw_ema_routing|inference/test_from_checkpoint|export/core/test_public_facades|export/api/test_validation|export/tensorrt/test_int8_(plan|graph))\.py$
+
+      - id: cookbook-rules
+        name: cookbooks have the right Colab badge and installation commands
+        description: >-
+          Check notebook cells for a matching Colab badge and quiet installs. The camera cookbooks also require %pip
+          and use inline plots and IPython shell commands (see docs/cookbooks/AGENTS.md).
+        language: python
+        language_version: python3
+        entry: python scripts/check_cookbooks.py
+        files: ^docs/cookbooks/.*\.ipynb$
 
       - id: mypy
         name: mypy

@@ -733,55 +733,10 @@ class TestTrainConfigT42PromotedFields:
         with pytest.raises((ValueError, ValidationError)):
             _make_train_config(tmp_path, auto_batch_ema_headroom=ema_headroom)
 
-    def test_eval_ema_only_requires_use_ema(self, tmp_path):
-        """eval_ema_only=True with use_ema=False must raise — no EMA model exists to evaluate.
-
-        The flag is deprecated but still validated: a contradictory pair must fail loudly rather than
-        be silently absorbed by the deprecation shim.
-        """
-        with pytest.raises(ValidationError, match="eval_ema_only"):
-            with pytest.warns(FutureWarning):
-                _make_train_config(tmp_path, eval_ema_only=True, use_ema=False)
-
-    def test_eval_ema_only_accepted_with_use_ema(self, tmp_path):
-        """eval_ema_only=True is accepted when use_ema=True (the default), and warns that it is deprecated.
-
-        Evaluating only the selected model is now the default, so the flag is inert. Existing scripts that set it must
-        keep working through the 0.3-cycle deprecation window rather than failing on an unknown field.
-        """
-        with pytest.warns(FutureWarning, match="eval_ema_only"):
-            tc = _make_train_config(tmp_path, eval_ema_only=True, use_ema=True)
-        assert tc.eval_ema_only is True
-
-    def test_legacy_eval_ema_only_false_maps_to_base_model(self, tmp_path):
-        """An old explicit ``eval_ema_only=False`` input retains its prior base-plus-EMA behavior."""
-        with pytest.warns(FutureWarning, match="eval_ema_only"):
-            tc = _make_train_config(tmp_path, eval_ema_only=False, use_ema=True)
-
-        assert tc.eval_base_model is True
-
-    def test_dumped_eval_ema_only_config_reloads_without_warning(self, tmp_path):
-        """A new config dump carries the migrated policy and can reload without repeating the deprecation warning."""
-        with pytest.warns(FutureWarning, match="eval_ema_only"):
-            original = _make_train_config(tmp_path, eval_ema_only=True, use_ema=True)
-
-        dumped = original.model_dump()
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", FutureWarning)
-            reloaded = TrainConfig(**dumped)
-
-        assert reloaded.eval_base_model is False
-
-    def test_eval_ema_only_defaults_to_false_without_warning(self, tmp_path):
-        """eval_ema_only defaults to False and a config that never sets it must not warn.
-
-        Round-tripping a dumped config carries every field explicitly at its default; warning on the default value would
-        make every reload noisy.
-        """
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", FutureWarning)
-            tc = _make_train_config(tmp_path)
-        assert tc.eval_ema_only is False
+    def test_removed_eval_ema_only_is_rejected(self, tmp_path: Path) -> None:
+        """The v1.10-deprecated ``eval_ema_only`` field was removed in v1.13, so passing it is an unknown kwarg."""
+        with pytest.raises(ValidationError, match="Unknown parameter.*eval_ema_only"):
+            _make_train_config(tmp_path, eval_ema_only=True)
 
     def test_eval_base_model_is_accepted_without_ema(self, tmp_path):
         """eval_base_model=True with use_ema=False must not raise — the base model is evaluated either way.
@@ -791,16 +746,6 @@ class TestTrainConfigT42PromotedFields:
         """
         tc = _make_train_config(tmp_path, eval_base_model=True, use_ema=False)
         assert tc.eval_base_model is True
-
-    def test_eval_ema_only_conflicts_with_eval_base_model(self, tmp_path):
-        """eval_ema_only=True together with eval_base_model=True must raise — the two requests contradict.
-
-        The deprecated flag asks for EMA-only evaluation while the new opt-in asks for the base model as well; silently
-        picking a winner would give one of the two settings no effect.
-        """
-        with pytest.raises(ValidationError, match="eval_base_model"):
-            with pytest.warns(FutureWarning):
-                _make_train_config(tmp_path, eval_ema_only=True, eval_base_model=True)
 
 
 class TestResolveAmpDtype:
@@ -1539,10 +1484,16 @@ class TestPretrainWeightsCompatibilityWarning:
         ],
     )
     def test_increase_field_warns(self, field: str, value: object) -> None:
-        """Increasing an integer field above the variant default warns — extra slots are randomly initialised."""
+        """Increasing `group_detr` above the variant default warns that loading the published weights can fail.
+
+        The loader cannot grow the per-group query rows of a checkpoint, so it raises instead of leaving the extra
+        groups randomly initialised; the warning must not promise a partial load.
+        """
         captured = self._capture(RFDETRNanoConfig, **{field: value})
         assert len(captured) == 1
-        assert field in str(captured[0].message)
+        message = str(captured[0].message)
+        assert field in message
+        assert "either fails or leaves" in message
 
     def test_pretrain_weights_none_warns(self) -> None:
         """Explicitly opting out of pretrained weights warns about training from scratch."""

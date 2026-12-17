@@ -17,9 +17,9 @@ Engine.
 Inside the delegated blob, scheduling is Core ML's decision at load time, exactly as for a native ``.mlpackage``; the
 fallback boundary there is pinned by ``tests/export/coreml/test_ane.py``.
 
-Needs ``executorch`` **and** ``coremltools`` in the same environment, plus macOS to run the delegate. The ``coreml``
-extra pins an older torch than ``executorch`` accepts, so install ``coremltools`` on its own next to the ``executorch``
-extra (see the ``executorch-coreml-parity`` job in ``.github/workflows/ci-integrations.yml``).
+Needs ``executorch`` **and** ``coremltools`` in the same environment, plus macOS to run the delegate: install
+``rfdetr[executorch,coreml]``, as the ``export-parity`` matrix rows with ``extra_plus: ",coreml"`` in
+``.github/workflows/ci-integrations.yml`` do.
 """
 
 from __future__ import annotations

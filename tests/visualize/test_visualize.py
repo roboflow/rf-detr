@@ -138,6 +138,34 @@ def test_build_metric_groups_includes_detection_and_keypoint_metrics() -> None:
     assert groups["F1 / Precision / Recall"] == ["val/F1", "val/precision", "val/recall"]
 
 
+@pytest.mark.parametrize("class_name", ["blossom", "kp_marker", "F16", "recall_notice", "precision_tool", "mARker"])
+def test_build_metric_groups_keeps_per_class_ap_out_of_other_panels(class_name: str) -> None:
+    """A per-class AP column is grouped as AP only, whatever metric name its class name contains."""
+    metrics = _FakeDataFrame(
+        {
+            "epoch": [0, 1],
+            "train/loss": [2.0, 1.5],
+            "val/loss": [2.2, 1.6],
+            "val/mAP_50_95": [0.05, 0.1],
+            "val/mAR": [0.2, 0.3],
+            "val/F1": [0.4, 0.5],
+            "val/precision": [0.6, 0.7],
+            "val/recall": [0.3, 0.4],
+            f"val/AP/{class_name}": [0.05, 0.1],
+            f"val/ema_AP/{class_name}": [0.06, 0.11],
+        }
+    )
+
+    groups = _build_metric_groups(metrics)
+
+    assert groups == {
+        "Loss": ["train/loss", "val/loss"],
+        "Detection AP@0.50:0.95": ["val/mAP_50_95", f"val/AP/{class_name}", f"val/ema_AP/{class_name}"],
+        "Detection AR": ["val/mAR"],
+        "F1 / Precision / Recall": ["val/F1", "val/precision", "val/recall"],
+    }
+
+
 @_requires_seaborn_plotting
 def test_plot_metrics_writes_keypoint_metrics_figure(tmp_path: Path) -> None:
     """plot_metrics should write a figure for CSVLogger files containing keypoint metrics."""
@@ -236,6 +264,23 @@ def test_metrics_reader_drops_trailing_post_fit_validation_epoch(tmp_path: Path)
 
     assert epoch_df["epoch"].tolist() == [0, 1]
     assert epoch_df["val/mAP_50_95"].tolist() == pytest.approx([0.1, 0.2])
+
+
+@_requires_pandas
+@pytest.mark.parametrize("file_encoding", ["cp1252", "utf-8"])
+def test_metrics_reader_reads_non_ascii_class_name(tmp_path: Path, mocker: MockerFixture, file_encoding: str) -> None:
+    """A per-class AP column with a non-ASCII class name is read, written as UTF-8 or in the host's locale encoding.
+
+    Lightning's ``CSVLogger`` writes ``metrics.csv`` with the locale encoding of the host, which is ``cp1252`` on a
+    stock Windows install, so the file a training run leaves there is not UTF-8.
+    """
+    metrics_csv = tmp_path / "metrics.csv"
+    metrics_csv.write_bytes("epoch,train/loss,val/AP/café\n0,1.0,0.4\n1,0.9,0.5\n".encode(file_encoding))
+    mocker.patch("locale.getpreferredencoding", return_value="cp1252")
+
+    _, epoch_df = _read_metrics_csv(str(metrics_csv))
+
+    assert epoch_df["val/AP/café"].tolist() == pytest.approx([0.4, 0.5])
 
 
 @_requires_plotting
