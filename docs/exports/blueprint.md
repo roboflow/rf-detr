@@ -243,7 +243,7 @@ Add it to `RFDETR.export()`'s `format` docstring in `src/rfdetr/detr.py` and to 
 
 ### 7. Test it
 
-Tests parametrized from `REGISTRY` automatically cover your format. In `tests/export/core/test_registry.py`, they check the capability mirrors and the dynamic-batch guard, which verifies that fixed-batch formats explain what to do instead. In `tests/export/api/test_validation.py`, they check that an exporter handed a graph directly runs `check_dependencies` before `_convert`. Add your format to the configuration-type list in `TestBuildConfig` in `tests/export/core/test_registry.py` and to the per-format lists in `tests/export/api/test_validation.py` (`TestExportDependencyCheck` for its missing package, `TestExportWarningLocation` if constructing it warns, and `TestExportRejectsBeforeForwardPass` for each setting it validates). Write `tests/export/myformat/test_export.py` for filename resolution, the backbone marker, the missing-dependency message, and numerical parity against eager PyTorch if the runtime can be installed in CI.
+Tests parametrized from `REGISTRY` automatically cover your format. In `tests/export/core/test_registry.py`, they check the capability mirrors and the dynamic-batch guard, which verifies that fixed-batch formats explain what to do instead. In `tests/export/api/test_validation.py`, they check that an exporter handed a graph directly runs `check_dependencies` before `_convert`. Add your format to the configuration-type list in `TestBuildConfig` in `tests/export/core/test_registry.py` and to the per-format lists in `tests/export/api/test_validation.py` (`TestExportDependencyCheck` for its missing package, `TestExportWarningLocation` if constructing it warns, and `TestExportRejectsBeforeForwardPass` for each setting it validates). Write `tests/export/myformat/test_export.py` (in a package with an `__init__.py`) for filename resolution, the backbone marker, the missing-dependency message, and numerical parity against eager PyTorch if the runtime can be installed in CI.
 
 Add a per-format adapter test class in `tests/export/runtime/test_adapter_contract.py`, following `TestONNXRuntimeAdapter`, to exercise device selection, metadata-to-output mapping, and output ownership through `load_runtime()` and `runtime.run()`.
 
@@ -285,7 +285,7 @@ def _format_settings(cls, settings: Mapping[str, Any]) -> dict[str, Any]:
 
 ### Worked example
 
-`src/rfdetr/export/_openvino/exporter.py` is the smallest complete exporter: config dataclass, lazy dependency import, name resolution, one setting translated into the converter's own flag, and a `_convert` that is six lines of sequencing. Read that one before writing a new format.
+`src/rfdetr/export/_openvino/exporter.py` is a compact complete exporter: config dataclass, lazy dependency import, name resolution, one setting translated into the converter's own flag, and a short `_convert` that only sequences those steps. Read that one before writing a new format.
 
 ## Known limitations
 

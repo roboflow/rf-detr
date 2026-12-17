@@ -246,7 +246,7 @@ class RFDETRInference:
                 of that class.
             shape: Input height and width; exports require their recorded shape.
             patch_size: Backbone patch size for shape validation.
-            include_source_image: Store RGB source pixels in each result.
+            include_source_image: Store source pixels in each result, in the model's channel layout.
             antialias: Override resize antialiasing. None uses artifact metadata for exports
                 and False for native models.
             stream: Yield results lazily. Close the generator on early exit.
@@ -320,7 +320,7 @@ class ModelContext:
         device: Device the model lives on. An index-less ``torch.device("cuda")`` is replaced by the concrete
             device (e.g. ``cuda:0``) that ``rfdetr.detr._move_model_context_to_device`` resolves on the deferred
             first-use move, so every later caller targets that same GPU whatever its own thread selected.
-        resolution: Input resolution (square side length in pixels).
+        resolution: Input resolution in pixels: a square side length, or ``(height, width)``.
         args: Namespace of resolved training/model configuration.
         class_names: Optional list of class name strings loaded from checkpoint.
     """
@@ -330,7 +330,7 @@ class ModelContext:
         model: LWDETR,
         postprocess: PostProcess,
         device: torch.device,
-        resolution: int,
+        resolution: int | tuple[int, int],
         args: Any,
         class_names: list[str] | None = None,
     ) -> None:

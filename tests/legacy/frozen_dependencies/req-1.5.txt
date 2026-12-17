@@ -12,3 +12,6 @@ rfdetr~=1.5.0
 # per rfdetr's own constraint, so this bound just keeps the range narrow and
 # reproducible rather than changing what actually resolves today.
 transformers>4.0.0,<=4.57.6
+# PyPI releases 1.5.x to 1.8.x call torch.jit.script at import time, which PyTorch 2.16 removed, so these wheels
+# fail on ``import rfdetr`` there.
+torch<2.16
