@@ -32,7 +32,8 @@ RFDETR.export(format=..., **kwargs)
   |-- ExporterClass(config)                          -> exporter           (configuration and notes validated)
   |-- ExporterClass.check_dependencies()                                   (missing packages reported)
   |-- exporter.check_environment()                                         (what the configuration needs of them)
-  |-- prepare.prepare_export_graph(model, ...)       -> ExportGraph        (forward pass + prediction metadata)
+  |-- metadata_from_model(self, ...)                 -> ExportMetadata     (prediction semantics)
+  |-- prepare.prepare_export_graph(model, ...)       -> ExportGraph        (forward pass + attached metadata)
   \-- exporter(graph)                                -> Path to artifact   (both checks again, then _convert + metadata hooks)
 
 RFDETRInference(artifact)
@@ -52,7 +53,7 @@ RFDETRInference(artifact)
 - runs one forward pass, so a broken graph fails here rather than inside a third-party converter
 - moves everything to CPU, where every converter traces
 
-It returns a frozen `ExportGraph`: `model`, `input_tensors`, `input_names`, `output_names`, `dynamic_axes`, `shape`, `backbone_only`, and captured prediction metadata. The graph fields stay format-independent. Captured metadata records the requested format and prediction semantics; the exporter adapts it to the final artifact's interface. Metadata does not include user `notes`.
+It returns a frozen `ExportGraph` with `model`, `input_tensors`, `input_names`, `output_names`, `dynamic_axes`, `shape`, `backbone_only`, and optional `metadata`. `RFDETR.export()` captures inference metadata from the source model with `metadata_from_model` and passes it to `prepare_export_graph` to attach. This metadata records the requested format and prediction semantics. The exporter adapts it to the final artifact's interface. Exporters that support user `notes` embed them separately.
 
 ### `registry.py` — data, not imports
 
@@ -65,7 +66,7 @@ REGISTRY: Mapping[str, ExporterEntry] = {
 }
 ```
 
-An entry also carries the few facts that must be known *before* the import: the user-facing `label`, the `pip_extra` named in the missing-dependency message, `supports_dynamic_batch`, and `dynamic_batch_reason`. Those last three mirror class attributes of the exporter itself. The duplication is deliberate — it is what lets `reject_unsupported_dynamic_batch()` refuse a doomed request, in the format's own words, without paying tens of seconds and hundreds of megabytes for `coremltools` or TensorFlow first. `tests/export/core/test_registry.py` checks those mirrors.
+An entry also carries the user-facing `label`, the `pip_extra` named in the missing-dependency message, `supports_dynamic_batch`, and `dynamic_batch_reason`. These fields are available before import so `reject_unsupported_dynamic_batch()` can refuse a request in the format's own words before loading a heavy dependency. `tests/export/core/test_registry.py` checks the registry key and `label` against the exporter's `format` and `display_name`, and checks that `supports_dynamic_batch` and `dynamic_batch_reason` match the class attributes.
 
 `RUNTIME_LOADERS` maps every format key to its lazy `load_export_runtime(path, metadata, device, options)` function. `resolve_runtime_loader()` imports that function only when an artifact is opened. Keep this map in sync with `REGISTRY`; the registry tests check that every format has a callable loader.
 
@@ -73,7 +74,7 @@ An entry also carries the few facts that must be known *before* the import: the 
 
 `rfdetr.export.base` names no format. It holds `ExportConfig`, the settings shared by all of them, `Exporter`, the abstract class they subclass, and a few format-independent helpers such as `serialize_notes`.
 
-`Exporter.__call__` checks dependencies and enters export mode before `_convert`, then normalizes its result and publishes metadata through two hooks:
+`Exporter.__call__` checks dependencies and enters export mode before `_convert`, then normalizes its result. It publishes inference metadata through two hooks when the graph carries metadata for that exporter's format.
 
 - checks the format's packages (`check_dependencies`), then what the configuration needs of them (`check_environment`), so an exporter handed a graph directly fails the same way `RFDETR.export()` does
 - switches the model into its export-friendly forward — exactly once, and idempotently, so a two-stage format composing another exporter stays safe
@@ -82,7 +83,7 @@ An entry also carries the few facts that must be known *before* the import: the 
 - calls `_metadata_for_artifact(metadata, path)` to adapt metadata when the format changes the exported interface
 - writes metadata and logs the success line; a metadata-write failure warns while preserving the successfully converted artifact
 
-`Exporter.__init__` validates the configuration against the class's declared capabilities, and checks that `notes` serialize for a format that embeds them, so an unsupported request is refused at construction. `prepare_export_graph` captures prediction metadata from the source model. Exporters that produce multiple final files or alter names, layout, or dtype override the metadata hooks; do not put format-specific metadata behavior in `prepare.py`. `RFDETR.export()` then calls `check_dependencies()`, so a missing package is reported too, and `check_environment()`, for a setting the installed packages or the host cannot build (TensorRT's `trt_version_compatible` without its lean runtime, or `trt_hardware_compatibility="ampere_plus"` on a GPU older than Ampere) — all before the caller pays for a full DINOv2 forward pass.
+`Exporter.__init__` validates the configuration against the class's declared capabilities, and checks that `notes` serialize for a format that embeds them, so an unsupported request is refused at construction. Keep format-specific metadata behavior in the metadata hooks. Exporters that produce multiple final files or alter names, layout, or dtype override these hooks. `RFDETR.export()` then calls `check_dependencies()`, so a missing package is reported too, and `check_environment()`, for a setting the installed packages or the host cannot build (TensorRT's `trt_version_compatible` without its lean runtime, or `trt_hardware_compatibility="ampere_plus"` on a GPU older than Ampere) — all before the caller pays for a full DINOv2 forward pass.
 
 `ExportMetadata` (`src/rfdetr/export/_runtime/metadata.py`) rejects fields it does not know, so any new, removed, or redefined field bumps `SCHEMA_VERSION` and the `schema_version` literal with it. `read_metadata` loads only its own schema version: for any other it raises a `ValueError` that names the `producer_version` that wrote the artifact and asks the user to upgrade rfdetr. There is no migration step between versions.
 
@@ -242,7 +243,7 @@ Add it to `RFDETR.export()`'s `format` docstring in `src/rfdetr/detr.py` and to 
 
 ### 7. Test it
 
-Some tests are parametrized over `REGISTRY`, so they pick your format up the moment you register it: in `tests/export/core/test_registry.py`, the capability mirror (registry entry versus class attributes) and the dynamic-batch guard, which also asserts a fixed-batch format explains what to do instead; in `tests/export/api/test_validation.py`, the check that an exporter handed a graph directly runs `check_dependencies` before `_convert`. Everything else is a hand-written case — add your format to the configuration-type list and to the per-format lists in `tests/export/api/test_validation.py` (`TestExportDependencyCheck` for its missing package, `TestExportWarningLocation` if constructing it warns, `TestExportRejectsBeforeForwardPass` for each setting it validates), and write `tests/export/test_myformat_export.py` for filename resolution, the backbone marker, the missing-dependency message, and numerical parity against eager PyTorch if the runtime can be installed in CI.
+Tests parametrized from `REGISTRY` automatically cover your format. In `tests/export/core/test_registry.py`, they check the capability mirrors and the dynamic-batch guard, which verifies that fixed-batch formats explain what to do instead. In `tests/export/api/test_validation.py`, they check that an exporter handed a graph directly runs `check_dependencies` before `_convert`. Add your format to the configuration-type list in `TestBuildConfig` in `tests/export/core/test_registry.py` and to the per-format lists in `tests/export/api/test_validation.py` (`TestExportDependencyCheck` for its missing package, `TestExportWarningLocation` if constructing it warns, and `TestExportRejectsBeforeForwardPass` for each setting it validates). Write `tests/export/myformat/test_export.py` for filename resolution, the backbone marker, the missing-dependency message, and numerical parity against eager PyTorch if the runtime can be installed in CI.
 
 Add a per-format adapter test class in `tests/export/runtime/test_adapter_contract.py`, following `TestONNXRuntimeAdapter`, to exercise device selection, metadata-to-output mapping, and output ownership through `load_runtime()` and `runtime.run()`.
 
@@ -267,7 +268,7 @@ def _convert(self, graph: ExportGraph) -> str:
     return self.build_engine(str(onnx_path))
 ```
 
-`OnnxConfig.derive` copies every shared setting, `notes` included, so the intermediate `.onnx` a two-stage export passes on is named and annotated exactly as a direct `format="onnx"` export would be. Composing the ONNX exporter is safe because the export-mode switch in `__call__` is idempotent, and importing it at module scope is safe because loading `rfdetr.export._onnx.exporter` imports no ONNX package — it imports `onnx` inside the methods that use it, so TFLite can still load TensorFlow first. `TestExportDependencyCheck` in `tests/export/api/test_validation.py` pins that.
+`OnnxConfig.derive` copies every shared setting, so the intermediate `.onnx` uses the same filename settings as a direct `format="onnx"` export and embeds any supplied `notes`. The graph carries inference metadata for the final format, and the shared exporter publishes it only when that format matches the exporter. To load the intermediate directly with `RFDETRInference`, supply its ONNX inference metadata through `metadata=`. Composing the ONNX exporter is safe because the export-mode switch in `__call__` is idempotent, and importing it at module scope is safe because loading `rfdetr.export._onnx.exporter` imports no ONNX package — it imports `onnx` inside the methods that use it, so TFLite can still load TensorFlow first. `TestExportDependencyCheck` in `tests/export/api/test_validation.py` pins that.
 
 ### Validating rather than copying a setting
 

@@ -201,6 +201,18 @@ class TestTriangulate:
         precision = np.broadcast_to(np.eye(2), (1, 3, 2, 2))
         assert np.isnan(triangulate(normalized, precision, extrinsics)).all()
 
+    def test_view_with_low_precision_barely_moves_point(self) -> None:
+        """A wrong observation with a very small precision hardly moves the point that the other two views agree on."""
+        extrinsics = np.stack([np.eye(3, 4)] * 3)
+        extrinsics[1, 0, 3] = 1.0
+        extrinsics[2, 1, 3] = 1.0
+        point = np.array([1.0, 0.5, 5.0])
+        camera_points = extrinsics[:, :, :3] @ point + extrinsics[:, :, 3]
+        normalized = (camera_points[:, :2] / camera_points[:, 2:])[None]
+        normalized[0, 2] += 0.05
+        precision = np.stack((np.eye(2), np.eye(2), 1e-6 * np.eye(2)))[None]
+        np.testing.assert_allclose(triangulate(normalized, precision, extrinsics), [point], atol=1e-3)
+
     def test_recovers_points_from_exact_observations(self, rig: Rig) -> None:
         """From exact observations in every view the 3D points come back to within a tenth of a millimetre."""
         cameras, points = rig

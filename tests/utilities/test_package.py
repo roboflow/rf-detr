@@ -296,12 +296,12 @@ class TestImportPaths:
         ],
     )
     def test_jit_loss_aliases_select_versioned_implementation(self, alias: object, eager: object) -> None:
-        """Loss aliases select the documented implementation for this Python version.
+        """Loss aliases select the documented implementation for this Python and torch version.
 
-        Python 3.14+ must not compile TorchScript during import; earlier supported versions preserve their historical
-        scripted aliases.
+        Python 3.14+ must not compile TorchScript during import and PyTorch 2.16+ has no ``torch.jit.script``; other
+        supported versions preserve their historical scripted aliases.
         """
-        if sys.version_info >= (3, 14):
+        if sys.version_info >= (3, 14) or not hasattr(torch.jit, "script"):
             assert alias is eager
         else:
             assert isinstance(alias, torch.jit.ScriptFunction)

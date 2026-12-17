@@ -423,7 +423,11 @@ class TestCheckpointCadenceWithEvalInterval:
 
     @pytest.mark.parametrize("eval_interval", [1, 2])
     def test_final_epoch_is_saved(self, tmp_path, eval_interval):
-        """The last epoch is always archived, whether or not eval_interval divides the epoch count."""
+        """The final epoch is in last.ckpt and archived when checkpoint_interval lands on it, for either eval_interval.
+
+        Archives follow ``checkpoint_interval`` alone; with 3 epochs and an interval of 3, the final epoch is one of
+        them.
+        """
         out, _ = _fit(tmp_path, epochs=3, eval_interval=eval_interval, checkpoint_interval=3)
 
         assert (out / "checkpoint_2.ckpt").exists()

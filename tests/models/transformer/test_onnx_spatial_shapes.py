@@ -29,6 +29,7 @@ from pytest_mock import MockerFixture
 from torch import nn
 
 from rfdetr.models.transformer import Transformer
+from rfdetr.utilities.compiler import torchscript_trace
 from tests._markers import _requires_onnx, _requires_onnx_and_onnxruntime
 
 if TYPE_CHECKING:
@@ -489,5 +490,5 @@ def test_spatial_shapes_compile_guard_is_false_under_torchscript_trace() -> None
             return x + 1
 
     probe = _Probe().eval()
-    torch.jit.trace(probe, (torch.randn(1, 3, 4, 4),), check_trace=False)
+    torchscript_trace(probe, (torch.randn(1, 3, 4, 4),), check_trace=False)
     assert seen and not any(seen), "torch.compiler.is_compiling() was true during torch.jit.trace"

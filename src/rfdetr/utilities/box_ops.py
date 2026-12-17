@@ -350,7 +350,7 @@ def batch_dice_loss(inputs: Tensor, targets: Tensor) -> Tensor:
 
 
 #: Preserve the historical scripted alias; ``script_or_eager`` returns the eager function
-#: where TorchScript is unsupported (Python 3.14+) or fails to compile on the host.
+#: where TorchScript is unavailable (Python 3.14+, torch 2.16+) or fails to compile on the host.
 batch_dice_loss_jit = script_or_eager(batch_dice_loss)
 
 

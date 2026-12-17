@@ -4,9 +4,9 @@ description: Load RF-DETR models and run image prediction through one native and
 
 # Run Inference
 
-`RFDETR.inference()` creates an independent predictor for native model inference, while `RFDETRInference` gives live models, checkpoints, and supported full exports one shared image-prediction API. The native factory snapshots the current model weights and prediction settings; later training or source mutations do not affect that predictor. Both paths use one runtime call per image batch and return decoded Supervision outputs.
+`RFDETR.inference()` creates an independent predictor for native model inference, while `RFDETRInference` gives live models, checkpoints, and supported full exports one shared image-prediction API. The native factory snapshots the current model weights and prediction settings; later training or source mutations do not affect that predictor. Both paths return decoded Supervision outputs. Plain prediction runs once per image batch. Multi-view test-time augmentation (`tta`) can take several forward passes per batch.
 
-![Diagram showing inference source loading and ownership, followed by per-call image preprocessing, one runtime execution, shared decoding, and Supervision results.](../assets/inference-data-flow.svg)
+![Diagram showing inference source loading and ownership, followed by image preprocessing, one runtime execution per batch for plain prediction, shared decoding, and Supervision results.](../assets/inference-data-flow.svg)
 
 ## Choose a source
 
@@ -36,7 +36,7 @@ The native factory defaults to a captured CUDA graph (`compile_backend="cudagrap
 
 `model.inference()` is the fast native route. `RFDETRInference(model)` and a `.pth`, `.pt`, or `.ckpt` path passed to `RFDETRInference` run the eager model, which is slower per image than a compiled predictor. For a checkpoint, load it with `RFDETR.from_checkpoint()` and call `inference()` on the result. On MPS, a checkpoint path passed to `RFDETRInference` takes the same model rewrites as `inference()` (see below); a live model never does.
 
-On Apple Silicon, `inference()` compiles with inductor by default when the installed PyTorch has its MPS code generator, which can be faster than TorchScript; pass `compile_backend="torchscript"` to compare with your model, batch size and resolution. Inductor compilation takes several seconds the first time and runs again for each new input shape, so TorchScript can suit short runs better. A compiled predictor accepts only its compiled batch size, including for the last batch of a source. On an M4 Max, `inference()` with inductor (10.3 ms in fp16, 11.1 ms in fp32 at batch 1) and a [Core ML export](../exports/coreml.md#measured-latency-on-apple-silicon) loaded with `RFDETRInference` (12.0 ms in fp32) are within two milliseconds of each other and nearly twice as fast as eager `predict()` (20.0 ms) and `inference(compile_backend="torchscript")` in fp32. Choose between them by deployment target rather than speed; whether fp16 or the Neural Engine helps a Core ML export depends on the model.
+On Apple Silicon, `inference()` compiles with inductor by default when the installed PyTorch has its MPS code generator, which can be faster than TorchScript; pass `compile_backend="torchscript"` to compare with your model, batch size and resolution. Inductor compilation takes several seconds the first time, so TorchScript can suit short runs better. A compiled predictor accepts only the resolution and batch size it was compiled for, including for the last batch of a source. On an M4 Max, `inference()` with inductor (10.3 ms in fp16, 11.1 ms in fp32 at batch 1) and a [Core ML export](../exports/coreml.md#measured-latency-on-apple-silicon) loaded with `RFDETRInference` (12.0 ms in fp32) are within two milliseconds of each other and nearly twice as fast as eager `predict()` (20.0 ms) and `inference(compile_backend="torchscript")` in fp32. Choose between them by deployment target rather than speed; whether fp16 or the Neural Engine helps a Core ML export depends on the model.
 
 ```python
 from pathlib import Path
@@ -44,7 +44,7 @@ from pathlib import Path
 from rfdetr import RFDETRSmall
 
 model = RFDETRSmall(device="mps")
-predictor = model.inference(batch_size=8)  # inductor, the default on MPS
+predictor = model.inference(batch_size=8)  # inductor if PyTorch supports it on MPS, otherwise TorchScript
 images = sorted(Path("images").glob("*.jpg"))
 images = images[: len(images) // 8 * 8]  # Whole batches only; predict the rest with a compile=False predictor.
 if not images:
@@ -58,7 +58,7 @@ On CUDA, `inference()` captures the predictor's forward pass into a CUDA graph b
 
 For more CUDA throughput, export a TensorRT engine and load it with `RFDETRInference`. An engine exported with `dynamic_batch=True` and a `max_batch_size` runs a directory or glob in batches of up to eight without a `batch` argument, and so does any other export with a dynamic batch axis. ONNX Runtime with the CUDA execution provider (`onnxruntime-gpu`) also prepares its batches on the GPU and keeps them there.
 
-With `include_source_image=False`, a directory, glob, manifest or batched list predicted on a CUDA device decodes its baseline color JPEG files on the GPU, one nvjpeg call per batch, instead of on CPU threads. The first file of each kind is checked against the CPU decoder, and a GPU that gives different pixels sends those files back to the CPU, so the model sees the same input either way. Not every GPU matches: a NVIDIA T4 differed for every kind and so keeps decoding on the CPU. Grayscale, CMYK, progressive and PNG files always decode on the CPU.
+With `include_source_image=False`, a directory, glob, manifest or batched list predicted on a CUDA device decodes its baseline color JPEG files on the GPU, one nvjpeg call per batch, instead of on CPU threads. The first file of each kind is checked against the CPU decoder, and a GPU that gives different pixels sends those files back to the CPU, so the model sees the same input either way. Not every GPU matches: a NVIDIA T4 differed for every kind and so keeps decoding on the CPU. Grayscale, CMYK, progressive and PNG files always decode on the CPU. Pillow also decodes JPEGs with an EXIF orientation other than 1 on the CPU and turns them upright before prediction.
 
 For the borrowed live-model behavior, construct `RFDETRInference(model)` directly. That facade reads the model's current state on every prediction, so it observes later training or optimization changes; configure the model's device and omit `device`, `metadata`, and `runtime_options` for this source. This mode does not promise safety when training mutates the model concurrently with prediction.
 
@@ -75,27 +75,25 @@ Backbone-only artifacts contain features rather than predictions and cannot be l
 
 ## Predict images
 
-`predict()` accepts a file path (`str` or `os.PathLike[str]`), an HTTP(S) URL string, a PIL image, a NumPy array, a PyTorch tensor, or a list or tuple of these inputs. A list or tuple is one batch and returns one result per image. The runtime receives that batch in one execution; the API does not split or pad it. Each item must meet the source's channel, shape, and batch constraints.
+`predict()` accepts a file path (`str` or `os.PathLike[str]`), an HTTP(S) URL string, a PIL image, a NumPy array, a PyTorch tensor, or a list or tuple of these inputs. A list or tuple of images returns one result per image. By default it runs as one batch. `batch` or `stream=True` can split it into smaller batches. Plain prediction runs once per batch, while multi-view `tta` runs one view at a time on CPU and MPS. On CUDA, views with the same canvas size can share a forward pass if they fit within the pixel and memory limits. The API never pads a batch. Each item must meet the source's channel, shape, and batch constraints.
 
 HTTP(S) URL strings are downloaded with `requests` using a 30-second connect and read timeout, which does not bound the total download time. Redirects are followed, and the whole response body is read into memory with no size limit or host restriction. Pass only URLs you trust; for untrusted URLs, download and validate the image yourself and pass the decoded image instead.
 
 A file path or URL whose image has an EXIF orientation tag, as phone photos usually do, is turned upright first, as image viewers show it and as training reads it. As for `PIL.ImageOps.exif_transpose`, an orientation recorded as `tiff:Orientation` in the XMP metadata (when the EXIF block records none) or in a PNG's `Raw profile type exif` text chunk (when the file has no EXIF block) counts too, although OpenCV's `imread` shows such a file as stored. In a PNG, metadata stored after the pixel data counts only as an `eXIf` chunk: an XMP packet or `Raw profile type exif` chunk placed there is ignored, and an orientation found before the pixel data wins over a different one in a later `eXIf` chunk, unlike `PIL.ImageOps.exif_transpose`. A PIL image is used in the pixel order you pass, so call `PIL.ImageOps.exif_transpose` yourself if you want it upright.
 
-PIL images and files are converted to the model's expected channels. For a one-channel model, a single-channel PIL image or file is converted to grayscale (`L`); for three-channel models, non-RGB PIL images are converted to RGB. NumPy arrays retain their supplied layout: use `(H, W)` or `(H, W, 1)` for one channel and `(H, W, 3)` for RGB. Tensor inputs use channel-first `(C, H, W)` and must already have the model's channel count. Floating-point arrays and all tensor inputs must have pixel values in `[0, 1]`, and a NaN is rejected with the same range error before the forward pass; PIL images and `uint8` NumPy arrays use `[0, 255]`. Tensors are image pixels before mean/std normalization, not already-preprocessed runtime batches.
+PIL images and files are converted to grayscale (`L`) for a one-channel model and to RGB otherwise. Models with channel counts other than one or three require a NumPy array or tensor. For example, a four-channel model needs an `(H, W, 4)` array or a `(4, H, W)` tensor. NumPy arrays retain their supplied layout: use `(H, W)` or `(H, W, 1)` for one channel and `(H, W, 3)` for RGB. Tensor inputs use channel-first `(C, H, W)` and must already have the model's channel count. Floating-point arrays and all tensor inputs must have pixel values in `[0, 1]`, and a NaN is rejected with the same range error before the forward pass; PIL images and `uint8` NumPy arrays use `[0, 255]`. Tensors are image pixels before mean/std normalization, not already-preprocessed runtime batches.
 
 With `include_source_image=True` (the default), predictions retain a writable `uint8` source image: single-channel PIL/file inputs converted to `L` use `(H, W)`, NumPy arrays keep `(H, W)` or `(H, W, 1)`, and single-channel tensor inputs become `(H, W, 1)` after conversion from channel-first layout. RGB source images use `(H, W, 3)`. `source_image` is stored in `Detections.metadata`; `KeyPoints` stores it per object in `data`. Convert grayscale to RGB explicitly before passing it to annotation code that expects three-channel color:
 
 ```python
 import numpy as np
 import supervision as sv
-from PIL import Image
 
 from rfdetr import RFDETRInference
 
 gray_predictor = RFDETRInference("output/grayscale.onnx")  # A one-channel detector.
-with Image.open("gray.png") as image:
-    gray = np.array(image.convert("L"))
-detections = gray_predictor.predict(gray)
+detections = gray_predictor.predict("gray.png")
+gray = detections.metadata["source_image"]  # (H, W)
 rgb = np.repeat(gray[..., None], 3, axis=2)
 annotated = sv.BoxAnnotator().annotate(scene=rgb, detections=detections)
 ```
@@ -132,4 +130,4 @@ results = predictor.predict(Path("image.jpg"), threshold=0.4)
 
 `antialias=None` (the default) uses the artifact metadata's `resize_antialias` for exported sources and `False` for native sources. Pass `antialias=True` or `antialias=False` to override it and match the checkpoint's training resize. New exports record `resize_antialias=False` because training-time resize settings are not stored; for older artifacts without metadata, `metadata=` can supply `resize_antialias=True`.
 
-The public prediction keywords are `threshold`, `shape`, `patch_size`, `include_source_image`, and `antialias`. Unknown keywords raise `TypeError` before model execution. Constructor-only settings are `device`, `metadata`, `trust_checkpoint`, and `runtime_options`; runtime options are export-format-specific and reject unknown keys. See the [runtime options table](../exports/basics.md#predict-with-rfdetrinference) and the [format guides](../exports/index.md).
+The public prediction keywords are `threshold`, `shape`, `patch_size`, `include_source_image`, `antialias`, `stream`, `batch`, `vid_stride`, `stream_buffer`, and `tta` (see [test-time augmentation](tta.md)). Unknown keywords raise `TypeError` before model execution. Constructor-only settings are `device`, `metadata`, `trust_checkpoint`, and `runtime_options`; runtime options are export-format-specific and reject unknown keys. See the [runtime options table](../exports/basics.md#predict-with-rfdetrinference) and the [format guides](../exports/index.md).
