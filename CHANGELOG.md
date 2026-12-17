@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
--
+- Reject duplicate COCO image, annotation or category IDs within a split instead of silently overwriting records.
 
 ## [1.13.2] — 2026-12-11
 
