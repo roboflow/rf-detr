@@ -33,6 +33,7 @@ from rfdetr import detr as detr_module
 from rfdetr.detr import RFDETR
 from rfdetr.inference import ModelContext
 from rfdetr.models.heads.segmentation import SegmentationHead
+from rfdetr.utilities.compiler import torchscript_trace
 from tests._markers import _requires_two_cuda_devices
 from tests.inference.helpers import _DummyModel, _DummyRFDETR
 
@@ -414,8 +415,8 @@ class TestModelInferenceCompile:
         captured = Mock()
 
         with (
-            patch("rfdetr.detr.torch.jit.trace", return_value=traced) as mock_trace,
-            patch("rfdetr.detr.torch.jit.freeze", return_value=frozen) as mock_freeze,
+            patch("rfdetr.detr.torchscript_trace", return_value=traced) as mock_trace,
+            patch("rfdetr.detr.torchscript_freeze", return_value=frozen) as mock_freeze,
             patch("rfdetr.detr._CUDAGraphInferenceModel", return_value=captured) as mock_capture,
             patch("rfdetr.detr.torch.randn", return_value=dummy_input),
             patch("rfdetr.detr.torch.cuda.current_device", return_value=0),
@@ -547,8 +548,8 @@ class TestModelInferenceCompile:
         rfdetr = _FakeRFDETR()
 
         with (
-            patch("torch.jit.trace", side_effect=lambda module, _input: module) as mock_trace,
-            patch("torch.jit.freeze") as mock_freeze,
+            patch("rfdetr.detr.torchscript_trace", side_effect=lambda module, _input: module) as mock_trace,
+            patch("rfdetr.detr.torchscript_freeze") as mock_freeze,
         ):
             rfdetr.inference(compile=True, batch_size=2)
 
@@ -580,7 +581,7 @@ class TestModelInferenceCompile:
         """_optimized_has_been_compiled=True and _optimized_batch_size should be set after compile=True."""
         rfdetr = _FakeRFDETR()
 
-        mocker.patch("torch.jit.trace", side_effect=lambda module, _input: module)
+        mocker.patch("rfdetr.detr.torchscript_trace", side_effect=lambda module, _input: module)
         predictor = rfdetr.inference(compile=True, batch_size=4)
 
         assert predictor._native_model._optimized_has_been_compiled is True
@@ -615,8 +616,8 @@ class TestModelInferenceCompile:
 
         with (
             patch("torch.compile", return_value=compiled_model) as mock_compile,
-            patch("torch.jit.trace") as mock_trace,
-            patch("torch.jit.freeze") as mock_freeze,
+            patch("rfdetr.detr.torchscript_trace") as mock_trace,
+            patch("rfdetr.detr.torchscript_freeze") as mock_freeze,
             patch("rfdetr.detr.torch.randn", return_value=dummy_input),
             patch("rfdetr.detr.torch.cuda.current_device", return_value=0),
             patch("rfdetr.detr.torch.cuda.device", return_value=nullcontext()),
@@ -744,8 +745,8 @@ class TestModelInferenceCompile:
         rfdetr = _FakeRFDETR()
 
         with (
-            patch("torch.jit.trace") as mock_trace,
-            patch("torch.jit.freeze") as mock_freeze,
+            patch("rfdetr.detr.torchscript_trace") as mock_trace,
+            patch("rfdetr.detr.torchscript_freeze") as mock_freeze,
         ):
             predictor = rfdetr.inference(compile=False)
 
@@ -848,8 +849,8 @@ class TestModelInferenceState:
         wrapper_class = detr_module._CUDAGraphInferenceModel
         dummy_input = torch.randn(1, 3, 28, 28)
         with (
-            patch("torch.jit.trace", side_effect=lambda module, _input: module),
-            patch("torch.jit.freeze", side_effect=lambda module: module),
+            patch("rfdetr.detr.torchscript_trace", side_effect=lambda module, _input: module),
+            patch("rfdetr.detr.torchscript_freeze", side_effect=lambda module: module),
             patch("rfdetr.detr._CUDAGraphInferenceModel", side_effect=lambda *_: wrapper_class.__new__(wrapper_class)),
             patch("rfdetr.detr.torch.randn", return_value=dummy_input),
             patch("torch.cuda.current_device", return_value=0),
@@ -997,7 +998,7 @@ class TestModelInferenceExceptionRecovery:
         rfdetr = _FakeRFDETR()
 
         with (
-            patch("torch.jit.trace", side_effect=RuntimeError("trace failed")),
+            patch("rfdetr.detr.torchscript_trace", side_effect=RuntimeError("trace failed")),
             pytest.raises(RuntimeError, match="trace failed"),
         ):
             rfdetr.inference(compile=True, batch_size=2)
@@ -1010,7 +1011,7 @@ class TestModelInferenceExceptionRecovery:
         rfdetr = _FakeRFDETR()
 
         with (
-            patch("torch.jit.trace", side_effect=RuntimeError("trace failed")),
+            patch("rfdetr.detr.torchscript_trace", side_effect=RuntimeError("trace failed")),
             pytest.raises(RuntimeError, match="trace failed"),
         ):
             rfdetr.inference(compile=True)
@@ -1025,8 +1026,8 @@ class TestModelInferenceExceptionRecovery:
         dummy_input = torch.randn(1, 3, 28, 28)
 
         with (
-            patch("torch.jit.trace", side_effect=lambda module, _input: module),
-            patch("torch.jit.freeze", side_effect=RuntimeError("freeze failed")),
+            patch("rfdetr.detr.torchscript_trace", side_effect=lambda module, _input: module),
+            patch("rfdetr.detr.torchscript_freeze", side_effect=RuntimeError("freeze failed")),
             patch("rfdetr.detr.torch.randn", return_value=dummy_input),
             patch("rfdetr.detr.torch.cuda.current_device", return_value=0),
             patch("rfdetr.detr.torch.cuda.device", return_value=nullcontext()),
@@ -1047,8 +1048,8 @@ class TestModelInferenceExceptionRecovery:
         dummy_input = torch.randn(1, 3, 28, 28)
 
         with (
-            patch("torch.jit.trace", side_effect=lambda module, _input: module),
-            patch("torch.jit.freeze", side_effect=lambda module: module),
+            patch("rfdetr.detr.torchscript_trace", side_effect=lambda module, _input: module),
+            patch("rfdetr.detr.torchscript_freeze", side_effect=lambda module: module),
             patch("rfdetr.detr._CUDAGraphInferenceModel", side_effect=RuntimeError("capture failed")),
             patch("rfdetr.detr.torch.randn", return_value=dummy_input),
             patch("rfdetr.detr.torch.cuda.current_device", return_value=0),
@@ -1198,7 +1199,7 @@ class TestCudaGraphInferenceModel:
     def test_replays_from_two_streams_keep_inputs_and_returned_outputs_separate(self) -> None:
         """A replay held back on the device sees its own input, and its returned outputs survive the next replay."""
         device = torch.device("cuda")
-        module = torch.jit.trace(_TupleModule().eval().to(device), torch.zeros(1, device=device))
+        module = torchscript_trace(_TupleModule().eval().to(device), torch.zeros(1, device=device))
         wrapper = detr_module._CUDAGraphInferenceModel(module, torch.zeros(1, device=device), device)
         graph = wrapper._graph
 
@@ -1234,7 +1235,7 @@ class TestCudaGraphInferenceModel:
         stream's replay could overwrite the static outputs first and the first caller would get the second's result.
         """
         device = torch.device("cuda")
-        module = torch.jit.trace(_TupleModule().eval().to(device), torch.zeros(1, device=device))
+        module = torchscript_trace(_TupleModule().eval().to(device), torch.zeros(1, device=device))
         wrapper = detr_module._CUDAGraphInferenceModel(module, torch.zeros(1, device=device), device)
 
         def delayed_clone(value: Any) -> Any:
@@ -1269,7 +1270,7 @@ class TestCudaGraphInferenceModel:
         and the completion event one thread's input copy could land before another thread's replay had read its input.
         """
         device = torch.device("cuda")
-        module = torch.jit.trace(_TupleModule().eval().to(device), torch.zeros(1, device=device))
+        module = torchscript_trace(_TupleModule().eval().to(device), torch.zeros(1, device=device))
         wrapper = detr_module._CUDAGraphInferenceModel(module, torch.zeros(1, device=device), device)
         graph = wrapper._graph
         inputs = torch.tensor([2.0, 3.0, 5.0, 7.0])
@@ -1316,10 +1317,12 @@ class TestCudaGraphInferenceModel:
         first_device = torch.device("cuda:0")
         second_device = torch.device("cuda:1")
         with torch.cuda.device(first_device):
-            first_module = torch.jit.trace(_TupleModule().eval().to(first_device), torch.zeros(1, device=first_device))
+            first_module = torchscript_trace(
+                _TupleModule().eval().to(first_device), torch.zeros(1, device=first_device)
+            )
             detr_module._CUDAGraphInferenceModel(first_module, torch.zeros(1, device=first_device), first_device)
         with torch.cuda.device(second_device):
-            second_module = torch.jit.trace(
+            second_module = torchscript_trace(
                 _TupleModule().eval().to(second_device), torch.zeros(1, device=second_device)
             )
             wrapper = detr_module._CUDAGraphInferenceModel(
@@ -1338,7 +1341,7 @@ class TestCudaGraphInferenceModel:
     def test_capture_failure_reports_restart_and_keeps_the_cause(self) -> None:
         """A rejected capture should tell the caller to restart the process and chain the original error."""
         device = torch.device("cuda")
-        module = torch.jit.trace(_TupleModule().eval().to(device), torch.zeros(1, device=device))
+        module = torchscript_trace(_TupleModule().eval().to(device), torch.zeros(1, device=device))
 
         with (
             patch("rfdetr.detr.torch.cuda.graph", side_effect=RuntimeError("unsupported operator")),
@@ -1352,7 +1355,7 @@ class TestCudaGraphInferenceModel:
     def test_error_at_the_completion_fence_reports_restart_and_keeps_the_cause(self) -> None:
         """An error CUDA reports only at the post-capture fence should get the same restart message and cause."""
         device = torch.device("cuda")
-        module = torch.jit.trace(_TupleModule().eval().to(device), torch.zeros(1, device=device))
+        module = torchscript_trace(_TupleModule().eval().to(device), torch.zeros(1, device=device))
         real_synchronize = torch.cuda.synchronize
         fences = 0
 
