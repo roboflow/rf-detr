@@ -3300,6 +3300,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
+<p><code>predict()</code> on a four-channel model (<code>num_channels=4</code>) reads file paths, URLs and PIL images as RGBA, where it accepted only four-channel arrays and tensors. An image without a fourth channel raises a <code>ValueError</code> that says so and names the file or URL.</p>
+</li>
+<li>
 <p><code>resolution</code> accepts a <code>(height, width)</code> pair for a non-square input, such as <code>RFDETRMedium(resolution=(384, 672))</code>; an integer still means a square and behaves as before. Each side must be divisible by <code>patch_size * num_windows</code>. <code>ModelConfig.positional_encoding_size</code> takes the matching <code>(height, width)</code> patch grid and is derived from a pair <code>resolution</code> as it is from an integer one. Training (<code>train(resolution=...)</code>, the dataset transforms, multi-scale training and <code>batch_size="auto"</code>), <code>evaluate()</code>, <code>predict()</code>, <code>inference()</code> and the default <code>export()</code> shape use the pair. Pretrained and fine-tuned checkpoints load into a non-square model by interpolating the backbone's positional embeddings to its grid, including when the two grids hold the same number of patches. (<a href="https://github.com/roboflow/rf-detr/pull/1764">#1764</a>)</p>
 <ul>
 <li>A non-positive <code>int</code> resolution is now rejected at config construction when the positional-encoding size is derived automatically.</li>
