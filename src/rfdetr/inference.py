@@ -246,7 +246,7 @@ class RFDETRInference:
                 of that class.
             shape: Input height and width; exports require their recorded shape.
             patch_size: Backbone patch size for shape validation.
-            include_source_image: Store RGB source pixels in each result.
+            include_source_image: Store source pixels in each result, in the model's channel layout.
             antialias: Override resize antialiasing. None uses artifact metadata for exports
                 and False for native models.
             stream: Yield results lazily. Close the generator on early exit.

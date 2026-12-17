@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `predict()` on a four-channel model (`num_channels=4`) reads file paths, URLs and PIL images as RGBA, where it accepted only four-channel arrays and tensors. An image without a fourth channel raises a `ValueError` that says so and names the file or URL.
+
 - `resolution` accepts a `(height, width)` pair for a non-square input, such as `RFDETRMedium(resolution=(384, 672))`; an integer still means a square and behaves as before. Each side must be divisible by `patch_size * num_windows`. `ModelConfig.positional_encoding_size` takes the matching `(height, width)` patch grid and is derived from a pair `resolution` as it is from an integer one. Training (`train(resolution=...)`, the dataset transforms, multi-scale training and `batch_size="auto"`), `evaluate()`, `predict()`, `inference()` and the default `export()` shape use the pair. Pretrained and fine-tuned checkpoints load into a non-square model by interpolating the backbone's positional embeddings to its grid, including when the two grids hold the same number of patches. ([#1764](https://github.com/roboflow/rf-detr/pull/1764))
 
     - A non-positive `int` resolution is now rejected at config construction when the positional-encoding size is derived automatically.
