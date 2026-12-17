@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-11T22:04:14">
+  <meta property="article:modified_time" content="2026-12-17T14:46:35">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-11T22:04:14",
+    "dateModified": "2026-12-17T14:46:35",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -862,6 +862,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
       Table of contents
     </label>
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#unreleased-test-time-augmentation-fusion-needs-supervision0340" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Unreleased: test-time augmentation fusion needs supervision&gt;=0.34.0
+      
+    </span>
+  </a>
+  
+</li>
       
         <li class="md-nav__item">
   <a href="#upgrade-112-113" class="md-nav__link">
@@ -3997,6 +4008,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#unreleased-test-time-augmentation-fusion-needs-supervision0340" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Unreleased: test-time augmentation fusion needs supervision&gt;=0.34.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#upgrade-112-113" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4709,6 +4731,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>1.4.x  →  1.5 →  1.6  →  1.7  →  1.8  →  1.9  →  1.10  →  1.11  →  1.12  →  1.13
 </span></code></pre></div>
 <p>You can apply all changes in one go; working through sections one release at a time and verifying between each step is optional but makes failures easier to isolate. Deprecated APIs and configuration fields emit the warning type stated in their entry until the version marked for removal. See the <a href="../../changelog/">Changelog</a> for the full list of changes in each release.</p>
+<hr />
+<h2 id="unreleased-test-time-augmentation-fusion-needs-supervision0340">Unreleased: test-time augmentation fusion needs <code>supervision&gt;=0.34.0</code><a class="headerlink" href="#unreleased-test-time-augmentation-fusion-needs-supervision0340" title="Permanent link">&para;</a></h2>
+<p><code>rfdetr</code> now requires <code>supervision&gt;=0.34.0</code>, up from 0.29.0. That release needs <code>pyDeprecate&gt;=0.14</code>. If another package pins either one lower, upgrade it together with <code>rfdetr</code> when it has a release that accepts these versions. <code>inference</code> 1.10.1 and its <code>inference-cpu</code>, <code>inference-gpu</code> and <code>inference-core</code> packages require <code>supervision&lt;0.31.0</code>, so they cannot be installed in the same environment as this release. Keep the two in separate environments, or stay on <code>rfdetr</code> 1.13.x until an <code>inference</code> release accepts <code>supervision</code> 0.34.</p>
+<p>Test-time augmentation, <code>RFDETRInference.predict(..., tta=TTAConfig(...))</code>, now fuses the views with <code>supervision</code>'s Weighted Box Fusion. Prediction without <code>tta</code> does not use it.</p>
+<ul>
+<li>A detection joins the group of its class whose running mean box it overlaps most, instead of being matched against the group's highest-scoring detection only, so some fused boxes and scores differ from 1.13.0. If you tuned <code>threshold</code> with <code>tta</code> on, check it again.</li>
+<li>Only a detection above <code>threshold</code> may start a group, so the result at one threshold need no longer equal the filtered result of a lower one.</li>
+</ul>
 <hr />
 <h2 id="upgrade-112-113">Upgrade 1.12 → 1.13<a class="headerlink" href="#upgrade-112-113" title="Permanent link">&para;</a></h2>
 <h3 id="breaking-changes">Breaking changes<a class="headerlink" href="#breaking-changes" title="Permanent link">&para;</a></h3>
@@ -5735,7 +5765,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 11, 2026 22:04:14 UTC">2026-12-11 22:04:14</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 17, 2026 14:46:35 UTC">2026-12-17 14:46:35</span>
   </span>
 
     
