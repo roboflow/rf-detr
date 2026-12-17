@@ -24,6 +24,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
     - On those GPUs the matcher now rounds the padded target count up to a multiple of 8, so nearby counts share one kernel. On the same L4, compiling every count from 1 to 90 took 41 s, against 293 s without rounding and 47 s on 0.1.0. Stacking and solving one step at the rounded width took up to 0.1 ms longer at batch 4 and 0.3 ms longer at batch 16.
     - On CUDA, the matcher now builds the padded batch with one gather over all matched layers and images instead of one slice assignment per layer and image. On one L4, stacking and solving one step took 0.06 to 1.74 ms less than with the slice assignments, on 16 shapes with 3 or 5 matched layers, batch 4 or 16 and 4 to 60 targets per image; for Nano (3 layers) that is under 0.1% of a training step at batch 4 and about 0.2% to 0.3% at batch 16. The rounded-width times in the point above were measured with the slice assignments. The gather holds about one more output batch in memory for a moment (about 80 MB at 5 layers, batch 16 and a padded width of 64, worked out from the shapes, not measured).
 
+- Test-time augmentation views are fused with `supervision`'s Weighted Box Fusion; `supervision>=0.34.0` is now required. `inference` 1.10.1 and its `inference-cpu`, `inference-gpu` and `inference-core` packages require `supervision<0.31.0`, so they cannot be installed in the same environment as this release; keep the two in separate environments, or stay on `rfdetr` 1.13.x until an `inference` release accepts `supervision` 0.34.
+
+    - A detection joins the group whose running mean box it overlaps most, instead of being matched against the group's highest-scoring detection only, so some fused boxes and scores differ from 1.13.0. With 8 views of RF-DETR Nano on 12 COCO images, of the 52 detections 1.13.0 kept at threshold 0.5, 51 have a counterpart in the new result, and of 103 at 0.25, 89 do (same class, IoU above 0.9, score within 0.02). On COCO val2017 with three recipes of 2 and 4 views, box AP of RF-DETR Nano (5000 images) differs from the 1.13.0 fusion by at most 0.02 points and mask AP of Seg Nano (1000 images) by at most 0.04; AP at 8 views was not measured.
+    - Fusing 8 views of those images on a CPU took about 0.8 ms per image at threshold 0.5 instead of 0.6 ms, and 2.3 ms instead of 1.3 ms at 0.25.
+    - Only a detection above `threshold` may start a group, so the result at one threshold need not equal the filtered result of a lower one.
+
 ### Removed
 
 -
