@@ -1177,6 +1177,24 @@ class TestCocoDetectionZeroAnnotations:
         assert target["labels"].shape == torch.Size([0])
 
 
+@pytest.mark.parametrize("image_id", [99, "2"])
+def test_orphan_annotation_is_not_silently_dropped(tmp_path: Path, image_id: int | str) -> None:
+    """One valid reference must not hide a second annotation whose image ID is missing or of the wrong type."""
+    ann_file = _write_coco_split(
+        tmp_path,
+        {"first.jpg": (64, 64), "second.jpg": (64, 64)},
+        [
+            {"id": 1, "image_id": 1, "category_id": 1, "bbox": [1, 2, 3, 4], "area": 12},
+            {"id": 2, "image_id": image_id, "category_id": 1, "bbox": [5, 6, 7, 8], "area": 56},
+        ],
+        [_cat(1, "car")],
+    )
+    with pytest.raises(ValueError, match="image_id") as exc_info:
+        CocoDetection(tmp_path, ann_file, transforms=None)
+    assert repr(image_id) in str(exc_info.value)
+    assert str(ann_file) in str(exc_info.value)
+
+
 class TestCocoDetectionDraftDecode:
     """Draft-decoded JPEG samples retain image/annotation geometry alignment."""
 

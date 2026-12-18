@@ -762,6 +762,9 @@ class CocoDetection(torchvision.datasets.CocoDetection):  # type: ignore[misc]
             limit (``PIL.Image.DecompressionBombError``) or one that cannot supply ``num_channels`` channels
             (``ValueError``) ends the run with or without this option.  Meant for training splits only: a substituted
             sample is a duplicate, which would distort evaluation.
+
+    Raises:
+        ValueError: If an annotation refers to an image ID absent from the split. Images without annotations are valid.
     """
 
     def __init__(
@@ -787,6 +790,13 @@ class CocoDetection(torchvision.datasets.CocoDetection):  # type: ignore[misc]
         self._num_channels = num_channels
         # Set once a sample's boxes fit its quarter-turned photo only as stored; later samples are then not checked.
         self._warned_stored_frame_labels = False
+        # Only IDs in imgs are sampled. An unmatched annotation would never reach _load_target.
+        for image_id in self.coco.imgToAnns:
+            if image_id not in self.coco.imgs:
+                raise ValueError(
+                    f"{ann_file}: annotation image_id {image_id!r} matches no image. "
+                    "Check that images[].id and annotations[].image_id use the same values and types."
+                )
         self._skip_unreadable = skip_unreadable
         self.include_masks = include_masks
         self.include_keypoints = include_keypoints
