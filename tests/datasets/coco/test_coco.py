@@ -1200,6 +1200,28 @@ class TestCocoRecordIds:
         with pytest.raises(ValueError, match="Duplicate ID 1 in COCO categories"):
             CocoDetection(tmp_path, ann_file, transforms=None, remap_category_ids=True)
 
+    def test_keypoint_remapping_rejects_numeric_aliases(self, tmp_path: Path) -> None:
+        """Keypoint categories that normalize to the same ID cannot share a model slot."""
+        categories = [{**_cat(1, "cat"), "keypoints": ["nose"]}, {**_cat("01", "dog"), "keypoints": ["nose"]}]
+        ann_file = _write_coco_split(tmp_path, {}, [], categories)
+
+        with pytest.raises(ValueError, match="Duplicate ID 1 in COCO categories"):
+            CocoDetection(
+                tmp_path,
+                ann_file,
+                transforms=None,
+                remap_category_ids=True,
+                include_keypoints=True,
+                num_keypoints_per_class=[1, 1],
+            )
+
+    def test_inherited_remapping_rejects_numeric_aliases(self, tmp_path: Path) -> None:
+        """A supplied train mapping cannot assign two split categories to one ID."""
+        ann_file = _write_coco_split(tmp_path, {}, [], [_cat(1, "cat"), _cat("01", "dog")])
+
+        with pytest.raises(ValueError, match="Duplicate ID 1 in COCO categories"):
+            CocoDetection(tmp_path, ann_file, transforms=None, remap_category_ids=True, cat2label={1: 0})
+
     def test_val_ignores_unlabelled_train_group_without_id(self, tmp_path: Path) -> None:
         """An unannotated parent dropped before building the label map need not carry a class ID."""
         train = tmp_path / "train"

@@ -830,6 +830,8 @@ class CocoDetection(torchvision.datasets.CocoDetection):  # type: ignore[misc]
         self.label2cat: dict[int, int] | None
         if remap_category_ids:
             # Mapping from original COCO category_id to contiguous label indices
+            if cat2label is not None or include_keypoints:
+                _check_unique_ids((int(cat_id) for cat_id in self.coco.cats), "categories", ann_file)
             if cat2label is not None:
                 self.cat2label = dict(cat2label)
             elif include_keypoints:
