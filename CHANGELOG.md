@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Training accepts `uint8_transfer=True` to move byte images to the training device before converting and normalizing them, reducing the host image payload by 75%. The payload does not shrink with the Kornia backend when an `aug_config` entry such as `Rotate` runs through Kornia on the CPU before the resize, because that step turns every image into float32, even at `p=0.0`.
+
 - Fixed-resolution detection training on one NVIDIA GPU can replay the complete update with `full_step_cuda_graph=True`. This captures Hungarian matching, losses, backward, clipping, AdamW and EMA for models trained at the native positional grid. ([#1831](https://github.com/roboflow/rf-detr/pull/1831))
 
 - `predict()` on a four-channel model (`num_channels=4`) reads file paths, URLs and PIL images as RGBA, where it accepted only four-channel arrays and tensors. An image without a fourth channel raises a `ValueError` that says so and names the file or URL.
