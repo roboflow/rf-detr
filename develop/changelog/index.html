@@ -3300,6 +3300,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
+<p>Training accepts <code>uint8_transfer=True</code> to move byte images to the training device before converting and normalizing them, reducing the host image payload by 75%. The payload does not shrink with the Kornia backend when an <code>aug_config</code> entry such as <code>Rotate</code> runs through Kornia on the CPU before the resize, because that step turns every image into float32, even at <code>p=0.0</code>.</p>
+</li>
+<li>
 <p>Fixed-resolution detection training on one NVIDIA GPU can replay the complete update with <code>full_step_cuda_graph=True</code>. This captures Hungarian matching, losses, backward, clipping, AdamW and EMA for models trained at the native positional grid. (<a href="https://github.com/roboflow/rf-detr/pull/1831">#1831</a>)</p>
 </li>
 <li>
