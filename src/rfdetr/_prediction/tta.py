@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 # (see ``fuse_views``).
 _SAME_OBJECT_IOU = 0.6
 
-# Dtype of the class ids while ``fuse_views`` fuses, and the range of ids it accepts (see ``fuse_views``).
+#: Dtype of the class ids while ``fuse_views`` fuses, and the range of ids it accepts (see ``fuse_views``).
 _FUSION_CLASS_ID_DTYPE = np.int16
 
 # Range of ``TTAConfig.zoom``. The cookbook measured scales from 0.85 to 1.5; the lower bound leaves some room below.
