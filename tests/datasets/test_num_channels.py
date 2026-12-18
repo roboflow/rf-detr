@@ -34,8 +34,6 @@ from rfdetr.training.module_model import RFDETRModelModule
 from rfdetr.utilities.tensors import NestedTensor
 from tests._markers import _requires_albumentations, _requires_webdataset
 
-_requires_webdataset = pytest.mark.skipif(not _IS_WEBDATASET_INSTALLED, reason="webdataset not installed")
-
 # Reading shards needs the optional ``webdataset`` package, so its helper doctest runs only when it is installed.
 __doctest_requires__ = {"_webdataset_sample": ["webdataset"]}
 
