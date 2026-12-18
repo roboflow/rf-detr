@@ -25,15 +25,15 @@ Test-time augmentation, `RFDETRInference.predict(..., tta=TTAConfig(...))`, now 
 - A detection joins the group of its class whose running mean box it overlaps most, instead of being matched against the group's highest-scoring detection only, so some fused boxes and scores differ from 1.13.0. If you tuned `threshold` with `tta` on, check it again.
 - Only a detection above `threshold` may start a group, so the result at one threshold need no longer equal the filtered result of a lower one.
 
-### Training needs `torch-hungarian>=0.2.0,<0.3.0`
+### Training needs `torch-hungarian>=0.2.0,<0.5.0`
 
-`rfdetr[train]` now requires `torch-hungarian>=0.2.0,<0.3.0`, up from `>=0.1.0,<0.2.0`. The matcher takes index pairs straight from the solver and skips the solver's input checks, so a NaN or infinite matching cost on the CUDA kernel gives unspecified indices instead of raising an error. Keep costs finite.
+`rfdetr[train]` now requires `torch-hungarian>=0.2.0,<0.5.0`, up from `>=0.1.0,<0.2.0`. The matcher takes index pairs straight from the solver and skips the solver's input checks, so a NaN or infinite matching cost on the CUDA kernel gives unspecified indices instead of raising an error. Keep costs finite.
 
 `torch-hungarian` and `torch-linear-assignment` install the same `torch_linear_assignment` package. If both are installed, remove both and reinstall:
 
 ```bash
 pip uninstall -y torch-linear-assignment torch-hungarian
-pip install "torch-hungarian>=0.2.0,<0.3.0"
+pip install "torch-hungarian>=0.2.0,<0.5.0"
 ```
 
 On supported NVIDIA GPUs the first epoch compiles one solver kernel per padded target count. A 0.2.0 compile takes longer than a 0.1.0 one, so rounding the padded count up to a multiple of 8 lets nearby counts share a kernel. See the [changelog](../changelog.md) for the measured compile times.
