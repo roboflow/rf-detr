@@ -413,6 +413,17 @@ class TestFuseViews:
             fused, _ = fuse_views(views)
         assert len(fused) == 1
 
+    def test_class_ids_keep_the_dtype_of_the_first_view(self) -> None:
+        """Fusing narrows the class ids to keep the boxes float32, but returns them in the dtype the views carry."""
+        fused, _ = fuse_views([_detections([[0, 0, 10, 10]], [0.9], [3]), _detections([[1, 1, 11, 11]], [0.5], [3])])
+        assert fused.class_id.dtype == np.int64
+        assert fused.class_id.tolist() == [3]
+
+    def test_class_id_beyond_int16_is_rejected(self) -> None:
+        """A class id that does not fit the narrow dtype fails loudly instead of wrapping around to another class."""
+        with pytest.raises(ValueError, match="class_id"):
+            fuse_views([_detections([[0, 0, 10, 10]], [0.9], [40000])])
+
     def test_views_are_left_unchanged(self) -> None:
         """Fusing converts copies, so the boxes and scores of the caller's views keep their dtype."""
         views = [_detections([[0, 0, 10, 10]], [0.9], [0]), _detections([[1, 1, 11, 11]], [0.5], [0])]
