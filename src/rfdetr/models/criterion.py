@@ -55,6 +55,7 @@ def _batched_detection_loss_tensors(
     target_lengths: Tensor,
     num_boxes: Tensor,
     focal_alpha: float,
+    unpadded_targets: bool = False,
 ) -> tuple[Tensor, Tensor, Tensor, Tensor]:
     """Compute layer-batched IA-BCE classification, box, GIoU, and cardinality losses.
 
@@ -72,6 +73,8 @@ def _batched_detection_loss_tensors(
         target_lengths: Number of real targets in each batch item.
         num_boxes: Shared loss-normalization denominator.
         focal_alpha: IA-BCE interpolation exponent.
+        unpadded_targets: Use the rounding order of IA-BCE on native unpadded target lists.
+            Shape-static buffers can contain inactive slots even when all input annotations are real.
 
     Returns:
         Per-layer classification, L1 box, GIoU, and cardinality losses.
@@ -91,9 +94,16 @@ def _batched_detection_loss_tensors(
         probability[positive_indices].pow(focal_alpha) * iou_targets.pow(1 - focal_alpha), 0.01
     ).detach()
     positive_weights[positive_indices] = (target_scores * valid_mask).to(positive_weights.dtype)
+    # The eager unpadded criterion rounds the target score to the logit dtype before subtraction.
+    # Its padded-target branch does the subtraction in the target dtype, then casts the result.
+    positive_negative_weight = (
+        1 - target_scores.to(negative_weights.dtype)
+        if unpadded_targets
+        else (1 - target_scores).to(negative_weights.dtype)
+    )
     negative_weights[positive_indices] = torch.where(
         valid_mask.bool(),
-        (1 - target_scores).to(negative_weights.dtype),
+        positive_negative_weight,
         negative_weights[positive_indices],
     )
     # The per-layer path divides a 0-dim sum by the 0-dim ``num_boxes``, so a BF16/FP16 sum promotes to float32.
