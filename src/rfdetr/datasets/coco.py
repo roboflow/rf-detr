@@ -20,6 +20,7 @@ Mostly copy-paste from https://github.com/pytorch/vision/blob/13b35ff/references
 from __future__ import annotations
 
 import json
+import warnings
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Dict, List, NamedTuple, Optional, TypeAlias, cast
@@ -187,7 +188,7 @@ def filter_parent_categories(
     return kept or ordered
 
 
-def _train_split_cat2label(dataset_root: Path) -> dict[int, int] | None:
+def _train_split_label_space(dataset_root: Path) -> tuple[dict[int, int] | None, list[dict[str, Any]]]:
     """Derive the train split's ``category_id`` → label-index mapping so the other splits can reuse it.
 
     Label indices are positions in the filtered category list, so a grouping category annotated in one split but not
@@ -200,17 +201,17 @@ def _train_split_cat2label(dataset_root: Path) -> dict[int, int] | None:
         dataset_root: Roboflow dataset root holding the ``train``/``valid``/``test`` split directories.
 
     Returns:
-        Mapping from COCO category id to contiguous label index, or ``None`` when the train annotation file is missing
-        or unreadable, in which case the caller keeps the split-local mapping.
+        The mapping and the categories it indexes, or ``(None, [])`` when the train annotation file is missing
+        or unreadable and the caller keeps the split-local mapping.
     """
     train_ann_file = dataset_root / "train" / "_annotations.coco.json"
     if not train_ann_file.exists():
-        return None
+        return None, []
     try:
         with open(train_ann_file, encoding="utf-8") as file:
             train_annotations = json.load(file)
         kept = filter_parent_categories(train_annotations["categories"], annotated_category_ids(train_annotations))
-        return {int(category["id"]): label for label, category in enumerate(kept)}
+        return {int(category["id"]): label for label, category in enumerate(kept)}, kept
     except (OSError, ValueError, KeyError, TypeError) as exc:
         logger.warning(
             "Could not derive the train-split label mapping from %s (%s); falling back to this split's own mapping. "
@@ -218,7 +219,38 @@ def _train_split_cat2label(dataset_root: Path) -> dict[int, int] | None:
             train_ann_file,
             exc,
         )
-        return None
+        return None, []
+
+
+def _warn_on_category_name_mismatch(
+    train_categories: Sequence[dict[str, Any]],
+    split_categories: Sequence[dict[str, Any]],
+    split: str,
+    cat2label: dict[int, int] | None,
+) -> None:
+    """Report the first conflicting name for a shared label without changing the training label space.
+
+    Args:
+        train_categories: Category records from training.
+        split_categories: Evaluation categories, possibly reordered or incomplete.
+        split: Evaluation split name.
+        cat2label: Training label mapping, or ``None`` for raw category IDs.
+    """
+    names = {_normalized_category_id(cat): cat.get("name") for cat in train_categories}
+    for category in split_categories:
+        category_id = _normalized_category_id(category)
+        if category_id is None or (cat2label is not None and category_id not in cat2label):
+            continue
+        train_name = names.get(category_id)
+        name = category.get("name")
+        if train_name is not None and name is not None and train_name != name:
+            warnings.warn(
+                f"COCO category ID {category_id} is {train_name!r} in train but {name!r} in {split}. "
+                "Evaluation uses the training label mapping. Check category IDs and names across splits.",
+                UserWarning,
+                stacklevel=3,
+            )
+            return
 
 
 def _category_ids_with_keypoints(coco: Any) -> list[int]:
@@ -746,7 +778,7 @@ class CocoDetection(torchvision.datasets.CocoDetection):  # type: ignore[misc]
         cat2label: Pre-built ``category_id`` → label-index mapping to adopt verbatim instead of deriving one from this
             split's own annotations.  Requires ``remap_category_ids=True`` and takes precedence over both the detection
             and the keypoint derivation.  :func:`build_roboflow_from_coco` passes the train split's mapping here so
-            that validation and test splits share one label space (see :func:`_train_split_cat2label`); ``None`` (the
+            that validation and test splits share one label space (see :func:`_train_split_label_space`); ``None`` (the
             default) keeps the split-local derivation.
         draft_size: Smallest source extent the transform pipeline can consume without upscaling, used to enable
             JPEG DCT-domain downscaling during decode (see :meth:`_decode_image`).  ``None`` (the default) decodes at
@@ -1403,8 +1435,6 @@ def _build_torchvision_pipeline(
     normalize = Normalize()
 
     if image_set == "train":
-        import warnings
-
         if aug_config is None:
             warnings.warn(
                 "RF-DETR has changed the default training augmentation backend from "
@@ -1886,7 +1916,7 @@ def build_roboflow_from_coco(image_set: str, args: Any, resolution: _Resolution)
     This uses Roboflow's standard directory structure (train/valid/test folders with _annotations.coco.json).
 
     Each split is built by its own call, so label indices are taken from the train split for every non-train split (see
-    :func:`_train_split_cat2label`). Letting a split derive its own mapping would shift its label indices whenever its
+    :func:`_train_split_label_space`). Letting a split derive its own mapping would shift its label indices whenever its
     annotation coverage of a grouping category differs from the train split's.
 
     Direct callers must provide ``dataset_dir``, ``square_resize_div_64``,
@@ -1940,7 +1970,9 @@ def build_roboflow_from_coco(image_set: str, args: Any, resolution: _Resolution)
     # Label indices come from the train split alone: deriving them per split makes a category that is annotated in
     # train but not in valid shift every later label index of that split. The keypoint path maps categories onto
     # schema slots instead of annotation coverage, so it keeps its own derivation.
-    cat2label = None if split == "train" or include_keypoints else _train_split_cat2label(root)
+    cat2label, train_categories = (
+        (None, []) if split == "train" or include_keypoints else _train_split_label_space(root)
+    )
     skip_unreadable = image_set == "train" and bool(getattr(args, "skip_unreadable_images", False))
     draft_size = draft_size_for_transforms(
         image_set,
@@ -2007,4 +2039,6 @@ def build_roboflow_from_coco(image_set: str, args: Any, resolution: _Resolution)
             num_channels=getattr(args, "num_channels", 3),
             skip_unreadable=skip_unreadable,
         )
+    if train_categories:
+        _warn_on_category_name_mismatch(train_categories, dataset.coco.dataset.get("categories", []), split, cat2label)
     return dataset

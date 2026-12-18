@@ -17,6 +17,7 @@ import json
 import subprocess
 import sys
 import types
+import warnings
 from pathlib import Path
 from typing import Dict, List
 
@@ -1565,6 +1566,32 @@ class TestCrossSplitLabelSpace:
         _write_roboflow_hierarchy_split(tmp_path / "train", [0, 1])
         _write_roboflow_hierarchy_split(tmp_path / "valid", [1])
         return _pipeline_args(tmp_path)
+
+    @pytest.mark.parametrize(("split", "name"), [("val", "full_pot"), ("test", "")])
+    def test_conflicting_category_names_warn_without_remapping(self, tmp_path: Path, split: str, name: str) -> None:
+        """Reusing a train ID for another class warns but does not change the target label."""
+        _write_roboflow_hierarchy_split(tmp_path / "train", [0, 1])
+        annotation_file = _write_roboflow_hierarchy_split(tmp_path / ("valid" if split == "val" else split), [1])
+        data = json.loads(annotation_file.read_text(encoding="utf-8"))
+        data["categories"][1]["name"] = name
+        annotation_file.write_text(json.dumps(data), encoding="utf-8")
+
+        with pytest.warns(UserWarning, match=rf"category ID 1.*'empty_pot'.*train.*{name!r}.*{split}"):
+            dataset = build_roboflow_from_coco(split, _pipeline_args(tmp_path), resolution=64)
+        assert dataset[0][1]["labels"].tolist() == [1]
+
+    def test_reordered_category_subset_is_quiet(self, tmp_path: Path) -> None:
+        """Category IDs, not positions in the validation file, determine which names to compare."""
+        _write_roboflow_hierarchy_split(tmp_path / "train", [0, 1])
+        annotation_file = _write_roboflow_hierarchy_split(tmp_path / "valid", [1])
+        data = json.loads(annotation_file.read_text(encoding="utf-8"))
+        data["categories"] = [data["categories"][2], data["categories"][1]]
+        annotation_file.write_text(json.dumps(data), encoding="utf-8")
+
+        with warnings.catch_warnings():
+            warnings.filterwarnings("error", message="COCO category ID")
+            dataset = build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
+        assert dataset[0][1]["labels"].tolist() == [1]
 
     def test_val_split_reuses_the_train_label_mapping(self, train_val_args: types.SimpleNamespace) -> None:
         """A grouping category annotated in train only keeps its train label slot in val instead of shifting it."""

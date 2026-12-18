@@ -31,6 +31,7 @@ from rfdetr.config import MultiScale
 from rfdetr.datasets._pillow_worker import image_mode
 from rfdetr.datasets.coco import (
     ConvertCoco,
+    _warn_on_category_name_mismatch,
     draft_size_for_transforms,
     make_coco_transforms,
     make_coco_transforms_square_div_64,
@@ -813,6 +814,7 @@ def build_webdataset(image_set: str, args: Any, resolution: int | tuple[int, int
                 "with the same --category-ids."
             )
         cat2label = train_index.cat2label()
+        _warn_on_category_name_mismatch(train_index.categories, split_index.categories, split, cat2label)
     draft_size = draft_size_for_transforms(
         image_set,
         resolution,
