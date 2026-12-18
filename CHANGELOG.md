@@ -19,6 +19,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
     - A non-positive `int` resolution is now rejected at config construction when the positional-encoding size is derived automatically.
     - Plus models accept only an integer `resolution` for now.
 
+- WebDataset training with per-shard sample counts assigns disjoint image ranges to workers and ranks. They can share a single training tar without repeating images, and the loader drops only the images that cannot fill the final optimizer step. The same training configuration can yield more batches per epoch than in 1.13.1. With 100 images, one rank, eight workers, batch size 4, and no gradient accumulation, an epoch now has 25 batches instead of 24. Existing packs with valid per-shard counts work without repacking, and new packs record sparse byte offsets for seeking. If `samples_per_shard` is nonempty, `ShardIndex.from_json` now raises `ValueError` unless it has one positive count per shard and the counts sum to `num_samples`. Re-pack the split if its index fails this check. ([#1806](https://github.com/roboflow/rf-detr/pull/1806))
+
 ### Changed
 
 - `pyDeprecate>=0.12,<0.17` is now required, so that RF-DETR can be installed beside supervision releases after 0.32.3, which need `pyDeprecate>=0.14`. If another package pins `pyDeprecate` below 0.12, upgrade it together with RF-DETR. `supervision` releases before 0.30.8 do not accept `pyDeprecate` 0.12, so an installer picks 0.30.8 or later.
