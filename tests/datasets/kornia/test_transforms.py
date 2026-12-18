@@ -931,6 +931,8 @@ class TestAffineShearMatchesAlbumentations:
             pytest.param((-5, 5), (-5.0, 5.0), (-5.0, 5.0), id="pair"),
             pytest.param(4, (4.0, 4.0), (4.0, 4.0), id="scalar"),
             pytest.param({"x": 3, "y": (-7, -2)}, (3.0, 3.0), (-7.0, -2.0), id="per-axis"),
+            pytest.param({"x": (-5, 5)}, (-5.0, 5.0), (1.0, 1.0), id="x-only"),
+            pytest.param({"y": (-5, 5)}, (1.0, 1.0), (-5.0, 5.0), id="y-only"),
         ],
     )
     def test_shear_is_sampled_on_both_axes(
@@ -950,6 +952,12 @@ class TestAffineShearMatchesAlbumentations:
             assert float(sampled.max() - sampled.min()) >= 0.5 * (upper - lower), (
                 f"{axis} does not cover [{lower}, {upper}]"
             )
+
+    @pytest.mark.parametrize("shear", [{}, {"z": 10}], ids=["empty", "unknown-axis"])
+    def test_shear_mapping_without_an_axis_is_rejected(self, shear: dict[str, Any]) -> None:
+        """A ``shear`` mapping with neither ``x`` nor ``y`` is rejected, as Albumentations rejects it."""
+        with pytest.raises(ValueError, match='"x" or key "y"'):
+            kornia_transforms._make_affine({"shear": shear, "p": 1.0})
 
     @_requires_albumentations
     def test_shear_pair_samples_y_like_albumentations(self) -> None:

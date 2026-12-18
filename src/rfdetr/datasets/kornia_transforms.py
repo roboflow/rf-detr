@@ -722,6 +722,9 @@ def _albumentations_affine_shear(value: Any) -> tuple[float, float, float, float
     Returns:
         ``None`` when *value* is ``None``, otherwise the four Kornia shear bounds in degrees.
 
+    Raises:
+        ValueError: If *value* is a mapping with neither an ``x`` nor a ``y`` key, which Albumentations also rejects.
+
     Examples:
         >>> _albumentations_affine_shear((-5, 5))
         (-5.0, 5.0, -5.0, 5.0)
@@ -731,6 +734,8 @@ def _albumentations_affine_shear(value: Any) -> tuple[float, float, float, float
     if value is None:
         return None
     if isinstance(value, dict):
+        if "x" not in value and "y" not in value:
+            raise ValueError(f'Affine shear mapping must contain key "x" or key "y"; got {value!r}.')
         missing = _ALBUMENTATIONS_AFFINE_MISSING_AXIS
         x_range = _as_range(value.get("x", missing))
         y_range = _as_range(value.get("y", missing))
