@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-18T20:15:32">
+  <meta property="article:modified_time" content="2026-12-18T21:02:11">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-18T20:15:32",
+    "dateModified": "2026-12-18T21:02:11",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -1411,9 +1411,25 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
   
-    <li class="md-nav__item">
-      <a href="../../learn/speed/" class="md-nav__link">
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
         
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_4_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_4" id="__nav_4_4_label" tabindex="0">
+            
   
   
   <span class="md-ellipsis">
@@ -1427,7 +1443,135 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
 
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Speed / Latency
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../learn/speed/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
       </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../learn/speed/nvidia-gpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NVIDIA GPUs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../learn/speed/apple-silicon/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Apple Silicon
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../learn/speed/x86-cpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    x86 CPU
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
     </li>
   
 
@@ -3611,7 +3755,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 <h2 id="latency-across-nvidia-gpus">Latency Across NVIDIA GPUs<a class="headerlink" href="#latency-across-nvidia-gpus" title="Permanent link">&para;</a></h2>
 <p>The same end-to-end measurement for the four detection sizes on four GPUs, from one run per GPU, timed with the same <code>RFDETRInference</code> calls as the <a href="../../cookbooks/export-cuda/">CUDA cookbook</a>, which times one size per run, set by <code>MODEL_SIZE</code>. Its Section 8 subsection <em>Batch 1, 4 and 8, end to end</em> shows how to time the <code>.trt</code> FP16 and INT8 engines, with one static engine per batch size. All ran <code>rfdetr</code> 1.12.0.dev0, PyTorch 2.15.0 with CUDA 13.2 and TensorRT 10.16.1.11, with 20 warmup and 100 timed runs per row. The cookbook now installs <code>rfdetr</code> 1.13.1 and leaves the exact TensorRT version unpinned, so timings can differ. Every row times one decoded RGB NumPy array through preprocessing, forward, postprocessing and conversion to <code>sv.Detections</code>, and passes <code>include_source_image=False</code>.</p>
-<p>The <a href="../../cookbooks/measure-latency/">latency cookbook</a> times every pretrained size on the same four GPUs, as the median of 500 images with TensorRT 11.4.0.106, at batch 1 only. Its tables are on the Inference pages for <a href="../../learn/inference/detection/#fastest-configuration-on-nvidia-gpus">detection</a>, <a href="../../learn/inference/segmentation/#fastest-configuration-on-nvidia-gpus">segmentation</a> and <a href="../../learn/inference/keypoints/#fastest-configuration-on-nvidia-gpus">keypoints</a>. They do not time the managed engine or batch 8, and they use a different protocol and TensorRT version from the tables below, so compare numbers only within one set.</p>
+<p>The <a href="../../cookbooks/measure-latency/">latency cookbook</a> times every pretrained size on the same four GPUs, as the median of 500 images with TensorRT 11.4.0.106, at batch 1 only. Its tables are on the Speed / Latency pages for <a href="../../learn/speed/nvidia-gpu/#detection">detection</a>, <a href="../../learn/speed/nvidia-gpu/#segmentation">segmentation</a> and <a href="../../learn/speed/nvidia-gpu/#keypoints">keypoints</a>. They do not time the managed engine or batch 8, and they use a different protocol and TensorRT version from the tables below, so compare numbers only within one set.</p>
 <p>Routes (the letter is how the <a href="../#fastest-route-across-nvidia-gpus">fastest-route tables</a> name a route):</p>
 <ul>
 <li><strong>C</strong>, <code>inference()</code> graph, FP16: <code>model.inference()</code> with fp16 and a captured CUDA graph.</li>
@@ -4217,7 +4361,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 18, 2026 20:15:32 UTC">2026-12-18 20:15:32</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 18, 2026 21:02:11 UTC">2026-12-18 21:02:11</span>
   </span>
 
     

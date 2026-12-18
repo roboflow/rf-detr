@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-18T20:15:32">
+  <meta property="article:modified_time" content="2026-12-18T21:02:11">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-18T20:15:32",
+    "dateModified": "2026-12-18T21:02:11",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -1411,9 +1411,25 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
   
-    <li class="md-nav__item">
-      <a href="../learn/speed/" class="md-nav__link">
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
         
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_4_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_4" id="__nav_4_4_label" tabindex="0">
+            
   
   
   <span class="md-ellipsis">
@@ -1427,7 +1443,135 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
 
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Speed / Latency
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../learn/speed/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
       </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../learn/speed/nvidia-gpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NVIDIA GPUs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../learn/speed/apple-silicon/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Apple Silicon
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../learn/speed/x86-cpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    x86 CPU
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
     </li>
   
 
@@ -3278,9 +3422,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <ul>
 <li>Warmup and timed runs differ per cookbook (GPU 20 + 100, CPU 15 + 50, Apple 5 + 30). The rows come from a Colab L4 host, a Colab x86 host and one Apple M4 Max (macOS 27.2.1). The Apple row shows the lowest observed batch-1 mean among the tested routes on 2026-12-09 UTC. The second run's median load of 9.1 exceeded the preset limit of 8. The 11.0 and 11.7 ms readings describe those two runs under different load conditions.</li>
 <li>On the x86 host (AMD EPYC 7B12) the standard deviation is 6 to 11% of the mean at batch 1. OpenVINO fp32 is the fastest full-accuracy route listed, ahead of eager PyTorch (329.0 ms) and TorchScript (318.5 ms) by more than three standard deviations. The default ONNX INT8 export is level with it (245.9 ms) at 0.8 mAP less.</li>
-<li>The Apple row is one size, <code>RFDETRSmall</code>. The Inference pages compare configurations for every pretrained size on the M4 Max over three runs of 500 images for <a href="../learn/inference/detection/#fastest-configuration-on-apple-silicon">detection</a>, <a href="../learn/inference/segmentation/#fastest-configuration-on-apple-silicon">segmentation</a> and <a href="../learn/inference/keypoints/#fastest-configuration-on-apple-silicon">keypoints</a>. For <code>RFDETRSmall</code> the fastest there is Core ML in fp16 with <code>device="cpu_and_gpu"</code> (9.63 ms). The export cookbook behind this row does not time that setting, only Core ML under the default compute units, and the two tables also differ in timing method.</li>
-<li>The NVIDIA L4 row is one size, <code>RFDETRSmall</code>, from the CUDA cookbook. Every pretrained size on the T4, L4, A100 and RTX PRO 6000 is timed as the median of 500 images, at batch 1 only and with a different TensorRT version, on the Inference pages for <a href="../learn/inference/detection/#fastest-configuration-on-nvidia-gpus">detection</a>, <a href="../learn/inference/segmentation/#fastest-configuration-on-nvidia-gpus">segmentation</a> and <a href="../learn/inference/keypoints/#fastest-configuration-on-nvidia-gpus">keypoints</a>; compare numbers only within one set.</li>
-<li>The x86 CPU row is one size, <code>RFDETRSmall</code>, from the CPU cookbook. Every pretrained size is timed as the median of 200 images, at batch 1 on a Colab AMD EPYC 7B12 with all 8 logical cores used by every runtime and a newer ONNX Runtime, on the Inference pages for <a href="../learn/inference/detection/#fastest-configuration-on-an-x86-cpu">detection</a>, <a href="../learn/inference/segmentation/#fastest-configuration-on-an-x86-cpu">segmentation</a> and <a href="../learn/inference/keypoints/#fastest-configuration-on-an-x86-cpu">keypoints</a>; compare numbers only within one set. For <code>RFDETRSmall</code> those tables have OpenVINO fp32 at 258.05 ms and ONNX INT8 at 259.15 ms, against 246.8 ms and 245.9 ms in the CPU cookbook.</li>
+<li>The Apple row is one size, <code>RFDETRSmall</code>. The Speed / Latency pages compare configurations for every pretrained size on the M4 Max over three runs of 500 images for <a href="../learn/speed/apple-silicon/#detection">detection</a>, <a href="../learn/speed/apple-silicon/#segmentation">segmentation</a> and <a href="../learn/speed/apple-silicon/#keypoints">keypoints</a>. For <code>RFDETRSmall</code> the fastest there is Core ML in fp16 with <code>device="cpu_and_gpu"</code> (9.63 ms). The export cookbook behind this row does not time that setting, only Core ML under the default compute units, and the two tables also differ in timing method.</li>
+<li>The NVIDIA L4 row is one size, <code>RFDETRSmall</code>, from the CUDA cookbook. Every pretrained size on the T4, L4, A100 and RTX PRO 6000 is timed as the median of 500 images, at batch 1 only and with a different TensorRT version, on the Speed / Latency pages for <a href="../learn/speed/nvidia-gpu/#detection">detection</a>, <a href="../learn/speed/nvidia-gpu/#segmentation">segmentation</a> and <a href="../learn/speed/nvidia-gpu/#keypoints">keypoints</a>; compare numbers only within one set.</li>
+<li>The x86 CPU row is one size, <code>RFDETRSmall</code>, from the CPU cookbook. Every pretrained size is timed as the median of 200 images, at batch 1 on a Colab AMD EPYC 7B12 with all 8 logical cores used by every runtime and a newer ONNX Runtime, on the Speed / Latency pages for <a href="../learn/speed/x86-cpu/#detection">detection</a>, <a href="../learn/speed/x86-cpu/#segmentation">segmentation</a> and <a href="../learn/speed/x86-cpu/#keypoints">keypoints</a>; compare numbers only within one set. For <code>RFDETRSmall</code> those tables have OpenVINO fp32 at 258.05 ms and ONNX INT8 at 259.15 ms, against 246.8 ms and 245.9 ms in the CPU cookbook.</li>
 <li>No mobile or edge CPU row is listed: the TFLite, LiteRT and ExecuTorch tables are pending a rerun with a pinned thread count.</li>
 </ul>
 <h3 id="fastest-route-across-nvidia-gpus">Fastest route across NVIDIA GPUs<a class="headerlink" href="#fastest-route-across-nvidia-gpus" title="Permanent link">&para;</a></h3>
@@ -3539,7 +3683,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p class="admonition-title">fp16 pays off only where the silicon implements it</p>
 <ul>
 <li><strong>GPU: large win.</strong> TensorRT fp16 engines and PyTorch <code>inference(dtype=torch.float16)</code> on CUDA are the fast routes; see the <a href="tensorrt/#latency-across-nvidia-gpus">TensorRT latency tables</a>.</li>
-<li><strong>CPU: no measured win.</strong> A CPU without native fp16 kernels computes in fp32, so fp16 saves disk and bandwidth, not arithmetic (OpenVINO fp16 268.1 ms against 246.8 ms fp32 on the Colab host, at half the size). INT8 changes CPU arithmetic but not consistently: in the CPU cookbook OpenVINO INT8 was no faster than its fp32 IR, and in the Inference page CPU tables for <a href="../learn/inference/detection/#fastest-configuration-on-an-x86-cpu">detection</a>, <a href="../learn/inference/segmentation/#fastest-configuration-on-an-x86-cpu">segmentation</a> and <a href="../learn/inference/keypoints/#fastest-configuration-on-an-x86-cpu">keypoints</a> it takes 0.86 to 1.09 times the OpenVINO fp32 time depending on size, while ONNX INT8 takes 0.64 to 0.80 times the ONNX fp32 time where measured. See <a href="openvino/#measured-latency-on-an-x86-cpu">OpenVINO</a> and <a href="onnx/#on-an-x86-cpu">ONNX</a>. The TFLite rows are pending a rerun (they ran at the interpreter's default thread count).</li>
+<li><strong>CPU: no measured win.</strong> A CPU without native fp16 kernels computes in fp32, so fp16 saves disk and bandwidth, not arithmetic (OpenVINO fp16 268.1 ms against 246.8 ms fp32 on the Colab host, at half the size). INT8 changes CPU arithmetic but not consistently: in the CPU cookbook OpenVINO INT8 was no faster than its fp32 IR, and in the Speed / Latency page CPU tables for <a href="../learn/speed/x86-cpu/#detection">detection</a>, <a href="../learn/speed/x86-cpu/#segmentation">segmentation</a> and <a href="../learn/speed/x86-cpu/#keypoints">keypoints</a> it takes 0.86 to 1.09 times the OpenVINO fp32 time depending on size, while ONNX INT8 takes 0.64 to 0.80 times the ONNX fp32 time where measured. See <a href="openvino/#measured-latency-on-an-x86-cpu">OpenVINO</a> and <a href="onnx/#on-an-x86-cpu">ONNX</a>. The TFLite rows are pending a rerun (they ran at the interpreter's default thread count).</li>
 <li><strong>Apple: runtime-dependent.</strong> On the M4 Max with <code>RFDETRSmall</code>, CoreML fp16 was <em>slower</em> than its fp32 default (24.0 against 11.0 and 11.7 ms) at half the size, and ExecuTorch's CoreML backend (fp16 only) was level with CoreML fp16. Core AI fp16 took 12.8 and 15.7 ms in two runs against 14.4 ms in fp32, so neither precision came out ahead. Measure per runtime. See <a href="coreml/#measured-latency-on-apple-silicon">CoreML</a> and <a href="executorch/#measured-latency-on-apple-silicon">ExecuTorch</a>.</li>
 </ul>
 </div>
@@ -3576,7 +3720,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 18, 2026 20:15:32 UTC">2026-12-18 20:15:32</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 18, 2026 21:02:11 UTC">2026-12-18 21:02:11</span>
   </span>
 
     

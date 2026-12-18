@@ -201,6 +201,18 @@
          <lastmod>2026-12-18</lastmod>
     </url>
     <url>
+         <loc>https://rfdetr.roboflow.com/develop/learn/speed/apple-silicon/</loc>
+         <lastmod>2026-12-18</lastmod>
+    </url>
+    <url>
+         <loc>https://rfdetr.roboflow.com/develop/learn/speed/nvidia-gpu/</loc>
+         <lastmod>2026-12-18</lastmod>
+    </url>
+    <url>
+         <loc>https://rfdetr.roboflow.com/develop/learn/speed/x86-cpu/</loc>
+         <lastmod>2026-12-18</lastmod>
+    </url>
+    <url>
          <loc>https://rfdetr.roboflow.com/develop/learn/train/</loc>
          <lastmod>2026-12-18</lastmod>
     </url>

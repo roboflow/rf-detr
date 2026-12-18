@@ -18,7 +18,7 @@
         <link rel="prev" href="../tta/">
       
       
-        <link rel="next" href="../benchmarks/">
+        <link rel="next" href="nvidia-gpu/">
       
       
         
@@ -31,7 +31,7 @@
   
     
       
-        <title>Speed / Latency - RF-DETR</title>
+        <title>Overview - RF-DETR</title>
       
     
   
@@ -86,7 +86,7 @@
   
   
   
-  <meta property="og:title" content="Speed / Latency - RF-DETR">
+  <meta property="og:title" content="Overview - RF-DETR">
   <meta property="og:description" content="How the RF-DETR latency tables were measured. End-to-end batch-1 timing on Apple Silicon, NVIDIA GPUs and an x86 CPU, how ties are marked, the hardware, configurations and package versions of each run, and what the numbers do not say about accuracy.">
   <meta property="og:type" content="article">
   <meta property="og:url" content="https://rfdetr.roboflow.com/develop/learn/speed/">
@@ -97,7 +97,7 @@
   
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:site" content="@roboflow">
-  <meta name="twitter:title" content="Speed / Latency - RF-DETR">
+  <meta name="twitter:title" content="Overview - RF-DETR">
   <meta name="twitter:description" content="How the RF-DETR latency tables were measured. End-to-end batch-1 timing on Apple Silicon, NVIDIA GPUs and an x86 CPU, how ties are marked, the hardware, configurations and package versions of each run, and what the numbers do not say about accuracy.">
   <meta name="twitter:image" content="https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png">
 
@@ -105,13 +105,13 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-17T15:11:52">
+  <meta property="article:modified_time" content="2026-12-18T21:02:11">
   
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
     "@type": "TechArticle",
-    "headline": "Speed / Latency",
+    "headline": "Overview",
     "description": "How the RF-DETR latency tables were measured. End-to-end batch-1 timing on Apple Silicon, NVIDIA GPUs and an x86 CPU, how ties are marked, the hardware, configurations and package versions of each run, and what the numbers do not say about accuracy.",
     "url": "https://rfdetr.roboflow.com/develop/learn/speed/",
     "isPartOf": {"@id": "https://rfdetr.roboflow.com/develop#website"},
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-17T15:11:52",
+    "dateModified": "2026-12-18T21:02:11",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -146,13 +146,13 @@
       {
         "@type": "ListItem",
         "position": 2,
-        "name": "Predict",
-        "item": "https://rfdetr.roboflow.com/develop"
+        "name": "Speed / Latency",
+        "item": "https://rfdetr.roboflow.com/develop/learn/speed/"
       },
       {
         "@type": "ListItem",
         "position": 3,
-        "name": "Speed / Latency",
+        "name": "Overview",
         "item": "https://rfdetr.roboflow.com/develop/learn/speed/"
       }
       
@@ -250,7 +250,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
             </a>
             
-              Speed / Latency
+              Overview
             
           </span>
         </div>
@@ -1418,6 +1418,58 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
   
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4_4" id="__nav_4_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Speed / Latency
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Speed / Latency
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
     <li class="md-nav__item md-nav__item--active">
       
       <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
@@ -1433,7 +1485,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
   <span class="md-ellipsis">
     
   
-    Speed / Latency
+    Overview
   
 
     
@@ -1451,7 +1503,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
   <span class="md-ellipsis">
     
   
-    Speed / Latency
+    Overview
   
 
     
@@ -1477,6 +1529,39 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#nvidia-gpus" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        NVIDIA GPUs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#apple-silicon" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Apple Silicon
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#x86-cpu" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        x86 CPU
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#reading-the-tables" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1499,43 +1584,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
       
         <li class="md-nav__item">
-  <a href="#apple-silicon" class="md-nav__link">
+  <a href="#which-number-is-which" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Apple Silicon
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#nvidia-gpus" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        NVIDIA GPUs
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#x86-cpu" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        x86 CPU
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#package-versions" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Package Versions
+        Which Number Is Which
       
     </span>
   </a>
@@ -1553,9 +1605,112 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#reproducing-a-number" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reproducing a Number
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="nvidia-gpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NVIDIA GPUs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="apple-silicon/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Apple Silicon
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="x86-cpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    x86 CPU
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
       
     </li>
   
@@ -3131,6 +3286,39 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#nvidia-gpus" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        NVIDIA GPUs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#apple-silicon" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Apple Silicon
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#x86-cpu" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        x86 CPU
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#reading-the-tables" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3153,43 +3341,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
       
         <li class="md-nav__item">
-  <a href="#apple-silicon" class="md-nav__link">
+  <a href="#which-number-is-which" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Apple Silicon
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#nvidia-gpus" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        NVIDIA GPUs
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#x86-cpu" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        x86 CPU
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#package-versions" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Package Versions
+        Which Number Is Which
       
     </span>
   </a>
@@ -3201,6 +3356,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-ellipsis">
       
         FP16 and INT8 Can Lower Accuracy
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#reproducing-a-number" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reproducing a Number
       
     </span>
   </a>
@@ -3228,89 +3394,34 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 
 <h1 id="rf-detr-speed-latency">RF-DETR Speed / Latency<a class="headerlink" href="#rf-detr-speed-latency" title="Permanent link">&para;</a></h1>
-<p>Every "Fastest Configuration" table on the Inference pages for <a href="../inference/detection/">detection</a>, <a href="../inference/segmentation/">segmentation</a> and <a href="../inference/keypoints/">keypoints</a> comes from the <a href="../../../cookbooks/measure-latency/">latency cookbook</a>, one run per NVIDIA GPU and CPU host, and three runs on Apple Silicon. This page states what is timed, how the tables mark ties, and which hardware, configurations and package versions each run used.</p>
+<p>How fast RF-DETR runs on real hardware, for every pretrained detection, segmentation and keypoint size. The tables come from the <a href="../../../cookbooks/measure-latency/">latency cookbook</a>, one run per NVIDIA GPU and CPU host and three runs on Apple Silicon. Pick your hardware for the tables; this page states what is timed, how the tables mark ties, which number answers which question and what the numbers do not say about accuracy.</p>
+<h2 id="nvidia-gpus">NVIDIA GPUs<a class="headerlink" href="#nvidia-gpus" title="Permanent link">&para;</a></h2>
+<p>A T4, an L4, an A100 and an RTX PRO 6000, with PyTorch CUDA graph and TensorRT FP16 and INT8 engines. <a href="nvidia-gpu/">Open the NVIDIA GPU tables</a>.</p>
+<h2 id="apple-silicon">Apple Silicon<a class="headerlink" href="#apple-silicon" title="Permanent link">&para;</a></h2>
+<p>An Apple M4 Max, with PyTorch inductor and TorchScript and CoreML. <a href="apple-silicon/">Open the Apple Silicon tables</a>.</p>
+<h2 id="x86-cpu">x86 CPU<a class="headerlink" href="#x86-cpu" title="Permanent link">&para;</a></h2>
+<p>A Colab AMD EPYC 7B12 host, with PyTorch TorchScript, ONNX Runtime and OpenVINO. <a href="x86-cpu/">Open the x86 CPU tables</a>.</p>
 <h2 id="reading-the-tables">Reading the Tables<a class="headerlink" href="#reading-the-tables" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Cells:</strong> each cell is the median latency in milliseconds, with the 95th percentile of the same calls in brackets. Lower is better.</li>
 <li><strong>Bold:</strong> the fastest median of each row and every median within 5% of it. On Apple Silicon, a configuration must stay within 5% of the fastest in each of the three runs.</li>
-<li><strong>Ties:</strong> several bold cells in a row are tied. A gap under 5% to the fastest configuration counts as noise, so these numbers cannot say which of the tied configurations is faster. Choose among them by accuracy and tooling. Each NVIDIA GPU and the CPU host were measured once, so their own run-to-run spread is not known. On the M4 Max it is often wider than 5%, see <a href="#apple-silicon">Apple Silicon</a>.</li>
+<li><strong>Ties:</strong> several bold cells in a row are tied. A gap under 5% to the fastest configuration counts as noise, so these numbers cannot say which of the tied configurations is faster. Choose among them by accuracy and tooling. Each NVIDIA GPU and the CPU host were measured once, so their own run-to-run spread is not known. On the M4 Max it is often wider than 5%, see <a href="apple-silicon/#configurations-and-runs">Apple Silicon</a>.</li>
 </ul>
 <h2 id="what-is-timed">What Is Timed<a class="headerlink" href="#what-is-timed" title="Permanent link">&para;</a></h2>
 <p>The cookbook times one end-to-end <code>RFDETRInference.predict</code> call per image, including preprocessing, the forward pass and postprocessing. It decodes the images before timing and passes <code>include_source_image=False</code> to skip the default source-image copy. Each call processes one image, even though the OpenVINO IR accepts variable batch sizes.</p>
 <p>The Apple Silicon and NVIDIA runs each used 500 distinct COCO val2017 images. The slower CPU run used 200. The reported runs used 50 warm-up calls, the cookbook default.</p>
-<h2 id="apple-silicon">Apple Silicon<a class="headerlink" href="#apple-silicon" title="Permanent link">&para;</a></h2>
+<h2 id="which-number-is-which">Which Number Is Which<a class="headerlink" href="#which-number-is-which" title="Permanent link">&para;</a></h2>
+<p>RF-DETR latency appears in three kinds of table, and they are different measurements. Check hardware, precision, batch size and scope before you compare milliseconds across them.</p>
 <ul>
-<li><strong>Configurations:</strong> PyTorch with inductor in FP32 and FP16, PyTorch with TorchScript in FP16, and CoreML in FP32 and FP16 with two sets of compute units. PyTorch TorchScript is the traced model that <code>model.inference()</code> builds with <code>compile_backend="torchscript"</code>. CoreML uses the default <code>device="auto"</code>, which lets Core ML plan work on the Neural Engine, and CoreML GPU loads the same package with <code>device="cpu_and_gpu"</code>. No INT8 configuration is measured on Apple Silicon, because the Core ML export has no INT8 option.</li>
-<li><strong>Runs:</strong> Apple M4 Max (16-core CPU, 40-core GPU), macOS 27.2.1 (build 26B131), Python 3.13, three runs of the cookbook for all 16 models on 2026-12-08 and 2026-12-09 UTC, with <code>rfdetr</code> 1.13.0 plus the fix that loads FP16 CoreML Femto and Pico (released in 1.13.1), from a local commit that is not on <code>develop</code> and whose <code>src</code> is identical to that of commit <code>70fab4cc</code>, and the versions in the <a href="#package-versions">table below</a>. The result rows do not record the commit.</li>
-<li><strong>Load:</strong> each model ran in its own notebook process. It started after three checks, 20 seconds apart, found AC power, High Power mode, a one-minute load average under 6, no other process above one CPU core and the GPU at most 25% busy. A model was timed again when, during its timing, the median load was above 8, another process was above one core in more than 25% of the samples, or High Power mode was lost. Six model timings were repeated for this reason, and one because a package installation overlapped it.</li>
-<li><strong>Cells:</strong> each is the median of the three run medians, with the median of the three 95th percentiles. The cookbook produces one run at a time. The per-run rows behind these cells, and behind the two-run means on the export pages, are not published.</li>
-<li><strong>Spread:</strong> 48 of the 112 cells, in 12 of the 16 models, differ by more than 5% between runs and show their range. The largest differences are on Femto and Pico (up to 60% of the middle value), also in timings that passed the load checks. The cause is not established.</li>
-<li><strong>Inductor:</strong> PyTorch inductor predictors are built by <code>model.inference()</code>, which holds Dynamo's recompile limit above the default of 8 and compiles with <code>dynamic=False</code>. Without that, inductor predictors built after the eighth in one process run several times slower or fail to compile, as the <a href="../../faq/#why-is-an-inductor-predictor-slower-after-i-built-several-models-in-one-process">FAQ</a> explains.</li>
+<li><strong>These pages:</strong> end-to-end <code>RFDETRInference.predict</code> calls at batch 1 for every pretrained size, as the median of 500 images (200 on the CPU), with preprocessing and postprocessing included.</li>
+<li><strong><a href="../benchmarks/">Benchmarks page</a>:</strong> the architecture headline, measured by SAB on an NVIDIA T4 with TensorRT 10.4 and CUDA 12.4 in FP16 at batch 1, with a 200 ms buffer between forward passes. It compares architectures and is a different harness from these pages.</li>
+<li><strong>Export format pages:</strong> per-format benchmarks from the export cookbooks, with their own warm-up, run counts and package versions. They are the place for export options, for example the <a href="../../exports/tensorrt/#latency-across-nvidia-gpus">TensorRT</a>, <a href="../../exports/coreml/#measured-latency-on-apple-silicon">CoreML</a>, <a href="../../exports/onnx/#on-an-x86-cpu">ONNX</a> and <a href="../../exports/openvino/#measured-latency-on-an-x86-cpu">OpenVINO</a> pages. Compare numbers only within one set.</li>
 </ul>
-<h2 id="nvidia-gpus">NVIDIA GPUs<a class="headerlink" href="#nvidia-gpus" title="Permanent link">&para;</a></h2>
-<ul>
-<li><strong>Configurations:</strong> PyTorch CUDA graph FP16 is <code>model.inference()</code> with fp16 and a captured CUDA graph. TensorRT FP16 and INT8 are static engines from <code>RFDETR.export(format="tensorrt")</code>, loaded by <code>RFDETRInference</code>, and <em>graph</em> replays the same engine as a CUDA graph through the <code>cuda_graph</code> runtime option. The INT8 engines are calibrated on 128 train2017 images. The TensorRT INT8 engines of Atto, Femto and Pico keep the MLPs of the first six backbone blocks in FP16, and their accuracy at that placement is scored on the <a href="../inference/detection/#pre-trained-checkpoints">Detection page</a>. The later change that also keeps the fused <code>qkv</code> projection of FP16 attention blocks in FP16 is not in these tables and was not scored there.</li>
-<li><strong>Run:</strong> NVIDIA T4, NVIDIA L4, NVIDIA A100-SXM4-40GB and NVIDIA RTX PRO 6000 Blackwell Server Edition, one run of the cookbook per GPU on 2026-11-13, each with the versions in the <a href="#package-versions">table below</a>. Every engine was built on the GPU that timed it. Atto, Femto and Pico were timed again in a second run of the cookbook limited to those three models, on 2026-11-21 with <code>rfdetr</code> at commit <code>e4cadc4f</code>, because their INT8 placement changed after the first run; all five configurations were timed again in it, and its A100 is an NVIDIA A100-SXM4-80GB.</li>
-<li><strong>Host:</strong> the host CPU was not recorded, and a call includes host work, so a small model on a fast GPU can be limited by the host.</li>
-</ul>
-<h2 id="x86-cpu">x86 CPU<a class="headerlink" href="#x86-cpu" title="Permanent link">&para;</a></h2>
-<ul>
-<li><strong>Configurations:</strong> PyTorch TorchScript in FP32 (<code>model.inference()</code> with <code>compile_backend="torchscript"</code>), ONNX Runtime in FP32 and INT8, the compact CPU ONNX export of <code>rfdetr_plus</code> 1.3 (<code>export_cpu_onnx</code>, for Atto, Femto and Pico only) and OpenVINO in FP32, FP16 and INT8 (the FP16 IR stores its weights in FP16 and still computes in FP32), all loaded by <code>RFDETRInference</code> on the CPU. The cookbook uses <code>export_cpu_onnx</code> for compact ONNX and <code>RFDETR.export</code> for the other ONNX and OpenVINO artifacts. Every runtime is asked for all 8 logical cores: PyTorch through <code>torch.set_num_threads</code>, ONNX Runtime and OpenVINO through the <code>num_threads</code> runtime option, with OpenVINO hyper-threading enabled. The INT8 artifacts are calibrated on 128 train2017 images. The cookbook skips static ONNX and OpenVINO INT8 for Atto, Femto and Pico because their accuracy in those configurations has not been measured.</li>
-<li><strong>Run:</strong> a Colab x86 host with an AMD EPYC 7B12 and 8 logical cores, with the versions in the <a href="#package-versions">table below</a>. Nano to 2XLarge, every segmentation size and keypoints were timed in one continuous run of the cookbook from 2026-11-22 21:41 to 2026-11-23 03:47 UTC, with <code>rfdetr</code> at commit <code>add6c3e496b4b9546ceee25183aba802f2ed629a</code>, which keeps the attention-value multiply of the ONNX INT8 export in float. Atto, Femto and Pico were timed on 2026-12-07 with <code>rfdetr</code> at commit <code>b8d29ddcd5b4b90aa4ce0023dd7fdfd971aafc30</code> and <code>rfdetr_plus</code> 1.3.1, every configuration of the three sizes, the compact ONNX export included, in one session. Three sessions on the same host type on 2026-11-20 gave different absolute times (PyTorch TorchScript FP32 on Pico: 135, 98 and 106 ms), so compare configurations within a session, not across sessions. The host is shared, and the 95th percentile reaches 2.68 times the median in the worst cell (TorchScript FP32 on detection Medium).</li>
-</ul>
-<h2 id="package-versions">Package Versions<a class="headerlink" href="#package-versions" title="Permanent link">&para;</a></h2>
-<table>
-<thead>
-<tr>
-<th>Run</th>
-<th><code>rfdetr</code></th>
-<th><code>rfdetr_plus</code></th>
-<th>PyTorch</th>
-<th>Runtime packages</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Apple M4 Max, three runs</td>
-<td>1.13.0 (<code>src</code> of <code>70fab4cc</code>)</td>
-<td>1.3.1</td>
-<td>2.14.0</td>
-<td>coremltools 9.0, torchvision 0.29.0</td>
-</tr>
-<tr>
-<td>NVIDIA T4, L4, A100 and RTX PRO 6000</td>
-<td>1.13.0.dev0</td>
-<td>1.2.0</td>
-<td>2.14.1 (CUDA 13.0)</td>
-<td>TensorRT 11.4.0.106</td>
-</tr>
-<tr>
-<td>NVIDIA T4, L4, A100 (80 GB) and RTX PRO 6000, Atto, Femto and Pico only</td>
-<td>1.13.0.dev0 (commit <code>e4cadc4f</code>)</td>
-<td>1.3.0</td>
-<td>2.14.1 (CUDA 13.0)</td>
-<td>TensorRT 11.4.0.106</td>
-</tr>
-<tr>
-<td>x86 CPU (AMD EPYC 7B12), Nano to 2XLarge, segmentation and keypoints</td>
-<td>1.13.0.dev0 (commit <code>add6c3e4</code>)</td>
-<td>1.3.0</td>
-<td>2.14.1 (CPU build)</td>
-<td>ONNX Runtime 1.32.0, OpenVINO 2026.4.1, NNCF 3.4.0, psutil 5.9.5</td>
-</tr>
-<tr>
-<td>x86 CPU (AMD EPYC 7B12), Atto, Femto and Pico only</td>
-<td>1.13.0 (commit <code>b8d29ddc</code>)</td>
-<td>1.3.1</td>
-<td>2.14.1 (CPU build)</td>
-<td>ONNX Runtime 1.32.0, OpenVINO 2026.4.1, NNCF 3.4.0, psutil 5.9.5</td>
-</tr>
-</tbody>
-</table>
-<p>The cookbook writes RF-DETR, RF-DETR Plus, PyTorch and selected runtime package versions into every result row. The Apple rows record coremltools. The torchvision version above describes the recorded run environment. The cookbook installs the extras for its hardware: <code>plus,coreml</code>, <code>plus,tensorrt</code> or <code>plus,onnx,openvino</code> (CPU runs add <code>nncf</code> and <code>psutil</code>). Both x86 runs record their commit in every row. The NVIDIA runs of 2026-11-13 installed <code>rfdetr</code> 1.13.0.dev0 from the <code>docs/measure-latency-cookbook</code> branch archive, so no commit hash and no Python version were recorded for them. To reproduce a number, pin the packages above in a fresh environment and skip the notebook's upgrade cell after installing them. Use a distinct results path for each repetition so a matching row from an earlier run cannot skip timing.</p>
 <h2 id="fp16-and-int8-can-lower-accuracy">FP16 and INT8 Can Lower Accuracy<a class="headerlink" href="#fp16-and-int8-can-lower-accuracy" title="Permanent link">&para;</a></h2>
 <p>Most of the fastest configurations run in FP16 or INT8. The FP16 and INT8 AP in the Pre-trained Checkpoints tables of the <a href="../inference/detection/#pre-trained-checkpoints">detection</a>, <a href="../inference/segmentation/#pre-trained-checkpoints">segmentation</a> and <a href="../inference/keypoints/#pre-trained-checkpoints">keypoints</a> pages was scored on TensorRT engines, where FP16 stays within 0.1 AP of FP32 for every size and INT8 costs 0.2 to 0.9 AP for the sizes timed in INT8, so read the INT8 column before you choose an INT8 engine. On an Apple M4 Max, CoreML FP16 with the default compute units lost 0.6 AP on Atto and 0.1 AP on Femto against PyTorch FP32, while Pico, and all three sizes with <code>device="cpu_and_gpu"</code>, stayed within 0.02 AP (see the <a href="../../exports/coreml/">CoreML export page</a>). The AP was not scored for PyTorch CUDA graph FP16, for PyTorch FP16 on Apple Silicon, or for CoreML FP16 of the other sizes in these tables on the M4 Max, so check the accuracy on your own data before you rely on one of those configurations.</p>
 <p>On the CPU, ONNX INT8 is among the fastest configurations for 10 of the 16 models, but the latency runs did not measure AP. The cookbook skips static ONNX and OpenVINO INT8 for Atto, Femto and Pico because those configurations have no accuracy scores. TensorRT INT8 was timed separately on NVIDIA GPUs. Nano, Seg Nano and Seg Small are faster in another configuration. The ONNX compact export of Atto, Femto and Pico was scored with <code>rfdetr_plus</code> 1.3.0 on all 5000 val2017 images: 30.35, 37.45 and 41.45 AP, 0.32, 0.16 and 0.21 below PyTorch FP32 on the same CPU. The <a href="../../exports/onnx/">ONNX page</a> lists what stays in float, but its accuracy cost has not been scored on this CPU, so measure it on your own data before you choose it.</p>
+<h2 id="reproducing-a-number">Reproducing a Number<a class="headerlink" href="#reproducing-a-number" title="Permanent link">&para;</a></h2>
+<p>The cookbook writes RF-DETR, RF-DETR Plus, PyTorch and selected runtime package versions into every result row. The cookbook installs the extras for its hardware: <code>plus,coreml</code>, <code>plus,tensorrt</code> or <code>plus,onnx,openvino</code> (CPU runs add <code>nncf</code> and <code>psutil</code>). To reproduce a number, pin the packages in the Package Versions table of the hardware page in a fresh environment and skip the notebook's upgrade cell after installing them. Use a distinct results path for each repetition so a matching row from an earlier run cannot skip timing.</p>
 
 
 
@@ -3331,7 +3442,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 17, 2026 15:11:52 UTC">2026-12-17 15:11:52</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 18, 2026 21:02:11 UTC">2026-12-18 21:02:11</span>
   </span>
 
     

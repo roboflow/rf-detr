@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-18T20:15:32">
+  <meta property="article:modified_time" content="2026-12-18T21:02:11">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-18T20:15:32",
+    "dateModified": "2026-12-18T21:02:11",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -1411,9 +1411,25 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
   
-    <li class="md-nav__item">
-      <a href="../../learn/speed/" class="md-nav__link">
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
         
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_4_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_4" id="__nav_4_4_label" tabindex="0">
+            
   
   
   <span class="md-ellipsis">
@@ -1427,7 +1443,135 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
 
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Speed / Latency
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../learn/speed/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
       </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../learn/speed/nvidia-gpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NVIDIA GPUs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../learn/speed/apple-silicon/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Apple Silicon
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../learn/speed/x86-cpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    x86 CPU
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
     </li>
   
 
@@ -3709,7 +3853,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </table>
 <p>This table summarizes two observed runs, including the second run that exceeded the preset load limit. Each value is the mean of those two runs; <code>a / b</code> gives run 1 and run 2 where they differ by more than 5% of their mean. Run on an Apple M4 Max (16-core CPU, 40-core GPU) with macOS 27.2.1, <code>rfdetr</code> 1.13.1, PyTorch 2.15.0, coremltools 9.0, coreai-torch 0.4.3, ExecuTorch 1.5.1 and ONNX Runtime 1.22.1, on 2026-12-09 UTC.</p>
 <p>In both runs CoreML fp32 was the faster of the two CoreML rows at every batch size, and a folder of 64 images ran at 137.7 and 130.0 img/s in fp32 against 68.2 and 54.8 in fp16. At batch 1 it was also faster than every PyTorch route in the <a href="../#pytorch-baseline">PyTorch baseline</a>, by 1.8 to 1.9 ms over the best one, and 1.8 to 1.9 times faster than eager <code>predict()</code> (11.0 and 11.7 ms against 20.7 and 21.1 ms). That lead does not carry to larger batches: <code>inference()</code> with TorchScript in fp16 was level with it at batch 4 and faster at batch 8. The CoreML fp16 export is half the size but about twice as slow at batch 1 (24.0 against 11.0 and 11.7 ms), so for <code>RFDETRSmall</code>'s default graph under <code>ALL</code>, fp16 saves disk space, not time. That is not a rule for every model and compute unit: in the <a href="#neural-engine-export">Neural Engine export</a> table, the fp16 Neural Engine graph on <code>CPU_AND_NE</code> is the fastest row for <code>RFDETRNano</code>, and in the M3 Pro table fp16 under <code>ALL</code> beats fp32. Those tables come from another macOS release and timing method (p50 over 3 runs of 100 iterations, not 30 timed <code>predict()</code> calls), so compare rankings across them, not milliseconds. Measure fp16 per model and chip generation. Both rows score the same mAP on the subset as eager <code>predict()</code>.</p>
-<p>The <a href="../../cookbooks/measure-latency/">latency cookbook</a> times every pretrained size on the same M4 Max, with 500 images in each of three runs, and the results are on the Inference pages for <a href="../../learn/inference/detection/#fastest-configuration-on-apple-silicon">detection</a>, <a href="../../learn/inference/segmentation/#fastest-configuration-on-apple-silicon">segmentation</a> and <a href="../../learn/inference/keypoints/#fastest-configuration-on-apple-silicon">keypoints</a>. It measures CoreML twice: with the default <code>device="auto"</code>, which lets Core ML plan work on the Neural Engine, and with <code>device="cpu_and_gpu"</code>. The default is fastest for Atto and Femto only, in fp16 (3.19 and 6.09 ms), where it also lost 0.6 AP on Atto and 0.1 AP on Femto against PyTorch fp32. <code>cpu_and_gpu</code> in fp16 is the fastest configuration for Small to 2XLarge, Seg Nano to Seg Large and Keypoint, and ties with PyTorch for Seg XLarge. From Nano up, and for every segmentation size and keypoints, the default fp16 plan is slower than <code>cpu_and_gpu</code> in fp16 (Small: 23.66 against 9.63 ms), so pass <code>device="cpu_and_gpu"</code> to <code>RFDETRInference</code> and measure fp16 and fp32 per model. On macOS 26.7.1 with <code>rfdetr_plus</code> 1.2.0, Femto's fp16 package took about 25 ms under the default compute units, because the Neural Engine compiler failed on it (<code>ANECCompile() FAILED</code>). The three runs on macOS 27.2.1 did not show that slowdown.</p>
+<p>The <a href="../../cookbooks/measure-latency/">latency cookbook</a> times every pretrained size on the same M4 Max, with 500 images in each of three runs, and the results are on the Speed / Latency pages for <a href="../../learn/speed/apple-silicon/#detection">detection</a>, <a href="../../learn/speed/apple-silicon/#segmentation">segmentation</a> and <a href="../../learn/speed/apple-silicon/#keypoints">keypoints</a>. It measures CoreML twice: with the default <code>device="auto"</code>, which lets Core ML plan work on the Neural Engine, and with <code>device="cpu_and_gpu"</code>. The default is fastest for Atto and Femto only, in fp16 (3.19 and 6.09 ms), where it also lost 0.6 AP on Atto and 0.1 AP on Femto against PyTorch fp32. <code>cpu_and_gpu</code> in fp16 is the fastest configuration for Small to 2XLarge, Seg Nano to Seg Large and Keypoint, and ties with PyTorch for Seg XLarge. From Nano up, and for every segmentation size and keypoints, the default fp16 plan is slower than <code>cpu_and_gpu</code> in fp16 (Small: 23.66 against 9.63 ms), so pass <code>device="cpu_and_gpu"</code> to <code>RFDETRInference</code> and measure fp16 and fp32 per model. On macOS 26.7.1 with <code>rfdetr_plus</code> 1.2.0, Femto's fp16 package took about 25 ms under the default compute units, because the Neural Engine compiler failed on it (<code>ANECCompile() FAILED</code>). The three runs on macOS 27.2.1 did not show that slowdown.</p>
 <p>The same two runs timed <a href="../coreai/">Core AI</a> on <code>RFDETRSmall</code> at batch 1: 14.4 ms in fp32, and 12.8 and 15.7 ms in fp16, so they do not show which precision is faster. On a Mac with macOS earlier than 27 the Core AI package loads and runs, but only on the CPU.</p>
 <div class="admonition note">
 <p class="admonition-title">Machine load</p>
@@ -3735,7 +3879,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 18, 2026 20:15:32 UTC">2026-12-18 20:15:32</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 18, 2026 21:02:11 UTC">2026-12-18 21:02:11</span>
   </span>
 
     
