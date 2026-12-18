@@ -1367,7 +1367,7 @@ def _png_with_transparency(mode: str, transparency: int | tuple[int, int, int]) 
 
 
 class TestTransparencyKey:
-    """The ``transparency`` info key is a fourth channel for palette images only."""
+    """Palette alpha is a fourth channel; a ``transparency`` colour key on other modes is not."""
 
     @pytest.mark.parametrize(
         ("mode", "key"),
@@ -1384,6 +1384,25 @@ class TestTransparencyKey:
         """A palette image with tRNS keeps its alpha when converted to RGBA."""
         image = _png_with_transparency("P", 0)
         assert convert_image(image, "RGBA", "palette.png").mode == "RGBA"
+
+    def test_alpha_held_in_the_palette_is_kept(self) -> None:
+        """After ``apply_transparency()`` moves the alpha into the palette, conversion still returns that alpha."""
+        image = Image.new("P", (3, 1))
+        image.putpalette([10, 20, 30, 40, 50, 60, 70, 80, 90])
+        image.putdata([0, 1, 2])
+        image.info["transparency"] = bytes([0, 128, 255])
+        image.apply_transparency()
+        assert "transparency" not in image.info
+
+        converted = convert_image(image, "RGBA", "applied.png")
+
+        assert np.asarray(converted)[..., 3].tolist() == [[0, 128, 255]]
+
+    def test_opaque_palette_is_not_a_fourth_channel(self) -> None:
+        """A palette image with an RGB palette and no ``transparency`` key is refused for 4 channels."""
+        image = Image.new("RGB", (2, 2), (1, 2, 3)).convert("P")
+        with pytest.raises(ValueError, match="has no fourth channel"):
+            convert_image(image, "RGBA", "opaque.png")
 
     @pytest.mark.parametrize("mode", ["LA", "PA", "RGBA"])
     def test_alpha_modes_stay_admitted(self, mode: str) -> None:

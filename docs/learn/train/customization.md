@@ -439,13 +439,13 @@ They reach the `Trainer` together with the built-in callbacks, so Lightning chec
 
 ### Built-in callbacks
 
-| Class                 | Purpose                                                                                     | Enabled when                                            |
-| --------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `RFDETREMACallback`   | Maintains an EMA copy of model weights                                                      | `train_config.use_ema=True` and strategy is not sharded |
-| `DropPathCallback`    | Anneals drop-path rate over training                                                        | `train_config.drop_path > 0`                            |
-| `COCOEvalCallback`    | Computes task validation metrics after each validation epoch                                | Always                                                  |
-| `BestModelCallback`   | Saves the best weights for each validated model and promotes the best checkpoint at fit end | Always                                                  |
-| `RFDETREarlyStopping` | Stops training when the validation task metric stops improving                              | `train_config.early_stopping=True`                      |
+| Class                 | Purpose                                                                                                                                 | Enabled when                                            |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `RFDETREMACallback`   | Maintains an EMA copy of model weights                                                                                                  | `train_config.use_ema=True` and strategy is not sharded |
+| `DropPathCallback`    | Anneals drop-path rate over training                                                                                                    | `train_config.drop_path > 0`                            |
+| `COCOEvalCallback`    | Computes task validation metrics after each validation epoch                                                                            | Always                                                  |
+| `BestModelCallback`   | Saves `checkpoint_best_ema.pth`, `checkpoint_best_total.pth`; `checkpoint_best_regular.pth` only with `eval_base_model=True` or EMA off | Always                                                  |
+| `RFDETREarlyStopping` | Stops training when the validation task metric stops improving                                                                          | `train_config.early_stopping=True`                      |
 
 `BestModelCallback` writes `checkpoint_best_regular.pth` only when validating the base model (`eval_base_model=True` or EMA disabled). With EMA active, it writes `checkpoint_best_ema.pth`. By default, `checkpoint_best_total.pth` uses the EMA checkpoint. When both models are evaluated, the better score wins.
 
