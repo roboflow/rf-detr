@@ -3036,12 +3036,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
   <a href="#rfdetr.config.KeypointTrainConfig-functions" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Functions
+        Methods:
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Functions">
+    <nav class="md-nav" aria-label="Methods:">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -3508,12 +3508,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
   <a href="#rfdetr.config.KeypointTrainConfig-functions" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Functions
+        Methods:
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Functions">
+    <nav class="md-nav" aria-label="Methods:">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -3718,6 +3718,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
               Bases: <code><a class="autorefs autorefs-internal" title="&lt;code&gt;rfdetr.config.TrainConfig&lt;/code&gt;" href="../train_config/#rfdetr.config.TrainConfig">TrainConfig</a></code></p>
 
 
+
         <p>Training configuration for keypoint detection models.</p>
 <p>Extends :class:<code>TrainConfig</code> with keypoint-specific loss coefficients and
 metric-smoothing defaults tuned for the NLL-Cholesky keypoint head, which
@@ -3830,7 +3831,8 @@ fine-tuning and can lock checkpoint selection to a transient peak.</p>
 
 
 
-              <details class="quote">
+
+              <details class="mkdocstrings-source">
                 <summary>Source code in <code>src/rfdetr/config.py</code></summary>
                 <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-1946">1946</a></span>
 <span class="normal"><a href="#__codelineno-0-1947">1947</a></span>
@@ -3904,7 +3906,7 @@ fine-tuning and can lock checkpoint selection to a transient peak.</p>
 
 
 
-  <div class="doc doc-children">
+<div class="doc doc-children">
 
 
 
@@ -3912,7 +3914,8 @@ fine-tuning and can lock checkpoint selection to a transient peak.</p>
 
 
 
-<h2 id="rfdetr.config.KeypointTrainConfig-functions">Functions<a href="#rfdetr.config.KeypointTrainConfig-functions" class="headerlink" title="Permanent link">&para;</a></h2>
+
+<h2 id="rfdetr.config.KeypointTrainConfig-functions">Methods:<a href="#rfdetr.config.KeypointTrainConfig-functions" class="headerlink" title="Permanent link">&para;</a></h2>
 
 <div class="doc doc-object doc-function">
 
@@ -3932,7 +3935,7 @@ fine-tuning and can lock checkpoint selection to a transient peak.</p>
         <p>Expand and normalize dataset/output directory paths via <code>os.fspath</code> → <code>expanduser</code> → <code>realpath</code>.</p>
 
 
-            <details class="quote">
+            <details class="mkdocstrings-source">
               <summary>Source code in <code>src/rfdetr/config.py</code></summary>
               <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-1900">1900</a></span>
 <span class="normal"><a href="#__codelineno-0-1901">1901</a></span>
@@ -3971,7 +3974,7 @@ fine-tuning and can lock checkpoint selection to a transient peak.</p>
         <p>Validate batch_size is a positive integer or the literal 'auto'.</p>
 
 
-            <details class="quote">
+            <details class="mkdocstrings-source">
               <summary>Source code in <code>src/rfdetr/config.py</code></summary>
               <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-1639">1639</a></span>
 <span class="normal"><a href="#__codelineno-0-1640">1640</a></span>
@@ -4014,7 +4017,7 @@ fine-tuning and can lock checkpoint selection to a transient peak.</p>
         <p>Validate auto_batch_ema_headroom is in (0, 1].</p>
 
 
-            <details class="quote">
+            <details class="mkdocstrings-source">
               <summary>Source code in <code>src/rfdetr/config.py</code></summary>
               <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-1681">1681</a></span>
 <span class="normal"><a href="#__codelineno-0-1682">1682</a></span>
@@ -4053,7 +4056,7 @@ fine-tuning and can lock checkpoint selection to a transient peak.</p>
         <p>Validate eval_batch_size is None (inherit the train batch size) or &gt;= 1.</p>
 
 
-            <details class="quote">
+            <details class="mkdocstrings-source">
               <summary>Source code in <code>src/rfdetr/config.py</code></summary>
               <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-1649">1649</a></span>
 <span class="normal"><a href="#__codelineno-0-1650">1650</a></span>
@@ -4090,7 +4093,7 @@ fine-tuning and can lock checkpoint selection to a transient peak.</p>
 reconstructable callables are checked after their concrete scheduler is created by <code>RFDETRModelModule</code>.</p>
 
 
-            <details class="quote">
+            <details class="mkdocstrings-source">
               <summary>Source code in <code>src/rfdetr/config.py</code></summary>
               <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-1788">1788</a></span>
 <span class="normal"><a href="#__codelineno-0-1789">1789</a></span>
@@ -4145,7 +4148,7 @@ reconstructable callables are checked after their concrete scheduler is created 
         <p>Require an explicit FP8 micro-batch until auto-sizing probes converted layers.</p>
 
 
-            <details class="quote">
+            <details class="mkdocstrings-source">
               <summary>Source code in <code>src/rfdetr/config.py</code></summary>
               <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-1758">1758</a></span>
 <span class="normal"><a href="#__codelineno-0-1759">1759</a></span>
@@ -4187,7 +4190,7 @@ it as an error (mirroring <code>validate_optimizer_kwargs</code>). Explicit sche
 the constructor and are left unchecked here.</p>
 
 
-            <details class="quote">
+            <details class="mkdocstrings-source">
               <summary>Source code in <code>src/rfdetr/config.py</code></summary>
               <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-1816">1816</a></span>
 <span class="normal"><a href="#__codelineno-0-1817">1817</a></span>
@@ -4248,7 +4251,7 @@ the constructor and are left unchecked here.</p>
         <p>Validate a string lr_scheduler: a bare name must be a managed preset, else use a dotted path.</p>
 
 
-            <details class="quote">
+            <details class="mkdocstrings-source">
               <summary>Source code in <code>src/rfdetr/config.py</code></summary>
               <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-1873">1873</a></span>
 <span class="normal"><a href="#__codelineno-0-1874">1874</a></span>
@@ -4305,7 +4308,7 @@ the constructor and are left unchecked here.</p>
         <p>Reserved optimizer kwargs are only rejected for managed (short-name) optimizers.</p>
 
 
-            <details class="quote">
+            <details class="mkdocstrings-source">
               <summary>Source code in <code>src/rfdetr/config.py</code></summary>
               <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-1806">1806</a></span>
 <span class="normal"><a href="#__codelineno-0-1807">1807</a></span>
@@ -4348,7 +4351,7 @@ the constructor and are left unchecked here.</p>
         <p>Validate a string optimizer: a bare name must be a native torch.optim optimizer.</p>
 
 
-            <details class="quote">
+            <details class="mkdocstrings-source">
               <summary>Source code in <code>src/rfdetr/config.py</code></summary>
               <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-1743">1743</a></span>
 <span class="normal"><a href="#__codelineno-0-1744">1744</a></span>
@@ -4403,7 +4406,7 @@ the constructor and are left unchecked here.</p>
 worker process.</p>
 
 
-            <details class="quote">
+            <details class="mkdocstrings-source">
               <summary>Source code in <code>src/rfdetr/config.py</code></summary>
               <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-1657">1657</a></span>
 <span class="normal"><a href="#__codelineno-0-1658">1658</a></span>
@@ -4450,7 +4453,7 @@ worker process.</p>
         <p>Validate interval fields are &gt;= 1.</p>
 
 
-            <details class="quote">
+            <details class="mkdocstrings-source">
               <summary>Source code in <code>src/rfdetr/config.py</code></summary>
               <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-1697">1697</a></span>
 <span class="normal"><a href="#__codelineno-0-1698">1698</a></span>
@@ -4489,7 +4492,7 @@ worker process.</p>
         <p>Validate accumulation, target-effective batch, and max targets are &gt;= 1.</p>
 
 
-            <details class="quote">
+            <details class="mkdocstrings-source">
               <summary>Source code in <code>src/rfdetr/config.py</code></summary>
               <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-1669">1669</a></span>
 <span class="normal"><a href="#__codelineno-0-1670">1670</a></span>
@@ -4536,7 +4539,7 @@ worker process.</p>
         <p>Validate prefetch_factor is None or &gt;= 1.</p>
 
 
-            <details class="quote">
+            <details class="mkdocstrings-source">
               <summary>Source code in <code>src/rfdetr/config.py</code></summary>
               <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-1892">1892</a></span>
 <span class="normal"><a href="#__codelineno-0-1893">1893</a></span>
@@ -4575,7 +4578,7 @@ worker process.</p>
         <p>Validate smooth_alpha is in [0.0, 1.0).</p>
 
 
-            <details class="quote">
+            <details class="mkdocstrings-source">
               <summary>Source code in <code>src/rfdetr/config.py</code></summary>
               <div class="language-python highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-1689">1689</a></span>
 <span class="normal"><a href="#__codelineno-0-1690">1690</a></span>

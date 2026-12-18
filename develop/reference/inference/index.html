@@ -2315,12 +2315,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
   <a href="#rfdetr.inference.RFDETRInference-functions" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Functions
+        Methods:
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Functions">
+    <nav class="md-nav" aria-label="Methods:">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -3659,12 +3659,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
   <a href="#rfdetr.inference.RFDETRInference-functions" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Functions
+        Methods:
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Functions">
+    <nav class="md-nav" aria-label="Methods:">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -3936,6 +3936,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <div class="doc doc-contents first">
 
 
+
         <p>Predict with a live native model, checkpoint, or exported artifact.</p>
 <p>This facade shares prediction behavior across native models and exported runtimes. <code>model.inference()</code> returns
 an owned, optimized snapshot of a live model. Passing a live model directly to this constructor borrows it instead:
@@ -3959,7 +3960,8 @@ state when it starts. A predictor that owns its model or runtime may build the n
 
 
 
-  <div class="doc doc-children">
+
+<div class="doc doc-children">
 
 
 
@@ -4014,7 +4016,8 @@ batching request. The returned dictionary is independent of the source.</p>
 
 </div>
 
-<h2 id="rfdetr.inference.RFDETRInference-functions">Functions<a href="#rfdetr.inference.RFDETRInference-functions" class="headerlink" title="Permanent link">&para;</a></h2>
+
+<h2 id="rfdetr.inference.RFDETRInference-functions">Methods:<a href="#rfdetr.inference.RFDETRInference-functions" class="headerlink" title="Permanent link">&para;</a></h2>
 
 <div class="doc doc-object doc-function">
 
@@ -4602,6 +4605,7 @@ sequence is not one-dimensional, differs in length from <code>class_names</code>
     <div class="doc doc-contents first">
 
 
+
         <p>The test-time augmentation views of one <code>RFDETRInference.predict</code> call.</p>
 <p>Passing <code>tta</code> at all is the opt-in; <code>tta=None</code> is the plain prediction. <code>TTAConfig()</code> is the recommended
 recipe, the native-scale view plus three zoomed copies (<code>DEFAULT_ZOOM</code>), four views. With no explicit zoom
@@ -4702,7 +4706,9 @@ number inside <code>[ZOOM_MIN, ZOOM_MAX]</code> and not 1. <code>None</code>, th
 
 
 
-  <div class="doc doc-children">
+
+<div class="doc doc-children">
+
 
 
 
