@@ -3315,6 +3315,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li>Plus models accept only an integer <code>resolution</code> for now.</li>
 </ul>
 </li>
+<li>
+<p>WebDataset training with per-shard sample counts assigns disjoint image ranges to workers and ranks. They can share a single training tar without repeating images, and the loader drops only the images that cannot fill the final optimizer step. The same training configuration can yield more batches per epoch than in 1.13.1. With 100 images, one rank, eight workers, batch size 4, and no gradient accumulation, an epoch now has 25 batches instead of 24. Existing packs with valid per-shard counts work without repacking, and new packs record sparse byte offsets for seeking. If <code>samples_per_shard</code> is nonempty, <code>ShardIndex.from_json</code> now raises <code>ValueError</code> unless it has one positive count per shard and the counts sum to <code>num_samples</code>. Re-pack the split if its index fails this check. (<a href="https://github.com/roboflow/rf-detr/pull/1806">#1806</a>)</p>
+</li>
 </ul>
 <h3 id="changed">Changed<a class="headerlink" href="#changed" title="Permanent link">&para;</a></h3>
 <ul>
