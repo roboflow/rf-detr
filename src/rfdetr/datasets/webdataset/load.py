@@ -118,23 +118,16 @@ def _fixed_node_splitter(rank: int, world_size: int) -> Callable[[Iterator[Any]]
 
 
 def _shard_url(path: PurePath) -> str:
-    """Return the ``file:`` URL naming *path* to ``webdataset``'s shard opener.
+    """Name a local shard in WebDataset sample metadata and decoder diagnostics.
 
-    ``webdataset`` calls ``urlparse`` on every shard string and, for the empty and ``file`` schemes, opens
-    ``urlparse(url).path`` verbatim — no percent-decoding, and no conversion from URL syntax back to a native path.
-    Two spellings that look right therefore fail on Windows: a bare ``str(path)`` parses ``C:\\shards\\train.tar``
-    as scheme ``c``, which has no handler, and :meth:`pathlib.Path.as_uri` yields ``file:///C:/shards/train.tar``,
-    whose path keeps a leading slash that ``open`` rejects with ``[Errno 22] Invalid argument``. An authority-less
-    ``file:`` URL over the forward-slash form of the path leaves ``C:/shards/train.tar`` on Windows and
-    ``/shards/train.tar`` elsewhere, both of which ``open`` takes as-is. Percent-encoding is deliberately omitted
-    for the same reason: nothing downstream reverses it, so a directory containing spaces has to pass through
-    literally.
+    Keep the existing forward-slash spelling, including on Windows. This is a display name, not a path to
+    recover with a URL parser: for example, a literal ``#`` in the directory name would start a fragment.
 
     Args:
         path: Path to one shard, absolute or relative to the working directory.
 
     Returns:
-        The URL to hand to ``webdataset``.
+        The ``__url__`` value for samples from this shard.
 
     Examples:
         >>> from pathlib import PurePosixPath, PureWindowsPath
@@ -144,6 +137,20 @@ def _shard_url(path: PurePath) -> str:
         'file:/data/shards/train-000000.tar'
     """
     return f"file:{path.as_posix()}"
+
+
+def _open_local_shards(paths: Iterator[Path]) -> Iterator[dict[str, Any]]:
+    """Open each assigned shard as a file rather than parsing its name as a URL.
+
+    Args:
+        paths: Validated local paths after rank and worker partitioning.
+
+    Yields:
+        An open shard for WebDataset's tar expander, with its original name for diagnostics.
+    """
+    for path in paths:
+        with path.open("rb") as stream:
+            yield {"url": _shard_url(path), "stream": stream, "local_path": str(path)}
 
 
 class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
@@ -368,20 +375,16 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
             image, target = self._transforms(image, target)
         return image, target
 
-    def _shard_urls(self) -> list[str]:
-        """Return this split's shards as ``file:`` URLs.
-
-        See :func:`_shard_url` for why a shard is named as a ``file:`` URL rather than by its plain path, and
-        :func:`resolve_within` for why each entry is validated against ``self._shard_dir`` before being opened —
-        the index is on-disk JSON, not a trusted value.
+    def _shard_paths(self) -> list[Path]:
+        """Validate every entry of the on-disk index before assigning shards to workers.
 
         Returns:
-            One ``file:`` URL per shard, in index order.
+            Local shard paths in index order.
 
         Raises:
             ValueError: If a shard entry is absolute or resolves outside ``self._shard_dir``.
         """
-        return [_shard_url(resolve_within(self._shard_dir, shard)) for shard in self.index.shards]
+        return [resolve_within(self._shard_dir, shard) for shard in self.index.shards]
 
     def _check_shard_skew(self, shard_order: list[int], num_workers: int) -> None:
         """Reject or report imbalance in the shard order workers will actually consume.
@@ -441,28 +444,21 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
     def __iter__(self) -> Iterator[tuple[Any, Any]]:
         """Iterate this worker's share of the split.
 
-        ``webdataset``'s own pipeline applies ``nodesplitter`` and ``workersplitter`` *before* its shard-order
-        shuffler (``compat.WebDataset.__init__``, checked against the installed ``webdataset==1.0.2`` source): the
-        node/worker split is a plain positional stride (``islice(src, rank, None, world_size)``, then the same
-        over workers) over whatever order the shard list already has, and only the surviving per-worker subset
-        gets shuffled afterwards. Passing ``shardshuffle=`` to :class:`webdataset.WebDataset` therefore never
-        changes *which* shards a worker owns — it only reorders shards the split already fixed for the entire
-        run, every epoch. Shuffling ``urls`` ourselves first, identically across every worker via the shared
-        epoch seed, changes the input to the stride split itself, so the shard-to-worker assignment actually
-        rotates every epoch instead of being frozen for the run.
+        Shuffle paths with the shared epoch seed before striding by rank and worker, so assignment rotates
+        across epochs. Shuffling only after splitting would change the order but not which shards each worker owns.
 
         Returns:
             Iterator over ``(image, target)`` pairs.
         """
         wds = _require_webdataset()
         shard_seed, buffer_seed = self._epoch_seeds()
-        urls = self._shard_urls()
+        paths = self._shard_paths()
         if self._shard_shuffle > 0:
             # Only when shard-order shuffling was actually requested: shard_shuffle=0 (evaluation) keeps its
             # documented contract of visiting shards in packing order, deterministic run to run.
-            shard_order = list(range(len(urls)))
+            shard_order = list(range(len(paths)))
             random.Random(shard_seed).shuffle(shard_order)
-            urls = [urls[position] for position in shard_order]
+            paths = [paths[position] for position in shard_order]
             if self._samples_per_worker is not None:
                 self._check_shard_skew(shard_order, self._planned_workers)
         nodesplitter = (
@@ -470,21 +466,20 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
             if self._rank is None or self._world_size is None
             else _fixed_node_splitter(self._rank, self._world_size)
         )
-        pipeline = wds.WebDataset(
-            urls,
-            # A split with fewer shards than workers legitimately leaves some workers with nothing to read;
-            # empty_check=True would turn that into an exception instead of an empty share. An empty share ends
-            # the worker's epoch immediately rather than spinning, because DataPipeline.iterator() breaks out of
-            # its repetition loop as soon as one pass yields nothing.
-            empty_check=False,
-            shardshuffle=self._shard_shuffle,
-            nodesplitter=nodesplitter,
-            workersplitter=wds.split_by_worker,
-            seed=shard_seed,
+        # StreamingOpen parses URLs and opens the path component literally. Quoting '#' as '%23' would
+        # therefore open a different file. Keep Path objects until open, and let WebDataset handle the tar.
+        pipeline = wds.DataPipeline(
+            partial(iter, paths),
+            nodesplitter,
+            wds.split_by_worker,
+            wds.shuffle(self._shard_shuffle, seed=shard_seed),
+            _open_local_shards,
+            wds.tariterators.tar_file_expander,
+            wds.tariterators.group_by_keys,
         )
         if self._shuffle_buffer > 0:
-            pipeline = pipeline.shuffle(self._shuffle_buffer, seed=buffer_seed)
-        pipeline = pipeline.map(self._decode)
+            pipeline.append(wds.shuffle(self._shuffle_buffer, seed=buffer_seed))
+        pipeline.append(wds.map(self._decode))
         if self._samples_per_worker is not None:
             pipeline = pipeline.with_epoch(self._samples_per_worker)
         iterator: Iterator[tuple[Any, Any]] = iter(pipeline)
