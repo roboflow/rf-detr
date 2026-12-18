@@ -169,10 +169,6 @@
          <lastmod>2026-12-18</lastmod>
     </url>
     <url>
-         <loc>https://rfdetr.roboflow.com/develop/learn/inference/</loc>
-         <lastmod>2026-12-18</lastmod>
-    </url>
-    <url>
          <loc>https://rfdetr.roboflow.com/develop/learn/pretrained/</loc>
          <lastmod>2026-12-18</lastmod>
     </url>
@@ -181,23 +177,27 @@
          <lastmod>2026-12-18</lastmod>
     </url>
     <url>
-         <loc>https://rfdetr.roboflow.com/develop/learn/run/detection/</loc>
+         <loc>https://rfdetr.roboflow.com/develop/learn/inference/</loc>
          <lastmod>2026-12-18</lastmod>
     </url>
     <url>
-         <loc>https://rfdetr.roboflow.com/develop/learn/run/keypoints/</loc>
+         <loc>https://rfdetr.roboflow.com/develop/learn/inference/detection/</loc>
          <lastmod>2026-12-18</lastmod>
     </url>
     <url>
-         <loc>https://rfdetr.roboflow.com/develop/learn/run/latency/</loc>
+         <loc>https://rfdetr.roboflow.com/develop/learn/inference/keypoints/</loc>
          <lastmod>2026-12-18</lastmod>
     </url>
     <url>
-         <loc>https://rfdetr.roboflow.com/develop/learn/run/segmentation/</loc>
+         <loc>https://rfdetr.roboflow.com/develop/learn/inference/segmentation/</loc>
          <lastmod>2026-12-18</lastmod>
     </url>
     <url>
-         <loc>https://rfdetr.roboflow.com/develop/learn/run/videos-and-streams/</loc>
+         <loc>https://rfdetr.roboflow.com/develop/learn/inference/videos-and-streams/</loc>
+         <lastmod>2026-12-18</lastmod>
+    </url>
+    <url>
+         <loc>https://rfdetr.roboflow.com/develop/learn/speed/</loc>
          <lastmod>2026-12-18</lastmod>
     </url>
     <url>
