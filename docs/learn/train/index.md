@@ -2,7 +2,7 @@
 description: Train RF-DETR detection and segmentation models on custom datasets. Supports COCO and YOLO formats with one-line Python API and PyTorch Lightning.
 ---
 
-# Train an RF-DETR Model
+# Fine-tune an RF-DETR Model
 
 !!! tip "Key Takeaways"
 
