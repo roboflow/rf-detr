@@ -24,6 +24,8 @@ from rfdetr import ClassThresholds, RFDETRInference, RFDETRNano, RFDETRSegNano
 from rfdetr._prediction import core, pipelines
 from rfdetr._prediction.tta import (
     DEFAULT_ZOOM,
+    ZOOM_MAX,
+    ZOOM_MIN,
     TTAConfig,
     _View,
     build_views,
@@ -712,8 +714,8 @@ class TestViews:
         ("config", "count"),
         [
             (TTAConfig(zoom=()), 1),
-            (TTAConfig(), 4),
-            pytest.param(TTAConfig(shift=1), 4, id="explicit-default-shift"),
+            (TTAConfig(), 3),
+            pytest.param(TTAConfig(shift=1), 3, id="explicit-default-shift"),
             (TTAConfig(shift=4), 4),
             (TTAConfig(zoom=(1.25,)), 2),
             (TTAConfig(shift=4, zoom=(0.75, 1.5)), 6),
@@ -1288,12 +1290,16 @@ class TestTTAConfigValidation:
 
     @pytest.mark.parametrize(
         "zoom",
-        [float("nan"), float("inf"), -float("inf"), 1.0, 0.5, 2.0, -1.0, pytest.param(10**400, id="large-integer")],
+        [float("nan"), float("inf"), -float("inf"), 1.0, 0.5, 2.5, -1.0, pytest.param(10**400, id="large-integer")],
     )
     def test_zoom_values_must_be_finite_not_one_and_in_range(self, zoom: float) -> None:
         """Reject invalid values before converting accepted zooms to floats."""
         with pytest.raises(ValueError, match="TTAConfig.zoom values must be finite"):
             TTAConfig(zoom=(zoom,))
+
+    def test_zoom_accepts_the_range_limits(self) -> None:
+        """The smallest and the largest scale of the range are valid views."""
+        assert TTAConfig(zoom=(ZOOM_MIN, ZOOM_MAX)).zoom == (ZOOM_MIN, ZOOM_MAX)
 
     def test_zoom_values_must_not_repeat(self) -> None:
         with pytest.raises(ValueError, match="must not repeat"):
