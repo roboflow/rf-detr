@@ -48,7 +48,7 @@ The configuration with the lowest end-to-end latency for each size on a Colab x8
 |  XLarge (XL)  |     **1010.92 (2027.29)**     | 1257.18 (1350.61) | **1007.35 (1116.39)** |  1121.05 (1510.36)  |  1117.08 (1492.21)  | **1033.27 (1539.97)** |
 | 2XLarge (2XL) |       1685.04 (2764.99)       | 2046.94 (2189.02) | **1585.41 (1728.70)** |  1840.57 (2429.77)  |  1867.45 (2369.34)  |   1930.56 (2583.56)   |
 
-Cells are median ms (95th percentile), lower is better. Bold marks the fastest median of each row and every median within 5% of it, and those are tied. [How the numbers were measured](index.md). Atto, Femto and Pico have no INT8 cell. Run on an AMD EPYC 7B12 with 8 logical cores, `rfdetr` 1.13.0.dev0 (commit `add6c3e4`), `rfdetr_plus` 1.3.0, PyTorch 2.14.1 (CPU build), ONNX Runtime 1.32.0, OpenVINO 2026.4.1 and NNCF 3.4.0, from 2026-11-22 21:41 to 2026-11-23 03:47 UTC.
+Cells are median ms (95th percentile), lower is better. Bold marks the fastest median of each row and every median within 5% of it, and those are tied. [How the numbers were measured](index.md). Run on an AMD EPYC 7B12 with 8 logical cores, `rfdetr` 1.13.0.dev0 (commit `add6c3e4`), `rfdetr_plus` 1.3.0, PyTorch 2.14.1 (CPU build), ONNX Runtime 1.32.0, OpenVINO 2026.4.1 and NNCF 3.4.0, from 2026-11-22 21:41 to 2026-11-23 03:47 UTC.
 
 - ONNX INT8 is fastest or level from Medium up, and alone at 2XLarge (6.3% ahead of TorchScript FP32). PyTorch TorchScript FP32 is fastest or level at Nano, Small, Large and XLarge; at Nano ONNX INT8 is 9.7% behind it.
 - OpenVINO INT8 against OpenVINO FP32 swings with size (0.92 to 1.09 times). The 95th percentile reaches 2.52 times the median (TorchScript FP32, Medium).
@@ -63,7 +63,7 @@ The configuration with the lowest end-to-end latency on a Colab x86 CPU (AMD EPY
 | :----------------: | :---------------------------: | :--------------: | :-----------------: | :----------------: | :----------------: | :----------------: |
 | Keypoint (Preview) |       811.00 (1655.81)        | 986.71 (1091.36) | **738.26 (848.24)** |  800.24 (1138.00)  |  823.17 (1447.85)  |  775.78 (1223.29)  |
 
-Cells are median ms (95th percentile), lower is better. Bold marks the fastest median of each row and every median within 5% of it, and those are tied. [How the numbers were measured](index.md). Atto, Femto and Pico have no INT8 cell. Run on an AMD EPYC 7B12 with 8 logical cores, `rfdetr` 1.13.0.dev0 (commit `add6c3e4`), `rfdetr_plus` 1.3.0, PyTorch 2.14.1 (CPU build), ONNX Runtime 1.32.0, OpenVINO 2026.4.1 and NNCF 3.4.0, from 2026-11-22 21:41 to 2026-11-23 03:47 UTC.
+Cells are median ms (95th percentile), lower is better. Bold marks the fastest median of each row and every median within 5% of it, and those are tied. [How the numbers were measured](index.md). Run on an AMD EPYC 7B12 with 8 logical cores, `rfdetr` 1.13.0.dev0 (commit `add6c3e4`), `rfdetr_plus` 1.3.0, PyTorch 2.14.1 (CPU build), ONNX Runtime 1.32.0, OpenVINO 2026.4.1 and NNCF 3.4.0, from 2026-11-22 21:41 to 2026-11-23 03:47 UTC.
 
 ONNX INT8 is fastest (738.26 ms, p95 848.24). OpenVINO INT8 (775.78 ms) is 5.1% behind, OpenVINO FP32 (800.24 ms) is 8.4% behind and TorchScript FP32 (811.00 ms) is 9.9% behind. TorchScript FP32 has the widest tail: its p95 is 1655.81 ms, 2.04 times its median.
 
