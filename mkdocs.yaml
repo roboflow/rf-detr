@@ -56,7 +56,11 @@ nav:
           - Keypoints: learn/inference/keypoints.md
       - Videos and Streams: learn/inference/videos-and-streams.md
       - Test-Time Augmentation: learn/tta.md
-      - Speed / Latency: learn/speed/index.md
+      - Speed / Latency:
+          - Overview: learn/speed/index.md
+          - NVIDIA GPUs: learn/speed/nvidia-gpu.md
+          - Apple Silicon: learn/speed/apple-silicon.md
+          - x86 CPU: learn/speed/x86-cpu.md
       - Benchmarks: learn/benchmarks.md
   - Export:
       - Exporting: exports/index.md
