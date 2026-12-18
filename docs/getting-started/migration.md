@@ -27,7 +27,7 @@ Test-time augmentation, `RFDETRInference.predict(..., tta=TTAConfig(...))`, now 
 
 ### Training needs `torch-hungarian>=0.2.0,<0.5.0`
 
-`rfdetr[train]` now requires `torch-hungarian>=0.2.0,<0.5.0`, up from `>=0.1.0,<0.2.0`. The matcher takes index pairs straight from the solver and skips the solver's input checks, so a NaN or infinite matching cost on the CUDA kernel gives unspecified indices instead of raising an error. Keep costs finite.
+`rfdetr[train]` now requires `torch-hungarian>=0.2.0,<0.5.0`, up from `>=0.1.0,<0.2.0`. The matcher takes index pairs straight from the solver and skips the solver's input checks, while retaining its own finite-cost checks and fallback sanitization. Custom code calling the solver directly with `validate="off"` must keep costs finite: on its CUDA kernel, NaN or infinite costs yield unspecified indices instead of raising an error.
 
 `torch-hungarian` and `torch-linear-assignment` install the same `torch_linear_assignment` package. If both are installed, remove both and reinstall:
 
