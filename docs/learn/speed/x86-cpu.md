@@ -10,6 +10,8 @@ End-to-end batch-1 latency of every pretrained size on a Colab x86 CPU, from the
 
 The configuration with the lowest end-to-end latency for each size on a Colab x86 CPU (AMD EPYC 7B12, 8 logical cores), batch 1. Run the [latency cookbook](../../../cookbooks/measure-latency/) on your own CPU to find yours.
 
+> △ Requires the `rfdetr_plus` extension; see [detection model licensing and installation](../inference/detection.md#pre-trained-checkpoints).
+
 <!-- COPIES: every number comes from the results of docs/cookbooks/measure-latency.ipynb (HARDWARE = "cpu"; Atto, Femto and Pico from the run of 2026-12-07, every other size from the run of 2026-11-22 and 2026-11-23; provenance in docs/learn/speed/x86-cpu.md). -->
 
 |      Size       | PyTorch TorchScript FP32 [ms] |  ONNX FP32 [ms]   |    ONNX INT8 [ms]     | ONNX compact [ms] | OpenVINO FP32 [ms]  | OpenVINO FP16 [ms]  | OpenVINO INT8 [ms]  |
