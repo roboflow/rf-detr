@@ -14,6 +14,7 @@ If you want lower latency on NVIDIA GPUs, you can convert the exported ONNX mode
 
 - Install the TensorRT extra: `pip install rfdetr[tensorrt]` (provides `tensorrt`, `polygraphy`, `onnx`, `onnxconverter-common` and `onnxruntime-gpu`; `onnx` and `onnxconverter-common` cast the ONNX graph to FP16 on TensorRT 11+, and onnxruntime calibrates [INT8](#int8) engines; no `trtexec` binary needed)
 - A CUDA GPU (by default the engine is built for the local GPU architecture)
+- An existing ONNX file only for the [Python API conversion](#advanced-convert-an-existing-onnx-file-with-the-python-api); `format="tensorrt"` writes the ONNX file itself
 
 ## Export Directly to TensorRT
 
@@ -241,7 +242,7 @@ The same measurement for the four instance segmentation sizes (`RFDETRSeg*`) on 
 - **Static INT8 does not speed up segmentation end to end.** At **batch 1** the INT8 engine is within 12% of the FP16 one and slower on 12 of 16 cells. Only Seg Small and Seg Medium get INT8 attention; Seg Nano and Seg Large keep it FP16 (see [Placement rules](#placement-rules)). So use the FP16 engine.
 - **The FP32 `.trt` engine is 1.9× to 4.6× slower than FP16** at **batch 1** and 2.2× to 4.7× at **batch 8**.
 - **At batch 8 a `.trt` engine is the fastest route on every GPU and size.** FP16 leads on 13 of 16 rows; INT8 is ahead by at most 4% on T4 Small, RTX PRO 6000 Small and RTX PRO 6000 Large.
-- **The managed `inference-models` engine is the slowest route.** On the T4 and L4 it is about 2× to 4× the `.trt` engine at **batch 1**.
+- **The managed `inference-models` engine is far behind the FP16 `.trt` engine.** On the T4 and L4 it takes about 2× to 4× the FP16 `.trt` time at **batch 1**.
 
 ## Predict with RFDETRInference
 
@@ -256,7 +257,7 @@ The engine must be compatible with the target GPU and TensorRT version. See [Pre
 
 `RFDETRInference` launches the engine with `execute_v2` by default, which needs no [`pycuda`](https://pypi.org/project/pycuda/). `runtime_options` takes three settings, each a `bool` that defaults to `False`:
 
-- `cuda_graph`: capture the engine's launch into a CUDA graph on the first call and replay it on later calls. Only an engine whose optimization profile fixes every input shape qualifies; an engine exported with `dynamic_batch=True` is refused when it is loaded. Through `RFDETRInference` on an L4 it cut the end-to-end batch-1 time of a static FP16 `RFDETRSmall` engine from 5.04 to 4.98 ms, because the launch is a small part of a call dominated by preprocessing and postprocessing.
+- `cuda_graph`: capture the engine's launch into a CUDA graph on the first call and replay it on later calls. Only an engine whose optimization profile fixes every input shape qualifies; an engine exported with `dynamic_batch=True` is refused when it is loaded. The launch is only one part of a call that also runs preprocessing and postprocessing, so measure the end-to-end gain on your GPU before relying on it.
 - `engine_host_code_allowed`: load an engine that carries host code; see [Portable Engines](#portable-engines).
 - `verbose`: log TensorRT at VERBOSE rather than INFO.
 
@@ -371,8 +372,8 @@ Use this only to convert an **already-exported** `.onnx` file without re-running
 from rfdetr.export._tensorrt.exporter import TensorRTConfig, TensorRTExporter
 
 exporter = TensorRTExporter(TensorRTConfig(fp16=True))
-engine_path = exporter.build_engine("output/inference_model.onnx")
-# -> "output/inference_model_fp16.trt"
+engine_path = exporter.build_engine("output/rfdetr-medium.onnx")
+# -> "output/rfdetr-medium_fp16.trt"
 ```
 
 `TensorRTExporter.build_engine` builds the engine in-process via the TensorRT Python API (no `trtexec` subprocess) and returns the path to the generated `.trt` engine file. Precision and progress logging come from the `TensorRTConfig` the exporter is constructed with — pass `TensorRTConfig(output_name="my-engine")` to write `output/my-engine.trt` verbatim instead. `TensorRTConfig(timing_cache="output/rfdetr.cache")` reuses a timing cache here too; see [Reuse the Timing Cache](#reuse-the-timing-cache).
@@ -381,7 +382,7 @@ An `.onnx` file exported with `dynamic_batch=True` needs `dynamic_batch=True` he
 
 ```python
 exporter = TensorRTExporter(TensorRTConfig(fp16=True, dynamic_batch=True, max_batch_size=16, opt_batch_size=4))
-engine_path = exporter.build_engine("output/inference_model.onnx")
+engine_path = exporter.build_engine("output/rfdetr-medium.onnx")
 ```
 
 The portability options work here too, as `TensorRTConfig(hardware_compatibility="ampere_plus")` and `TensorRTConfig(version_compatible=True)`; see [Portable Engines](#portable-engines).
