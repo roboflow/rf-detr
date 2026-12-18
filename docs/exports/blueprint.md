@@ -2,7 +2,7 @@
 description: How RF-DETR's export pipeline is put together, and the step-by-step recipe for adding a new export format as an Exporter subclass with its own configuration and registry entry.
 ---
 
-# Exporter Blueprint
+# Add a New Export Format
 
 !!! tip "Key Takeaways"
 

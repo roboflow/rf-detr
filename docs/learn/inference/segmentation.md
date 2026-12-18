@@ -27,7 +27,7 @@ RF-DETR-Seg offers model sizes from Nano to 2XLarge, allowing trade-offs between
 
 The configuration with the lowest end-to-end latency for each size on four NVIDIA GPUs, batch 1. Run the [latency cookbook](../../../cookbooks/measure-latency/) on your own GPU to find yours.
 
-<!-- COPIES: every number comes from the results of docs/cookbooks/measure-latency.ipynb (HARDWARE = "cuda", one run per GPU, provenance in docs/learn/run/latency.md). -->
+<!-- COPIES: every number comes from the results of docs/cookbooks/measure-latency.ipynb (HARDWARE = "cuda", one run per GPU, provenance in docs/learn/speed/index.md). -->
 
 === "NVIDIA T4"
 
@@ -73,7 +73,7 @@ The configuration with the lowest end-to-end latency for each size on four NVIDI
     |  XLarge (XL)  |         3.92 (4.00)          |    3.32 (3.40)     |     **3.08 (3.16)**      |    3.24 (3.36)     |     **3.02 (3.12)**      |
     | 2XLarge (2XL) |         5.08 (5.20)          |    4.31 (4.40)     |       4.03 (4.15)        |    4.07 (4.16)     |     **3.80 (3.90)**      |
 
-Cells are median ms (95th percentile), lower is better. Bold marks the fastest median of each row and every median within 5% of it, and those are tied. [How the numbers were measured](latency.md).
+Cells are median ms (95th percentile), lower is better. Bold marks the fastest median of each row and every median within 5% of it, and those are tied. [How the numbers were measured](../speed/index.md).
 
 - TensorRT INT8 is among the fastest at every size on every GPU.
 - On the A100 TensorRT FP16 graph is level at every size. PyTorch CUDA graph FP16 is level only at Nano on the L4 and A100 and at Small on the A100.
@@ -82,7 +82,7 @@ Cells are median ms (95th percentile), lower is better. Bold marks the fastest m
 
 The configuration with the lowest end-to-end latency for each size on an Apple M4 Max, batch 1. Run the [latency cookbook](../../../cookbooks/measure-latency/) on your own device to find yours.
 
-<!-- COPIES: every number comes from three runs of docs/cookbooks/measure-latency.ipynb (HARDWARE = "apple"); each cell is the median of the three run medians, provenance in docs/learn/run/latency.md. -->
+<!-- COPIES: every number comes from three runs of docs/cookbooks/measure-latency.ipynb (HARDWARE = "apple"); each cell is the median of the three run medians, provenance in docs/learn/speed/index.md. -->
 
 |     Size      |  PyTorch inductor FP32 [ms]  |  PyTorch inductor FP16 [ms]  | PyTorch TorchScript FP16 [ms] |       CoreML FP32 [ms]       |       CoreML FP16 [ms]       |     CoreML GPU FP32 [ms]     |       CoreML GPU FP16 [ms]       |
 | :-----------: | :--------------------------: | :--------------------------: | :---------------------------: | :--------------------------: | :--------------------------: | :--------------------------: | :------------------------------: |
@@ -93,7 +93,7 @@ The configuration with the lowest end-to-end latency for each size on an Apple M
 |  XLarge (XL)  |        34.89 (35.94)         |      **31.32 (32.52)**       |       **31.62 (32.85)**       |        36.01 (37.34)         |       123.50 (131.11)        |        35.51 (36.59)         |        **30.38 (31.31)**         |
 | 2XLarge (2XL) | 55.23 (57.95)<br>53.88–57.01 | 50.52 (52.23)<br>49.47–52.93 |       **47.81 (49.93)**       | 59.50 (62.67)<br>56.97–61.64 |       218.37 (227.55)        | 59.22 (64.32)<br>57.27–62.61 |          51.20 (56.37)           |
 
-Cells are median ms (95th percentile) over three runs, lower is better. A second line gives the lowest and highest median of the three runs, shown where they differ by more than 5%. Bold marks a configuration within 5% of the fastest median of its row in every run. [How the numbers were measured](latency.md#apple-silicon). Run on an Apple M4 Max (16-core CPU, 40-core GPU) with macOS 27.2.1, `rfdetr` 1.13.0 with the FP16 CoreML fix released in 1.13.1, PyTorch 2.14.0 and coremltools 9.0, from 2026-12-08 19:49 to 2026-12-09 02:17 UTC.
+Cells are median ms (95th percentile) over three runs, lower is better. A second line gives the lowest and highest median of the three runs, shown where they differ by more than 5%. Bold marks a configuration within 5% of the fastest median of its row in every run. [How the numbers were measured](../speed/index.md#apple-silicon). Run on an Apple M4 Max (16-core CPU, 40-core GPU) with macOS 27.2.1, `rfdetr` 1.13.0 with the FP16 CoreML fix released in 1.13.1, PyTorch 2.14.0 and coremltools 9.0, from 2026-12-08 19:49 to 2026-12-09 02:17 UTC.
 
 - From Nano to Large, CoreML GPU FP16 is the only bold cell.
 - XLarge is a three-way tie of PyTorch inductor FP16, PyTorch TorchScript FP16 and CoreML GPU FP16. 2XLarge is fastest with PyTorch TorchScript FP16 (47.81 ms).
@@ -103,7 +103,7 @@ Cells are median ms (95th percentile) over three runs, lower is better. A second
 
 The configuration with the lowest end-to-end latency for each size on a Colab x86 CPU (AMD EPYC 7B12, 8 logical cores), batch 1. Run the [latency cookbook](../../../cookbooks/measure-latency/) on your own CPU to find yours.
 
-<!-- COPIES: every number comes from the results of docs/cookbooks/measure-latency.ipynb (HARDWARE = "cpu", one run, provenance in docs/learn/run/latency.md). -->
+<!-- COPIES: every number comes from the results of docs/cookbooks/measure-latency.ipynb (HARDWARE = "cpu", one run, provenance in docs/learn/speed/index.md). -->
 
 |     Size      | PyTorch TorchScript FP32 [ms] |  ONNX FP32 [ms]   |    ONNX INT8 [ms]     | OpenVINO FP32 [ms]  | OpenVINO FP16 [ms]  |  OpenVINO INT8 [ms]   |
 | :-----------: | :---------------------------: | :---------------: | :-------------------: | :-----------------: | :-----------------: | :-------------------: |
@@ -114,14 +114,14 @@ The configuration with the lowest end-to-end latency for each size on a Colab x8
 |  XLarge (XL)  |     **1010.92 (2027.29)**     | 1257.18 (1350.61) | **1007.35 (1116.39)** |  1121.05 (1510.36)  |  1117.08 (1492.21)  | **1033.27 (1539.97)** |
 | 2XLarge (2XL) |       1685.04 (2764.99)       | 2046.94 (2189.02) | **1585.41 (1728.70)** |  1840.57 (2429.77)  |  1867.45 (2369.34)  |   1930.56 (2583.56)   |
 
-Cells are median ms (95th percentile), lower is better. Bold marks the fastest median of each row and every median within 5% of it, and those are tied. [How the numbers were measured](latency.md). Atto, Femto and Pico have no INT8 cell. Run on an AMD EPYC 7B12 with 8 logical cores, `rfdetr` 1.13.0.dev0 (commit `add6c3e4`), `rfdetr_plus` 1.3.0, PyTorch 2.14.1 (CPU build), ONNX Runtime 1.32.0, OpenVINO 2026.4.1 and NNCF 3.4.0, from 2026-11-22 21:41 to 2026-11-23 03:47 UTC.
+Cells are median ms (95th percentile), lower is better. Bold marks the fastest median of each row and every median within 5% of it, and those are tied. [How the numbers were measured](../speed/index.md). Atto, Femto and Pico have no INT8 cell. Run on an AMD EPYC 7B12 with 8 logical cores, `rfdetr` 1.13.0.dev0 (commit `add6c3e4`), `rfdetr_plus` 1.3.0, PyTorch 2.14.1 (CPU build), ONNX Runtime 1.32.0, OpenVINO 2026.4.1 and NNCF 3.4.0, from 2026-11-22 21:41 to 2026-11-23 03:47 UTC.
 
 - ONNX INT8 is fastest or level from Medium up, and alone at 2XLarge (6.3% ahead of TorchScript FP32). PyTorch TorchScript FP32 is fastest or level at Nano, Small, Large and XLarge; at Nano ONNX INT8 is 9.7% behind it.
 - OpenVINO INT8 against OpenVINO FP32 swings with size (0.92 to 1.09 times). The 95th percentile reaches 2.52 times the median (TorchScript FP32, Medium).
 
 !!! warning "FP16 and INT8 can lower accuracy"
 
-    Most of the fastest configurations above run in FP16 or INT8, and accuracy was scored for only some of them. Check it on your own data before you rely on one; [the scored configurations and sources](latency.md#fp16-and-int8-can-lower-accuracy).
+    Most of the fastest configurations above run in FP16 or INT8, and accuracy was scored for only some of them. Check it on your own data before you rely on one; [the scored configurations and sources](../speed/index.md#fp16-and-int8-can-lower-accuracy).
 
 ## Run on an Image
 
@@ -194,7 +194,7 @@ detections = predictor.predict("image.jpg")
 
 !!! tip "Built-in video and stream sources"
 
-    `RFDETRInference(model).predict()` reads video files, video URLs, webcams, RTSP streams, and YouTube directly and can yield results lazily with `stream=True`. See [Run on Videos and Streams](videos-and-streams.md). The examples below keep full control of decoding and display with OpenCV.
+    `RFDETRInference(model).predict()` reads video files, video URLs, webcams, RTSP streams, and YouTube directly and can yield results lazily with `stream=True`. See [Videos and Streams](videos-and-streams.md). The examples below keep full control of decoding and display with OpenCV.
 
 These examples use OpenCV for decoding and display. Replace `<SOURCE_VIDEO_PATH>`, `<WEBCAM_INDEX>`, and `<RTSP_STREAM_URL>` with your inputs. `<WEBCAM_INDEX>` is usually `0` for the default camera.
 
