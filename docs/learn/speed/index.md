@@ -32,11 +32,15 @@ The Apple Silicon and NVIDIA runs each used 500 distinct COCO val2017 images. Th
 
 ## Which Number Is Which
 
-RF-DETR latency appears in three kinds of table, and they are different measurements. Check hardware, precision, batch size and scope before you compare milliseconds across them.
+RF-DETR latency appears in several places, and they are different measurements. Check hardware, precision, batch size and scope before you compare milliseconds across them.
 
 - **These pages:** end-to-end `RFDETRInference.predict` calls at batch 1 for every pretrained size, as the median of 500 images (200 on the CPU), with preprocessing and postprocessing included.
 - **[Benchmarks page](../benchmarks.md):** the architecture headline, measured by SAB on an NVIDIA T4 with TensorRT 10.4 and CUDA 12.4 in FP16 at batch 1, with a 200 ms buffer between forward passes. It compares architectures and is a different harness from these pages.
-- **Export format pages:** per-format benchmarks from the export cookbooks, with their own warm-up, run counts and package versions. They are the place for export options, for example the [TensorRT](../../exports/tensorrt.md#latency-across-nvidia-gpus), [CoreML](../../exports/coreml.md#measured-latency-on-apple-silicon), [ONNX](../../exports/onnx.md#on-an-x86-cpu) and [OpenVINO](../../exports/openvino.md#measured-latency-on-an-x86-cpu) pages. Compare numbers only within one set.
+- **Export format pages:** per-format benchmarks from the export cookbooks, with their own warm-up, run counts and package versions, for example the [TensorRT](../../exports/tensorrt.md#latency-across-nvidia-gpus), [CoreML](../../exports/coreml.md#measured-latency-on-apple-silicon), [ONNX](../../exports/onnx.md#on-an-x86-cpu) and [OpenVINO](../../exports/openvino.md#measured-latency-on-an-x86-cpu) pages. Their value is the ratios within one machine.
+- **TensorRT INT8 results:** the INT8 figures in the [Results section of the TensorRT page](../../exports/tensorrt.md#results) are engine-only GPU time, a different scope again.
+- **Deployed product:** L4, Roboflow Inference, scope not stated, batch 1; see [Roboflow's RF-DETR model page](https://docs.roboflow.com/models/supported-models/rf-detr).
+
+Compare numbers only within one set. The harnesses have not been run side by side, so treat them as unreconciled.
 
 ## FP16 and INT8 Can Lower Accuracy
 

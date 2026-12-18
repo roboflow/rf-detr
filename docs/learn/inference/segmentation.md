@@ -98,112 +98,41 @@ detections = predictor.predict("image.jpg")
 
 !!! tip "Built-in video and stream sources"
 
-    `RFDETRInference(model).predict()` reads video files, video URLs, webcams, RTSP streams, and YouTube directly and can yield results lazily with `stream=True`. See [Videos and Streams](videos-and-streams.md). The examples below keep full control of decoding and display with OpenCV.
+    `RFDETRInference(model).predict()` reads video files, video URLs, webcams, RTSP streams, and YouTube directly and can yield results lazily with `stream=True`. See [Videos and Streams](videos-and-streams.md). The example below keeps full control of decoding and display with OpenCV.
 
-These examples use OpenCV for decoding and display. Replace `<SOURCE_VIDEO_PATH>`, `<WEBCAM_INDEX>`, and `<RTSP_STREAM_URL>` with your inputs. `<WEBCAM_INDEX>` is usually `0` for the default camera.
+This example uses OpenCV for decoding and display. Replace `<SOURCE_VIDEO_PATH>` with your video. For a webcam, pass the camera index to `cv2.VideoCapture` instead, usually `0` for the default camera. For an RTSP stream, pass its URL, for example `"rtsp://<HOST>/<PATH>"`. The rest of the loop does not change.
 
-=== "video"
+```python
+import cv2
+import supervision as sv
+from rfdetr import RFDETRSegMedium
 
-    ```python
-    import cv2
-    import supervision as sv
-    from rfdetr import RFDETRSegMedium
+model = RFDETRSegMedium()
 
-    model = RFDETRSegMedium()
+video_capture = cv2.VideoCapture("<SOURCE_VIDEO_PATH>")
+if not video_capture.isOpened():
+    raise RuntimeError("Failed to open video source: <SOURCE_VIDEO_PATH>")
 
-    video_capture = cv2.VideoCapture("<SOURCE_VIDEO_PATH>")
-    if not video_capture.isOpened():
-        raise RuntimeError("Failed to open video source: <SOURCE_VIDEO_PATH>")
+while True:
+    success, frame_bgr = video_capture.read()
+    if not success:
+        break
 
-    while True:
-        success, frame_bgr = video_capture.read()
-        if not success:
-            break
+    frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+    detections = model.predict(frame_rgb, threshold=0.5)
 
-        frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
-        detections = model.predict(frame_rgb, threshold=0.5)
+    labels = list(detections.data["class_name"])
 
-        labels = list(detections.data["class_name"])
+    annotated_frame = sv.MaskAnnotator().annotate(frame_bgr, detections)
+    annotated_frame = sv.LabelAnnotator().annotate(annotated_frame, detections, labels)
 
-        annotated_frame = sv.MaskAnnotator().annotate(frame_bgr, detections)
-        annotated_frame = sv.LabelAnnotator().annotate(annotated_frame, detections, labels)
+    cv2.imshow("RF-DETR-Seg Video", annotated_frame)
+    if cv2.waitKey(1) & 0xFF == ord("q"):
+        break
 
-        cv2.imshow("RF-DETR-Seg Video", annotated_frame)
-        if cv2.waitKey(1) & 0xFF == ord("q"):
-            break
-
-    video_capture.release()
-    cv2.destroyAllWindows()
-    ```
-
-=== "webcam"
-
-    ```python
-    import cv2
-    import supervision as sv
-    from rfdetr import RFDETRSegMedium
-
-    model = RFDETRSegMedium()
-
-    WEBCAM_INDEX = 0  # Change this to the desired webcam index (e.g., 1, 2, ...)
-    video_capture = cv2.VideoCapture(WEBCAM_INDEX)
-    if not video_capture.isOpened():
-        raise RuntimeError(f"Failed to open webcam: {WEBCAM_INDEX}")
-
-    while True:
-        success, frame_bgr = video_capture.read()
-        if not success:
-            break
-
-        frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
-        detections = model.predict(frame_rgb, threshold=0.5)
-
-        labels = list(detections.data["class_name"])
-
-        annotated_frame = sv.MaskAnnotator().annotate(frame_bgr, detections)
-        annotated_frame = sv.LabelAnnotator().annotate(annotated_frame, detections, labels)
-
-        cv2.imshow("RF-DETR-Seg Webcam", annotated_frame)
-        if cv2.waitKey(1) & 0xFF == ord("q"):
-            break
-
-    video_capture.release()
-    cv2.destroyAllWindows()
-    ```
-
-=== "stream"
-
-    ```python
-    import cv2
-    import supervision as sv
-    from rfdetr import RFDETRSegMedium
-
-    model = RFDETRSegMedium()
-
-    video_capture = cv2.VideoCapture("<RTSP_STREAM_URL>")
-    if not video_capture.isOpened():
-        raise RuntimeError("Failed to open RTSP stream: <RTSP_STREAM_URL>")
-
-    while True:
-        success, frame_bgr = video_capture.read()
-        if not success:
-            break
-
-        frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
-        detections = model.predict(frame_rgb, threshold=0.5)
-
-        labels = list(detections.data["class_name"])
-
-        annotated_frame = sv.MaskAnnotator().annotate(frame_bgr, detections)
-        annotated_frame = sv.LabelAnnotator().annotate(annotated_frame, detections, labels)
-
-        cv2.imshow("RF-DETR-Seg RTSP", annotated_frame)
-        if cv2.waitKey(1) & 0xFF == ord("q"):
-            break
-
-    video_capture.release()
-    cv2.destroyAllWindows()
-    ```
+video_capture.release()
+cv2.destroyAllWindows()
+```
 
 ## Further Reading
 

@@ -76,7 +76,7 @@ nav:
           - CoreML: exports/coreml.md
           - Core AI: exports/coreai.md
       - Add New Format: exports/blueprint.md
-  - Deploy: learn/deploy.md
+      - Deploy to Roboflow: learn/deploy.md
   - Cookbooks: cookbooks.md
   - API Reference:
       - RF-DETR: reference/rfdetr.md
