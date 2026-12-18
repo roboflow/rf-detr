@@ -33,7 +33,7 @@ Test-time augmentation, `RFDETRInference.predict(..., tta=TTAConfig(...))`, now 
 
 ```bash
 pip uninstall -y torch-linear-assignment torch-hungarian
-pip install "torch-hungarian>=0.2.0,<0.5.0"
+pip install "rfdetr[train]"
 ```
 
 On supported NVIDIA GPUs the first epoch compiles one solver kernel per padded target count. A 0.2.0 compile takes longer than a 0.1.0 one, so rounding the padded count up to a multiple of 8 lets nearby counts share a kernel. See the [changelog](../changelog.md) for the measured compile times.
