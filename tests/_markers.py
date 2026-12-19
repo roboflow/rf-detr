@@ -38,6 +38,7 @@ from rfdetr.utilities.imports import (
     _IS_TORCH_XLA_INSTALLED,
     _IS_UFCOCO_INSTALLED,
     _IS_VERNIER_INSTALLED,
+    _IS_WEBDATASET_INSTALLED,
 )
 
 #: Skip a test node that invokes CPU-backend `torch.compile` (Inductor codegen). Windows CI runners
@@ -55,6 +56,24 @@ _requires_cpu_inductor = pytest.mark.skipif(
 #: deselects it; ``_cuda_marks`` is that pair for ``pytest.param(..., marks=_cuda_marks)``.
 _requires_cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA not available")
 _cuda_marks = [pytest.mark.gpu, _requires_cuda]
+
+#: GPU assignment uses the NVIDIA Triton backend on Linux.
+_requires_linux = pytest.mark.skipif(sys.platform != "linux", reason="Requires Linux")
+
+#: Native NVIDIA BF16 training requires Ampere or newer; some torch versions also report emulated support.
+_requires_native_cuda_bf16 = pytest.mark.skipif(
+    not torch.cuda.is_available() or torch.cuda.get_device_capability()[0] < 8 or not torch.cuda.is_bf16_supported(),
+    reason="Requires native CUDA BF16",
+)
+
+#: ``torch.amp.GradScaler`` is the device-agnostic API added in torch 2.3; on torch 2.2 (the project's own floor)
+#: ``torch.amp`` has no ``GradScaler`` attribute at all, so constructing one unconditionally raises ``AttributeError``.
+_HAS_DEVICE_AGNOSTIC_GRAD_SCALER = hasattr(torch.amp, "GradScaler")
+
+#: Skip a test node that needs ``torch.amp.GradScaler(device, ...)`` (torch 2.3+).
+_requires_device_grad_scaler = pytest.mark.skipif(
+    not _HAS_DEVICE_AGNOSTIC_GRAD_SCALER, reason="torch.amp.GradScaler(device, ...) needs torch>=2.3"
+)
 
 #: Skip a test node when no Apple MPS device is present. MPS runs on the macOS CPU CI runners, so no ``gpu`` marker.
 _requires_mps = pytest.mark.skipif(not torch.backends.mps.is_available(), reason="MPS not available")
@@ -133,6 +152,11 @@ _requires_kornia = pytest.mark.skipif(not _IS_KORNIA_INSTALLED, reason="kornia n
 
 #: Skip a test node that needs OpenCV (``cv2``, the ``stream`` extra).
 _requires_opencv = pytest.mark.skipif(not _IS_OPENCV_INSTALLED, reason="opencv not installed")
+
+#: Skip a test node that reads WebDataset shards, which needs ``webdataset`` (the ``data`` extra).
+_requires_webdataset = pytest.mark.skipif(
+    not _IS_WEBDATASET_INSTALLED, reason="webdataset not installed (optional `data` extra)"
+)
 
 #: Skip a test node that decodes JPEG files through ``simplejpeg`` (the ``train`` extra); Pillow decodes without it.
 _requires_simplejpeg = pytest.mark.skipif(not _IS_SIMPLEJPEG_INSTALLED, reason="simplejpeg is not installed")

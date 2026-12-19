@@ -25,7 +25,7 @@ pip install "rfdetr[executorch]"
 
 For `backend="tensorrt"`, install `rfdetr[executorch-tensorrt]` instead; see [TensorRT Backend](#tensorrt-backend-nvidia-gpu-fp32).
 
-CI tests the `rfdetr[executorch]` extra on Linux with Python 3.10 and 3.13, and on macOS with Python 3.13. The macOS wheels for ExecuTorch 1.5.1 require Apple silicon (arm64) and macOS 14 or newer. ExecuTorch 1.5 also ships wheels for Windows, Linux aarch64 and Python 3.14, but RF-DETR export and prediction are not tested there.
+CI tests the `rfdetr[executorch]` extra on Linux with Python 3.11 and 3.13, and on macOS with Python 3.13. The macOS wheels for ExecuTorch 1.5.1 require Apple silicon (arm64) and macOS 14 or newer. ExecuTorch 1.5 also ships wheels for Windows, Linux aarch64 and Python 3.14, but RF-DETR export and prediction are not tested there.
 
 ## XNNPACK Backend (Portable CPU, fp32)
 

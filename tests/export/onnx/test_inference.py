@@ -248,7 +248,7 @@ def tiny_onnx_model(tmp_path: Path) -> Path:
     out = helper.make_tensor_value_info("output", tensor_proto.FLOAT, [1, 3, 8, 8])
     node = helper.make_node("Identity", inputs=["input"], outputs=["output"])
     graph = helper.make_graph([node], "test", [inp], [out])
-    # Pin IR 10: onnx >=1.20 defaults to IR 13, which onnxruntime 1.23.2 (last cp310 release) refuses at load time.
+    # Pin IR 10: onnx >=1.20 defaults to IR 13, which onnxruntime 1.23.2 and older refuse at load time.
     model = helper.make_model(graph, ir_version=10, opset_imports=[helper.make_opsetid("", 13)])
     onnx_path = tmp_path / "identity.onnx"
     onnx.save(model, str(onnx_path))
@@ -277,7 +277,7 @@ def dynamic_batch_onnx_model(tmp_path: Path) -> Path:
         helper.make_node("Mul", inputs=["input", "two"], outputs=["doubled"]),
     ]
     graph = helper.make_graph(nodes, "test", [inp], [sums, doubled], initializer=[axes, two])
-    # Pin IR 10: onnx >=1.20 defaults to IR 13, which onnxruntime 1.23.2 (last cp310 release) refuses at load time.
+    # Pin IR 10: onnx >=1.20 defaults to IR 13, which onnxruntime 1.23.2 and older refuse at load time.
     model = helper.make_model(graph, ir_version=10, opset_imports=[helper.make_opsetid("", 13)])
     onnx_path = tmp_path / "dynamic.onnx"
     onnx.save(model, str(onnx_path))
@@ -304,7 +304,7 @@ def mixed_dtype_onnx_model(tmp_path: Path) -> Path:
         helper.make_node("Identity", inputs=["input"], outputs=["same"]),
     ]
     graph = helper.make_graph(nodes, "test", [inp], [counts, same])
-    # Pin IR 10: onnx >=1.20 defaults to IR 13, which onnxruntime 1.23.2 (last cp310 release) refuses at load time.
+    # Pin IR 10: onnx >=1.20 defaults to IR 13, which onnxruntime 1.23.2 and older refuse at load time.
     model = helper.make_model(graph, ir_version=10, opset_imports=[helper.make_opsetid("", 13)])
     onnx_path = tmp_path / "mixed.onnx"
     onnx.save(model, str(onnx_path))

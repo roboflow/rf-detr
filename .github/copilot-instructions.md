@@ -9,7 +9,7 @@
 RF-DETR is a real-time transformer architecture for object detection and instance segmentation. Built on DINOv2 vision transformer backbone with PyTorch.
 
 - **Project Type:** Python ML library (computer vision)
-- **Python:** >=3.10 (3.10, 3.11, 3.12, 3.13, 3.14)
+- **Python:** >=3.11 (3.11, 3.12, 3.13, 3.14)
 - **License:** Apache 2.0, commercially usable out of the box (package, Nano–Large detection, every Seg size, Keypoint). Plus models use PML 1.0: commercial use included on Roboflow, commercial self-hosting requires the Enterprise add-on.
 
 > [!TIP]
@@ -84,7 +84,7 @@ pre-commit run --all-files
 - ✅ Before PR: Final commit MUST have all tests passing
 - ✅ Before commit: Run `pre-commit run --all-files`
 
-**CI/CD:** See `.github/workflows/` for source of truth. Tests run on Python 3.10-3.14 on Ubuntu, and on Python 3.10 and 3.13 on Windows and macOS.
+**CI/CD:** See `.github/workflows/` for source of truth. Tests run on Python 3.11-3.14 on Ubuntu, and on Python 3.11 and 3.13 on Windows and macOS.
 
 ## Coding Standards
 
