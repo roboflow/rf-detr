@@ -309,7 +309,7 @@ RF-DETR supports training for object detection, instance segmentation, and keypo
 
 Visit our [documentation website](https://rfdetr.roboflow.com) to learn more about how to use RF-DETR.
 
-New to the architecture? Watch [How RF-DETR works](https://www.youtube.com/watch?v=v8TolAE2Tcg), a visual walkthrough of detection, segmentation and keypoints, or read the [written version](https://rfdetr.roboflow.com/learn/how-it-works/).
+New to the architecture? Watch [How RF-DETR works](https://www.youtube.com/watch?v=v8TolAE2Tcg), a visual walkthrough of detection, segmentation and keypoints, or read the [written version](https://rfdetr.roboflow.com/latest/learn/how-it-works/).
 
 ## License
 

@@ -38,13 +38,17 @@ _SAME_OBJECT_IOU = 0.6
 #: Dtype of the class ids while ``fuse_views`` fuses, and the range of ids it accepts (see ``fuse_views``).
 _FUSION_CLASS_ID_DTYPE = np.int16
 
-# Range of ``TTAConfig.zoom``. The cookbook measured scales from 0.85 to 1.5; the lower bound leaves some room below.
+# Range of ``TTAConfig.zoom``. The ablation measured scales from 0.75 to 2.0 on Medium; the lower bound leaves some
+# room below. Box AP was still rising at 1.5, the earlier upper bound, so the bound is 2.0.
 ZOOM_MIN = 0.75
-ZOOM_MAX = 1.5
+ZOOM_MAX = 2.0
 
-# The zoom views of ``TTAConfig()``: the plain image plus these three scales, four views. On COCO val2017 this recipe
-# added 2.0 to 4.0 box AP on Nano, Small and Large, at 3 to 4 times the latency of one plain call.
-DEFAULT_ZOOM = (0.85, 1.25, 1.5)
+# The zoom views of ``TTAConfig()``: the plain image plus these two scales, three views. On 2500 COCO val2017 images
+# RF-DETR Medium gained 3.75 box AP over the plain prediction with them, against 2.72 for the earlier recipe
+# (0.85, 1.25, 1.5) and 3.68 for (1.25, 1.5, 1.75). On an L4 it also beat that recipe on Nano, Small, Medium and Large.
+# Larger zooms run on larger canvases, so a call takes 1.3 to 1.6 times as long as the four-view recipe it replaces,
+# except Nano at one image, where the two are equal.
+DEFAULT_ZOOM = (1.5, 2.0)
 
 
 def validate_shift(shift: object, patch_size: int) -> int:
@@ -95,7 +99,7 @@ class TTAConfig:
     """The test-time augmentation views of one ``RFDETRInference.predict`` call.
 
     Passing ``tta`` at all is the opt-in; ``tta=None`` is the plain prediction. ``TTAConfig()`` is the recommended
-    recipe, the native-scale view plus three zoomed copies (``DEFAULT_ZOOM``), four views. With no explicit zoom
+    recipe, the native-scale view plus two zoomed copies (``DEFAULT_ZOOM``), three views. With no explicit zoom
     scales, ``shift > 1`` suppresses the default zooms, so ``TTAConfig(shift=4)`` is four views.
     ``TTAConfig(zoom=())`` with the default shift runs one plain prediction. Every view
     costs one forward pass over a canvas at least as large as the image, so the cost grows with the number of views
@@ -113,7 +117,7 @@ class TTAConfig:
 
     Examples:
         >>> TTAConfig()
-        TTAConfig(shift=1, zoom=(0.85, 1.25, 1.5))
+        TTAConfig(shift=1, zoom=(1.5, 2.0))
         >>> TTAConfig(shift=4)
         TTAConfig(shift=4, zoom=())
         >>> TTAConfig(shift=2, zoom=[1.25])
@@ -161,7 +165,7 @@ def view_count(config: TTAConfig) -> int:
 
     Examples:
         >>> view_count(TTAConfig())
-        4
+        3
         >>> view_count(TTAConfig(zoom=()))
         1
         >>> view_count(TTAConfig(shift=4))
