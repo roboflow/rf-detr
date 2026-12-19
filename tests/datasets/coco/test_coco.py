@@ -1147,6 +1147,103 @@ def _cat(category_id: object, name: str, supercategory: str = "none") -> Dict:
     return {"id": category_id, "name": name, "supercategory": supercategory}
 
 
+class TestCocoRecordIds:
+    """A COCO index must not silently replace a record with another one."""
+
+    @pytest.mark.parametrize("collection", ["images", "annotations", "categories"])
+    def test_duplicate_id_rejected(self, tmp_path: Path, collection: str) -> None:
+        """Two distinct records with the same ID in one collection would overwrite each other."""
+        ann_file = _write_coco_split(
+            tmp_path,
+            {"a.jpg": (100, 100), "b.jpg": (100, 100)},
+            [
+                {"id": 1, "image_id": 1, "category_id": 1, "bbox": [10, 20, 30, 40], "area": 1200},
+                {"id": 2, "image_id": 2, "category_id": 2, "bbox": [55, 60, 20, 15], "area": 300},
+            ],
+            [_cat(1, "cat"), _cat(2, "dog")],
+        )
+        data = json.loads(ann_file.read_text(encoding="utf-8"))
+        data[collection][1]["id"] = 1
+        ann_file.write_text(json.dumps(data), encoding="utf-8")
+
+        with pytest.raises(ValueError, match=rf"Duplicate ID 1 in COCO {collection}.*annotations.json"):
+            CocoDetection(tmp_path, ann_file, transforms=None)
+
+    def test_ids_are_local_to_each_collection(self, tmp_path: Path) -> None:
+        """The same ID in different collections and repeated references are valid."""
+        ann_file = _write_coco_split(
+            tmp_path,
+            {"a.jpg": (100, 100)},
+            [
+                {"id": 1, "image_id": 1, "category_id": 1, "bbox": [10, 20, 30, 40], "area": 1200},
+                {"id": 9, "image_id": 1, "category_id": 1, "bbox": [55, 60, 20, 15], "area": 300},
+            ],
+            [_cat(1, "cat")],
+        )
+        _, target = CocoDetection(tmp_path, ann_file, transforms=None)[0]
+
+        assert target["labels"].tolist() == [1, 1]
+        assert target["boxes"].tolist() == [[10, 20, 40, 60], [55, 60, 75, 75]]
+
+    def test_raw_category_keys_stay_distinct(self, tmp_path: Path) -> None:
+        """Without remapping, a string key does not replace the integer key in the COCO index."""
+        ann_file = _write_coco_split(tmp_path, {}, [], [_cat(1, "cat"), _cat("01", "dog")])
+
+        dataset = CocoDetection(tmp_path, ann_file, transforms=None)
+
+        assert set(dataset.coco.cats) == {1, "01"}
+
+    def test_remapping_rejects_numeric_aliases(self, tmp_path: Path) -> None:
+        """Distinct raw keys cannot share a slot when remapped to integer labels."""
+        ann_file = _write_coco_split(tmp_path, {}, [], [_cat(1, "cat"), _cat("01", "dog")])
+
+        with pytest.raises(ValueError, match="Duplicate ID 1 in COCO categories"):
+            CocoDetection(tmp_path, ann_file, transforms=None, remap_category_ids=True)
+
+    def test_keypoint_remapping_rejects_numeric_aliases(self, tmp_path: Path) -> None:
+        """Keypoint categories that normalize to the same ID cannot share a model slot."""
+        categories = [{**_cat(1, "cat"), "keypoints": ["nose"]}, {**_cat("01", "dog"), "keypoints": ["nose"]}]
+        ann_file = _write_coco_split(tmp_path, {}, [], categories)
+
+        with pytest.raises(ValueError, match="Duplicate ID 1 in COCO categories"):
+            CocoDetection(
+                tmp_path,
+                ann_file,
+                transforms=None,
+                remap_category_ids=True,
+                include_keypoints=True,
+                num_keypoints_per_class=[1, 1],
+            )
+
+    def test_inherited_remapping_rejects_numeric_aliases(self, tmp_path: Path) -> None:
+        """A supplied train mapping cannot assign two split categories to one ID."""
+        ann_file = _write_coco_split(tmp_path, {}, [], [_cat(1, "cat"), _cat("01", "dog")])
+
+        with pytest.raises(ValueError, match="Duplicate ID 1 in COCO categories"):
+            CocoDetection(tmp_path, ann_file, transforms=None, remap_category_ids=True, cat2label={1: 0})
+
+    def test_val_ignores_unlabelled_train_group_without_id(self, tmp_path: Path) -> None:
+        """An unannotated parent dropped before building the label map need not carry a class ID."""
+        train = tmp_path / "train"
+        ann_file = _write_coco_split(train, {}, [], [{"name": "group"}, _cat(1, "cat", "group")])
+        ann_file.rename(train / "_annotations.coco.json")
+        _write_roboflow_hierarchy_split(tmp_path / "valid", [1])
+
+        dataset = build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
+
+        assert dataset.cat2label == {1: 0}
+
+    def test_val_rejects_ambiguous_train_mapping(self, tmp_path: Path) -> None:
+        """Validation must not inherit conflicting category slots from the train split."""
+        train = tmp_path / "train"
+        ann_file = _write_coco_split(train, {}, [], [_cat(1, "cat"), _cat("1", "dog")])
+        ann_file.rename(train / "_annotations.coco.json")
+        _write_roboflow_hierarchy_split(tmp_path / "valid", [1])
+
+        with pytest.raises(ValueError, match="Duplicate ID 1 in COCO categories.*train"):
+            build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
+
+
 class TestCocoDetectionZeroAnnotations:
     """CocoDetection handles images and datasets that carry no annotations."""
 

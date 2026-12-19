@@ -20,7 +20,7 @@ Mostly copy-paste from https://github.com/pytorch/vision/blob/13b35ff/references
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Dict, List, NamedTuple, Optional, TypeAlias, cast
 
@@ -187,6 +187,24 @@ def filter_parent_categories(
     return kept or ordered
 
 
+def _check_unique_ids(ids: Iterable[Any], collection: str, ann_file: str | Path) -> None:
+    """Reject duplicate IDs within a COCO collection.
+
+    Args:
+        ids: Record IDs as used by the index or label mapping.
+        collection: COCO collection being indexed.
+        ann_file: Source annotation file.
+
+    Raises:
+        ValueError: If two records share a key.
+    """
+    seen: set[Any] = set()
+    for record_id in ids:
+        if record_id in seen:
+            raise ValueError(f"Duplicate ID {record_id!r} in COCO {collection} in {ann_file}.")
+        seen.add(record_id)
+
+
 def _train_split_cat2label(dataset_root: Path) -> dict[int, int] | None:
     """Derive the train split's ``category_id`` → label-index mapping so the other splits can reuse it.
 
@@ -210,7 +228,7 @@ def _train_split_cat2label(dataset_root: Path) -> dict[int, int] | None:
         with open(train_ann_file, encoding="utf-8") as file:
             train_annotations = json.load(file)
         kept = filter_parent_categories(train_annotations["categories"], annotated_category_ids(train_annotations))
-        return {int(category["id"]): label for label, category in enumerate(kept)}
+        mapping = {int(category["id"]): label for label, category in enumerate(kept)}
     except (OSError, ValueError, KeyError, TypeError) as exc:
         logger.warning(
             "Could not derive the train-split label mapping from %s (%s); falling back to this split's own mapping. "
@@ -219,6 +237,9 @@ def _train_split_cat2label(dataset_root: Path) -> dict[int, int] | None:
             exc,
         )
         return None
+    if len(mapping) != len(kept):
+        _check_unique_ids((int(cat["id"]) for cat in kept), "categories", train_ann_file)
+    return mapping
 
 
 def _category_ids_with_keypoints(coco: Any) -> list[int]:
@@ -781,6 +802,16 @@ class CocoDetection(torchvision.datasets.CocoDetection):  # type: ignore[misc]
     ) -> None:
         image_mode(num_channels)  # refuse a channel count image files cannot supply before reading annotations
         super().__init__(img_folder, ann_file)
+        # pycocotools indexes by ID, silently keeping the last record. Only rescan large collections if an
+        # index lost entries. The label mapping below can also collapse distinct keys such as 1 and "01".
+        for collection, index in (
+            ("images", self.coco.imgs),
+            ("annotations", self.coco.anns),
+            ("categories", self.coco.cats),
+        ):
+            records = self.coco.dataset.get(collection, [])
+            if len(records) != len(index):
+                _check_unique_ids((record["id"] for record in records), collection, ann_file)
         self._transforms = transforms
         self._draft_size = draft_size
         self._max_image_pixels = max_image_pixels
@@ -799,6 +830,8 @@ class CocoDetection(torchvision.datasets.CocoDetection):  # type: ignore[misc]
         self.label2cat: dict[int, int] | None
         if remap_category_ids:
             # Mapping from original COCO category_id to contiguous label indices
+            if cat2label is not None or include_keypoints:
+                _check_unique_ids((int(cat_id) for cat_id in self.coco.cats), "categories", ann_file)
             if cat2label is not None:
                 self.cat2label = dict(cat2label)
             elif include_keypoints:
@@ -807,6 +840,8 @@ class CocoDetection(torchvision.datasets.CocoDetection):  # type: ignore[misc]
                 annotated = {int(annotation["category_id"]) for annotation in self.coco.anns.values()}
                 kept = filter_parent_categories(list(self.coco.cats.values()), annotated)
                 self.cat2label = {int(category["id"]): label for label, category in enumerate(kept)}
+                if len(self.cat2label) != len(kept):
+                    _check_unique_ids((int(cat["id"]) for cat in kept), "categories", ann_file)
                 dropped = sorted(set(self.coco.cats) - set(self.cat2label))
                 if dropped:
                     logger.info(
