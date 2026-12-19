@@ -17,6 +17,7 @@ import json
 import subprocess
 import sys
 import types
+import warnings
 from pathlib import Path
 from typing import Dict, List
 
@@ -1565,6 +1566,61 @@ class TestCrossSplitLabelSpace:
         _write_roboflow_hierarchy_split(tmp_path / "train", [0, 1])
         _write_roboflow_hierarchy_split(tmp_path / "valid", [1])
         return _pipeline_args(tmp_path)
+
+    @pytest.mark.parametrize(("split", "name"), [("val", "full_pot"), ("test", "")])
+    def test_conflicting_category_names_warn_without_remapping(self, tmp_path: Path, split: str, name: str) -> None:
+        """Reusing a train ID for another class warns but does not change the target label."""
+        _write_roboflow_hierarchy_split(tmp_path / "train", [0, 1])
+        annotation_file = _write_roboflow_hierarchy_split(tmp_path / ("valid" if split == "val" else split), [1])
+        data = json.loads(annotation_file.read_text(encoding="utf-8"))
+        data["categories"][1]["name"] = name
+        annotation_file.write_text(json.dumps(data), encoding="utf-8")
+
+        with pytest.warns(UserWarning, match=rf"category ID 1.*'empty_pot'.*train.*{name!r}.*{split}"):
+            dataset = build_roboflow_from_coco(split, _pipeline_args(tmp_path), resolution=64)
+        assert dataset[0][1]["labels"].tolist() == [1]
+
+    @pytest.mark.parametrize("train_file", ["missing", "malformed"])
+    def test_unavailable_train_mapping_keeps_validation_labels(self, tmp_path: Path, train_file: str) -> None:
+        """Missing or invalid train JSON leaves the validation split's own label indices intact."""
+        if train_file == "malformed":
+            path = _write_roboflow_hierarchy_split(tmp_path / "train", [0, 1])
+            path.write_text("{", encoding="utf-8")
+        _write_roboflow_hierarchy_split(tmp_path / "valid", [1])
+
+        with warnings.catch_warnings():
+            warnings.filterwarnings("error", message="COCO category ID")
+            dataset = build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
+
+        assert dataset.cat2label == {1: 0, 2: 1, 3: 2, 4: 3}
+        assert dataset[0][1]["labels"].tolist() == [0]
+
+    def test_filtered_parent_does_not_hide_later_name_conflict(self, tmp_path: Path) -> None:
+        """Skip a parent outside the train mapping and still check the next shared ID."""
+        _write_roboflow_hierarchy_split(tmp_path / "train", [1])
+        path = _write_roboflow_hierarchy_split(tmp_path / "valid", [1])
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["categories"][1]["name"] = "full_pot"
+        path.write_text(json.dumps(data), encoding="utf-8")
+
+        with pytest.warns(UserWarning, match="category ID 1.*empty_pot.*full_pot"):
+            dataset = build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
+
+        assert 0 not in dataset.cat2label
+        assert dataset[0][1]["labels"].tolist() == [0]
+
+    def test_reordered_category_subset_is_quiet(self, tmp_path: Path) -> None:
+        """Category IDs, not positions in the validation file, determine which names to compare."""
+        _write_roboflow_hierarchy_split(tmp_path / "train", [0, 1])
+        annotation_file = _write_roboflow_hierarchy_split(tmp_path / "valid", [1])
+        data = json.loads(annotation_file.read_text(encoding="utf-8"))
+        data["categories"] = [data["categories"][2], data["categories"][1]]
+        annotation_file.write_text(json.dumps(data), encoding="utf-8")
+
+        with warnings.catch_warnings():
+            warnings.filterwarnings("error", message="COCO category ID")
+            dataset = build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
+        assert dataset[0][1]["labels"].tolist() == [1]
 
     def test_val_split_reuses_the_train_label_mapping(self, train_val_args: types.SimpleNamespace) -> None:
         """A grouping category annotated in train only keeps its train label slot in val instead of shifting it."""

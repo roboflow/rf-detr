@@ -1633,7 +1633,9 @@ class TestBuildWebdataset:
             annotation["category_id"] = 9
         eval_annotations.write_text(json.dumps(payload))
         pack_coco_to_shards(eval_images, eval_annotations, shard_dir, split=split, category_ids=category_ids)
-        dataset = build_webdataset(split, self._namespace(shard_dir), 224)
+        with warnings.catch_warnings():
+            warnings.filterwarnings("error", message="COCO category ID")
+            dataset = build_webdataset(split, self._namespace(shard_dir), 224)
         assert dataset.cat2label == expected_mapping
         assert dataset.class_names == expected_names
         assert dataset.index.categories == (_CATEGORIES[1],)
@@ -1658,6 +1660,20 @@ class TestBuildWebdataset:
         dataset = build_webdataset("train", self._namespace(shard_dir, num_channels=1), 224)
         image, _ = next(iter(dataset))
         assert image.shape[0] == 1
+
+    @pytest.mark.parametrize("category_ids", ["raw", "remap"])
+    def test_conflicting_category_names_warn_without_remapping(self, tmp_path: Path, category_ids: str) -> None:
+        """A packed validation split cannot silently redefine a training class, even with raw IDs."""
+        shard_dir = tmp_path / "shards"
+        train = _build_coco_split(tmp_path, count=2)
+        val = _build_coco_split(tmp_path, count=2, subdir="val", categories=[_CATEGORIES[1], {"id": 3, "name": "fox"}])
+        pack_coco_to_shards(*train, shard_dir, split="train", category_ids=category_ids)
+        pack_coco_to_shards(*val, shard_dir, split="val", category_ids=category_ids)
+
+        with pytest.warns(UserWarning, match="category ID 3.*'cat'.*train.*'fox'.*val"):
+            dataset = build_webdataset("val", self._namespace(shard_dir), 224)
+        labels = [int(target["labels"][0]) for _, target in dataset]
+        assert labels == ([3, 9] if category_ids == "raw" else [0, 1])
 
     def test_category_policy_mismatch_between_splits_is_rejected(self, tmp_path: Path) -> None:
         """Train packed raw beside val packed remap would score two different label spaces against each other."""
