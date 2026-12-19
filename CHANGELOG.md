@@ -25,6 +25,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `TTAConfig()` now runs the native-scale view and two zooms, 1.5 and 2.0 (three views), where it ran zooms 0.85, 1.25 and 1.5 (four views), and `TTAConfig.zoom` accepts scales from 0.75 to 2.0 instead of 1.5. On RF-DETR Medium, scored on 2500 COCO val2017 images on a Tesla T4, the new default added 3.75 box AP over the plain prediction against 2.72 for the old one; zooms above 1.5 run on larger canvases, so a call takes longer than the number of views suggests. Only Medium was measured. Pass `zoom=(0.85, 1.25, 1.5)` for the old recipe.
 
+- The minimum supported Python is now 3.11; `requires-python` is `>=3.11` and Python 3.10 is no longer tested. The `tomli` backport is no longer a dependency of the `tests` and `docs` groups, and `onnxruntime` is no longer capped below 1.24 for older interpreters.
+
 - `pyDeprecate>=0.12,<0.17` is now required, so that RF-DETR can be installed beside supervision releases after 0.32.3, which need `pyDeprecate>=0.14`. If another package pins `pyDeprecate` below 0.12, upgrade it together with RF-DETR. `supervision` releases before 0.30.8 do not accept `pyDeprecate` 0.12, so an installer picks 0.30.8 or later.
 
 - `[train]` requires `torch-hungarian>=0.2.0,<0.3.0` instead of `>=0.1.0,<0.2.0`. The matcher takes index pairs straight from the solver and skips the solver's input checks, which repeat the matcher's own finite-cost check. ([#1798](https://github.com/roboflow/rf-detr/pull/1798))

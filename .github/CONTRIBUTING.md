@@ -115,7 +115,7 @@ rf-detr/
 
 ## Development Environment Setup
 
-RF-DETR uses **`uv`** as the package manager for dependency management. Ensure you have Python >=3.10 installed (supports 3.10, 3.11, 3.12, 3.13, 3.14).
+RF-DETR uses **`uv`** as the package manager for dependency management. Ensure you have Python >=3.11 installed (supports 3.11, 3.12, 3.13, 3.14).
 
 ### Installing uv
 
@@ -331,8 +331,8 @@ A skipped test here means the extra or a CUDA device is missing, or the GPU is o
 Our continuous integration tests run on:
 
 - **Operating Systems:** Ubuntu, Windows, macOS
-- **Python Versions:** 3.10, 3.11, 3.12, 3.13, 3.14
-- **CPU Workflow:** `pytest -m "not gpu"` - Runs on Ubuntu for every Python version above, and on Windows and macOS for Python 3.10 and 3.13
+- **Python Versions:** 3.11, 3.12, 3.13, 3.14
+- **CPU Workflow:** `pytest -m "not gpu"` - Runs on Ubuntu for every Python version above, and on Windows and macOS for Python 3.11 and 3.13
 - **GPU Workflow:** `pytest -m gpu` - Runs separately on GPU infrastructure
 
 This ensures your changes work across all supported platforms and Python versions.
@@ -341,7 +341,7 @@ This ensures your changes work across all supported platforms and Python version
 
 **Key GitHub Actions workflow files** (in `.github/workflows/`):
 
-- **ci-tests-cpu.yml** — CPU tests on Ubuntu across Python 3.10–3.14, plus Windows and macOS on Python 3.10 and 3.13
+- **ci-tests-cpu.yml** — CPU tests on Ubuntu across Python 3.11–3.14, plus Windows and macOS on Python 3.11 and 3.13
 - **ci-tests-gpu.yml** — GPU-dependent tests
 - **ci-integrations.yml** — Model smoke tests and per-format export parity, plus `platform-extras`, which installs and imports selected extras on Windows, macOS and Linux arm64 (and runs the matcher tests on arm64) without exporting anything
 - **ci-legacy-checkpoints.yml** — Backward-compatibility checkpoint-loading tests across historical rfdetr releases (advisory only — not a required check; a compat break does not block merge)

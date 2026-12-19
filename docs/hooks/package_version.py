@@ -5,14 +5,9 @@
 # ------------------------------------------------------------------------
 """MkDocs hooks for exposing package metadata to documentation templates."""
 
-import sys
+import tomllib
 from pathlib import Path
 from typing import Any
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli
 
 
 def _load_pyproject(pyproject_path: Path) -> dict[str, Any]:
@@ -29,8 +24,7 @@ def _load_pyproject(pyproject_path: Path) -> dict[str, Any]:
 
     Raises:
         FileNotFoundError: If the pyproject file does not exist.
-        tomllib.TOMLDecodeError: If the pyproject file is invalid TOML on Python 3.11+.
-        tomli.TOMLDecodeError: If the pyproject file is invalid TOML on Python 3.10.
+        tomllib.TOMLDecodeError: If the pyproject file is invalid TOML.
 
     Example:
         >>> data = _load_pyproject(Path("pyproject.toml"))
@@ -38,9 +32,7 @@ def _load_pyproject(pyproject_path: Path) -> dict[str, Any]:
         True
     """
     with pyproject_path.open("rb") as pyproject_file:
-        if sys.version_info >= (3, 11):
-            return tomllib.load(pyproject_file)
-        return tomli.load(pyproject_file)
+        return tomllib.load(pyproject_file)
 
 
 def _read_project_version(pyproject_path: Path) -> str:
