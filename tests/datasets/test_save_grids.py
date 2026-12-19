@@ -18,6 +18,14 @@ from rfdetr.datasets import save_grids
 from rfdetr.datasets.save_grids import DatasetGridSaver
 
 
+@pytest.mark.parametrize("channels", [1, 3, 4])
+def test_uint8_transfer_dataset_grid_keeps_original_pixels(channels: int) -> None:
+    """Preview raw loader images before device normalization, including grayscale and RGBA."""
+    image = torch.arange(channels * 12, dtype=torch.uint8).reshape(channels, 3, 4)
+    expected = image[:3] if channels >= 3 else image.expand(3, -1, -1)
+    np.testing.assert_array_equal(save_grids.denormalize_for_display(image), expected.permute(1, 2, 0).numpy())
+
+
 class _FakeDataset:
     """Minimal dataset returning a single synthetic image + target."""
 

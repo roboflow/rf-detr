@@ -535,16 +535,14 @@ class WindowedDinov2WithRegistersEmbeddings(nn.Module):
         self.patch_grid_size = self.patch_embeddings.grid_size
         self.config = config
 
-    @torch.compiler.disable  # type: ignore[untyped-decorator]
     def interpolate_pos_encoding(self, embeddings: Tensor, height: int, width: int) -> Tensor:
         """This method allows to interpolate the pre-trained position encodings, to be able to use the model on higher
         resolution images. This implementation supports torch.jit tracing while maintaining backwards compatibility with
         the original implementation.
 
-        Keep this operation eager: PyTorch's antialiased bicubic backward rejects symbolic
-        sizes during AOT tracing. This boundary preserves interpolation and its gradients
-        while allowing the surrounding model to compile. Remove it once dynamic forward/
-        backward parity passes on the supported PyTorch versions without this boundary.
+        At the native square resolution the compiled path returns the learned table directly.
+        Other resolutions resize it in an eager helper because antialiased bicubic backward
+        requires concrete spatial sizes during AOT tracing.
 
         Adapted from:
         - https://github.com/facebookresearch/dino/blob/main/vision_transformer.py
@@ -568,12 +566,18 @@ class WindowedDinov2WithRegistersEmbeddings(nn.Module):
         ):
             return cast(Tensor, self.position_embeddings)
 
+        return cast(Tensor, self._resize_pos_encoding(embeddings, height, width))
+
+    @torch.compiler.disable  # type: ignore[untyped-decorator]
+    def _resize_pos_encoding(self, embeddings: Tensor, height: int, width: int) -> Tensor:
+        """Keep antialiased bicubic backward eager for symbolic spatial dimensions."""
         # Handle class token and patch embeddings separately
         class_pos_embed = self.position_embeddings[:, 0]
         patch_pos_embed = self.position_embeddings[:, 1:]
         dim = embeddings.shape[-1]
 
         # Reshape for interpolation
+        grid_height, grid_width = self.patch_grid_size
         patch_pos_embed = patch_pos_embed.reshape(1, grid_height, grid_width, dim)
         patch_pos_embed = patch_pos_embed.permute(0, 3, 1, 2)
 

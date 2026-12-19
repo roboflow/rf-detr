@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Training accepts `uint8_transfer=True` to move byte images to the training device before converting and normalizing them, reducing the host image payload by 75%. The payload does not shrink with the Kornia backend when an `aug_config` entry such as `Rotate` runs through Kornia on the CPU before the resize, because that step turns every image into float32, even at `p=0.0`.
+
+- Fixed-resolution detection training on one NVIDIA GPU can replay the complete update with `full_step_cuda_graph=True`. This captures Hungarian matching, losses, backward, clipping, AdamW and EMA for models trained at the native positional grid. ([#1831](https://github.com/roboflow/rf-detr/pull/1831))
+
 - `predict()` on a four-channel model (`num_channels=4`) reads file paths, URLs and PIL images as RGBA, where it accepted only four-channel arrays and tensors. An image without a fourth channel raises a `ValueError` that says so and names the file or URL.
 
 - `resolution` accepts a `(height, width)` pair for a non-square input, such as `RFDETRMedium(resolution=(384, 672))`; an integer still means a square and behaves as before. Each side must be divisible by `patch_size * num_windows`. `ModelConfig.positional_encoding_size` takes the matching `(height, width)` patch grid and is derived from a pair `resolution` as it is from an integer one. Training (`train(resolution=...)`, the dataset transforms, multi-scale training and `batch_size="auto"`), `evaluate()`, `predict()`, `inference()` and the default `export()` shape use the pair. Pretrained and fine-tuned checkpoints load into a non-square model by interpolating the backbone's positional embeddings to its grid, including when the two grids hold the same number of patches. ([#1764](https://github.com/roboflow/rf-detr/pull/1764))
@@ -15,9 +19,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
     - A non-positive `int` resolution is now rejected at config construction when the positional-encoding size is derived automatically.
     - Plus models accept only an integer `resolution` for now.
 
+- WebDataset training with per-shard sample counts assigns disjoint image ranges to workers and ranks. They can share a single training tar without repeating images, and the loader drops only the images that cannot fill the final optimizer step. The same training configuration can yield more batches per epoch than in 1.13.1. With 100 images, one rank, eight workers, batch size 4, and no gradient accumulation, an epoch now has 25 batches instead of 24. Existing packs with valid per-shard counts work without repacking, and new packs record sparse byte offsets for seeking. If `samples_per_shard` is nonempty, `ShardIndex.from_json` now raises `ValueError` unless it has one positive count per shard and the counts sum to `num_samples`. Re-pack the split if its index fails this check. ([#1806](https://github.com/roboflow/rf-detr/pull/1806))
+
 ### Changed
 
 - Warn when multiple images in a YOLO split share a nonempty label file, without changing the loaded targets.
+
+- The minimum supported Python is now 3.11; `requires-python` is `>=3.11` and Python 3.10 is no longer tested. The `tomli` backport is no longer a dependency of the `tests` and `docs` groups, and `onnxruntime` is no longer capped below 1.24 for older interpreters.
 
 - `pyDeprecate>=0.12,<0.17` is now required, so that RF-DETR can be installed beside supervision releases after 0.32.3, which need `pyDeprecate>=0.14`. If another package pins `pyDeprecate` below 0.12, upgrade it together with RF-DETR. `supervision` releases before 0.30.8 do not accept `pyDeprecate` 0.12, so an installer picks 0.30.8 or later.
 
