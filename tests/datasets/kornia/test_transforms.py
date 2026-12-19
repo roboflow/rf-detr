@@ -919,3 +919,55 @@ class TestGaussianDefaultsMatchAlbumentations:
         torch.manual_seed(0)
 
         torch.testing.assert_close(transform(image), expected, rtol=1e-4, atol=1e-6)
+
+
+@_requires_kornia
+class TestAffineShearMatchesAlbumentations:
+    """``Affine`` ``shear`` must shear both axes on the Kornia backend, as Albumentations does."""
+
+    @pytest.mark.parametrize(
+        ("shear", "x_bounds", "y_bounds"),
+        [
+            pytest.param((-5, 5), (-5.0, 5.0), (-5.0, 5.0), id="pair"),
+            pytest.param(4, (4.0, 4.0), (4.0, 4.0), id="scalar"),
+            pytest.param({"x": 3, "y": (-7, -2)}, (3.0, 3.0), (-7.0, -2.0), id="per-axis"),
+            pytest.param({"x": (-5, 5)}, (-5.0, 5.0), (1.0, 1.0), id="x-only"),
+            pytest.param({"y": (-5, 5)}, (1.0, 1.0), (-5.0, 5.0), id="y-only"),
+        ],
+    )
+    def test_shear_is_sampled_on_both_axes(
+        self, shear: Any, x_bounds: tuple[float, float], y_bounds: tuple[float, float]
+    ) -> None:
+        """Albumentations applies a scalar or pair ``shear`` to x and y, and a mapping per axis."""
+        transform = kornia_transforms._make_affine({"shear": shear, "p": 1.0})
+
+        torch.manual_seed(0)
+        params = transform.forward_parameters(torch.Size([256, 3, 8, 8]))
+
+        for axis, (lower, upper) in (("shear_x", x_bounds), ("shear_y", y_bounds)):
+            sampled = params[axis]
+            assert float(sampled.min()) >= lower - 1e-4 and float(sampled.max()) <= upper + 1e-4, (
+                f"{axis} sampled outside [{lower}, {upper}]"
+            )
+            assert float(sampled.max() - sampled.min()) >= 0.5 * (upper - lower), (
+                f"{axis} does not cover [{lower}, {upper}]"
+            )
+
+    @pytest.mark.parametrize("shear", [{}, {"z": 10}], ids=["empty", "unknown-axis"])
+    def test_shear_mapping_without_an_axis_is_rejected(self, shear: dict[str, Any]) -> None:
+        """A ``shear`` mapping with neither ``x`` nor ``y`` is rejected, as Albumentations rejects it."""
+        with pytest.raises(ValueError, match='"x" or key "y"'):
+            kornia_transforms._make_affine({"shear": shear, "p": 1.0})
+
+    @_requires_albumentations
+    def test_shear_pair_samples_y_like_albumentations(self) -> None:
+        """The ``AUG_AGGRESSIVE`` shear range shears y on Albumentations, so it must on Kornia too."""
+        import albumentations
+
+        assert albumentations.Affine(shear=(-5, 5)).shear == {"x": (-5.0, 5.0), "y": (-5.0, 5.0)}
+        transform = kornia_transforms._make_affine({"shear": (-5, 5), "p": 1.0})
+
+        torch.manual_seed(0)
+        shear_y = transform.forward_parameters(torch.Size([256, 3, 8, 8]))["shear_y"]
+
+        assert float(shear_y.abs().max()) > 1.0, "Kornia never shears y for shear=(-5, 5)"
