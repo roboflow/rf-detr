@@ -23,6 +23,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Warn when multiple images in a YOLO split share a nonempty label file, without changing the loaded targets.
+
 - The minimum supported Python is now 3.11; `requires-python` is `>=3.11` and Python 3.10 is no longer tested. The `tomli` backport is no longer a dependency of the `tests` and `docs` groups, and `onnxruntime` is no longer capped below 1.24 for older interpreters.
 
 - `pyDeprecate>=0.12,<0.17` is now required, so that RF-DETR can be installed beside supervision releases after 0.32.3, which need `pyDeprecate>=0.14`. If another package pins `pyDeprecate` below 0.12, upgrade it together with RF-DETR. `supervision` releases before 0.30.8 do not accept `pyDeprecate` 0.12, so an installer picks 0.30.8 or later.

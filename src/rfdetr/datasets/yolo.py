@@ -7,10 +7,11 @@
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NoReturn
+from typing import TYPE_CHECKING, Any, NoReturn, TextIO
 
 import numpy as np
 import torch
@@ -538,6 +539,23 @@ def _raise_unreadable_run(run: Sequence[tuple[int, str, OSError]]) -> NoReturn:
     ) from first_failure
 
 
+def _label_file_key(handle: TextIO, name: str) -> tuple[int, int] | str:
+    """Identify an open label file across hard links and case aliases.
+
+    Args:
+        handle: The open file from which the labels were read.
+        name: Label filename within this split's single labels directory.
+
+    Returns:
+        Device and inode, or the filename if the filesystem cannot supply an identity.
+    """
+    try:
+        info = os.fstat(handle.fileno())
+    except OSError:
+        return name
+    return (info.st_dev, info.st_ino) if info.st_ino else name
+
+
 def _build_yolo_samples(
     img_folder: str,
     lb_folder: str,
@@ -606,6 +624,10 @@ def _build_yolo_samples(
         num_keypoints = 0
         keypoint_dim = 0
     samples: list[_LazyYoloSample] = []
+    # Remember the first key for each filename even if the filesystem only sometimes provides an inode.
+    label_keys: dict[str, tuple[int, int] | str] = {}
+    # A None owner means this file has already been reported.
+    label_owners: dict[tuple[int, int] | str, str | None] = {}
     # The unreadable headers met in a row, as (sample index, image path, failure): each costs a full retry, so a run
     # longer than the substitutions ``read_image_or_substitute`` would try ends the build instead of stalling it.
     unreadable_run: list[tuple[int, str, OSError]] = []
@@ -684,6 +706,22 @@ def _build_yolo_samples(
                     xyxy.append(xyxy_px)
                     if include_polygons and polygon_px is not None:
                         polygons.append(polygon_px)
+
+                if readable and class_id:
+                    name = label_path.name
+                    if name not in label_keys:
+                        label_keys[name] = _label_file_key(handle, name)
+                    key = label_keys[name]
+                    first_image = label_owners.setdefault(key, image_path)
+                    if first_image is not None and first_image != image_path:
+                        logger.warning(
+                            "YOLO label file %s is shared by %s and %s. Both images will use its annotations. "
+                            "Use distinct image stems and label files if this is unintended.",
+                            label_path,
+                            first_image,
+                            image_path,
+                        )
+                        label_owners[key] = None
 
         if not readable:
             xyxy, class_id, polygons, keypoints = [], [], [], []
@@ -1453,7 +1491,9 @@ class YoloDetection(VisionDataset):  # type: ignore[misc]  # torchvision ships n
 
     Images without a matching ``.txt`` label file are treated as *background* images and produce empty detections.  This
     ensures that datasets containing a mix of annotated and unannotated images are handled correctly in both single-GPU
-    and multi-GPU training.
+    and multi-GPU training. If multiple readable images share a nonempty label file, the loader keeps each image's
+    annotations and logs one warning per shared file in the split. Without a file identity it compares filenames
+    instead, so aliases with different names may go undetected.
 
     This class provides a VisionDataset interface compatible with RF-DETR training, matching the API of CocoDetection.
 
