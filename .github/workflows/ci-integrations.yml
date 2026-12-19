@@ -56,14 +56,14 @@ jobs:
       fail-fast: false
       matrix:
         os: ["ubuntu-latest", "macos-latest", "windows-latest"]
-        python-version: ["3.10", "3.13"]
+        python-version: ["3.11", "3.13"]
         # `latest` installs the newest rfdetr_plus the `plus` extra admits (Atto, Femto, Pico, XLarge, 2XLarge).
         # Any other value is a version specifier appended to `rfdetr_plus`.
         rfdetr-plus: ["latest"]
         include:
           # The `plus` extra floor still admits rfdetr_plus 1.1.x, which ships XLarge/2XLarge but predates the
           # PE-Core-T models; the smoke script then skips Atto/Femto/Pico and must still pass XLarge/2XLarge.
-          - { os: "ubuntu-latest", python-version: "3.10", rfdetr-plus: "<1.2" }
+          - { os: "ubuntu-latest", python-version: "3.11", rfdetr-plus: "<1.2" }
           - { os: "ubuntu-latest", python-version: "3.13", rfdetr-plus: "<1.2" }
           # Newest interpreter `requires-python` admits; one Linux leg is enough to catch a missing wheel.
           - { os: "ubuntu-latest", python-version: "3.14", rfdetr-plus: "latest" }
@@ -128,20 +128,19 @@ jobs:
         # none of their `format` values overlap this list, so each becomes its own standalone
         # matrix combination rather than merging into one of these 6.
         format: ["openvino", "litert", "onnx"]
-        python-version: ["3.10", "3.13"]
+        python-version: ["3.11", "3.13"]
         include:
           # executorch: XNNPACK is plain-CPU, ubuntu-latest is sufficient. The extra carries the matching torch
-          # range itself (see pyproject.toml): 3.10 resolves torch 2.14, the build version of executorch 1.5, and
-          # 3.13 resolves torch 2.15.
-          - { format: "executorch", os: "ubuntu-latest", python-version: "3.10" }
+          # range itself (see pyproject.toml); 3.11 and 3.13 bracket the supported interpreters.
+          - { format: "executorch", os: "ubuntu-latest", python-version: "3.11" }
           - { format: "executorch", os: "ubuntu-latest", python-version: "3.13" }
-          # coreml: coremltools + the CoreML runtime are macOS-only. 3.10/3.13 bracket the
+          # coreml: coremltools + the CoreML runtime are macOS-only. 3.11/3.13 bracket the
           # coremltools 9.0 wheel range.
-          - { format: "coreml", os: "macos-latest", python-version: "3.10" }
+          - { format: "coreml", os: "macos-latest", python-version: "3.11" }
           - { format: "coreml", os: "macos-latest", python-version: "3.13" }
           # coreai: needs the Core AI runtime of macOS 27 — xcode-27 is the only hosted image
           # with it (arm64, public preview); this gates merges through export-priority-guardian.
-          # coreai-torch requires Python >= 3.11, so 3.11/3.13 bracket it (not 3.10).
+          # coreai-torch requires Python >= 3.11, so 3.11/3.13 bracket it.
           - { format: "coreai", os: "xcode-27", python-version: "3.11" }
           - { format: "coreai", os: "xcode-27", python-version: "3.13" }
           # executorch+coreml delegate: needs macOS (CoreML delegate lowers through coremltools),
@@ -166,7 +165,7 @@ jobs:
               pytest_filter: "test_multiclass_keypoint_outputs_match_pytorch or test_default_query_count_runs_with_eager_shapes or test_preprocessed_image_detections_match_pytorch",
             }
           # tflite: every [tflite] dependency carries a python_version >= '3.12' and < '3.13' marker (onnx2tf's numpy
-          # pin, see pyproject.toml), so the extra installs nothing on 3.10/3.13 and the e2e_tflite tests would only
+          # pin, see pyproject.toml), so the extra installs nothing on 3.11/3.13 and the e2e_tflite tests would only
           # skip there. Single 3.12 row; the extra also conflicts with executorch, litert and coreai, so it never
           # shares an environment with another format. Run its three experimental parity cases concurrently;
           # each reports XFAIL only if conversion exceeds its five-minute budget. Other failures remain fatal.
