@@ -35,6 +35,9 @@ if TYPE_CHECKING:
 # (see ``fuse_views``).
 _SAME_OBJECT_IOU = 0.6
 
+#: Dtype of the class ids while ``fuse_views`` fuses, and the range of ids it accepts (see ``fuse_views``).
+_FUSION_CLASS_ID_DTYPE = np.int16
+
 # Range of ``TTAConfig.zoom``. The cookbook measured scales from 0.85 to 1.5; the lower bound leaves some room below.
 ZOOM_MIN = 0.75
 ZOOM_MAX = 1.5
@@ -390,7 +393,10 @@ def fuse_views(
         boxes and scores keep the dtypes of the first view. Each group lists the rows behind the detection at the same
         position, the highest-scoring member first, numbered as in ``Detections.merge(passes)``; a row left out is in no
         group. When every view is empty, so are the detections, which keep the ``data`` keys and dtypes the views
-        share, and there is no group.
+        share, and there is no group. Class ids keep the dtype of the first view.
+
+    Raises:
+        ValueError: If a class id does not fit ``int16``, the dtype the ids take while the views are fused.
 
     Examples:
         >>> import supervision as sv
@@ -406,23 +412,23 @@ def fuse_views(
     """
     from supervision import Detections
 
-    # supervision deprecates float32 boxes or scores beside int64 class ids: until 0.37.0 the ids widen the result to
-    # float64, with a warning. float64 inputs give that same result in every release, without the warning.
+    # Until supervision 0.37.0, class ids wider than int16 widen the fused float32 boxes and scores to float64, with a
+    # warning; the per-class thresholds are float32, so the scores compared against them must stay float32. Narrowing
+    # the ids avoids both, and later releases ignore the dtype of the ids.
+    limits = np.iinfo(_FUSION_CLASS_ID_DTYPE)
+    for detections in passes:
+        ids = np.asarray(detections.class_id)
+        if ids.size and (ids.min() < limits.min or ids.max() > limits.max):
+            raise ValueError(f"class_id must be within [{limits.min}, {limits.max}] to be fused, got {ids}")
     views = [
-        replace(
-            detections,
-            xyxy=detections.xyxy.astype(np.float64),
-            confidence=np.asarray(detections.confidence, dtype=np.float64),
-        )
+        replace(detections, class_id=np.asarray(detections.class_id).astype(_FUSION_CLASS_ID_DTYPE))
         for detections in passes
     ]
     result = Detections.fuse(
         *views, threshold=_SAME_OBJECT_IOU, box_weights="uniform", can_seed=can_seed, return_groups=with_groups
     )
     fused, groups = result if isinstance(result, tuple) else (result, [])
-    # The per-class thresholds are float32, so the scores compared against them must be too.
-    fused.xyxy = fused.xyxy.astype(passes[0].xyxy.dtype)
-    fused.confidence = np.asarray(fused.confidence, dtype=np.asarray(passes[0].confidence).dtype)
+    fused.class_id = np.asarray(fused.class_id).astype(np.asarray(passes[0].class_id).dtype)
     return fused, groups
 
 

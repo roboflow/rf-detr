@@ -27,13 +27,13 @@ Scope:
 import argparse
 import re
 import sys
+import tomllib
 from pathlib import Path
 
 IMAGE_SUFFIXES = (".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp")
 #: Directories under ``docs/`` that ``exclude_docs`` in ``mkdocs.yaml`` keeps off the site.
 DOCS_EXCLUDED = ("docs/root-static/", "docs/snippets/")
 _STABLE_VERSION = re.compile(r"^(\d+\.\d+\.\d+)(?:\.post\d+)?$")
-_PROJECT_VERSION = re.compile(r'^\[project\][^\[]*?^version\s*=\s*"([^"]+)"', re.MULTILINE | re.DOTALL)
 _HTML_ATTRIBUTE = re.compile(r'(?P<head>\b(?:src|href)=")(?P<target>[^"]+)(?P<tail>")')
 _MARKDOWN_TARGET = re.compile(r"(?P<head>\]\()(?P<target>[^)\s]+)(?P<tail>[)\s])")
 _FENCE = re.compile(r"^(?:```|~~~)", re.MULTILINE)
@@ -80,7 +80,7 @@ def docs_version(package_version: str) -> str | None:
 
 
 def project_version(pyproject: Path) -> str:
-    """Read ``project.version`` from a ``pyproject.toml`` without ``tomllib`` (Python 3.10).
+    """Read ``project.version`` from a ``pyproject.toml``.
 
     Args:
         pyproject: Path to ``pyproject.toml``.
@@ -98,10 +98,11 @@ def project_version(pyproject: Path) -> str:
         >>> project_version(path)
         '1.2.3'
     """
-    match = _PROJECT_VERSION.search(pyproject.read_text(encoding="utf-8"))
-    if match is None:
+    with pyproject.open("rb") as handle:
+        version = tomllib.load(handle).get("project", {}).get("version")
+    if not isinstance(version, str):
         raise ValueError(f"no static [project] version in {pyproject}")
-    return match[1]
+    return version
 
 
 def absolute_url(target: str, repo: str, ref: str, docs_base: str | None = None) -> str:
