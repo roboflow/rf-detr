@@ -31,7 +31,9 @@ jobs:
       - name: 🐍 Install uv and set Python version 3.11
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.9.26"
+          # uv 0.9.26-0.11 fail to lock once requires-python is >=3.11: the pre-release bound on coreai-core is no longer
+          # honoured in every fork ("only coreai-core>1.0.0rc1 is available"); 0.12 resolves it.
+          version: "0.12.5"
           python-version: "3.11"
 
       - name: 🔍 Resolve the whole dependency universe
@@ -61,7 +63,9 @@ jobs:
       - name: 🐍 Install uv and set Python version 3.11
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.9.26"
+          # uv 0.9.26-0.11 fail to lock once requires-python is >=3.11: the pre-release bound on coreai-core is no longer
+          # honoured in every fork ("only coreai-core>1.0.0rc1 is available"); 0.12 resolves it.
+          version: "0.12.5"
           python-version: "3.11"
 
       - name: 📋 Collect every extra from pyproject.toml
@@ -107,7 +111,9 @@ jobs:
       - name: 🐍 Install uv and set Python version ${{ matrix.python-version }}
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.9.26"
+          # uv 0.9.26-0.11 fail to lock once requires-python is >=3.11: the pre-release bound on coreai-core is no longer
+          # honoured in every fork ("only coreai-core>1.0.0rc1 is available"); 0.12 resolves it.
+          version: "0.12.5"
           python-version: ${{ matrix.python-version }}
 
       - name: 📦 Verify [${{ matrix.extra }}] has an installable distribution
