@@ -38,6 +38,8 @@ def _safe_torch_load(path: str | Path, *, trust: bool = False) -> Any:
        RF-DETR checkpoints that embed an ``args`` namespace can be loaded
        without falling back to pickle.  The allow-list is scoped to this call
        and does **not** permanently mutate global deserialization state.
+       PyTorch added that context manager in 2.5, so on older versions this
+       step is skipped and such checkpoints need ``trust=True``.
     3. ``weights_only=False`` (full pickle) — allowed **only** when
        ``trust=True``, with a loud :class:`UserWarning`.  Never used for
        checkpoints received from external sources.
@@ -82,11 +84,16 @@ def _safe_torch_load(path: str | Path, *, trust: bool = False) -> Any:
     # ``safe_globals`` context manager scopes the allow-list to this single load
     # (instead of the process-global ``add_safe_globals``) and folds the retry
     # into one ``torch.load`` call rather than a separate double-load.
-    try:
-        with torch.serialization.safe_globals([argparse.Namespace, types.SimpleNamespace]):
-            return torch.load(path, map_location="cpu", weights_only=True)
-    except (RuntimeError, pickle.UnpicklingError):
-        pass
+    # PyTorch added the context manager in 2.5. Older versions, which the
+    # ``torch>=2.2.0`` requirement admits, skip this step: the only way they
+    # offer to allow these classes is the process-global allow-list.
+    has_scoped_safe_globals = hasattr(torch.serialization, "safe_globals")
+    if has_scoped_safe_globals:
+        try:
+            with torch.serialization.safe_globals([argparse.Namespace, types.SimpleNamespace]):
+                return torch.load(path, map_location="cpu", weights_only=True)
+        except (RuntimeError, pickle.UnpicklingError):
+            pass
 
     # ── Attempt 3 (opt-in): full pickle ───────────────────────────────────
     if trust:
@@ -101,10 +108,16 @@ def _safe_torch_load(path: str | Path, *, trust: bool = False) -> Any:
         )
         return torch.load(path, map_location="cpu", weights_only=False)
 
+    upgrade_hint = (
+        ""
+        if has_scoped_safe_globals
+        else f" PyTorch {torch.__version__} cannot allow the argparse.Namespace objects "
+        "that RF-DETR checkpoints may carry; PyTorch 2.5 or newer loads those safely."
+    )
     raise RuntimeError(
         f"Failed to safely load checkpoint {str(path)!r}. "
         "The file likely contains custom Python objects that cannot be "
         "deserialized with weights_only=True. "
         "If you fully trust this checkpoint source, pass trust=True to "
-        "_safe_torch_load() or trust_checkpoint=True to RFDETR.from_checkpoint()."
+        "_safe_torch_load() or trust_checkpoint=True to RFDETR.from_checkpoint()." + upgrade_hint
     )
