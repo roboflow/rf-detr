@@ -34,43 +34,39 @@ extra:
 
 nav:
   - Home: index.md
-  # Pages listed both under "How to" and in their own tab (Train Model, Inference,
-  # Export Model) are cross-navigation links: MkDocs keeps one page object, so the
-  # label must match in both places and the later (dedicated) tab is marked active.
-  - How to:
-      - Getting Started:
-          - Install: getting-started/install.md
-          - Pretrained Models: learn/pretrained.md
-          - Migration Guide: getting-started/migration.md
-      - Run Model:
-          - Detection: learn/run/detection.md
-          - Segmentation: learn/run/segmentation.md
-          - Keypoints: learn/run/keypoints.md
-          - Measuring Latency: learn/run/latency.md
-          - Videos and Streams: learn/run/videos-and-streams.md
-          - Inference: learn/inference.md
-          - Test-Time Augmentation: learn/tta.md
-      - Train Model: learn/train/index.md
-      - Export Model: exports/index.md
-      - Deploy Model: learn/deploy.md
+  - Get Started:
+      - Pretrained Models: learn/pretrained.md
+      - Install: getting-started/install.md
+      - Migration Guide: getting-started/migration.md
       - How It Works: learn/how-it-works.md
       - Brief History of CV: learn/history.md
-      - Benchmarks: learn/benchmarks.md
   - Train:
-      - Train Model: learn/train/index.md
+      - Fine-tune Model: learn/train/index.md
       - Dataset Formats: learn/train/dataset-formats.md
       - Training Parameters: learn/train/training-parameters.md
       - Augmentations: learn/train/augmentations.md
       - Training Loggers: learn/train/loggers.md
       - Advanced Training: learn/train/advanced.md
       - Custom Training API: learn/train/customization.md
-  - Inference & Export:
-      - Inference: learn/inference.md
+  - Predict:
+      - Inference:
+          - Overview: learn/inference/index.md
+          - Detection: learn/inference/detection.md
+          - Segmentation: learn/inference/segmentation.md
+          - Keypoints: learn/inference/keypoints.md
+      - Videos and Streams: learn/inference/videos-and-streams.md
       - Test-Time Augmentation: learn/tta.md
-      - Export Model: exports/index.md
-      - Export Basics: exports/basics.md
-      - Advanced Export: exports/advanced.md
-      - Export Formats:
+      - Speed / Latency:
+          - Overview: learn/speed/index.md
+          - NVIDIA GPUs: learn/speed/nvidia-gpu.md
+          - Apple Silicon: learn/speed/apple-silicon.md
+          - x86 CPU: learn/speed/x86-cpu.md
+      - Benchmarks: learn/benchmarks.md
+  - Export:
+      - Exporting: exports/index.md
+      - Basics: exports/basics.md
+      - Advanced: exports/advanced.md
+      - Formats:
           - ONNX: exports/onnx.md
           - TensorRT: exports/tensorrt.md
           - TFLite: exports/tflite.md
@@ -79,8 +75,8 @@ nav:
           - ExecuTorch: exports/executorch.md
           - CoreML: exports/coreml.md
           - Core AI: exports/coreai.md
-      - Contributing:
-          - Exporter Blueprint: exports/blueprint.md
+      - Add New Format: exports/blueprint.md
+      - Deploy to Roboflow: learn/deploy.md
   - Cookbooks: cookbooks.md
   - API Reference:
       - RF-DETR: reference/rfdetr.md
@@ -102,17 +98,15 @@ nav:
           - RF-DETR Seg Large: reference/seg_large.md
           - RF-DETR Seg XLarge: reference/seg_xlarge.md
           - RF-DETR Seg 2XLarge: reference/seg_2xlarge.md
-      - Keypoint Models:
-          - RF-DETR Keypoint Preview: reference/kp_preview.md
+      - RF-DETR Keypoint Preview: reference/kp_preview.md
       - Training Configs:
           - Train Config: reference/train_config.md
           - Segmentation Train Config: reference/segmentation_train_config.md
           - Keypoint Train Config: reference/keypoint_train_config.md
-      - Lightning Training:
-          - Training Primitives: reference/training.md
+      - Lightning Training: reference/training.md
   - Resources:
-      - FAQ: faq.md
-      - Articles and Videos: resources/index.md
+      - FAQ & Troubleshooting: faq.md
+      - Tutorials: resources/index.md
       - Changelog: changelog.md
 
 theme:
@@ -161,6 +155,11 @@ plugins:
       redirect_maps:
         learn/export.md: exports/index.md
         learn/export-blueprint.md: exports/blueprint.md
+        learn/run/detection.md: learn/inference/detection.md
+        learn/run/segmentation.md: learn/inference/segmentation.md
+        learn/run/keypoints.md: learn/inference/keypoints.md
+        learn/run/videos-and-streams.md: learn/inference/videos-and-streams.md
+        learn/run/latency.md: learn/speed/index.md
   - mkdocs-jupyter:
       kernel_name: python3
       execute: false

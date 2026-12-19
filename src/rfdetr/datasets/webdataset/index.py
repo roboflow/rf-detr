@@ -6,9 +6,10 @@
 """WebDataset shard-index schema, validation and on-disk access.
 
 Purpose: Define the stable contract shared by packing and streaming WebDataset splits. Scope: shard names, split
-validation, index serialization and loading. Usage: import ShardIndex and read_shard_index from this module. Outputs:
-parsed or serialized JSON index data and verified shard-relative paths. Failure: rejects malformed names, incompatible
-schemas and unavailable split indexes. Used by: webdataset pack, load, RF-DETR dataset construction and the CLI.
+validation, index serialization and loading, including optional per-shard sample seek points. Usage: import ShardIndex
+and read_shard_index from this module. Outputs: parsed or serialized JSON index data and verified shard-relative paths.
+Failure: rejects malformed names, incompatible schemas, inconsistent sample counts or seek points, and unavailable split
+indexes. Used by: webdataset pack, load, RF-DETR dataset construction and the CLI.
 """
 
 from __future__ import annotations
@@ -26,6 +27,12 @@ INDEX_VERSION = 1
 
 #: Default shard size target in bytes (~100 MB), the size range WebDataset is tuned for.
 DEFAULT_MAX_SHARD_BYTES = 100 * 1024 * 1024
+
+#: Samples between consecutive seek points the packer records in each shard.
+SEEK_STRIDE = 64
+
+#: POSIX tar block size; every tar member header, and so every seek point, starts on a multiple of it.
+TAR_BLOCK_BYTES = 512
 
 #: Supported image extensions written to and decoded from shards.
 IMAGE_EXTENSIONS: tuple[str, ...] = ("jpg", "jpeg", "png", "webp", "bmp")
@@ -194,6 +201,64 @@ def index_name(split: str) -> str:
     return f"{split}-index.json"
 
 
+def _validate_samples_per_shard(samples_per_shard: tuple[int, ...], shards: tuple[str, ...], num_samples: int) -> None:
+    """Reject per-shard counts that disagree with the shard list or total; an empty tuple (older packs) passes.
+
+    Examples:
+        >>> _validate_samples_per_shard((), ("a.tar",), 7)
+        >>> _validate_samples_per_shard((3, 4), ("a.tar", "b.tar"), 8)  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        ValueError: Shard index samples_per_shard (2 counts summing to 7) must hold ... num_samples (8); re-pack ...
+    """
+    if samples_per_shard and (
+        len(samples_per_shard) != len(shards) or min(samples_per_shard) <= 0 or sum(samples_per_shard) != num_samples
+    ):
+        raise ValueError(
+            f"Shard index samples_per_shard ({len(samples_per_shard)} counts summing to {sum(samples_per_shard)}) "
+            f"must hold one positive count per shard summing to num_samples ({num_samples}); re-pack the split."
+        )
+
+
+def _parse_seek_points(
+    payload: dict[str, Any], shards: tuple[str, ...], samples_per_shard: tuple[int, ...]
+) -> tuple[int, tuple[tuple[int, ...], ...]]:
+    """Return the validated ``(seek_stride, seek_offsets)`` of *payload*, or ``(0, ())`` when it records none.
+
+    A reader seeks straight to these offsets, so each shard needs one per started stride: integers starting at 0,
+    strictly increasing, on tar block boundaries.
+
+    Examples:
+        >>> _parse_seek_points({}, ("a.tar",), (3,))
+        (0, ())
+        >>> _parse_seek_points({"seek_stride": 2, "seek_offsets": [[0, 2048]]}, ("a.tar",), (3,))
+        (2, ((0, 2048),))
+    """
+    if "seek_stride" not in payload and "seek_offsets" not in payload:
+        return 0, ()
+    stride, offsets = payload.get("seek_stride"), payload.get("seek_offsets")
+    if type(stride) is not int or stride <= 0 or not isinstance(offsets, list) or len(offsets) != len(shards):
+        raise ValueError(
+            "Shard index seek_stride must be a positive integer and seek_offsets one list per shard; re-pack the split."
+        )
+    if shards and not samples_per_shard:
+        raise ValueError("Shard index records seek_offsets without samples_per_shard; re-pack the split.")
+    for name, count, anchors in zip(shards, samples_per_shard, offsets):
+        expected = -(-count // stride)
+        if not (
+            isinstance(anchors, list)
+            and len(anchors) == expected
+            and all(type(offset) is int and offset % TAR_BLOCK_BYTES == 0 for offset in anchors)
+            and anchors[0] == 0
+            and all(earlier < later for earlier, later in zip(anchors, anchors[1:]))
+        ):
+            raise ValueError(
+                f"Shard index seek_offsets for {name} must be {expected} increasing {TAR_BLOCK_BYTES}-byte-aligned "
+                "integers starting at 0; re-pack the split."
+            )
+    return stride, tuple(tuple(anchors) for anchors in offsets)
+
+
 @dataclass(frozen=True)
 class ShardIndex:
     """Everything a reader needs about one packed split without opening a shard.
@@ -210,6 +275,11 @@ class ShardIndex:
             size, not sample count, so this can vary widely between shards of the same split; an empty tuple means
             the index predates this field (or was built without it), and readers fall back to assuming a uniform
             split.
+        seek_stride: Samples between consecutive seek points of a shard, or ``0`` when the index records none.
+        seek_offsets: Per shard, aligned with *shards*, the byte offset of the first member header of samples
+            ``0``, ``seek_stride``, ``2 * seek_stride``, ... — every seek point is a tar block boundary where a
+            reader can start parsing the archive mid-shard. Empty when the index records none (every pack written
+            before seek points existed); :meth:`seek_point` then directs readers to the start of the shard.
     """
 
     split: str
@@ -219,19 +289,24 @@ class ShardIndex:
     annotated_category_ids: tuple[int, ...]
     category_ids: CategoryIdPolicy
     samples_per_shard: tuple[int, ...] = ()
+    seek_stride: int = 0
+    seek_offsets: tuple[tuple[int, ...], ...] = ()
 
     def to_json(self) -> dict[str, Any]:
         """Return the JSON-serialisable form written to disk.
 
         Returns:
-            Mapping stamped with :data:`INDEX_VERSION`.
+            Mapping stamped with :data:`INDEX_VERSION`. ``seek_stride`` and ``seek_offsets`` are written only when
+            the index records seek points, so an index without them serialises exactly as before they existed.
 
         Examples:
             >>> index = ShardIndex("val", ("val-000000.tar",), 1, ({"id": 1, "name": "a"},), (1,), "remap", (1,))
-            >>> index.to_json()["num_samples"]
-            1
+            >>> index.to_json()["num_samples"], "seek_offsets" in index.to_json()
+            (1, False)
+            >>> ShardIndex("val", ("val-000000.tar",), 1, (), (), "remap", (1,), 64, ((0,),)).to_json()["seek_offsets"]
+            [[0]]
         """
-        return {
+        payload: dict[str, Any] = {
             "version": INDEX_VERSION,
             "split": self.split,
             "shards": list(self.shards),
@@ -241,6 +316,10 @@ class ShardIndex:
             "category_ids": self.category_ids,
             "samples_per_shard": list(self.samples_per_shard),
         }
+        if self.seek_stride:
+            payload["seek_stride"] = self.seek_stride
+            payload["seek_offsets"] = [list(anchors) for anchors in self.seek_offsets]
+        return payload
 
     @classmethod
     def from_json(cls, payload: dict[str, Any]) -> ShardIndex:
@@ -253,7 +332,10 @@ class ShardIndex:
             The reconstructed index.
 
         Raises:
-            ValueError: If the index was written by an incompatible schema version.
+            ValueError: If the index was written by an incompatible schema version, declares an unknown category
+                policy, records per-shard sample counts that do not match its shard list or total (see
+                :func:`_validate_samples_per_shard`), or records malformed seek points (see
+                :func:`_parse_seek_points`).
 
         Examples:
             >>> payload = {
@@ -272,15 +354,46 @@ class ShardIndex:
         policy = payload.get("category_ids", "remap")
         if policy not in ("remap", "raw"):
             raise ValueError(f"Shard index declares unknown category_ids policy {policy!r}; expected 'remap' or 'raw'.")
+        shards = tuple(str(shard) for shard in payload["shards"])
+        num_samples = int(payload["num_samples"])
+        samples_per_shard = tuple(int(count) for count in payload.get("samples_per_shard", ()))
+        _validate_samples_per_shard(samples_per_shard, shards, num_samples)
+        seek_stride, seek_offsets = _parse_seek_points(payload, shards, samples_per_shard)
         return cls(
             split=str(payload["split"]),
-            shards=tuple(str(shard) for shard in payload["shards"]),
-            num_samples=int(payload["num_samples"]),
+            shards=shards,
+            num_samples=num_samples,
             categories=tuple(payload.get("categories", ())),
             annotated_category_ids=tuple(int(cid) for cid in payload.get("annotated_category_ids", ())),
             category_ids=policy,
-            samples_per_shard=tuple(int(count) for count in payload.get("samples_per_shard", ())),
+            samples_per_shard=samples_per_shard,
+            seek_stride=seek_stride,
+            seek_offsets=seek_offsets,
         )
+
+    def seek_point(self, shard: int, start: int) -> tuple[int, int]:
+        """Return the last seek point of shard *shard* at or before its shard-local sample *start*.
+
+        Args:
+            shard: Position of the shard in :attr:`shards`.
+            start: Shard-local ordinal of the first sample wanted.
+
+        Returns:
+            ``(ordinal, byte_offset)`` of the sample whose image header starts at ``byte_offset``; ``(0, 0)``, the
+            start of the shard, when the index records no seek points.
+
+        Examples:
+            >>> index = ShardIndex("t", ("t-0.tar", "t-1.tar"), 130, (), (), "remap", (100, 30), 64, ((0, 4096), (0,)))
+            >>> index.seek_point(0, 63), index.seek_point(0, 64), index.seek_point(0, 99), index.seek_point(1, 5)
+            ((0, 0), (64, 4096), (64, 4096), (0, 0))
+            >>> ShardIndex("t", ("t-0.tar",), 3, (), (), "remap", (3,)).seek_point(0, 2)
+            (0, 0)
+        """
+        if not self.seek_stride:
+            return 0, 0
+        anchors = self.seek_offsets[shard]
+        position = min(start // self.seek_stride, len(anchors) - 1)
+        return position * self.seek_stride, anchors[position]
 
     def cat2label(self) -> dict[int, int] | None:
         """Return the ``category_id`` to label-index mapping implied by this index.

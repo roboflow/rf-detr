@@ -249,6 +249,41 @@ class TestCLIEntrypoint:
         assert result.returncode == 0
         assert "rfdetr" in result.stdout.lower() or "rfdetr" in result.stderr.lower()
 
+    @pytest.mark.parametrize(
+        ("missing", "argument"),
+        [
+            ("pytorch_lightning", "--help"),
+            ("pytorch_lightning", "-h"),
+            ("pytorch_lightning", "fit"),
+            ("jsonargparse", "--help"),
+        ],
+    )
+    def test_without_training_cli(self, missing: str, argument: str) -> None:
+        """Show setup instructions when either extra is missing and fail only when asked to train."""
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import runpy, sys; sys.modules[sys.argv.pop(1)] = None; "
+                "runpy.run_module('rfdetr', run_name='__main__')",
+                missing,
+                argument,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+
+        assert "Traceback" not in result.stderr
+        if argument == "fit":
+            assert result.returncode != 0
+            assert "rfdetr[train,cli]" in result.stderr
+        else:
+            assert result.returncode == 0, result.stderr
+            assert "rfdetr[train,cli]" in result.stdout
+            assert "fit" in result.stdout
+
     def test_main_is_callable(self) -> None:
         """The `rfdetr.cli` module is importable and exposes a callable `main`."""
         mod = importlib.import_module("rfdetr.cli")

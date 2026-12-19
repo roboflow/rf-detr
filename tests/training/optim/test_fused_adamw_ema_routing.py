@@ -13,15 +13,17 @@ from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, PropertyMock
 
 import pytest
 import torch
 from pytest_mock import MockerFixture
 from pytorch_lightning import strategies as lightning_strategies
+from pytorch_lightning.plugins.precision import MixedPrecision
 from torch import nn
 
 from rfdetr.training import module_model
+from rfdetr.training.full_step_graph import FullStepGraph
 from rfdetr.training.fused_adamw_ema import LIBDEVICE_FUNCTIONS, UNSUPPORTED_ADAMW_OPTIONS, FusedAdamWEMA
 from rfdetr.training.module_model import RFDETRModelModule
 from tests.training.helpers import _base_train_config, _build_module
@@ -293,6 +295,23 @@ class TestFusedAdamWEMARouting:
 
         module.train_config.optimizer_kwargs = {option: False}
         assert module._use_fused_adamw_ema is True
+
+    @pytest.mark.usefixtures("cuda_kernel_runtime")
+    def test_multiscale_full_step_fallback_retains_combined_optimizer(
+        self, mocker: MockerFixture, tmp_path: Path
+    ) -> None:
+        """Requesting a full-step graph with multi-scale BF16 training still builds the eligible combined optimizer."""
+        module, param_dicts = _eligible_module(tmp_path, devices=1, multi_scale=True)
+        module.model_config.full_step_cuda_graph = True
+        module.trainer.world_size = module.trainer.accumulate_grad_batches = 1
+        module.trainer.strategy = lightning_strategies.SingleDeviceStrategy(device="cpu")
+        module.trainer.precision_plugin = MixedPrecision("bf16-mixed", device="cpu")
+        mocker.patch.object(type(module), "device", new_callable=PropertyMock, return_value=torch.device("cuda"))
+        mocker.patch.object(FullStepGraph, "backend_available", return_value=True)
+        mocker.patch.object(torch, "are_deterministic_algorithms_enabled", return_value=False)
+        mocker.patch("rfdetr.training.module_model.get_param_dict", return_value=param_dicts)
+        assert "fixed resolution" in module._full_step_unsupported_reason()
+        assert isinstance(module.configure_optimizers()["optimizer"], FusedAdamWEMA)
 
     @pytest.mark.usefixtures("cuda_kernel_runtime")
     @pytest.mark.parametrize("option", ["amsgrad", "maximize"])

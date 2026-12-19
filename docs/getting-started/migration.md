@@ -302,7 +302,7 @@ pip install "torch-hungarian>=0.1.0,<0.2.0"
 
 ## Upgrade 1.11 → 1.12
 
-For new image-prediction integrations, use the shared [`RFDETRInference`](../learn/inference.md) API with a live native model, checkpoint, or supported full export. It returns decoded Supervision results and handles preprocessing; keep format-specific session APIs for raw-runtime workflows.
+For new image-prediction integrations, use the shared [`RFDETRInference`](../learn/inference/index.md) API with a live native model, checkpoint, or supported full export. It returns decoded Supervision results and handles preprocessing; keep format-specific session APIs for raw-runtime workflows.
 
 ### Breaking changes { #breaking-changes-1-12 }
 

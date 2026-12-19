@@ -9,13 +9,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+import torch
 from numpy.typing import NDArray
 from supervision import BoxAnnotator, Color, Detections, LabelAnnotator, MaskAnnotator
 from torch import Tensor
 from torch.utils.data import DataLoader
 
-from rfdetr.datasets._aug_utils import cycle_channel_stats
-from rfdetr.datasets.kornia_transforms import IMAGENET_MEAN, IMAGENET_STD
+from rfdetr.datasets._aug_utils import IMAGENET_MEAN, IMAGENET_STD, cycle_channel_stats
 from rfdetr.utilities.box_ops import box_cxcywh_to_xyxy
 from rfdetr.utilities.logger import get_logger
 from rfdetr.visualize.training import _ensure_headless_backend
@@ -33,7 +33,7 @@ def denormalize_for_display(image: Tensor) -> NDArray[np.uint8]:
     single channel is shown as gray.
 
     Args:
-        image: Normalized image tensor of shape ``(C, H, W)``.
+        image: Normalized float or raw uint8 image tensor of shape ``(C, H, W)``.
 
     Returns:
         ``(H, W, 3)`` uint8 pixels.
@@ -44,11 +44,14 @@ def denormalize_for_display(image: Tensor) -> NDArray[np.uint8]:
         (2, 5, 3)
     """
     channels = image.shape[0]
-    mean = image.new_tensor(cycle_channel_stats(IMAGENET_MEAN, channels)).view(-1, 1, 1)
-    std = image.new_tensor(cycle_channel_stats(IMAGENET_STD, channels)).view(-1, 1, 1)
-    pixels = (image * std + mean).clamp(0.0, 1.0)
+    if image.dtype == torch.uint8:
+        pixels = image
+    else:
+        mean = image.new_tensor(cycle_channel_stats(IMAGENET_MEAN, channels)).view(-1, 1, 1)
+        std = image.new_tensor(cycle_channel_stats(IMAGENET_STD, channels)).view(-1, 1, 1)
+        pixels = (image * std + mean).clamp(0.0, 1.0).mul(255).to(torch.uint8)
     pixels = pixels[:3] if channels >= 3 else pixels[:1].expand(3, -1, -1)
-    return np.ascontiguousarray((pixels.detach().cpu().numpy().transpose(1, 2, 0) * 255).astype(np.uint8))
+    return np.ascontiguousarray(pixels.detach().cpu().numpy().transpose(1, 2, 0))
 
 
 class DatasetGridSaver:
@@ -138,7 +141,7 @@ class DatasetGridSaver:
         """De-normalize a single image tensor, annotate it with masks, boxes, and labels, and plot it on ``ax``.
 
         Args:
-            single_image: Normalized image tensor of shape ``(C, H, W)``.
+            single_image: Normalized float or raw uint8 image tensor of shape ``(C, H, W)``.
             single_target: Target dict with keys ``'size'``, ``'boxes'`` (cx,cy,wh normalized), ``'labels'``, and
                 optionally ``'masks'``.
             ax: Matplotlib axis to plot the annotated image on.
