@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import tomllib
 import warnings
 from collections.abc import Callable
 from pathlib import Path
@@ -209,11 +210,6 @@ class TestTrainExtraIsMinimal:
 
     def test_train_extra_does_not_include_albumentations_or_kornia(self) -> None:
         """The train extra remains minimal; augmentation libraries are separate extras."""
-        try:
-            import tomllib
-        except ModuleNotFoundError:
-            import tomli as tomllib
-
         toml_path = Path(__file__).parents[2] / "pyproject.toml"
         with open(toml_path, "rb") as f:
             data = tomllib.load(f)

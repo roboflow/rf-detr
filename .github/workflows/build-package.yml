@@ -9,7 +9,7 @@ on:
       python-version:
         required: false
         type: string
-        default: "3.10"
+        default: "3.11"
 
 jobs:
   build:
