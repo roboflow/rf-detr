@@ -45,8 +45,8 @@ keywords = [
 dependencies = [
     "requests",                        # weight download from remote URLs
     "numpy",                           # array conversion throughout inference, evaluation, export, and visualization
-    "torch>=2.2.0",                    # core tensor ops and model forward pass
-    "torchvision>=0.17.0",             # image transforms and ops (aligned with torch>=2.2.0)
+    "torch>=2.5.0",                    # core tensor ops and model forward pass; 2.5 adds torch.serialization.safe_globals, which checkpoint loading uses
+    "torchvision>=0.20.0",             # image transforms and ops (aligned with torch>=2.5.0)
     "tqdm",                            # progress bars during weight download
     "pydantic>=2.0,<3",               # ModelConfig / TrainConfig validation
     "supervision>=0.34.0",       # inference output (Detections, Masks)

@@ -349,3 +349,31 @@ class TestImportPaths:
         assert "ModelContext" in names, "ModelContext missing from dir(rfdetr.detr)"
         assert "RFDETRLarge" in names, "RFDETRLarge missing from dir(rfdetr.detr)"
         assert "RFDETRBase" in names, "RFDETRBase missing from dir(rfdetr.detr)"
+
+
+class TestCoreTorchFloor:
+    """The core ``torch`` requirement admits only versions that have the APIs RF-DETR calls unconditionally."""
+
+    def test_torch_floor_has_scoped_safe_globals(self) -> None:
+        """``_safe_torch_load`` calls ``torch.serialization.safe_globals``, which PyTorch added in 2.5.
+
+        With a lower floor, an installer can pick an older PyTorch (the only choice on Intel macOS, whose last wheel is
+        2.2.2), and loading any pretrained model then raises ``AttributeError`` instead of failing at install time.
+        """
+        from packaging.requirements import Requirement
+        from packaging.version import Version
+
+        try:
+            import tomllib
+        except ModuleNotFoundError:
+            import tomli as tomllib
+
+        toml_path = Path(__file__).parents[2] / "pyproject.toml"
+        with open(toml_path, "rb") as f:
+            dependencies = tomllib.load(f)["project"]["dependencies"]
+
+        torch_requirement = next(Requirement(dep) for dep in dependencies if Requirement(dep).name == "torch")
+        floors = [Version(spec.version) for spec in torch_requirement.specifier if spec.operator == ">="]
+
+        assert floors, f"core torch requirement {torch_requirement} declares no lower bound"
+        assert max(floors) >= Version("2.5"), f"core torch requirement {torch_requirement} admits PyTorch below 2.5"
