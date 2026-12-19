@@ -186,9 +186,34 @@ Median time of one `predict` call in milliseconds, 64 images, 10 warm-up and 50 
 | Large  | 1               | 21.3       | 118.0            | 180.0            |
 | Large  | 8               | 116.1      | 865.3            | 1388.4           |
 
-- **Not measured on the L4:** mask AP for `RFDETRSegMedium` and memory at the 2.0 canvas (the Colab runtime hung twice before either finished). `RFDETRSegNano` mask AP over folds 1 to 4 was 41.31 plain, 41.90 for four shifts, 43.28 for the old default and 43.77 for the new default.
+Peak CUDA memory allocated during one `predict` call, from `torch.cuda.max_memory_allocated` after a warm-up call, 64-image pool, threshold 0.5. It includes the resident model weights:
 
-Hardware: NVIDIA L4 (Colab) | `rfdetr` 1.13.2 from commit `e04dc38dc` | PyTorch 2.14.1+cu130 | supervision 0.34.0 | faster-coco-eval 1.8.1 | Python not recorded | runs between 2026-12-18 17:46 and 22:57 UTC, resumed after the Colab runtime was reclaimed, so the sizes ran on different L4 instances | the Small plain latency was measured twice (18.7 and 19.4 ms at 1 image, 54.0 and 56.4 ms at 8) and the first run is shown. Large ran later, starting 2026-12-19 08:42 UTC, on another L4 from commit `c232b9a2d` (this branch merged with develop) with supervision 0.34.1 and Python 3.13.18.
+| Model  | Images per call | plain (MiB) | old default (MiB) | new default (MiB) |
+| ------ | --------------- | ----------- | ----------------- | ----------------- |
+| Nano   | 1               | 149         | 192               | 252               |
+| Nano   | 8               | 312         | 626               | 908               |
+| Small  | 1               | 173         | 247               | 353               |
+| Small  | 8               | 456         | 989               | 1516              |
+| Medium | 1               | 190         | 283               | 421               |
+| Medium | 8               | 550         | 1209              | 1890              |
+| Large  | 1               | 218         | 349               | 541               |
+| Large  | 8               | 752         | 1631              | 2721              |
+
+- **Memory grows with the larger canvas.** At 8 images per call the new default peaks at 3.6 times the plain call on Large (2721 against 752 MiB) and 2.9 times on Nano (908 against 312 MiB), and at 1.7 times the old default on Large (2721 against 1631 MiB). All values fit an L4's 24 GB with a wide margin.
+
+`RFDETRSegMedium` mask AP over folds 1 to 4 of the same split (1000 images each, mean of the four folds), with the gain over plain in AP points and the fold-to-fold standard error of that gain:
+
+| Recipe                            | Views | Mask AP (%) | Gain (AP points) | Fold SE (AP points) | Box AP (%) |
+| --------------------------------- | ----- | ----------- | ---------------- | ------------------- | ---------- |
+| plain                             | 1     | 46.19       | 0                | 0                   | 54.76      |
+| shift 4                           | 4     | 46.45       | +0.25            | 0.07                | 56.54      |
+| `(0.85, 1.25, 1.5)` (old default) | 4     | 47.17       | +0.97            | 0.08                | 57.70      |
+| `(1.5, 2.0)` (new default)        | 3     | 47.24       | +1.05            | 0.12                | 58.62      |
+
+- **On masks the new default is level with the old one.** It leads by 0.07 mask AP, inside the fold standard error, while its box AP leads by 0.92. The mask gain of a zoom recipe (+1.0) is much smaller than its box gain (+3.9).
+- `RFDETRSegNano` mask AP over folds 1 to 4 was 41.31 plain, 41.90 for four shifts, 43.28 for the old default and 43.77 for the new default.
+
+Hardware: NVIDIA L4 (Colab) | `rfdetr` 1.13.2 from commit `e04dc38dc` | PyTorch 2.14.1+cu130 | supervision 0.34.0 | faster-coco-eval 1.8.1 | Python not recorded | runs between 2026-12-18 17:46 and 22:57 UTC, resumed after the Colab runtime was reclaimed, so the sizes ran on different L4 instances | the Small plain latency was measured twice (18.7 and 19.4 ms at 1 image, 54.0 and 56.4 ms at 8) and the first run is shown. Large ran later, starting 2026-12-19 08:42 UTC, on another L4 from commit `c232b9a2d` (this branch merged with develop) with supervision 0.34.1 and Python 3.13.18. The memory rows and the `RFDETRSegMedium` mask rows ran on L4 instances starting 2026-12-19 18:28 and 20:21 UTC (the runtime hung twice earlier, the saved rows were kept and resumed), from commit `a992ac5aa`, with supervision 0.34.1 and Python 3.13.18.
 
 ## Zoom Range: Medium on a T4
 
@@ -253,7 +278,7 @@ RF-DETR already calls `torch.set_float32_matmul_precision("high")` on import. Co
 - Behavior on a CPU, where views are not batched, and on a GPU other than the RTX PRO 6000.
 - Latency with the current fusion, and its AP outside the [fusion comparison](#fusion-comparison), which covers three recipes of 2 and 4 views on Nano and Seg Nano. The other figures come from an earlier fusion, which matched each detection against the highest-scoring member of a group.
 - Zoom and shift + zoom recipes for XLarge and 2XLarge, and mask AP for segmentation sizes other than Nano and Medium.
-- The default recipe `(1.5, 2.0)` for every size except Medium, mask AP for zoom scales above 1.5, scales above 2.0, and its latency at one image per call.
+- The default recipe `(1.5, 2.0)` for Atto, Femto, Pico, XLarge and 2XLarge, mask AP for zoom scales above 1.5 on segmentation sizes other than Nano and Medium, and scales above 2.0.
 - A comparison with the sequential shift implementation that `develop` had before batching, and a padded zero-offset control that separates the effect of the larger canvas from the effect of the shift.
 - Accuracy on fine-tuned datasets. All AP numbers are the pretrained COCO checkpoints on COCO val2017.
 
