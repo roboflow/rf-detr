@@ -45,9 +45,9 @@ ZOOM_MAX = 2.0
 
 # The zoom views of ``TTAConfig()``: the plain image plus these two scales, three views. On 2500 COCO val2017 images
 # RF-DETR Medium gained 3.75 box AP over the plain prediction with them, against 2.72 for the earlier recipe
-# (0.85, 1.25, 1.5) and 3.68 for (1.25, 1.5, 1.75). On an L4 it also beat that recipe on Nano, Small and Medium. Larger
-# zooms run on larger canvases, so a call takes 1.3 to 1.5 times as long as the four-view recipe it replaces, except
-# Nano at one image, where the two are equal. Large was not measured.
+# (0.85, 1.25, 1.5) and 3.68 for (1.25, 1.5, 1.75). On an L4 it also beat that recipe on Nano, Small, Medium and Large.
+# Larger zooms run on larger canvases, so a call takes 1.3 to 1.6 times as long as the four-view recipe it replaces,
+# except Nano at one image, where the two are equal.
 DEFAULT_ZOOM = (1.5, 2.0)
 
 

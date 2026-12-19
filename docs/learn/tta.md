@@ -159,19 +159,19 @@ The extended run swept Medium with shift views only, so the Medium zoom cells co
 
 ## Zoom Range Across Sizes on an L4
 
-The same zoom recipes, scored on the full 5000 COCO val2017 images in 5 interleaved folds at threshold 0.001 with one shift, for RF-DETR Nano, Small and Medium. Each cell is box AP in percent, with the gain over the plain prediction in AP points in brackets. The old default is the recipe that was the default through 1.13.2.
+The same zoom recipes, scored on the full 5000 COCO val2017 images in 5 interleaved folds at threshold 0.001 with one shift, for RF-DETR Nano, Small, Medium and Large. Each cell is box AP in percent, with the gain over the plain prediction in AP points in brackets. The old default is the recipe that was the default through 1.13.2. Large was scored with three recipes only (a dash marks a recipe not run).
 
-| Recipe                            | Views | Nano (AP points gain) | Small (AP points gain) | Medium (AP points gain) |
-| --------------------------------- | ----- | --------------------- | ---------------------- | ----------------------- |
-| plain                             | 1     | 48.03                 | 52.81                  | 54.67                   |
-| `(0.85, 1.25, 1.5)` (old default) | 4     | 52.02 (+3.99)         | 55.91 (+3.10)          | 57.29 (+2.62)           |
-| `(1.5,)`                          | 2     | 51.75 (+3.72)         | 55.82 (+3.01)          | 57.21 (+2.54)           |
-| `(2.0,)`                          | 2     | 52.30 (+4.27)         | 56.51 (+3.70)          | 57.82 (+3.15)           |
-| `(1.25, 1.5)`                     | 3     | 52.42 (+4.39)         | 56.29 (+3.48)          | 57.59 (+2.91)           |
-| `(1.5, 2.0)` (new default)        | 3     | **53.22 (+5.19)**     | **57.07 (+4.26)**      | **58.32 (+3.65)**       |
+| Recipe                            | Views | Nano (AP points gain) | Small (AP points gain) | Medium (AP points gain) | Large (AP points gain) |
+| --------------------------------- | ----- | --------------------- | ---------------------- | ----------------------- | ---------------------- |
+| plain                             | 1     | 48.03                 | 52.81                  | 54.67                   | 56.56                  |
+| `(0.85, 1.25, 1.5)` (old default) | 4     | 52.02 (+3.99)         | 55.91 (+3.10)          | 57.29 (+2.62)           | 58.49 (+1.94)          |
+| `(1.5,)`                          | 2     | 51.75 (+3.72)         | 55.82 (+3.01)          | 57.21 (+2.54)           | -                      |
+| `(2.0,)`                          | 2     | 52.30 (+4.27)         | 56.51 (+3.70)          | 57.82 (+3.15)           | -                      |
+| `(1.25, 1.5)`                     | 3     | 52.42 (+4.39)         | 56.29 (+3.48)          | 57.59 (+2.91)           | -                      |
+| `(1.5, 2.0)` (new default)        | 3     | **53.22 (+5.19)**     | **57.07 (+4.26)**      | **58.32 (+3.65)**       | **59.10 (+2.54)**      |
 
-- **The new default is best on all three sizes:** it beats the old default by +1.20 (Nano), +1.16 (Small) and +1.03 (Medium) box AP with one view fewer. The fold-to-fold standard error of each gain over plain is 0.07 to 0.18 AP points.
-- **It costs more time per call.** A larger zoom runs on a larger canvas, so one call takes 1.3 to 1.5 times as long as the old default everywhere except Nano at 1 image, where the two are equal.
+- **The new default is best on every size:** it beats the old default by +1.20 (Nano), +1.16 (Small), +1.03 (Medium) and +0.61 (Large) box AP with one view fewer. The fold-to-fold standard error of each gain over plain is 0.06 to 0.18 AP points.
+- **It costs more time per call.** A larger zoom runs on a larger canvas, so one call takes 1.3 to 1.6 times as long as the old default everywhere except Nano at 1 image, where the two are equal.
 
 Median time of one `predict` call in milliseconds, 64 images, 10 warm-up and 50 timed calls, threshold 0.5:
 
@@ -183,10 +183,12 @@ Median time of one `predict` call in milliseconds, 64 images, 10 warm-up and 50 
 | Small  | 8               | 54.0       | 362.0            | 559.3            |
 | Medium | 1               | 20.6       | 79.4             | 110.7            |
 | Medium | 8               | 75.3       | 518.8            | 766.6            |
+| Large  | 1               | 21.3       | 118.0            | 180.0            |
+| Large  | 8               | 116.1      | 865.3            | 1388.4           |
 
-- **Not measured on the L4:** RF-DETR Large, mask AP for `RFDETRSegMedium`, and memory at the 2.0 canvas. `RFDETRSegNano` mask AP over folds 1 to 4 was 41.31 plain, 41.90 for four shifts, 43.28 for the old default and 43.77 for the new default.
+- **Not measured on the L4:** mask AP for `RFDETRSegMedium` and memory at the 2.0 canvas (the Colab runtime hung twice before either finished). `RFDETRSegNano` mask AP over folds 1 to 4 was 41.31 plain, 41.90 for four shifts, 43.28 for the old default and 43.77 for the new default.
 
-Hardware: NVIDIA L4 (Colab) | `rfdetr` 1.13.2 from commit `e04dc38dc` | PyTorch 2.14.1+cu130 | supervision 0.34.0 | faster-coco-eval 1.8.1 | Python not recorded | runs between 2026-12-18 17:46 and 22:57 UTC, resumed after the Colab runtime was reclaimed, so the sizes ran on different L4 instances | the Small plain latency was measured twice (18.7 and 19.4 ms at 1 image, 54.0 and 56.4 ms at 8) and the first run is shown.
+Hardware: NVIDIA L4 (Colab) | `rfdetr` 1.13.2 from commit `e04dc38dc` | PyTorch 2.14.1+cu130 | supervision 0.34.0 | faster-coco-eval 1.8.1 | Python not recorded | runs between 2026-12-18 17:46 and 22:57 UTC, resumed after the Colab runtime was reclaimed, so the sizes ran on different L4 instances | the Small plain latency was measured twice (18.7 and 19.4 ms at 1 image, 54.0 and 56.4 ms at 8) and the first run is shown. Large ran later, starting 2026-12-19 08:42 UTC, on another L4 from commit `c232b9a2d` (this branch merged with develop) with supervision 0.34.1 and Python 3.13.18.
 
 ## Zoom Range: Medium on a T4
 
@@ -240,7 +242,7 @@ RF-DETR already calls `torch.set_float32_matmul_precision("high")` on import. Co
 ## Conclusions and Suggestions
 
 - **Use TTA when the model size is fixed.** Offline labeling, evaluation, a model already at the largest size, or a case where a score that swings across the threshold is the problem. For a latency-limited service, a larger model gives more AP for the same time.
-- **Start with `TTAConfig()`.** On an L4 it added 5.19 (Nano), 4.26 (Small) and 3.65 (Medium) points over the plain prediction (see [Zoom Range Across Sizes](#zoom-range-across-sizes-on-an-l4)); Large was not measured with it. The earlier four-view recipe `zoom=(0.85, 1.25, 1.5)` added 2.0 to 4.0 points on Nano, Small and Large for 3 to 4 times the latency of one plain call. `TTAConfig(zoom=(1.25,))` is the cheaper step, +1.3 to +2.8 points for 2.1 to 2.3 times the latency.
+- **Start with `TTAConfig()`.** On an L4 it added 5.19 (Nano), 4.26 (Small), 3.65 (Medium) and 2.54 (Large) points over the plain prediction (see [Zoom Range Across Sizes](#zoom-range-across-sizes-on-an-l4)). The earlier four-view recipe `zoom=(0.85, 1.25, 1.5)` added 2.0 to 4.0 points on Nano, Small and Large for 3 to 4 times the latency of one plain call. `TTAConfig(zoom=(1.25,))` is the cheaper step, +1.3 to +2.8 points for 2.1 to 2.3 times the latency.
 - **Measure steadiness at your threshold.** The study reports score spread for detections selected separately by each shift recipe. Measure threshold crossings on matched detections if those crossings affect your use case.
 - **Do not go past four views.** Four shift views give about 84 to 93 percent of the eight-view gain, and eight shift + zoom views are worse than four.
 - **Re-tune the threshold.** Fused scores are lower than single-view ones. Pick `threshold` with TTA on.
