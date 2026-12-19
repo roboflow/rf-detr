@@ -48,7 +48,7 @@ assert hasattr(torch, "_shape_as_tensor"), (
     "Transformer.forward() for the new PyTorch API."
 )
 
-# dynamo kwarg was added in PyTorch 2.1; our minimum is >=2.2.0, so it is always present.
+# dynamo kwarg was added in PyTorch 2.1; our minimum is >=2.5.0, so it is always present.
 # Check via inspect so that a future signature removal surfaces here rather than as a
 # confusing TypeError inside torch.onnx.export.
 _DYNAMO_KWARG: dict[str, bool] = (
