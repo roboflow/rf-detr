@@ -35,6 +35,12 @@ if TYPE_CHECKING:
 # (see ``fuse_views``).
 _SAME_OBJECT_IOU = 0.6
 
+# TODO: remove this workaround once ``supervision`` ends the effect of ``class_id`` on the fused dtype. What: drop the
+#  cast of the ids to this dtype and back, the range check, this constant and the ``Raises`` section of ``fuse_views``,
+#  pass the opt-in argument ``Detections.fuse`` gains in ``supervision`` 0.35 (planned, name not final), raise the
+#  ``supervision`` floor in ``pyproject.toml`` to that release and drop ``test_class_id_beyond_int16_is_rejected``.
+#  Without the opt-in, wait for ``supervision`` 0.37.0, where the effect ends by default. Check the released
+#  ``Detections.fuse`` first: ``int64`` ids must give ``float32`` boxes and scores for ``float32`` views.
 #: Dtype of the class ids while ``fuse_views`` fuses, and the range of ids it accepts (see ``fuse_views``).
 _FUSION_CLASS_ID_DTYPE = np.int16
 
@@ -418,7 +424,8 @@ def fuse_views(
 
     # Until supervision 0.37.0, class ids wider than int16 widen the fused float32 boxes and scores to float64, with a
     # warning; the per-class thresholds are float32, so the scores compared against them must stay float32. Narrowing
-    # the ids avoids both, and later releases ignore the dtype of the ids.
+    # the ids avoids both, and later releases ignore the dtype of the ids. See the TODO at ``_FUSION_CLASS_ID_DTYPE``
+    # for when this goes.
     limits = np.iinfo(_FUSION_CLASS_ID_DTYPE)
     for detections in passes:
         ids = np.asarray(detections.class_id)
