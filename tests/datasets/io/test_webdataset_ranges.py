@@ -1,0 +1,250 @@
+# ------------------------------------------------------------------------
+# RF-DETR
+# Copyright (c) 2025 Roboflow. All Rights Reserved.
+# Licensed under the Apache License, Version 2.0 [see LICENSE for details]
+# ------------------------------------------------------------------------
+"""Tests for packed shard seek points and exact sample-range reads from real packed shards."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import tarfile
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from rfdetr.datasets.webdataset._ranges import iter_shard_range
+from rfdetr.datasets.webdataset.index import SEEK_STRIDE, ShardIndex, index_name, read_shard_index
+from rfdetr.datasets.webdataset.pack import pack_coco_to_shards
+from tests._markers import _requires_webdataset
+
+#: Samples in the shared single-shard pack: seek points at 0, 64 and 128, then a partial stride.
+_COUNT = 150
+
+
+def _image_bytes(position: int) -> bytes:
+    """Return sample *position*'s stand-in image; the packer copies image bytes without decoding them.
+
+    Lengths vary between one and several tar blocks, so seek points do not fall on a regular byte grid.
+
+    Examples:
+        >>> _image_bytes(0), len(_image_bytes(1)), len(_image_bytes(2))
+        (b'image-0000|', 418, 825)
+    """
+    return f"image-{position:04d}|".encode() * (1 + (position * 37) % 80)
+
+
+def _pack_split(root: Path, count: int, max_shard_bytes: int = 100 * 1024 * 1024) -> tuple[Path, ShardIndex]:
+    """Pack *count* stand-in samples under *root*; return the shard directory and the published index.
+
+    Examples:
+        >>> import tempfile
+        >>> from unittest.mock import patch
+        >>> with tempfile.TemporaryDirectory() as tmp, patch("rfdetr.datasets.webdataset.pack.logger.info"):
+        ...     _, packed = _pack_split(Path(tmp), 3)
+        >>> packed.samples_per_shard, packed.seek_stride, packed.seek_offsets
+        ((3,), 64, ((0,),))
+    """
+    image_dir = root / "images"
+    image_dir.mkdir(parents=True)
+    images = []
+    for position in range(count):
+        (image_dir / f"img_{position:04d}.jpg").write_bytes(_image_bytes(position))
+        images.append({"id": 1000 + position, "file_name": f"img_{position:04d}.jpg", "height": 4, "width": 4})
+    annotations = root / "annotations.json"
+    annotations.write_text(json.dumps({"images": images, "annotations": [], "categories": []}), encoding="utf-8")
+    shard_dir = root / "shards"
+    return shard_dir, pack_coco_to_shards(image_dir, annotations, shard_dir, max_shard_bytes=max_shard_bytes)
+
+
+def _header_offset(shard: Path, member: str) -> int:
+    """Return the byte offset of *member*'s tar header in *shard*, as the standard library parses it.
+
+    Examples:
+        >>> import io, tempfile
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     with tarfile.open(Path(tmp) / "s.tar", "w") as tar:
+        ...         for name in ("a", "b"):
+        ...             tar.addfile(tarfile.TarInfo(name), io.BytesIO())
+        ...     _header_offset(Path(tmp) / "s.tar", "b")
+        512
+    """
+    with tarfile.open(shard) as tar:
+        return tar.getmember(member).offset
+
+
+@pytest.fixture(scope="module")
+def single_shard(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, ShardIndex]:
+    """One packed shard of :data:`_COUNT` samples, shared read-only by this module.
+
+    Examples:
+        A pytest fixture, injected by name, so the example is skipped.
+
+        >>> shard, packed = single_shard  # doctest: +SKIP
+    """
+    shard_dir, packed = _pack_split(tmp_path_factory.mktemp("single"), _COUNT)
+    return shard_dir / packed.shards[0], packed
+
+
+def test_seek_points_are_image_header_offsets_in_every_shard(tmp_path: Path) -> None:
+    """Every shard records the real header offset of its own sample 0, 64, 128, ...
+
+    and the index round-trips.
+    """
+    shard_dir, packed = _pack_split(tmp_path, 400, max_shard_bytes=300 * 1024)
+    assert len(packed.shards) > 1 and min(packed.samples_per_shard) > SEEK_STRIDE
+    first_key = 0
+    for name, count, anchors in zip(packed.shards, packed.samples_per_shard, packed.seek_offsets):
+        ordinals = range(0, count, SEEK_STRIDE)
+        assert list(anchors) == [_header_offset(shard_dir / name, f"{first_key + local:08d}.jpg") for local in ordinals]
+        first_key += count
+    assert read_shard_index(shard_dir, "train") == packed
+
+
+def _valid_payload() -> dict[str, Any]:
+    """Return a valid two-shard index payload with seek points, for the malformed cases to mutate.
+
+    Examples:
+        >>> ShardIndex.from_json(_valid_payload()).seek_point(0, 129)
+        (128, 16384)
+    """
+    return {
+        "version": 1,
+        "split": "train",
+        "shards": ["a.tar", "b.tar"],
+        "num_samples": 135,
+        "category_ids": "remap",
+        "samples_per_shard": [130, 5],
+        "seek_stride": 64,
+        "seek_offsets": [[0, 8192, 16384], [0]],
+    }
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        pytest.param({"seek_stride": 0}, id="stride-zero"),
+        pytest.param({"seek_stride": True}, id="stride-bool"),
+        pytest.param({"seek_stride": None}, id="offsets-without-stride"),
+        pytest.param({"seek_offsets": None}, id="stride-without-offsets"),
+        pytest.param({"seek_offsets": [[0, 8192, 16384]]}, id="offsets-for-fewer-shards"),
+        pytest.param({"seek_offsets": [[0, 8192], [0]]}, id="too-few-seek-points"),
+        pytest.param({"seek_offsets": [[512, 8192, 16384], [0]]}, id="sample-zero-not-at-byte-zero"),
+        pytest.param({"seek_offsets": [[0, 16384, 8192], [0]]}, id="not-increasing"),
+        pytest.param({"seek_offsets": [[0, 8000, 16384], [0]]}, id="off-block-boundary"),
+        pytest.param({"seek_offsets": [[0, 8192.0, 16384], [0]]}, id="non-integer"),
+        pytest.param({"samples_per_shard": None}, id="seek-points-without-counts"),
+        pytest.param({"samples_per_shard": [135]}, id="counts-for-fewer-shards"),
+        pytest.param({"samples_per_shard": [135, 0]}, id="empty-shard"),
+        pytest.param({"samples_per_shard": [130, 6]}, id="counts-disagree-with-total"),
+    ],
+)
+def test_malformed_index_metadata_is_rejected(changes: dict[str, Any]) -> None:
+    """Counts and seek points that could misdirect a reader fail when the index is read; ``None`` drops the key."""
+    payload = _valid_payload()
+    for key, value in changes.items():
+        if value is None:
+            del payload[key]
+        else:
+            payload[key] = value
+    with pytest.raises(ValueError, match="re-pack the split"):
+        ShardIndex.from_json(payload)
+
+
+def test_index_without_seek_points_reads_from_shard_start(
+    single_shard: tuple[Path, ShardIndex], tmp_path: Path
+) -> None:
+    """An index published before seek points existed still loads and directs every read to the shard's first byte."""
+    shard, packed = single_shard
+    payload = json.loads((shard.parent / index_name("train")).read_text(encoding="utf-8"))
+    del payload["seek_stride"], payload["seek_offsets"]
+    (tmp_path / index_name("train")).write_text(json.dumps(payload), encoding="utf-8")
+    legacy = read_shard_index(tmp_path, "train")
+    assert legacy.samples_per_shard == packed.samples_per_shard
+    assert legacy.seek_point(0, 140) == (0, 0)
+
+
+@_requires_webdataset
+@pytest.mark.parametrize("from_shard_start", [False, True])
+@pytest.mark.parametrize(("start", "stop"), [(0, _COUNT), (60, 70), (64, 65), (100, 140), (127, 129), (149, 150)])
+def test_range_matches_packed_samples(
+    single_shard: tuple[Path, ShardIndex], start: int, stop: int, from_shard_start: bool
+) -> None:
+    """Keys, image bytes and sidecars match the source, read across seek points or from the shard start."""
+    shard, packed = single_shard
+    seek_point = (0, 0) if from_shard_start else packed.seek_point(0, start)
+    samples = list(iter_shard_range(shard, "file:shard.tar", start, stop, seek_point))
+    assert [sample["__key__"] for sample in samples] == [f"{position:08d}" for position in range(start, stop)]
+    for position, sample in zip(range(start, stop), samples):
+        assert sample["__url__"] == "file:shard.tar"
+        assert sample["jpg"] == _image_bytes(position)
+        assert json.loads(sample["json"])["image_id"] == 1000 + position
+
+
+@_requires_webdataset
+@pytest.mark.parametrize("cut_inside_payload", [False, True])
+def test_truncation_before_range_end_raises(
+    single_shard: tuple[Path, ShardIndex], tmp_path: Path, cut_inside_payload: bool
+) -> None:
+    """A shard cut before the requested range ends raises instead of yielding a shorter range."""
+    shard, packed = single_shard
+    truncated = tmp_path / shard.name
+    shutil.copyfile(shard, truncated)
+    with truncated.open("r+b") as handle:
+        handle.truncate(_header_offset(shard, f"{100:08d}.jpg") + (520 if cut_inside_payload else 0))
+    with pytest.raises(tarfile.ReadError):
+        list(iter_shard_range(truncated, "url", 110, 120, packed.seek_point(0, 110)))
+
+
+@_requires_webdataset
+@pytest.mark.parametrize("consumed", [1, None])
+def test_shard_file_is_closed_after_use(
+    single_shard: tuple[Path, ShardIndex], monkeypatch: pytest.MonkeyPatch, consumed: int | None
+) -> None:
+    """The shard handle is released whether the range is read to the end or abandoned part-way."""
+    shard, packed = single_shard
+    handles: list[Any] = []
+
+    def recording_open(self: Path, *args: Any, **kwargs: Any) -> Any:
+        """Open *self* with the real ``Path.open``, record the handle in ``handles`` and return it.
+
+        Examples:
+            A closure over the enclosing test's ``handles`` and ``real_open``, so the example is skipped.
+
+            >>> recording_open(Path("shard.tar"), "rb")  # doctest: +SKIP
+        """
+        handles.append(real_open(self, *args, **kwargs))
+        return handles[-1]
+
+    real_open = Path.open
+    monkeypatch.setattr(Path, "open", recording_open)
+    samples = iter_shard_range(shard, "url", 60, 70, packed.seek_point(0, 60))
+    if consumed is None:
+        assert len(list(samples)) == 10
+    else:
+        next(samples)
+        samples.close()  # type: ignore[attr-defined]
+    assert len(handles) == 1 and handles[0].closed
+
+
+@_requires_webdataset
+def test_worker_beyond_configured_count_is_refused(
+    single_shard: tuple[Path, ShardIndex], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A worker the epoch was not configured for raises an error naming both worker counts."""
+    from types import SimpleNamespace
+
+    import torch.utils.data
+
+    from rfdetr.datasets.webdataset.load import WebDatasetDetection
+
+    shard, _ = single_shard
+    dataset = WebDatasetDetection(shard.parent, "train", transforms=None)
+    dataset.configure_epoch(samples_per_worker=4, num_workers=1)
+    second_of_two_workers = SimpleNamespace(id=1, num_workers=2, seed=1)
+    monkeypatch.setattr(torch.utils.data, "get_worker_info", lambda: second_of_two_workers)
+
+    with pytest.raises(ValueError, match=r"configured for 1 worker\(s\), but the DataLoader has 2"):
+        list(dataset)
