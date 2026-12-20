@@ -25,6 +25,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `torch>=2.5.0` and `torchvision>=0.20.0` are now required instead of `torch>=2.2.0` and `torchvision>=0.17.0`. Loading any checkpoint that carries an `args` namespace, which includes every pretrained model, calls `torch.serialization.safe_globals`, which PyTorch added in 2.5. On PyTorch 2.2 to 2.4 the install succeeded and model construction then raised `AttributeError: module 'torch.serialization' has no attribute 'safe_globals'`; the installer now refuses that combination instead. PyTorch publishes no Intel macOS wheels after 2.2.2, so RF-DETR no longer installs on Intel Macs.
 
+- The minimum supported Python is now 3.11; `requires-python` is `>=3.11` and Python 3.10 is no longer tested. The `tomli` backport is no longer a dependency of the `tests` and `docs` groups, and `onnxruntime` is no longer capped below 1.24 for older interpreters.
+
 - `pyDeprecate>=0.12,<0.17` is now required, so that RF-DETR can be installed beside supervision releases after 0.32.3, which need `pyDeprecate>=0.14`. If another package pins `pyDeprecate` below 0.12, upgrade it together with RF-DETR. `supervision` releases before 0.30.8 do not accept `pyDeprecate` 0.12, so an installer picks 0.30.8 or later.
 
 - `[train]` requires `torch-hungarian>=0.2.0,<0.3.0` instead of `>=0.1.0,<0.2.0`. The matcher takes index pairs straight from the solver and skips the solver's input checks, which repeat the matcher's own finite-cost check. ([#1798](https://github.com/roboflow/rf-detr/pull/1798))
