@@ -3224,6 +3224,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
+<p>YOLO dataset loading now raises <code>ValueError</code> if the mapping supplying the effective <code>names</code> field declares it twice, or if that class map or one of its merge sources declares the same class key twice. Previously the last value could silently give every annotation with that ID the wrong class name. Intentional YAML merge overrides remain supported, and valid aliased keys retain PyYAML's class order.</p>
+</li>
+<li>
 <p><code>RFDETR.export(format="tensorrt", trt_metadata=True)</code> now checks the <code>.json</code> matching the final engine name and raises <code>FileExistsError</code> before building if an existing file at that path was not written by an RF-DETR TensorRT export. On TensorRT releases before 11 that lack the FP16 builder flag, a non-quantized <code>fp16=True</code> export falls back to FP32. The generated default for that fallback is <code>&lt;name&gt;_fp32.json</code> with portability options off. Portability options add suffixes to generated names, and an explicit <code>output_name</code> overrides the generated name.</p>
 </li>
 <li>

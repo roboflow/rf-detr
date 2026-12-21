@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-18T13:49:26">
+  <meta property="article:modified_time" content="2026-12-21T15:41:01">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-18T13:49:26",
+    "dateModified": "2026-12-21T15:41:01",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4257,7 +4257,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="w">  </span><span class="nt">1</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">dog</span>
 </span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="w">  </span><span class="nt">2</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">bird</span>
 </span></code></pre></div>
-<p>Both formats are supported. Dictionary keys may be integers or quoted numeric strings (for example, <code>"0"</code>). Class IDs must be unique after numeric conversion and form a contiguous range starting at <code>0</code>; names are ordered by numeric ID.</p>
+<p>Both formats are supported. Dictionary keys may be integers or quoted numeric strings (for example, <code>"0"</code>). Declare <code>names</code> once in the mapping that supplies the class list. Repeating a class key in that class map or one of its merge sources (for example, <code>0: cat</code> followed by <code>0: dog</code> in the same mapping) raises <code>ValueError</code>. An explicit class entry can override a YAML merge entry when PyYAML treats the two keys as equal. For example, an explicit integer <code>0</code> overrides an inherited integer <code>0</code>, while a quoted <code>"0"</code> is a distinct YAML key. Class IDs must be unique after numeric conversion and form a contiguous range starting at <code>0</code>; names are ordered by numeric ID.</p>
 </div>
 <div class="admonition warning">
 <p class="admonition-title">Zero-padded numeric keys in the dictionary format</p>
@@ -4618,7 +4618,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 18, 2026 13:49:26 UTC">2026-12-18 13:49:26</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 21, 2026 15:41:01 UTC">2026-12-21 15:41:01</span>
   </span>
 
     
