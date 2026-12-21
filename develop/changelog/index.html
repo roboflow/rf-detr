@@ -3227,6 +3227,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
+<p>Checkpoint loading skips the scoped allow-list retry when the installed PyTorch lacks it. Checkpoints with unsupported metadata can still be loaded with explicit trust through a model constructor or <code>RFDETR.from_checkpoint()</code>. Use PyTorch 2.6.0 or newer for the fix to CVE-2025-32434. The lightweight training-resume metadata read and <code>strip_checkpoint()</code> refuse files that require full pickle.</p>
+</li>
+<li>
 <p>Reject duplicate image, annotation or category IDs in loose-file COCO splits instead of silently overwriting records.</p>
 </li>
 <li>
