@@ -1004,6 +1004,7 @@ class TestAffineShearMatchesAlbumentations:
 
         torch.testing.assert_close(transform.transform_matrix[0, :2, :2], torch.tensor(expected, dtype=torch.float32))
 
+
 @_requires_kornia
 @_requires_albumentations
 class TestColorJitterMatchesAlbumentations:
