@@ -707,9 +707,49 @@ def _make_affine(params: dict[str, Any]) -> Any:
         degrees=params.get("rotate", (0.0, 0.0)),
         translate=translate,
         scale=scale,
-        shear=params.get("shear"),
+        shear=_albumentations_affine_shear(params.get("shear")),
         p=params.get("p", 0.5),
     )
+
+
+def _albumentations_affine_shear(value: Any) -> Any:
+    """Translate shared Affine shear settings and preserve native Kornia inputs.
+
+    Albumentations reads a scalar ``v`` as ``(v, v)``, sorts a pair, and samples each shear axis independently from
+    that range. A per-axis mapping sets ``x`` and ``y`` separately, with a missing axis set to
+    :data:`_ALBUMENTATIONS_AFFINE_MISSING_AXIS`. Kornia reads a scalar or pair as an x-only shear.
+
+    Args:
+        value: The configured ``shear``, or ``None`` for no shear.
+
+    Returns:
+        Four shear bounds in degrees for shared settings. Native bounds and ``None`` pass through to Kornia unchanged.
+
+    Raises:
+        ValueError: If *value* is a mapping with neither an ``x`` nor a ``y`` key, which Albumentations also rejects.
+
+    Examples:
+        >>> _albumentations_affine_shear((-5, 5))
+        (-5.0, 5.0, -5.0, 5.0)
+        >>> _albumentations_affine_shear({"x": (-5, 5), "y": 0})
+        (-5.0, 5.0, 0.0, 0.0)
+    """
+    # Legacy Kornia configurations can supply four flat bounds or two per-axis rows.
+    if isinstance(value, (list, tuple)) and (
+        len(value) == 4 or (len(value) == 2 and isinstance(value[0], (list, tuple, np.ndarray, Tensor)))
+    ):
+        return value
+    if isinstance(value, dict):
+        if "x" not in value and "y" not in value:
+            raise ValueError(f'Affine shear mapping must contain key "x" or key "y"; got {value!r}.')
+        missing = _ALBUMENTATIONS_AFFINE_MISSING_AXIS
+        x_range = _as_range(value.get("x", missing))
+        y_range = _as_range(value.get("y", missing))
+    elif isinstance(value, (numbers.Real, list, tuple)):
+        x_range = y_range = _as_range(value)
+    else:
+        return value
+    return (*sorted(x_range), *sorted(y_range))
 
 
 #: Albumentations ``ShiftScaleRotate`` options with no ``K.RandomAffine`` equivalent.
@@ -1380,7 +1420,7 @@ def build_kornia_pipeline(
                     _pixel_translation_bounds(params["translate_px"]),
                     degrees=params.get("rotate") if params.get("rotate") is not None else (0.0, 0.0),
                     scale=scale,
-                    shear=params.get("shear"),
+                    shear=_albumentations_affine_shear(params.get("shear")),
                     p=params.get("p", 0.5),
                     padding_mode=_pixel_affine_padding_mode(params),
                 )
