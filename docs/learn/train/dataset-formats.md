@@ -110,6 +110,8 @@ Each `_annotations.coco.json` file contains:
 | `area`        | Area of the bounding box                                              |
 | `iscrowd`     | 0 for individual objects, 1 for crowd regions (see below)             |
 
+For loose-file COCO datasets, each record's `id` must be unique within its collection (`images`, `annotations`, or `categories`) in a split. Multiple annotations can reference the same image or category. Category remapping can also make two IDs, such as `1` and `"01"`, refer to the same label. If the loader reports a duplicate, correct the ID in the named collection and file, then update any references to the changed record.
+
 Crowd regions (`iscrowd: 1`) are not training targets. In validation and test mAP, a detection on a crowd region of its class is ignored, as in pycocotools; `val/F1` ignores it only when its IoU with the crowd is at least 0.5 — measured against the crowd box for detection models, and against the crowd mask for segmentation models. This applies to loose-file COCO datasets loaded through the `RFDETRDataModule`; WebDataset shards do not score crowd regions (see [WebDataset Shards](#webdataset-shards-sequential-io) below), and neither does a hand-built `Trainer.validate(model, dataloaders=...)` call with no datamodule attached — both fall back to scoring crowd detections as false positives.
 
 ### Segmentation Annotations
