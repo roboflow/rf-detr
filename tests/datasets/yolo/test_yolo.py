@@ -1179,6 +1179,21 @@ class TestBuildRoboflowFromYoloUltralytics:
 class TestExtractYoloClassNames:
     """Tests for _extract_yolo_class_names with different YAML formats."""
 
+    @pytest.mark.parametrize(
+        "yaml_content, expected_error",
+        [
+            ("[cat, dog]", r"Expected mapping in data file .*data\.yaml.*got list"),
+            ("metadata: {0: cat, 0: dog}", r"Expected 'names' to be a list or dict in .*data\.yaml.*got NoneType"),
+        ],
+    )
+    def test_invalid_yaml_structure_raises(self, tmp_path: Path, yaml_content: str, expected_error: str) -> None:
+        """Duplicate detection must preserve the errors for a non-mapping root and a missing names field."""
+        data_file = tmp_path / "data.yaml"
+        data_file.write_text(yaml_content, encoding="utf-8")
+
+        with pytest.raises(ValueError, match=expected_error):
+            _extract_yolo_class_names(str(data_file))
+
     def test_merge_sequence_preserves_yaml_precedence(self, tmp_path: Path) -> None:
         """Multiple root merge sources select the same classes as the installed YAML loader."""
         data_file = tmp_path / "data.yaml"
