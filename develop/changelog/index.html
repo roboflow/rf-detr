@@ -3193,6 +3193,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="changed">Changed<a class="headerlink" href="#changed" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
+<p><code>torch&gt;=2.5.0</code> and <code>torchvision&gt;=0.20.0</code> are now required instead of <code>torch&gt;=2.2.0</code> and <code>torchvision&gt;=0.17.0</code>. Loading a checkpoint that carries an <code>args</code> namespace uses <code>torch.serialization.safe_globals</code>, which PyTorch added in 2.5. This release's dependency bounds prevent the install from selecting an older PyTorch that lacks the API. PyTorch 2.2.2 was the last release with official Intel macOS wheels, so the standard PyPI install for this RF-DETR release on macOS requires Apple silicon Python.</p>
+</li>
+<li>
 <p>Warn when multiple images in a YOLO split share a nonempty label file, without changing the loaded targets.</p>
 </li>
 <li>

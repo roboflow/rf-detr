@@ -101,8 +101,12 @@ APIs described here may have changed or been removed, so use the <a href="https:
         "operatingSystem": "Linux, macOS, Windows",
         "url": "{{ config.site_url }}",
         "downloadUrl": "https://pypi.org/project/rfdetr/",
+        {% if config.extra.software_version is defined %}
         "softwareVersion": {{ config.extra.software_version | tojson }},
-        "softwareRequirements": "Python >=3.11; torch >=2.2.0; torchvision >=0.17.0",
+        {% endif %}
+        {% if config.extra.software_requirements is defined %}
+        "softwareRequirements": {{ config.extra.software_requirements | tojson }},
+        {% endif %}
         "identifier": [
           {"@type": "PropertyValue", "propertyID": "Python package", "value": "rfdetr"},
           {"@type": "PropertyValue", "propertyID": "GitHub repository", "value": "roboflow/rf-detr"},
