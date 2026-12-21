@@ -1685,7 +1685,9 @@ class TestBuildWebdataset:
             annotation["category_id"] = 9
         eval_annotations.write_text(json.dumps(payload))
         pack_coco_to_shards(eval_images, eval_annotations, shard_dir, split=split, category_ids=category_ids)
-        dataset = build_webdataset(split, self._namespace(shard_dir), 224)
+        with warnings.catch_warnings():
+            warnings.filterwarnings("error", message="COCO category ID")
+            dataset = build_webdataset(split, self._namespace(shard_dir), 224)
         assert dataset.cat2label == expected_mapping
         assert dataset.class_names == expected_names
         assert dataset.index.categories == (_CATEGORIES[1],)
@@ -1710,6 +1712,63 @@ class TestBuildWebdataset:
         dataset = build_webdataset("train", self._namespace(shard_dir, num_channels=1), 224)
         image, _ = next(iter(dataset))
         assert image.shape[0] == 1
+
+    @pytest.mark.parametrize("category_ids", ["raw", "remap"])
+    def test_conflicting_category_names_warn_without_remapping(self, tmp_path: Path, category_ids: str) -> None:
+        """A packed validation split cannot silently redefine a training class, even with raw IDs."""
+        shard_dir = tmp_path / "shards"
+        train = _build_coco_split(tmp_path, count=2)
+        val = _build_coco_split(tmp_path, count=2, subdir="val", categories=[_CATEGORIES[1], {"id": 3, "name": "fox"}])
+        pack_coco_to_shards(*train, shard_dir, split="train", category_ids=category_ids)
+        pack_coco_to_shards(*val, shard_dir, split="val", category_ids=category_ids)
+
+        with pytest.warns(UserWarning, match="category ID 3.*'cat'.*train.*'fox'.*val"):
+            dataset = build_webdataset("val", self._namespace(shard_dir), 224)
+        labels = [int(target["labels"][0]) for _, target in dataset]
+        assert labels == ([3, 9] if category_ids == "raw" else [0, 1])
+
+    @pytest.mark.parametrize("category_ids", ["raw", "remap"])
+    def test_unused_unrepresentable_category_id_preserves_warning(self, tmp_path: Path, category_ids: str) -> None:
+        """An unused out-of-range category ID leaves shard labels and the later conflict warning intact."""
+        shard_dir = tmp_path / "shards"
+        train = _build_coco_split(tmp_path, count=2)
+        val_categories = [{"id": "out-of-range", "name": "unused"}, {"id": 3, "name": "fox"}, _CATEGORIES[1]]
+        val_images, val_annotations = _build_coco_split(tmp_path, count=2, subdir="val", categories=val_categories)
+        val_annotations.write_text(
+            val_annotations.read_text(encoding="utf-8").replace('"out-of-range"', "1e309"), encoding="utf-8"
+        )
+        pack_coco_to_shards(*train, shard_dir, split="train", category_ids=category_ids)
+        pack_coco_to_shards(val_images, val_annotations, shard_dir, split="val", category_ids=category_ids)
+
+        with pytest.warns(UserWarning, match="category ID 3.*'cat'.*'fox'"):
+            dataset = build_webdataset("val", self._namespace(shard_dir), 224)
+
+        assert [int(target["labels"][0]) for _, target in dataset] == ([3, 9] if category_ids == "raw" else [0, 1])
+
+    def test_remapped_warning_skips_parent_and_reports_first_train_class(self, tmp_path: Path) -> None:
+        """A renamed grouping category never consumes the only warning for mapped classes."""
+        shard_dir = tmp_path / "shards"
+        train_categories = [
+            {"id": 0, "name": "animals", "supercategory": ""},
+            {"id": 3, "name": "cat", "supercategory": "animals"},
+            {"id": 9, "name": "dog", "supercategory": "animals"},
+        ]
+        val_categories = [
+            {"id": 0, "name": "pets", "supercategory": ""},
+            {"id": 3, "name": "fox", "supercategory": "pets"},
+            {"id": 9, "name": "wolf", "supercategory": "pets"},
+        ]
+        train = _build_coco_split(tmp_path, count=2, categories=train_categories)
+        val = _build_coco_split(tmp_path, count=2, subdir="val", categories=val_categories)
+        pack_coco_to_shards(*train, shard_dir, split="train", category_ids="remap")
+        pack_coco_to_shards(*val, shard_dir, split="val", category_ids="remap")
+
+        with pytest.warns(UserWarning, match="category ID 3.*'cat'.*'fox'") as recorded:
+            dataset = build_webdataset("val", self._namespace(shard_dir), 224)
+
+        assert dataset.cat2label == {3: 0, 9: 1}
+        assert len([warning for warning in recorded if str(warning.message).startswith("COCO category ID")]) == 1
+        assert [int(target["labels"][0]) for _, target in dataset] == [0, 1]
 
     def test_category_policy_mismatch_between_splits_is_rejected(self, tmp_path: Path) -> None:
         """Train packed raw beside val packed remap would score two different label spaces against each other."""
