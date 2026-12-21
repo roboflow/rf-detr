@@ -3236,6 +3236,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>Resuming training (<code>resume=</code>) at a resolution other than the checkpoint's, an integer or a <code>(height, width)</code> pair, resizes the backbone positional embeddings of the EMA weights the checkpoint carries as well as the live ones, restarts the optimizer state of the resized embeddings, and keeps all other model, EMA and optimizer state. Before, only the live embeddings were resized, and the saved optimizer state of a resized embedding stayed on the checkpoint's grid. When the optimizer state found for the embeddings does not have their saved shape, resume raises a <code>ValueError</code> that names the way out: resume at the checkpoint's resolution, or start a new run from its weights with <code>pretrain_weights=&lt;checkpoint&gt;</code>.</p>
 </li>
 <li>
+<p>The COCO reader raises a <code>ValueError</code> when an annotation's <code>image_id</code> matches no image, instead of silently dropping the annotation. Images with no annotations are still valid.</p>
+</li>
+<li>
 <p>PyTorch 2.16 compatibility: 2.16 removed the public <code>torch.jit.script</code>, <code>torch.jit.trace</code> and <code>torch.jit.freeze</code>, so <code>RFDETR.inference()</code> with the TorchScript or CUDA graph backend raised <code>AttributeError</code>. Tracing and freezing now use the implementations 2.16 keeps in <code>torch.jit</code>'s private modules; the <code>*_loss_jit</code> aliases are the plain eager functions there. OpenVINO export, whose PyTorch frontend calls the removed names itself, gets them back for the length of the conversion.</p>
 </li>
 </ul>
