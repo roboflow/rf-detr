@@ -121,8 +121,8 @@ augment = [
 data = [
     # Streaming tar-shard training input (dataset_file="webdataset"). Only the reader needs it: shards are packed
     # with the standard library's tarfile, so `python -m rfdetr.cli.webdataset` runs without this extra.
-    # Floored at 1.0, the series whose WebDataset(...) signature this integrates against: the loader
-    # passes workersplitter, nodesplitter, empty_check and seed explicitly.
+    # The reader uses WebDataset 1.x pipeline stages for rank and worker splitting, shuffling, tar expansion
+    # and sample grouping. RF-DETR opens local shard paths before handing streams to the tar expander.
     # Integration tested against webdataset==1.0.2; the supported dependency range remains below.
     "webdataset>=1.0,<2",
 ]

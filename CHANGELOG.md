@@ -25,11 +25,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `torch>=2.5.0` and `torchvision>=0.20.0` are now required instead of `torch>=2.2.0` and `torchvision>=0.17.0`. Loading a checkpoint that carries an `args` namespace uses `torch.serialization.safe_globals`, which PyTorch added in 2.5. This release's dependency bounds prevent the install from selecting an older PyTorch that lacks the API. PyTorch 2.2.2 was the last release with official Intel macOS wheels, so the standard PyPI install for this RF-DETR release on macOS requires Apple silicon Python.
 
+- Warn when multiple images in a YOLO split share a nonempty label file, without changing the loaded targets.
+
 - `TTAConfig()` now runs the native-scale view and two zooms, 1.5 and 2.0 (three views), where it ran zooms 0.85, 1.25 and 1.5 (four views), and `TTAConfig.zoom` accepts scales from 0.75 to 2.0 instead of 1.5. On RF-DETR Medium, scored on 2500 COCO val2017 images on a Tesla T4, the new default added 3.75 box AP over the plain prediction against 2.72 for the old one; zooms above 1.5 run on larger canvases, so a call takes longer than the number of views suggests. Only Medium was measured. Pass `zoom=(0.85, 1.25, 1.5)` for the old recipe.
 
 - The minimum supported Python is now 3.11; `requires-python` is `>=3.11` and Python 3.10 is no longer tested. The `tomli` backport is no longer a dependency of the `tests` and `docs` groups, and `onnxruntime` is no longer capped below 1.24 for older interpreters.
 
 - `pyDeprecate>=0.12,<0.17` is now required, so that RF-DETR can be installed beside supervision releases after 0.32.3, which need `pyDeprecate>=0.14`. If another package pins `pyDeprecate` below 0.12, upgrade it together with RF-DETR. `supervision` releases before 0.30.8 do not accept `pyDeprecate` 0.12, so an installer picks 0.30.8 or later.
+
+- When Roboflow COCO and WebDataset detection or segmentation evaluation use the training label space, the loaders warn if a shared category ID has a different name. The warning leaves labels unchanged, and evaluation splits can omit or reorder categories. Roboflow COCO falls back to split-local labels when it cannot read the training annotations.
 
 - `[train]` requires `torch-hungarian>=0.2.0,<0.5.0` instead of `>=0.1.0,<0.2.0`. The matcher takes index pairs straight from the solver and skips the solver's input checks, which repeat the matcher's own finite-cost check. ([#1798](https://github.com/roboflow/rf-detr/pull/1798))
 
@@ -50,6 +54,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Checkpoint loading skips the scoped allow-list retry when the installed PyTorch lacks it. Checkpoints with unsupported metadata can still be loaded with explicit trust through a model constructor or `RFDETR.from_checkpoint()`. Use PyTorch 2.6.0 or newer for the fix to CVE-2025-32434. The lightweight training-resume metadata read and `strip_checkpoint()` refuse files that require full pickle.
+
 - Reject duplicate image, annotation or category IDs in loose-file COCO splits instead of silently overwriting records.
 
 - YOLO dataset loading now raises `ValueError` if the mapping supplying the effective `names` field declares it twice, or if that class map or one of its merge sources declares the same class key twice. Previously the last value could silently give every annotation with that ID the wrong class name. Intentional YAML merge overrides remain supported, and valid aliased keys retain PyYAML's class order.
@@ -61,6 +67,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The COCO reader raises a `ValueError` when an annotation's `image_id` matches no image, instead of silently dropping the annotation. Images with no annotations are still valid.
 
 - PyTorch 2.16 compatibility: 2.16 removed the public `torch.jit.script`, `torch.jit.trace` and `torch.jit.freeze`, so `RFDETR.inference()` with the TorchScript or CUDA graph backend raised `AttributeError`. Tracing and freezing now use the implementations 2.16 keeps in `torch.jit`'s private modules; the `*_loss_jit` aliases are the plain eager functions there. OpenVINO export, whose PyTorch frontend calls the removed names itself, gets them back for the length of the conversion.
+
+- WebDataset reads packed shards from local directories containing `#` or (where supported) `?` without truncating the path. Literal percent escapes in file names stay literal.
+
+- On the Kornia augmentation backend, `Affine` samples both shear angles from the configured scalar or range, including when training combines shear with `translate_px`. A mapping can set the two ranges separately, and existing Kornia per-axis bounds still work. These settings follow Albumentations' angle sampling. Kornia composes the axes in sequence, so the resulting warp can differ from Albumentations' warp when both angles are nonzero.
+
+- `ColorJitter` on the Kornia (GPU) augmentation backend, used by `AUG_AGGRESSIVE`, now uses the same adjustment formulas as Albumentations when the factors and operation order match. Each backend samples its factors and operation order independently. It was built on `K.ColorJiggle`, which adds the brightness factor minus one instead of multiplying by it, scales contrast without the image mean and scales the HSV saturation channel, so `brightness=0.2` shifted every pixel by up to 0.2 rather than scaling it by 0.8 to 1.2. It now uses `K.ColorJitter`, which follows the torchvision formulas Albumentations uses.
 
 ## [1.13.2] — 2026-12-11
 
