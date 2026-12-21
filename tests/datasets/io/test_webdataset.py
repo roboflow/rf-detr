@@ -13,6 +13,7 @@ decorator on the optional ``data`` extra — streaming, sizing and parity agains
 from __future__ import annotations
 
 import json
+import os
 import tarfile
 import types
 import warnings
@@ -60,6 +61,8 @@ _requires_pytorch_lightning = pytest.mark.skipif(
 _requires_matplotlib = pytest.mark.skipif(
     not _IS_MATPLOTLIB_INSTALLED, reason="matplotlib not installed; skip sample grid"
 )
+
+_requires_question_mark_in_filename = pytest.mark.skipif(os.name == "nt", reason="Windows forbids '?' in file names")
 
 _CATEGORIES = [{"id": 3, "name": "cat"}, {"id": 9, "name": "dog"}]
 
@@ -668,7 +671,7 @@ class TestShardPathValidation:
     """A shard index is on-disk JSON, not a trusted value; every shard entry is validated before use.
 
     Covers both consumers that previously joined an index entry onto a directory with no check: opening a shard
-    for reading (:meth:`WebDatasetDetection._shard_urls`) and unlinking a stale shard during republish
+    for reading (:meth:`WebDatasetDetection._shard_paths`) and unlinking a stale shard during republish
     (:func:`pack_coco_to_shards`'s cleanup loop).
     """
 
@@ -691,8 +694,8 @@ class TestShardPathValidation:
             resolve_within(tmp_path, entry)
         assert "resolves outside" in str(exc_info.value)
 
-    def test_shard_urls_rejects_a_malicious_index_entry(self, tmp_path: Path) -> None:
-        """Reading shard URLs rejects an index whose ``shards`` list was tampered with a traversal entry.
+    def test_shard_paths_reject_a_malicious_index_entry(self, tmp_path: Path) -> None:
+        """Reading shard paths rejects an index whose ``shards`` list was tampered with a traversal entry.
 
         A prior implementation joined ``index.shards`` entries onto ``shard_dir`` with no validation, so a
         corrupted index could hand ``webdataset`` a ``file:`` URL to any file the training process can read.
@@ -703,8 +706,16 @@ class TestShardPathValidation:
         (shard_dir / index_name("train")).write_text(json.dumps(payload), encoding="utf-8")
         dataset = WebDatasetDetection(shard_dir, "train", transforms=None)
         with pytest.raises(ValueError) as exc_info:
-            dataset._shard_urls()
+            dataset._shard_paths()
         assert "resolves outside" in str(exc_info.value)
+
+    def test_positive_count_index_without_shards_is_rejected(self, tmp_path: Path) -> None:
+        """A legacy index that claims samples must name at least one shard."""
+        empty_index = ShardIndex("train", (), 2, (), (), "remap")
+        (tmp_path / index_name("train")).write_text(json.dumps(empty_index.to_json()), encoding="utf-8")
+
+        with pytest.raises(ValueError, match="declares 2 samples but lists no shards"):
+            WebDatasetDetection(tmp_path, "train", transforms=None)
 
     @_requires_webdataset
     def test_range_reader_rejects_a_malicious_index_entry(self, tmp_path: Path) -> None:
@@ -779,15 +790,56 @@ class TestWebDatasetDetection:
         """The shard URL path equals the posix form of both Windows and POSIX shard paths."""
         assert urlparse(_shard_url(path)).path == expected
 
-    def test_webdataset_opens_every_shard_url_this_dataset_emits(self, tmp_path: Path) -> None:
-        """Webdataset's own opener streams every emitted shard URL, even from a directory with a space."""
-        from webdataset.cache import StreamingOpen
-
+    def test_opener_reads_every_local_shard(self, tmp_path: Path) -> None:
+        """The local opener streams each shard in order, even from a directory with a space."""
         shard_dir = _pack(tmp_path / "shard dir", count=4)
         dataset = WebDatasetDetection(shard_dir, "train", transforms=None)
-        opener = StreamingOpen()
-        opened = [source["stream"].read() for source in opener(dataset._shard_urls())]
+        opened = [source["stream"].read() for source in load._open_local_shards(iter(dataset._shard_paths()))]
         assert opened == [(shard_dir / name).read_bytes() for name in dataset.index.shards]
+
+    @pytest.mark.parametrize(
+        "directory",
+        ["batch #1", pytest.param("batch?1", marks=_requires_question_mark_in_filename), "batch%231"],
+    )
+    def test_local_shard_path_is_literal(self, tmp_path: Path, directory: str) -> None:
+        """The reader must open the same directory the packer wrote, without URL parsing or unquoting."""
+        shard_dir = _pack(tmp_path / directory, count=4)
+        dataset = WebDatasetDetection(shard_dir, "train", transforms=None)
+        assert [int(target["image_id"]) for _, target in dataset] == [1000, 1001, 1002, 1003]
+
+    @pytest.mark.parametrize("legacy", [False, True])
+    def test_training_quota_with_literal_path(self, tmp_path: Path, legacy: bool) -> None:
+        """Both counted ranges and legacy whole shards respect the quota under a literal path."""
+        folder = _pack(tmp_path / "batch #1", count=4)
+        if legacy:
+            index = read_shard_index(folder, "train")
+            old = ShardIndex(index.split, index.shards, index.num_samples, index.categories, (3, 9), "remap")
+            (folder / index_name("train")).write_text(json.dumps(old.to_json()), encoding="utf-8")
+        dataset = WebDatasetDetection(folder, "train", transforms=None)
+        dataset.configure_epoch(samples_per_worker=2, num_workers=1)
+        assert [int(target["image_id"]) for _, target in dataset] == [1000, 1001]
+
+    def test_boolean_shard_shuffle_matches_hundred_shard_buffer(self, tmp_path: Path) -> None:
+        """A True shuffle setting preserves the same whole-shard order as a buffer of 100."""
+        shard_dir = _pack(tmp_path, count=8)
+        boolean_shuffle = WebDatasetDetection(shard_dir, "train", transforms=None, shard_shuffle=True)
+        explicit_shuffle = WebDatasetDetection(shard_dir, "train", transforms=None, shard_shuffle=100)
+
+        assert [int(target["image_id"]) for _, target in boolean_shuffle] == [
+            int(target["image_id"]) for _, target in explicit_shuffle
+        ]
+
+    def test_legacy_quota_reopens_rank_shards_under_literal_path(self, tmp_path: Path) -> None:
+        """A legacy rank reopens its assigned archives when the quota exceeds one pass."""
+        shard_dir = _pack(tmp_path / "batch #1", count=4)
+        counted = read_shard_index(shard_dir, "train")
+        legacy = ShardIndex(counted.split, counted.shards, counted.num_samples, counted.categories, (3, 9), "remap")
+        (shard_dir / index_name("train")).write_text(json.dumps(legacy.to_json()), encoding="utf-8")
+        dataset = WebDatasetDetection(shard_dir, "train", transforms=None)
+        dataset.configure_distribution(rank=1, world_size=2)
+        dataset.configure_epoch(samples_per_worker=3, num_workers=1)
+
+        assert [int(target["image_id"]) for _, target in dataset] == [1001, 1003, 1001]
 
     def test_every_sample_is_streamed_once(self, tmp_path: Path) -> None:
         """Iterating the dataset yields each packed sample exactly once."""

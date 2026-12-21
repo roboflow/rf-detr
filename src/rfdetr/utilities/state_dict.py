@@ -159,7 +159,7 @@ def strip_checkpoint(
     ``lr_schedulers`` when present so the stripped checkpoint can still be used directly with
     ``trainer.fit(ckpt_path=...)``.
 
-    Overwrites the file atomically so a partial write cannot corrupt it, keeping the permission bits it already had.
+    Uses restricted deserialization. If loading succeeds, it overwrites the file atomically and preserves permissions.
 
     Args:
         checkpoint: Path to the ``.pth`` checkpoint file to strip in place.
@@ -176,18 +176,18 @@ def strip_checkpoint(
         >>> torch.load(path, weights_only=False)["best_total_source"]
         'ema'
     """
-    from pathlib import Path
-
-    import torch
-
     from rfdetr.utilities.io import _safe_torch_load
 
-    # `checkpoint_best_total.pth` is produced by local RF-DETR training and can
-    # contain non-tensor metadata under "args" (e.g. `types.SimpleNamespace`).
-    # PyTorch 2.6 changed `torch.load` default `weights_only=True`, which rejects
-    # these objects. This utility intentionally operates on trusted, locally
-    # produced checkpoints, so trust=True permits the full-pickle fallback.
-    state_dict = _safe_torch_load(Path(checkpoint), trust=True)
+    checkpoint = os.fspath(checkpoint)
+    _write_stripped_checkpoint(checkpoint, _safe_torch_load(checkpoint), extra_metadata)
+
+
+def _write_stripped_checkpoint(
+    checkpoint: str | os.PathLike[str], state_dict: dict[str, Any], extra_metadata: dict[str, Any] | None
+) -> None:
+    """Atomically write the inference and Lightning keys from an already loaded checkpoint."""
+    import torch
+
     new_state_dict = {
         "model": state_dict["model"],
         "args": state_dict["args"],
