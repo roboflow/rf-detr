@@ -26,7 +26,7 @@ Developed by Isaac Robinson, Peter Robicheaux, Matvei Popov, Deva Ramanan (CMU),
 
 ## Install
 
-You can install and use `rfdetr` in a [**Python>=3.10**](https://www.python.org/) environment. For detailed installation instructions, including installing from source, and setting up a local development environment, check out our [install](getting-started/install.md) page.
+You can install and use `rfdetr` in a [**Python>=3.11**](https://www.python.org/) environment. For detailed installation instructions, including installing from source, and setting up a local development environment, check out our [install](getting-started/install.md) page.
 
 !!! example "Installation"
 
@@ -54,37 +54,45 @@ You can install and use `rfdetr` in a [**Python>=3.10**](https://www.python.org/
 
 <div class="grid cards" markdown>
 
-- **Run Detection Models**
+- **Get Started**
 
     ---
 
-    Load and run pre-trained RF-DETR detection models.
+    Pick a pretrained model, install RF-DETR, and learn how the model works.
 
-    [:octicons-arrow-right-24: Tutorial](learn/run/detection.md)
+    [:octicons-arrow-right-24: Pretrained models](learn/pretrained.md)
 
-- **Run Segmentation Models**
-
-    ---
-
-    Load and run pre-trained RF-DETR-Seg segmentation models.
-
-    [:octicons-arrow-right-24: Tutorial](learn/run/segmentation.md)
-
-- **Train Models**
+- **Train**
 
     ---
 
-    Learn how to fine-tune RF-DETR models for detection and segmentation.
+    Fine-tune RF-DETR models for detection, segmentation and keypoints on your own dataset.
 
-    [:octicons-arrow-right-24: Tutorial](learn/train/index.md)
+    [:octicons-arrow-right-24: Fine-tune a model](learn/train/index.md)
 
-- **Export Models**
+- **Predict**
+
+    ---
+
+    Run pre-trained or fine-tuned models on images, video and streams, and see how fast they are.
+
+    [:octicons-arrow-right-24: Inference](learn/inference/index.md)
+
+- **Export**
 
     ---
 
     Export to ONNX, TensorRT, OpenVINO, Core ML, TFLite and more, and run the exports with `RFDETRInference`.
 
-    [:octicons-arrow-right-24: Tutorial](exports/index.md)
+    [:octicons-arrow-right-24: Exporting](exports/index.md)
+
+- **Deploy**
+
+    ---
+
+    Deploy a fine-tuned model to Roboflow for cloud, edge and Jetson inference.
+
+    [:octicons-arrow-right-24: Deploy a model](learn/deploy.md)
 
 </div>
 
@@ -197,7 +205,7 @@ RF-DETR achieves the best accuracy–latency trade-off among real-time object de
 
 **What is the difference between RF-DETR detection and segmentation models?** Detection models (e.g., `RFDETRLarge`) output bounding boxes. Segmentation models (e.g., `RFDETRSegLarge`) additionally output instance masks. Both share the same backbone and training API; segmentation adds a mask head and requires COCO-format segmentation annotations.
 
-**Does RF-DETR support keypoint detection?** RF-DETR Keypoint (Preview) detects 17 body keypoints per person on COCO, achieving 71.8 AP50:95 at 9.7 ms on NVIDIA T4. It is available in the `rfdetr` package as `RFDETRKeypointPreview`. See [Run Keypoint Models](learn/run/keypoints.md) for usage.
+**Does RF-DETR support keypoint detection?** RF-DETR Keypoint (Preview) detects 17 body keypoints per person on COCO, achieving 71.8 AP50:95 at 9.7 ms on NVIDIA T4. It is available in the `rfdetr` package as `RFDETRKeypointPreview`. See [Run Keypoint Models](learn/inference/keypoints.md) for usage.
 
 **Is RF-DETR open source, and can I use it commercially?** Yes. The `rfdetr` package, Nano–Large detection, every segmentation size (Nano–2XLarge) and Keypoint (Preview) are released under the Apache 2.0 license, so they're commercially usable out of the box: you can ship them in closed-source, commercial products, including self-hosted deployments, without paying a license fee or open-sourcing your code. The Atto, Femto, Pico, XLarge and 2XLarge detection models ship in the `rfdetr[plus]` package under the Roboflow Platform Model License (PML 1.0), and RF-DETR NAS models use the same license: commercial use is included when you deploy on Roboflow, and commercial self-hosting requires the Enterprise add-on.
 

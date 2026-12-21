@@ -22,7 +22,7 @@ Install the Roboflow SDK with `pip install "rfdetr[train]"` before deploying you
     ```python
     from rfdetr import RFDETRSmall
 
-    x = RFDETRSmall(pretrain_weights="<path/to/checkpoint.pth>")
+    x = RFDETRSmall(pretrain_weights="<path/to/checkpoint_best_total.pth>")
     x.deploy_to_roboflow(
         workspace="<your-workspace>",
         project_id="<your-project-id>",
@@ -35,7 +35,7 @@ Install the Roboflow SDK with `pip install "rfdetr[train]"` before deploying you
     ```python
     from rfdetr import RFDETRSegSmall
 
-    x = RFDETRSegSmall(pretrain_weights="<path/to/checkpoint.pth>")
+    x = RFDETRSegSmall(pretrain_weights="<path/to/checkpoint_best_total.pth>")
     x.deploy_to_roboflow(
         workspace="<your-workspace>",
         project_id="<your-project-id>",
@@ -61,4 +61,4 @@ predictor = RFDETRInference("<path/to/checkpoint.pth>")
 detections = predictor.predict("https://media.roboflow.com/dog.jpeg", threshold=0.5)
 ```
 
-See [Run Inference](inference.md) for compiled predictors, exported models, and runtime options.
+See [Run Inference](inference/index.md) for compiled predictors, exported models, and runtime options.

@@ -243,7 +243,7 @@ Epoch 11: <selected-metric> = 0.455 (best: 0.455) - counter: 0 (improved)
 Epoch 12: <selected-metric> = 0.454 (best: 0.455) - counter: 1 (no improvement)
 Epoch 13: <selected-metric> = 0.453 (best: 0.455) - counter: 2
 ...
-Epoch 22: <selected-metric> = 0.452 (best: 0.455) - counter: 10 → STOP
+Epoch 21: <selected-metric> = 0.452 (best: 0.455) - counter: 10 → STOP
 ```
 
 ---
@@ -373,7 +373,7 @@ For fine-grained control over strategy, sync batch norm, precision, and other di
 
 ## Custom Augmentations
 
-By default, `augmentation_backend="cpu"` prefers Albumentations. If Albumentations is missing, RF-DETR uses Kornia when installed with CUDA available and torchvision otherwise. When Albumentations is selected and `aug_config` is omitted, RF-DETR uses `AUG_CONFIG`.
+By default, `augmentation_backend="cpu"` prefers Albumentations. If Albumentations is missing, RF-DETR uses Kornia when installed with CUDA available and torchvision otherwise. When Albumentations is selected and `aug_config` is omitted, RF-DETR uses `AUG_CONFIG`. Pass `augmentation_backend="torchvision"` and omit `aug_config` to pin torchvision.
 
 - **CPU:** [Albumentations](https://albumentations.ai/) integration, with access to over 70 image transformations optimized for object detection.
 - **GPU (`augmentation_backend="kornia"` or `"auto"` with CUDA and Kornia installed):** [Kornia](https://kornia.readthedocs.io/) integration, applying augmentations on-batch on the GPU instead of per-sample on CPU workers.
@@ -645,6 +645,21 @@ Scope and cost:
 
 ---
 
+### Full-step CUDA graph
+
+For fixed-resolution detection on one CUDA GPU, `full_step_cuda_graph=True` compiles the detector and IA-BCE loss and replays one complete training update. The graph includes a separate device-side Hungarian assignment for each supervised exit and group, box-count normalization, backward, global-norm clipping, AdamW, and the optional EMA. Lightning continues to own the LR schedule, metrics, evaluation and checkpoints.
+
+```python
+from rfdetr import RFDETRSmall
+
+model = RFDETRSmall(full_step_cuda_graph=True)
+model.train(dataset_dir="./coco", multi_scale=False, grad_accum_steps=1, devices=1)
+```
+
+Use a Linux NVIDIA GPU with compute capability 7.0 or higher, CUDA-enabled PyTorch and Triton. The input grid must match the native positional embedding table. Choose the built-in AdamW, a managed step or cosine LR schedule, and FP32 or native mixed precision. With EMA, choose the standard callback and update every optimizer step. Detection runs with gradient accumulation, distributed strategies, scheduled dropout or drop path, training-set AP, criterion or matcher forward hooks, custom gradient callbacks, or `pad_targets_to` follow the ordinary training path. BF16 capture requires PyTorch 2.5 or newer to preserve eager rounding in the Hungarian costs. Deterministic algorithms require PyTorch 2.9 or newer for capture. A crop or custom loader that supplies a different spatial grid switches the remainder of the fit to ordinary training before that batch is processed. The first batch for a new batch size or target capacity is an ordinary warm-up update. The next batch records and replays its graph. The target buffer grows for unusually crowded images and retains every annotation. Capture storage is released when the fit ends. A CUDA error during graph recording requires restarting the process.
+
+Keep `multi_scale=False` as in the example: it defaults to `"per-batch"`, which never captures. `cuda_graphs=True`, `gradient_checkpointing=True`, `fused_optimizer=False`, gradient clipping by value and optimizer step hooks (on the optimizer or global) also keep a run on the ordinary path. When capture is declined at the start of training, a warning that begins with `Full-step CUDA capture disabled:` gives the reason.
+
 ## Memory Optimization
 
 ### Gradient Checkpointing
@@ -707,7 +722,7 @@ RF-DETR applies built-in augmentations during training:
 - Random cropping
 - Horizontal flipping
 
-The default training backend depends on installed packages and CUDA availability. Color jitter and other advanced transforms are available through the optional Albumentations presets and custom `aug_config` dictionaries.
+The [default backend policy](augmentations.md#augmentation-backend-values) selects an installed backend automatically. Color jitter and other advanced transforms are available through the optional Albumentations presets and custom `aug_config` dictionaries.
 
 ---
 
