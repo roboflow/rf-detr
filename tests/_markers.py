@@ -66,8 +66,7 @@ _requires_native_cuda_bf16 = pytest.mark.skipif(
     reason="Requires native CUDA BF16",
 )
 
-#: ``torch.amp.GradScaler`` is the device-agnostic API added in torch 2.3; on torch 2.2 (the project's own floor)
-#: ``torch.amp`` has no ``GradScaler`` attribute at all, so constructing one unconditionally raises ``AttributeError``.
+#: The device-agnostic ``torch.amp.GradScaler`` API was added in torch 2.3.
 _HAS_DEVICE_AGNOSTIC_GRAD_SCALER = hasattr(torch.amp, "GradScaler")
 
 #: Skip a test node that needs ``torch.amp.GradScaler(device, ...)`` (torch 2.3+).
