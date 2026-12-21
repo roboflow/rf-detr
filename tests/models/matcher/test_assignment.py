@@ -25,7 +25,7 @@ from torch.torch_version import TorchVersion
 
 from rfdetr.models import _assignment
 from rfdetr.models.matcher import HungarianMatcher
-from tests._markers import _requires_cuda
+from tests._markers import _cuda_marks, _requires_cuda
 from tests.models.matcher.helpers import _assert_same_indices, _full_path_indices, _random_detection_batch
 
 #: Skip a test node that needs the Triton assignment kernel. ``torch_linear_assignment`` runs it only on Linux with a
@@ -252,19 +252,23 @@ class TestSolverCompilesKernels:
             pytest.param({"torch_version": "2.3.1"}, False, id="torch-below-2.4"),
             pytest.param({"torch_version": "2.10.0"}, True, id="torch-two-digit-minor"),
             pytest.param({"is_cuda": False}, False, id="host-tensor"),
+            pytest.param({"triton_installed": False}, False, id="no-triton-package"),
         ],
     )
     def test_follows_the_solvers_route_rule(
         self, monkeypatch: pytest.MonkeyPatch, override: dict[str, object], expected: bool
     ) -> None:
-        """A Linux NVIDIA GPU of capability 8.0 on Torch 2.4 compiles kernels; changing any one of those does not."""
+        """A Linux NVIDIA GPU of capability 8.0 on Torch 2.4 with Triton compiles kernels; changing any one of those
+        does not."""
         host = {
             "is_cuda": True,
             "platform": "linux",
             "cuda_build": "12.8",
             "torch_version": "2.4.0",
             "capability": (8, 0),
+            "triton_installed": True,
         } | override
+        monkeypatch.setattr(_assignment, "is_installed", lambda name: host["triton_installed"])
         monkeypatch.setattr(sys, "platform", host["platform"])
         monkeypatch.setattr(torch.version, "cuda", host["cuda_build"])
         monkeypatch.setattr(torch, "__version__", TorchVersion(host["torch_version"]))
@@ -469,6 +473,26 @@ class TestBatchedDetectionMatchingOnCUDA:
 
 class TestBatchedDetectionMatching:
     """Batching final, auxiliary, and encoder detection matchers must preserve every assignment."""
+
+    @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=_cuda_marks)])
+    def test_match_many_never_solves_overflowing_cost(self, mocker: MockerFixture, device: str) -> None:
+        """A cost that overflows to infinity from finite, bounded inputs must reach neither solver.
+
+        ``cost_class=3e38`` passes every input-safety check (they bound only predictions and targets), so only the
+        ``torch.isfinite(cost_matrix)`` flag in ``_match_many`` keeps the overflow from the solver. That guard runs
+        before the choice between the CUDA and host solvers, so the CPU case covers it too. The batched solver runs with
+        ``validate="off"`` and returns unspecified indices on a non-finite cost, so it is replaced, never run.
+        """
+        batched_solver = mocker.patch.object(_assignment, "assign_many_bucketed", side_effect=AssertionError)
+        host_solver = mocker.spy(HungarianMatcher, "_assign_compact_cost_matrix")
+        matcher = HungarianMatcher(cost_class=3e38, cost_bbox=1, cost_giou=1)
+        outputs, targets = _random_detection_batch(seed=58, sizes=[6, 6])
+        outputs = {key: value.to(device) for key, value in outputs.items()}
+        targets = [{key: value.to(device) for key, value in target.items()} for target in targets]
+
+        assert matcher._match_many([outputs, outputs], targets) is None
+        batched_solver.assert_not_called()
+        host_solver.assert_not_called()
 
     def test_match_many_matches_individual_detection_assignments(self) -> None:
         """Three decoder/encoder-like outputs must produce their usual per-image assignments.
