@@ -1827,8 +1827,9 @@ def make_coco_transforms_square_div_64(
 ) -> Compose:
     """Create COCO transforms with square resizing where the output size is divisible by 64.
 
-    This function builds a torchvision-native transform pipeline for COCO images that resizes them to square shapes
-    suitable for models that require spatial dimensions divisible by 64. It supports multi-scale training and optional
+    This function builds a torchvision-native transform pipeline for COCO images that resizes them to exactly the
+    configured square side or ``(height, width)``, without keeping the aspect ratio, for models that require spatial
+    dimensions divisible by their block size. It supports multi-scale training and optional
     random resizing and cropping for the training split. Non-empty custom ``aug_config`` values continue to use the
     optional Albumentations path.
 
@@ -1843,16 +1844,16 @@ def make_coco_transforms_square_div_64(
         resolution: Base resolution (in pixels) to which images are resized: a side length for a square output, or
             ``(height, width)``.
         multi_scale: If True, enable multi-scale training by sampling from a set of
-            square resolutions instead of a single fixed size.
+            resolutions (side lengths, or ``(height, width)`` pairs for a pair) instead of a single fixed size.
         expanded_scales: If True, expand the range of scales used during
             multi-scale training. Passed through to ``compute_multi_scale_scales``.
         skip_random_resize: If True and ``multi_scale`` is enabled, use only the
             largest scale returned by ``compute_multi_scale_scales`` and skip
             random selection among multiple scales.
         patch_size: Patch size used by ``compute_multi_scale_scales`` when
-            determining valid square resolutions (typically related to the model's patch embedding or stride).
+            determining valid resolutions (typically related to the model's patch embedding or stride).
         num_windows: Number of windows used by ``compute_multi_scale_scales`` to
-            derive the list of candidate square resolutions.
+            derive the list of candidate resolutions.
         aug_config: ``None`` for default torchvision augmentation, ``{}`` to disable augmentation, or a non-empty
             Albumentations augmentation config dictionary.  On the ``None`` default, ``RandomHorizontalFlip`` is
             further gated by ``keypoint_flip_pairs`` (see below).
