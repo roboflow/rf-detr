@@ -58,9 +58,12 @@ _IO_DTYPE: Final[str] = "float32"
 #: is not loaded into memory just to learn that it is not one.
 _MAX_DESCRIPTION_BYTES: Final[int] = 1 << 20
 
-#: Keys every description :func:`build_engine_metadata` produces carries, whatever its schema version. Another tool's
-#: versioned JSON may well have a ``schema_version``; it is the three together that mark a file this exporter wrote.
-_OWNERSHIP_KEYS: Final[frozenset[str]] = frozenset({"schema_version", "rfdetr_version", "engine"})
+#: Key of the marker every description :func:`build_engine_metadata` produces carries, and its one value. A file is
+#: one this exporter wrote, and may be replaced, only when it holds exactly this pair: plain keys such as
+#: ``schema_version``, ``rfdetr_version`` and ``engine`` fit a deployment manifest of the user's own just as well.
+#: Descriptions written by rfdetr 1.12 and 1.13 have no marker, so they are not replaced either.
+_PRODUCER_KEY: Final[str] = "producer"
+_PRODUCER: Final[str] = "rfdetr-tensorrt-export"
 
 
 def sidecar_path(engine_path: str | os.PathLike[str]) -> Path:
@@ -151,9 +154,10 @@ def is_rfdetr_description(path: str | os.PathLike[str]) -> bool:
     """Whether *path* is a description this exporter wrote, and so one a new description may replace.
 
     Stricter than :func:`is_engine_description`, which only has to keep a warning from naming a file that is not a
-    description: here the answer decides whether a file is overwritten, and ``.json`` is a generic extension, so another
-    tool's versioned JSON with a ``schema_version`` must not pass. A file passes when it holds a JSON object carrying
-    ``schema_version``, ``rfdetr_version`` and ``engine``, the keys every description has.
+    description: here the answer decides whether a file is overwritten, and ``.json`` is a generic extension, so no set
+    of plain keys proves ownership. A file passes only when it holds a JSON object whose ``"producer"`` is
+    ``"rfdetr-tensorrt-export"``, the marker every description this exporter writes carries. A description written by
+    rfdetr 1.12 or 1.13 has no marker and does not pass.
 
     Args:
         path: The file to look at.
@@ -165,14 +169,14 @@ def is_rfdetr_description(path: str | os.PathLike[str]) -> bool:
     Examples:
         >>> import tempfile
         >>> with tempfile.TemporaryDirectory() as folder:
-        ...     ours, theirs = Path(folder, "a.json"), Path(folder, "b.json")
-        ...     _ = ours.write_text('{"schema_version": 1, "rfdetr_version": "1.0.0", "engine": {}}')
-        ...     _ = theirs.write_text('{"schema_version": 1}')
-        ...     is_rfdetr_description(ours), is_rfdetr_description(theirs)
+        ...     ours, legacy = Path(folder, "a.json"), Path(folder, "b.json")
+        ...     _ = ours.write_text('{"schema_version": 1, "producer": "rfdetr-tensorrt-export"}')
+        ...     _ = legacy.write_text('{"schema_version": 1, "rfdetr_version": "1.13.0", "engine": {}}')
+        ...     is_rfdetr_description(ours), is_rfdetr_description(legacy)
         (True, False)
     """
     document = _read_json_object(path)
-    return document is not None and _OWNERSHIP_KEYS <= document.keys()
+    return document is not None and document.get(_PRODUCER_KEY) == _PRODUCER
 
 
 def gpu_facts() -> dict[str, str] | None:
@@ -253,6 +257,8 @@ def build_engine_metadata(
         batch = {"dynamic": False, "size": int(graph.input_tensors.shape[0])}
     return {
         "schema_version": METADATA_SCHEMA_VERSION,
+        # The ownership marker :func:`is_rfdetr_description` checks before a later export replaces this file.
+        _PRODUCER_KEY: _PRODUCER,
         "rfdetr_version": get_version(),
         "variant": config.variant_name,
         "backbone_only": graph.backbone_only,

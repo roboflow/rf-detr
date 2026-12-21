@@ -1206,7 +1206,9 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
         """Refuse a description that would replace a file this exporter did not write, before the engine is built.
 
         ``.json`` is a generic extension, so ``<engine>.json`` may be a label map or a deployment manifest of the user's
-        own, and the description would replace it without a word. Asked here rather than at the write, so the refusal
+        own, and the description would replace it without a word. Only a file carrying the ``producer`` marker
+        (:func:`~rfdetr.export._tensorrt.metadata.is_rfdetr_description`) is replaced; a description written by rfdetr
+        1.12 or 1.13 has none and is refused like any other file. Asked here rather than at the write, so the refusal
         does not come after a build that can take minutes. The path is the one the precision that will be built gives,
         so a lean TensorRT wheel that falls back from FP16 to FP32 is checked at the ``_fp32`` description it writes.
 
@@ -1215,16 +1217,17 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
             output_name: The engine's file name without extension, as :meth:`_build` receives it.
 
         Raises:
-            FileExistsError: If anything other than a description an RF-DETR export wrote is at the description's
-                path, a directory or a dangling link included.
+            FileExistsError: If anything other than a description carrying the ``producer`` marker is at the
+                description's path, a directory or a dangling link included.
         """
         fp16_used, _, _ = self._resolve_precision()
         target = sidecar_path(self._engine_path(onnx_path, fp16_used=fp16_used, output_name=output_name))
         if os.path.lexists(target) and not is_rfdetr_description(target):
             raise FileExistsError(
-                f"{target} already exists and was not written by an RF-DETR TensorRT export, so trt_metadata=True "
-                "would replace it with the engine's description. Rename or remove it, or pick another output_name; "
-                "the TensorRT engine was not built."
+                f'{target} already exists without the "producer": "rfdetr-tensorrt-export" marker of an RF-DETR '
+                "TensorRT export, so it may be a file of your own and trt_metadata=True will not replace it with the "
+                "engine's description. A description written by rfdetr 1.12 or 1.13 has no marker either. Rename or "
+                "remove it, or pick another output_name; the TensorRT engine was not built."
             )
 
     def _write_metadata(
@@ -1276,17 +1279,26 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
 
         The engine's file name does not encode its batch profile or shape, so a second export overwrites the first and
         leaves the first one's ``.json`` describing an engine that no longer exists. It is not deleted: the export did
-        not write it.
+        not write it. A description without the ``producer`` marker (one rfdetr 1.12 or 1.13 wrote) is not replaced by
+        ``trt_metadata=True``, so for that one the warning asks for it to be renamed or removed instead.
 
         Args:
             engine_path: Path of the engine that was just built.
         """
         sidecar = sidecar_path(engine_path)
-        if is_engine_description(sidecar):
-            logger.warning(
-                f"{sidecar} was written for an earlier engine with the same name and may not describe the one just "
-                "built. Export with trt_metadata=True to write a new one, or delete it."
+        if not is_engine_description(sidecar):
+            return
+        if is_rfdetr_description(sidecar):
+            advice = "Export with trt_metadata=True to write a new one, or delete it."
+        else:
+            advice = (
+                "Rename or remove it: it has no producer marker, so an export with trt_metadata=True will not "
+                "replace it."
             )
+        logger.warning(
+            f"{sidecar} was written for an earlier engine with the same name and may not describe the one just "
+            f"built. {advice}"
+        )
 
     def build_engine(self, onnx_path: str, *, dry_run: bool = False, output_name: str | None = None) -> str:
         """Build a serialized TensorRT engine from an already-exported ONNX model, in-process.

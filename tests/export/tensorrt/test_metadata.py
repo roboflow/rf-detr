@@ -55,6 +55,7 @@ from tests._markers import _requires_mkfifo, _requires_posix_permissions, _requi
 #: without the schema version and the docs following.
 _TOP_LEVEL_KEYS = {
     "schema_version",
+    "producer",
     "rfdetr_version",
     "variant",
     "backbone_only",
@@ -146,11 +147,18 @@ def _raise_os_error(*_args: object, **_kwargs: object) -> None:
     raise OSError("disk full")
 
 
-#: A description an earlier export of the same name left behind. It carries the keys every description has, so both
-#: the stale-description warning (``schema_version``) and the write's ownership check (``rfdetr_version`` and
-#: ``engine`` too) recognize it.
+#: A description an earlier export of the same name left behind. It carries ``schema_version``, which the
+#: stale-description warning looks for, and the ``producer`` marker, which lets a new description replace it.
 _EARLIER_DESCRIPTION = (
-    '{"schema_version": 1, "rfdetr_version": "1.0.0", "engine": {"size": 1, "sha256": "0"}, "batch": {"dynamic": true}}'
+    '{"schema_version": 1, "producer": "rfdetr-tensorrt-export", "rfdetr_version": "1.14.0", '
+    '"engine": {"size": 1, "sha256": "0"}, "batch": {"dynamic": true}}'
+)
+
+#: A description as rfdetr 1.12 and 1.13 wrote it: the same layout with no ``producer`` marker. Nothing in it tells it
+#: apart from a file of the user's own that happens to carry the same three keys.
+_LEGACY_DESCRIPTION = (
+    '{"schema_version": 1, "rfdetr_version": "1.13.0", '
+    '"engine": {"size": 1, "sha256": "0"}, "batch": {"dynamic": true}}'
 )
 
 #: A JSON file of the user's own that happens to have an engine's name.
@@ -380,6 +388,10 @@ class TestBuildEngineMetadata:
         """A consumer can tell which rfdetr release exported the engine."""
         assert _metadata()["rfdetr_version"] == get_version()
 
+    def test_the_producer_marks_the_file_as_an_rfdetr_tensorrt_description(self) -> None:
+        """Every description names its producer, the one value a later export checks before replacing the file."""
+        assert _metadata()["producer"] == "rfdetr-tensorrt-export"
+
     def test_absent_variant_and_notes_are_null(self) -> None:
         """No variant name and no notes are ``null``, not empty strings, so a reader can tell them from ``""``."""
         document = _metadata()
@@ -484,7 +496,7 @@ class TestIsEngineDescription:
 
 
 class TestIsRfdetrDescription:
-    """Only a file carrying the keys every description this exporter writes has may be replaced by a new one."""
+    """Only a file carrying the ``producer`` marker every description this exporter writes has may be replaced."""
 
     def test_a_description_this_exporter_wrote_is_recognized(self, tmp_path: Path) -> None:
         """What :func:`write_engine_metadata` writes passes the check, so a re-export replaces its own description."""
@@ -497,16 +509,18 @@ class TestIsRfdetrDescription:
         "content",
         [
             pytest.param('{"schema_version": 1}', id="schema_version only"),
-            pytest.param('{"schema_version": 1, "rfdetr_version": "1.0.0"}', id="no engine"),
-            pytest.param('{"schema_version": 1, "engine": {}}', id="no rfdetr_version"),
-            pytest.param('[{"schema_version": 1, "rfdetr_version": "1.0.0", "engine": {}}]', id="not an object"),
+            pytest.param(_LEGACY_DESCRIPTION, id="three keys and no marker, as rfdetr 1.12 and 1.13 wrote"),
+            pytest.param('{"schema_version": 1, "producer": "other-tool"}', id="marker of another producer"),
+            pytest.param('{"producer": ["rfdetr-tensorrt-export"]}', id="marker that is not a string"),
+            pytest.param('[{"producer": "rfdetr-tensorrt-export"}]', id="not an object"),
             pytest.param("[" * 200_000, id="nested too deeply"),
         ],
     )
-    def test_a_file_without_all_the_keys_is_not_ours(self, tmp_path: Path, content: str) -> None:
-        """A versioned JSON document of another tool carries ``schema_version`` too, so that key alone is not enough.
+    def test_a_file_without_the_marker_is_not_ours(self, tmp_path: Path, content: str) -> None:
+        """``.json`` is a generic extension, so no combination of plain keys proves that an export wrote the file.
 
-        Each case misses one of ``schema_version``, ``rfdetr_version`` and ``engine``, or is not a JSON object at all.
+        A deployment manifest may well carry ``schema_version``, ``rfdetr_version`` and ``engine``; only the
+        ``producer`` marker with its exact value counts. A description from before the marker does not pass either.
         """
         path = tmp_path / "model.json"
         path.write_text(content)
@@ -1235,6 +1249,28 @@ class TestExporterWritesMetadata:
         assert "m_fp32.json" in logged[0]
         assert stale.read_text() == _EARLIER_DESCRIPTION, "a file the export did not write is left alone"
 
+    def test_a_description_without_the_marker_is_reported_with_advice_that_works(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """A description from rfdetr 1.12 or 1.13 is still read as stale, and the warning asks to rename or remove it.
+
+        ``trt_metadata=True`` refuses to replace a file without the ``producer`` marker, so the warning does not offer
+        that export as the way to refresh it.
+        """
+        _patch_build(monkeypatch, tmp_path, has_fp16_flag=True)
+        stale = tmp_path / "m_fp32.json"
+        stale.write_text(_LEGACY_DESCRIPTION)
+        logged: list[str] = []
+        monkeypatch.setattr(tensorrt_export.logger, "warning", lambda message, *args: logged.append(message % args))
+
+        TensorRTExporter(TensorRTConfig(fp16=False))._convert(_graph())
+
+        assert len(logged) == 1
+        assert "m_fp32.json" in logged[0]
+        assert "Rename or remove it" in logged[0]
+        assert "write a new one" not in logged[0]
+        assert stale.read_text() == _LEGACY_DESCRIPTION
+
     @pytest.mark.parametrize("metadata", [False, True])
     def test_a_rebuild_through_build_engine_reports_an_earlier_description(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, metadata: bool
@@ -1292,6 +1328,12 @@ class TestExporterWritesMetadata:
         [
             pytest.param(lambda path: path.write_text(_FOREIGN_JSON), id="a JSON file of the user's own"),
             pytest.param(lambda path: path.write_text('{"schema_version": 2}'), id="another tool's versioned JSON"),
+            pytest.param(
+                lambda path: path.write_text(
+                    '{"schema_version": 3, "rfdetr_version": "1.14.0", "engine": "m_fp32.trt", "replicas": 2}'
+                ),
+                id="a deployment manifest with the three keys a description has",
+            ),
             pytest.param(Path.mkdir, id="a directory"),
         ],
     )
@@ -1321,6 +1363,24 @@ class TestExporterWritesMetadata:
             TensorRTExporter(TensorRTConfig(fp16=False, metadata=True))._convert(_graph())
 
         assert foreign.read_text() == _FOREIGN_JSON
+
+    def test_a_description_without_the_marker_is_refused_before_the_build(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """A description rfdetr 1.12 or 1.13 wrote has no ``producer`` marker, so it is kept and the export refuses.
+
+        Nothing in it tells it apart from a file of the user's own with the same keys. The message names the old
+        releases, so a user who rebuilds over such a file knows that renaming or removing it is safe.
+        """
+        engines = _patch_build(monkeypatch, tmp_path, has_fp16_flag=True)
+        legacy = tmp_path / "m_fp32.json"
+        legacy.write_text(_LEGACY_DESCRIPTION)
+
+        with pytest.raises(FileExistsError, match=r"m_fp32\.json.*1\.12 or 1\.13.*(rename|remove).*output_name"):
+            TensorRTExporter(TensorRTConfig(fp16=False, metadata=True))._convert(_graph())
+
+        assert engines == []
+        assert legacy.read_text() == _LEGACY_DESCRIPTION
 
     def test_the_file_checked_is_the_one_a_custom_output_name_gives(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
