@@ -3,18 +3,76 @@
 # Copyright (c) 2025 Roboflow. All Rights Reserved.
 # Licensed under the Apache License, Version 2.0 [see LICENSE for details]
 # ------------------------------------------------------------------------
-"""Tests for the outdated-version banner the docs theme renders.
+"""Tests for the docs theme's version banner and homepage metadata.
 
-The wording lives in two places that must not drift: the theme block mkdocs renders for every fresh build, and the
-backfill script that patches trees mike can no longer rebuild.
+The banner wording lives in two places that must not drift: the theme block mkdocs renders for every fresh build, and
+the backfill script that patches trees mike can no longer rebuild.
 """
 
+import json
 import re
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
+from typing import Any
 
 import pytest
 from jinja2 import DictLoader, Environment
+
+from docs.hooks import package_version
+
+
+def render_homepage_software(template: str, extra: dict[str, Any]) -> dict[str, Any]:
+    """Render the software metadata from the homepage head block.
+
+    Example:
+        >>> schema = '{"@graph": [{"@type": "SoftwareApplication"}]}'
+        >>> template = f'<script type="application/ld+json">{schema}</script>'
+        >>> render_homepage_software(template, {})
+        {'@type': 'SoftwareApplication'}
+    """
+    environment = Environment(
+        loader=DictLoader({"base.html": "{% block extrahead %}{% endblock %}", "main.html": template})
+    )
+    rendered = environment.get_template("main.html").render(
+        config=SimpleNamespace(site_url="https://rfdetr.roboflow.com/latest/", site_description="RF-DETR", extra=extra),
+        page=SimpleNamespace(is_homepage=True, meta={}),
+    )
+    match = re.search(r'<script type="application/ld\+json">\s*(.*?)\s*</script>', rendered, re.DOTALL)
+    assert match is not None
+    return next(node for node in json.loads(match.group(1))["@graph"] if node["@type"] == "SoftwareApplication")
+
+
+def test_homepage_requirements_follow_package_metadata(
+    repo_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Homepage metadata uses the requirements of the package being built."""
+    project = tmp_path / "pyproject.toml"
+    project.write_text(
+        '[project]\nversion = "1.0.0"\nrequires-python = ">=3.10"\n'
+        'dependencies = ["torch>=2.4", "torchvision>=0.19", "numpy"]\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(package_version, "__file__", str(tmp_path / "docs" / "hooks" / "package_version.py"))
+    config = package_version.on_config({})
+    template = (repo_root / "docs" / "theme" / "main.html").read_text(encoding="utf-8")
+
+    software = render_homepage_software(template, config["extra"])
+
+    assert software["softwareVersion"] == "1.0.0"
+    assert software["softwareRequirements"] == "Python >=3.10, torch>=2.4, torchvision>=0.19"
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [pytest.param({"software_version": "1.0.0"}, id="version-only-hook"), pytest.param({}, id="no-hook")],
+)
+def test_archived_homepage_omits_unknown_package_requirements(repo_root: Path, extra: dict[str, Any]) -> None:
+    """An archive built without the new hook omits the requirements field."""
+    template = (repo_root / "docs" / "theme" / "main.html").read_text(encoding="utf-8")
+
+    software = render_homepage_software(template, extra)
+
+    assert "softwareRequirements" not in software
 
 
 def render_outdated(template: str, site_url: str | None) -> str:
