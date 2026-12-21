@@ -35,16 +35,26 @@ if TYPE_CHECKING:
 # (see ``fuse_views``).
 _SAME_OBJECT_IOU = 0.6
 
+# TODO: remove this workaround once ``supervision`` ends the effect of ``class_id`` on the fused dtype. What: drop the
+#  cast of the ids to this dtype and back, the range check, this constant and the ``Raises`` section of ``fuse_views``,
+#  pass the opt-in argument ``Detections.fuse`` gains in ``supervision`` 0.35 (planned, name not final), raise the
+#  ``supervision`` floor in ``pyproject.toml`` to that release and drop ``test_class_id_beyond_int16_is_rejected``.
+#  Without the opt-in, wait for ``supervision`` 0.37.0, where the effect ends by default. Check the released
+#  ``Detections.fuse`` first: ``int64`` ids must give ``float32`` boxes and scores for ``float32`` views.
 #: Dtype of the class ids while ``fuse_views`` fuses, and the range of ids it accepts (see ``fuse_views``).
 _FUSION_CLASS_ID_DTYPE = np.int16
 
-# Range of ``TTAConfig.zoom``. The cookbook measured scales from 0.85 to 1.5; the lower bound leaves some room below.
+# Range of ``TTAConfig.zoom``. The ablation measured scales from 0.75 to 2.0 on Medium; the lower bound leaves some
+# room below. Box AP was still rising at 1.5, the earlier upper bound, so the bound is 2.0.
 ZOOM_MIN = 0.75
-ZOOM_MAX = 1.5
+ZOOM_MAX = 2.0
 
-# The zoom views of ``TTAConfig()``: the plain image plus these three scales, four views. On COCO val2017 this recipe
-# added 2.0 to 4.0 box AP on Nano, Small and Large, at 3 to 4 times the latency of one plain call.
-DEFAULT_ZOOM = (0.85, 1.25, 1.5)
+# The zoom views of ``TTAConfig()``: the plain image plus these two scales, three views. On 2500 COCO val2017 images
+# RF-DETR Medium gained 3.75 box AP over the plain prediction with them, against 2.72 for the earlier recipe
+# (0.85, 1.25, 1.5) and 3.68 for (1.25, 1.5, 1.75). On an L4 it also beat that recipe on Nano, Small, Medium and Large.
+# Larger zooms run on larger canvases, so a call takes 1.3 to 1.6 times as long as the four-view recipe it replaces,
+# except Nano at one image, where the two are equal.
+DEFAULT_ZOOM = (1.5, 2.0)
 
 
 def validate_shift(shift: object, patch_size: int) -> int:
@@ -95,7 +105,7 @@ class TTAConfig:
     """The test-time augmentation views of one ``RFDETRInference.predict`` call.
 
     Passing ``tta`` at all is the opt-in; ``tta=None`` is the plain prediction. ``TTAConfig()`` is the recommended
-    recipe, the native-scale view plus three zoomed copies (``DEFAULT_ZOOM``), four views. With no explicit zoom
+    recipe, the native-scale view plus two zoomed copies (``DEFAULT_ZOOM``), three views. With no explicit zoom
     scales, ``shift > 1`` suppresses the default zooms, so ``TTAConfig(shift=4)`` is four views.
     ``TTAConfig(zoom=())`` with the default shift runs one plain prediction. Every view
     costs one forward pass over a canvas at least as large as the image, so the cost grows with the number of views
@@ -113,7 +123,7 @@ class TTAConfig:
 
     Examples:
         >>> TTAConfig()
-        TTAConfig(shift=1, zoom=(0.85, 1.25, 1.5))
+        TTAConfig(shift=1, zoom=(1.5, 2.0))
         >>> TTAConfig(shift=4)
         TTAConfig(shift=4, zoom=())
         >>> TTAConfig(shift=2, zoom=[1.25])
@@ -161,7 +171,7 @@ def view_count(config: TTAConfig) -> int:
 
     Examples:
         >>> view_count(TTAConfig())
-        4
+        3
         >>> view_count(TTAConfig(zoom=()))
         1
         >>> view_count(TTAConfig(shift=4))
@@ -414,7 +424,8 @@ def fuse_views(
 
     # Until supervision 0.37.0, class ids wider than int16 widen the fused float32 boxes and scores to float64, with a
     # warning; the per-class thresholds are float32, so the scores compared against them must stay float32. Narrowing
-    # the ids avoids both, and later releases ignore the dtype of the ids.
+    # the ids avoids both, and later releases ignore the dtype of the ids. See the TODO at ``_FUSION_CLASS_ID_DTYPE``
+    # for when this goes.
     limits = np.iinfo(_FUSION_CLASS_ID_DTYPE)
     for detections in passes:
         ids = np.asarray(detections.class_id)
