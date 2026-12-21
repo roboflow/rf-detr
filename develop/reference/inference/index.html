@@ -4350,7 +4350,7 @@ runtimes for individual live sources.</p>
               <div class="doc-md-description">
                 <p>Test-time augmentation views to fuse, a :class:<code>~rfdetr._prediction.tta.TTAConfig</code> with sub-patch
 <code>shift</code> views and <code>zoom</code> views. <code>None</code>, the default, runs the plain
-prediction, and <code>TTAConfig()</code> runs the plain image and three zoomed copies. Each view is one more
+prediction, and <code>TTAConfig()</code> runs the plain image and two zoomed copies. Each view is one more
 forward pass, on a canvas at least as large as the image, so the cost grows with the number of views
 and, for zoom, with the canvas area; the views are batched on CUDA and run one at a time elsewhere. Only
 a predictor built from a live model or a checkpoint path accepts more than one view: a snapshot from
@@ -4479,7 +4479,7 @@ sequence is not one-dimensional, differs in length from <code>class_names</code>
 
         <p>The test-time augmentation views of one <code>RFDETRInference.predict</code> call.</p>
 <p>Passing <code>tta</code> at all is the opt-in; <code>tta=None</code> is the plain prediction. <code>TTAConfig()</code> is the recommended
-recipe, the native-scale view plus three zoomed copies (<code>DEFAULT_ZOOM</code>), four views. With no explicit zoom
+recipe, the native-scale view plus two zoomed copies (<code>DEFAULT_ZOOM</code>), three views. With no explicit zoom
 scales, <code>shift &gt; 1</code> suppresses the default zooms, so <code>TTAConfig(shift=4)</code> is four views.
 <code>TTAConfig(zoom=())</code> with the default shift runs one plain prediction. Every view
 costs one forward pass over a canvas at least as large as the image, so the cost grows with the number of views
@@ -4559,7 +4559,7 @@ number inside <code>[ZOOM_MIN, ZOOM_MAX]</code> and not 1. <code>None</code>, th
 
 <p><span class="doc-section-title">Examples:</span></p>
     <div class="language-pycon highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="gp">&gt;&gt;&gt; </span><span class="n">TTAConfig</span><span class="p">()</span>
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="go">TTAConfig(shift=1, zoom=(0.85, 1.25, 1.5))</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="go">TTAConfig(shift=1, zoom=(1.5, 2.0))</span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="gp">&gt;&gt;&gt; </span><span class="n">TTAConfig</span><span class="p">(</span><span class="n">shift</span><span class="o">=</span><span class="mi">4</span><span class="p">)</span>
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="go">TTAConfig(shift=4, zoom=())</span>
 </span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="gp">&gt;&gt;&gt; </span><span class="n">TTAConfig</span><span class="p">(</span><span class="n">shift</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">zoom</span><span class="o">=</span><span class="p">[</span><span class="mf">1.25</span><span class="p">])</span>

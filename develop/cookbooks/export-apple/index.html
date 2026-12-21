@@ -101,7 +101,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-18T22:22:20">
+  <meta property="article:modified_time" content="2026-12-21T15:37:00">
   
   <script type="application/ld+json">
   {
@@ -116,7 +116,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-18T22:22:20",
+    "dateModified": "2026-12-21T15:37:00",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -5003,7 +5003,7 @@ artifacts, instead of by comparing raw tensors against a reference runtime.</p>
 no ONNX, no ExecuTorch runtime involved. <strong>Good for</strong> Apple-native (iOS/macOS) app development:
 it's the lowest-friction path into Apple's own ML stack, distinct from ExecuTorch's <code>coreml</code>
 <em>backend</em> below (a different export path that produces a <code>.pte</code>, not a <code>.mlpackage</code>). See the
-<a href="https://rfdetr.roboflow.com/exports/coreml/">CoreML export docs</a>.</p>
+<a href="https://rfdetr.roboflow.com/latest/exports/coreml/">CoreML export docs</a>.</p>
 <h3 id="coreml-fp32-default">CoreML (fp32, default)<a class="anchor-link" href="#coreml-fp32-default">¶</a></h3><p>Export defaults to <code>coreml_precision="float32"</code> for tight CPU parity with eager PyTorch. The <code>.mlpackage</code> is loaded with
 coremltools' default <code>ComputeUnit.ALL</code>; the printed <code>runtime_info</code> shows what <code>RFDETRInference</code> selected.</p>
 </div>
@@ -5089,7 +5089,7 @@ on-device inference framework (iOS, iPadOS, macOS 27+). RF-DETR traces the model
 <code>torch.export</code> and converts it to an <code>.aimodel</code> asset — no ONNX step. <strong>Good for</strong> apps
 targeting the newest Apple OS versions: the runtime decides at load time whether the CPU, GPU,
 or Neural Engine executes it, rather than that choice being baked in at export time like CoreML.
-See the <a href="https://rfdetr.roboflow.com/exports/coreai/">Core AI export docs</a>.</p>
+See the <a href="https://rfdetr.roboflow.com/latest/exports/coreai/">Core AI export docs</a>.</p>
 <h3 id="core-ai-fp32-default">Core AI (fp32, default)<a class="anchor-link" href="#core-ai-fp32-default">¶</a></h3><p>The <code>.aimodel</code> bakes a fixed batch shape into the asset, so <code>benchmark_export</code> writes one per batch size. Core AI's
 Python runtime is partly async, but <code>RFDETRInference</code> hides that: <code>predict()</code> is an ordinary synchronous call, also
 inside a notebook's running event loop. With the default specialization the runtime allows the CPU, GPU and Neural
@@ -5187,7 +5187,7 @@ file, no <code>.mlpackage</code>, but running on the Apple Neural Engine. <stron
 ExecuTorch/PyTorch deployment story while still reaching Apple's Neural Engine, when native
 CoreML's separate export/runtime isn't a fit; the tradeoff is fp16 only, unlike native CoreML and
 Core AI's fp32 default. See the
-<a href="https://rfdetr.roboflow.com/exports/executorch/#coreml-backend-apple-neural-engine-fp16">ExecuTorch export docs</a>.</p>
+<a href="https://rfdetr.roboflow.com/latest/exports/executorch/#coreml-backend-apple-neural-engine-fp16">ExecuTorch export docs</a>.</p>
 <h3 id="executorch-coreml-backend-fp16">ExecuTorch (CoreML backend, fp16)<a class="anchor-link" href="#executorch-coreml-backend-fp16">¶</a></h3><p><code>backend="coreml"</code> targets the Apple Neural Engine, iPhone/iPad/Mac, and runs fp16 — unlike native CoreML and Core AI
 above, which default to fp32. This is the ExecuTorch <em>delegate</em>, not native CoreML: it produces a <code>.pte</code> for the
 ExecuTorch runtime, distinct from <code>format="coreml"</code>. ExecuTorch also bakes a fixed batch shape into the <code>.pte</code>, so
@@ -6059,7 +6059,7 @@ display(folder)</div>
 the model.</li>
 <li><strong>Smaller / faster bundle</strong> — <code>coreml_precision="float16"</code> (CoreML) or <code>coreai_precision="float16"</code>
 (Core AI) trade numeric drift for size and, on some Apple Silicon generations, latency; see the
-<a href="https://rfdetr.roboflow.com/exports/coreai/#precision-compute-units-and-latency">Core AI export docs</a>
+<a href="https://rfdetr.roboflow.com/latest/exports/coreai/#precision-compute-units-and-latency">Core AI export docs</a>
 for measured per-device tradeoffs.</li>
 <li><strong>Deploy in Xcode</strong> — drag the <code>.mlpackage</code> into your Xcode project, or load the <code>.aimodel</code> /
 <code>.pte</code> with the Core AI or ExecuTorch runtime for that platform.</li>
@@ -6067,7 +6067,7 @@ for measured per-device tradeoffs.</li>
 <a href="../export-cpu/">CPU cookbook</a>, or the <a href="../export-mobile/">mobile/edge cookbook</a>.</li>
 <li><strong>Pretrained models on this hardware</strong> — the fastest configuration of each released model is on the
 <a href="../../learn/speed/apple-silicon/">Apple Silicon speed page</a>.</li>
-<li>See the <a href="https://rfdetr.roboflow.com/learn/export/">Export documentation</a> for every format and
+<li>See the <a href="https://rfdetr.roboflow.com/latest/learn/export/">Export documentation</a> for every format and
 option.</li>
 </ul>
 </div>
@@ -6101,7 +6101,7 @@ option.</li>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 18, 2026 22:22:20 UTC">2026-12-18 22:22:20</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 21, 2026 15:37:00 UTC">2026-12-21 15:37:00</span>
   </span>
 
     

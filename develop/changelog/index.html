@@ -3193,6 +3193,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="changed">Changed<a class="headerlink" href="#changed" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
+<p><code>TTAConfig()</code> now runs the native-scale view and two zooms, 1.5 and 2.0 (three views), where it ran zooms 0.85, 1.25 and 1.5 (four views), and <code>TTAConfig.zoom</code> accepts scales from 0.75 to 2.0 instead of 1.5. On RF-DETR Medium, scored on 2500 COCO val2017 images on a Tesla T4, the new default added 3.75 box AP over the plain prediction against 2.72 for the old one; zooms above 1.5 run on larger canvases, so a call takes longer than the number of views suggests. Only Medium was measured. Pass <code>zoom=(0.85, 1.25, 1.5)</code> for the old recipe.</p>
+</li>
+<li>
 <p>The minimum supported Python is now 3.11; <code>requires-python</code> is <code>&gt;=3.11</code> and Python 3.10 is no longer tested. The <code>tomli</code> backport is no longer a dependency of the <code>tests</code> and <code>docs</code> groups, and <code>onnxruntime</code> is no longer capped below 1.24 for older interpreters.</p>
 </li>
 <li>

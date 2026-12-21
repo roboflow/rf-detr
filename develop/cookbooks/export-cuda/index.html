@@ -101,7 +101,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-18T22:22:20">
+  <meta property="article:modified_time" content="2026-12-21T15:37:00">
   
   <script type="application/ld+json">
   {
@@ -116,7 +116,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-18T22:22:20",
+    "dateModified": "2026-12-21T15:37:00",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4874,7 +4874,7 @@ inference runtimes understand — ONNX Runtime, TensorRT, and OpenVINO can all c
 <code>.onnx</code> file. <strong>Good for</strong> avoiding a single-vendor runtime lock-in: export once, then run it
 through whichever of those runtimes fits the target machine without re-exporting; on a CUDA GPU
 specifically, ONNX Runtime's CUDA execution provider is a faster-to-set-up alternative to a full
-TensorRT engine build. See the <a href="https://rfdetr.roboflow.com/exports/onnx/">ONNX export docs</a>.</p>
+TensorRT engine build. See the <a href="https://rfdetr.roboflow.com/latest/exports/onnx/">ONNX export docs</a>.</p>
 <h3 id="export">Export<a class="anchor-link" href="#export">¶</a></h3><p><code>dynamic_batch=True</code> bakes a dynamic batch axis into the graph (<code>registry.py</code> marks ONNX
 <code>supports_dynamic_batch=True</code>) — one exported <code>.onnx</code> file serves every batch size below.</p>
 </div>
@@ -5041,7 +5041,7 @@ into an engine specialized for the exact GPU architecture and TensorRT version t
 <strong>Good for</strong> squeezing the lowest possible latency out of an NVIDIA GPU in production, at the
 cost of that engine being locked to the machine (and TensorRT version) it was built on — convert
 on the same GPU family you plan to deploy to. See the
-<a href="https://rfdetr.roboflow.com/exports/tensorrt/">TensorRT export docs</a>.</p>
+<a href="https://rfdetr.roboflow.com/latest/exports/tensorrt/">TensorRT export docs</a>.</p>
 <h3 id="export">Export<a class="anchor-link" href="#export">¶</a></h3><p><code>format="trt"</code> compiles a standalone FP16 engine (tens of seconds to a few minutes).</p>
 </div>
 </div>
@@ -8210,7 +8210,7 @@ the model.</li>
 <a href="../export-mobile/">mobile/edge cookbook</a>, or the <a href="../export-apple/">Apple Silicon cookbook</a>.</li>
 <li><strong>Pretrained models on this hardware</strong> — the fastest configuration of each released model is on the
 <a href="../../learn/speed/nvidia-gpu/">NVIDIA GPUs speed page</a>.</li>
-<li>See the <a href="https://rfdetr.roboflow.com/learn/export/">Export documentation</a> for every format and
+<li>See the <a href="https://rfdetr.roboflow.com/latest/learn/export/">Export documentation</a> for every format and
 option.</li>
 </ul>
 </div>
@@ -8244,7 +8244,7 @@ option.</li>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 18, 2026 22:22:20 UTC">2026-12-18 22:22:20</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 21, 2026 15:37:00 UTC">2026-12-21 15:37:00</span>
   </span>
 
     
