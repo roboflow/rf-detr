@@ -322,8 +322,8 @@ def _recorded_pe_grid(checkpoint: Mapping[str, Any], state: Mapping[str, Any]) -
         state: The checkpoint's model state dict.
 
     Returns:
-        The recorded ``(height, width)`` grid, or ``None`` when the checkpoint records none, or no recorded grid accounts
-        for the token count of every PE tensor in *state*.
+        The recorded ``(height, width)`` grid, or ``None`` when the checkpoint records none, or no recorded grid
+        accounts for the token count of every PE tensor in *state*.
 
     Examples:
         >>> import torch
