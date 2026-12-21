@@ -110,6 +110,8 @@ Each `_annotations.coco.json` file contains:
 | `area`        | Area of the bounding box                                              |
 | `iscrowd`     | 0 for individual objects, 1 for crowd regions (see below)             |
 
+For loose-file COCO datasets, each record's `id` must be unique within its collection (`images`, `annotations`, or `categories`) in a split. Multiple annotations can reference the same image or category. Category remapping can also make two IDs, such as `1` and `"01"`, refer to the same label. If the loader reports a duplicate, correct the ID in the named collection and file, then update any references to the changed record.
+
 Crowd regions (`iscrowd: 1`) are not training targets. In validation and test mAP, a detection on a crowd region of its class is ignored, as in pycocotools; `val/F1` ignores it only when its IoU with the crowd is at least 0.5 — measured against the crowd box for detection models, and against the crowd mask for segmentation models. This applies to loose-file COCO datasets loaded through the `RFDETRDataModule`; WebDataset shards do not score crowd regions (see [WebDataset Shards](#webdataset-shards-sequential-io) below), and neither does a hand-built `Trainer.validate(model, dataloaders=...)` call with no datamodule attached — both fall back to scoring crowd detections as false positives.
 
 ### Segmentation Annotations
@@ -276,7 +278,7 @@ test: test/images
       2: bird
     ```
 
-    Both formats are supported. Dictionary keys may be integers or quoted numeric strings (for example, `"0"`). Class IDs must be unique after numeric conversion and form a contiguous range starting at `0`; names are ordered by numeric ID.
+    Both formats are supported. Dictionary keys may be integers or quoted numeric strings (for example, `"0"`). Declare `names` once in the mapping that supplies the class list. Repeating a class key in that class map or one of its merge sources (for example, `0: cat` followed by `0: dog` in the same mapping) raises `ValueError`. An explicit class entry can override a YAML merge entry when PyYAML treats the two keys as equal. For example, an explicit integer `0` overrides an inherited integer `0`, while a quoted `"0"` is a distinct YAML key. Class IDs must be unique after numeric conversion and form a contiguous range starting at `0`; names are ordered by numeric ID.
 
 !!! warning "Zero-padded numeric keys in the dictionary format"
 
