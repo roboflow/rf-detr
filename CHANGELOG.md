@@ -50,6 +50,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - PyTorch 2.16 compatibility: 2.16 removed the public `torch.jit.script`, `torch.jit.trace` and `torch.jit.freeze`, so `RFDETR.inference()` with the TorchScript or CUDA graph backend raised `AttributeError`. Tracing and freezing now use the implementations 2.16 keeps in `torch.jit`'s private modules; the `*_loss_jit` aliases are the plain eager functions there. OpenVINO export, whose PyTorch frontend calls the removed names itself, gets them back for the length of the conversion.
 
+- Segmentation training with `square_resize_div_64=False` (or with `multi_scale="per-sample"`, or an `aug_config` transform that changes the image size) no longer fails with `RuntimeError: Sizes of tensors must match` in `HungarianMatcher` when a batch mixes image sizes. The collator now zero-pads each target's instance masks on the bottom and right to the padded batch canvas, as it pads the images. Mask targets of a padded batch therefore line up with the predicted masks, which cover that canvas, in the matcher, the mask losses and the COCO mask metrics; before, they covered only the image content, so they were stretched against the predictions. The COCO mask metrics place crowd regions (`iscrowd=1`) on the same canvas. Square-resized batches, which are not padded, are unchanged. ([#1893](https://github.com/roboflow/rf-detr/issues/1893))
+
 ## [1.13.2] — 2026-12-11
 
 ### Changed

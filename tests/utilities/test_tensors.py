@@ -974,6 +974,55 @@ class TestMakeCollateFn:
         assert pickle.dumps(collate) is not None
 
 
+class TestCollateTargetMasks:
+    """Collating pads every target's instance masks to the batch canvas, as it pads the images (#1893)."""
+
+    @staticmethod
+    def _batch(*sizes: tuple[int, int]) -> list[tuple[torch.Tensor, dict[str, torch.Tensor]]]:
+        """Build ``(image, target)`` pairs whose single instance mask fills the top-left quarter of its image.
+
+        Args:
+            *sizes: ``(height, width)`` of each image and of its mask.
+
+        Returns:
+            One ``(image, target)`` pair per size; the target holds ``labels`` and a ``[1, height, width]`` bool mask.
+
+        Examples:
+            >>> [tuple(target["masks"].shape) for _, target in TestCollateTargetMasks._batch((4, 6), (2, 6))]
+            [(1, 4, 6), (1, 2, 6)]
+        """
+        batch = []
+        for height, width in sizes:
+            masks = torch.zeros((1, height, width), dtype=torch.bool)
+            masks[:, : height // 2, : width // 2] = True
+            batch.append((torch.ones((3, height, width)), {"labels": torch.tensor([0]), "masks": masks}))
+        return batch
+
+    @pytest.mark.parametrize("pack", [False, True])
+    def test_masks_padded_to_batch_canvas(self, pack: bool) -> None:
+        """Masks of a batch mixing image sizes come out at the padded canvas size, whether or not targets are packed."""
+        collate = make_collate_fn(block_size=32, pack=pack)
+        samples, targets = collate(self._batch((100, 200), (150, 180)))
+        canvas = tuple(samples.tensors.shape[-2:])
+        assert [tuple(target["masks"].shape[-2:]) for target in targets] == [canvas, canvas]
+
+    def test_mask_content_stays_top_left_and_padding_is_empty(self) -> None:
+        """A padded mask keeps its pixels where the image keeps them, top-left, and is False over the padding."""
+        collate = make_collate_fn(block_size=32)
+        _, targets = collate(self._batch((100, 200), (150, 180)))
+        expected = torch.zeros((1, 160, 224), dtype=torch.bool)
+        expected[:, :75, :90] = True
+        assert torch.equal(targets[1]["masks"], expected)
+
+    def test_masks_already_at_canvas_size_are_not_copied(self) -> None:
+        """When every image already fills the canvas, as on the square-resize path, the masks pass through as is."""
+        batch = self._batch((64, 64), (64, 64))
+        original_masks = [target["masks"] for _, target in batch]
+        collate = make_collate_fn(block_size=32)
+        _, targets = collate(batch)
+        assert all(target["masks"] is masks for target, masks in zip(targets, original_masks))
+
+
 class TestPackedTargets:
     """Packing a batch of target dicts must be lossless and behave as the unpacked batch does."""
 

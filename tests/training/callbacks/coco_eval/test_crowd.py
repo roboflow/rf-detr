@@ -33,6 +33,7 @@ from rfdetr.datasets.coco import CocoDetection, make_coco_transforms_square_div_
 from rfdetr.training.callbacks.coco_eval import COCOEvalCallback
 from rfdetr.training.module_data import RFDETRDataModule
 from rfdetr.utilities.box_ops import box_xyxy_to_cxcywh
+from rfdetr.utilities.tensors import make_collate_fn
 from tests._markers import (
     _requires_faster_coco_eval,
     _requires_hotcoco,
@@ -462,6 +463,41 @@ def test_crowd_row_matches_its_non_crowd_twin_under_the_eval_transform(tmp_path:
     assert scored[0]["iscrowd"].tolist() == [0, 1]
     torch.testing.assert_close(boxes[1], boxes[0], atol=1e-3, rtol=0, msg="crowd box left the twin's frame")
     overlap = (masks[0] & masks[1]).sum() / (masks[0] | masks[1]).sum()
+    assert masks.shape == (2, *grid)
+    assert float(overlap) > 0.99, f"crowd mask IoU with its twin is {float(overlap):.4f}"
+
+
+def test_crowd_row_matches_its_non_crowd_twin_in_a_padded_batch(tmp_path: Path) -> None:
+    """In a batch padded to a taller image's canvas, a crowd and its non-crowd twin still give the same mask (#1893).
+
+    The collator pads the twin's ground-truth mask to the canvas with the image content at its top-left, and the
+    predicted masks cover that canvas, so the crowd mask decoded from the annotation file must land on the same pixels.
+    """
+    from pycocotools import mask as pycocotools_mask
+
+    crowd_mask = np.zeros((_HEIGHT, _WIDTH), dtype=np.uint8)
+    crowd_mask[16:112, 128:224] = 1
+    rle = pycocotools_mask.encode(np.asfortranarray(crowd_mask))
+    rle["counts"] = rle["counts"].decode()
+    annotations = [
+        _annotation(1, 1, _PERSON_CROWD),
+        _annotation(2, 1, _PERSON_CROWD, iscrowd=1, segmentation=rle),
+    ]
+    transforms = make_coco_transforms_square_div_64("val", 384)
+    dataset = _coco_dataset(tmp_path, annotations, transforms=transforms, include_masks=True)
+    image, target = dataset[0]
+    taller_height = image.shape[-2] * 2
+    taller = (torch.zeros(3, taller_height, image.shape[-1]), {"masks": torch.zeros(0, taller_height, image.shape[-1])})
+    samples, collated = make_collate_fn()([(image, target), taller])
+    grid = (samples.tensors.shape[-2] // 4, samples.tensors.shape[-1] // 4)
+    prediction = _prediction([], [], [])
+    prediction["masks"] = torch.zeros(0, 1, *grid, dtype=torch.bool)
+
+    scored = _metric_targets(COCOEvalCallback(segmentation=True), _trainer(dataset), "val", [prediction], [collated[0]])
+
+    masks = scored[0]["masks"]
+    overlap = (masks[0] & masks[1]).sum() / (masks[0] | masks[1]).sum()
+    assert scored[0]["iscrowd"].tolist() == [0, 1]
     assert masks.shape == (2, *grid)
     assert float(overlap) > 0.99, f"crowd mask IoU with its twin is {float(overlap):.4f}"
 
