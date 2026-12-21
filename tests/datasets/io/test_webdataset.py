@@ -539,16 +539,14 @@ class TestPackCocoToShardsFailures:
     ) -> None:
         """A same-data re-pack that fails keeps every shard, even when the previous index cannot be read.
 
-        Regression test: a rejected index was treated as absent, so the identically named shards this run moved in
-        counted as new and the rollback deleted files that the still-present old index names.
+        Regression test: an unreadable index was treated as absent, so the identically named shards this run moved in
+        counted as new and the rollback deleted files that the still-present old index names. The index is made
+        unparsable rather than inconsistent, so it stays unreadable whatever the index validation accepts.
         """
         image_dir, annotations = _build_coco_split(tmp_path, count=3)
         shard_dir = tmp_path / "shards"
         pack_coco_to_shards(image_dir, annotations, shard_dir, max_shard_bytes=1)
-        index_path = shard_dir / index_name("train")
-        payload = json.loads(index_path.read_text(encoding="utf-8"))
-        payload["num_samples"] += 1
-        index_path.write_text(json.dumps(payload), encoding="utf-8")
+        (shard_dir / index_name("train")).write_text("{not json", encoding="utf-8")
         before = {path.name: path.read_bytes() for path in shard_dir.iterdir()}
         real_replace = Path.replace
 
@@ -2009,6 +2007,23 @@ class TestDataModuleStreaming:
         datamodule.setup("test")
         assert "evaluating the 'val' split instead" in capsys.readouterr().err
         assert _batched_sample_count(datamodule.test_dataloader()) == 32
+
+    def test_uint8_transfer_reaches_streamed_training_batches(self, tmp_path: Path) -> None:
+        """With ``uint8_transfer=True`` the streaming training loader ships uint8 images via the transfer collator."""
+        from rfdetr.training.module_data import _collate_transfer_images
+
+        module = _setup_datamodule(
+            tmp_path,
+            {"train": 64, "val": 32},
+            uint8_transfer=True,
+            augmentation_backend="torchvision",
+            aug_config={},
+            num_workers=0,
+        )
+        loader = module.train_dataloader()
+        samples, _ = next(iter(loader))
+        assert getattr(loader.collate_fn, "func", None) is _collate_transfer_images
+        assert samples.tensors.dtype == torch.uint8
 
     def test_class_names_come_from_the_shard_index(self, datamodule: Any) -> None:
         """The data module reports the class names recorded in the shard index."""
