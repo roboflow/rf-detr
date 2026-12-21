@@ -5,16 +5,21 @@
 # ------------------------------------------------------------------------
 """Optional Albumentations augmentation presets for RF-DETR training.
 
-RF-DETR's default training augmentation path is torchvision-native and does not require Albumentations. Importing and
-passing the presets in this module as ``aug_config`` uses the optional Albumentations integration; install it with
-``pip install 'rfdetr[augment]'``.
+RF-DETR's training augmentation uses torchvision-native transforms only when Albumentations is not installed: with the
+default ``augmentation_backend="cpu"``, an installed Albumentations is preferred and the default ``AUG_CONFIG`` is
+applied even when ``aug_config`` is ``None``. Pass ``augmentation_backend="torchvision"`` to pin the torchvision
+pipeline. Passing the presets in this module as ``aug_config`` uses the optional Albumentations integration; install it
+with ``pip install 'rfdetr[augment]'``.
 
 Import a preset and pass it as ``aug_config`` to your training call:
 
 ```python
 from rfdetr.datasets.aug_configs import AUG_CONSERVATIVE, AUG_AGGRESSIVE, AUG_AERIAL, AUG_INDUSTRIAL
 
-model.train(dataset_dir="...", aug_config=AUG_CONSERVATIVE) model.train(dataset_dir="...", aug_config=AUG_AGGRESSIVE)
+model.train(dataset_dir="...", aug_config=AUG_CONSERVATIVE)
+
+# Or the aggressive preset
+model.train(dataset_dir="...", aug_config=AUG_AGGRESSIVE)
 
 # Disable all augmentations
 model.train(dataset_dir="...", aug_config={})
