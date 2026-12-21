@@ -709,6 +709,14 @@ class TestShardPathValidation:
             dataset._shard_paths()
         assert "resolves outside" in str(exc_info.value)
 
+    def test_positive_count_index_without_shards_is_rejected(self, tmp_path: Path) -> None:
+        """A legacy index that claims samples must name at least one shard."""
+        empty_index = ShardIndex("train", (), 2, (), (), "remap")
+        (tmp_path / index_name("train")).write_text(json.dumps(empty_index.to_json()), encoding="utf-8")
+
+        with pytest.raises(ValueError, match="declares 2 samples but lists no shards"):
+            WebDatasetDetection(tmp_path, "train", transforms=None)
+
     @_requires_webdataset
     def test_range_reader_rejects_a_malicious_index_entry(self, tmp_path: Path) -> None:
         """A planned epoch, which reads sample ranges, refuses a traversal shard entry instead of opening it."""
@@ -810,6 +818,28 @@ class TestWebDatasetDetection:
         dataset = WebDatasetDetection(folder, "train", transforms=None)
         dataset.configure_epoch(samples_per_worker=2, num_workers=1)
         assert [int(target["image_id"]) for _, target in dataset] == [1000, 1001]
+
+    def test_boolean_shard_shuffle_matches_hundred_shard_buffer(self, tmp_path: Path) -> None:
+        """A True shuffle setting preserves the same whole-shard order as a buffer of 100."""
+        shard_dir = _pack(tmp_path, count=8)
+        boolean_shuffle = WebDatasetDetection(shard_dir, "train", transforms=None, shard_shuffle=True)
+        explicit_shuffle = WebDatasetDetection(shard_dir, "train", transforms=None, shard_shuffle=100)
+
+        assert [int(target["image_id"]) for _, target in boolean_shuffle] == [
+            int(target["image_id"]) for _, target in explicit_shuffle
+        ]
+
+    def test_legacy_quota_reopens_rank_shards_under_literal_path(self, tmp_path: Path) -> None:
+        """A legacy rank reopens its assigned archives when the quota exceeds one pass."""
+        shard_dir = _pack(tmp_path / "batch #1", count=4)
+        counted = read_shard_index(shard_dir, "train")
+        legacy = ShardIndex(counted.split, counted.shards, counted.num_samples, counted.categories, (3, 9), "remap")
+        (shard_dir / index_name("train")).write_text(json.dumps(legacy.to_json()), encoding="utf-8")
+        dataset = WebDatasetDetection(shard_dir, "train", transforms=None)
+        dataset.configure_distribution(rank=1, world_size=2)
+        dataset.configure_epoch(samples_per_worker=3, num_workers=1)
+
+        assert [int(target["image_id"]) for _, target in dataset] == [1001, 1003, 1001]
 
     def test_every_sample_is_streamed_once(self, tmp_path: Path) -> None:
         """Iterating the dataset yields each packed sample exactly once."""

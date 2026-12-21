@@ -437,11 +437,13 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
         )
         # StreamingOpen parses URLs and opens the path component literally. Quoting '#' as '%23' would
         # therefore open a different file. Keep Path objects until open, and let WebDataset handle the tar.
+        # Match the WebDataset wrapper's whole-shard buffer when direct callers pass True.
+        shard_buffer = 100 if self._shard_shuffle is True else self._shard_shuffle
         pipeline = wds.DataPipeline(
             partial(iter, paths),
             nodesplitter,
             wds.split_by_worker,
-            wds.shuffle(self._shard_shuffle, seed=shard_seed),
+            wds.shuffle(shard_buffer, seed=shard_seed),
             _open_local_shards,
             wds.tariterators.tar_file_expander,
             wds.tariterators.group_by_keys,

@@ -356,6 +356,8 @@ class ShardIndex:
             raise ValueError(f"Shard index declares unknown category_ids policy {policy!r}; expected 'remap' or 'raw'.")
         shards = tuple(str(shard) for shard in payload["shards"])
         num_samples = int(payload["num_samples"])
+        if num_samples > 0 and not shards:
+            raise ValueError(f"Shard index declares {num_samples} samples but lists no shards. Re-pack the split.")
         samples_per_shard = tuple(int(count) for count in payload.get("samples_per_shard", ()))
         _validate_samples_per_shard(samples_per_shard, shards, num_samples)
         seek_stride, seek_offsets = _parse_seek_points(payload, shards, samples_per_shard)
