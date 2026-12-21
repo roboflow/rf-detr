@@ -3245,6 +3245,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>PyTorch 2.16 compatibility: 2.16 removed the public <code>torch.jit.script</code>, <code>torch.jit.trace</code> and <code>torch.jit.freeze</code>, so <code>RFDETR.inference()</code> with the TorchScript or CUDA graph backend raised <code>AttributeError</code>. Tracing and freezing now use the implementations 2.16 keeps in <code>torch.jit</code>'s private modules; the <code>*_loss_jit</code> aliases are the plain eager functions there. OpenVINO export, whose PyTorch frontend calls the removed names itself, gets them back for the length of the conversion.</p>
 </li>
 <li>
+<p>On the Kornia augmentation backend, <code>Affine</code> samples both shear angles from the configured scalar or range, including when training combines shear with <code>translate_px</code>. A mapping can set the two ranges separately, and existing Kornia per-axis bounds still work. These settings follow Albumentations' angle sampling. Kornia composes the axes in sequence, so the resulting warp can differ from Albumentations' warp when both angles are nonzero.</p>
+</li>
+<li>
 <p><code>ColorJitter</code> on the Kornia (GPU) augmentation backend, used by <code>AUG_AGGRESSIVE</code>, now uses the same adjustment formulas as Albumentations when the factors and operation order match. Each backend samples its factors and operation order independently. It was built on <code>K.ColorJiggle</code>, which adds the brightness factor minus one instead of multiplying by it, scales contrast without the image mean and scales the HSV saturation channel, so <code>brightness=0.2</code> shifted every pixel by up to 0.2 rather than scaling it by 0.8 to 1.2. It now uses <code>K.ColorJitter</code>, which follows the torchvision formulas Albumentations uses.</p>
 </li>
 </ul>
