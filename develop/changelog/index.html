@@ -3245,6 +3245,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>PyTorch 2.16 compatibility: 2.16 removed the public <code>torch.jit.script</code>, <code>torch.jit.trace</code> and <code>torch.jit.freeze</code>, so <code>RFDETR.inference()</code> with the TorchScript or CUDA graph backend raised <code>AttributeError</code>. Tracing and freezing now use the implementations 2.16 keeps in <code>torch.jit</code>'s private modules; the <code>*_loss_jit</code> aliases are the plain eager functions there. OpenVINO export, whose PyTorch frontend calls the removed names itself, gets them back for the length of the conversion.</p>
 </li>
 <li>
+<p>WebDataset reads packed shards from local directories containing <code>#</code> or (where supported) <code>?</code> without truncating the path. Literal percent escapes in file names stay literal.</p>
+</li>
+<li>
 <p>On the Kornia augmentation backend, <code>Affine</code> samples both shear angles from the configured scalar or range, including when training combines shear with <code>translate_px</code>. A mapping can set the two ranges separately, and existing Kornia per-axis bounds still work. These settings follow Albumentations' angle sampling. Kornia composes the axes in sequence, so the resulting warp can differ from Albumentations' warp when both angles are nonzero.</p>
 </li>
 <li>
