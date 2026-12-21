@@ -1580,6 +1580,20 @@ class TestCrossSplitLabelSpace:
             dataset = build_roboflow_from_coco(split, _pipeline_args(tmp_path), resolution=64)
         assert dataset[0][1]["labels"].tolist() == [1]
 
+    def test_unused_unrepresentable_category_id_preserves_warning(self, tmp_path: Path) -> None:
+        """An unused out-of-range category ID leaves validation labels and the later conflict warning intact."""
+        _write_roboflow_hierarchy_split(tmp_path / "train", [0, 1])
+        path = _write_roboflow_hierarchy_split(tmp_path / "valid", [1])
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["categories"][1]["name"] = "full_pot"
+        data["categories"].insert(0, {"id": "out-of-range", "name": "unused"})
+        path.write_text(json.dumps(data).replace('"out-of-range"', "1e309"), encoding="utf-8")
+
+        with pytest.warns(UserWarning, match="category ID 1.*empty_pot.*full_pot"):
+            dataset = build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
+
+        assert dataset[0][1]["labels"].tolist() == [1]
+
     @pytest.mark.parametrize("train_file", ["missing", "malformed"])
     def test_unavailable_train_mapping_keeps_validation_labels(self, tmp_path: Path, train_file: str) -> None:
         """Missing or invalid train JSON leaves the validation split's own label indices intact."""

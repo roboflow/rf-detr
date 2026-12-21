@@ -107,10 +107,10 @@ def _category_name(category: dict[str, Any]) -> str:
 
 
 def _normalized_category_id(category: dict[str, Any]) -> int | None:
-    """Return a category's ``id`` coerced to ``int``, or ``None`` when it is absent or not numeric."""
+    """Return a category's integer ID or ``None`` when it cannot be converted."""
     try:
         return int(category["id"])
-    except (KeyError, TypeError, ValueError):
+    except (KeyError, OverflowError, TypeError, ValueError):
         return None
 
 
@@ -1984,9 +1984,10 @@ def build_roboflow_from_coco(image_set: str, args: Any, resolution: _Resolution)
 
     This uses Roboflow's standard directory structure (train/valid/test folders with _annotations.coco.json).
 
-    Each split is built by its own call, so label indices are taken from the train split for every non-train split (see
-    :func:`_train_split_label_space`). Letting a split derive its own mapping would shift its label indices whenever its
-    annotation coverage of a grouping category differs from the train split's.
+    For detection and segmentation, evaluation reuses the train label mapping when available (see
+    :func:`_train_split_label_space`) and warns if a shared ID has a different name. The shared mapping keeps label
+    indices stable when annotation coverage of a grouping category differs across splits. If the training annotations
+    are missing or unreadable, evaluation derives its own mapping. Keypoint datasets derive labels from their schema.
 
     Direct callers must provide ``dataset_dir``, ``square_resize_div_64``,
     ``segmentation_head``, ``multi_scale``, ``expanded_scales``,
