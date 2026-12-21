@@ -1512,6 +1512,26 @@ class TestBuildWebdatasetLoader:
         assert ("fewer shards than average" in capsys.readouterr().err) is expect_warning
 
     @pytest.mark.parametrize(
+        ("shard_count", "num_workers", "expect_warning"),
+        [
+            # 10 shards over 7 workers: the smallest gets 1 against an average of 10/7, exactly 30% fewer.
+            pytest.param(10, 7, True, id="exactly-30-percent-warns-without-raising"),
+            # 20 shards over 19 workers: 1 against 20/19, exactly 5% fewer.
+            pytest.param(20, 19, False, id="exactly-5-percent-stays-quiet"),
+        ],
+    )
+    def test_legacy_index_skew_limits_apply_only_above_their_fraction(
+        self, tmp_path: Path, capsys: Any, shard_count: int, num_workers: int, expect_warning: bool
+    ) -> None:
+        """A shortfall of exactly 30% builds the loader and one of exactly 5% stays quiet, as "above" promises."""
+        dataset = WebDatasetDetection(_pack(tmp_path, count=4), "train", transforms=None)
+        shards = tuple(f"{position}.tar" for position in range(shard_count))
+        dataset.index = ShardIndex("train", shards, 100, (), (), "raw")
+        capsys.readouterr()
+        build_webdataset_loader(dataset, batch_size=1, collate_fn=_count_collate, num_workers=num_workers, world_size=1)
+        assert ("fewer shards than average" in capsys.readouterr().err) is expect_warning
+
+    @pytest.mark.parametrize(
         ("batch_size", "expect_warning"),
         [
             # 24 samples / 2 workers = 12, floored to a multiple of 5 -> 10: 4 samples (16.7%) never seen.

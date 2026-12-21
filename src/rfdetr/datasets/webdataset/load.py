@@ -59,7 +59,7 @@ DEFAULT_SHUFFLE_BUFFER = 1000
 #: Report an evaluation imbalance, legacy shard imbalance or training remainder above this fraction.
 SHARD_SKEW_WARN_FRACTION = 0.05
 
-#: Reject a whole-shard training assignment this uneven when the index does not record sample counts.
+#: Reject a whole-shard training assignment more uneven than this when the index does not record sample counts.
 SHARD_SKEW_RAISE_FRACTION = 0.30
 
 #: Shards held in the training shard-order shuffle buffer.
@@ -620,7 +620,9 @@ def build_webdataset_loader(
                     f"Split {dataset.index.split!r} has {shard_count} shard(s), which cannot cover {slots} rank/worker "
                     "slots with an index without samples_per_shard. Re-pack the split or use fewer ranks or workers."
                 )
-            deficit = 1 - (shard_count // slots) / (shard_count / slots)
+            # 1 - floor(n / s) / (n / s) reduced to one division, so a shortfall of exactly 30% (or 5%) equals its
+            # threshold instead of landing a rounding error above it.
+            deficit = (shard_count % slots) / shard_count
             if deficit > SHARD_SKEW_RAISE_FRACTION:
                 raise ValueError(
                     f"Split {dataset.index.split!r}: the smallest worker gets {deficit:.0%} fewer shards than average. "
