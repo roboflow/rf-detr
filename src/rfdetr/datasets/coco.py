@@ -187,6 +187,10 @@ def filter_parent_categories(
     return kept or ordered
 
 
+class _DuplicateCocoIdError(ValueError):
+    """Identify a duplicate record even when a caller tolerates malformed metadata."""
+
+
 def _check_unique_ids(ids: Iterable[Any], collection: str, ann_file: str | Path) -> None:
     """Reject duplicate IDs within a COCO collection.
 
@@ -201,7 +205,7 @@ def _check_unique_ids(ids: Iterable[Any], collection: str, ann_file: str | Path)
     seen: set[Any] = set()
     for record_id in ids:
         if record_id in seen:
-            raise ValueError(f"Duplicate ID {record_id!r} in COCO {collection} in {ann_file}.")
+            raise _DuplicateCocoIdError(f"Duplicate ID {record_id!r} in COCO {collection} in {ann_file}.")
         seen.add(record_id)
 
 
@@ -227,8 +231,19 @@ def _train_split_cat2label(dataset_root: Path) -> dict[int, int] | None:
     try:
         with open(train_ann_file, encoding="utf-8") as file:
             train_annotations = json.load(file)
-        kept = filter_parent_categories(train_annotations["categories"], annotated_category_ids(train_annotations))
-        mapping = {int(category["id"]): label for label, category in enumerate(kept)}
+        categories = train_annotations["categories"]
+        # A filtered category can hide a duplicate, and duplicate annotations can keep a grouping category.
+        # An unannotated grouping record may have no ID in the metadata used to derive this map.
+        for collection, records in (
+            ("categories", categories),
+            ("annotations", train_annotations.get("annotations", [])),
+        ):
+            _check_unique_ids((record["id"] for record in records if "id" in record), collection, train_ann_file)
+        kept = filter_parent_categories(categories, annotated_category_ids(train_annotations))
+        category_ids = [int(category["id"]) for category in kept]
+        _check_unique_ids(category_ids, "categories", train_ann_file)
+    except _DuplicateCocoIdError:
+        raise
     except (OSError, ValueError, KeyError, TypeError) as exc:
         logger.warning(
             "Could not derive the train-split label mapping from %s (%s); falling back to this split's own mapping. "
@@ -237,9 +252,7 @@ def _train_split_cat2label(dataset_root: Path) -> dict[int, int] | None:
             exc,
         )
         return None
-    if len(mapping) != len(kept):
-        _check_unique_ids((int(cat["id"]) for cat in kept), "categories", train_ann_file)
-    return mapping
+    return {category_id: label for label, category_id in enumerate(category_ids)}
 
 
 def _category_ids_with_keypoints(coco: Any) -> list[int]:
@@ -830,11 +843,17 @@ class CocoDetection(torchvision.datasets.CocoDetection):  # type: ignore[misc]
         self.label2cat: dict[int, int] | None
         if remap_category_ids:
             # Mapping from original COCO category_id to contiguous label indices
-            if cat2label is not None or include_keypoints:
-                _check_unique_ids((int(cat_id) for cat_id in self.coco.cats), "categories", ann_file)
             if cat2label is not None:
+                # A nonnumeric grouping ID cannot alias an integer label in the inherited map.
+                normalized_ids = (
+                    category_id
+                    for category in self.coco.cats.values()
+                    if (category_id := _normalized_category_id(category)) is not None
+                )
+                _check_unique_ids(normalized_ids, "categories", ann_file)
                 self.cat2label = dict(cat2label)
             elif include_keypoints:
+                _check_unique_ids((int(cat_id) for cat_id in self.coco.cats), "categories", ann_file)
                 self.cat2label = _build_keypoint_cat2label(self.coco, num_keypoints_per_class)
             else:
                 annotated = {int(annotation["category_id"]) for annotation in self.coco.anns.values()}

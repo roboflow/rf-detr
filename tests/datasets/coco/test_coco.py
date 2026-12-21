@@ -1243,6 +1243,52 @@ class TestCocoRecordIds:
         with pytest.raises(ValueError, match="Duplicate ID 1 in COCO categories.*train"):
             build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
 
+    def test_val_accepts_nonnumeric_group_id_with_inherited_labels(self, tmp_path: Path) -> None:
+        """An unused grouping ID does not interfere with the inherited label of an annotated class."""
+        _write_roboflow_hierarchy_split(tmp_path / "train", [0, 1])
+        valid_file = _write_roboflow_hierarchy_split(tmp_path / "valid", [1])
+        data = json.loads(valid_file.read_text(encoding="utf-8"))
+        data["categories"][0]["id"] = "group"
+        valid_file.write_text(json.dumps(data), encoding="utf-8")
+
+        dataset = build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
+        _, target = dataset[0]
+
+        assert target["labels"].tolist() == [1]
+
+    def test_val_rejects_duplicate_train_category_filtered_as_group(self, tmp_path: Path) -> None:
+        """A train grouping record cannot hide its duplicate ID from standalone validation."""
+        train_file = _write_roboflow_hierarchy_split(tmp_path / "train", [2])
+        data = json.loads(train_file.read_text(encoding="utf-8"))
+        data["categories"][0]["id"] = 1
+        train_file.write_text(json.dumps(data), encoding="utf-8")
+        _write_roboflow_hierarchy_split(tmp_path / "valid", [2])
+
+        with pytest.raises(ValueError, match="Duplicate ID 1 in COCO categories.*train"):
+            build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
+
+    def test_val_rejects_duplicate_train_annotation_preserving_group(self, tmp_path: Path) -> None:
+        """A duplicate train annotation cannot make validation retain an otherwise unused grouping class."""
+        train_file = _write_roboflow_hierarchy_split(tmp_path / "train", [0, 1])
+        data = json.loads(train_file.read_text(encoding="utf-8"))
+        data["annotations"][0]["id"] = 1
+        train_file.write_text(json.dumps(data), encoding="utf-8")
+        _write_roboflow_hierarchy_split(tmp_path / "valid", [1])
+
+        with pytest.raises(ValueError, match="Duplicate ID 1 in COCO annotations.*train"):
+            build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
+
+    def test_val_rejects_duplicate_train_id_before_mapping_fallback(self, tmp_path: Path) -> None:
+        """A nonnumeric leaf cannot hide a duplicated train category behind the mapping fallback."""
+        train = tmp_path / "train"
+        categories = [_cat("group", "root"), _cat("group", "bird"), _cat(1, "cat", "root")]
+        train_file = _write_coco_split(train, {}, [], categories)
+        train_file.rename(train / "_annotations.coco.json")
+        _write_roboflow_hierarchy_split(tmp_path / "valid", [1])
+
+        with pytest.raises(ValueError, match="Duplicate ID 'group' in COCO categories.*train"):
+            build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
+
 
 class TestCocoDetectionZeroAnnotations:
     """CocoDetection handles images and datasets that carry no annotations."""
