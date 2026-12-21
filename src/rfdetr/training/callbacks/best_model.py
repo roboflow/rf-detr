@@ -78,11 +78,13 @@ class BestModelCallback(ModelCheckpoint):
     files (instead of full ``.ckpt`` files) and to track a separate EMA checkpoint in parallel.
 
     At the end of training the overall winner (regular vs EMA, strict ``>`` for EMA) is copied to
-    ``checkpoint_best_total.pth`` and optimizer/scheduler state is stripped via
-    :func:`rfdetr.utilities.state_dict.strip_checkpoint`.  The stripped payload records ``best_total_source``
-    (``"ema"`` or ``"regular"``) so the winning source is recoverable after reload.  Every rank then loads those
-    weights into the module, so the model ``RFDETR.train()`` leaves for ``predict()`` and ``export()`` is the selected
-    one, not the final epoch's.
+    ``checkpoint_best_total.pth`` and optimizer/scheduler state is stripped, keeping the keys
+    :func:`rfdetr.utilities.state_dict.strip_checkpoint` keeps. Unlike that function, which reads the file with
+    restricted deserialization, the callback reads the copy with full unpickling (``trust=True``): this run wrote it,
+    and its callback state may hold objects a restricted read refuses.  The stripped payload records
+    ``best_total_source`` (``"ema"`` or ``"regular"``) so the winning source is recoverable after reload.  Every rank
+    then loads those weights into the module, so the model ``RFDETR.train()`` leaves for ``predict()`` and ``export()``
+    is the selected one, not the final epoch's.
 
     When EMA tracking is enabled (``monitor_ema`` set), EMA-named checkpoints are always left on disk for clarity:
     ``checkpoint_best_ema.pth`` (backfilled with the final EMA weights if the EMA metric never improved) and
