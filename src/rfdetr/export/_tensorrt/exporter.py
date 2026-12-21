@@ -1207,9 +1207,8 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
 
         ``.json`` is a generic extension, so ``<engine>.json`` may be a label map or a deployment manifest of the user's
         own, and the description would replace it without a word. Asked here rather than at the write, so the refusal
-        does not come after a build that can take minutes. The path is the one the requested precision gives; a lean
-        TensorRT wheel that falls back from FP16 to FP32 writes beside an ``_fp32`` engine instead, which this does not
-        look at.
+        does not come after a build that can take minutes. The path is the one the precision that will be built gives,
+        so a lean TensorRT wheel that falls back from FP16 to FP32 is checked at the ``_fp32`` description it writes.
 
         Args:
             onnx_path: The ONNX file the engine is built from.
@@ -1219,7 +1218,8 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
             FileExistsError: If anything other than a description an RF-DETR export wrote is at the description's
                 path, a directory or a dangling link included.
         """
-        target = sidecar_path(self._engine_path(onnx_path, fp16_used=self.config.fp16, output_name=output_name))
+        fp16_used, _, _ = self._resolve_precision()
+        target = sidecar_path(self._engine_path(onnx_path, fp16_used=fp16_used, output_name=output_name))
         if os.path.lexists(target) and not is_rfdetr_description(target):
             raise FileExistsError(
                 f"{target} already exists and was not written by an RF-DETR TensorRT export, so trt_metadata=True "
@@ -1397,11 +1397,7 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
         self._require_tensorrt()
         self.check_environment()
 
-        fp16 = self.config.fp16
-        if self.config.quantization == INT8:
-            strategy, trt_version = Fp16Strategy.QUANTIZED_GRAPH, "unknown"
-        else:
-            strategy, trt_version = self._fp16_strategy() if fp16 else (Fp16Strategy.BUILDER_FLAG, "unknown")
+        fp16, strategy, trt_version = self._resolve_precision()
 
         if strategy is Fp16Strategy.UNAVAILABLE:
             # Lean/partial wheel on a weakly typed TensorRT: the flag is genuinely unavailable and
@@ -1411,7 +1407,6 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
                 "Pass fp16=False to silence this warning.",
                 trt_version,
             )
-            fp16 = False
 
         engine_path = self._engine_path(onnx_path, fp16_used=fp16, output_name=output_name)
         # Only once the engine's final name is known, so a cache that is the ONNX model or the engine itself is refused
@@ -1541,6 +1536,23 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
                 "`tensorrt-lean-cu*-libs` wheel with the same CUDA suffix and version as your `tensorrt-cu*-libs` "
                 "wheel, or the lean library from the TensorRT archive or system package."
             ) from error
+
+    def _resolve_precision(self) -> tuple[bool, Fp16Strategy, str]:
+        """Decide whether the float engine is built in FP16, and how, on the installed TensorRT.
+
+        One answer for :meth:`_build` and for the foreign-file check that runs before it, so both name the same engine
+        and description even when a lean wheel makes an FP16 request fall back to FP32.
+
+        Returns:
+            Whether FP16 is built (``False`` when it was not asked for or the wheel cannot provide it), the strategy
+            that obtains it, and the version TensorRT reports. :attr:`Fp16Strategy.UNAVAILABLE` marks a fallback.
+        """
+        fp16 = self.config.fp16
+        if self.config.quantization == INT8:
+            strategy, trt_version = Fp16Strategy.QUANTIZED_GRAPH, "unknown"
+        else:
+            strategy, trt_version = self._fp16_strategy() if fp16 else (Fp16Strategy.BUILDER_FLAG, "unknown")
+        return fp16 and strategy is not Fp16Strategy.UNAVAILABLE, strategy, trt_version
 
     def _fp16_strategy(self) -> tuple[Fp16Strategy, str]:
         """Resolve how the installed TensorRT can produce the requested FP16 engine.
