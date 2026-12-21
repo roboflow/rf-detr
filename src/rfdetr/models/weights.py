@@ -313,16 +313,17 @@ def _warn_on_partial_load(incompatible: Any, pretrain_weights_path: str) -> None
 def _recorded_pe_grid(checkpoint: Mapping[str, Any], state: Mapping[str, Any]) -> tuple[int, int] | None:
     """Return the positional-embedding grid a checkpoint records for the weights in *state*.
 
-    The grid is read from the checkpoint's ``model_config``, then from its ``args``. It is the only way to tell a
-    non-square grid from a square or transposed one with the same number of tokens.
+    The grid is read from the checkpoint's ``model_config``, then from its ``args``: the first recorded grid that parses
+    and accounts for the token count of every PE tensor wins. It is the only way to tell a non-square grid from a
+    square or transposed one with the same number of tokens.
 
     Args:
         checkpoint: Loaded checkpoint dict.
         state: The checkpoint's model state dict.
 
     Returns:
-        The recorded ``(height, width)`` grid, or ``None`` when the checkpoint records none or the recorded grid does
-        not account for the token count of every PE tensor in *state*.
+        The recorded ``(height, width)`` grid, or ``None`` when the checkpoint records none, or no recorded grid accounts
+        for the token count of every PE tensor in *state*.
 
     Examples:
         >>> import torch
@@ -332,20 +333,23 @@ def _recorded_pe_grid(checkpoint: Mapping[str, Any], state: Mapping[str, Any]) -
         >>> _recorded_pe_grid({"model_config": {"positional_encoding_size": 4}}, state) is None
         True
     """
-    recorded = None
+    candidates = []
     model_config = checkpoint.get("model_config")
     if isinstance(model_config, Mapping):
-        recorded = model_config.get("positional_encoding_size")
-    if recorded is None and checkpoint.get("args") is not None:
-        recorded = _ckpt_args_get(checkpoint["args"], "positional_encoding_size")
-    if recorded is None:
-        return None
-    try:
-        height, width = as_pair(recorded)
-    except (TypeError, ValueError):
-        return None
+        candidates.append(model_config.get("positional_encoding_size"))
+    if checkpoint.get("args") is not None:
+        candidates.append(_ckpt_args_get(checkpoint["args"], "positional_encoding_size"))
     token_counts = {tensor.shape[1] - 1 for key, tensor in state.items() if key.endswith(_PE_KEY_SUFFIX)}
-    return (height, width) if token_counts == {height * width} else None
+    for recorded in candidates:
+        if recorded is None:
+            continue
+        try:
+            height, width = as_pair(recorded)
+        except (TypeError, ValueError):
+            continue
+        if token_counts == {height * width}:
+            return height, width
+    return None
 
 
 def interpolate_position_embeddings(
@@ -408,15 +412,16 @@ def interpolate_position_embeddings(
                     logger.warning(
                         f"Skipping PE interpolation for {key}:"
                         f" grid size is not a perfect square (source {n_source}, target {n_target}),"
-                        " so its (height, width) is unknown. Pass source_pe_size.",
+                        " so its (height, width) is unknown. Load a checkpoint that records its grid in"
+                        " model_config.positional_encoding_size, as RF-DETR training checkpoints do.",
                     )
                     continue
                 h_src, w_src = h_tgt, w_tgt
             if h_tgt != w_tgt and not warned_about_inferred_grid:
                 warnings.warn(
                     f"{key} has {n_source} patch tokens and no recorded grid. Inferring a {h_src}x{w_src} source grid"
-                    f" for the {h_tgt}x{w_tgt} target grid. Pass source_pe_size=(height, width) or load a checkpoint"
-                    " that records its model_config.",
+                    f" for the {h_tgt}x{w_tgt} target grid. Load a checkpoint that records its grid in"
+                    " model_config.positional_encoding_size, as RF-DETR training checkpoints do.",
                     UserWarning,
                     stacklevel=2,
                 )
