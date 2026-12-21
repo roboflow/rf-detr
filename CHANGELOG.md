@@ -48,7 +48,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Loading a checkpoint on PyTorch 2.2 to 2.4, which the `torch>=2.2.0` requirement admits, no longer raises `AttributeError: module 'torch.serialization' has no attribute 'safe_globals'`. That context manager arrived in PyTorch 2.5, so older versions skip the scoped allow-list step. A checkpoint that carries an `args` namespace, which includes every pretrained model, then needs `trust_checkpoint=True` on those versions, and the error raised without it says so and names PyTorch 2.5 as the way to load it safely.
+- Checkpoint loading skips the scoped allow-list retry when the installed PyTorch lacks it. Checkpoints with unsupported metadata can still be loaded with explicit trust through a model constructor or `RFDETR.from_checkpoint()`. Use PyTorch 2.6.0 or newer for the fix to CVE-2025-32434. The lightweight training-resume metadata read and `strip_checkpoint()` refuse files that require full pickle.
 
 - Reject duplicate image, annotation or category IDs in loose-file COCO splits instead of silently overwriting records.
 

@@ -38,8 +38,8 @@ def _safe_torch_load(path: str | Path, *, trust: bool = False) -> Any:
        RF-DETR checkpoints that embed an ``args`` namespace can be loaded
        without falling back to pickle.  The allow-list is scoped to this call
        and does **not** permanently mutate global deserialization state.
-       PyTorch added that context manager in 2.5, so on older versions this
-       step is skipped and such checkpoints need ``trust=True``.
+       If the installed PyTorch lacks the context manager, this retry is
+       skipped and a rejected checkpoint needs explicit trust or a PyTorch upgrade.
     3. ``weights_only=False`` (full pickle) — allowed **only** when
        ``trust=True``, with a loud :class:`UserWarning`.  Never used for
        checkpoints received from external sources.
@@ -56,10 +56,8 @@ def _safe_torch_load(path: str | Path, *, trust: bool = False) -> Any:
         The loaded checkpoint (usually a :class:`dict`).
 
     Raises:
-        RuntimeError: When all safe loading strategies fail and
-            ``trust=False``.  The error message suggests passing ``trust=True``
-            (or ``trust_checkpoint=True`` at the ``RFDETR.from_checkpoint()``
-            level) so the caller can make an informed decision.
+        RuntimeError: When restricted loading fails and trust is disabled.
+            The error identifies the public trust option for model loading.
 
     Examples:
         >>> import torch, tempfile, os
@@ -84,9 +82,8 @@ def _safe_torch_load(path: str | Path, *, trust: bool = False) -> Any:
     # ``safe_globals`` context manager scopes the allow-list to this single load
     # (instead of the process-global ``add_safe_globals``) and folds the retry
     # into one ``torch.load`` call rather than a separate double-load.
-    # PyTorch added the context manager in 2.5. Older versions, which the
-    # ``torch>=2.2.0`` requirement admits, skip this step: the only way they
-    # offer to allow these classes is the process-global allow-list.
+    # Some supported PyTorch versions lack the scoped API. Skip the retry
+    # in that case to avoid changing the process-wide allow-list.
     has_scoped_safe_globals = hasattr(torch.serialization, "safe_globals")
     if has_scoped_safe_globals:
         try:
@@ -111,13 +108,14 @@ def _safe_torch_load(path: str | Path, *, trust: bool = False) -> Any:
     upgrade_hint = (
         ""
         if has_scoped_safe_globals
-        else f" PyTorch {torch.__version__} cannot allow the argparse.Namespace objects "
-        "that RF-DETR checkpoints may carry; PyTorch 2.5 or newer loads those safely."
+        else f" PyTorch {torch.__version__} lacks the scoped allow-list for checkpoint metadata. "
+        "Upgrade to PyTorch 2.6.0 or newer for the fix to CVE-2025-32434."
     )
     raise RuntimeError(
         f"Failed to safely load checkpoint {str(path)!r}. "
         "The file likely contains custom Python objects that cannot be "
-        "deserialized with weights_only=True. "
-        "If you fully trust this checkpoint source, pass trust=True to "
-        "_safe_torch_load() or trust_checkpoint=True to RFDETR.from_checkpoint()." + upgrade_hint
+        "deserialized with weights_only=True."
+        f"{upgrade_hint} "
+        "When loading model weights from a checkpoint you fully trust, pass trust_checkpoint=True to the constructor "
+        "(for example, RFDETRNano(trust_checkpoint=True)) or to RFDETR.from_checkpoint()."
     )

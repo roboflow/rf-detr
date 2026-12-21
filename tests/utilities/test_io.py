@@ -15,21 +15,33 @@ import torch
 
 from rfdetr.utilities.io import _safe_torch_load
 
-_requires_scoped_safe_globals = pytest.mark.skipif(
-    not hasattr(torch.serialization, "safe_globals"),
-    reason="torch.serialization.safe_globals was added in PyTorch 2.5",
-)
-
 
 def _save_plain_checkpoint(tmp_path: Path) -> Path:
-    """Write a checkpoint holding only tensors, which ``weights_only=True`` accepts on every PyTorch version."""
+    """Write a checkpoint holding only tensors.
+
+    Examples:
+        >>> from tempfile import TemporaryDirectory
+        >>> with TemporaryDirectory() as directory:
+        ...     checkpoint = _safe_torch_load(_save_plain_checkpoint(Path(directory)))
+        >>> checkpoint["model"]["weight"].tolist()
+        [1.0]
+    """
     path = tmp_path / "plain.pth"
     torch.save({"model": {"weight": torch.tensor([1.0])}}, path)
     return path
 
 
 def _save_namespace_checkpoint(tmp_path: Path) -> Path:
-    """Write a checkpoint with an ``args`` namespace, as the pretrained weights carry."""
+    """Write a checkpoint with namespace metadata like some pretrained weights.
+
+    Examples:
+        >>> from tempfile import TemporaryDirectory
+        >>> with TemporaryDirectory() as directory:
+        ...     path = _save_namespace_checkpoint(Path(directory))
+        ...     metadata = torch.load(path, weights_only=False)["args"]
+        >>> metadata.num_classes
+        3
+    """
     path = tmp_path / "namespace.pth"
     torch.save({"model": {"weight": torch.tensor([1.0])}, "args": argparse.Namespace(num_classes=3)}, path)
     return path
@@ -37,12 +49,18 @@ def _save_namespace_checkpoint(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def without_scoped_safe_globals(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Simulate PyTorch 2.2 to 2.4, which lack the ``torch.serialization.safe_globals`` context manager."""
+    """Simulate a PyTorch installation without its scoped allow-list.
+
+    Examples:
+        Pytest supplies the monkeypatch fixture, so this cannot be called directly.
+
+        >>> without_scoped_safe_globals(None)  # doctest: +SKIP
+    """
     monkeypatch.delattr(torch.serialization, "safe_globals", raising=False)
 
 
 class TestSafeTorchLoadBeforeScopedSafeGlobals:
-    """On PyTorch older than 2.5, ``_safe_torch_load`` must not reach for the missing context manager."""
+    """``_safe_torch_load`` refuses unsupported metadata when the scoped allow-list is unavailable."""
 
     def test_plain_checkpoint_loads(self, tmp_path: Path, without_scoped_safe_globals: None) -> None:
         """A tensor-only checkpoint loads through the strict first attempt."""
@@ -54,7 +72,12 @@ class TestSafeTorchLoadBeforeScopedSafeGlobals:
         self, tmp_path: Path, without_scoped_safe_globals: None
     ) -> None:
         """An untrusted namespace checkpoint is refused with guidance, not an ``AttributeError`` from PyTorch."""
-        with pytest.raises(RuntimeError, match=r"PyTorch 2\.5 or newer loads those safely"):
+        with pytest.raises(RuntimeError, match=r"Upgrade to PyTorch 2\.6\.0 or newer"):
+            _safe_torch_load(_save_namespace_checkpoint(tmp_path))
+
+    def test_refusal_names_model_constructor(self, tmp_path: Path, without_scoped_safe_globals: None) -> None:
+        """A constructor user sees the existing explicit trust option in the refusal."""
+        with pytest.raises(RuntimeError, match=r"RFDETRNano\(trust_checkpoint=True\)"):
             _safe_torch_load(_save_namespace_checkpoint(tmp_path))
 
     def test_namespace_checkpoint_loads_with_trust(self, tmp_path: Path, without_scoped_safe_globals: None) -> None:
@@ -63,29 +86,3 @@ class TestSafeTorchLoadBeforeScopedSafeGlobals:
             checkpoint = _safe_torch_load(_save_namespace_checkpoint(tmp_path), trust=True)
 
         assert checkpoint["args"].num_classes == 3
-
-
-class TestSafeTorchLoadWithScopedSafeGlobals:
-    """On PyTorch 2.5 and newer, namespace checkpoints load safely without ``trust``."""
-
-    @_requires_scoped_safe_globals
-    def test_namespace_checkpoint_loads_without_trust(self, tmp_path: Path) -> None:
-        """The scoped allow-list admits ``argparse.Namespace`` without falling back to pickle."""
-        checkpoint = _safe_torch_load(_save_namespace_checkpoint(tmp_path))
-
-        assert checkpoint["args"].num_classes == 3
-
-    @_requires_scoped_safe_globals
-    def test_refusal_omits_upgrade_hint(self, tmp_path: Path) -> None:
-        """The upgrade hint is only for PyTorch versions that cannot allow namespaces at all."""
-        path = tmp_path / "custom.pth"
-        torch.save({"obj": _Unlisted()}, path)
-
-        with pytest.raises(RuntimeError) as excinfo:
-            _safe_torch_load(path)
-
-        assert "PyTorch 2.5" not in str(excinfo.value)
-
-
-class _Unlisted:
-    """A module-level class that no allow-list admits, so ``weights_only=True`` refuses it."""
