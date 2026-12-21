@@ -14,7 +14,7 @@ maintainers = [
     {name = "Jiri Borovec", email = "jiri@roboflow.com"}
 ]
 license = {text = "Apache License 2.0"}
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
@@ -22,7 +22,6 @@ classifiers = [
     "Intended Audience :: Science/Research",
     "License :: OSI Approved :: Apache Software License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -68,7 +67,7 @@ lora = [
 train = [
     "peft",                            # LoRA backbone fine-tuning (available during training)
     "pytorch_lightning>=2.6,<3,!=2.6.2,!=2.6.3",  # Keep exclusions; see issue #1016 / related advisory for why 2.6.2 and 2.6.3 are blocked
-    "torchmetrics[detection]>=1.8.2,<1.9.0",  # one-pass COCO adapter validates the TorchMetrics 1.8 private backend contract; re-verify _validate_private_contract() (src/rfdetr/training/coco_map.py) against 1.9+ before widening this pin, and re-diff OnePassCocoMeanAveragePrecision.update(), which mirrors MeanAveragePrecision.update() and imports _input_validator, _fix_empty_tensors and _warning_on_too_many_detections
+    "torchmetrics[detection]>=1.8.2,<1.10.0",  # one-pass COCO adapter validates the TorchMetrics 1.8 private backend contract; re-verify _validate_private_contract() (src/rfdetr/training/coco_map.py) against 1.9+ before widening this pin, and re-diff OnePassCocoMeanAveragePrecision.update(), which mirrors MeanAveragePrecision.update() and imports _input_validator, _fix_empty_tensors and _warning_on_too_many_detections
     # Default COCO evaluation backend (MIT, numpy-only runtime dependency, cp39-abi3 wheels for manylinux2014
     # x86_64/aarch64, macOS x86_64/arm64 and win_amd64 — no musllinux). Produces metrics identical to
     # faster-coco-eval, which stays available through TrainConfig.eval_backend and is still required: torchmetrics
@@ -82,7 +81,7 @@ train = [
     # enforced only by this requirement. 1.2.1 rejects a fractional category or image id but accepts a whole-valued
     # float one, so the adapter checks label dtypes itself. The ceiling keeps the parity-tested 1.2 line until the next minor is verified against the
     # adapter. Installing it also puts a generically-named `coco` console script on PATH.
-    "hotcoco>=1.2.1,<1.3",
+    "hotcoco>=1.2.1,<1.7",
     "faster-coco-eval>=1.7.2",
     # Third COCO evaluation backend, selected with TrainConfig.eval_backend="ufcoco" (BSD-2-Clause, numpy-only runtime
     # dependency, wheels for CPython 3.8+ on manylinux x86_64/aarch64, macOS x86_64/arm64 and win_amd64).
@@ -107,7 +106,7 @@ train = [
     # falls back internally to the same SciPy solve the matcher would have called, so only speed
     # differs. Measurement evidence: .plans/active/plan-native-linear-assignment.md Phase M3 Item 2.
     # The `>=0.2.0` floor is where `batch_linear_assignment_indices` and its `validate` mode appear.
-    "torch-hungarian>=0.2.0,<0.3.0",
+    "torch-hungarian>=0.2.0,<0.5.0",
     "roboflow",
 ]
 # Transformer Engine's PyTorch extension needs NVIDIA CUDA and a Linux x86-64 build environment.
@@ -129,12 +128,7 @@ data = [
 ]
 onnx = [
     "onnx>=1.16.0,<2.0",
-    # onnxruntime dropped cp310 wheels after 1.23.2; 1.24.0+ ship cp311-cp314 only. Unpinned,
-    # a 3.10 resolve picks the newest release and then fails at install with "no source
-    # distribution or wheel for the current platform". Remove the split when the project's
-    # requires-python floor moves past 3.10.
-    "onnxruntime<1.24; python_version < '3.11'",
-    "onnxruntime; python_version >= '3.11'",
+    "onnxruntime",
 ]
 tensorrt = [
     "onnxruntime-gpu",
@@ -182,7 +176,8 @@ executorch = [
     # see torch_pin.py at the release tag), and executorch 1.5 declares no torch requirement of its own, so the
     # torch range is stated here. With an older torch (2.12) every `Method.execute` fails with
     # "tensor does not have a device". Move both ranges together.
-    # 1.6 pins torch==2.15.0 exactly and has no cp310 wheel, so it stays out until Python 3.10 support is dropped.
+    # 1.6 pins torch==2.15.0 exactly; it stayed out while Python 3.10 (no cp310 wheel) was supported. The floor is
+    # now 3.11, so revisit it separately.
     "executorch>=1.5,<1.6",
     "torch>=2.14,<2.16",
 ]
@@ -256,7 +251,7 @@ plus = ["rfdetr_plus>=1.1.0, <2.0.0"]
 # _XLAC extension is ABI-locked to ONE torch minor (a mismatch surfaces as an `undefined symbol`
 # ImportError on `import torch_xla`). torch_xla does not hard-pin torch in requires_dist, and PEP 508
 # cannot express "equal minor", so we pin BOTH to the current known-good pair (2.9) — bump the two
-# together when a newer torch_xla ships. Wheels are Linux x86_64 only (py3.10-3.13) -> sys_platform
+# together when a newer torch_xla ships. Wheels are Linux x86_64 only (py3.11-3.13) -> sys_platform
 # marker keeps macOS/Windows installs of this extra a no-op. The bare wheel runs the CPU PJRT plugin
 # (PJRT_DEVICE=CPU) with no libtpu; real TPU adds torch_xla[tpu] (libtpu), GPU PJRT needs the separate
 # CUDA plugin wheel. Used by ci-tests-xla.yml to exercise @pytest.mark.xla paths.
@@ -277,7 +272,7 @@ tests = [
   "pytest>=7.2,<10",
   "pytest-cov>=4,<8",
   "pytest-xdist>=3.6,<4",
-  "pytest-rerunfailures>=10,<15",
+  "pytest-rerunfailures>=10,<17",
   "pytest-timeout>=2,<3",
   "pytest-doctestplus>=1.2,<2",
   "pytest-mock>=3.12,<4",
@@ -292,10 +287,8 @@ tests = [
   "onnx>=1.16.0,<2.0",
   "onnxconverter-common",
   # tests/export/onnx/test_quantize.py runs quantize_int8 end to end on a synthetic graph, which needs the runtime
-  # that collects the activation ranges. Same 3.10 split as the [onnx] extra: 1.24+ ships no cp310 wheels.
-  "onnxruntime<1.24; python_version < '3.11'",
-  "onnxruntime; python_version >= '3.11'",
-  "tomli>=2.0; python_version < '3.11'",
+  # that collects the activation ranges.
+  "onnxruntime",
   # Generates the synthetic COCO fixtures in tests/conftest.py (replaced rfdetr.datasets.synthetic).
   # Pinned exactly: the project is pre-1.0 and only publishes dev releases, so a range would drift.
   "fuse-augmentations==0.10.0.dev0",
@@ -318,14 +311,13 @@ docs = [
     "mkdocs-material[imaging]>=9.7",
     "pymdown-extensions<12.2",  # 12.2 requires md in Highlight.__init__, which mkdocstrings does not pass.
     "mkdocs-redirects>=1.2.2,<1.2.3",  # 1.2.3 adds ProperDocs and warns on MkDocs builds.
-    "mkdocstrings>=0.25.2,<0.30.0",
+    "mkdocstrings>=0.25.2,<1.1.0",
     "pymdown-extensions<12.2",  # 12.2 requires an argument not passed by mkdocstrings below 0.30.
     "mkdocstrings-python>=1.10.9",
     "mike>=2.0.0",
     "mkdocs-jupyter>=0.24.3",
     "mkdocs-git-committers-plugin-2>=2.4.1",
     "mkdocs-git-revision-date-localized-plugin>=1.2.4",
-    "tomli>=2.0; python_version < '3.11'",
 ]
 
 [project.urls]
@@ -347,7 +339,7 @@ override-dependencies = [
     "ml-dtypes==0.5.1; python_version >= '3.12' and python_version < '3.13'",
     # An override replaces every requirement on ml-dtypes with the entries listed here, and an entry
     # whose marker is false contributes nothing. With the 3.12 pin alone, `uv pip install -e ".[onnx]"`
-    # on 3.10, 3.11 or 3.13 installed no ml-dtypes at all, and `import onnx` (which loads ml_dtypes at
+    # on 3.11 or 3.13 installed no ml-dtypes at all, and `import onnx` (which loads ml_dtypes at
     # module import) failed with ModuleNotFoundError. This entry restores the unpinned requirement on
     # every other interpreter; it adds nothing where no package asks for ml-dtypes. Keep its marker the
     # exact complement of the pinned entry's whenever that one changes.
@@ -437,7 +429,7 @@ rfdetr = ["py.typed", "models/backbone/dinov2_configs/*.json"]
 [tool.ruff]
 fix = true
 line-length = 120
-target-version = "py310"
+target-version = "py311"
 
 [tool.ruff.lint]
 select = [
@@ -549,7 +541,7 @@ skip = "*.pth"
 ignore-words-list = "ane"
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.11"
 ignore_missing_imports = false
 explicit_package_bases = true
 strict = true

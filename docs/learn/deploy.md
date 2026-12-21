@@ -61,4 +61,4 @@ predictor = RFDETRInference("<path/to/checkpoint.pth>")
 detections = predictor.predict("https://media.roboflow.com/dog.jpeg", threshold=0.5)
 ```
 
-See [Run Inference](inference.md) for compiled predictors, exported models, and runtime options.
+See [Run Inference](inference/index.md) for compiled predictors, exported models, and runtime options.

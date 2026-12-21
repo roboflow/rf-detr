@@ -62,7 +62,7 @@ Those ranges decide the engine's accuracy, so use images from the deployment dom
 
 The numbers come from [Section 8.1 of the CUDA cookbook](../../cookbooks/export-cuda/#81-benchmark-for-the-docs-tables), run on a NVIDIA T4 (Colab) with TensorRT 11.4.0.106. The three tabs hold every model.
 
-<!-- COPIES: these tables come from Section 8.1 of docs/cookbooks/export-cuda.ipynb. Any range quoted from it elsewhere (INT8 summary text, docs/exports/index.md) must match it. Update them together. -->
+<!-- COPIES: these tables come from Section 8.1 of docs/cookbooks/export-cuda.ipynb. Any range quoted from it elsewhere (INT8 summary text) must match it. Update them together. -->
 
 - **AP** is scored at batch 1 on all 5000 `val2017` images, decoded the way `predict()` decodes. Detection uses box AP, segmentation mask AP, Keypoint Preview keypoint AP. Δ is INT8 minus FP16 in AP points.
 - **Latency** is GPU time per image at batch 1 with a CUDA graph (CUDA events, median of 15 rounds of 200 executions, FP16 and INT8 interleaved). It is engine-only time, not the end-to-end time of the [latency section](#latency-across-nvidia-gpus) below. Speedup is FP16 ÷ INT8.
@@ -129,14 +129,23 @@ The INT8 placement follows what was measured, not "quantize every matrix multipl
 
 The same end-to-end measurement for the four detection sizes on four GPUs, from one run per GPU, timed with the same `RFDETRInference` calls as the [CUDA cookbook](../../cookbooks/export-cuda/), which times one size per run, set by `MODEL_SIZE`. Its Section 8 subsection *Batch 1, 4 and 8, end to end* shows how to time the `.trt` FP16 and INT8 engines, with one static engine per batch size. All ran `rfdetr` 1.12.0.dev0, PyTorch 2.15.0 with CUDA 13.2 and TensorRT 10.16.1.11, with 20 warmup and 100 timed runs per row. The cookbook now installs `rfdetr` 1.13.1 and leaves the exact TensorRT version unpinned, so timings can differ. Every row times one decoded RGB NumPy array through preprocessing, forward, postprocessing and conversion to `sv.Detections`, and passes `include_source_image=False`.
 
-The [latency cookbook](../../cookbooks/measure-latency/) times every pretrained size on the same four GPUs, as the median of 500 images with TensorRT 11.4.0.106, at batch 1 only. Its tables are on the Run pages for [detection](../learn/run/detection.md#fastest-configuration-on-nvidia-gpus), [segmentation](../learn/run/segmentation.md#fastest-configuration-on-nvidia-gpus) and [keypoints](../learn/run/keypoints.md#fastest-configuration-on-nvidia-gpus). They do not time the managed engine or batch 8, and they use a different protocol and TensorRT version from the tables below, so compare numbers only within one set.
+The [latency cookbook](../../cookbooks/measure-latency/) times every pretrained size on the same four GPUs, as the median of 500 images with TensorRT 11.4.0.106, at batch 1 only. Its tables are on the Speed / Latency pages for [detection](../learn/speed/nvidia-gpu.md#detection), [segmentation](../learn/speed/nvidia-gpu.md#segmentation) and [keypoints](../learn/speed/nvidia-gpu.md#keypoints). They do not time the managed engine or batch 8, and they use a different protocol and TensorRT version from the tables below, so compare numbers only within one set.
 
---8<-- "docs/snippets/latency-routes.md"
+Routes in the tables below:
+
+- **`inference()` graph, FP16:** `model.inference()` with fp16 and a captured CUDA graph.
+
+- **`.trt` engine, FP16:** a static engine from `RFDETR.export(format="tensorrt")`, loaded by `RFDETRInference`.
+
+- **`.trt` engine, INT8:** the same export with `quantization="int8"` and calibration images.
+
+- **Managed engine:** the TensorRT package that `inference-models` selects itself, so its precision is not set here. `no engine` means `inference-models` 0.39.8 selected none (`NoModelPackagesAvailableError`).
+
+- **`.trt` engine, FP32:** a `.trt` engine with `fp16=False`. It is only in these tables, because it is never the fastest.
 
 - **Latency only.** No accuracy was scored; the INT8 accuracy is in [Results](#results), whose latency is engine-only time and so not comparable with these tables.
-- Each cell is `latency (throughput)`, for example `5.12 ms (334 img/s)`: latency in ms at **batch 1**, throughput in img/s at **batch 8**. Lower latency is better, higher throughput is better, so the two numbers move in opposite directions.
 
-<!-- COPIES: the four GPU tabs are mirrored by docs/exports/index.md, "Fastest route across NVIDIA GPUs" (the fastest of the graph, FP16, INT8 and managed routes per cell, ms at batch 1, img/s at batch 8; FP32 is never the fastest) and the "NVIDIA L4" row of "Measured Performance by Hardware" (Small, .trt INT8). Update all of them together. -->
+- Each cell is `latency (throughput)`, for example `5.12 ms (334 img/s)`: latency in ms at **batch 1**, throughput in img/s at **batch 8**. Lower latency is better, higher throughput is better, so the two numbers move in opposite directions.
 
 === "NVIDIA T4"
 
