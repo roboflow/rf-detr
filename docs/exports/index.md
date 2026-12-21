@@ -10,7 +10,7 @@ description: Overview of exporting RF-DETR models to ONNX, TensorRT, TFLite, Lit
     - Export to OpenVINO IR for optimized inference on CPU (x86, ARM), GPU (Intel integrated & discrete GPU) and AI accelerators (Intel NPU)
     - Export to TFLite (FP32, FP16, INT8) for mobile and edge deployment
     - Export to LiteRT (`.tflite`) straight from PyTorch with `litert-torch` — no ONNX or TensorFlow step
-    - TensorRT conversion delivers the lowest latency on NVIDIA GPUs — 2.3 ms for Nano on a T4, TensorRT FP16, model only, batch 1 (the architecture headline on the [Benchmarks page](../learn/benchmarks.md); the end-to-end numbers are a different measurement, see [Which Number Is Which](../learn/speed/index.md#which-number-is-which))
+    - TensorRT reaches 2.3 ms for Nano on a T4, TensorRT FP16, model only, batch 1 (the architecture headline on the [Benchmarks page](../learn/benchmarks.md)). End to end through `RFDETRInference` the gap to PyTorch is small: on an L4, Nano took 3.20 ms with PyTorch CUDA graph FP16 and 3.54 ms with a TensorRT FP16 engine replayed as a CUDA graph, see [Which Number Is Which](../learn/speed/index.md#which-number-is-which) and the [NVIDIA GPU tables](../learn/speed/nvidia-gpu.md#detection)
     - INT8 quantization: dynamic-range for TFLite (no calibration data), static for ONNX, OpenVINO and TensorRT (calibration data required; see [TensorRT INT8](tensorrt.md#int8))
     - Custom input resolutions supported (must be divisible by `patch_size × num_windows`, which varies by model variant)
     - Export to ExecuTorch for on-device PyTorch inference (XNNPACK, CoreML, QNN, TensorRT)
@@ -44,7 +44,7 @@ Which format is fastest depends on the hardware you deploy to. Two sets of measu
 - **Every pretrained size and configuration:** the [Speed / Latency](../learn/speed/index.md) pages for [NVIDIA GPUs](../learn/speed/nvidia-gpu.md), [Apple Silicon](../learn/speed/apple-silicon.md) and an [x86 CPU](../learn/speed/x86-cpu.md), from the latency cookbook. They list the fastest configuration of each size, including the TensorRT, ONNX Runtime, OpenVINO and CoreML routes.
 - **Export options of one model:** the benchmark section of each format guide, from the export cookbooks, with its own warm-up, run counts and package versions: [TensorRT](tensorrt.md#latency-across-nvidia-gpus), [ONNX](onnx.md#on-an-x86-cpu), [OpenVINO](openvino.md#measured-latency-on-an-x86-cpu) and [CoreML](coreml.md#measured-latency-on-apple-silicon). The TFLite, LiteRT and ExecuTorch tables are pending a rerun with a pinned thread count, so no mobile or edge CPU numbers are listed.
 
-Export cookbook numbers are end to end through `RFDETRInference` (preprocessing, forward, postprocessing). The [PyTorch baseline](#pytorch-baseline) below lists the PyTorch rows every export cookbook measures on its machine.
+Export cookbook latency numbers are end to end through `RFDETRInference` (preprocessing, forward, postprocessing), except where a table says otherwise, such as the engine-only TensorRT INT8 timings. The [PyTorch baseline](#pytorch-baseline) below lists the PyTorch rows every export cookbook measures on its machine.
 
 ### PyTorch Baseline
 

@@ -25,6 +25,8 @@ RF-DETR-Seg offers model sizes from Nano to 2XLarge, allowing trade-offs between
 
 ## Speed on Your Hardware
 
+<a id="fastest-configuration-on-nvidia-gpus"></a><a id="fastest-configuration-on-apple-silicon"></a><a id="fastest-configuration-on-an-x86-cpu"></a>
+
 End-to-end latency of every size is on the Speed / Latency pages for [NVIDIA GPUs](../speed/nvidia-gpu.md#segmentation), [Apple Silicon](../speed/apple-silicon.md#segmentation) and an [x86 CPU](../speed/x86-cpu.md#segmentation). [How the numbers were measured](../speed/index.md). The [latency cookbook](../../../cookbooks/measure-latency/) finds the fastest configuration on your own hardware.
 
 ## Run on an Image
@@ -71,7 +73,7 @@ Instances scoring below `threshold` are dropped before their masks are upsampled
 
 `predict()` resizes without antialiasing by default (`antialias=False`), which matches checkpoints trained with the default CPU augmentation backend when `rfdetr[augment]` is installed (Albumentations). Pass `antialias=True` for checkpoints trained with torchvision resizing: the Kornia/GPU augmentation backend, the CPU backend without `rfdetr[augment]`, or older RF-DETR releases. Antialiasing costs a little extra preprocessing time per image. `RFDETRInference` uses the artifact metadata's `resize_antialias` by default for exported models; pass an explicit `antialias=True` or `antialias=False` to override it. The lower-level `rfdetr.export` runtime preprocessing helpers always resize without antialiasing.
 
-For repeated inference with the `rfdetr` package on CUDA, a fixed batch size, and a fixed resolution, the direct CUDA Graph backend records the TorchScript forward once and replays it. Capture allocates a graph-private memory pool that persists for the graph's lifetime and scales with batch size, resolution and model. Segmentation models also carry the mask outputs in that pool, so expect higher memory cost than for detection. The NVIDIA tables above report end-to-end segmentation latency with this backend at batch size 1. They do not measure memory use. It is the default on CUDA; pass `compile_backend="torchscript"` to trace without capturing:
+For repeated inference with the `rfdetr` package on CUDA, a fixed batch size, and a fixed resolution, the direct CUDA Graph backend records the TorchScript forward once and replays it. Capture allocates a graph-private memory pool that persists for the graph's lifetime and scales with batch size, resolution and model. Segmentation models also carry the mask outputs in that pool, so expect higher memory cost than for detection. The [NVIDIA GPU tables](../speed/nvidia-gpu.md#segmentation) report end-to-end segmentation latency with this backend at batch size 1. They do not measure memory use. It is the default on CUDA; pass `compile_backend="torchscript"` to trace without capturing:
 
 ```python
 predictor = model.inference(compile_backend="cudagraph", batch_size=1, dtype="float16")
@@ -80,17 +82,18 @@ detections = predictor.predict("image.jpg")
 
 An operator that CUDA Graphs cannot capture makes `inference()` raise a `RuntimeError`. A failed capture can leave CUDA random-number state unusable, so restart the process before choosing another backend.
 
-PyTorch Inductor is another opt-in backend for long-running inference. Cold compilation can have a higher one-time setup cost, but later processes may reuse its disk cache. Inductor compiles with `torch.compile` on a device supported by the installed PyTorch version and its operators; it does not require CUDA. `dtype="float16"` also requires FP16 support on that device:
+PyTorch Inductor is another backend for long-running inference. It is the default on MPS when the installed PyTorch has its MPS code generator, and opt-in on other devices. Cold compilation can have a higher one-time setup cost, but later processes may reuse its disk cache. Inductor compiles with `torch.compile` on a device supported by the installed PyTorch version and its operators; it does not require CUDA. `dtype="float16"` also requires FP16 support on that device:
 
 ```python
 predictor = model.inference(compile_backend="inductor", batch_size=1, dtype="float16")
 detections = predictor.predict("image.jpg")
 ```
 
-The native factory returns a predictor that owns one independent copy of the current model weights. The source model remains unchanged; deleting the predictor releases its runtime when no other references remain. Use the same pattern for CPU inference without compilation:
+The native factory returns a predictor that owns one independent copy of the current model weights. The source model remains unchanged; deleting the predictor releases its runtime when no other references remain. `inference()` runs on the device of the model it is called on, so a model on CUDA or MPS stays there. Use the same pattern for CPU inference without compilation by creating the model on the CPU and keeping `float32`, since half precision on the CPU is slow and not supported by every operator:
 
 ```python
-predictor = model.inference(compile=False, dtype="float16")
+model = RFDETRSegMedium(device="cpu")
+predictor = model.inference(compile=False)
 detections = predictor.predict("image.jpg")
 ```
 
@@ -100,7 +103,7 @@ detections = predictor.predict("image.jpg")
 
     `RFDETRInference(model).predict()` reads video files, video URLs, webcams, RTSP streams, and YouTube directly and can yield results lazily with `stream=True`. See [Videos and Streams](videos-and-streams.md). The example below keeps full control of decoding and display with OpenCV.
 
-This example uses OpenCV for decoding and display. Replace `<SOURCE_VIDEO_PATH>` with your video. For a webcam, pass the camera index to `cv2.VideoCapture` instead, usually `0` for the default camera. For an RTSP stream, pass its URL, for example `"rtsp://<HOST>/<PATH>"`. The rest of the loop does not change.
+This example uses OpenCV for decoding and display. Replace `<SOURCE_VIDEO_PATH>` with your video. For a webcam, pass the camera index to `cv2.VideoCapture` instead, usually `0` for the default camera. For an RTSP stream, pass its URL, for example `"rtsp://<HOST>/<PATH>"`. The rest of the loop does not change. The core install brings `opencv-python-headless`, which has no window support: `cv2.imshow` raises `cv2.error` there. To see the window, install a GUI build of OpenCV (`opencv-python`) in an environment without the headless build, or replace the `cv2.imshow` and `cv2.waitKey` lines with `cv2.imwrite` or a `cv2.VideoWriter` that saves the frames.
 
 ```python
 import cv2

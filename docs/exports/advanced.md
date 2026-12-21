@@ -44,7 +44,7 @@ The `export()` method accepts several parameters to customize the export process
 
 ## Format Capabilities
 
-What each format supports, as declared by its exporter. Parameters a format does not use are ignored, some with a warning and others silently; see [Export Parameters](#export-parameters). Examples that emit a warning include `notes` on OpenVINO and `calibration_data` on TFLite.
+What each format supports, as declared by its exporter. Parameters a format does not use are ignored, some with a warning and others silently; see [Export Parameters](#export-parameters). Examples that emit a warning include `notes` on OpenVINO and `calibration_data` on TFLite. The exception is `dynamic_batch=True`: a format marked `no` below raises `NotImplementedError` instead of ignoring it (OpenVINO is dynamic by default, so omit the keyword).
 
 | Format       | Extra                | `dynamic_batch`            | Embeds `notes` | Experimental |
 | ------------ | -------------------- | -------------------------- | -------------- | ------------ |
