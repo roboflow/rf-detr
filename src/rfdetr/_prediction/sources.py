@@ -790,7 +790,7 @@ def _stacklevel_outside_package(package: str = "rfdetr") -> int:
     ``warnings.warn(..., stacklevel=n)`` attributes a warning to the ``n``-th frame, counting the function that calls
     ``warn`` as 1. Generator frames, manifest nesting, and the two public ``predict`` entry points make the distance
     from ``warn`` to user code vary, so the depth is measured instead of fixed. ``skip_file_prefixes`` does this on
-    Python 3.12 and later, but the project supports 3.10.
+    Python 3.12 and later, but the project supports 3.11.
 
     Args:
         package: Top-level package whose frames, including its submodules, are skipped.

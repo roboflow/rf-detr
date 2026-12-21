@@ -28,7 +28,7 @@ To a computer, a photo is a grid of numbers: one value per pixel for a grayscale
 
 - **Classification** answers "what is in this image?" with one label for the whole picture.
 - **Object detection** answers "what is where?" with a box and a label for every object. This is the task RF-DETR is built for.
-- **Segmentation** answers "which pixels belong to which object?" with a mask per object. RF-DETR also does this, and [keypoints](run/keypoints.md) too.
+- **Segmentation** answers "which pixels belong to which object?" with a mask per object. RF-DETR also does this, and [keypoints](inference/keypoints.md) too.
 
 Detection is scored with two ideas worth knowing. **IoU** (intersection over union) measures how well a predicted box overlaps a true one, from 0 for no overlap to 1 for a perfect match. **AP** (average precision) summarizes how well a detector's ranked predictions match the true objects; [How AP is computed](benchmarks.md#how-ap-is-computed) walks through it.
 
@@ -129,5 +129,5 @@ The RF-DETR paper reports that its 2x-large model is, to the authors' knowledge,
 
 - [How It Works](how-it-works.md): the same ideas in depth, following one image through RF-DETR
 - [Benchmarks](benchmarks.md): accuracy and latency of every released model
-- [Run Model](run/detection.md): run a pretrained detector on your own images
+- [Detection Inference](inference/detection.md): run a pretrained detector on your own images
 - [Train Model](train/index.md): fine-tune on your own dataset

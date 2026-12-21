@@ -25,7 +25,7 @@ class BuilderArgs(Protocol):
     ``build_namespace()`` hardcoded defaults are included.
 
     Note:
-        Python 3.10/3.11 runtime ``isinstance()`` checks with ``@runtime_checkable`` only verify callable (method)
+        Python 3.11 runtime ``isinstance()`` checks with ``@runtime_checkable`` only verify callable (method)
         presence, not data-attribute presence.  Full structural enforcement requires Python
         3.12+ or a static type checker (mypy / pyright).
     """
