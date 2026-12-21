@@ -276,7 +276,7 @@ test: test/images
       2: bird
     ```
 
-    Both formats are supported. Dictionary keys may be integers or quoted numeric strings (for example, `"0"`). Class IDs must be unique after numeric conversion and form a contiguous range starting at `0`; names are ordered by numeric ID.
+    Both formats are supported. Dictionary keys may be integers or quoted numeric strings (for example, `"0"`). Declare `names` once in the mapping that supplies the class list. Repeating a class key in that class map or one of its merge sources (for example, `0: cat` followed by `0: dog` in the same mapping) raises `ValueError`. An explicit class entry can override a YAML merge entry when PyYAML treats the two keys as equal. For example, an explicit integer `0` overrides an inherited integer `0`, while a quoted `"0"` is a distinct YAML key. Class IDs must be unique after numeric conversion and form a contiguous range starting at `0`; names are ordered by numeric ID.
 
 !!! warning "Zero-padded numeric keys in the dictionary format"
 
