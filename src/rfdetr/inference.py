@@ -263,7 +263,7 @@ class RFDETRInference:
             stream_buffer: Queue live frames instead of keeping the latest frame.
             tta: Test-time augmentation views to fuse, a :class:`~rfdetr._prediction.tta.TTAConfig` with sub-patch
                 ``shift`` views and ``zoom`` views. ``None``, the default, runs the plain
-                prediction, and ``TTAConfig()`` runs the plain image and three zoomed copies. Each view is one more
+                prediction, and ``TTAConfig()`` runs the plain image and two zoomed copies. Each view is one more
                 forward pass, on a canvas at least as large as the image, so the cost grows with the number of views
                 and, for zoom, with the canvas area; the views are batched on CUDA and run one at a time elsewhere. Only
                 a predictor built from a live model or a checkpoint path accepts more than one view: a snapshot from

@@ -1334,6 +1334,55 @@ class TestExporterWritesMetadata:
 
         assert engines == []
 
+    @pytest.mark.parametrize(
+        ("has_fp16_flag", "precision"),
+        [pytest.param(True, "fp16", id="fp16-supported"), pytest.param(False, "fp32", id="fp32-fallback")],
+    )
+    def test_foreign_file_at_resolved_precision_path_is_refused_before_build(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, has_fp16_flag: bool, precision: str
+    ) -> None:
+        """An FP16 request refuses a foreign sidecar at the resolved precision before invoking the builder."""
+
+        def unexpected_builder_call(*_args: object, **_kwargs: object) -> None:
+            """Fail immediately if the exporter invokes the builder despite the collision."""
+            pytest.fail("The engine builder ran before the sidecar collision was refused.")
+
+        engines = _patch_build(monkeypatch, tmp_path, has_fp16_flag=has_fp16_flag)
+        monkeypatch.setattr(tensorrt_export, "engine_from_network", unexpected_builder_call)
+        foreign = tmp_path / f"m_{precision}.json"
+        foreign.write_text(_FOREIGN_JSON)
+
+        with pytest.raises(FileExistsError, match=rf"m_{precision}\.json.*(rename|remove).*output_name"):
+            TensorRTExporter(TensorRTConfig(fp16=True, metadata=True))._convert(_graph())
+
+        assert engines == []
+        assert foreign.read_bytes() == _FOREIGN_JSON.encode()
+
+    def test_foreign_file_at_unused_fp16_path_is_not_refused_on_fallback(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """An FP32 fallback writes its own sidecar and preserves a foreign file at the unused FP16 path."""
+        _patch_build(monkeypatch, tmp_path, has_fp16_flag=False)
+        foreign = tmp_path / "m_fp16.json"
+        foreign.write_text(_FOREIGN_JSON)
+
+        engine = Path(TensorRTExporter(TensorRTConfig(fp16=True, metadata=True))._convert(_graph()))
+
+        assert engine.name == "m_fp32.trt"
+        assert foreign.read_text() == _FOREIGN_JSON
+        assert json.loads(engine.with_suffix(".json").read_text())["build"]["precision"] == "fp32"
+
+    def test_description_an_earlier_export_wrote_is_replaced_on_fallback(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """An RF-DETR description at the fallback path is still replaced, as re-exporting always did."""
+        _patch_build(monkeypatch, tmp_path, has_fp16_flag=False)
+        (tmp_path / "m_fp32.json").write_text(_EARLIER_DESCRIPTION)
+
+        engine = Path(TensorRTExporter(TensorRTConfig(fp16=True, metadata=True))._convert(_graph()))
+
+        assert json.loads(engine.with_suffix(".json").read_text())["build"]["precision"] == "fp32"
+
     def test_a_description_an_earlier_export_wrote_is_replaced(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:

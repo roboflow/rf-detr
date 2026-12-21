@@ -457,7 +457,7 @@ def dice_loss(
         num_masks: Normalizing denominator. Pass a Tensor to keep it on-device so the
                  caller never has to sync it to the host (a host read cuts XLA's lazy
                  graph every step). This eager function accepts Python and NumPy scalars.
-                 On Python 3.10–3.13 with torch < 2.16, the scripted ``dice_loss_jit`` wrapper
+                 On Python 3.11–3.13 with torch < 2.16, the scripted ``dice_loss_jit`` wrapper
                  accepts only Tensor, float, or int; on Python 3.14+, torch 2.16+, or where
                  TorchScript compilation fails, it is this eager function.
     """
@@ -500,7 +500,7 @@ def sigmoid_ce_loss(
         num_masks: Normalizing denominator. Pass a Tensor to keep it on-device so the
                  caller never has to sync it to the host (a host read cuts XLA's lazy
                  graph every step). This eager function accepts Python and NumPy scalars.
-                 On Python 3.10–3.13 with torch < 2.16, the scripted ``sigmoid_ce_loss_jit``
+                 On Python 3.11–3.13 with torch < 2.16, the scripted ``sigmoid_ce_loss_jit``
                  wrapper accepts only Tensor, float, or int; on Python 3.14+, torch 2.16+, or
                  where TorchScript compilation fails, it is this eager function.
 

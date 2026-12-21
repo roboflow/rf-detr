@@ -28,7 +28,7 @@ https://github.com/user-attachments/assets/add23fd1-266f-4538-8809-d7dd5767e8e6
 
 ## Install
 
-To install RF-DETR, install the `rfdetr` package in a [**Python>=3.10**](https://www.python.org/) environment with `pip`.
+To install RF-DETR, install the `rfdetr` package in a [**Python>=3.11**](https://www.python.org/) environment with `pip`.
 
 ```bash
 pip install rfdetr
@@ -309,7 +309,7 @@ RF-DETR supports training for object detection, instance segmentation, and keypo
 
 Visit our [documentation website](https://rfdetr.roboflow.com) to learn more about how to use RF-DETR.
 
-New to the architecture? Watch [How RF-DETR works](https://www.youtube.com/watch?v=v8TolAE2Tcg), a visual walkthrough of detection, segmentation and keypoints, or read the [written version](https://rfdetr.roboflow.com/learn/how-it-works/).
+New to the architecture? Watch [How RF-DETR works](https://www.youtube.com/watch?v=v8TolAE2Tcg), a visual walkthrough of detection, segmentation and keypoints, or read the [written version](https://rfdetr.roboflow.com/latest/learn/how-it-works/).
 
 ## License
 
@@ -347,7 +347,7 @@ We welcome and appreciate all contributions! If you notice any issues or bugs, h
 
 ## Project Activity
 
-<img src="https://raw.githubusercontent.com/roboflow/rf-detr/develop/docs/assets/weekly-metrics.svg" alt="Weekly Activity and Growth Metrics" role="img" width="100%" />
+<img src="https://raw.githubusercontent.com/roboflow/rf-detr/repo-stats/weekly-metrics.svg" alt="Weekly Activity and Growth Metrics" role="img" width="100%" />
 
 PyPI downloads cover completed Monday-to-Sunday periods and exclude known mirrors. New stars are calculated from consecutive scheduled GitHub snapshots.
 

@@ -14,7 +14,9 @@ You can apply all changes in one go; working through sections one release at a t
 
 ---
 
-## Unreleased: test-time augmentation fusion needs `supervision>=0.34.0`
+## Unreleased
+
+### Test-time augmentation fusion needs `supervision>=0.34.0`
 
 `rfdetr` now requires `supervision>=0.34.0`, up from 0.29.0. That release needs `pyDeprecate>=0.14`. If another package pins either one lower, upgrade it together with `rfdetr` when it has a release that accepts these versions. `inference` 1.10.1 and its `inference-cpu`, `inference-gpu` and `inference-core` packages require `supervision<0.31.0`, so they cannot be installed in the same environment as this release. Keep the two in separate environments, or stay on `rfdetr` 1.13.x until an `inference` release accepts `supervision` 0.34.
 
@@ -22,6 +24,25 @@ Test-time augmentation, `RFDETRInference.predict(..., tta=TTAConfig(...))`, now 
 
 - A detection joins the group of its class whose running mean box it overlaps most, instead of being matched against the group's highest-scoring detection only, so some fused boxes and scores differ from 1.13.0. If you tuned `threshold` with `tta` on, check it again.
 - Only a detection above `threshold` may start a group, so the result at one threshold need no longer equal the filtered result of a lower one.
+
+### Training needs `torch-hungarian>=0.2.0,<0.5.0`
+
+`rfdetr[train]` now requires `torch-hungarian>=0.2.0,<0.5.0`, up from `>=0.1.0,<0.2.0`. The matcher takes index pairs straight from the solver and skips the solver's input checks, while retaining its own finite-cost checks and fallback sanitization. Custom code calling the solver directly with `validate="off"` must keep costs finite: on its CUDA kernel, NaN or infinite costs yield unspecified indices instead of raising an error.
+
+`torch-hungarian` and `torch-linear-assignment` install the same `torch_linear_assignment` package. If both are installed, remove both and reinstall:
+
+```bash
+pip uninstall -y torch-linear-assignment torch-hungarian
+pip install "rfdetr[train]"
+```
+
+On supported NVIDIA GPUs the first epoch compiles one solver kernel per padded target count. A 0.2.0 compile takes longer than a 0.1.0 one, so rounding the padded count up to a multiple of 8 lets nearby counts share a kernel. See the [changelog](../changelog.md) for the measured compile times.
+
+### WebDataset epochs can have more batches
+
+WebDataset training with per-shard sample counts now gives each worker and rank a disjoint range of images and drops only the images that cannot fill the final optimizer step. The same configuration can therefore yield more batches per epoch than in 1.13.1. With 100 images, one rank, eight workers, batch size 4 and no gradient accumulation, an epoch has 25 batches instead of 24. Check any schedule counted in steps rather than epochs.
+
+`ShardIndex.from_json` now raises `ValueError` when `samples_per_shard` is nonempty and does not hold one positive count per shard summing to `num_samples`. Re-pack the split if its index fails this check. Existing packs with valid counts work without repacking.
 
 ---
 
