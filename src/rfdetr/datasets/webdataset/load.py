@@ -225,6 +225,8 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
         self.label2cat = None if self.cat2label is None else {label: cat_id for cat_id, label in self.cat2label.items()}
         self.prepare = ConvertCoco(include_masks=include_masks, cat2label=self.cat2label)
         self._worker_samples: tuple[int, ...] | None = None
+        # Set by build_webdataset_loader: True once a training loader reads this dataset, False for evaluation.
+        self._loader_fixed_epoch: bool | None = None
         self._epoch_counter = -1
         self._rank: int | None = None
         self._world_size: int | None = None
@@ -584,15 +586,24 @@ def build_webdataset_loader(
         A ``DataLoader`` over *dataset*.
 
     Raises:
-        ValueError: If ``rank`` is outside ``[0, world_size)``, training cannot fill one global accumulation
-            window, evaluation would leave a rank empty, or an index without sample counts cannot supply the
-            requested whole-shard assignment.
+        ValueError: If ``rank`` is outside ``[0, world_size)``, *dataset* already backs a loader of the other mode
+            (training versus evaluation), training cannot fill one global accumulation window, evaluation would leave
+            a rank empty, or an index without sample counts cannot supply the requested whole-shard assignment.
     """
     _require_webdataset()
     ranks = _distributed_world_size() if world_size is None else world_size
     resolved_rank = _distributed_rank() if rank is None else rank
     if not 0 <= resolved_rank < ranks:
         raise ValueError(f"rank={resolved_rank} is outside world_size={ranks}.")
+    if dataset._loader_fixed_epoch is not None and dataset._loader_fixed_epoch != fixed_epoch:
+        # Both loaders read the epoch plan from the dataset: an evaluation loader would unplan the training one,
+        # and a training loader would cut the evaluation stream to whole batches.
+        modes = ("evaluation", "training")
+        raise ValueError(
+            f"WebDatasetDetection({dataset.index.split!r}) already backs a {modes[dataset._loader_fixed_epoch]} "
+            f"loader, and a {modes[fixed_epoch]} loader would change its epoch plan. Build a separate "
+            "WebDatasetDetection for each loader mode."
+        )
     dataset.configure_distribution(rank=resolved_rank, world_size=ranks)
     if not fixed_epoch:
         dataset._worker_samples = None
@@ -710,6 +721,7 @@ def build_webdataset_loader(
         loader_kwargs["persistent_workers"] = persistent_workers
         if prefetch_factor is not None:
             loader_kwargs["prefetch_factor"] = prefetch_factor
+    dataset._loader_fixed_epoch = fixed_epoch
     return DataLoader(dataset, **loader_kwargs)
 
 

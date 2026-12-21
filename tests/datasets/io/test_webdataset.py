@@ -1274,6 +1274,25 @@ class TestBuildWebdatasetLoader:
         streamed = [image_id for batch in loader for image_id in batch]
         assert sorted(streamed) == list(range(1000, 1014))
 
+    @pytest.mark.parametrize("first_fixed_epoch", [True, False])
+    def test_one_dataset_refuses_loaders_of_both_modes(self, tmp_path: Path, first_fixed_epoch: bool) -> None:
+        """A second loader of the other mode raises and leaves the first loader's epoch plan as it was."""
+        dataset = WebDatasetDetection(_pack(tmp_path, count=20), "train", transforms=None)
+        first = build_webdataset_loader(
+            dataset, batch_size=3, collate_fn=_id_collate, num_workers=0, fixed_epoch=first_fixed_epoch, world_size=1
+        )
+        with pytest.raises(ValueError, match="separate WebDatasetDetection for each loader mode"):
+            build_webdataset_loader(
+                dataset,
+                batch_size=3,
+                collate_fn=_id_collate,
+                num_workers=0,
+                fixed_epoch=not first_fixed_epoch,
+                world_size=1,
+            )
+        streamed = [image_id for batch in first for image_id in batch]
+        assert len(streamed) == (18 if first_fixed_epoch else 20)
+
     def test_evaluation_loader_reports_no_length(self, tmp_path: Path) -> None:
         """The evaluation loader is unsized: ``len`` raises TypeError."""
         dataset = WebDatasetDetection(_pack(tmp_path, count=8), "train", transforms=None)
