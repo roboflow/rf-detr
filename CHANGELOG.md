@@ -25,13 +25,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Warn when multiple images in a YOLO split share a nonempty label file, without changing the loaded targets.
 
+- `TTAConfig()` now runs the native-scale view and two zooms, 1.5 and 2.0 (three views), where it ran zooms 0.85, 1.25 and 1.5 (four views), and `TTAConfig.zoom` accepts scales from 0.75 to 2.0 instead of 1.5. On RF-DETR Medium, scored on 2500 COCO val2017 images on a Tesla T4, the new default added 3.75 box AP over the plain prediction against 2.72 for the old one; zooms above 1.5 run on larger canvases, so a call takes longer than the number of views suggests. Only Medium was measured. Pass `zoom=(0.85, 1.25, 1.5)` for the old recipe.
+
 - The minimum supported Python is now 3.11; `requires-python` is `>=3.11` and Python 3.10 is no longer tested. The `tomli` backport is no longer a dependency of the `tests` and `docs` groups, and `onnxruntime` is no longer capped below 1.24 for older interpreters.
 
 - `pyDeprecate>=0.12,<0.17` is now required, so that RF-DETR can be installed beside supervision releases after 0.32.3, which need `pyDeprecate>=0.14`. If another package pins `pyDeprecate` below 0.12, upgrade it together with RF-DETR. `supervision` releases before 0.30.8 do not accept `pyDeprecate` 0.12, so an installer picks 0.30.8 or later.
 
-- `[train]` requires `torch-hungarian>=0.2.0,<0.3.0` instead of `>=0.1.0,<0.2.0`. The matcher takes index pairs straight from the solver and skips the solver's input checks, which repeat the matcher's own finite-cost check. ([#1798](https://github.com/roboflow/rf-detr/pull/1798))
+- `[train]` requires `torch-hungarian>=0.2.0,<0.5.0` instead of `>=0.1.0,<0.2.0`. The matcher takes index pairs straight from the solver and skips the solver's input checks, which repeat the matcher's own finite-cost check. ([#1798](https://github.com/roboflow/rf-detr/pull/1798))
 
-    - An environment that also holds `torch-linear-assignment` must drop both and reinstall, because the two distributions own the same files: `pip uninstall torch-linear-assignment torch-hungarian`, then `pip install "torch-hungarian>=0.2.0,<0.3.0"`.
+    - An environment that also holds `torch-linear-assignment` must drop both and reinstall, because the two distributions own the same files: `pip uninstall torch-linear-assignment torch-hungarian`, then `pip install "rfdetr[train]"`.
     - On supported GPUs the solver compiles a kernel for each new padded target count, as 0.1.0 did, but a 0.2.0 compile takes longer and its time rises with the count up to 64 (on one L4: about 0.8 s at 1 target and 9.5 s at 64, under 1 s above 64, against about 0.5 s on 0.1.0).
     - On those GPUs the matcher now rounds the padded target count up to a multiple of 8, so nearby counts share one kernel. On the same L4, compiling every count from 1 to 90 took 41 s, against 293 s without rounding and 47 s on 0.1.0. Stacking and solving one step at the rounded width took up to 0.1 ms longer at batch 4 and 0.3 ms longer at batch 16.
     - On CUDA, the matcher now builds the padded batch with one gather over all matched layers and images instead of one slice assignment per layer and image. On one L4, stacking and solving one step took 0.06 to 1.74 ms less than with the slice assignments, on 16 shapes with 3 or 5 matched layers, batch 4 or 16 and 4 to 60 targets per image; for Nano (3 layers) that is under 0.1% of a training step at batch 4 and about 0.2% to 0.3% at batch 16. The rounded-width times in the point above were measured with the slice assignments. The gather holds about one more output batch in memory for a moment (about 80 MB at 5 layers, batch 16 and a padded width of 64, worked out from the shapes, not measured).
@@ -48,9 +50,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Reject duplicate image, annotation or category IDs in loose-file COCO splits instead of silently overwriting records.
+
+- YOLO dataset loading now raises `ValueError` if the mapping supplying the effective `names` field declares it twice, or if that class map or one of its merge sources declares the same class key twice. Previously the last value could silently give every annotation with that ID the wrong class name. Intentional YAML merge overrides remain supported, and valid aliased keys retain PyYAML's class order.
+
+- `RFDETR.export(format="tensorrt", trt_metadata=True)` now checks the `.json` matching the final engine name and raises `FileExistsError` before building if an existing file at that path was not written by an RF-DETR TensorRT export. On TensorRT releases before 11 that lack the FP16 builder flag, a non-quantized `fp16=True` export falls back to FP32. The generated default for that fallback is `<name>_fp32.json` with portability options off. Portability options add suffixes to generated names, and an explicit `output_name` overrides the generated name.
+
 - Resuming training (`resume=`) at a resolution other than the checkpoint's, an integer or a `(height, width)` pair, resizes the backbone positional embeddings of the EMA weights the checkpoint carries as well as the live ones, restarts the optimizer state of the resized embeddings, and keeps all other model, EMA and optimizer state. Before, only the live embeddings were resized, and the saved optimizer state of a resized embedding stayed on the checkpoint's grid. When the optimizer state found for the embeddings does not have their saved shape, resume raises a `ValueError` that names the way out: resume at the checkpoint's resolution, or start a new run from its weights with `pretrain_weights=<checkpoint>`.
 
+- The COCO reader raises a `ValueError` when an annotation's `image_id` matches no image, instead of silently dropping the annotation. Images with no annotations are still valid.
+
 - PyTorch 2.16 compatibility: 2.16 removed the public `torch.jit.script`, `torch.jit.trace` and `torch.jit.freeze`, so `RFDETR.inference()` with the TorchScript or CUDA graph backend raised `AttributeError`. Tracing and freezing now use the implementations 2.16 keeps in `torch.jit`'s private modules; the `*_loss_jit` aliases are the plain eager functions there. OpenVINO export, whose PyTorch frontend calls the removed names itself, gets them back for the length of the conversion.
+
+- `ColorJitter` on the Kornia (GPU) augmentation backend, used by `AUG_AGGRESSIVE`, now uses the same adjustment formulas as Albumentations when the factors and operation order match. Each backend samples its factors and operation order independently. It was built on `K.ColorJiggle`, which adds the brightness factor minus one instead of multiplying by it, scales contrast without the image mean and scales the HSV saturation channel, so `brightness=0.2` shifted every pixel by up to 0.2 rather than scaling it by 0.8 to 1.2. It now uses `K.ColorJitter`, which follows the torchvision formulas Albumentations uses.
 
 ## [1.13.2] — 2026-12-11
 
