@@ -50,7 +50,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - PyTorch 2.16 compatibility: 2.16 removed the public `torch.jit.script`, `torch.jit.trace` and `torch.jit.freeze`, so `RFDETR.inference()` with the TorchScript or CUDA graph backend raised `AttributeError`. Tracing and freezing now use the implementations 2.16 keeps in `torch.jit`'s private modules; the `*_loss_jit` aliases are the plain eager functions there. OpenVINO export, whose PyTorch frontend calls the removed names itself, gets them back for the length of the conversion.
 
-- `Affine` `shear` on the Kornia (GPU) augmentation backend shears both axes, as on the Albumentations backend. Kornia reads a scalar or `(min, max)` shear as an x-only range, so `AUG_AGGRESSIVE`'s `shear=(-5, 5)` never sheared y, a scalar `shear=v` became a random `(-v, v)` x shear instead of a fixed `v` on both axes, and a per-axis mapping such as `{"x": 3, "y": (-7, -2)}` raised `TypeError`. The range is now passed to Kornia for x and y.
+- On the Kornia augmentation backend, `Affine` samples both shear angles from the configured scalar or range, including when training combines shear with `translate_px`. A mapping can set the two ranges separately, and existing Kornia per-axis bounds still work. These settings follow Albumentations' angle sampling. Kornia composes the axes in sequence, so the resulting warp can differ from Albumentations' warp when both angles are nonzero.
 
 ## [1.13.2] — 2026-12-11
 
