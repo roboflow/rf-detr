@@ -333,8 +333,8 @@ class ShardIndex:
 
         Raises:
             ValueError: If the index was written by an incompatible schema version, declares an unknown category
-                policy, records per-shard sample counts that do not match its shard list or total (see
-                :func:`_validate_samples_per_shard`), or records malformed seek points (see
+                policy, records per-shard sample counts that are not a list of integers or do not match its shard
+                list or total (see :func:`_validate_samples_per_shard`), or records malformed seek points (see
                 :func:`_parse_seek_points`).
 
         Examples:
@@ -358,7 +358,14 @@ class ShardIndex:
         num_samples = int(payload["num_samples"])
         if num_samples > 0 and not shards:
             raise ValueError(f"Shard index declares {num_samples} samples but lists no shards. Re-pack the split.")
-        samples_per_shard = tuple(int(count) for count in payload.get("samples_per_shard", ()))
+        raw_counts = payload.get("samples_per_shard", [])
+        # Checked before use: int() would turn 1.9 into 1 and true into 1, and leave null to raise a TypeError.
+        if not isinstance(raw_counts, list) or any(type(count) is not int for count in raw_counts):
+            raise ValueError(
+                f"Shard index samples_per_shard must be a list of integer sample counts, got {raw_counts!r}; "
+                "re-pack the split."
+            )
+        samples_per_shard = tuple(raw_counts)
         _validate_samples_per_shard(samples_per_shard, shards, num_samples)
         seek_stride, seek_offsets = _parse_seek_points(payload, shards, samples_per_shard)
         return cls(

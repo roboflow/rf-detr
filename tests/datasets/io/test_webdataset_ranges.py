@@ -139,6 +139,10 @@ def _valid_payload() -> dict[str, Any]:
         pytest.param({"samples_per_shard": [135]}, id="counts-for-fewer-shards"),
         pytest.param({"samples_per_shard": [135, 0]}, id="empty-shard"),
         pytest.param({"samples_per_shard": [130, 6]}, id="counts-disagree-with-total"),
+        pytest.param({"samples_per_shard": [130.5, 5]}, id="fractional-count"),
+        pytest.param({"samples_per_shard": [134, True]}, id="bool-count"),
+        pytest.param({"samples_per_shard": [130, None]}, id="null-count"),
+        pytest.param({"samples_per_shard": "130,5"}, id="counts-not-a-list"),
     ],
 )
 def test_malformed_index_metadata_is_rejected(changes: dict[str, Any]) -> None:
@@ -149,6 +153,14 @@ def test_malformed_index_metadata_is_rejected(changes: dict[str, Any]) -> None:
             del payload[key]
         else:
             payload[key] = value
+    with pytest.raises(ValueError, match="re-pack the split"):
+        ShardIndex.from_json(payload)
+
+
+def test_null_sample_counts_are_rejected() -> None:
+    """A ``samples_per_shard`` of JSON ``null`` raises ValueError, not the TypeError of iterating ``None``."""
+    payload = _valid_payload()
+    payload["samples_per_shard"] = None
     with pytest.raises(ValueError, match="re-pack the split"):
         ShardIndex.from_json(payload)
 
