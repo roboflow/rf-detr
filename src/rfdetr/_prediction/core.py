@@ -799,7 +799,7 @@ def predict(
             next batch's context before the current batch's results are yielded, so pass it only when nothing changes
             the model between batches, as for a predictor that owns its model or runtime.
         tta: The test-time augmentation views to fuse (see :class:`~rfdetr._prediction.tta.TTAConfig`). ``None`` and
-            ``TTAConfig(zoom=())`` run the plain prediction; ``TTAConfig()`` runs the plain image and three zooms. A
+            ``TTAConfig(zoom=())`` run the plain prediction; ``TTAConfig()`` runs the plain image and two zooms. A
             request with several views is refused for a fixed-shape or fixed-batch runtime before any source is
             opened, and it skips ``prepare_ahead``.
 
