@@ -15,11 +15,11 @@ from rfdetr.models import _captured_detection as captured
 from rfdetr.models.criterion import SetCriterion
 from rfdetr.models.matcher import HungarianMatcher
 from rfdetr.utilities.box_ops import box_cxcywh_to_xyxy
-from tests._markers import _cuda_marks, _requires_linux, _requires_native_cuda_bf16
+from tests._markers import _cuda_marks, _requires_linux, _requires_native_cuda_bf16, _requires_triton
 from tests.models.matcher.helpers import _random_detection_batch
 
 #: Select real GPU execution for tests using the Linux Triton assignment kernels.
-_linux_cuda = [*_cuda_marks, _requires_linux]
+_linux_cuda = [*_cuda_marks, _requires_linux, _requires_triton]
 
 
 def test_pack_targets_preserves_empty_images() -> None:
