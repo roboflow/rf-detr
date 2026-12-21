@@ -201,6 +201,25 @@ def index_name(split: str) -> str:
     return f"{split}-index.json"
 
 
+def _sample_key(position: int) -> str:
+    """Return the WebDataset ``__key__`` the packer gives the sample at *position* of the whole split.
+
+    Keys number a split's samples in packing order, across shards, so a reader that seeks into a shard can check that
+    it landed on the sample the index places there.
+
+    Args:
+        position: Zero-based position of the sample in the split, in packing order.
+
+    Returns:
+        The member basename shared by the sample's image and ``.json`` sidecar.
+
+    Examples:
+        >>> _sample_key(64)
+        '00000064'
+    """
+    return f"{position:08d}"
+
+
 def _validate_samples_per_shard(samples_per_shard: tuple[int, ...], shards: tuple[str, ...], num_samples: int) -> None:
     """Reject per-shard counts that disagree with the shard list or total; an empty tuple (older packs) passes.
 

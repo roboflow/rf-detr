@@ -44,6 +44,7 @@ from rfdetr.datasets.webdataset._ranges import iter_shard_range
 from rfdetr.datasets.webdataset.index import (
     IMAGE_EXTENSIONS,
     WebDatasetSplitUnavailableError,
+    _sample_key,
     category_names_by_label,
     read_shard_index,
     resolve_within,
@@ -386,10 +387,18 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
         return [resolve_within(self._shard_dir, shard) for shard in self.index.shards]
 
     def _read_ranges(self, ranges: Iterator[tuple[int, int, int]]) -> Iterator[dict[str, Any]]:
-        """Read the raw samples in this worker's spans, opening one local archive at a time."""
+        """Read the raw samples in this worker's spans, opening one local archive at a time.
+
+        A read that seeks past the start of a shard checks that the sample at the seek point carries the key the packer
+        gave that position of the split, so a seek point that disagrees with its shard raises :class:`tarfile.ReadError`
+        instead of repeating some samples and skipping others.
+        """
+        counts = self.index.samples_per_shard
         for shard, start, stop in ranges:
             path = resolve_within(self._shard_dir, self.index.shards[shard])
-            yield from iter_shard_range(path, _shard_url(path), start, stop, self.index.seek_point(shard, start))
+            ordinal, offset = self.index.seek_point(shard, start)
+            seek_key = _sample_key(sum(counts[:shard]) + ordinal) if offset else None
+            yield from iter_shard_range(path, _shard_url(path), start, stop, (ordinal, offset), seek_key=seek_key)
 
     def __iter__(self) -> Iterator[tuple[Any, Any]]:
         """Iterate this worker's share of the split.

@@ -1449,6 +1449,27 @@ class TestBuildWebdatasetLoader:
         )
         assert sorted(image_id for batch in loader for image_id in batch) == list(range(1074, 1148))
 
+    def test_seek_point_that_lands_on_another_sample_raises(self, tmp_path: Path) -> None:
+        """An index whose seek stride disagrees with its offsets fails the read instead of repeating images.
+
+        Stride 70 still needs three seek points for 150 samples, so the index passes validation, but the second
+        point holds sample 64: rank 1 would read samples 64-137 for its range 74-147, repeating 64-73 and dropping
+        138-147.
+        """
+        images, annotations = _build_coco_split(tmp_path, count=150)
+        folder = tmp_path / "shards"
+        pack_coco_to_shards(images, annotations, folder)
+        index_path = folder / index_name("train")
+        payload = json.loads(index_path.read_text(encoding="utf-8"))
+        payload["seek_stride"] = 70
+        index_path.write_text(json.dumps(payload), encoding="utf-8")
+        dataset = WebDatasetDetection(folder, "train", None)
+        loader = build_webdataset_loader(
+            dataset, batch_size=2, collate_fn=_id_collate, num_workers=0, rank=1, world_size=2
+        )
+        with pytest.raises(tarfile.ReadError, match="re-pack the split"):
+            list(loader)
+
     def test_training_workers_with_no_batch_to_read_end_cleanly(self, tmp_path: Path) -> None:
         """Two batches across four workers leave two workers idle, and the epoch still yields both batches."""
         dataset = WebDatasetDetection(_pack(tmp_path, count=8), "train", transforms=None)

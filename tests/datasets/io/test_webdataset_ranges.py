@@ -187,12 +187,22 @@ def test_range_matches_packed_samples(
     """Keys, image bytes and sidecars match the source, read across seek points or from the shard start."""
     shard, packed = single_shard
     seek_point = (0, 0) if from_shard_start else packed.seek_point(0, start)
-    samples = list(iter_shard_range(shard, "file:shard.tar", start, stop, seek_point))
+    seek_key = f"{seek_point[0]:08d}"
+    samples = list(iter_shard_range(shard, "file:shard.tar", start, stop, seek_point, seek_key=seek_key))
     assert [sample["__key__"] for sample in samples] == [f"{position:08d}" for position in range(start, stop)]
     for position, sample in zip(range(start, stop), samples):
         assert sample["__url__"] == "file:shard.tar"
         assert sample["jpg"] == _image_bytes(position)
         assert json.loads(sample["json"])["image_id"] == 1000 + position
+
+
+@_requires_webdataset
+def test_seek_point_on_another_sample_raises(single_shard: tuple[Path, ShardIndex]) -> None:
+    """A block-aligned seek point on sample 64's header, recorded as sample 70, raises instead of shifting the range."""
+    shard, _ = single_shard
+    seek_point = (70, _header_offset(shard, f"{64:08d}.jpg"))
+    with pytest.raises(tarfile.ReadError, match="holds sample '00000064', not '00000070'"):
+        list(iter_shard_range(shard, "url", 74, 80, seek_point, seek_key=f"{70:08d}"))
 
 
 @_requires_webdataset
