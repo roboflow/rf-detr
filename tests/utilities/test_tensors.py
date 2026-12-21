@@ -1022,6 +1022,28 @@ class TestCollateTargetMasks:
         _, targets = collate(batch)
         assert all(target["masks"] is masks for target, masks in zip(targets, original_masks))
 
+    @pytest.mark.parametrize("mask_size", [4, 16])
+    def test_unpadded_image_preserves_alternate_mask_grid(self, mask_size: int) -> None:
+        """A full-image mask can have a different sampling grid from its unpadded image."""
+        masks = torch.ones((1, mask_size, mask_size), dtype=torch.bool)
+        _, targets = make_collate_fn()([(torch.zeros(3, 8, 8), {"masks": masks})])
+
+        assert targets[0]["masks"] is masks
+
+    def test_padded_image_resizes_alternate_mask_grid_to_content_before_padding(self) -> None:
+        """A smaller mask grid covers the whole content rectangle of a padded image."""
+        mask = torch.tensor([[[True, False], [False, True]]])
+        image = torch.zeros(3, 4, 6)
+        taller_image = torch.zeros(3, 8, 6)
+        _, targets = make_collate_fn()(
+            [(image, {"masks": mask}), (taller_image, {"masks": torch.zeros((0, 8, 6), dtype=torch.bool)})]
+        )
+
+        expected = torch.zeros((1, 8, 6), dtype=torch.bool)
+        expected[:, :2, :3] = True
+        expected[:, 2:4, 3:] = True
+        assert torch.equal(targets[0]["masks"], expected)
+
 
 class TestPackedTargets:
     """Packing a batch of target dicts must be lossless and behave as the unpacked batch does."""

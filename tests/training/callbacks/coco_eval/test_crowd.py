@@ -30,8 +30,10 @@ from torch.utils.data import DistributedSampler
 from rfdetr.config import CocoEvalBackend, RFDETRBaseConfig, TrainConfig
 from rfdetr.datasets import get_coco_api_from_dataset
 from rfdetr.datasets.coco import CocoDetection, make_coco_transforms_square_div_64
+from rfdetr.models.postprocess import PostProcess, _EvalMaskGeometry, _postprocess_eval_batch
 from rfdetr.training.callbacks.coco_eval import COCOEvalCallback
 from rfdetr.training.module_data import RFDETRDataModule
+from rfdetr.training.module_model import RFDETRModelModule
 from rfdetr.utilities.box_ops import box_xyxy_to_cxcywh
 from rfdetr.utilities.tensors import make_collate_fn
 from tests._markers import (
@@ -267,6 +269,7 @@ def _metric_targets(
     split: str,
     results: list[dict[str, torch.Tensor]],
     targets: list[dict[str, torch.Tensor]],
+    mask_geometry: _EvalMaskGeometry | None = None,
 ) -> list[dict[str, torch.Tensor]]:
     """Run one evaluation batch through ``callback`` and return the ground truth its mAP metric received.
 
@@ -282,7 +285,8 @@ def _metric_targets(
     callback.setup(trainer, module, stage="fit" if split == "val" else "test")
     callback.map_metric = MagicMock(name="map_metric")
     getattr(callback, epoch_start)(trainer, module)
-    getattr(callback, batch_end)(trainer, module, {"results": results, "targets": targets}, None, 0)
+    outputs = {"results": results, "targets": targets, "mask_geometry": mask_geometry}
+    getattr(callback, batch_end)(trainer, module, outputs, None, 0)
     return callback.map_metric.update.call_args.args[1]
 
 
@@ -433,7 +437,8 @@ class TestCrowdRegionsReachEvaluation:
 
 
 @_requires_pycocotools
-def test_crowd_row_matches_its_non_crowd_twin_under_the_eval_transform(tmp_path: Path) -> None:
+@pytest.mark.parametrize("include_size", [True, False])
+def test_crowd_row_matches_its_non_crowd_twin_under_the_eval_transform(tmp_path: Path, include_size: bool) -> None:
     """A compressed-RLE crowd and a polygon non-crowd twin covering the same box give the same box and mask.
 
     The twin goes through ``ConvertCoco``, the square validation resize and ``Normalize``; the crowd is read back from
@@ -453,6 +458,7 @@ def test_crowd_row_matches_its_non_crowd_twin_under_the_eval_transform(tmp_path:
     transforms = make_coco_transforms_square_div_64("val", 384)
     dataset = _coco_dataset(tmp_path, annotations, transforms=transforms, include_masks=True)
     image, target = dataset[0]
+    target = target if include_size else {key: value for key, value in target.items() if key != "size"}
     grid = (image.shape[-2] // 4, image.shape[-1] // 4)
     prediction = _prediction([], [], [])
     prediction["masks"] = torch.zeros(0, 1, *grid, dtype=torch.bool)
@@ -467,11 +473,121 @@ def test_crowd_row_matches_its_non_crowd_twin_under_the_eval_transform(tmp_path:
     assert float(overlap) > 0.99, f"crowd mask IoU with its twin is {float(overlap):.4f}"
 
 
-def test_crowd_row_matches_its_non_crowd_twin_in_a_padded_batch(tmp_path: Path) -> None:
-    """In a batch padded to a taller image's canvas, a crowd and its non-crowd twin still give the same mask (#1893).
+@pytest.mark.parametrize("upsample", [True, False])
+@pytest.mark.parametrize("padding_axis", [1, 2])
+@pytest.mark.parametrize(
+    "step",
+    [
+        pytest.param(RFDETRModelModule.validation_step, id="validation"),
+        pytest.param(RFDETRModelModule.test_step, id="test"),
+    ],
+)
+def test_eval_mask_geometry_ignores_padded_logits(upsample: bool, padding_axis: int, step: Any) -> None:
+    """Foreground logits in batch padding cannot shrink target area or affect mask IoU."""
+    content = torch.zeros((1, 8, 8), dtype=torch.bool)
+    content[:, 2:6, 2:6] = True
+    target = {
+        "boxes": torch.tensor([[0.5, 0.5, 0.5, 0.5]]),
+        "labels": torch.tensor([0]),
+        "masks": content,
+        "orig_size": torch.tensor([8, 8]),
+        "size": torch.tensor([8, 8]),
+    }
+    image = torch.zeros(3, 8, 8)
+    larger_shape = [3, 8, 8]
+    larger_shape[padding_axis] = 16
+    larger = torch.zeros(larger_shape)
+    larger_target = {
+        **target,
+        "orig_size": torch.tensor(larger_shape[-2:]),
+        "masks": torch.zeros((1, *larger_shape[-2:]), dtype=torch.bool),
+    }
+    samples, targets = make_collate_fn()([(image, target), (larger, larger_target)])
+    height, width = samples.tensors.shape[-2:]
+    logits = torch.full((2, 1, height // 2, width // 2), 10.0)
+    native_mask = content[:, ::2, ::2]
+    logits[0, :, :4, :4] = torch.where(native_mask, 10.0, -10.0)
+    raw = {"pred_logits": torch.zeros(2, 1, 1), "pred_boxes": target["boxes"].expand(2, 1, 4), "pred_masks": logits}
+    module = SimpleNamespace(
+        model=None,
+        _inductor_cudagraphs=False,
+        _should_compute_val_loss=False,
+        _resolve_eval_model=lambda: None,
+        _eval_forward=lambda *_args, **_kwargs: raw,
+        train_config=SimpleNamespace(compute_test_loss=False),
+        postprocess=PostProcess(num_select=1, upsample_masks_to_image_size=upsample),
+    )
 
-    The collator pads the twin's ground-truth mask to the canvas with the image content at its top-left, and the
-    predicted masks cover that canvas, so the crowd mask decoded from the annotation file must land on the same pixels.
+    result = step(module, (samples, targets), batch_idx=0)
+    callback = COCOEvalCallback(segmentation=True)
+    preds = callback._convert_preds(result["results"])
+    expected = content if upsample else native_mask
+    metric_targets = callback._convert_targets(result["targets"], preds, mask_geometry=result["mask_geometry"])
+
+    assert torch.equal(preds[0]["masks"], expected)
+    assert torch.equal(metric_targets[0]["masks"], expected)
+
+
+@pytest.mark.parametrize("transpose", [False, True])
+@pytest.mark.parametrize("upsample", [True, False])
+def test_eval_masks_preserve_coordinates_at_fractional_head_boundary(
+    upsample: bool, transpose: bool, mocker: MockerFixture
+) -> None:
+    """Content ending between head cells keeps its pixel extent on base and secondary EMA evaluation."""
+    content_width, foreground_start, mask_logits = (
+        (9, 4, [-1.0, 0.8, 100.0, 100.0])
+        if upsample
+        else (
+            11,
+            8,
+            [-1.0, -1.0, 1.0, 100.0],
+        )
+    )
+    content_mask = (torch.arange(content_width) >= foreground_start).expand(1, 16, -1)
+    canvas_logits = torch.tensor(mask_logits).expand(2, 1, 4, -1)
+    if transpose:
+        content_mask = content_mask.transpose(-2, -1)
+        canvas_logits = canvas_logits.transpose(-2, -1)
+    orig_sizes = torch.tensor([content_mask.shape[-2:], (16, 16)])
+    boxes = torch.full((2, 1, 4), 0.5)
+    target = {"masks": content_mask, "orig_size": orig_sizes[0], "boxes": boxes[0], "labels": torch.tensor([0])}
+    peer = {**target, "masks": torch.zeros((1, 16, 16), dtype=torch.bool), "orig_size": orig_sizes[1]}
+    samples, targets = make_collate_fn()(
+        [(torch.zeros(3, *content_mask.shape[-2:]), target), (torch.zeros(3, 16, 16), peer)]
+    )
+    raw = {"pred_logits": torch.zeros(2, 1, 1), "pred_boxes": boxes, "pred_masks": canvas_logits}
+    postprocess = PostProcess(num_select=1, upsample_masks_to_image_size=upsample)
+
+    predictions, geometry = _postprocess_eval_batch(postprocess, raw, orig_sizes, samples)
+    trainer = _trainer(None)
+    module = _module()
+    module.postprocess = postprocess
+    callback = COCOEvalCallback(segmentation=True, eval_base_model=True)
+    callback.setup(trainer, module, stage="fit")
+    callback.map_metric = MagicMock(name="base_metric")
+    callback.map_metric_ema = MagicMock(name="ema_metric")
+    ema_model = MagicMock(name="ema_model", return_value=raw)
+    ema = SimpleNamespace(_average_model=SimpleNamespace(module=SimpleNamespace(model=ema_model)))
+    mocker.patch.object(callback, "_get_ema_callback", return_value=ema)
+    outputs = {"results": predictions, "targets": list(targets), "mask_geometry": geometry}
+    callback.on_validation_batch_end(trainer, module, outputs, (samples, targets), 0)
+
+    expected = content_mask if upsample else torch.tensor(mask_logits[:3]).gt(0).expand(1, 4, -1)
+    if not upsample and transpose:
+        expected = expected.transpose(-2, -1)
+    preds, metric_targets = callback.map_metric.update.call_args.args
+    ema_preds, ema_targets = callback.map_metric_ema.update.call_args.args
+    torch.testing.assert_close(preds[0]["masks"], expected)
+    torch.testing.assert_close(metric_targets[0]["masks"], expected)
+    torch.testing.assert_close(ema_preds[0]["masks"], expected)
+    torch.testing.assert_close(ema_targets[0]["masks"], expected)
+
+
+@_requires_pycocotools
+def test_crowd_row_matches_its_non_crowd_twin_in_a_padded_batch(tmp_path: Path) -> None:
+    """Regular and crowd annotations from a padded batch are scored in the original image frame.
+
+    The collator places the twin's mask on a taller canvas, while the crowd annotation starts on the original grid.
     """
     from pycocotools import mask as pycocotools_mask
 
@@ -488,18 +604,23 @@ def test_crowd_row_matches_its_non_crowd_twin_in_a_padded_batch(tmp_path: Path) 
     image, target = dataset[0]
     taller_height = image.shape[-2] * 2
     taller = (torch.zeros(3, taller_height, image.shape[-1]), {"masks": torch.zeros(0, taller_height, image.shape[-1])})
-    samples, collated = make_collate_fn()([(image, target), taller])
-    grid = (samples.tensors.shape[-2] // 4, samples.tensors.shape[-1] // 4)
+    _, collated = make_collate_fn()([(image, target), taller])
     prediction = _prediction([], [], [])
-    prediction["masks"] = torch.zeros(0, 1, *grid, dtype=torch.bool)
+    prediction["masks"] = torch.zeros(0, 1, _HEIGHT, _WIDTH, dtype=torch.bool)
 
-    scored = _metric_targets(COCOEvalCallback(segmentation=True), _trainer(dataset), "val", [prediction], [collated[0]])
+    scored = _metric_targets(
+        COCOEvalCallback(segmentation=True),
+        _trainer(dataset),
+        "val",
+        [prediction],
+        [collated[0]],
+        mask_geometry=_EvalMaskGeometry((taller_height, image.shape[-1]), [(image.shape[-2], image.shape[-1])], None),
+    )
 
     masks = scored[0]["masks"]
-    overlap = (masks[0] & masks[1]).sum() / (masks[0] | masks[1]).sum()
     assert scored[0]["iscrowd"].tolist() == [0, 1]
-    assert masks.shape == (2, *grid)
-    assert float(overlap) > 0.99, f"crowd mask IoU with its twin is {float(overlap):.4f}"
+    expected = torch.as_tensor(crowd_mask, dtype=torch.bool).expand(2, -1, -1)
+    assert torch.equal(masks, expected)
 
 
 class TestCrowdLookupIsANoOpWithoutCocoAnnotations:

@@ -38,6 +38,7 @@ from rfdetr.evaluation.matching import (
     merge_matching_data,
     resize_masks_nearest,
 )
+from rfdetr.models.postprocess import _EvalMaskGeometry, _postprocess_eval_batch
 from rfdetr.training.coco_map import OnePassCocoMeanAveragePrecision
 from rfdetr.utilities.box_ops import box_cxcywh_to_xyxy
 from rfdetr.utilities.console import (
@@ -135,37 +136,6 @@ def _split_coco_api(trainer: Any, split: str) -> Any | None:
         if coco_api is not None:
             return coco_api
     return None
-
-
-def _place_on_canvas(masks: Tensor, content_size: tuple[int, int], canvas_size: tuple[int, int]) -> Tensor:
-    """Lay full-image masks onto a padded batch canvas the way the collator laid out the image they belong to.
-
-    The collator pads each image on the bottom and right, so the image content occupies the top-left
-    ``content_size`` of the canvas. Masks decoded at any resolution over the whole image are resized to that content
-    size and zero-padded to the canvas. Masks are returned unchanged when the content fills the canvas, as for an
-    unpadded image, or does not fit inside it, which no collated batch produces.
-
-    Args:
-        masks: Boolean masks ``[N, H, W]`` covering the whole image at any resolution.
-        content_size: ``(height, width)`` of the image content inside the canvas.
-        canvas_size: ``(height, width)`` of the padded canvas.
-
-    Returns:
-        Boolean masks ``[N, *canvas_size]``, or ``masks`` itself when ``content_size`` is not smaller than
-        ``canvas_size``.
-
-    Examples:
-        >>> import torch
-        >>> placed = _place_on_canvas(torch.ones(1, 4, 4, dtype=torch.bool), (2, 2), (3, 4))
-        >>> placed.int()[0].tolist()
-        [[1, 1, 0, 0], [1, 1, 0, 0], [0, 0, 0, 0]]
-    """
-    content_height, content_width = content_size
-    if content_size == canvas_size or content_height > canvas_size[0] or content_width > canvas_size[1]:
-        return masks
-    placed = masks.new_zeros((masks.shape[0], *canvas_size))
-    placed[:, :content_height, :content_width] = resize_masks_nearest(masks, content_size)
-    return placed
 
 
 class COCOEvalCallback(Callback):
@@ -592,6 +562,7 @@ class COCOEvalCallback(Callback):
         if not isinstance(outputs, Mapping):
             return
         batch_targets = outputs["targets"]
+        mask_geometry = outputs.get("mask_geometry")
         keep = self._next_real_sample_mask(len(batch_targets), dataloader_idx)
         if not all(keep):
             # A batch that is padding through and through (a split smaller than world_size) still flows on as
@@ -601,11 +572,19 @@ class COCOEvalCallback(Callback):
                 "results": [item for item, real in zip(outputs["results"], keep) if real],
                 "targets": [item for item, real in zip(batch_targets, keep) if real],
             }
+            if mask_geometry is not None:
+                mask_geometry = mask_geometry._replace(
+                    content_sizes=[size for size, real in zip(mask_geometry.content_sizes, keep, strict=True) if real]
+                )
         self._sync_xla_metric_inputs(pl_module)
         preds: list[dict[str, Tensor]] = self._convert_preds(outputs["results"])
         crowd_regions = self._get_crowd_regions(trainer, "val")
+        mask_kwargs = {"mask_geometry": mask_geometry} if mask_geometry is not None else {}
         targets = self._convert_targets(
-            outputs["targets"], preds if self._use_segm_metrics else None, crowd_regions=crowd_regions
+            outputs["targets"],
+            preds if self._use_segm_metrics else None,
+            crowd_regions=crowd_regions,
+            **mask_kwargs,
         )
         # ema_cb._average_model availability is rank-invariant (EMA updates fire on the same
         # global step on every rank), so per-rank EMA-forward decisions stay consistent.
@@ -644,7 +623,7 @@ class COCOEvalCallback(Callback):
             with torch.no_grad():
                 ema_underlying.eval()  # AveragedModel deepcopy is not managed by PTL
                 ema_outputs = ema_underlying(samples)
-                ema_results = pl_module.postprocess(ema_outputs, orig_sizes)
+                ema_results, _ = _postprocess_eval_batch(pl_module.postprocess, ema_outputs, orig_sizes, samples)
             if not all(keep):
                 ema_results = [item for item, real in zip(ema_results, keep) if real]
             self._sync_xla_metric_inputs(pl_module)
@@ -655,7 +634,7 @@ class COCOEvalCallback(Callback):
             # (OnePassCocoMeanAveragePrecision.update) rather than holding on to the caller's dicts, and the
             # macro-F1 accumulator between the two updates only reads them.
             ema_targets = (
-                self._convert_targets(outputs["targets"], ema_preds, crowd_regions=crowd_regions)
+                self._convert_targets(outputs["targets"], ema_preds, crowd_regions=crowd_regions, **mask_kwargs)
                 if self._use_segm_metrics
                 else targets
             )
@@ -713,6 +692,7 @@ class COCOEvalCallback(Callback):
         """
         if not isinstance(outputs, Mapping):
             return
+        mask_geometry = outputs.get("mask_geometry")
         keep = self._next_real_sample_mask(len(outputs["targets"]), dataloader_idx)
         if not all(keep):
             # Same as the validation hook: an all-padding batch flows on as empty lists so every rank stays a
@@ -721,12 +701,18 @@ class COCOEvalCallback(Callback):
                 "results": [item for item, real in zip(outputs["results"], keep) if real],
                 "targets": [item for item, real in zip(outputs["targets"], keep) if real],
             }
+            if mask_geometry is not None:
+                mask_geometry = mask_geometry._replace(
+                    content_sizes=[size for size, real in zip(mask_geometry.content_sizes, keep, strict=True) if real]
+                )
         self._sync_xla_metric_inputs(pl_module)
         preds: list[dict[str, Tensor]] = self._convert_preds(outputs["results"])
+        mask_kwargs = {"mask_geometry": mask_geometry} if mask_geometry is not None else {}
         targets = self._convert_targets(
             outputs["targets"],
             preds if self._use_segm_metrics else None,
             crowd_regions=self._get_crowd_regions(trainer, "test"),
+            **mask_kwargs,
         )
 
         self.map_metric.update(preds, targets)
@@ -1864,6 +1850,7 @@ class COCOEvalCallback(Callback):
         preds: list[dict[str, Tensor]] | None = None,
         *,
         crowd_regions: Mapping[int, Sequence[CrowdRegion]] | None = None,
+        mask_geometry: _EvalMaskGeometry | None = None,
     ) -> list[dict[str, Tensor]]:
         """Convert targets from normalised CxCyWH to absolute xyxy boxes.
 
@@ -1872,9 +1859,9 @@ class COCOEvalCallback(Callback):
 
         Crowd regions of a target's ``image_id`` are appended after its own rows with ``iscrowd=1``: the annotation
         box, already in the original-image pixels the converted boxes are in, and, when the target has masks, the
-        segmentation decoded from the precomputed RLE :func:`~rfdetr.datasets.coco.crowd_regions_from_coco` built,
-        placed on the target's padded canvas like its other ground-truth masks, and resized with them. Decoding
-        happens here, per batch, so no crowd mask outlives the batch — at a cost that scales with the batch's crowd
+        segmentation decoded from the precomputed RLE :func:`~rfdetr.datasets.coco.crowd_regions_from_coco` built
+        and sampled on the same content grid as the regular masks. Decoding happens per batch so no crowd mask
+        outlives the batch. The cost scales with the batch's crowd
         density, since every crowd-bearing image decodes its own regions again on each pass (twice per batch under
         segmentation with EMA, once per track).
 
@@ -1889,6 +1876,7 @@ class COCOEvalCallback(Callback):
             crowd_regions: The split's crowd regions keyed by image id (see :meth:`_get_crowd_regions`). Nothing is
                 appended when it is ``None`` or empty; a single target without an ``image_id`` loses only its own
                 crowd rows, not the rest of the batch's.
+            mask_geometry: Actual content extents and optional native head grid when the batch was padded.
 
         Returns:
             Per-image dicts with ``boxes`` in absolute xyxy, ``labels``, and optionally ``masks`` and ``iscrowd``
@@ -1917,12 +1905,7 @@ class COCOEvalCallback(Callback):
                         for t, present in zip(targets, has_image_id)
                     ]
                 )
-                # The content size (the transformed image before collate padding) places crowd masks on the padded
-                # canvas the ground-truth masks were zero-padded to; targets without one are taken as unpadded.
-                content_sizes = torch.stack([t.get("size", t["orig_size"]).to(image_info.device) for t in targets])
-                image_info = torch.cat(
-                    [image_info, image_ids.to(image_info.dtype).unsqueeze(1), content_sizes.to(image_info.dtype)], dim=1
-                )
+                image_info = torch.cat([image_info, image_ids.to(image_info.dtype).unsqueeze(1)], dim=1)
             image_rows = image_info.tolist()
         for index, t in enumerate(targets):
             h, w = image_rows[index][:2]
@@ -1939,23 +1922,32 @@ class COCOEvalCallback(Callback):
             entry: dict[str, Tensor] = {"boxes": boxes, "labels": labels}
             if "masks" in t:
                 mask_size = (int(h), int(w))
-                # Predicted masks cover the batch's padded canvas, and the collator zero-pads the GT masks to that same
-                # canvas (see _pad_target_masks_to_canvas), so resizing both to one grid keeps them aligned, including
-                # in mixed-size padded batches (#1893). Crowd masks are placed on that canvas below.
                 if preds is not None and "masks" in preds[index]:
                     pred_mask_shape = preds[index]["masks"].shape
                     mask_size = (int(pred_mask_shape[-2]), int(pred_mask_shape[-1]))
-                masks = resize_masks_nearest(t["masks"].bool(), mask_size)
+                target_masks = t["masks"]
+                rows = cols = None
+                if mask_geometry is not None:
+                    content_height, content_width = mask_geometry.content_sizes[index]
+                    target_masks = target_masks[:, :content_height, :content_width]
+                    if mask_geometry.native_grid is not None and preds is not None and "masks" in preds[index]:
+                        # Gather the retained head cells at the same canvas scale as the uncropped head grid.
+                        canvas_height, canvas_width = mask_geometry.canvas_size
+                        grid_height, grid_width = mask_geometry.native_grid
+                        rows = torch.arange(mask_size[0], device="cpu") * canvas_height // grid_height
+                        cols = torch.arange(mask_size[1], device="cpu") * canvas_width // grid_width
+                        target_masks = target_masks.index_select(-2, rows.to(target_masks.device)).index_select(
+                            -1, cols.to(target_masks.device)
+                        )
+                masks = resize_masks_nearest(target_masks.bool(), mask_size)
                 if regions:
                     # Resized on the host first: the decoded crowd masks are at original-image resolution, so moving
                     # them to device before downsampling transfers a grid the metric never sees.
                     crowd_masks = convert_coco_poly_to_mask([region.segmentation for region in regions], int(h), int(w))
-                    crowd_masks = _place_on_canvas(
-                        crowd_masks.bool(),
-                        (int(image_rows[index][3]), int(image_rows[index][4])),
-                        (int(t["masks"].shape[-2]), int(t["masks"].shape[-1])),
-                    )
-                    crowd_masks = resize_masks_nearest(crowd_masks, mask_size).to(masks.device)
+                    if rows is not None and cols is not None:
+                        crowd_masks = resize_masks_nearest(crowd_masks.bool(), (content_height, content_width))
+                        crowd_masks = crowd_masks.index_select(-2, rows).index_select(-1, cols)
+                    crowd_masks = resize_masks_nearest(crowd_masks.bool(), mask_size).to(masks.device)
                     masks = torch.cat([masks, crowd_masks])
                 entry["masks"] = masks
             if regions:
