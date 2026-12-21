@@ -144,7 +144,7 @@ You can install and use `rfdetr` in a [**Python>=3.11**](https://www.python.org/
 
 ## Project Activity
 
-<img src="assets/weekly-metrics.svg" alt="Weekly Activity and Growth Metrics" role="img" width="100%" />
+<img src="https://raw.githubusercontent.com/roboflow/rf-detr/repo-stats/weekly-metrics.svg" alt="Weekly Activity and Growth Metrics" role="img" width="100%" />
 
 PyPI downloads cover completed Monday-to-Sunday periods and exclude known mirrors. New stars are calculated from consecutive scheduled GitHub snapshots.
 

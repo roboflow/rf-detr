@@ -49,6 +49,8 @@ import torch
 import torch.nn.functional as F  # noqa: N812
 from torch import Tensor
 
+from rfdetr.utilities.package import is_installed
+
 #: Padded target counts are rounded up to a multiple of this where the solver compiles one kernel per count.
 _COMPILED_TARGET_STEP = 8
 
@@ -87,10 +89,11 @@ def _solve_to_indices(stacked: Tensor) -> tuple[Tensor, Tensor]:
 def _solver_compiles_kernels(cost: Tensor) -> bool:
     """Tell whether the solver compiles a GPU kernel for this cost instead of solving it with SciPy.
 
-    ``torch-hungarian`` does not expose its route, so this repeats its rule: an NVIDIA CUDA tensor
-    on Linux with Torch 2.4 or newer and compute capability 8.0 or newer. A host where the answer is
-    wrong, such as one without the ``triton`` package, only gets wider SciPy problems or more kernel
-    compiles.
+    ``torch-hungarian`` 0.2.0 to 0.4.0 does not expose its route, so this repeats its device rule:
+    an NVIDIA CUDA tensor on Linux with Torch 2.4 or newer, compute capability 8.0 or newer and the
+    ``triton`` package installed. It leaves out the library's shortcut that solves very small
+    batches with SciPy. A host or batch where the answer is wrong only gets wider SciPy problems or
+    more kernel compiles.
 
     Args:
         cost: Any tensor on the device the solve runs on.
@@ -105,7 +108,11 @@ def _solver_compiles_kernels(cost: Tensor) -> bool:
     if not cost.is_cuda or sys.platform != "linux" or torch.version.cuda is None:
         return False
     # `torch.__version__` compares as a version, not as text, so 2.10 counts as newer than 2.4.
-    return torch.__version__ >= "2.4" and torch.cuda.get_device_capability(cost.device) >= (8, 0)
+    return (
+        torch.__version__ >= "2.4"
+        and torch.cuda.get_device_capability(cost.device) >= (8, 0)
+        and is_installed("triton")
+    )
 
 
 def _padded_target_count(cost: Tensor, max_size: int, group_width: int) -> int:

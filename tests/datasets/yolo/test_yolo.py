@@ -317,6 +317,103 @@ def _build_yolo_dataset(paths: tuple[Path, Path, Path], **kwargs: object) -> Yol
     )
 
 
+class TestSharedYoloLabels:
+    """Sharing one label file must be visible without changing the loaded samples."""
+
+    @pytest.mark.parametrize("task", ["detection", "segmentation", "pose"])
+    def test_shared_label_preserves_targets(self, tmp_path: Path, mocker: MockerFixture, task: str) -> None:
+        """Two photos with the same stem use one annotation, scaled to each image's dimensions."""
+        if task == "pose":
+            paths = _write_yolo_pose_dataset(tmp_path)
+        elif task == "segmentation":
+            paths = _write_yolo_segmentation_dataset(tmp_path)
+        else:
+            paths = _write_yolo_detection_dataset(tmp_path)
+        Image.new("RGB", (16, 12)).save(paths[0] / "sample.jpg")
+        warning = mocker.patch.object(yolo.logger, "warning")
+
+        dataset = _build_yolo_dataset(
+            paths, include_masks=task == "segmentation", include_keypoints=task == "pose", num_keypoints_per_class=[2]
+        )
+
+        warning.assert_called_once()
+        message, *args = warning.call_args.args
+        rendered = message % tuple(args)
+        assert "sample.jpg" in rendered and "sample.png" in rendered and "sample.txt" in rendered
+        assert len(dataset) == 2
+        assert dataset[0][1]["boxes"].tolist() == [[4, 3, 12, 9]]
+        assert dataset[1][1]["boxes"].tolist() == [[2, 1.5, 6, 4.5]]
+
+    @pytest.mark.parametrize("fail_first", [True, False])
+    def test_intermittent_file_identity(self, tmp_path: Path, mocker: MockerFixture, fail_first: bool) -> None:
+        """A shared path remains recognizable when only one open reports an inode."""
+        paths = _write_yolo_detection_dataset(tmp_path)
+        Image.new("RGB", (8, 6)).save(paths[0] / "sample.jpg")
+        info = types.SimpleNamespace(st_dev=1, st_ino=7)
+        error = OSError("No file identity")
+        mocker.patch.object(yolo, "os").fstat.side_effect = [error, info] if fail_first else [info, error]
+        warning = mocker.patch.object(yolo.logger, "warning")
+
+        _build_yolo_dataset(paths)
+
+        warning.assert_called_once()
+
+    def test_warns_once_even_without_file_identity(self, tmp_path: Path, mocker: MockerFixture) -> None:
+        """The same path still identifies a shared label if the filesystem cannot report its inode."""
+        paths = _write_yolo_detection_dataset(tmp_path)
+        Image.new("RGB", (8, 6)).save(paths[0] / "sample.jpg")
+        Image.new("RGB", (8, 6)).save(paths[0] / "sample.bmp")
+        mocker.patch.object(yolo, "os").fstat.side_effect = OSError("No file identity")
+        warning = mocker.patch.object(yolo.logger, "warning")
+
+        dataset = _build_yolo_dataset(paths)
+
+        warning.assert_called_once()
+        assert len(dataset) == 3
+
+    def test_substituted_image_does_not_claim_labels(self, tmp_path: Path, mocker: MockerFixture) -> None:
+        """A sample with an unreadable header does not retain its labels or trigger a sharing warning."""
+        paths = _write_yolo_detection_dataset(tmp_path)
+        (paths[0] / "sample.jpg").write_bytes(b"bad header")
+        warning = mocker.patch.object(yolo.logger, "warning")
+
+        _build_yolo_dataset(paths, skip_unreadable=True)
+
+        assert not any("sample.txt" in str(call) for call in warning.call_args_list)
+
+    @pytest.mark.parametrize("label_text", [None, "", "  \n\t"])
+    def test_backgrounds_do_not_warn(self, tmp_path: Path, mocker: MockerFixture, label_text: str | None) -> None:
+        """Missing, empty or whitespace-only labels do not assign targets to either image."""
+        paths = _write_yolo_detection_dataset(tmp_path, label_text)
+        Image.new("RGB", (8, 6)).save(paths[0] / "sample.jpg")
+        warning = mocker.patch.object(yolo.logger, "warning")
+
+        dataset = _build_yolo_dataset(paths)
+
+        warning.assert_not_called()
+        assert len(dataset) == 2
+        assert dataset[0][1]["boxes"].numel() == dataset[1][1]["boxes"].numel() == 0
+
+    @pytest.mark.parametrize("identity", ["separate", "linked", "zero_inode"])
+    def test_file_identity_not_label_content(self, tmp_path: Path, mocker: MockerFixture, identity: str) -> None:
+        """Equal annotations in separate files are fine; a hard link still shares the file."""
+        paths = _write_yolo_detection_dataset(tmp_path)
+        Image.new("RGB", (8, 6)).save(paths[0] / "other.jpg")
+        original = paths[1] / "sample.txt"
+        other = paths[1] / "other.txt"
+        if identity == "linked":
+            other.hardlink_to(original)
+        else:
+            other.write_bytes(original.read_bytes())
+        if identity == "zero_inode":
+            mocker.patch.object(yolo, "os").fstat.return_value = types.SimpleNamespace(st_dev=1, st_ino=0)
+        warning = mocker.patch.object(yolo.logger, "warning")
+
+        _build_yolo_dataset(paths)
+
+        assert warning.call_count == int(identity == "linked")
+
+
 class TestYoloDetectionLazyMasks:
     """Segmentation masks and pose keypoints stay lightweight until a sample is fetched."""
 
@@ -1180,8 +1277,107 @@ class TestExtractYoloClassNames:
     """Tests for _extract_yolo_class_names with different YAML formats."""
 
     @pytest.mark.parametrize(
+        "yaml_content, expected_error",
+        [
+            ("[cat, dog]", r"Expected mapping in data file .*data\.yaml.*got list"),
+            ("metadata: {0: cat, 0: dog}", r"Expected 'names' to be a list or dict in .*data\.yaml.*got NoneType"),
+        ],
+    )
+    def test_invalid_yaml_structure_raises(self, tmp_path: Path, yaml_content: str, expected_error: str) -> None:
+        """Duplicate detection must preserve the errors for a non-mapping root and a missing names field."""
+        data_file = tmp_path / "data.yaml"
+        data_file.write_text(yaml_content, encoding="utf-8")
+
+        with pytest.raises(ValueError, match=expected_error):
+            _extract_yolo_class_names(str(data_file))
+
+    @pytest.fixture
+    def aliased_class_data_file(self, tmp_path: Path) -> Path:
+        """Write class keys whose shared YAML alias is normalized by earlier metadata."""
+        _write_minimal_roboflow_yolo_dataset(tmp_path)
+        data_file = tmp_path / "data.yaml"
+        data_file.write_text(
+            "metadata: {&equals !!value '=': auxiliary}\n"
+            "train: train/images\n"
+            "names:\n"
+            "  ? !!str { ? *equals : '1', =: '0' }\n"
+            "  : cat\n"
+            "  ? !!str { ? *equals : '0', =: '1' }\n"
+            "  : dog\n",
+            encoding="utf-8",
+        )
+        return data_file
+
+    def test_class_keys_follow_yaml_construction_order(self, aliased_class_data_file: Path) -> None:
+        """Class IDs follow YAML construction order when keys share aliases with metadata."""
+        assert _extract_yolo_class_names(str(aliased_class_data_file)) == ["cat", "dog"]
+
+    def test_split_discovery_preserves_class_key_order(self, aliased_class_data_file: Path) -> None:
+        """A split lookup caches the class mapping with its original class IDs."""
+        root = aliased_class_data_file.parent
+        split, _ = _parse_yaml_split_dirs(root, aliased_class_data_file, "train")
+
+        assert split == (root / "train/images", root / "train/labels")
+        assert _extract_yolo_class_names(str(aliased_class_data_file)) == ["cat", "dog"]
+
+    def test_merge_sequence_ignores_duplicate_names_in_overridden_donor(self, tmp_path: Path) -> None:
+        """A duplicate in a losing root merge donor does not affect the selected names."""
+        data_file = tmp_path / "data.yaml"
+        data_file.write_text("<<: [{names: [cat]}, {names: [old], names: [dog]}]", encoding="utf-8")
+
+        assert _extract_yolo_class_names(str(data_file)) == ["cat"]
+
+    @pytest.mark.parametrize(
+        "yaml_content",
+        [
+            pytest.param("names:\n  0: cat\n  0: dog\n", id="integer"),
+            pytest.param('names: {"0": cat, "0": dog}', id="quoted"),
+            pytest.param("names: {0: cat, 00: dog}", id="yaml-integer-alias"),
+            pytest.param("names: {0: cat, false: dog}", id="boolean-collision"),
+            pytest.param("!!value names: [cat]\nnames: [dog]", id="yaml-value-root"),
+            pytest.param('names:\n  "0": cat\n  ? !!str {=: "0"}\n  : dog', id="constructed-string-key"),
+            pytest.param(
+                "&k names: &v [cat]\n? *k\n: *v",
+                id="same-mapping-aliased-duplicate",
+            ),
+            pytest.param("names: [cat]\nnames: [dog]", id="repeated-names"),
+            pytest.param("<<: [{names: [old], names: [dog]}, {names: [cat]}]", id="winning-root-merge-donor"),
+            pytest.param(
+                "metadata: {&equals !!value '=': auxiliary}\n"
+                "names:\n"
+                "  ? !!str { ? *equals : '0', =: '0' }\n"
+                "  : cat\n"
+                "  ? !!str { ? *equals : '1', =: '0' }\n"
+                "  : dog\n",
+                id="duplicate-constructed-aliased-keys",
+            ),
+            pytest.param("labels: &labels {0: cat, 0: dog}\nnames: *labels", id="alias"),
+            pytest.param("defaults: &base {names: {0: cat, 0: dog}}\n<<: *base", id="root-merge"),
+            pytest.param("labels: &labels {0: cat, 0: dog}\nnames: {<<: *labels}", id="names-merge"),
+        ],
+    )
+    def test_duplicate_names_keys_raise(self, tmp_path: Path, yaml_content: str) -> None:
+        """Repeated keys must fail before YAML construction overwrites a class."""
+        data_file = tmp_path / "data.yaml"
+        data_file.write_text(yaml_content, encoding="utf-8")
+
+        with pytest.raises(ValueError, match=r"Duplicate .*names.*data\.yaml"):
+            _extract_yolo_class_names(str(data_file))
+
+    @pytest.mark.parametrize(
         "yaml_content, expected_names",
         [
+            pytest.param("labels: &labels {0: cat}\nnames: {<<: *labels, 0: dog}", ["dog"], id="class-override"),
+            pytest.param(
+                "defaults: &base {&k names: &v [cat], names: [old]}\n<<: *base\n? *k\n: *v",
+                ["cat"],
+                id="override-aliases-both-donor-nodes",
+            ),
+            pytest.param("<<: {names: [cat]}\nnames: [dog]", ["dog"], id="root-override"),
+            pytest.param("<<: {names: {0: bad, 0: old}}\nnames: [dog]", ["dog"], id="overridden-map"),
+            pytest.param("metadata: {0: a, 0: b}\nnames: [dog]", ["dog"], id="unrelated-metadata"),
+            pytest.param('names: {!!value "0": cat}', ["cat"], id="yaml-value-class"),
+            pytest.param("names: &labels {<<: {0: cat}, 0: dog}\n<<: *labels", ["dog"], id="shared-merge-donor"),
             pytest.param(
                 "names:\n  - cat\n  - dog\n",
                 ["cat", "dog"],
@@ -1286,6 +1482,44 @@ class TestYoloClassNamesEntryPoints:
     ``.classes``/``.coco.cats``, so the three entry points need different assertions rather than a single branching test
     body.
     """
+
+    @pytest.mark.parametrize(
+        "include_masks, include_keypoints, label",
+        [
+            pytest.param(False, False, "0 0.5 0.5 0.5 0.5", id="detection"),
+            pytest.param(True, False, "0 0.1 0.1 0.9 0.1 0.9 0.9", id="segmentation"),
+            pytest.param(False, True, "0 0.5 0.5 0.5 0.5 0.25 0.25 2", id="pose"),
+        ],
+    )
+    def test_duplicate_class_key_rejected_before_loading_labels(
+        self, tmp_path: Path, include_masks: bool, include_keypoints: bool, label: str
+    ) -> None:
+        """Dataset constructors must not silently relabel an existing class ID."""
+        _write_minimal_roboflow_yolo_dataset(tmp_path)
+        data_file = tmp_path / "data.yaml"
+        data_file.write_text("names: {0: cat, 0: dog}\nkpt_shape: [1, 3]\n", encoding="utf-8")
+        (tmp_path / "train" / "labels" / "sample.txt").write_text(label, encoding="utf-8")
+
+        with pytest.raises(ValueError, match=r"Duplicate .*0.*names.*data\.yaml"):
+            YoloDetection(
+                str(tmp_path / "train" / "images"),
+                str(tmp_path / "train" / "labels"),
+                str(data_file),
+                include_masks=include_masks,
+                include_keypoints=include_keypoints,
+            )
+
+    def test_duplicate_class_key_rejected_by_facade(self, tmp_path: Path) -> None:
+        """The facade must not expose the last name for a repeated class ID."""
+        _write_minimal_roboflow_yolo_dataset(tmp_path)
+        for split in ("train", "valid"):
+            (tmp_path / split).rename(tmp_path / f"custom-{split}")
+        (tmp_path / "data.yaml").write_text(
+            "train: custom-train/images\nval: custom-valid/images\nnames: {0: cat, 0: dog}\n", encoding="utf-8"
+        )
+
+        with pytest.raises(ValueError, match=r"Duplicate .*0.*names.*data\.yaml"):
+            RFDETR._load_classes(str(tmp_path))
 
     @pytest.mark.parametrize("names", _VALID_NUMERIC_NAMES_CASES)
     def test_class_names_follow_numeric_ids_detection(
