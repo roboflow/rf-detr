@@ -1167,6 +1167,24 @@ class TestBestModelCallback:
         assert "optimizer_states" in data, "strip_checkpoint must preserve 'optimizer_states'"
         assert "lr_schedulers" in data, "strip_checkpoint must preserve 'lr_schedulers'"
 
+    def test_promoted_checkpoint_preserves_trusted_callback_state(self, tmp_path: Path, monkeypatch) -> None:
+        """Promotion preserves callback state from a checkpoint written by the active trainer."""
+        monkeypatch.delattr(torch.serialization, "safe_globals", raising=False)
+        callback = MagicMock(spec=Callback)
+        callback.state_key = "custom"
+        callback.state_dict.return_value = {"path": Path("metadata")}
+        best_model = BestModelCallback(output_dir=str(tmp_path), run_test=False)
+        trainer = _make_trainer({"val/mAP_50_95": 0.5})
+        trainer.callbacks = [callback]
+        module = _make_pl_module()
+
+        best_model.on_validation_end(trainer, module)
+        with pytest.warns(UserWarning, match="weights_only=False"):
+            best_model.on_fit_end(trainer, module)
+
+        checkpoint = torch.load(tmp_path / "checkpoint_best_total.pth", map_location="cpu", weights_only=False)
+        assert checkpoint["callbacks"]["custom"] == {"path": Path("metadata")}
+
     def test_not_global_zero_does_not_save(self, tmp_path: Path) -> None:
         """Non-main process (is_global_zero=False) must not write any files."""
         cb = BestModelCallback(

@@ -493,6 +493,26 @@ def test_resume_with_callback_state_warns_it_resumes_correctly(
     assert not any("predates callback-state persistence" in record.message for record in rf_detr_caplog.records)
 
 
+def test_lightweight_resume_metadata_refuses_unlisted_objects(tmp_path: Path, mock_build_trainer, mocker) -> None:
+    """A lightweight checkpoint that needs unrestricted loading is refused before trainer.fit."""
+    output_dir = tmp_path / "output"
+    output_dir.mkdir()
+    training_config = output_dir / "training_config.json"
+    previous_config = b'{"previous": true}'
+    training_config.write_bytes(previous_config)
+    checkpoint = output_dir / "checkpoint_best_regular.pth"
+    torch.save({"model": {}, "callbacks": {"custom": Path("metadata")}}, checkpoint)
+    load = mocker.spy(torch, "load")
+
+    with pytest.raises(RuntimeError, match="Failed to safely load checkpoint"):
+        _train(tmp_path, output_dir, checkpoint)
+
+    assert load.call_args_list
+    assert all(call.kwargs["weights_only"] is True for call in load.call_args_list)
+    mock_build_trainer.return_value.fit.assert_not_called()
+    assert training_config.read_bytes() == previous_config
+
+
 def test_resume_without_callback_state_warns_it_restarts_cold(
     tmp_path: Path, mock_build_trainer, rf_detr_caplog: pytest.LogCaptureFixture
 ) -> None:

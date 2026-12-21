@@ -317,6 +317,103 @@ def _build_yolo_dataset(paths: tuple[Path, Path, Path], **kwargs: object) -> Yol
     )
 
 
+class TestSharedYoloLabels:
+    """Sharing one label file must be visible without changing the loaded samples."""
+
+    @pytest.mark.parametrize("task", ["detection", "segmentation", "pose"])
+    def test_shared_label_preserves_targets(self, tmp_path: Path, mocker: MockerFixture, task: str) -> None:
+        """Two photos with the same stem use one annotation, scaled to each image's dimensions."""
+        if task == "pose":
+            paths = _write_yolo_pose_dataset(tmp_path)
+        elif task == "segmentation":
+            paths = _write_yolo_segmentation_dataset(tmp_path)
+        else:
+            paths = _write_yolo_detection_dataset(tmp_path)
+        Image.new("RGB", (16, 12)).save(paths[0] / "sample.jpg")
+        warning = mocker.patch.object(yolo.logger, "warning")
+
+        dataset = _build_yolo_dataset(
+            paths, include_masks=task == "segmentation", include_keypoints=task == "pose", num_keypoints_per_class=[2]
+        )
+
+        warning.assert_called_once()
+        message, *args = warning.call_args.args
+        rendered = message % tuple(args)
+        assert "sample.jpg" in rendered and "sample.png" in rendered and "sample.txt" in rendered
+        assert len(dataset) == 2
+        assert dataset[0][1]["boxes"].tolist() == [[4, 3, 12, 9]]
+        assert dataset[1][1]["boxes"].tolist() == [[2, 1.5, 6, 4.5]]
+
+    @pytest.mark.parametrize("fail_first", [True, False])
+    def test_intermittent_file_identity(self, tmp_path: Path, mocker: MockerFixture, fail_first: bool) -> None:
+        """A shared path remains recognizable when only one open reports an inode."""
+        paths = _write_yolo_detection_dataset(tmp_path)
+        Image.new("RGB", (8, 6)).save(paths[0] / "sample.jpg")
+        info = types.SimpleNamespace(st_dev=1, st_ino=7)
+        error = OSError("No file identity")
+        mocker.patch.object(yolo, "os").fstat.side_effect = [error, info] if fail_first else [info, error]
+        warning = mocker.patch.object(yolo.logger, "warning")
+
+        _build_yolo_dataset(paths)
+
+        warning.assert_called_once()
+
+    def test_warns_once_even_without_file_identity(self, tmp_path: Path, mocker: MockerFixture) -> None:
+        """The same path still identifies a shared label if the filesystem cannot report its inode."""
+        paths = _write_yolo_detection_dataset(tmp_path)
+        Image.new("RGB", (8, 6)).save(paths[0] / "sample.jpg")
+        Image.new("RGB", (8, 6)).save(paths[0] / "sample.bmp")
+        mocker.patch.object(yolo, "os").fstat.side_effect = OSError("No file identity")
+        warning = mocker.patch.object(yolo.logger, "warning")
+
+        dataset = _build_yolo_dataset(paths)
+
+        warning.assert_called_once()
+        assert len(dataset) == 3
+
+    def test_substituted_image_does_not_claim_labels(self, tmp_path: Path, mocker: MockerFixture) -> None:
+        """A sample with an unreadable header does not retain its labels or trigger a sharing warning."""
+        paths = _write_yolo_detection_dataset(tmp_path)
+        (paths[0] / "sample.jpg").write_bytes(b"bad header")
+        warning = mocker.patch.object(yolo.logger, "warning")
+
+        _build_yolo_dataset(paths, skip_unreadable=True)
+
+        assert not any("sample.txt" in str(call) for call in warning.call_args_list)
+
+    @pytest.mark.parametrize("label_text", [None, "", "  \n\t"])
+    def test_backgrounds_do_not_warn(self, tmp_path: Path, mocker: MockerFixture, label_text: str | None) -> None:
+        """Missing, empty or whitespace-only labels do not assign targets to either image."""
+        paths = _write_yolo_detection_dataset(tmp_path, label_text)
+        Image.new("RGB", (8, 6)).save(paths[0] / "sample.jpg")
+        warning = mocker.patch.object(yolo.logger, "warning")
+
+        dataset = _build_yolo_dataset(paths)
+
+        warning.assert_not_called()
+        assert len(dataset) == 2
+        assert dataset[0][1]["boxes"].numel() == dataset[1][1]["boxes"].numel() == 0
+
+    @pytest.mark.parametrize("identity", ["separate", "linked", "zero_inode"])
+    def test_file_identity_not_label_content(self, tmp_path: Path, mocker: MockerFixture, identity: str) -> None:
+        """Equal annotations in separate files are fine; a hard link still shares the file."""
+        paths = _write_yolo_detection_dataset(tmp_path)
+        Image.new("RGB", (8, 6)).save(paths[0] / "other.jpg")
+        original = paths[1] / "sample.txt"
+        other = paths[1] / "other.txt"
+        if identity == "linked":
+            other.hardlink_to(original)
+        else:
+            other.write_bytes(original.read_bytes())
+        if identity == "zero_inode":
+            mocker.patch.object(yolo, "os").fstat.return_value = types.SimpleNamespace(st_dev=1, st_ino=0)
+        warning = mocker.patch.object(yolo.logger, "warning")
+
+        _build_yolo_dataset(paths)
+
+        assert warning.call_count == int(identity == "linked")
+
+
 class TestYoloDetectionLazyMasks:
     """Segmentation masks and pose keypoints stay lightweight until a sample is fetched."""
 

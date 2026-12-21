@@ -919,3 +919,116 @@ class TestGaussianDefaultsMatchAlbumentations:
         torch.manual_seed(0)
 
         torch.testing.assert_close(transform(image), expected, rtol=1e-4, atol=1e-6)
+
+
+@_requires_kornia
+class TestAffineShearMatchesAlbumentations:
+    """Affine preserves shared shear bounds and applies Kornia's shear geometry."""
+
+    @pytest.mark.parametrize("axis", ["shear_x", "shear_y"])
+    @pytest.mark.parametrize(
+        ("shear", "x_bounds", "y_bounds"),
+        [
+            pytest.param((-5, 5), (-5.0, 5.0), (-5.0, 5.0), id="pair"),
+            pytest.param(4, (4.0, 4.0), (4.0, 4.0), id="scalar"),
+            pytest.param({"x": 3, "y": (-7, -2)}, (3.0, 3.0), (-7.0, -2.0), id="per-axis"),
+            pytest.param({"x": (-5, 5)}, (-5.0, 5.0), (1.0, 1.0), id="x-only"),
+            pytest.param({"y": (-5, 5)}, (1.0, 1.0), (-5.0, 5.0), id="y-only"),
+            pytest.param((5, -5), (-5.0, 5.0), (-5.0, 5.0), id="descending-pair"),
+            pytest.param({"x": (5, -5), "y": (3, 1)}, (-5.0, 5.0), (1.0, 3.0), id="descending-axes"),
+        ],
+    )
+    def test_shear_samples_declared_axis_bounds(
+        self, axis: str, shear: Any, x_bounds: tuple[float, float], y_bounds: tuple[float, float]
+    ) -> None:
+        """Shared shear settings sample the expected interval on each selected axis."""
+        transform = kornia_transforms._make_affine({"shear": shear, "p": 1.0})
+
+        torch.manual_seed(0)
+        sampled = transform.forward_parameters(torch.Size([256, 3, 8, 8]))[axis]
+
+        lower, upper = x_bounds if axis == "shear_x" else y_bounds
+        edge_tolerance = 0.05 * (upper - lower) + 1e-4
+        assert lower - 1e-4 <= float(sampled.min()) <= lower + edge_tolerance
+        assert upper - edge_tolerance <= float(sampled.max()) <= upper + 1e-4
+
+    @pytest.mark.parametrize("shear", [pytest.param({}, id="empty"), pytest.param({"z": 10}, id="unknown-axis")])
+    def test_shear_mapping_without_an_axis_is_rejected(self, shear: dict[str, Any]) -> None:
+        """A ``shear`` mapping with neither ``x`` nor ``y`` is rejected, as Albumentations rejects it."""
+        with pytest.raises(ValueError, match='"x" or key "y"'):
+            kornia_transforms._make_affine({"shear": shear, "p": 1.0})
+
+    @pytest.mark.parametrize(
+        "shear",
+        [
+            pytest.param((3, 3, -7, -7), id="four-bounds"),
+            pytest.param([[3, 3], [-7, -7]], id="nested-bounds"),
+            pytest.param(torch.tensor([[3.0, 3.0], [-7.0, -7.0]]), id="tensor-bounds"),
+        ],
+    )
+    def test_pipeline_preserves_native_shear_bounds(self, shear: Any) -> None:
+        """Previously accepted Kornia inputs still specify distinct fixed angles for each axis."""
+        pipeline = build_kornia_pipeline({"Affine": {"shear": shear, "p": 1.0}}, 32)
+        transform: Any = _only_child(pipeline, "RandomAffine")
+
+        params = transform.forward_parameters(torch.Size([1, 3, 32, 32]))
+
+        torch.testing.assert_close(torch.cat((params["shear_x"], params["shear_y"])), torch.tensor([3.0, -7.0]))
+
+    @pytest.mark.parametrize("shear", [4, pytest.param((4, 4), id="fixed-range")])
+    def test_pixel_translation_keeps_both_shear_axes(self, shear: int | tuple[int, int]) -> None:
+        """The training pre-resize builder combines whole-pixel translation with fixed shear on both axes."""
+        config = {"Affine": {"translate_px": 2, "shear": shear, "p": 1.0}}
+        transform: Any = _only_child(KorniaPreResize(config, 32, None).pipeline, "PixelTranslatedGeneralAffine")
+
+        params = transform.forward_parameters(torch.Size([1, 3, 32, 32]))
+
+        torch.testing.assert_close(torch.cat((params["shear_x"], params["shear_y"])), torch.tensor([4.0, 4.0]))
+
+    @pytest.mark.parametrize(
+        ("shear", "expected"),
+        [
+            pytest.param(0, ((1, 0), (0, 1)), id="zero"),
+            pytest.param({"x": 45, "y": 0}, ((1, -1), (0, 1)), id="positive-x"),
+            pytest.param({"x": 0, "y": -45}, ((1, 0), (1, 1)), id="negative-y"),
+            pytest.param({"x": 45, "y": -45}, ((1, -1), (1, 0)), id="both-axes"),
+        ],
+    )
+    def test_forward_matrix_applies_signed_shear(
+        self, shear: int | dict[str, int], expected: tuple[tuple[int, int], tuple[int, int]]
+    ) -> None:
+        """Applying Affine uses the requested shear directions in Kornia's ordered composition."""
+        transform = kornia_transforms._make_affine({"shear": shear, "p": 1.0})
+
+        transform(torch.zeros((1, 3, 32, 32)))
+
+        torch.testing.assert_close(transform.transform_matrix[0, :2, :2], torch.tensor(expected, dtype=torch.float32))
+
+
+@_requires_kornia
+@_requires_albumentations
+class TestColorJitterMatchesAlbumentations:
+    """``ColorJitter`` must produce the same image on the Kornia backend as on the Albumentations backend."""
+
+    @pytest.mark.parametrize(
+        "factors",
+        [
+            pytest.param({"brightness": (1.3, 1.3)}, id="brightness"),
+            pytest.param({"contrast": (1.3, 1.3)}, id="contrast"),
+            pytest.param({"saturation": (1.3, 1.3)}, id="saturation"),
+            pytest.param({"hue": (0.1, 0.1)}, id="hue"),
+        ],
+    )
+    def test_fixed_factor_matches_albumentations(self, factors: dict[str, tuple[float, float]]) -> None:
+        """A fixed factor gives the Albumentations image: brightness scales, it does not shift."""
+        import albumentations
+
+        params = {"brightness": (1.0, 1.0), "contrast": (1.0, 1.0), "saturation": (1.0, 1.0), "hue": (0.0, 0.0)}
+        params.update(factors)
+        generator = torch.Generator().manual_seed(0)
+        image = torch.rand(1, 3, 16, 16, generator=generator) * 0.6 + 0.1
+
+        cpu = albumentations.ColorJitter(p=1.0, **params)(image=image[0].permute(1, 2, 0).numpy())["image"]
+        gpu = kornia_transforms._make_color_jitter({**params, "p": 1.0})(image)
+
+        torch.testing.assert_close(gpu[0], torch.from_numpy(cpu).permute(2, 0, 1), rtol=1e-4, atol=1e-5)
