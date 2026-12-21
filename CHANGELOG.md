@@ -46,7 +46,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- YOLO dataset loading now raises `ValueError` if the mapping supplying the effective `names` field declares it twice, or if that class map or one of its merge sources declares the same class key twice. Previously the last value could silently give every annotation with that ID the wrong class name. Intentional YAML merge overrides remain supported.
+- YOLO dataset loading now raises `ValueError` if the mapping supplying the effective `names` field declares it twice, or if that class map or one of its merge sources declares the same class key twice. Previously the last value could silently give every annotation with that ID the wrong class name. Intentional YAML merge overrides remain supported, and valid aliased keys retain PyYAML's class order.
 
 - Resuming training (`resume=`) at a resolution other than the checkpoint's, an integer or a `(height, width)` pair, resizes the backbone positional embeddings of the EMA weights the checkpoint carries as well as the live ones, restarts the optimizer state of the resized embeddings, and keeps all other model, EMA and optimizer state. Before, only the live embeddings were resized, and the saved optimizer state of a resized embedding stayed on the checkpoint's grid. When the optimizer state found for the embeddings does not have their saved shape, resume raises a `ValueError` that names the way out: resume at the checkpoint's resolution, or start a new run from its weights with `pretrain_weights=<checkpoint>`.
 

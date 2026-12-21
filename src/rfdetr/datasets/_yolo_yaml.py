@@ -23,33 +23,33 @@ if TYPE_CHECKING:
 _yaml_mapping_cache: dict[tuple[str, int, int], tuple[dict[str, Any], str | None]] = {}
 
 
-def _find_duplicate_class_declaration(loader: yaml.SafeLoader, root: yaml.Node) -> str | None:
-    """Return the first duplicate declaration error for the effective names mapping, without deduplicating it.
+def _find_duplicate_class_declaration(
+    root: yaml.MappingNode,
+    original_pairs: dict[yaml.MappingNode, list[tuple[yaml.Node, yaml.Node]]],
+    constructed_keys: dict[yaml.Node, Hashable],
+) -> str | None:
+    """Return a duplicate diagnostic for the effective class declaration.
 
     Args:
-        loader: Safe loader that composed the document.
-        root: Unconstructed document root.
+        root: Document root with YAML merges already applied.
+        original_pairs: Mapping entries captured before PyYAML flattens merges.
+        constructed_keys: Key values chosen by PyYAML during normal mapping construction.
 
     Returns:
         A diagnostic if a single contributing mapping repeats a class declaration, otherwise None.
     """
     import yaml
 
-    # Flattening root merges can also mutate a donor that is an alias of the names mapping.
-    original_pairs: dict[yaml.MappingNode, list[tuple[yaml.Node, yaml.Node]]] = {}
-
     def mapping_entries(node: yaml.Node) -> Iterator[list[tuple[yaml.Node, yaml.Node]]]:
-        """Yield each mapping and its merge sources once, without traversing unrelated metadata."""
+        """Yield original entries for a mapping and its merge sources once."""
         pending = [node]
-        visited: set[yaml.Node] = set()
+        visited: set[yaml.MappingNode] = set()
         while pending:
             current = pending.pop()
             if not isinstance(current, yaml.MappingNode) or current in visited:
                 continue
             visited.add(current)
-            if current not in original_pairs:
-                original_pairs[current] = list(current.value)
-            pairs = original_pairs[current]
+            pairs = original_pairs.get(current, [])
             yield pairs
             for key, source in pairs:
                 if key.tag == "tag:yaml.org,2002:merge":
@@ -58,44 +58,28 @@ def _find_duplicate_class_declaration(loader: yaml.SafeLoader, root: yaml.Node) 
                     else:
                         pending.append(source)
 
-    def is_names(key: yaml.Node) -> bool:
-        """Identify the names key using the same string conversion as the safe constructor."""
-        return key.tag == "tag:yaml.org,2002:str" and loader.construct_object(key) == "names"
-
-    if not isinstance(root, yaml.MappingNode):
-        return None
-
-    root_entries = list(mapping_entries(root))
-    loader.flatten_mapping(root)
     for entry in reversed(root.value):
-        if is_names(entry[0]):
+        if constructed_keys.get(entry[0]) == "names":
             break
     else:
         return None
 
-    # PyYAML moves the original pairs when flattening merges. Two declarations can
-    # alias both nodes, so only the pair itself identifies the winning declaration.
-    for pairs in root_entries:
+    # Flattening preserves pair identity even when two declarations alias both nodes.
+    for pairs in mapping_entries(root):
         if any(pair is entry for pair in pairs):
-            if sum(is_names(field) for field, _ in pairs) > 1:
+            if sum(constructed_keys.get(key) == "names" for key, _ in pairs) > 1:
                 return "Duplicate 'names' declaration"
             break
 
-    names = entry[1]
-    for pairs in mapping_entries(names):
+    for pairs in mapping_entries(entry[1]):
         seen: set[Hashable] = set()
         for key, _ in pairs:
-            if key.tag == "tag:yaml.org,2002:merge":
+            if key not in constructed_keys:
                 continue
-            # SafeConstructor treats a YAML value-tagged key as a string when flattening its mapping.
-            if key.tag == "tag:yaml.org,2002:value":
-                key = copy.copy(key)
-                key.tag = "tag:yaml.org,2002:str"
-            class_key = loader.construct_object(key)
-            if isinstance(class_key, Hashable):
-                if class_key in seen:
-                    return f"Duplicate class key {class_key!r} in 'names'"
-                seen.add(class_key)
+            class_key = constructed_keys[key]
+            if class_key in seen:
+                return f"Duplicate class key {class_key!r} in 'names'"
+            seen.add(class_key)
     return None
 
 
@@ -133,16 +117,40 @@ def _load_yaml_mapping(yaml_path: Path, *, check_names: bool = True) -> dict[str
     if cached is None:
         import yaml
 
+        original_pairs: dict[yaml.MappingNode, list[tuple[yaml.Node, yaml.Node]]] = {}
+        constructed_keys: dict[yaml.Node, Hashable] = {}
+
+        class _ClassDeclarationLoader(yaml.SafeLoader):
+            """Observe declarations without changing PyYAML's construction order."""
+
+            def flatten_mapping(self, node: yaml.MappingNode) -> None:
+                """Remember each mapping's own pairs before PyYAML inserts its donors."""
+                if node not in original_pairs:
+                    original_pairs[node] = list(node.value)
+                super().flatten_mapping(node)
+
+            def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Hashable, Any]:
+                """Retain the actual keys before PyYAML clears its per-document cache."""
+                mapping = super().construct_mapping(node, deep=deep)
+                # Converting keys ahead of the normal traversal can cache the wrong
+                # value when an earlier mapping changes the tag of a shared alias.
+                constructed_keys.update((key, self.constructed_objects[key]) for key, _ in node.value)
+                return mapping
+
         with resolved_path.open(encoding="utf-8") as file:
-            loader = yaml.SafeLoader(file)
+            loader = _ClassDeclarationLoader(file)
             try:
                 root = loader.get_single_node()
-                duplicate = _find_duplicate_class_declaration(loader, root) if root is not None else None
                 data = loader.construct_document(root) if root is not None else None
             finally:
                 loader.dispose()
         if not isinstance(data, dict):
             raise ValueError(f"Expected mapping in data file {str(yaml_path)!r}, got {type(data).__name__}.")
+        duplicate = (
+            _find_duplicate_class_declaration(root, original_pairs, constructed_keys)
+            if isinstance(root, yaml.MappingNode)
+            else None
+        )
         cached = _yaml_mapping_cache[cache_key] = (data, duplicate)
 
     data, duplicate = cached

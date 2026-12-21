@@ -1194,13 +1194,41 @@ class TestExtractYoloClassNames:
         with pytest.raises(ValueError, match=expected_error):
             _extract_yolo_class_names(str(data_file))
 
-    def test_merge_sequence_preserves_yaml_precedence(self, tmp_path: Path) -> None:
-        """Multiple root merge sources select the same classes as the installed YAML loader."""
+    @pytest.fixture
+    def aliased_class_data_file(self, tmp_path: Path) -> Path:
+        """Write class keys whose shared YAML alias is normalized by earlier metadata."""
+        _write_minimal_roboflow_yolo_dataset(tmp_path)
         data_file = tmp_path / "data.yaml"
-        content = "<<: [{names: [cat]}, {names: [dog]}]"
-        data_file.write_text(content, encoding="utf-8")
+        data_file.write_text(
+            "metadata: {&equals !!value '=': auxiliary}\n"
+            "train: train/images\n"
+            "names:\n"
+            "  ? !!str { ? *equals : '1', =: '0' }\n"
+            "  : cat\n"
+            "  ? !!str { ? *equals : '0', =: '1' }\n"
+            "  : dog\n",
+            encoding="utf-8",
+        )
+        return data_file
 
-        assert _extract_yolo_class_names(str(data_file)) == yaml.safe_load(content)["names"]
+    def test_class_keys_follow_yaml_construction_order(self, aliased_class_data_file: Path) -> None:
+        """Class IDs follow YAML construction order when keys share aliases with metadata."""
+        assert _extract_yolo_class_names(str(aliased_class_data_file)) == ["cat", "dog"]
+
+    def test_split_discovery_preserves_class_key_order(self, aliased_class_data_file: Path) -> None:
+        """A split lookup caches the class mapping with its original class IDs."""
+        root = aliased_class_data_file.parent
+        split, _ = _parse_yaml_split_dirs(root, aliased_class_data_file, "train")
+
+        assert split == (root / "train/images", root / "train/labels")
+        assert _extract_yolo_class_names(str(aliased_class_data_file)) == ["cat", "dog"]
+
+    def test_merge_sequence_ignores_duplicate_names_in_overridden_donor(self, tmp_path: Path) -> None:
+        """A duplicate in a losing root merge donor does not affect the selected names."""
+        data_file = tmp_path / "data.yaml"
+        data_file.write_text("<<: [{names: [cat]}, {names: [old], names: [dog]}]", encoding="utf-8")
+
+        assert _extract_yolo_class_names(str(data_file)) == ["cat"]
 
     @pytest.mark.parametrize(
         "yaml_content",
@@ -1216,6 +1244,16 @@ class TestExtractYoloClassNames:
                 id="same-mapping-aliased-duplicate",
             ),
             pytest.param("names: [cat]\nnames: [dog]", id="repeated-names"),
+            pytest.param("<<: [{names: [old], names: [dog]}, {names: [cat]}]", id="winning-root-merge-donor"),
+            pytest.param(
+                "metadata: {&equals !!value '=': auxiliary}\n"
+                "names:\n"
+                "  ? !!str { ? *equals : '0', =: '0' }\n"
+                "  : cat\n"
+                "  ? !!str { ? *equals : '1', =: '0' }\n"
+                "  : dog\n",
+                id="duplicate-constructed-aliased-keys",
+            ),
             pytest.param("labels: &labels {0: cat, 0: dog}\nnames: *labels", id="alias"),
             pytest.param("defaults: &base {names: {0: cat, 0: dog}}\n<<: *base", id="root-merge"),
             pytest.param("labels: &labels {0: cat, 0: dog}\nnames: {<<: *labels}", id="names-merge"),
