@@ -19,7 +19,7 @@ from torch import nn
 from rfdetr.config import RFDETRNanoConfig, TrainConfig
 from rfdetr.models.criterion import SetCriterion
 from rfdetr.models.matcher import HungarianMatcher
-from rfdetr.models.weights import apply_lora, load_pretrain_weights
+from rfdetr.models.weights import apply_lora, interpolate_position_embeddings, load_pretrain_weights
 from rfdetr.training.module_model import RFDETRModelModule
 from rfdetr.utilities.box_ops import pairwise_box_l1_cost
 from tests._markers import _requires_cuda
@@ -1091,21 +1091,28 @@ class TestOnLoadCheckpoint:
     def test_ema_weights_are_resized_with_the_live_weights(self, source, target, build_module):
         """The EMA callback state and legacy EMA weights of a checkpoint move to the model's grid too.
 
-        A transposed grid keeps the tensor shape, so EMA weights left on the old grid would load without an error.
+        A transposed grid keeps the tensor shape, so EMA weights left on the old grid would load without an error. The
+        live, EMA and legacy EMA weights differ, so each must be resized from its own values.
         """
-        pe = torch.randn(1, source[0] * source[1] + 1, 16)
+        pe, ema_pe, legacy_pe = torch.randn(3, 1, source[0] * source[1] + 1, 16).unbind()
         checkpoint = {
             "state_dict": {self._PE_KEY: pe.clone()},
             "model_config": {"positional_encoding_size": source},
             "callbacks": {
                 "RFDETREMACallback": {
                     "latest_update_step": 3,
-                    "average_model_state_dict": {"module." + self._PE_KEY: pe.clone(), "n_averaged": torch.tensor(3)},
+                    "average_model_state_dict": {
+                        "module." + self._PE_KEY: ema_pe.clone(),
+                        "n_averaged": torch.tensor(3),
+                    },
                 },
                 "OtherCallback": {"monitor": "val/mAP"},
             },
-            "legacy_ema_state_dict": {self._PE_KEY[len("model.") :]: pe.clone()},
+            "legacy_ema_state_dict": {self._PE_KEY[len("model.") :]: legacy_pe.clone()},
         }
+        expected_ema, expected_legacy = {self._PE_KEY: ema_pe.clone()}, {self._PE_KEY: legacy_pe.clone()}
+        interpolate_position_embeddings(expected_ema, target, source_pe_size=source)
+        interpolate_position_embeddings(expected_legacy, target, source_pe_size=source)
 
         module, _, _, _ = build_module(model_config=_base_model_config(positional_encoding_size=target))
         with pytest.warns(UserWarning, match="legacy EMA weights"):
@@ -1115,8 +1122,10 @@ class TestOnLoadCheckpoint:
         ema = checkpoint["callbacks"]["RFDETREMACallback"]["average_model_state_dict"]
         assert live.shape == (1, target[0] * target[1] + 1, 16)
         assert not torch.equal(live, pe) if live.shape == pe.shape else True
-        assert torch.equal(ema["module." + self._PE_KEY], live)
-        assert torch.equal(checkpoint["legacy_ema_state_dict"][self._PE_KEY[len("model.") :]], live)
+        assert torch.equal(ema["module." + self._PE_KEY], expected_ema[self._PE_KEY])
+        assert torch.equal(
+            checkpoint["legacy_ema_state_dict"][self._PE_KEY[len("model.") :]], expected_legacy[self._PE_KEY]
+        )
         assert ema["n_averaged"].item() == 3
         assert checkpoint["callbacks"]["OtherCallback"] == {"monitor": "val/mAP"}
 

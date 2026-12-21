@@ -606,7 +606,17 @@ class TestResolutionKwarg:
         assert mock_self.model.args.resolution == original_resolution
         assert mock_self.model.args.positional_encoding_size == original_pe
 
-    @pytest.mark.parametrize("bad_resolution", [(560, 560, 3), (560,), (560, 0), (560.0, 560), (True, 560), [560, -56]])
+    @pytest.mark.parametrize(
+        "bad_resolution",
+        [
+            pytest.param((560, 560, 3), id="three-values"),
+            pytest.param((560,), id="one-value"),
+            pytest.param((560, 0), id="zero-side"),
+            pytest.param((560.0, 560), id="float-side"),
+            pytest.param((True, 560), id="bool-side"),
+            pytest.param([560, -56], id="list-negative-side"),
+        ],
+    )
     @pytest.mark.usefixtures("patch_lit")
     def test_invalid_pair_raises_value_error(self, tmp_path, bad_resolution):
         """A pair must hold exactly two positive integers."""
@@ -614,7 +624,9 @@ class TestResolutionKwarg:
         with pytest.raises(ValueError, match="resolution must be a positive integer or a"):
             RFDETR.train(mock_self, resolution=bad_resolution)
 
-    @pytest.mark.parametrize("resolution", [(512, 672), [672, 512]])
+    @pytest.mark.parametrize(
+        "resolution", [pytest.param((512, 672), id="tuple-landscape"), pytest.param([672, 512], id="list-portrait")]
+    )
     @pytest.mark.usefixtures("patch_lit")
     def test_pair_updates_resolution_and_positional_encoding_size(self, tmp_path, resolution):
         """A ``(height, width)`` override reaches the config, the model context and its args as pairs."""
@@ -657,7 +669,10 @@ class TestResolutionKwarg:
         assert mock_self.model_config.resolution == 640
         assert mock_self.model_config.positional_encoding_size == 40
 
-    @pytest.mark.parametrize("resolution", [(512, 680), (520, 672)])
+    @pytest.mark.parametrize(
+        "resolution",
+        [pytest.param((512, 680), id="width-indivisible"), pytest.param((520, 672), id="height-indivisible")],
+    )
     @pytest.mark.usefixtures("patch_lit")
     def test_pair_indivisible_on_either_side_raises_value_error(self, tmp_path, resolution):
         """Each side of a pair must be divisible by patch_size * num_windows."""

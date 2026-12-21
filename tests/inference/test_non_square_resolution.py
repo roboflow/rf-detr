@@ -102,7 +102,9 @@ class TestNonSquareModel:
             outputs = network((pixels - mean) / std)
         scores = outputs["pred_logits"].sigmoid().flatten(1)
         best = scores.argmax(dim=1) // outputs["pred_logits"].shape[2]
-        expected = box_cxcywh_to_xyxy(outputs["pred_boxes"][0, best]) * torch.tensor([150.0, 90.0, 150.0, 90.0])
+        scale = torch.tensor([150.0, 90.0, 150.0, 90.0])
+        # predict() clamps every box to the image, as the postprocessor does.
+        expected = (box_cxcywh_to_xyxy(outputs["pred_boxes"][0, best]) * scale).clamp_min(0.0).clamp(max=scale)
 
         detections = non_square_model.predict(image, threshold=0.0)
 
