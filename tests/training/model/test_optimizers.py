@@ -1184,6 +1184,7 @@ class TestFusedOptimizerResumeStateNormalization:
         module.model_config = SimpleNamespace(fused_optimizer=True)
         module.train_config = SimpleNamespace(optimizer="adamw")
         module._reapplied_param_group_settings = []
+        module._resized_pe_parameters = []
         trainer = MagicMock()
         trainer.precision = "bf16-mixed"
         trainer.is_global_zero = True
