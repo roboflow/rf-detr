@@ -971,12 +971,8 @@ class RFDETRModelModule(LightningModule):
         if reason is None:
             if len(trainer.optimizers) != 1 or type(trainer.optimizers[0]) is not torch.optim.AdamW:
                 reason = "a single native AdamW optimizer is required"
-            elif trainer.optimizers[0]._optimizer_step_pre_hooks or trainer.optimizers[0]._optimizer_step_post_hooks:
-                reason = "optimizer hooks need to run on the host for every update"
-            elif getattr(torch_optimizer_module, "_global_optimizer_pre_hooks", {}) or getattr(
-                torch_optimizer_module, "_global_optimizer_post_hooks", {}
-            ):
-                reason = "global optimizer step hooks need to run on the host for every update"
+            else:
+                reason = self._full_step_hook_reason(trainer.optimizers[0])
         if reason is not None:
             logger.warning("Full-step CUDA capture disabled: %s. Using the ordinary training path.", reason)
             return
@@ -1000,6 +996,55 @@ class RFDETRModelModule(LightningModule):
             ],
         )
         logger.info("Full-step CUDA capture enabled for fixed-resolution detection.")
+
+    def _full_step_hook_reason(self, optimizer: torch.optim.Optimizer) -> str | None:
+        """Name a registered hook that a captured update would skip, or return ``None``.
+
+        Checked when the runner is built and again before every captured batch, because a callback can register a
+        hook after training has started.
+
+        Args:
+            optimizer: The optimizer the captured update steps.
+
+        Returns:
+            Why the batch needs the ordinary training path, or ``None``.
+        """
+        if any(
+            module._forward_hooks or module._forward_pre_hooks for module in (self.criterion, self.criterion.matcher)
+        ):
+            return "the criterion or matcher has a forward hook"
+        if optimizer._optimizer_step_pre_hooks or optimizer._optimizer_step_post_hooks:
+            return "optimizer hooks need to run on the host for every update"
+        if getattr(torch_optimizer_module, "_global_optimizer_pre_hooks", {}) or getattr(
+            torch_optimizer_module, "_global_optimizer_post_hooks", {}
+        ):
+            return "global optimizer step hooks need to run on the host for every update"
+        return None
+
+    def _full_step_batch_reason(self, batch: tuple[Any, Any]) -> str | None:
+        """Name why this batch cannot replay the captured update, or return ``None``.
+
+        Training can change after the runner is built: an augmentation or loader can change the grid, a callback can
+        raise gradient accumulation or register a hook, and a custom collator can pad targets with a ``valid`` mask.
+
+        Args:
+            batch: Tuple of (NestedTensor samples, list of target dicts) on the training device.
+
+        Returns:
+            Why the batch needs the ordinary training path, or ``None``.
+        """
+        runner = self._full_step_runner
+        if runner is None:
+            return None
+        resolution = self.model_config.resolution
+        samples, targets = batch
+        if samples.tensors.shape[-2:] != (resolution, resolution):
+            return f"a non-native batch shape {tuple(samples.tensors.shape)}"
+        if self.trainer.accumulate_grad_batches != 1:
+            return f"gradient accumulation changed to {self.trainer.accumulate_grad_batches} batches"
+        if any("valid" in target for target in targets):
+            return "the targets carry a 'valid' padding mask"
+        return self._full_step_hook_reason(runner.optimizer)
 
     def optimizer_step(
         self,
@@ -1054,10 +1099,13 @@ class RFDETRModelModule(LightningModule):
         tc = self.train_config
         mc = self.model_config
 
-        if self._full_step_runner is not None and batch[0].tensors.shape[-2:] != (mc.resolution, mc.resolution):
-            # CPU/GPU augmentations and custom loaders can change the grid after the configured resize. Hand
-            # the whole batch to Lightning before it selects the optimizer closure, including this batch's update.
-            logger.warning("Full-step CUDA capture disabled for a non-native batch shape %s.", batch[0].tensors.shape)
+        full_step_reason = self._full_step_batch_reason(batch)
+        if full_step_reason is not None:
+            # Hand the whole batch to Lightning before it selects the optimizer closure, including this batch's update.
+            logger.warning(
+                "Full-step CUDA capture disabled: %s. Using the ordinary training path for the rest of the fit.",
+                full_step_reason,
+            )
             self._full_step_runner = None
 
         if tc.multi_scale is MultiScale.PER_BATCH:
