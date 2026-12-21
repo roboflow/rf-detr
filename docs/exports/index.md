@@ -28,7 +28,7 @@ The export docs are split into three pages:
 
 For detailed installation, examples, and inference code per format, see the format guides:
 
-- [ONNX Inference](onnx.md) — run an exported ONNX model with ONNX Runtime.
+- [ONNX Inference](onnx.md) — run an exported ONNX model in Python or [in the browser with WebGPU](onnx.md#run-in-a-browser-with-webgpu).
 - [TensorRT](tensorrt.md) — build a `.trt` engine for NVIDIA GPUs, directly or from an existing ONNX file.
 - [TFLite](tflite.md) — ONNX → TensorFlow → TFLite conversion for mobile and edge devices.
 - [LiteRT](litert.md) — PyTorch → `.tflite` via `litert-torch`, no ONNX or TensorFlow step.

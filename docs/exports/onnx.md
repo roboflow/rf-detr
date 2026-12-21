@@ -1,5 +1,5 @@
 ---
-description: Run inference with exported RF-DETR ONNX models using ONNX Runtime.
+description: Run exported RF-DETR models with ONNX Runtime in Python or ONNX Runtime Web with WebGPU in the browser.
 ---
 
 # ONNX Inference
@@ -106,6 +106,147 @@ boxes, labels, confidences = xyxy, class_ids[keep], scores[keep]
 ```
 
 For a fuller reference implementation (name-based matching with a documented shape-based fallback), see `_run_inference` in [`src/rfdetr/export/_onnx/inference.py`](https://github.com/roboflow/rf-detr/blob/develop/src/rfdetr/export/_onnx/inference.py).
+
+## Run in a browser with WebGPU
+
+Export RF-DETR Small once in Python, then run detection on a photo in the browser with [ONNX Runtime Web](https://onnxruntime.ai/docs/tutorials/web/ep-webgpu.html). The standard FP32 graph works without modification. Once the browser downloads the model, the image stays on the device.
+
+Install `rfdetr[onnx]` and export the pretrained COCO weights. Use `verbose=False` to keep local source paths out of the graph's node descriptions.
+
+```python
+from rfdetr import RFDETRSmall
+
+RFDETRSmall().export(format="onnx", verbose=False)
+```
+
+Save the [cookbook photo](https://media.roboflow.com/notebooks/examples/dog.jpeg) or your own JPEG as `output/image.jpg`, beside `rfdetr-small.onnx`. Save this page as `output/index.html`.
+
+```html
+<!DOCTYPE html>
+<meta charset="utf-8"/>
+<link href="data:," rel="icon"/>
+<title>
+ RF-DETR on WebGPU
+</title>
+<pre>Loading RF-DETR...</pre>
+<script type="module">
+ import * as ort from "./node_modules/onnxruntime-web/dist/ort.webgpu.min.mjs";
+
+  // For each output pixel, find its two neighbors and the weight of the second.
+  function samples(source, target) {
+    return Array.from({ length: target }, (_, index) => {
+      const position = Math.max(0, (index + 0.5) * source / target - 0.5);
+      const low = Math.floor(position);
+      return [low, Math.min(low + 1, source - 1), position - low];
+    });
+  }
+
+  function preprocess(image, shape) {
+    const [, , height, width] = shape;
+    const canvas = new OffscreenCanvas(image.width, image.height);
+    const context = canvas.getContext("2d");
+    context.drawImage(image, 0, 0);
+    const rgba = context.getImageData(0, 0, image.width, image.height).data;
+    const columns = samples(image.width, width);
+    const rows = samples(image.height, height);
+    const mean = [0.485, 0.456, 0.406];
+    const std = [0.229, 0.224, 0.225];
+    const pixels = new Float32Array(3 * height * width);
+    let offset = 0;
+    for (let channel = 0; channel < 3; channel++) {
+      const pixel = (x, y) => rgba[4 * (y * image.width + x) + channel];
+      for (const [top, bottom, dy] of rows) {
+        for (const [left, right, dx] of columns) {
+          const upper = pixel(left, top) * (1 - dx) + pixel(right, top) * dx;
+          const lower = pixel(left, bottom) * (1 - dx) + pixel(right, bottom) * dx;
+          const value = (upper * (1 - dy) + lower * dy) / 255;
+          pixels[offset++] = (value - mean[channel]) / std[channel];
+        }
+      }
+    }
+    return new ort.Tensor("float32", pixels, shape);
+  }
+
+  function decode({ dets, labels }, { width, height }) {
+    const [, queries, classes] = labels.dims;
+    const clip = value => Math.max(0, Math.min(1, value));
+    const logits = labels.data;
+    const hits = [];
+    for (let index = 0; index < logits.length; index++) {
+      const score = 1 / (1 + Math.exp(-logits[index]));
+      if (score <= 0.5) continue;
+      const start = 4 * Math.floor(index / classes);
+      const [cx, cy, bw, bh] = dets.data.subarray(start, start + 4);
+      const box = [
+        clip(cx - bw / 2) * width, clip(cy - bh / 2) * height,
+        clip(cx + bw / 2) * width, clip(cy + bh / 2) * height,
+      ];
+      hits.push({ classId: index % classes, score, box });
+    }
+    return hits.sort((a, b) => b.score - a.score).slice(0, queries);
+  }
+
+  const output = document.querySelector("pre");
+  try {
+    if (!(await navigator.gpu?.requestAdapter())) {
+      throw new Error("WebGPU unavailable. Check your browser and use HTTPS or localhost.");
+    }
+    const image = new Image();
+    image.src = "./image.jpg";
+    await image.decode();
+    const session = await ort.InferenceSession.create("./rfdetr-small.onnx", {
+      executionProviders: ["webgpu"],
+    });
+    try {
+      const input = preprocess(image, session.inputMetadata[0].shape);
+      const detections = decode(await session.run({ input }), image);
+      output.textContent = JSON.stringify(detections, null, 2);
+    } finally {
+      await session.release();
+    }
+  } catch (error) {
+    output.textContent = error.message;
+  }
+</script>
+```
+
+From the directory containing `output/`, use npm to install the runtime next to the page, then serve that directory.
+
+```bash
+npm install --prefix output onnxruntime-web@1.31.1
+python -m http.server 8000 --bind 127.0.0.1 --directory output
+```
+
+Open [http://localhost:8000/](http://localhost:8000/) in a WebGPU-enabled browser. On the sample photo, look for a dog (COCO category 18). Each detection gives the category ID, confidence and `[left, top, right, bottom]` box in original image pixels. An empty list means no score exceeded 0.5.
+
+- The default Small **input** is a `[1, 3, 512, 512]` RGB float tensor. The example stretches the whole image with bilinear interpolation and no antialiasing, then applies the same channel normalization as the Python example. Resizing with `drawImage` alone can change the filter.
+- The `labels` **output** holds one logit per query and class. The decoder applies sigmoid and ranks all pairs together, keeping up to 300 above the threshold. A query can contribute multiple classes. These COCO weights use sparse category IDs, so the decoder considers all 91 slots. For custom weights, check the [background slot](#advanced-run-onnx-runtime-directly) before ranking.
+- For **deployment**, use HTTPS outside localhost. With a bundler, import `onnxruntime-web/webgpu` and serve the [matching runtime assets](https://onnxruntime.ai/docs/tutorials/web/deploy.html). For video, reuse one session across frames and release it when the stream ends.
+
+### WebGPU measurements in Chrome
+
+Each cell shows **FP32 / FP16** end-to-end latency in milliseconds. Compare the two precisions within a device. FP16 roughly halved the download and reduced latency on both Macs. FP32 had the lower median on the RTX 4070 Laptop.
+
+| Model     |   M3 Air |      M2 Max | RTX 4070 Laptop |
+| --------- | -------: | ----------: | --------------: |
+| Nano      |  52 / 39 | 22.1 / 20.7 |     25.6 / 30.5 |
+| Small     |  93 / 67 | 36.7 / 28.7 |     36.1 / 37.4 |
+| Medium    | 120 / 85 | 45.9 / 34.0 |     41.7 / 45.4 |
+| Seg Nano  |        — | 31.5 / 27.9 |     33.4 / 36.8 |
+| Seg Small |        — | 39.8 / 31.4 |     38.3 / 41.3 |
+
+Both tests used `onnxruntime-web` 1.31.1, WebGPU, batch 1 and the same decoded 720 × 1280 photo. Each of three fresh sessions ran 20 warm-ups and 100 timed calls. The table reports the median of the three session medians. Timing includes preprocessing, inference and output decoding (including person masks for Seg). It excludes the download, session startup and rendering. PyTorch versions were not recorded.
+
+- [BarsamErshadi's M3 results](https://github.com/roboflow/rf-detr/issues/1024#issuecomment-6675503566) used a MacBook Air (8-core GPU) on battery, headless Chrome 157 and `rfdetr` at [3ef400cd](https://github.com/roboflow/rf-detr/commit/3ef400cd). Reported 2026-11-06 UTC. Run date not recorded.
+- [c0d3ster's results](https://github.com/roboflow/rf-detr/issues/1024#issuecomment-7924345420) used a MacBook Pro (M2 Max, 38-core GPU) and a Windows 11 laptop (RTX 4070), both on AC power, Chrome 159 and `rfdetr` 1.13.2. Both [browser-vision-bench photo runs](https://github.com/c0d3ster/browser-vision-bench/tree/7e03ec54f9b3a48284232643a398c8e265408bfd/results) were on 2026-12-21 UTC.
+
+On the cookbooks' 500-image COCO val2017 subset (seed 0), Small scored **56.51 box mAP@50:95** with both Python ONNX Runtime on CPU and WebGPU FP32 on the M3. Across Nano, Small and Medium, the other two machines matched the M3 within 0.3 points at each precision. Neither test measured mask mAP.
+
+The **FP16** timings come from graphs converted separately with RF-DETR's private `_cast_onnx_to_fp16` helper, before [the benchmark changed converters](https://github.com/c0d3ster/browser-vision-bench/pull/7). Those graphs require the WebGPU `shader-f16` feature. The FP32 example above does not require it.
+
+!!! warning "Test sustained use on the target device"
+
+    In the M3 test, Safari 26.3.1 ran Nano but WebKit terminated the page after 60–90 seconds for exceeding its memory limit. Also test with your page's graphics running. In the M2 Max video test, a heavy WebGL scene reduced the estimated throughput of Seg Nano FP16 from 31 to 6 results per second.
 
 ## INT8 Quantization
 
