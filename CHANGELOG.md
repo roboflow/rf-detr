@@ -8,11 +8,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
--
+- Training accepts `uint8_transfer=True` to move byte images to the training device before converting and normalizing them, reducing the host image payload by 75%. The payload does not shrink with the Kornia backend when an `aug_config` entry such as `Rotate` runs through Kornia on the CPU before the resize, because that step turns every image into float32, even at `p=0.0`.
+
+- Fixed-resolution detection training on one NVIDIA GPU can replay the complete update with `full_step_cuda_graph=True`. This captures Hungarian matching, losses, backward, clipping, AdamW and EMA for models trained at the native positional grid. ([#1831](https://github.com/roboflow/rf-detr/pull/1831))
+
+- `predict()` on a four-channel model (`num_channels=4`) reads file paths, URLs and PIL images as RGBA, where it accepted only four-channel arrays and tensors. An image without a fourth channel raises a `ValueError` that says so and names the file or URL.
+
+- `resolution` accepts a `(height, width)` pair for a non-square input, such as `RFDETRMedium(resolution=(384, 672))`; an integer still means a square and behaves as before. Each side must be divisible by `patch_size * num_windows`. `ModelConfig.positional_encoding_size` takes the matching `(height, width)` patch grid and is derived from a pair `resolution` as it is from an integer one. Training (`train(resolution=...)`, the dataset transforms, multi-scale training and `batch_size="auto"`), `evaluate()`, `predict()`, `inference()` and the default `export()` shape use the pair. Pretrained and fine-tuned checkpoints load into a non-square model by interpolating the backbone's positional embeddings to its grid, including when the two grids hold the same number of patches. ([#1764](https://github.com/roboflow/rf-detr/pull/1764))
+
+    - A non-positive `int` resolution is now rejected at config construction when the positional-encoding size is derived automatically.
+    - Plus models accept only an integer `resolution` for now.
+
+- WebDataset training with per-shard sample counts assigns disjoint image ranges to workers and ranks. They can share a single training tar without repeating images, and the loader drops only the images that cannot fill the final optimizer step. The same training configuration can yield more batches per epoch than in 1.13.1. With 100 images, one rank, eight workers, batch size 4, and no gradient accumulation, an epoch now has 25 batches instead of 24. Existing packs with valid per-shard counts work without repacking, and new packs record sparse byte offsets for seeking. If `samples_per_shard` is nonempty, `ShardIndex.from_json` now raises `ValueError` unless it has one positive count per shard and the counts sum to `num_samples`. Re-pack the split if its index fails this check. ([#1806](https://github.com/roboflow/rf-detr/pull/1806))
 
 ### Changed
 
--
+- The minimum supported Python is now 3.11; `requires-python` is `>=3.11` and Python 3.10 is no longer tested. The `tomli` backport is no longer a dependency of the `tests` and `docs` groups, and `onnxruntime` is no longer capped below 1.24 for older interpreters.
+
+- `pyDeprecate>=0.12,<0.17` is now required, so that RF-DETR can be installed beside supervision releases after 0.32.3, which need `pyDeprecate>=0.14`. If another package pins `pyDeprecate` below 0.12, upgrade it together with RF-DETR. `supervision` releases before 0.30.8 do not accept `pyDeprecate` 0.12, so an installer picks 0.30.8 or later.
+
+- `[train]` requires `torch-hungarian>=0.2.0,<0.3.0` instead of `>=0.1.0,<0.2.0`. The matcher takes index pairs straight from the solver and skips the solver's input checks, which repeat the matcher's own finite-cost check. ([#1798](https://github.com/roboflow/rf-detr/pull/1798))
+
+    - An environment that also holds `torch-linear-assignment` must drop both and reinstall, because the two distributions own the same files: `pip uninstall torch-linear-assignment torch-hungarian`, then `pip install "torch-hungarian>=0.2.0,<0.3.0"`.
+    - On supported GPUs the solver compiles a kernel for each new padded target count, as 0.1.0 did, but a 0.2.0 compile takes longer and its time rises with the count up to 64 (on one L4: about 0.8 s at 1 target and 9.5 s at 64, under 1 s above 64, against about 0.5 s on 0.1.0).
+    - On those GPUs the matcher now rounds the padded target count up to a multiple of 8, so nearby counts share one kernel. On the same L4, compiling every count from 1 to 90 took 41 s, against 293 s without rounding and 47 s on 0.1.0. Stacking and solving one step at the rounded width took up to 0.1 ms longer at batch 4 and 0.3 ms longer at batch 16.
+    - On CUDA, the matcher now builds the padded batch with one gather over all matched layers and images instead of one slice assignment per layer and image. On one L4, stacking and solving one step took 0.06 to 1.74 ms less than with the slice assignments, on 16 shapes with 3 or 5 matched layers, batch 4 or 16 and 4 to 60 targets per image; for Nano (3 layers) that is under 0.1% of a training step at batch 4 and about 0.2% to 0.3% at batch 16. The rounded-width times in the point above were measured with the slice assignments. The gather holds about one more output batch in memory for a moment (about 80 MB at 5 layers, batch 16 and a padded width of 64, worked out from the shapes, not measured).
+
+- Test-time augmentation views are fused with `supervision`'s Weighted Box Fusion; `supervision>=0.34.0` is now required. `inference` 1.10.1 and its `inference-cpu`, `inference-gpu` and `inference-core` packages require `supervision<0.31.0`, so they cannot be installed in the same environment as this release; keep the two in separate environments, or stay on `rfdetr` 1.13.x until an `inference` release accepts `supervision` 0.34.
+
+    - A detection joins the group whose running mean box it overlaps most, instead of being matched against the group's highest-scoring detection only, so some fused boxes and scores differ from 1.13.0. With 8 views of RF-DETR Nano on 12 COCO images, of the 52 detections 1.13.0 kept at threshold 0.5, 51 have a counterpart in the new result, and of 103 at 0.25, 89 do (same class, IoU above 0.9, score within 0.02). On COCO val2017 with three recipes of 2 and 4 views, box AP of RF-DETR Nano (5000 images) differs from the 1.13.0 fusion by at most 0.02 points and mask AP of Seg Nano (1000 images) by at most 0.04; AP at 8 views was not measured.
+    - Fusing 8 views of those images on a CPU took about 0.8 ms per image at threshold 0.5 instead of 0.6 ms, and 2.3 ms instead of 1.3 ms at 0.25.
+    - Only a detection above `threshold` may start a group, so the result at one threshold need not equal the filtered result of a lower one.
 
 ### Removed
 
@@ -20,7 +46,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
--
+- Resuming training (`resume=`) at a resolution other than the checkpoint's, an integer or a `(height, width)` pair, resizes the backbone positional embeddings of the EMA weights the checkpoint carries as well as the live ones, restarts the optimizer state of the resized embeddings, and keeps all other model, EMA and optimizer state. Before, only the live embeddings were resized, and the saved optimizer state of a resized embedding stayed on the checkpoint's grid. When the optimizer state found for the embeddings does not have their saved shape, resume raises a `ValueError` that names the way out: resume at the checkpoint's resolution, or start a new run from its weights with `pretrain_weights=<checkpoint>`.
+
+- PyTorch 2.16 compatibility: 2.16 removed the public `torch.jit.script`, `torch.jit.trace` and `torch.jit.freeze`, so `RFDETR.inference()` with the TorchScript or CUDA graph backend raised `AttributeError`. Tracing and freezing now use the implementations 2.16 keeps in `torch.jit`'s private modules; the `*_loss_jit` aliases are the plain eager functions there. OpenVINO export, whose PyTorch frontend calls the removed names itself, gets them back for the length of the conversion.
 
 ## [1.13.2] — 2026-12-11
 

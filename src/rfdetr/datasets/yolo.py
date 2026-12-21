@@ -1576,7 +1576,7 @@ class YoloDetection(VisionDataset):  # type: ignore[misc]  # torchvision ships n
         return prepared_image, prepared_target
 
 
-def build_roboflow_from_yolo(image_set: str, args: Any, resolution: int) -> YoloDetection:
+def build_roboflow_from_yolo(image_set: str, args: Any, resolution: int | tuple[int, int]) -> YoloDetection:
     """Build a YOLO-format dataset from Roboflow or Ultralytics directory layouts.
 
     Supports both Roboflow (``train/valid/test``) and Ultralytics (``train/val/test``,
@@ -1592,7 +1592,7 @@ def build_roboflow_from_yolo(image_set: str, args: Any, resolution: int) -> Yolo
             ``patch_size``, and ``num_windows`` are required. ``aug_config``,
             ``scale_jitter``, keypoint fields, and ``augmentation_backend`` are
             optional and retain documented safe defaults.
-        resolution: Target square resolution in pixels.
+        resolution: Target resolution in pixels: a side length, or ``(height, width)``.
 
     Returns:
         A :class:`YoloDetection` dataset instance ready for use with a DataLoader.
@@ -1661,6 +1661,7 @@ def build_roboflow_from_yolo(image_set: str, args: Any, resolution: int) -> Yolo
                 aug_config=aug_config,
                 scale_jitter=scale_jitter,
                 gpu_postprocess=gpu_postprocess,
+                uint8_transfer=getattr(args, "uint8_transfer", False),
                 keypoint_flip_pairs=keypoint_flip_pairs,
             ),
             include_masks=include_masks,
@@ -1685,6 +1686,7 @@ def build_roboflow_from_yolo(image_set: str, args: Any, resolution: int) -> Yolo
                 aug_config=aug_config,
                 scale_jitter=scale_jitter,
                 gpu_postprocess=gpu_postprocess,
+                uint8_transfer=getattr(args, "uint8_transfer", False),
                 keypoint_flip_pairs=keypoint_flip_pairs,
             ),
             include_masks=include_masks,

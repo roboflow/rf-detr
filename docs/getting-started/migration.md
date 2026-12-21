@@ -14,6 +14,17 @@ You can apply all changes in one go; working through sections one release at a t
 
 ---
 
+## Unreleased: test-time augmentation fusion needs `supervision>=0.34.0`
+
+`rfdetr` now requires `supervision>=0.34.0`, up from 0.29.0. That release needs `pyDeprecate>=0.14`. If another package pins either one lower, upgrade it together with `rfdetr` when it has a release that accepts these versions. `inference` 1.10.1 and its `inference-cpu`, `inference-gpu` and `inference-core` packages require `supervision<0.31.0`, so they cannot be installed in the same environment as this release. Keep the two in separate environments, or stay on `rfdetr` 1.13.x until an `inference` release accepts `supervision` 0.34.
+
+Test-time augmentation, `RFDETRInference.predict(..., tta=TTAConfig(...))`, now fuses the views with `supervision`'s Weighted Box Fusion. Prediction without `tta` does not use it.
+
+- A detection joins the group of its class whose running mean box it overlaps most, instead of being matched against the group's highest-scoring detection only, so some fused boxes and scores differ from 1.13.0. If you tuned `threshold` with `tta` on, check it again.
+- Only a detection above `threshold` may start a group, so the result at one threshold need no longer equal the filtered result of a lower one.
+
+---
+
 ## Upgrade 1.12 → 1.13
 
 ### Breaking changes
@@ -291,7 +302,7 @@ pip install "torch-hungarian>=0.1.0,<0.2.0"
 
 ## Upgrade 1.11 → 1.12
 
-For new image-prediction integrations, use the shared [`RFDETRInference`](../learn/inference.md) API with a live native model, checkpoint, or supported full export. It returns decoded Supervision results and handles preprocessing; keep format-specific session APIs for raw-runtime workflows.
+For new image-prediction integrations, use the shared [`RFDETRInference`](../learn/inference/index.md) API with a live native model, checkpoint, or supported full export. It returns decoded Supervision results and handles preprocessing; keep format-specific session APIs for raw-runtime workflows.
 
 ### Breaking changes { #breaking-changes-1-12 }
 

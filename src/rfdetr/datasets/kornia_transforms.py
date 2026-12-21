@@ -55,7 +55,16 @@ from torch import Tensor
 from torchvision.transforms.v2 import functional
 
 from rfdetr.config import AugmentationBackend
-from rfdetr.datasets._aug_utils import filter_keypoint_hflip_augmentations, keypoint_flip_permutation
+from rfdetr.datasets._aug_utils import (
+    IMAGENET_MEAN as IMAGENET_MEAN,
+)
+from rfdetr.datasets._aug_utils import (
+    IMAGENET_STD as IMAGENET_STD,
+)
+from rfdetr.datasets._aug_utils import (
+    filter_keypoint_hflip_augmentations,
+    keypoint_flip_permutation,
+)
 from rfdetr.datasets._torchvision import _filter_per_instance_fields
 from rfdetr.utilities.logger import get_logger
 
@@ -66,11 +75,6 @@ if TYPE_CHECKING:
 logger = get_logger()
 
 __doctest_requires__ = {"build_kornia_pipeline": ["kornia"], "keypoint_horizontal_flip_mask": ["kornia"]}
-
-#: ImageNet channel-wise mean (RGB order).
-IMAGENET_MEAN = (0.485, 0.456, 0.406)
-#: ImageNet channel-wise standard deviation (RGB order).
-IMAGENET_STD = (0.229, 0.224, 0.225)
 
 #: Albumentations' own default ``blur_limit`` for ``A.Blur``, which is a range rather than a single kernel size
 #: (``A.Blur(blur_limit=7).blur_limit`` normalises to this same pair). A configured pair equal to it is the library
@@ -1267,7 +1271,7 @@ def split_aug_config_for_gpu(
 
 def build_kornia_pipeline(
     aug_config: dict[str, dict[str, Any]],
-    resolution: int,
+    resolution: int | tuple[int, int],
     with_masks: bool = False,
     include_keypoints: bool = False,
     with_keypoints: bool = False,
@@ -1394,7 +1398,12 @@ def build_kornia_pipeline(
 class KorniaPreResize:
     """Apply a Kornia augmentation prefix to one image and its annotations before resizing."""
 
-    def __init__(self, config: dict[str, dict[str, Any]], resolution: int, keypoint_flip_pairs: list[int] | None):
+    def __init__(
+        self,
+        config: dict[str, dict[str, Any]],
+        resolution: int | tuple[int, int],
+        keypoint_flip_pairs: list[int] | None,
+    ):
         self.keypoint_flip_pairs = keypoint_flip_pairs
         self.with_keypoints = keypoint_flip_pairs is not None
         self.pipeline = build_kornia_pipeline(

@@ -140,7 +140,7 @@ class TestModelDefaultsImmutability:
 
         The exception is CPython-version-dependent: before 3.13 a stale-``cls`` bug in the frozen dataclass's generated
         ``__setattr__`` raises plain ``TypeError``; 3.13+ raises ``FrozenInstanceError`` as for a declared field. Both
-        are accepted so the test passes on Python 3.10-3.14; either way, no attribute may be silently added.
+        are accepted so the test passes on Python 3.11-3.14; either way, no attribute may be silently added.
         """
         defaults = ModelDefaults()
 
@@ -194,7 +194,7 @@ class TestNamespaceProtocol:
     def test_namespace_satisfies_builderargs_protocol(self) -> None:
         """The namespace passes ``isinstance(..., BuilderArgs)`` on every supported Python version.
 
-        On Python 3.10/3.11 this is a structural no-op (no method members to check); on 3.12+ it verifies data-attribute
+        On Python 3.11 this is a structural no-op (no method members to check); on 3.12+ it verifies data-attribute
         presence.
         """
         assert isinstance(_make_ns(), BuilderArgs)

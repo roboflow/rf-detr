@@ -236,18 +236,47 @@ class TestCLIEntrypoint:
     """Module entrypoint and CLI import tests."""
 
     @pytest.mark.flaky(reruns=3, condition=sys.platform == "darwin")
-    @pytest.mark.xfail(
-        condition=sys.platform == "darwin" and sys.version_info[:2] == (3, 10),
-        raises=subprocess.TimeoutExpired,
-        strict=False,
-        reason="intermittent 30 s subprocess timeout on the slow macOS runner under Python 3.10",
-    )
     def test_module_help_exits_zero(self) -> None:
         """`python -m rfdetr --help` exits 0 and mentions rfdetr."""
         result = subprocess.run([sys.executable, "-m", "rfdetr", "--help"], capture_output=True, text=True, timeout=30)
 
         assert result.returncode == 0
         assert "rfdetr" in result.stdout.lower() or "rfdetr" in result.stderr.lower()
+
+    @pytest.mark.parametrize(
+        ("missing", "argument"),
+        [
+            ("pytorch_lightning", "--help"),
+            ("pytorch_lightning", "-h"),
+            ("pytorch_lightning", "fit"),
+            ("jsonargparse", "--help"),
+        ],
+    )
+    def test_without_training_cli(self, missing: str, argument: str) -> None:
+        """Show setup instructions when either extra is missing and fail only when asked to train."""
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import runpy, sys; sys.modules[sys.argv.pop(1)] = None; "
+                "runpy.run_module('rfdetr', run_name='__main__')",
+                missing,
+                argument,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+
+        assert "Traceback" not in result.stderr
+        if argument == "fit":
+            assert result.returncode != 0
+            assert "rfdetr[train,cli]" in result.stderr
+        else:
+            assert result.returncode == 0, result.stderr
+            assert "rfdetr[train,cli]" in result.stdout
+            assert "fit" in result.stdout
 
     def test_main_is_callable(self) -> None:
         """The `rfdetr.cli` module is importable and exposes a callable `main`."""

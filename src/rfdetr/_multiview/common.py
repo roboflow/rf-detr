@@ -248,7 +248,7 @@ def student_t_weight(distance: NDArray[np.float64], nu: float) -> NDArray[np.flo
     """
     if distance.size == 0:
         return np.empty(0, dtype=np.float64)
-    scale = float(max(np.median(distance) / CHI2_MEDIAN, 1e-12))
+    scale = max(float(np.median(distance)) / CHI2_MEDIAN, 1e-12)
     return (nu + 2) / (nu + distance / scale)
 
 

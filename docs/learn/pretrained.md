@@ -10,11 +10,11 @@ RF-DETR ships COCO-pretrained checkpoints for object detection, instance segment
 
 ## Choose a model
 
-| Task                  | Model classes                                   | Predicts            | Details                                                                 |
-| --------------------- | ----------------------------------------------- | ------------------- | ----------------------------------------------------------------------- |
-| Object detection      | `RFDETRAtto` to `RFDETR2XLarge` (9 sizes)       | 80 COCO classes     | [Detection checkpoints](run/detection.md#pre-trained-checkpoints)       |
-| Instance segmentation | `RFDETRSegNano` to `RFDETRSeg2XLarge` (6 sizes) | 80 COCO classes     | [Segmentation checkpoints](run/segmentation.md#pre-trained-checkpoints) |
-| Keypoint detection    | `RFDETRKeypointPreview`                         | 17 person keypoints | [Keypoint checkpoint](run/keypoints.md#pre-trained-checkpoints)         |
+| Task                  | Model classes                                   | Predicts            | Details                                                                       |
+| --------------------- | ----------------------------------------------- | ------------------- | ----------------------------------------------------------------------------- |
+| Object detection      | `RFDETRAtto` to `RFDETR2XLarge` (9 sizes)       | 80 COCO classes     | [Detection checkpoints](inference/detection.md#pre-trained-checkpoints)       |
+| Instance segmentation | `RFDETRSegNano` to `RFDETRSeg2XLarge` (6 sizes) | 80 COCO classes     | [Segmentation checkpoints](inference/segmentation.md#pre-trained-checkpoints) |
+| Keypoint detection    | `RFDETRKeypointPreview`                         | 17 person keypoints | [Keypoint checkpoint](inference/keypoints.md#pre-trained-checkpoints)         |
 
 `RFDETRSmall` is a good default for detection. Larger sizes are more accurate and slower; compare them on the [Benchmarks](benchmarks.md) page. Use the [COCO accuracy cookbook](../../cookbooks/coco-accuracy/) to reproduce the COCO accuracy of every checkpoint on your own hardware. Atto, Femto, Pico, XLarge and 2XLarge detection require the Plus extension. Atto, Femto and Pico need version 1.2.0 or later. Install with `pip install "rfdetr[plus]" "rfdetr_plus>=1.2.0"`.
 
@@ -55,7 +55,7 @@ finally:
     results.close()
 ```
 
-Video, camera, and network stream sources need `pip install "rfdetr[stream]"`. See [Run on Videos and Streams](run/videos-and-streams.md) for webcams, RTSP streams, YouTube, folders, and annotated video output.
+Video, camera, and network stream sources need `pip install "rfdetr[stream]"`. See [Videos and Streams](inference/videos-and-streams.md) for webcams, RTSP streams, YouTube, folders, and annotated video output.
 
 ## Include source images
 

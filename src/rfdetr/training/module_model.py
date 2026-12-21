@@ -20,10 +20,14 @@ from typing import Any, Callable, cast
 
 import torch
 import torch.nn.functional as F  # noqa: N812 -- project-conventional alias (see AGENTS.md)
-from pytorch_lightning import LightningModule, seed_everything
+from pytorch_lightning import Callback, LightningModule, seed_everything
 from pytorch_lightning.core.optimizer import LightningOptimizer
+from pytorch_lightning.plugins.precision import MixedPrecision, Precision
+from pytorch_lightning.strategies import SingleDeviceStrategy
+from pytorch_lightning.utilities.model_helpers import is_overridden
 from pytorch_lightning.utilities.types import LRSchedulerConfigType, OptimizerLRSchedulerConfig
 from torch import Tensor
+from torch.optim import optimizer as torch_optimizer_module
 from torch.optim.lr_scheduler import LRScheduler, ReduceLROnPlateau
 
 from rfdetr._namespace import _namespace_from_configs
@@ -38,11 +42,14 @@ from rfdetr.config import (
 )
 from rfdetr.datasets.coco import compute_multi_scale_scales
 from rfdetr.models._defaults import MODEL_DEFAULTS
+from rfdetr.models.criterion import SetCriterion
 from rfdetr.models.lwdetr import build_criterion_from_config, build_model_from_config
 from rfdetr.models.matcher import HungarianMatcher
 from rfdetr.models.weights import (
+    _PE_KEY_SUFFIX,
     _STEM_KEY_SUFFIX,
     _patch_embeddings,
+    _recorded_pe_grid,
     adapt_input_channels,
     apply_lora,
     interpolate_position_embeddings,
@@ -50,7 +57,10 @@ from rfdetr.models.weights import (
 )
 from rfdetr.training.callbacks.best_model import BestModelCallback
 from rfdetr.training.callbacks.coco_eval import _get_ema_inner_module
+from rfdetr.training.callbacks.drop_schedule import DropPathCallback
+from rfdetr.training.callbacks.ema import RFDETREMACallback
 from rfdetr.training.cuda_graph_step import CudaGraphTrainingRunner
+from rfdetr.training.full_step_graph import FullStepGraph
 from rfdetr.training.fused_adamw_ema import LIBDEVICE_FUNCTIONS, UNSUPPORTED_ADAMW_OPTIONS, FusedAdamWEMA
 from rfdetr.training.param_groups import (
     _PARAM_GROUP_SETTINGS,
@@ -475,6 +485,7 @@ class RFDETRModelModule(LightningModule):
         self._aux_aggregate_cache: dict[str, str | None] | None = None
         self._aux_aggregate_cache_keys: frozenset[str] | None = None
         self._cuda_graph_runner: CudaGraphTrainingRunner | None = None
+        self._full_step_runner: FullStepGraph | None = None
         # True when cuda_graphs and compile are both active: Inductor's CUDA graph trees replay the
         # compiled kernels, so _configure_cuda_graph_runner leaves the eager runner unset and
         # training_step marks each step for the graph-tree allocator instead.
@@ -709,6 +720,7 @@ class RFDETRModelModule(LightningModule):
             self._reapply_configured_param_group_settings()
             self._reapplied_param_group_settings = []
 
+        self._configure_full_step_runner()
         if not self._use_fused_optimizer:
             return
 
@@ -876,6 +888,159 @@ class RFDETRModelModule(LightningModule):
             self.trainer.precision,
         )
 
+    def _full_step_unsupported_reason(self) -> str | None:
+        """Check eligibility before optimizer selection, and again after Lightning restores the training state."""
+        tc, trainer = self.train_config, self.trainer
+        resolution = self.model_config.resolution
+        callbacks: list[Callback] = getattr(trainer, "callbacks", [])
+        ema_callbacks = [cb for cb in callbacks if isinstance(cb, RFDETREMACallback)]
+        reason = self._inductor_cudagraphs_unsupported_reason(self.model_config, tc)
+        if reason is not None:
+            return reason
+        if self.device.type != "cuda" or trainer.world_size != 1 or trainer.accumulate_grad_batches != 1:
+            reason = "one CUDA device and one batch per optimizer step are required"
+        elif not isinstance(trainer.strategy, SingleDeviceStrategy):
+            reason = "only Lightning's single-device strategy supports full-step capture"
+        elif trainer.precision == "bf16-mixed" and torch.__version__ < "2.5":
+            reason = "BF16 matching requires PyTorch 2.5 or later to preserve eager precision casts"
+        elif torch.are_deterministic_algorithms_enabled() and torch.__version__ < "2.9":
+            # The deterministic CUDA scatter backward copies strides from the CPU and synchronizes before 2.9.
+            reason = "deterministic CUDA scatter requires PyTorch 2.9 or later for full-step capture"
+        elif not FullStepGraph.backend_available(self.device):
+            reason = "the compiled CUDA matcher requires Linux, NVIDIA SM 7.0+, Triton, and torch._assert_async"
+        elif type(trainer.precision_plugin) not in (MixedPrecision, Precision) or trainer.precision not in {
+            "16-mixed",
+            "bf16-mixed",
+            "32-true",
+        }:
+            reason = "only native FP16/BF16 mixed precision and FP32 are supported"
+        elif (
+            self.model_config.cuda_graphs
+            or tc.multi_scale is not MultiScale.OFF
+            or tc.drop_path
+            or not tc.square_resize_div_64
+            or tc.pad_targets_to is not None
+        ):
+            reason = "use fixed resolution without model-only graphs, scheduled drop path, or target padding"
+        elif not isinstance(resolution, int):
+            reason = "full-step CUDA capture requires a square resolution"
+        elif self.model_config.positional_encoding_size != resolution // self.model_config.patch_size:
+            reason = "full-step compilation requires a native-resolution positional embedding table"
+        elif tc.compute_train_metrics:
+            reason = "computing training-set AP requires live model outputs"
+        elif not _is_builtin_fused_adamw(tc.optimizer) or not _is_managed_scheduler_name(tc.lr_scheduler):
+            reason = "the built-in AdamW and an LR-only managed schedule are required"
+        elif (
+            not self.model_config.fused_optimizer
+            or tc.optimizer_kwargs.get("differentiable")
+            or trainer.gradient_clip_algorithm == "value"
+        ):
+            reason = "the captured optimizer uses ordinary AdamW and global norm clipping"
+        elif (
+            type(self.criterion) is not SetCriterion
+            or type(self.criterion.matcher) is not HungarianMatcher
+            or not self.criterion.ia_bce_loss
+            or set(self.criterion.losses) != {"labels", "boxes", "cardinality"}
+        ):
+            reason = "the native IA-BCE detection criterion and Hungarian matcher are required"
+        elif any(
+            module._forward_hooks or module._forward_pre_hooks for module in (self.criterion, self.criterion.matcher)
+        ):
+            reason = "the criterion or matcher has a forward hook"
+        elif any(isinstance(cb, DropPathCallback) and (cb._drop_path > 0 or cb._dropout > 0) for cb in callbacks):
+            reason = "the callback updates dropout or drop path between batches"
+        elif len(ema_callbacks) > 1 or any(
+            type(cb) is not RFDETREMACallback or cb._update_interval_steps != 1 for cb in ema_callbacks
+        ):
+            reason = "the captured EMA requires the native callback with update interval one"
+        elif any(
+            is_overridden(hook, cb, Callback)
+            for cb in callbacks
+            for hook in ("on_before_backward", "on_after_backward", "on_before_zero_grad", "on_before_optimizer_step")
+        ):
+            reason = "a callback needs an intermediate gradient or optimizer hook"
+        return reason
+
+    def _configure_full_step_runner(self) -> None:
+        """Enable full-step replay only when Lightning's configured lifecycle can be preserved."""
+        self._full_step_runner = None
+        if not getattr(self.model_config, "full_step_cuda_graph", False):
+            return
+        trainer = self.trainer
+        reason = self._full_step_unsupported_reason()
+        if reason is None:
+            if len(trainer.optimizers) != 1 or type(trainer.optimizers[0]) is not torch.optim.AdamW:
+                reason = "a single native AdamW optimizer is required"
+            elif trainer.optimizers[0]._optimizer_step_pre_hooks or trainer.optimizers[0]._optimizer_step_post_hooks:
+                reason = "optimizer hooks need to run on the host for every update"
+            elif getattr(torch_optimizer_module, "_global_optimizer_pre_hooks", {}) or getattr(
+                torch_optimizer_module, "_global_optimizer_post_hooks", {}
+            ):
+                reason = "global optimizer step hooks need to run on the host for every update"
+        if reason is not None:
+            logger.warning("Full-step CUDA capture disabled: %s. Using the ordinary training path.", reason)
+            return
+        callbacks: list[Callback] = getattr(trainer, "callbacks", [])
+        ema = next((callback for callback in callbacks if isinstance(callback, RFDETREMACallback)), None)
+        opt = cast(torch.optim.AdamW, trainer.optimizers[0])
+        self._normalize_optimizer_state(opt)
+        self._full_step_runner = FullStepGraph(
+            getattr(self.model, "_orig_mod", self.model),
+            self.criterion,
+            opt,
+            float(trainer.gradient_clip_val or 0),
+            getattr(trainer.precision_plugin, "scaler", None),
+            ema._average_model if ema else None,
+            self.parameters(),
+            self.buffers(),
+            ema._decay if ema else 0.0,
+            ema._tau if ema else 0,
+            autocast_dtype={"16-mixed": torch.float16, "bf16-mixed": torch.bfloat16, "32-true": None}[
+                trainer.precision
+            ],
+        )
+        logger.info("Full-step CUDA capture enabled for fixed-resolution detection.")
+
+    def optimizer_step(
+        self,
+        epoch: int,
+        batch_idx: int,
+        optimizer: torch.optim.Optimizer | LightningOptimizer,
+        optimizer_closure: Callable[[], Any] | None = None,
+    ) -> None:
+        """Let Lightning run its ordinary closure once; graph replay already includes its AdamW update."""
+        if self._full_step_runner is None:
+            super().optimizer_step(epoch, batch_idx, optimizer, optimizer_closure)
+        elif optimizer_closure is not None:
+            optimizer_closure()
+
+    def backward(self, loss: Tensor, *args: Any, **kwargs: Any) -> None:
+        """Differentiate through Lightning unless the full-step graph already did so."""
+        if self._full_step_runner is None:
+            super().backward(loss, *args, **kwargs)
+
+    def optimizer_zero_grad(self, epoch: int, batch_idx: int, optimizer: torch.optim.Optimizer) -> None:
+        """Preserve the graph-owned gradient buffers while training with full-step capture."""
+        if self._full_step_runner is None:
+            super().optimizer_zero_grad(epoch, batch_idx, optimizer)
+
+    def setup(self, stage: str) -> None:
+        """Release a full-step runner that an earlier fit ending in an exception left behind.
+
+        Lightning calls :meth:`on_fit_end` only when a fit finishes, and no module hook when it raises. This hook runs
+        at the start of every stage, before the EMA callback copies the module in ``on_fit_start``, so that copy never
+        holds a stale runner's CUDA graph, stream and optimizer.
+
+        Args:
+            stage: The stage Lightning is setting up.
+        """
+        super().setup(stage)
+        self._full_step_runner = None
+
+    def on_fit_end(self) -> None:
+        """Release graph storage after the fit, before a subsequent fit can make a new EMA copy."""
+        self._full_step_runner = None
+
     def on_train_batch_start(self, batch: tuple[Any, Any], batch_idx: int) -> None:
         """Apply optional multi-scale resize to the incoming batch.
 
@@ -888,6 +1053,12 @@ class RFDETRModelModule(LightningModule):
         """
         tc = self.train_config
         mc = self.model_config
+
+        if self._full_step_runner is not None and batch[0].tensors.shape[-2:] != (mc.resolution, mc.resolution):
+            # CPU/GPU augmentations and custom loaders can change the grid after the configured resize. Hand
+            # the whole batch to Lightning before it selects the optimizer closure, including this batch's update.
+            logger.warning("Full-step CUDA capture disabled for a non-native batch shape %s.", batch[0].tensors.shape)
+            self._full_step_runner = None
 
         if tc.multi_scale is MultiScale.PER_BATCH:
             samples, _ = batch
@@ -972,17 +1143,23 @@ class RFDETRModelModule(LightningModule):
             # trees reuse the previous step's output memory instead of raising "accessing tensor
             # output of CUDAGraphs that has been overwritten by a subsequent run" on the next replay.
             torch.compiler.cudagraph_mark_step_begin()  # type: ignore[no-untyped-call]
-        outputs = (
-            self._cuda_graph_runner(samples, targets)
-            if self._cuda_graph_runner is not None
-            else self.model(samples, targets)
-        )
-        if self._use_manual_optimization:
-            loss_dict, raw_loss, normalizer = self._compute_train_losses(outputs, targets)
-            loss_for_backward = self._scale_loss_for_accumulation(raw_loss, normalizer)
-        else:
-            loss_dict = self.criterion(outputs, targets)
+        if self._full_step_runner is not None:
+            outputs: dict[str, Any] = {}
+            loss_dict = self._full_step_runner(samples, targets)
+            self._log_learning_rates(self._full_step_runner.optimizer)
             loss_for_backward = None
+        else:
+            outputs = (
+                self._cuda_graph_runner(samples, targets)
+                if self._cuda_graph_runner is not None
+                else self.model(samples, targets)
+            )
+            if self._use_manual_optimization:
+                loss_dict, raw_loss, normalizer = self._compute_train_losses(outputs, targets)
+                loss_for_backward = self._scale_loss_for_accumulation(raw_loss, normalizer)
+            else:
+                loss_dict = self.criterion(outputs, targets)
+                loss_for_backward = None
         weight_dict = self.criterion.weight_dict
         loss: Tensor = torch.stack([loss_dict[k] * weight_dict[k] for k in loss_dict if k in weight_dict]).sum()
         # Automatic optimization path: return the loss unscaled. Lightning divides the returned loss by
@@ -1711,6 +1888,10 @@ class RFDETRModelModule(LightningModule):
             and not self.model_config.segmentation_head
             and not self.model_config.use_grouppose_keypoints
             and not self.model_config.cuda_graphs
+            and not (
+                getattr(self.model_config, "full_step_cuda_graph", False)
+                and self._full_step_unsupported_reason() is None
+            )
             and str(self.trainer.precision) == "bf16-mixed"
             and _has_fused_adamw_ema_kernel()
         )
@@ -1924,9 +2105,11 @@ class RFDETRModelModule(LightningModule):
         if self._use_fused_adamw_ema:
             raw_optimizer = getattr(optimizer, "optimizer", optimizer)
             set_max_grad_norm = getattr(raw_optimizer, "set_max_grad_norm", None)
+            # The answer can change after the optimizer was built (an accumulation scheduler or a late hook rules
+            # capture out); an optimizer that cannot clip for itself is clipped below.
             if callable(set_max_grad_norm):
                 set_max_grad_norm(gradient_clip_val)
-            return
+                return
         if self._use_fused_optimizer:
             if gradient_clip_val and gradient_clip_val > 0:
                 raw_optimizer = getattr(optimizer, "optimizer", optimizer)
@@ -2076,7 +2259,10 @@ class RFDETRModelModule(LightningModule):
            saved at a different image resolution than the current model, the DINOv2 ``position_embeddings`` tensor shape
            will mismatch. :func:`~rfdetr.models.weights.interpolate_position_embeddings` is called to bicubic-resize the
            PE to ``model_config.positional_encoding_size`` before PTL applies the state dict.  Regression fix for
-           :issue:`998`.
+           :issue:`998`. The EMA weights the checkpoint carries (the EMA callback's state and
+           ``"legacy_ema_state_dict"``) are resized the same way. The saved optimizer state of embeddings that were
+           resized is dropped, so they restart from fresh optimizer state; see
+           :meth:`_reset_resized_pe_optimizer_state`.
 
         3. **FP8 extra-state removal** — under Transformer Engine (``amp_dtype="fp8"``), the live module's
            ``state_dict()`` carries ``_extra_state`` entries recording FP8 scaling history. Since ``strict_loading``
@@ -2112,7 +2298,8 @@ class RFDETRModelModule(LightningModule):
             checkpoint: Checkpoint dict passed in by PTL (mutated in-place).
 
         Raises:
-            ValueError: If the checkpoint's stem is 3 channels wide and ``num_channels`` is not 3.
+            ValueError: If the checkpoint's stem is 3 channels wide and ``num_channels`` is not 3, or if the saved
+                optimizer state of resized positional embeddings cannot be identified.
         """
         # Raw legacy .pth: no "state_dict" key — build it from "model".
         if "model" in checkpoint and "state_dict" not in checkpoint:
@@ -2126,11 +2313,28 @@ class RFDETRModelModule(LightningModule):
         # at a different resolution than the current model.  PTL applies
         # checkpoint["state_dict"] immediately after this hook, so the shapes
         # must already match at this point.  Regression: #998.
+        resized_pe_shapes: dict[str, torch.Size] = {}
         if "state_dict" in checkpoint:
-            interpolate_position_embeddings(
-                checkpoint["state_dict"],
-                self.model_config.positional_encoding_size,
-            )
+            saved_pe = {key: value for key, value in checkpoint["state_dict"].items() if key.endswith(_PE_KEY_SUFFIX)}
+            # The EMA weights lie on the checkpoint's grid like the live ones. A grid with the same token count
+            # (a transposed one) keeps their shape, so left alone they would load without an error.
+            ema_states = [
+                callback_state.get("average_model_state_dict")
+                for callback_state in (checkpoint.get("callbacks") or {}).values()
+                if isinstance(callback_state, dict)
+            ]
+            ema_states.append(checkpoint.get("legacy_ema_state_dict"))
+            for state in (checkpoint["state_dict"], *ema_states):
+                if isinstance(state, dict):
+                    interpolate_position_embeddings(
+                        state,
+                        self.model_config.positional_encoding_size,
+                        source_pe_size=_recorded_pe_grid(checkpoint, state),
+                    )
+            # A resized tensor is a new object, also when a transposed grid keeps its shape.
+            resized_pe_shapes = {
+                key: value.shape for key, value in saved_pe.items() if checkpoint["state_dict"][key] is not value
+            }
 
         # Drop Transformer Engine's `_extra_state` entries before PTL applies the state dict.
         # `strict_loading=False` (set in __init__) only tolerates a missing or unexpected key
@@ -2148,6 +2352,9 @@ class RFDETRModelModule(LightningModule):
         regroup_unmerged_optimizer_state(checkpoint)
         if checkpoint.get("optimizer_states"):
             self._adopt_resumed_param_group_settings(checkpoint)
+            # After the settings are final: they decide the parameter-group layout the state is indexed by.
+            if resized_pe_shapes:
+                self._reset_resized_pe_optimizer_state(checkpoint, resized_pe_shapes)
 
         if _is_builtin_fused_adamw(self.train_config.optimizer):
             destination_fused = self._use_fused_optimizer
@@ -2166,6 +2373,59 @@ class RFDETRModelModule(LightningModule):
                 "without it the stashed weights will be ignored.",
                 UserWarning,
                 stacklevel=2,
+            )
+
+    def _reset_resized_pe_optimizer_state(self, checkpoint: dict[str, Any], resized: dict[str, torch.Size]) -> None:
+        """Drop the saved optimizer state of positional embeddings that were resized to another grid.
+
+        The per-parameter state (AdamW's ``exp_avg`` and ``exp_avg_sq``) lies on the checkpoint's grid: on a transposed
+        grid it would apply momentum from the old layout, and with another token count the next step fails on its
+        shape. Without an entry the optimizer starts that parameter afresh; every other entry is kept.
+
+        ``Optimizer.load_state_dict`` pairs saved and live parameters by position in the flattened parameter groups, so
+        the entry is found at the position :meth:`configure_optimizers` gives the embeddings, and is only dropped when
+        its buffers have the saved embeddings' shape.
+
+        Args:
+            checkpoint: Checkpoint dict carrying ``optimizer_states`` (mutated in-place).
+            resized: Saved shape of each resized positional-embedding tensor, by its ``state_dict`` key.
+
+        Raises:
+            ValueError: If the state found at the embeddings' position does not have their saved shape.
+        """
+        model = getattr(self.model, "_orig_mod", self.model)
+        named_parameters = dict(model.named_parameters())
+        param_dicts = get_param_dict(_namespace_from_configs(self.model_config, self.train_config), model)
+        positions = {
+            id(param): index for index, param in enumerate(p for group in param_dicts for p in group["params"])
+        }
+        dropped = 0
+        for key, saved_shape in resized.items():
+            name = key.removeprefix("model.").removeprefix("_orig_mod.")
+            position = positions.get(id(named_parameters.get(name)))
+            if position is None:
+                continue  # frozen or absent: the optimizer holds no state for it
+            for optimizer_state in checkpoint["optimizer_states"]:
+                saved_ids = [index for group in optimizer_state.get("param_groups", []) for index in group["params"]]
+                if len(saved_ids) != len(positions):
+                    continue  # another layout: Optimizer.load_state_dict refuses it
+                entry = optimizer_state.get("state", {}).get(saved_ids[position])
+                if entry is None:
+                    continue
+                buffers = [value for value in entry.values() if isinstance(value, Tensor) and value.numel() > 1]
+                if any(buffer.shape != saved_shape for buffer in buffers):
+                    raise ValueError(
+                        f"Cannot resume on another positional-embedding grid: the checkpoint's optimizer state for "
+                        f"{name} does not have the shape {tuple(saved_shape)} of its saved weights, so the state to "
+                        "reset cannot be identified. Resume at the checkpoint's resolution, or start a new run from "
+                        "its weights with pretrain_weights=<checkpoint> instead of resume."
+                    )
+                del optimizer_state["state"][saved_ids[position]]
+                dropped += 1
+        if dropped and self.global_rank == 0:
+            logger.info(
+                "Positional embeddings were resized to the model's grid on resume; their optimizer state "
+                "(momentum and second-moment estimates) was reset, and all other optimizer state is kept."
             )
 
     def _adopt_resumed_param_group_settings(self, checkpoint: dict[str, Any]) -> None:

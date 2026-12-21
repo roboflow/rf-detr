@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Literal, Mapping, TextIO
 if TYPE_CHECKING:
     # typeshed declares ``logging.StreamHandler`` as ``Generic[AnyStr]`` for type
     # checkers only; the runtime class does not implement ``__class_getitem__`` on
-    # Python 3.10/3.11 (subscripting it raises ``TypeError``), so the parametrized
+    # Python 3.11 (subscripting it raises ``TypeError``), so the parametrized
     # form must stay behind ``TYPE_CHECKING``.
     _StreamHandlerBase = logging.StreamHandler[TextIO]
 else:
