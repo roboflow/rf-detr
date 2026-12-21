@@ -70,7 +70,7 @@ uv venv
 uv pip install -e ".[train,augment,cli,visual,data]" --group tests --torch-backend=cpu
 ```
 
-**Prerequisites:** Python >=3.10 (tested on 3.10-3.14)
+**Prerequisites:** Python >=3.11 (tested on 3.11-3.14)
 
 ### Dependency Information
 
@@ -371,7 +371,7 @@ result = subprocess.run(
 > - MANDATORY type hints for all function parameters and return types
 > - MANDATORY Google-style docstrings for all functions and classes
 > - **Do not duplicate types in docstrings** - types are in the function signature
-> - Target Python version: 3.10+
+> - Target Python version: 3.11+
 > - **Helper functions in `tests/` need a doctest too**: any non-`test_*` function used by tests (fixture builders, assertion helpers, reference implementations) needs a docstring with an `Examples` doctest that exercises it directly — `pyproject.toml` runs `--doctest-plus` across `tests/` on purpose. Skip the live doctest (`# doctest: +SKIP` + one-line reason) only when the helper can't run standalone (e.g. a `@pytest.fixture`, or needs real GPU/XLA/network hardware).
 
 ## Common Workflows
@@ -411,12 +411,12 @@ result = subprocess.run(
 
 GitHub Actions workflows in `.github/workflows/`:
 
-- **ci-tests-cpu.yml:** CPU tests on Linux across Python 3.10-3.14, plus Windows and macOS on Python 3.10 and 3.13
+- **ci-tests-cpu.yml:** CPU tests on Linux across Python 3.11-3.14, plus Windows and macOS on Python 3.11 and 3.13
 - **ci-tests-gpu.yml:** GPU-dependent tests
 - **ci-integrations.yml:** Model smoke tests and per-format export parity. Its `platform-extras` job only installs and imports selected extras on Windows, macOS and Linux arm64 (plus the matcher tests on arm64); add a row there when an extra gains a platform-specific pin, and note it proves no conversion
 - **ci-github-tests.yml:** Tests and doctests for the helper scripts under `.github/scripts/`, which the CPU/GPU suites never collect; their tests live in `.github/_tests/`
 - **ci-legacy-checkpoints.yml:** Backward-compatibility checkpoint-loading tests across historical rfdetr releases (advisory only — not a required check; a compat break does not block merge)
-- **ci-deps-resolution.yml:** Dependency resolution (`uv lock`) plus an install-plan check (`uv sync --dry-run`) for every extra on every Python interpreter allowed by requires-python (3.10-3.14). Resolution alone does not prove a pinned version ships a wheel for the interpreter in use. The `list-extras` job derives the checked set from every `[project.optional-dependencies]` extra, so a new extra is covered automatically
+- **ci-deps-resolution.yml:** Dependency resolution (`uv lock`) plus an install-plan check (`uv sync --dry-run`) for every extra on every Python interpreter allowed by requires-python (3.11-3.14). Resolution alone does not prove a pinned version ships a wheel for the interpreter in use. The `list-extras` job derives the checked set from every `[project.optional-dependencies]` extra, so a new extra is covered automatically
 - **build-package.yml:** Build and validate distributions
 - **ci-build-docs.yml:** Documentation builds
 - **publish-docs.yml:** Deploy docs to GitHub Pages
