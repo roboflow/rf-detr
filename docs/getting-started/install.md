@@ -44,6 +44,8 @@ RF-DETR supports several installation methods. Choose the option which best fits
         pip install https://github.com/roboflow/rf-detr/archive/refs/heads/develop.zip
         ```
 
+This release requires PyTorch 2.5.0 or newer and TorchVision 0.20.0 or newer. On macOS, the standard PyPI install for this release needs an Apple silicon Python interpreter because PyTorch stopped publishing Intel macOS wheels after 2.2.2.
+
 ## Dev Environment
 
 If you plan to contribute to RF-DETR or modify the codebase locally, set up a local development environment using the steps below.
