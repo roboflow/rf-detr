@@ -44,7 +44,6 @@ from rfdetr.datasets.webdataset._ranges import iter_shard_range
 from rfdetr.datasets.webdataset.index import (
     IMAGE_EXTENSIONS,
     WebDatasetSplitUnavailableError,
-    _sample_key,
     category_names_by_label,
     read_shard_index,
     resolve_within,
@@ -228,6 +227,8 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
         # Set by build_webdataset_loader: True once a training loader reads this dataset, False for evaluation.
         self._loader_fixed_epoch: bool | None = None
         self._epoch_counter = -1
+        # Loaders built over this dataset so far; each one seeds its generator past the previous ones.
+        self._loader_builds = 0
         self._rank: int | None = None
         self._world_size: int | None = None
 
@@ -391,16 +392,21 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
     def _read_ranges(self, ranges: Iterator[tuple[int, int, int]]) -> Iterator[dict[str, Any]]:
         """Read the raw samples in this worker's spans, opening one local archive at a time.
 
-        A read that seeks past the start of a shard checks that the sample at the seek point carries the key the packer
-        gave that position of the split, so a seek point that disagrees with its shard raises :class:`tarfile.ReadError`
-        instead of repeating some samples and skipping others.
+        Every sample read is checked against the key the packer gave its position in the split, so a seek point or a
+        missing sample that disagrees with the index raises :class:`tarfile.ReadError` instead of repeating some samples
+        and skipping others.
         """
         counts = self.index.samples_per_shard
         for shard, start, stop in ranges:
             path = resolve_within(self._shard_dir, self.index.shards[shard])
-            ordinal, offset = self.index.seek_point(shard, start)
-            seek_key = _sample_key(sum(counts[:shard]) + ordinal) if offset else None
-            yield from iter_shard_range(path, _shard_url(path), start, stop, (ordinal, offset), seek_key=seek_key)
+            yield from iter_shard_range(
+                path,
+                _shard_url(path),
+                start,
+                stop,
+                self.index.seek_point(shard, start),
+                first_position=sum(counts[:shard]),
+            )
 
     def __iter__(self) -> Iterator[tuple[Any, Any]]:
         """Iterate this worker's share of the split.
@@ -714,9 +720,12 @@ def build_webdataset_loader(
         "worker_init_fn": partial(
             _seed_streaming_worker, rank=resolved_rank, workers=max(1, num_workers), initialize=worker_init_fn
         ),
-        # All ranks draw the same worker base seed even when their global RNG states differ.
-        "generator": torch.Generator().manual_seed(dataset._seed),
+        # All ranks draw the same worker base seed even when their global RNG states differ. A loader rebuilt over the
+        # same dataset (reload_dataloaders_every_n_epochs) starts fresh workers whose epoch counter is back at zero, so
+        # reseeding with the dataset seed alone would repeat the first epoch's shard order and dropped tail.
+        "generator": torch.Generator().manual_seed(dataset._seed + dataset._loader_builds),
     }
+    dataset._loader_builds += 1
     if num_workers > 0:
         loader_kwargs["persistent_workers"] = persistent_workers
         if prefetch_factor is not None:

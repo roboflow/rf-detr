@@ -572,18 +572,22 @@ class TestPackCocoToShardsFailures:
         assert {path.name: path.read_bytes() for path in shard_dir.iterdir()} == before
 
     def test_repack_over_an_unreadable_index_warns_that_old_shards_stay(self, tmp_path: Path, capsys: Any) -> None:
-        """Re-packing over an index that cannot be read logs a warning naming it, since its shards are not removed."""
+        """Re-packing other data over an unreadable index warns, names it and keeps the older pack's shards on disk."""
         image_dir, annotations = _build_coco_split(tmp_path, count=2)
         shard_dir = tmp_path / "shards"
-        pack_coco_to_shards(image_dir, annotations, shard_dir)
+        old_shards = pack_coco_to_shards(image_dir, annotations, shard_dir).shards
         (shard_dir / index_name("train")).write_text("{not json", encoding="utf-8")
         capsys.readouterr()
+        # Different data gives the new pack another generation token, so the older shard names stay distinct.
+        new_image_dir, new_annotations = _build_coco_split(tmp_path, count=3, subdir="other")
 
-        pack_coco_to_shards(image_dir, annotations, shard_dir)
+        new_shards = pack_coco_to_shards(new_image_dir, new_annotations, shard_dir).shards
 
         log = capsys.readouterr().err
         assert "Cannot read the previous shard index" in log
         assert index_name("train") in log
+        assert set(old_shards).isdisjoint(new_shards)
+        assert all((shard_dir / name).is_file() for name in old_shards)
 
     @pytest.mark.parametrize("content", ["null", "[]", '"train"'])
     def test_repack_over_an_index_that_is_not_an_object_warns(self, tmp_path: Path, capsys: Any, content: str) -> None:
@@ -599,6 +603,24 @@ class TestPackCocoToShardsFailures:
         log = capsys.readouterr().err
         assert "Cannot read the previous shard index" in log
         assert "must be a JSON object" in log
+
+    @pytest.mark.parametrize("field", ["version", "num_samples", "shards"])
+    def test_repack_over_index_with_null_field_warns(self, tmp_path: Path, capsys: Any, field: str) -> None:
+        """A null version, total or shard list in the previous index is reported as unreadable, not a failed re-pack."""
+        image_dir, annotations = _build_coco_split(tmp_path, count=2)
+        shard_dir = tmp_path / "shards"
+        pack_coco_to_shards(image_dir, annotations, shard_dir)
+        index_path = shard_dir / index_name("train")
+        payload = json.loads(index_path.read_text(encoding="utf-8"))
+        payload[field] = None
+        index_path.write_text(json.dumps(payload), encoding="utf-8")
+        capsys.readouterr()
+
+        pack_coco_to_shards(image_dir, annotations, shard_dir)
+
+        log = capsys.readouterr().err
+        assert "Cannot read the previous shard index" in log
+        assert "re-pack" in log
 
     def test_published_shard_names_warns_when_the_index_file_cannot_be_opened(
         self, tmp_path: Path, capsys: Any, mocker: MockerFixture
@@ -1285,6 +1307,17 @@ class TestBuildWebdatasetLoader:
         batches = list(loader)
         assert len(loader) == len(batches)
         assert set(batches) == {4}
+
+    def test_rebuilt_training_loader_draws_new_worker_seed(self, tmp_path: Path) -> None:
+        """A training loader rebuilt over the same dataset, as on every epoch reload, draws another worker base seed."""
+        dataset = WebDatasetDetection(_pack(tmp_path, count=24), "train", transforms=None)
+        seeds = [
+            iter(
+                build_webdataset_loader(dataset, batch_size=4, collate_fn=_count_collate, num_workers=0, world_size=1)
+            )._base_seed
+            for _ in range(2)
+        ]
+        assert seeds[0] != seeds[1]
 
     def test_training_epoch_is_a_whole_number_of_accumulation_windows(self, tmp_path: Path) -> None:
         """The training loader length is a multiple of ``grad_accum_steps`` and matches its batches."""
