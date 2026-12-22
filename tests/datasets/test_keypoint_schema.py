@@ -298,7 +298,10 @@ def test_infer_yolo_keypoint_schema_rejects_detection_yaml(tmp_path: Path) -> No
         infer_yolo_keypoint_schema(data_file)
 
 
-@pytest.mark.parametrize("kpt_shape", ["[17, 1]", "[0, 3]", "[17]", "[17, 4]"])
+@pytest.mark.parametrize(
+    "kpt_shape",
+    ["[17, 1]", "[0, 3]", "[17]", "[17, 4]", "[2.5, 3]", "[2, 3.5]", "[true, 3]", "[2, .inf]"],
+)
 def test_infer_yolo_keypoint_schema_rejects_invalid_kpt_shape(tmp_path: Path, kpt_shape: str) -> None:
     """YOLO pose kpt_shape must be [positive_count, 2_or_3]."""
     data_file = tmp_path / "data.yaml"
@@ -314,6 +317,9 @@ def test_infer_yolo_keypoint_schema_rejects_invalid_kpt_shape(tmp_path: Path, kp
         pytest.param("[0, 5]", "permutation", id="out_of_range"),
         pytest.param("[0, 0]", "permutation", id="duplicate"),
         pytest.param("[0]", "integer indexes", id="wrong_length"),
+        pytest.param("[0.5, 1]", "integer indexes", id="fractional"),
+        pytest.param("[false, true]", "integer indexes", id="boolean"),
+        pytest.param("[0, .inf]", "integer indexes", id="nonfinite"),
     ],
 )
 def test_infer_yolo_keypoint_schema_rejects_invalid_flip_idx(
@@ -327,6 +333,28 @@ def test_infer_yolo_keypoint_schema_rejects_invalid_flip_idx(
     )
     with pytest.raises(ValueError, match=expected_match):
         infer_yolo_keypoint_schema(data_file)
+
+
+@pytest.mark.parametrize(
+    "kpt_shape, flip_idx",
+    [
+        pytest.param("[2.0, 3.0]", "[1.0, 0.0]", id="integral-floats"),
+        pytest.param('["2", "3"]', '["1", "0"]', id="integer-strings"),
+    ],
+)
+def test_infer_yolo_keypoint_schema_preserves_integer_valued_metadata(
+    tmp_path: Path, kpt_shape: str, flip_idx: str
+) -> None:
+    """Integer-valued metadata should retain its existing normalized schema."""
+    data_file = tmp_path / "data.yaml"
+    data_file.write_text(f"names: [person]\nkpt_shape: {kpt_shape}\nflip_idx: {flip_idx}\n", encoding="utf-8")
+
+    schema = infer_yolo_keypoint_schema(data_file)
+
+    assert schema.num_keypoints_per_class == [2]
+    assert schema.keypoint_dim == 3
+    assert schema.flip_idx == [1, 0]
+    assert schema.keypoint_flip_pairs == [0, 1]
 
 
 # ---------------------------------------------------------------------------
