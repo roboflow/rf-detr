@@ -244,9 +244,17 @@ class TestFromCheckpointNonSquare:
         actual = loaded.predict(_image(), threshold=0.0)
         np.testing.assert_allclose(actual.xyxy, expected.xyxy, atol=1e-4)
 
-    @pytest.mark.parametrize(("resolution", "grid"), [((448, 320), (28, 20)), (384, 24)])
+    @pytest.mark.parametrize(
+        ("resolution", "grid"),
+        [
+            pytest.param((448, 320), (28, 20), id="transposed"),
+            pytest.param(384, 24, id="square"),
+            pytest.param("384", 24, id="legacy-string"),
+            pytest.param(384.0, 24, id="legacy-float"),
+        ],
+    )
     def test_resolution_override_derives_its_grid(
-        self, tmp_path: Path, resolution: int | tuple[int, int], grid: int | tuple[int, int]
+        self, tmp_path: Path, resolution: int | float | str | tuple[int, int], grid: int | tuple[int, int]
     ) -> None:
         """A ``resolution`` passed to ``from_checkpoint`` gets its own grid, and the 20x28 table is resized to it."""
         model = _build(_RESOLUTION)

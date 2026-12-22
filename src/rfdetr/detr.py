@@ -37,7 +37,7 @@ from rfdetr._prediction.core import (
 from rfdetr._prediction.types import _ImageInput, _ThresholdInput
 from rfdetr.assets.coco_classes import COCO_CLASS_NAMES
 from rfdetr.assets.model_weights import download_pretrain_weights, get_model_cache_dir
-from rfdetr.config import ModelConfig, TrainConfig
+from rfdetr.config import ModelConfig, TrainConfig, _coerce_legacy_resolution
 from rfdetr.datasets._aug_utils import cycle_channel_stats
 from rfdetr.datasets._keypoint_schema import (
     active_keypoint_counts,
@@ -1425,6 +1425,9 @@ class RFDETR:
                     constructor_kwargs["num_classes"] = _inferred_nc
                     checkpoint_config_keys.add("num_classes")
 
+        if "resolution" in kwargs:
+            # Derive the grid and build the model from the same side length, emitting the legacy warning only once.
+            kwargs["resolution"] = _coerce_legacy_resolution(kwargs["resolution"])
         constructor_kwargs.update(kwargs)
         if isinstance(saved_model_config, dict) and "resolution" in kwargs and "positional_encoding_size" not in kwargs:
             # A saved grid derived from the saved resolution follows the caller's resolution; the saved embeddings are
@@ -3564,12 +3567,18 @@ class RFDETR:
             ValueError: If ``shape`` cannot be unpacked as a two-element sequence,
                 if either dimension does not support the ``__index__`` protocol (e.g. ``float``) or is a ``bool``, if
                 either dimension is zero or negative, if either dimension is not divisible by ``patch_size *
-                num_windows``, if ``patch_size`` is not a positive integer, if ``threshold`` is NaN, if a
-                :class:`~rfdetr.ClassThresholds` names a class that ``class_names`` does not hold or has a different
-                number of entries than ``class_names``, or if a four-channel model receives an image without a fourth
-                channel.
+                num_windows``, if ``patch_size`` is not a positive integer, if ``threshold`` is NaN, or if a
+                four-channel model receives an image without a fourth channel. For :class:`~rfdetr.ClassThresholds`,
+                this also applies if the model has no classes, a mapping names an unknown class, or a sequence has
+                a different number of entries than ``class_names``.
 
         Examples:
+            Classes omitted from a threshold mapping use ``default``.
+
+            >>> from rfdetr import ClassThresholds
+            >>> ClassThresholds({"person": 0.35}, default=0.5).for_classes(["person", "car", "dog"])
+            [0.35, 0.5, 0.5]
+
             Skipped because this example requires pretrained weights and a local image file.
 
             >>> from rfdetr import RFDETRSmall  # doctest: +SKIP

@@ -31,17 +31,25 @@ class TestLegacyResolutionConversion:
     @pytest.mark.parametrize("resolution", [384.0, "384"])
     def test_warning_names_replacement_and_removal_version(self, resolution: float | str) -> None:
         """The warning tells the caller to pass an ``int`` or a pair and when the conversion stops."""
-        with pytest.warns(FutureWarning, match=r"will raise an error in v1\.16\.0\. Pass an int \(384\) or a"):
+        with pytest.warns(FutureWarning, match=r"will raise an error in v1\.17\.0\. Pass an int \(384\) or a"):
             RFDETRNanoConfig(resolution=resolution, pretrain_weights=None)
 
-    def test_assignment_converts_with_warning(self) -> None:
-        """Assigning ``"384"`` to an existing config converts it like construction does."""
-        config = RFDETRNanoConfig(resolution=320, pretrain_weights=None)
+    @pytest.mark.parametrize(
+        ("overrides", "expected_grid"),
+        [
+            pytest.param({}, 24, id="derived-grid"),
+            pytest.param({"positional_encoding_size": 20}, 20, id="explicit-grid"),
+        ],
+    )
+    def test_assignment_converts_with_warning(self, overrides: dict[str, int], expected_grid: int) -> None:
+        """Assigning a numeric string updates a derived grid and preserves an explicitly supplied one."""
+        config = RFDETRNanoConfig(resolution=320, pretrain_weights=None, **overrides)
 
         with pytest.warns(FutureWarning, match="deprecated since v1.14.0"):
             config.resolution = "384"
 
         assert config.resolution == 384
+        assert config.positional_encoding_size == expected_grid
 
     def test_int_resolution_does_not_warn(self) -> None:
         """An ``int`` resolution builds without any deprecation warning."""

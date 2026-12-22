@@ -80,6 +80,28 @@ def _resized(embeddings: torch.Tensor, source: tuple[int, int], target: tuple[in
 class TestPromotionAfterResolutionChange:
     """The weights promoted at fit end are resized to the grid of the module they load into."""
 
+    def test_malformed_embeddings_stop_all_ranks_before_payload(self, tmp_path: Path) -> None:
+        """A missing token dimension stops every rank before the payload size broadcast."""
+        best_path = tmp_path / "checkpoint_best_regular.pth"
+        torch.save({"model": {_PE_KEY: torch.zeros(561)}, "args": {}}, best_path)
+        callback = BestModelCallback(output_dir=str(tmp_path), run_test=False)
+        callback.best_model_path = str(best_path)
+        module = _make_best_model_pl_module()
+        module.model_config = RFDETRNanoConfig(pretrain_weights=None)
+        main = _make_best_model_trainer({})
+        peer = _make_best_model_trainer({}, is_global_zero=False)
+        main.world_size = peer.world_size = 2
+
+        with pytest.raises(IndexError):
+            callback.on_fit_end(main, module)
+
+        main.strategy.broadcast.assert_called_once()
+        peer.strategy.broadcast.side_effect = [main.strategy.broadcast.call_args.args[0]]
+        with pytest.raises(RuntimeError, match="rank zero"):
+            callback.on_fit_end(peer, module)
+        peer.strategy.broadcast.assert_called_once()
+        module.model.load_state_dict.assert_not_called()
+
     def test_transposed_grid_is_resized_not_copied(self, tmp_path: Path) -> None:
         """A 4x6 best file loads into a 6x4 module through interpolation, although the token counts match."""
         source = _write_earlier_best(tmp_path / "source.pth", (4, 6))

@@ -747,31 +747,45 @@ class BestModelCallback(ModelCheckpoint):
         if getattr(trainer, "fast_dev_run"):
             return
         total_path = self._output_dir / "checkpoint_best_total.pth"
-        promoted, chose_ema = (
-            self._promote_best_total(trainer, pl_module, total_path) if trainer.is_global_zero else (False, False)
-        )
-        # All ranks must agree whether to restore and enter the collective test, including when a node has no
-        # shared access to rank zero's output directory.
-        trainer.strategy.barrier()
-        promoted, chose_ema = trainer.strategy.broadcast((promoted, chose_ema), src=0)
-        if promoted:
-            weights = self._read_best_total_weights(total_path, pl_module) if trainer.is_global_zero else None
-            if trainer.world_size > 1:
-                # XLA requires equal tensor shapes on every rank. Send the size before the serialized state so
-                # ranks without the checkpoint can allocate the same payload for the second collective.
-                buffer = io.BytesIO()
-                if trainer.is_global_zero:
+        promoted: bool | None = False
+        chose_ema = False
+        weights = None
+        payload = None
+        preparation_error = None
+        # Finish all rank-zero work before announcing success. None signals failure in the same fixed-size
+        # decision broadcast, so peers never wait for a payload that rank zero could not prepare.
+        if trainer.is_global_zero:
+            try:
+                promoted, chose_ema = self._promote_best_total(trainer, pl_module, total_path)
+                if promoted:
+                    weights = self._read_best_total_weights(total_path, pl_module)
+                if promoted and trainer.world_size > 1:
                     assert weights is not None
                     weights = {
                         key: value for key, value in weights.items() if not RFDETREMACallback._is_extra_state_key(key)
                     }
+                    buffer = io.BytesIO()
                     torch.save(weights, buffer)
-                payload_size = trainer.strategy.broadcast(torch.tensor([len(buffer.getbuffer())]), src=0)
-                payload = (
-                    torch.frombuffer(bytearray(buffer.getvalue()), dtype=torch.uint8)
-                    if trainer.is_global_zero
-                    else torch.empty(int(payload_size.item()), dtype=torch.uint8)
-                )
+                    payload = torch.frombuffer(bytearray(buffer.getvalue()), dtype=torch.uint8)
+            except Exception as error:
+                if trainer.world_size == 1:
+                    raise
+                preparation_error = error
+                promoted = None
+        trainer.strategy.barrier()
+        promoted, chose_ema = trainer.strategy.broadcast((promoted, chose_ema), src=0)
+        if promoted is None:
+            if preparation_error is not None:
+                raise preparation_error
+            raise RuntimeError("Failed to prepare the best checkpoint on rank zero.")
+        if promoted:
+            if trainer.world_size > 1:
+                # XLA requires equal tensor shapes on every rank. Send the size before the serialized state so
+                # ranks without the checkpoint can allocate the same payload for the second collective.
+                size = 0 if payload is None else payload.numel()
+                payload_size = trainer.strategy.broadcast(torch.tensor([size]), src=0)
+                if payload is None:
+                    payload = torch.empty(int(payload_size.item()), dtype=torch.uint8)
                 payload = trainer.strategy.broadcast(payload, src=0)
                 weights = torch.load(io.BytesIO(payload.numpy().tobytes()), map_location="cpu", weights_only=True)
             assert weights is not None
