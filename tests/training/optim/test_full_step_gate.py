@@ -15,6 +15,7 @@ from unittest.mock import MagicMock
 import pytest
 import torch
 from pytest_mock import MockerFixture
+from pytorch_lightning import Callback, Trainer
 from pytorch_lightning.plugins.precision import MixedPrecision
 from pytorch_lightning.strategies import SingleDeviceStrategy
 from torch import nn
@@ -30,6 +31,28 @@ from rfdetr.training.module_model import RFDETRModelModule
 from rfdetr.utilities.tensors import NestedTensor
 from tests._markers import _requires_bf16_compiled_loss
 from tests.training.helpers import _base_train_config, _build_module
+
+
+class _DynamicOptimizerCallback(Callback):
+    """Supply an optimizer hook through the same lookup Lightning uses to invoke it."""
+
+    def __getattribute__(self, name: str) -> object:
+        """Return the custom bound method for the optimizer hook."""
+        if name == "on_before_optimizer_step":
+            return self.record_step
+        return super().__getattribute__(name)
+
+    def record_step(self, trainer: Trainer, pl_module: RFDETRModelModule, optimizer: torch.optim.Optimizer) -> None:
+        """Record the call that the captured step would skip."""
+        self.called = True
+
+
+class _CustomBackwardModule(RFDETRModelModule):
+    """Override backward while retaining the ordinary backward update."""
+
+    def backward(self, loss: torch.Tensor, *args: Any, **kwargs: Any) -> None:
+        """Delegate to Lightning's ordinary backward."""
+        super().backward(loss, *args, **kwargs)
 
 
 def _capture_eligible_module(tmp_path: Path | None) -> RFDETRModelModule:
@@ -186,6 +209,44 @@ class TestCombinedUpdateWithFullStepCapture:
             "the module overrides an intermediate gradient, clipping or optimizer hook"
         )
         assert type(module.configure_optimizers()["optimizer"]) is torch.optim.AdamW
+
+    def test_dynamically_resolved_callback_hook_declines_capture(self, tmp_path: Path) -> None:
+        """A callback supplying an optimizer hook through live lookup keeps its host-side call."""
+        module = _capture_eligible_module(tmp_path)
+        module.trainer.callbacks = [_DynamicOptimizerCallback()]
+
+        assert module._full_step_unsupported_reason() == ("a callback needs an intermediate gradient or optimizer hook")
+
+    @pytest.mark.parametrize(
+        ("module_class", "callback_class"),
+        [
+            pytest.param(_CustomBackwardModule, Callback, id="module-backward"),
+            pytest.param(RFDETRModelModule, _DynamicOptimizerCallback, id="dynamic-callback"),
+        ],
+    )
+    def test_custom_step_hook_fallback_calls_global_optimizer_hook_once(
+        self,
+        mocker: MockerFixture,
+        tmp_path: Path,
+        module_class: type[RFDETRModelModule],
+        callback_class: type[Callback],
+    ) -> None:
+        """Declining capture for a Lightning hook keeps one global optimizer hook call per update."""
+        module = _capture_eligible_module(tmp_path)
+        module.__class__ = module_class
+        module.trainer.callbacks = [callback_class()]
+        param_dicts = _param_dicts()
+        mocker.patch("rfdetr.training._module_optim.get_param_dict", autospec=True, return_value=param_dicts)
+        hook = mocker.Mock(return_value=None)
+        with torch_optimizer_module.register_optimizer_step_pre_hook(hook):
+            optimizer = module.configure_optimizers()["optimizer"]
+            parameter = param_dicts[0]["params"][0]
+            parameter.grad = torch.ones_like(parameter)
+
+            optimizer.step()
+
+        hook.assert_called_once()
+        assert type(optimizer) is torch.optim.AdamW
 
     def test_gate_builds_runner_around_the_plain_adamw(self, mocker: MockerFixture, tmp_path: Path) -> None:
         """The optimizer built for capture passes the gate at train start, which then builds the runner."""

@@ -8,9 +8,9 @@
 from __future__ import annotations
 
 import dataclasses
-import inspect
 import random
 from contextlib import nullcontext
+from types import MethodType
 from typing import Any, Callable, cast
 
 import torch
@@ -54,6 +54,7 @@ from rfdetr.utilities.logger import get_logger
 
 logger = get_logger()
 
+
 _TRAIN_PROGRESS_LOSS_ALIASES: dict[str, str] = {
     "loss_ce": "loss_cls",
     "loss_bbox": "loss_box",
@@ -65,6 +66,13 @@ _TRAIN_PROGRESS_LOSS_ALIASES: dict[str, str] = {
     "loss_keypoints_visible": "kp_vis",
     "loss_keypoints_nll": "kp_nll",
 }
+
+
+def _is_native_hook(instance: object, owner: type, name: str) -> bool:
+    """Check that Lightning's live lookup resolves to the original bound hook."""
+    hook = getattr(instance, name)
+    # A wrapper can require a host call even when it preserves the native hook's metadata.
+    return isinstance(hook, MethodType) and hook.__self__ is instance and hook.__func__ is getattr(owner, name)
 
 
 class RFDETRModelModule(_OptimStateMixin):
@@ -493,18 +501,25 @@ class RFDETRModelModule(_OptimStateMixin):
             and not self.model_config.use_grouppose_keypoints
             and not self.model_config.cuda_graphs
             # The combined optimizer enforces its own norm limit even if a subclass disables clipping.
-            and inspect.getattr_static(self, "configure_gradient_clipping")
-            is RFDETRModelModule.configure_gradient_clipping
+            and _is_native_hook(self, RFDETRModelModule, "configure_gradient_clipping")
             and not (
                 getattr(self.model_config, "full_step_cuda_graph", False)
-                and self._full_step_unsupported_reason() is None
+                # If only a step hook declined capture, preserve its ordinary AdamW fallback.
+                and self._full_step_unsupported_reason(check_step_hooks=False) is None
             )
             and str(self.trainer.precision) == "bf16-mixed"
             and _has_fused_adamw_ema_kernel()
         )
 
-    def _full_step_unsupported_reason(self) -> str | None:
-        """Check eligibility before optimizer selection, and again after Lightning restores the training state."""
+    def _full_step_unsupported_reason(self, *, check_step_hooks: bool = True) -> str | None:
+        """Check eligibility before optimizer selection and after Lightning restores training state.
+
+        Args:
+            check_step_hooks: Include Lightning callback and module step hooks in capture eligibility.
+
+        Returns:
+            The first reason the setup cannot use full-step capture, or None if eligible.
+        """
         tc, trainer = self.train_config, self.trainer
         resolution = self.model_config.resolution
         callbacks: list[Callback] = getattr(trainer, "callbacks", [])
@@ -568,16 +583,15 @@ class RFDETRModelModule(_OptimStateMixin):
             type(cb) is not RFDETREMACallback or cb._update_interval_steps != 1 for cb in ema_callbacks
         ):
             reason = "the captured EMA requires the native callback with update interval one"
-        elif any(
-            # Lightning's is_overridden unwraps decorators, but a wrapper can itself require a host call.
-            inspect.getattr_static(cb, hook) is not getattr(Callback, hook)
+        elif check_step_hooks and any(
+            not _is_native_hook(cb, Callback, hook)
             for cb in callbacks
             for hook in ("on_before_backward", "on_after_backward", "on_before_zero_grad", "on_before_optimizer_step")
         ):
             reason = "a callback needs an intermediate gradient or optimizer hook"
-        elif any(
+        elif check_step_hooks and any(
             # Only the native hooks defer backward, zeroing and the optimizer step to the graph.
-            inspect.getattr_static(self, hook) is not getattr(RFDETRModelModule, hook)
+            not _is_native_hook(self, RFDETRModelModule, hook)
             for hook in (
                 "backward",
                 "optimizer_step",
