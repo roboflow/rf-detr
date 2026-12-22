@@ -16,8 +16,12 @@ import pytest
 import torch
 from PIL import Image
 
+from rfdetr.datasets._coco_transforms import (
+    _build_torchvision_pipeline,
+    _build_train_resize_config,
+    _build_train_resize_transforms,
+)
 from rfdetr.datasets._torchvision import RandomChoice, RandomResize, RandomSizedCrop
-from rfdetr.datasets.coco import _build_torchvision_pipeline, _build_train_resize_config, _build_train_resize_transforms
 
 #: Every scale-count / squareness combination the builder distinguishes.
 _SCALE_SQUARE_CASES = [
@@ -224,7 +228,7 @@ class TestCappedLongestMaxSizeRuntimeBehavior:
         import torch
         from PIL import Image
 
-        from rfdetr.datasets.coco import _build_train_resize_config
+        from rfdetr.datasets._coco_transforms import _build_train_resize_config
         from rfdetr.datasets.transforms import AlbumentationsWrapper
 
         config = _build_train_resize_config([resolution], square=False, max_size=max_size, scale_jitter=scale_jitter)

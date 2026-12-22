@@ -20,7 +20,11 @@ RF-DETR also supports advanced custom data augmentations via optional [Albumenta
 | `"albumentations"` | Forces the CPU Albumentations pipeline; requires `rfdetr[augment]`.                                                         |
 | `"kornia"`         | Forces the GPU Kornia pipeline; requires `rfdetr[augment]`.                                                                 |
 
-`"cpu"`/`"auto"` resolution is late (checked at dataset-build time, not when `TrainConfig` is constructed), so a saved config stays portable across environments with different optional packages installed. The legacy strings `"tv"`, `"albu"`, and `"gpu"` are still accepted as aliases for `"torchvision"`, `"albumentations"`, and `"kornia"` respectively.
+`"cpu"`/`"auto"` resolution is late (checked at dataset-build time, not when `TrainConfig` is constructed), so a saved config stays portable across environments with different optional packages installed. The legacy strings are still accepted as aliases:
+
+- `"tv"` for `"torchvision"`.
+- `"albu"` for `"albumentations"`.
+- `"gpu"` for `"kornia"`.
 
 ## Quick Start
 
@@ -103,7 +107,10 @@ aug_config = {
 }
 ```
 
-Each child's `p` controls its relative selection weight when the container fires. The container-level `p` controls whether the whole container is applied; RF-DETR defaults an omitted value to `1.0` for backward compatibility, while explicit values follow standard Albumentations semantics.
+A container has `p` at two levels:
+
+- Each child's `p` controls its relative selection weight when the container fires.
+- The container-level `p` controls whether the whole container is applied; RF-DETR defaults an omitted value to `1.0` for backward compatibility, while explicit values follow standard Albumentations semantics.
 
 `model.train()` requires a dictionary for `aug_config`. To repeat a transform in order, put the list under `Sequential` as its `transforms` value. Only the lower-level `AlbumentationsWrapper.from_config()` accepts a top-level list.
 
@@ -111,7 +118,10 @@ Bounding boxes are updated automatically when a container holds any geometric tr
 
 ## Geometric vs. Pixel-Level Transforms
 
-RF-DETR automatically handles bounding boxes for **geometric transforms** (flips, rotations, crops, affine, perspective). **Pixel-level transforms** (blur, noise, color) preserve coordinates unchanged. You don't need to handle this distinction — it's automatic based on the transform name.
+- **Geometric transforms** (flips, rotations, crops, affine, perspective): RF-DETR automatically handles bounding boxes.
+- **Pixel-level transforms** (blur, noise, color): coordinates are preserved unchanged.
+
+You don't need to handle this distinction — it's automatic based on the transform name.
 
 ## Best Practices
 
@@ -124,12 +134,30 @@ RF-DETR automatically handles bounding boxes for **geometric transforms** (flips
     Be careful with aggressive rotations and crops on datasets where object orientation matters (e.g., text detection, oriented objects).
 
 - **Default path:** To use torchvision regardless of installed packages, set `augmentation_backend="torchvision"` and omit `aug_config`.
+
 - **Custom CPU path:** Non-empty `aug_config` dictionaries use Albumentations and require `rfdetr[augment]`.
+
 - **GPU path:** `augmentation_backend="kornia"` uses Kornia and requires `rfdetr[augment]`.
-- **Pixel translation on Kornia:** `{"Affine": {"translate_px": {"x": (-4, 4), "y": (-4, 4)}, "p": 1.0}}` shifts images, boxes and masks by whole pixels; an offset may be an integer or an integral float such as `4.0`. This form supports pure translation with constant-zero or replicate borders. Options that cannot change a whole-pixel shift are accepted and have no effect: `interpolation` and `mask_interpolation` codes 0-4, `keep_ratio`, `balanced_scale`, `rotate_method`, a unit `scale` or zero `shear`, and `fill`/`fill_mask` with a replicate border. Building a batch pipeline with `build_kornia_pipeline` raises for nonzero rotation or shear, nonunit scale (a missing axis in a per-axis `scale`/`shear` mapping counts as `1`, as on Albumentations, so `shear={"x": 0}` raises), `fit_output=True`, interpolation codes outside 0-4, border modes other than constant or replicate, a nonzero `fill`/`fill_mask` with a constant border, the deprecated Albumentations 1.x aliases `cval`, `cval_mask` and `mode` (use `fill`, `fill_mask` and `border_mode`), and boolean or fractional offsets, reversed ranges and offsets outside `-2**63 <= offset < 2**63 - 1`. Use the Albumentations backend for those combinations. Training with `model.train()` runs a `translate_px` entry on the CPU before the resize and also accepts `rotate`, `scale` and `shear` with it; `rotate` in a Kornia `Affine` turns the opposite way to the Albumentations backend.
+
+- **Pixel translation on Kornia:** `{"Affine": {"translate_px": {"x": (-4, 4), "y": (-4, 4)}, "p": 1.0}}` shifts images, boxes and masks by whole pixels; an offset may be an integer or an integral float such as `4.0`. This form supports pure translation with constant-zero or replicate borders. Options that cannot change a whole-pixel shift are accepted and have no effect: `interpolation` and `mask_interpolation` codes 0-4, `keep_ratio`, `balanced_scale`, `rotate_method`, a unit `scale` or zero `shear`, and `fill`/`fill_mask` with a replicate border. Building a batch pipeline with `build_kornia_pipeline` raises for:
+
+    - nonzero rotation or shear.
+    - nonunit scale (a missing axis in a per-axis `scale`/`shear` mapping counts as `1`, as on Albumentations, so `shear={"x": 0}` raises).
+    - `fit_output=True`.
+    - interpolation codes outside 0-4.
+    - border modes other than constant or replicate.
+    - a nonzero `fill`/`fill_mask` with a constant border.
+    - the deprecated Albumentations 1.x aliases `cval`, `cval_mask` and `mode` (use `fill`, `fill_mask` and `border_mode`).
+    - boolean or fractional offsets, reversed ranges and offsets outside `-2**63 <= offset < 2**63 - 1`.
+
+    Use the Albumentations backend for those combinations. Training with `model.train()` runs a `translate_px` entry on the CPU before the resize and also accepts `rotate`, `scale` and `shear` with it; `rotate` in a Kornia `Affine` turns the opposite way to the Albumentations backend.
+
 - **Padded batches on Kornia:** Either `square_resize_div_64=False` or `multi_scale="per-sample"` collates images of different sizes into a padded canvas. The GPU path normalizes targets by that canvas, which is wrong for smaller images, so setup raises `ValueError`. Use `square_resize_div_64=True` with `multi_scale="per-batch"` or `"off"`, or `augmentation_backend="torchvision"` or `"albumentations"`.
+
 - **CPU-bound custom configs:** More transforms means slower data loading
+
 - **Use `num_workers`:** Parallelize augmentation across data loader workers
+
 - **Monitor training mAP vs validation mAP:** With strong augmentations it's normal for training mAP to be lower — validation uses original images while training uses augmented (harder) ones
 
 ## Troubleshooting

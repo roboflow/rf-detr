@@ -37,18 +37,15 @@ import torch
 import torch.distributed as dist
 from pytorch_lightning import Callback, LightningModule, Trainer
 
-from rfdetr.config import (
-    ModelConfig,
-    MultiScale,
-    TrainConfig,
+from rfdetr._config_resolve import (
     _cuda_bf16_supported_on_devices,
     _cuda_native_bf16_on_devices,
     _cuda_training_device_indices,
-    _resolve_amp_dtype,
 )
+from rfdetr.config import ModelConfig, MultiScale, TrainConfig, _resolve_amp_dtype
 from rfdetr.datasets.coco import compute_multi_scale_scales
 from rfdetr.models import build_criterion_from_config
-from rfdetr.training.module_model import _is_builtin_fused_adamw
+from rfdetr.training._optimizer_factory import _is_builtin_fused_adamw
 from rfdetr.training.trainer import _accelerator_resolves_to_xla
 from rfdetr.utilities.distributed import _launcher_local_rank
 from rfdetr.utilities.logger import get_logger
@@ -163,10 +160,10 @@ def _make_synthetic_batch(
 def _is_adamw_shaped(optimizer_cfg: object) -> bool:
     """Return whether a configured optimizer allocates the same per-parameter state as ``torch.optim.AdamW``.
 
-    Deliberately broader than ``module_model._is_builtin_fused_adamw``, which answers a different question (does this
-    config select RF-DETR's managed fused-kernel path?) and must stay narrow. For a memory estimate the only thing that
-    matters is whether the real optimizer keeps ``exp_avg``/``exp_avg_sq`` per parameter, which a dotted path importing
-    ``torch.optim.AdamW`` does just as much as the built-in ``"adamw"`` short name.
+    Deliberately broader than ``_optimizer_factory._is_builtin_fused_adamw``, which answers a different question (does
+    this config select RF-DETR's managed fused-kernel path?) and must stay narrow. For a memory estimate the only
+    thing that matters is whether the real optimizer keeps ``exp_avg``/``exp_avg_sq`` per parameter, which a dotted
+    path importing ``torch.optim.AdamW`` does just as much as the built-in ``"adamw"`` short name.
 
     Args:
         optimizer_cfg: The ``TrainConfig.optimizer`` value; a callable's state layout is unknowable here, so it
@@ -216,7 +213,7 @@ def _build_shadow_optimizer(
     parameters that real training never holds. On the non-fused path (amp off, fp16, or
     ``fused_optimizer=False``) there is a second, transient divergence: the shadow optimizer steps a
     single parameter group, so ``_foreach_sqrt`` builds one whole-model-sized temporary, where real
-    training's per-layer-group parameter dicts (``get_param_dict``, ``module_model.py``) keep that
+    training's per-layer-group parameter dicts (``get_param_dict``, ``_module_optim.py``) keep that
     temporary per-group. Both make the probe stricter than the run it sizes rather than more
     permissive, and the transient one does not arise at all whenever the probe runs fused -- the
     common bf16-on-CUDA default.
@@ -231,9 +228,9 @@ def _build_shadow_optimizer(
             kwargs are AdamW-specific and would raise for a different optimizer class. Keys given here override
             ``lr``/``weight_decay``/``fused`` below: on the dotted-path config (``"torch.optim.AdamW"``)
             ``configure_optimizers`` builds the real optimizer from this dict alone, injecting no lr or
-            weight_decay of its own (``module_model.py``), so this dict is where that run's real values live.
+            weight_decay of its own (``_module_optim.py``), so this dict is where that run's real values live.
         fused: Whether to build a fused AdamW, matching ``RFDETRModelModule._use_fused_optimizer`` for the real
-            optimizer (``module_model.py``). The fused and foreach/single-tensor implementations differ in
+            optimizer (``_module_optim.py``). The fused and foreach/single-tensor implementations differ in
             step-time temporary memory, so leaving this unset (``None``, torch's own default selection) can
             make the probe's memory profile diverge from the real optimizer's -- in either direction.
 
@@ -754,7 +751,7 @@ def resolve_auto_batch_config(
     # never being eligible for the managed fused path.
     is_adamw_shaped = _is_adamw_shaped(optimizer_cfg)
     if is_adamw_shaped:
-        # Same kwargs configure_optimizers passes to the real AdamW (module_model.py); forwarding
+        # Same kwargs configure_optimizers passes to the real AdamW (_module_optim.py); forwarding
         # them here matters because some (e.g. amsgrad=True) add a third per-parameter state buffer
         # that the shadow optimizer would otherwise silently miss.
         shadow_optimizer_kwargs = getattr(train_config, "optimizer_kwargs", {})
@@ -790,7 +787,7 @@ def resolve_auto_batch_config(
     else:
         probe_autocast_dtype = None
 
-    # Mirrors RFDETRModelModule._use_fused_optimizer (module_model.py), which build_trainer's
+    # Mirrors RFDETRModelModule._use_fused_optimizer (_module_optim.py), which build_trainer's
     # real AdamW reads at construction time -- but that Lightning module doesn't exist yet at
     # probe time, so re-derive its two conditions instead of calling it directly: (1) the
     # built-in "adamw" path, which is _is_builtin_fused_adamw's own narrow question and stays on
@@ -903,7 +900,7 @@ class _DistributedAutoBatch(Callback):
         if stage != "fit" or config.batch_size != "auto":
             return
 
-        from rfdetr.detr import _save_dataset_grids, _save_training_config
+        from rfdetr.detr._training import _save_dataset_grids, _save_training_config
 
         device = trainer.strategy.root_device
         if device.type != "cuda" or not dist.is_initialized() or trainer.world_size < 2:

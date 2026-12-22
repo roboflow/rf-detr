@@ -327,6 +327,7 @@ docs = [
     "mkdocs-jupyter>=0.24.3",
     "mkdocs-git-committers-plugin-2>=2.4.1",
     "mkdocs-git-revision-date-localized-plugin>=1.2.4",
+    "packaging",  # imported by docs/hooks/package_version.py to read the torch and torchvision requirements
 ]
 
 [project.urls]

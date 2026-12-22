@@ -26,7 +26,9 @@ The configuration with the lowest end-to-end latency for each size on a Colab x8
 |  XLarge (XL) △  |       1177.53 (2183.39)       | 1379.60 (1527.71) | **933.85 (1037.51)**  |         —         |  1245.84 (1656.02)  |  1288.71 (1708.34)  |  1135.08 (1730.73)  |
 | 2XLarge (2XL) △ |       1662.25 (2719.25)       | 1823.72 (1968.23) | **1333.04 (1493.49)** |         —         |  1893.48 (2653.58)  |  2053.03 (2612.76)  |  1626.12 (2354.66)  |
 
-Cells are median ms (95th percentile), lower is better. Bold marks the fastest median of each row and every median within 5% of it, and those are tied. [How the numbers were measured](index.md). Atto, Femto and Pico have no INT8 cell, and ONNX compact exists only for them. Their row is from a different run than the other sizes, see [How the numbers were measured](#configurations-and-runs). Run on an AMD EPYC 7B12 with 8 logical cores, `rfdetr` 1.13.0.dev0 (commit `add6c3e4`), `rfdetr_plus` 1.3.0, PyTorch 2.14.1 (CPU build), ONNX Runtime 1.32.0, OpenVINO 2026.4.1 and NNCF 3.4.0, from 2026-11-22 21:41 to 2026-11-23 03:47 UTC. The Atto, Femto and Pico rows were run on 2026-12-07 on the same CPU type, with `rfdetr` 1.13.0 (commit `b8d29ddc`), `rfdetr_plus` 1.3.1 and the same PyTorch and runtime versions.
+Cells are median ms (95th percentile), lower is better. Bold marks the fastest median of each row and every median within 5% of it, and those are tied. [How the numbers were measured](index.md). Atto, Femto and Pico have no INT8 cell, and ONNX compact exists only for them. Their row is from a different run than the other sizes, see [How the numbers were measured](#configurations-and-runs).
+
+Run on an AMD EPYC 7B12 with 8 logical cores, `rfdetr` 1.13.0.dev0 (commit `add6c3e4`), `rfdetr_plus` 1.3.0, PyTorch 2.14.1 (CPU build), ONNX Runtime 1.32.0, OpenVINO 2026.4.1 and NNCF 3.4.0, from 2026-11-22 21:41 to 2026-11-23 03:47 UTC. The Atto, Femto and Pico rows were run on 2026-12-07 on the same CPU type, with `rfdetr` 1.13.0 (commit `b8d29ddc`), `rfdetr_plus` 1.3.1 and the same PyTorch and runtime versions.
 
 - Atto, Femto and Pico have no single fastest configuration. On Atto, TorchScript FP32 and ONNX compact are tied. On Femto and Pico, OpenVINO FP32 and FP16 are tied. Medium is a four-way tie.
 - ONNX compact takes 22% to 25% less time than ONNX FP32 on all three sizes. It does not beat TorchScript FP32 on any of them, and on Femto and Pico it takes 28% and 20% more time than OpenVINO FP32. With `rfdetr_plus` 1.3.0, whose `export_cpu_onnx()` output 1.3.1 does not change, it scored 30.35, 37.45 and 41.45 AP on all 5000 val2017 images, 0.32, 0.16 and 0.21 below PyTorch FP32 on the same CPU.
@@ -73,8 +75,25 @@ ONNX INT8 is fastest (738.26 ms, p95 848.24). OpenVINO INT8 (775.78 ms) is 5.1% 
 
 ## Configurations and Runs
 
-- **Configurations:** PyTorch TorchScript in FP32 (`model.inference()` with `compile_backend="torchscript"`), ONNX Runtime in FP32 and INT8, the compact CPU ONNX export of `rfdetr_plus` 1.3 (`export_cpu_onnx`, for Atto, Femto and Pico only) and OpenVINO in FP32, FP16 and INT8 (the FP16 IR stores its weights in FP16 and still computes in FP32), all loaded by `RFDETRInference` on the CPU. The cookbook uses `export_cpu_onnx` for compact ONNX and `RFDETR.export` for the other ONNX and OpenVINO artifacts. Every runtime is asked for all 8 logical cores: PyTorch through `torch.set_num_threads`, ONNX Runtime and OpenVINO through the `num_threads` runtime option, with OpenVINO hyper-threading enabled. The INT8 artifacts are calibrated on 128 train2017 images. The cookbook skips static ONNX and OpenVINO INT8 for Atto, Femto and Pico because their accuracy in those configurations has not been measured.
-- **Run:** a Colab x86 host with an AMD EPYC 7B12 and 8 logical cores, with the versions in the [table below](#package-versions). Nano to 2XLarge, every segmentation size and keypoints were timed in one continuous run of the cookbook from 2026-11-22 21:41 to 2026-11-23 03:47 UTC, with `rfdetr` at commit `add6c3e496b4b9546ceee25183aba802f2ed629a`, which keeps the attention-value multiply of the ONNX INT8 export in float. Atto, Femto and Pico were timed on 2026-12-07 with `rfdetr` at commit `b8d29ddcd5b4b90aa4ce0023dd7fdfd971aafc30` and `rfdetr_plus` 1.3.1, every configuration of the three sizes, the compact ONNX export included, in one session. Three sessions on the same host type on 2026-11-20 gave different absolute times (PyTorch TorchScript FP32 on Pico: 135, 98 and 106 ms), so compare configurations within a session, not across sessions. The host is shared, and the 95th percentile reaches 2.68 times the median in the worst cell (TorchScript FP32 on detection Medium).
+- **Configurations:** all loaded by `RFDETRInference` on the CPU.
+
+    - PyTorch TorchScript in FP32 (`model.inference()` with `compile_backend="torchscript"`).
+    - ONNX Runtime in FP32 and INT8.
+    - The compact CPU ONNX export of `rfdetr_plus` 1.3 (`export_cpu_onnx`, for Atto, Femto and Pico only).
+    - OpenVINO in FP32, FP16 and INT8 (the FP16 IR stores its weights in FP16 and still computes in FP32).
+
+    The cookbook uses `export_cpu_onnx` for compact ONNX and `RFDETR.export` for the other ONNX and OpenVINO artifacts.
+
+    Every runtime is asked for all 8 logical cores:
+
+    - PyTorch through `torch.set_num_threads`.
+    - ONNX Runtime and OpenVINO through the `num_threads` runtime option, with OpenVINO hyper-threading enabled.
+
+    The INT8 artifacts are calibrated on 128 train2017 images. The cookbook skips static ONNX and OpenVINO INT8 for Atto, Femto and Pico because their accuracy in those configurations has not been measured.
+
+- **Run:** a Colab x86 host with an AMD EPYC 7B12 and 8 logical cores, with the versions in the [table below](#package-versions). Nano to 2XLarge, every segmentation size and keypoints were timed in one continuous run of the cookbook from 2026-11-22 21:41 to 2026-11-23 03:47 UTC, with `rfdetr` at commit `add6c3e496b4b9546ceee25183aba802f2ed629a`, which keeps the attention-value multiply of the ONNX INT8 export in float.
+
+    Atto, Femto and Pico were timed on 2026-12-07 with `rfdetr` at commit `b8d29ddcd5b4b90aa4ce0023dd7fdfd971aafc30` and `rfdetr_plus` 1.3.1, every configuration of the three sizes, the compact ONNX export included, in one session. Three sessions on the same host type on 2026-11-20 gave different absolute times (PyTorch TorchScript FP32 on Pico: 135, 98 and 106 ms), so compare configurations within a session, not across sessions. The host is shared, and the 95th percentile reaches 2.68 times the median in the worst cell (TorchScript FP32 on detection Medium).
 
 ## Package Versions
 

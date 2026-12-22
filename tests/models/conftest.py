@@ -96,6 +96,7 @@ def forced_eager_cuda_gate(monkeypatch: pytest.MonkeyPatch) -> None:
         <pytest_fixture(<function forced_eager_cuda_gate at 0x...>)>
     """
     monkeypatch.setattr("rfdetr.models.transformer._eager_cuda", lambda tensor: True)
+    monkeypatch.setattr("rfdetr.models._transformer_ops._eager_cuda", lambda tensor: True)
     monkeypatch.setattr("rfdetr.models.transformer._cuda_autocast_dtype", lambda: torch.bfloat16)
 
 

@@ -26,12 +26,11 @@ import pytest
 import torch
 from PIL import Image
 
+from rfdetr.datasets._coco_transforms import _build_albumentations_pipeline, _build_torchvision_pipeline
 from rfdetr.datasets._keypoint_schema import infer_coco_keypoint_schema
 from rfdetr.datasets.coco import (
     CocoDetection,
     ConvertCoco,
-    _build_albumentations_pipeline,
-    _build_torchvision_pipeline,
     annotated_category_ids,
     build_coco,
     build_roboflow_from_coco,
@@ -1023,7 +1022,7 @@ class TestScaleJitter:
     )
     def test_transform_factories_forward_scale_jitter(self, mocker, factory, scale_jitter, expected):
         """Both transform factories pass scale_jitter through to the torchvision-native resize pipeline unchanged."""
-        mock_build = mocker.patch("rfdetr.datasets.coco._build_train_resize_transforms")
+        mock_build = mocker.patch("rfdetr.datasets._coco_transforms._build_train_resize_transforms")
 
         factory("train", 640, scale_jitter=scale_jitter)
 
@@ -1031,7 +1030,7 @@ class TestScaleJitter:
 
     def test_empty_aug_config_no_longer_affects_crop_branch(self, mocker):
         """aug_config={} disables the augmentation stack only — crop branch stays on by default."""
-        mock_build = mocker.patch("rfdetr.datasets.coco._build_train_resize_transforms")
+        mock_build = mocker.patch("rfdetr.datasets._coco_transforms._build_train_resize_transforms")
 
         make_coco_transforms("train", 640, aug_config={})
 
@@ -1046,8 +1045,10 @@ class TestScaleJitter:
     )
     def test_non_empty_aug_config_forwards_scale_jitter_to_albumentations(self, mocker, scale_jitter, expected):
         """Non-empty aug_config routes to the Albumentations resize config with scale_jitter forwarded."""
-        mock_build = mocker.patch("rfdetr.datasets.coco._build_train_resize_config", return_value=[])
-        mocker.patch("rfdetr.datasets.coco.AlbumentationsWrapper.from_config", return_value=mocker.MagicMock())
+        mock_build = mocker.patch("rfdetr.datasets._coco_transforms._build_train_resize_config", return_value=[])
+        mocker.patch(
+            "rfdetr.datasets._coco_transforms.AlbumentationsWrapper.from_config", return_value=mocker.MagicMock()
+        )
 
         make_coco_transforms("train", 640, aug_config={"HorizontalFlip": {"p": 0.5}}, scale_jitter=scale_jitter)
 
@@ -1277,6 +1278,17 @@ class TestCocoRecordIds:
         _write_roboflow_hierarchy_split(tmp_path / "valid", [1])
 
         with pytest.raises(ValueError, match="Duplicate ID 1 in COCO annotations.*train"):
+            build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
+
+    def test_val_rejects_orphan_train_annotation_preserving_group(self, tmp_path: Path) -> None:
+        """A train annotation of no image cannot make standalone validation keep the root and shift every label."""
+        train_file = _write_roboflow_hierarchy_split(tmp_path / "train", [0, 1])
+        data = json.loads(train_file.read_text(encoding="utf-8"))
+        data["annotations"][0]["image_id"] = 99
+        train_file.write_text(json.dumps(data), encoding="utf-8")
+        _write_roboflow_hierarchy_split(tmp_path / "valid", [1])
+
+        with pytest.raises(ValueError, match="annotation image_id 99 matches no image"):
             build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
 
     def test_val_rejects_duplicate_train_id_before_mapping_fallback(self, tmp_path: Path) -> None:

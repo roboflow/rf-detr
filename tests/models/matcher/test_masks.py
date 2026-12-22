@@ -16,6 +16,7 @@ from pytest_mock import MockerFixture
 from rfdetr.models import matcher as matcher_module
 from rfdetr.models.heads.segmentation import SegmentationHead
 from rfdetr.models.matcher import HungarianMatcher
+from rfdetr.utilities.tensors import make_collate_fn
 from tests._markers import _cuda_marks, _requires_cpu_inductor, _requires_cuda
 from tests.models.matcher.helpers import (
     _assert_assignment_lengths,
@@ -536,6 +537,37 @@ class TestMasksHybridDeviceRouting:
         HungarianMatcher()(outputs, targets)
 
         assert calls == []
+
+
+class TestCollatedMixedHeightBatch:
+    """A segmentation batch collated from images of different heights reaches the matcher with stackable masks."""
+
+    def test_matcher_runs_on_collated_mixed_height_batch(self) -> None:
+        """Matching a collated batch of a 585-row and a 429-row image assigns each target a query instead of raising.
+
+        Regression test for #1893: aspect-preserving resize (``square_resize_div_64=False``) keeps each image's own
+        height, and the matcher concatenates every target mask of the batch.
+        """
+        batch = []
+        for label, height in enumerate((585, 429)):
+            target = {
+                "labels": torch.tensor([label]),
+                "boxes": torch.tensor([[0.5, 0.5, 0.4, 0.4]]),
+                "masks": torch.ones((1, height, 312), dtype=torch.bool),
+            }
+            batch.append((torch.zeros((3, height, 312)), target))
+        samples, targets = make_collate_fn(block_size=12)(batch)
+        canvas_height, canvas_width = samples.tensors.shape[-2:]
+        torch.manual_seed(0)
+        outputs = {
+            "pred_logits": torch.randn(2, 4, 3),
+            "pred_boxes": torch.rand(2, 4, 4) * 0.4 + 0.3,
+            "pred_masks": torch.randn(2, 4, canvas_height // 4, canvas_width // 4),
+        }
+
+        indices = HungarianMatcher()(outputs, list(targets))
+
+        assert [len(target_indices) for _, target_indices in indices] == [1, 1]
 
 
 class TestCompiledL1Matching:

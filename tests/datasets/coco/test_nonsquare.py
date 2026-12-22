@@ -13,10 +13,9 @@ import torch
 from PIL import Image
 
 from rfdetr.datasets import _torchvision
+from rfdetr.datasets._coco_transforms import _build_train_resize_config, _random_sized_crop_config
 from rfdetr.datasets._torchvision import RandomSizedCrop
 from rfdetr.datasets.coco import (
-    _build_train_resize_config,
-    _random_sized_crop_config,
     compute_multi_scale_scales,
     draft_size_for_transforms,
     make_coco_transforms,
@@ -307,7 +306,7 @@ class TestNonSquareTransforms:
 
     @pytest.mark.parametrize("aug_config", _BACKENDS)
     def test_multi_scale_square_div_64_draws_from_pair_scales(self, aug_config: Any) -> None:
-        """Multi-scale training draws each output size from the pair scales."""
+        """Multi-scale training draws each output size from the pair scales, and more than one of them."""
         transforms = _build(
             make_coco_transforms_square_div_64,
             "train",
@@ -318,9 +317,12 @@ class TestNonSquareTransforms:
             aug_config=aug_config,
         )
         scales = set(compute_multi_scale_scales((128, 192), patch_size=16, num_windows=2))
-        for _ in range(8):
-            image, _ = transforms(*_sample())
-            assert tuple(image.shape[-2:]) in scales
+
+        shapes = {tuple(transforms(*_sample())[0].shape[-2:]) for _ in range(40)}
+
+        # The base (128, 192) is one of the scales, so a single shape would also pass if multi_scale were ignored.
+        assert shapes <= scales
+        assert len(shapes) > 1
 
     @pytest.mark.parametrize("aug_config", _BACKENDS)
     @pytest.mark.parametrize("image_set", ["train", "val", "test"])

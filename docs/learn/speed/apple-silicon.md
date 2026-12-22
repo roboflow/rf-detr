@@ -24,7 +24,9 @@ The configuration with the lowest end-to-end latency for each size on an Apple M
 |  XLarge (XL) △  |        39.51 (40.97)         |        37.11 (38.21)         |         36.30 (37.01)         |        37.61 (39.18)         |        91.57 (93.70)         | 38.39 (42.35)<br>35.75–43.13 | **33.33 (36.27)**<br>30.87–33.60 |
 | 2XLarge (2XL) △ | 53.63 (60.19)<br>51.06–60.36 | 49.66 (50.84)<br>46.73–50.24 |         47.57 (49.02)         | 49.66 (54.85)<br>48.27–52.12 |       125.76 (129.61)        | 48.44 (52.44)<br>47.70–53.09 | **41.47 (41.99)**<br>41.37–44.80 |
 
-Cells are median ms (95th percentile) over three runs, lower is better. A second line gives the lowest and highest median of the three runs, shown where they differ by more than 5%. Bold marks a configuration within 5% of the fastest median of its row in every run. [How the numbers were measured](#configurations-and-runs). Run on an Apple M4 Max (16-core CPU, 40-core GPU) with macOS 27.2.1, `rfdetr` 1.13.0 with the FP16 CoreML fix released in 1.13.1, `rfdetr_plus` 1.3.1, PyTorch 2.14.0 and coremltools 9.0, from 2026-12-08 19:49 to 2026-12-09 02:17 UTC.
+Cells are median ms (95th percentile) over three runs, lower is better. A second line gives the lowest and highest median of the three runs, shown where they differ by more than 5%. Bold marks a configuration within 5% of the fastest median of its row in every run. [How the numbers were measured](#configurations-and-runs).
+
+Run on an Apple M4 Max (16-core CPU, 40-core GPU) with macOS 27.2.1, `rfdetr` 1.13.0 with the FP16 CoreML fix released in 1.13.1, `rfdetr_plus` 1.3.1, PyTorch 2.14.0 and coremltools 9.0, from 2026-12-08 19:49 to 2026-12-09 02:17 UTC.
 
 - From Small to 2XLarge, CoreML GPU FP16 is the only bold cell.
 - Atto and Femto are fastest with CoreML FP16 under the default compute units (3.19 and 6.09 ms), but that setting lost 0.6 AP on Atto and 0.1 AP on Femto against PyTorch FP32. With `device="cpu_and_gpu"` the same FP16 package stayed within 0.02 AP (see the [CoreML export page](../../exports/coreml.md)).
@@ -72,11 +74,24 @@ CoreML GPU FP16 is fastest (21.64 ms). The next fastest, CoreML GPU FP32, takes 
 
 ## Configurations and Runs
 
-- **Configurations:** PyTorch with inductor in FP32 and FP16, PyTorch with TorchScript in FP16, and CoreML in FP32 and FP16 with two sets of compute units. PyTorch TorchScript is the traced model that `model.inference()` builds with `compile_backend="torchscript"`. CoreML uses the default `device="auto"`, which lets Core ML plan work on the Neural Engine, and CoreML GPU loads the same package with `device="cpu_and_gpu"`. No INT8 configuration is measured on Apple Silicon, because the Core ML export has no INT8 option.
+- **Configurations:** PyTorch with inductor in FP32 and FP16, PyTorch with TorchScript in FP16, and CoreML in FP32 and FP16 with two sets of compute units.
+
+    - PyTorch TorchScript is the traced model that `model.inference()` builds with `compile_backend="torchscript"`.
+    - CoreML uses the default `device="auto"`, which lets Core ML plan work on the Neural Engine.
+    - CoreML GPU loads the same package with `device="cpu_and_gpu"`.
+
+    No INT8 configuration is measured on Apple Silicon, because the Core ML export has no INT8 option.
+
 - **Runs:** Apple M4 Max (16-core CPU, 40-core GPU), macOS 27.2.1 (build 26B131), Python 3.13, three runs of the cookbook for all 16 models on 2026-12-08 and 2026-12-09 UTC, with `rfdetr` 1.13.0 plus the fix that loads FP16 CoreML Femto and Pico (released in 1.13.1), from a local commit that is not on `develop` and whose `src` is identical to that of commit `70fab4cc`, and the versions in the [table below](#package-versions). The result rows do not record the commit.
-- **Load:** each model ran in its own notebook process. It started after three checks, 20 seconds apart, found AC power, High Power mode, a one-minute load average under 6, no other process above one CPU core and the GPU at most 25% busy. A model was timed again when, during its timing, the median load was above 8, another process was above one core in more than 25% of the samples, or High Power mode was lost. Six model timings were repeated for this reason, and one because a package installation overlapped it.
+
+- **Load:** each model ran in its own notebook process. It started after three checks, 20 seconds apart, found AC power, High Power mode, a one-minute load average under 6, no other process above one CPU core and the GPU at most 25% busy.
+
+    A model was timed again when, during its timing, the median load was above 8, another process was above one core in more than 25% of the samples, or High Power mode was lost. Six model timings were repeated for this reason, and one because a package installation overlapped it.
+
 - **Cells:** each is the median of the three run medians, with the median of the three 95th percentiles. The cookbook produces one run at a time. The per-run rows behind these cells, and behind the two-run means on the export pages, are not published.
+
 - **Spread:** 48 of the 112 cells, in 12 of the 16 models, differ by more than 5% between runs and show their range. The largest differences are on Femto and Pico (up to 60% of the middle value), also in timings that passed the load checks. The cause is not established.
+
 - **Inductor:** PyTorch inductor predictors are built by `model.inference()`, which holds Dynamo's recompile limit above the default of 8 and compiles with `dynamic=False`. Without that, inductor predictors built after the eighth in one process run several times slower or fail to compile, as the [FAQ](../../faq.md#why-is-an-inductor-predictor-slower-after-i-built-several-models-in-one-process) explains.
 
 ## Package Versions
