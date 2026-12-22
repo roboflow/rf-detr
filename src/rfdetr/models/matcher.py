@@ -1164,8 +1164,8 @@ def build_matcher(args: Any) -> HungarianMatcher:
         return HungarianMatcher(**common_kwargs)
 
 
-def _check_captured_assignment_offsets(problems: int, queries: int, capacity: int, block: int) -> None:
-    """Refuse a captured assignment batch whose memory offsets do not fit 32-bit integers.
+def _check_captured_assignment_offsets(problems: int, queries: int, capacity: int) -> int:
+    """Return the captured matcher block size after checking its 32-bit offsets.
 
     The Triton kernel of the captured training step (``rfdetr.models._captured_assignment_triton``) runs one program
     per ``(image, group)`` problem and forms its offsets as 32-bit integers: the program index times
@@ -1178,7 +1178,9 @@ def _check_captured_assignment_offsets(problems: int, queries: int, capacity: in
         problems: Number of independently solved problems, the batch size times the number of query groups.
         queries: Queries per group.
         capacity: Padded target slots per image.
-        block: Lanes per program, the power of two the kernel launch rounds ``max(queries, capacity)`` up to.
+
+    Returns:
+        The number of lanes per program, rounded up from the larger assignment dimension to a power of two.
 
     Raises:
         ValueError: If the largest offset the kernel forms is above ``2**31 - 1``.
@@ -1186,12 +1188,14 @@ def _check_captured_assignment_offsets(problems: int, queries: int, capacity: in
     Examples:
         One more 1024 x 1024 problem than fits:
 
-        >>> _check_captured_assignment_offsets(2048, 1024, 1024, 1024)
-        >>> _check_captured_assignment_offsets(2049, 1024, 1024, 1024)  # doctest: +ELLIPSIS
+        >>> _check_captured_assignment_offsets(2048, 1024, 1024)
+        1024
+        >>> _check_captured_assignment_offsets(2049, 1024, 1024)  # doctest: +ELLIPSIS
         Traceback (most recent call last):
         ...
         ValueError: Captured Hungarian assignment would form memory offset 2148532223, above ...
     """
+    block = 1 << (max(queries, capacity) - 1).bit_length()
     last_problem = problems - 1
     # The search runs over the shorter dimension, but both cost expressions use the full lane range.
     last_row = min(queries, capacity) - 1
@@ -1208,3 +1212,4 @@ def _check_captured_assignment_offsets(problems: int, queries: int, capacity: in
             f"limit {offset_limit}, for {problems} problems of {queries} queries and {capacity} target slots. "
             "Use a smaller batch or fewer targets per image, or train with full_step_cuda_graph=False."
         )
+    return block
