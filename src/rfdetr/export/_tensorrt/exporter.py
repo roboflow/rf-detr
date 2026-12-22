@@ -1258,7 +1258,8 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
             gpu=gpu_facts(),
         )
         try:
-            sidecar = write_engine_metadata(engine_path, document)
+            # The check before the build cannot see a file that appears while it runs; the writer repeats it.
+            sidecar = write_engine_metadata(engine_path, document, replace_foreign=False)
         except OSError as error:
             # strerror rather than str(error): the error raised below prints its own errno and file names around this.
             reason = error.strerror or str(error)

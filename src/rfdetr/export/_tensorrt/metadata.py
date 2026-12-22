@@ -343,7 +343,9 @@ def _follow_engine_permissions(descriptor: int, engine_path: str | os.PathLike[s
         )
 
 
-def write_engine_metadata(engine_path: str | os.PathLike[str], document: dict[str, Any]) -> Path:
+def write_engine_metadata(
+    engine_path: str | os.PathLike[str], document: dict[str, Any], *, replace_foreign: bool = True
+) -> Path:
     """Write *document* as the sidecar of *engine_path*, replacing any previous one atomically.
 
     The file is written to a temporary name in the same directory and swapped in with :func:`os.replace`, so a reader
@@ -354,9 +356,17 @@ def write_engine_metadata(engine_path: str | os.PathLike[str], document: dict[st
     member of), the file keeps the mode the umask gives a new file and a warning names it: the description is worth
     more than its permissions.
 
+    With ``replace_foreign=False`` the swap is refused when the path holds anything but a description carrying the
+    ``producer`` marker (:func:`is_rfdetr_description`), checked again immediately before :func:`os.replace`. The
+    exporter checks earlier, before a build that can take minutes, but a file of the user's own can appear while the
+    engine builds, and that earlier answer would no longer hold. A file created in the instant between this check and
+    the swap is still replaced: :func:`os.replace` has no "only if unchanged" form.
+
     Args:
         engine_path: Path of the ``.trt`` engine.
         document: The document to write.
+        replace_foreign: Whether a file that is not an RF-DETR description may be replaced. ``True`` replaces whatever
+            is there; ``False`` raises instead and leaves it as it was.
 
     Returns:
         The sidecar's path.
@@ -364,7 +374,20 @@ def write_engine_metadata(engine_path: str | os.PathLike[str], document: dict[st
     Raises:
         ValueError: If *document* holds ``NaN`` or ``Infinity``.
         TypeError: If *document* holds a value JSON cannot encode.
+        FileExistsError: If ``replace_foreign`` is ``False`` and the path holds something that is not an RF-DETR
+            description, a directory or a dangling link included; the file is kept.
         OSError: If the file cannot be written; the previous sidecar, if any, is kept.
+
+    Examples:
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as folder:
+        ...     engine = Path(folder, "model.trt")
+        ...     _ = Path(folder, "model.json").write_text('{"labels": ["cat"]}')
+        ...     try:
+        ...         write_engine_metadata(engine, {"schema_version": 1}, replace_foreign=False)
+        ...     except FileExistsError:
+        ...         print("kept")
+        kept
     """
     target = sidecar_path(engine_path)
     # Keys stay in the document's order, which starts with ``schema_version``.
@@ -378,6 +401,11 @@ def write_engine_metadata(engine_path: str | os.PathLike[str], document: dict[st
             # a mode wider than the engine's.
             _follow_engine_permissions(stream.fileno(), engine_path, target)
             stream.write(text + "\n")
+        if not replace_foreign and os.path.lexists(target) and not is_rfdetr_description(target):
+            raise FileExistsError(
+                f'{target} appeared without the "producer": "rfdetr-tensorrt-export" marker while the engine was '
+                "built, so it is kept and was not replaced with the engine's description."
+            )
         os.replace(temporary, target)
     # ``BaseException``, not ``Exception``: an interrupt in the middle of the write must not leave the temporary file.
     except BaseException:

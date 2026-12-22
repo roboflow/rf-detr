@@ -16,6 +16,14 @@ You can apply all changes in one go; working through sections one release at a t
 
 ## Unreleased
 
+### PyTorch 2.5.0 and TorchVision 0.20.0 are the new minimum
+
+`rfdetr` now requires `torch>=2.5.0` and `torchvision>=0.20.0`, up from `torch>=2.2.0` and `torchvision>=0.17.0`. An environment on PyTorch 2.2 to 2.4 must upgrade both packages before it can install this release. PyTorch published no wheel above 2.2.2 for Intel macOS, so on macOS a standard PyPI install needs an Apple silicon Python interpreter; an Intel Mac stays on `rfdetr` 1.13.x.
+
+### TensorRT descriptions from 1.12 and 1.13 are not replaced
+
+With `trt_metadata=True`, a TensorRT export replaces `<engine>.json` only when it carries `"producer": "rfdetr-tensorrt-export"`. A description written by 1.12 or 1.13 has no such key, so exporting over one raises `FileExistsError` before the build. Rename or remove the file, or choose another `output_name`. Loading an engine with one of those descriptions beside it is unchanged.
+
 ### Test-time augmentation fusion needs `supervision>=0.34.0`
 
 `rfdetr` now requires `supervision>=0.34.0`, up from 0.29.0. That release needs `pyDeprecate>=0.14`. If another package pins either one lower, upgrade it together with `rfdetr` when it has a release that accepts these versions. `inference` 1.10.1 and its `inference-cpu`, `inference-gpu` and `inference-core` packages require `supervision<0.31.0`, so they cannot be installed in the same environment as this release. Keep the two in separate environments, or stay on `rfdetr` 1.13.x until an `inference` release accepts `supervision` 0.34.

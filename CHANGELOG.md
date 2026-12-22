@@ -29,6 +29,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The minimum supported Python is now 3.11; `requires-python` is `>=3.11` and Python 3.10 is no longer tested. The `tomli` backport is no longer a dependency of the `tests` and `docs` groups, and `onnxruntime` is no longer capped below 1.24 for older interpreters.
 
+- `rfdetr` now requires `torch>=2.5.0` and `torchvision>=0.20.0`, up from `torch>=2.2.0` and `torchvision>=0.17.0`. PyTorch 2.5 adds `torch.serialization.safe_globals`, which checkpoint loading uses. PyTorch published no wheel above 2.2.2 for Intel macOS, so a standard PyPI install on macOS now needs an Apple silicon Python interpreter. ([#1900](https://github.com/roboflow/rf-detr/pull/1900))
+
+- `trt_metadata=True` writes `"producer": "rfdetr-tensorrt-export"` into the TensorRT description (`<engine>.json`) and replaces only a file that carries it, checked before the build and again before the swap. A description written by rfdetr 1.12 or 1.13 has no marker, so a rebuild over one raises `FileExistsError` until you rename or remove it; `RFDETRInference` still reads those files. ([#1900](https://github.com/roboflow/rf-detr/pull/1900))
+
 - `pyDeprecate>=0.12,<0.17` is now required, so that RF-DETR can be installed beside supervision releases after 0.32.3, which need `pyDeprecate>=0.14`. If another package pins `pyDeprecate` below 0.12, upgrade it together with RF-DETR. `supervision` releases before 0.30.8 do not accept `pyDeprecate` 0.12, so an installer picks 0.30.8 or later.
 
 - When Roboflow COCO and WebDataset detection or segmentation evaluation use the training label space, the loaders warn if a shared category ID has a different name. The warning leaves labels unchanged, and evaluation splits can omit or reorder categories. Roboflow COCO falls back to split-local labels when it cannot read the training annotations.

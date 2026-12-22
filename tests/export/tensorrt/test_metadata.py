@@ -571,6 +571,32 @@ class TestWriteEngineMetadata:
 
         assert "old" not in json.loads((tmp_path / "model.json").read_text())
 
+    def test_a_file_without_the_marker_is_kept_when_foreign_files_may_not_be_replaced(self, tmp_path: Path) -> None:
+        """With ``replace_foreign=False`` a file of the user's own at the sidecar path is kept and the write refused.
+
+        No temporary file stays behind, because the refusal comes after the temporary one is written.
+        """
+        engine = tmp_path / "model.trt"
+        engine.write_bytes(b"engine")
+        foreign = tmp_path / "model.json"
+        foreign.write_text(_FOREIGN_JSON)
+
+        with pytest.raises(FileExistsError, match=r"model\.json.*marker"):
+            write_engine_metadata(engine, _metadata(), replace_foreign=False)
+
+        assert foreign.read_text() == _FOREIGN_JSON
+        assert sorted(path.name for path in tmp_path.iterdir()) == ["model.json", "model.trt"]
+
+    def test_a_description_with_the_marker_is_replaced_when_foreign_files_may_not_be(self, tmp_path: Path) -> None:
+        """A description this exporter wrote is still replaced by a rebuild, with ``replace_foreign=False``."""
+        engine = tmp_path / "model.trt"
+        engine.write_bytes(b"engine")
+        write_engine_metadata(engine, _metadata(precision="fp16"))
+
+        path = write_engine_metadata(engine, _metadata(precision="fp32"), replace_foreign=False)
+
+        assert json.loads(path.read_text())["build"]["precision"] == "fp32"
+
     @pytest.mark.parametrize(
         ("failure", "exception", "message"),
         [
@@ -1362,6 +1388,31 @@ class TestExporterWritesMetadata:
         with pytest.raises(FileExistsError):
             TensorRTExporter(TensorRTConfig(fp16=False, metadata=True))._convert(_graph())
 
+        assert foreign.read_text() == _FOREIGN_JSON
+
+    def test_a_file_that_appears_during_the_build_is_kept(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """A file of the user's own created after the pre-build check, while the engine builds, is not replaced.
+
+        The check before the build saw nothing at the path, so only the one at the swap can save the file; the export
+        then fails with an ``OSError`` that says the engine itself was built.
+        """
+        engines = _patch_build(monkeypatch, tmp_path, has_fp16_flag=True)
+        foreign = tmp_path / "m_fp32.json"
+        real_build_engine_metadata = tensorrt_export.build_engine_metadata
+
+        def build_then_let_a_foreign_file_appear(*args: object, **kwargs: object) -> dict[str, object]:
+            """Create the user's file at the moment the description is composed, which is after the build."""
+            foreign.write_text(_FOREIGN_JSON)
+            return real_build_engine_metadata(*args, **kwargs)
+
+        monkeypatch.setattr(tensorrt_export, "build_engine_metadata", build_then_let_a_foreign_file_appear)
+
+        with pytest.raises(OSError, match=r"engine was written to .*m_fp32\.trt.*m_fp32\.json"):
+            TensorRTExporter(TensorRTConfig(fp16=False, metadata=True))._convert(_graph())
+
+        assert len(engines) == 1
         assert foreign.read_text() == _FOREIGN_JSON
 
     def test_a_description_without_the_marker_is_refused_before_the_build(
