@@ -8,7 +8,7 @@ If you use [Ultralytics YOLO11](https://docs.ultralytics.com/models/yolo11/) for
 
 ## Run both models on one image
 
-In your existing YOLO environment, [install RF-DETR](install.md) and download a test photo. For a new environment, you can skip the YOLO example and run the RF-DETR code on its own.
+In your existing YOLO environment, [install RF-DETR](../install.md) and download a test photo. For a new environment, you can skip the YOLO example and run the RF-DETR code on its own.
 
 ```bash
 pip install rfdetr
@@ -56,8 +56,8 @@ If you read your own frames with OpenCV, convert each BGR frame to RGB before pa
 
 ## Reuse your dataset
 
-If you called `model.train(data="traffic/data.yaml", epochs=20)`, pass the **directory** containing `data.yaml` to RF-DETR. Keep the zero-based class IDs in your label files. Check that the training and validation paths resolve inside that directory and that the matching label directories exist. See [YOLO format](../learn/train/dataset-formats.md#yolo-format).
+If you called `model.train(data="traffic/data.yaml", epochs=20)`, pass the **directory** containing `data.yaml` to RF-DETR. Keep the zero-based class IDs in your label files. Check that the training and validation paths resolve inside that directory and that the matching label directories exist. See [YOLO format](../../learn/train/dataset-formats.md#yolo-format).
 
 --8<-- "docs/snippets/migrate-detector.md"
 
-For the licenses that cover the package and each set of weights, see [RF-DETR models](../learn/pretrained.md) and [Ultralytics licensing](https://www.ultralytics.com/license).
+For the licenses that cover the package and each set of weights, see [RF-DETR models](../../learn/pretrained.md) and [Ultralytics licensing](https://www.ultralytics.com/license).

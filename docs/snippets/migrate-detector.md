@@ -11,7 +11,7 @@ model = RFDETRSmall()
 model.train(dataset_dir="traffic", epochs=20, batch_size=2, output_dir="runs/traffic")
 ```
 
-To use the [best checkpoint](../learn/train/index.md#result-checkpoints) in a new process, load it in place of `RFDETRSmall()` in the examples below.
+To use the [best checkpoint](../../learn/train/index.md#result-checkpoints) in a new process, load it in place of `RFDETRSmall()` in the examples below.
 
 ```python
 from rfdetr import RFDETR
@@ -39,11 +39,11 @@ with closing(predictor.predict(0, stream=True, threshold=0.5)) as results:
         print(detections.data["class_name"].tolist())
 ```
 
-Replace `0` with the path to a recorded clip to compare both detectors on the same frames. [Streaming](../learn/inference/videos-and-streams.md) yields one result at a time and releases the capture when you leave the `with` block.
+Replace `0` with the path to a recorded clip to compare both detectors on the same frames. [Streaming](../../learn/inference/videos-and-streams.md) yields one result at a time and releases the capture when you leave the `with` block.
 
 ## Export and verify the replacement
 
-Build a fresh [ONNX export](../exports/basics.md). Use the RF-DETR predictor to handle preprocessing and box decoding for the exported model.
+Build a fresh [ONNX export](../../exports/basics.md). Use the RF-DETR predictor to handle preprocessing and box decoding for the exported model.
 
 ```bash
 pip install "rfdetr[onnx]"
@@ -63,4 +63,4 @@ Before you deploy, check the following on your target device.
 
 1. Run the same images through native RF-DETR and ONNX. Compare class names, box locations and scores. Include an image with no target objects.
 2. Compare both detectors on a held-out split. Tune the confidence threshold for each on validation data first. Check precision and recall for the classes your application uses.
-3. Warm up both detectors, then [measure latency](../learn/speed/index.md) on the same clip at the same batch size. Include preprocessing and box decoding. For live video, also track dropped frames and the delay from capture to result.
+3. Warm up both detectors, then [measure latency](../../learn/speed/index.md) on the same clip at the same batch size. Include preprocessing and box decoding. For live video, also track dropped frames and the delay from capture to result.
