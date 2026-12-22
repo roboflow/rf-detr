@@ -275,6 +275,7 @@ def _train_split_label_space(dataset_root: Path) -> tuple[dict[int, int] | None,
         # A filtered category can hide a duplicate, and duplicate annotations can keep a grouping category.
         # An unannotated grouping record may have no ID in the metadata used to derive this map.
         for collection, records in (
+            ("images", train_annotations.get("images", [])),
             ("categories", categories),
             ("annotations", train_annotations.get("annotations", [])),
         ):
@@ -1567,7 +1568,8 @@ def _build_torchvision_pipeline(
         resolution: Target resolution: a side length, or ``(height, width)``.
         scales: Candidate train resize scales.
         square: Whether to resize to exactly the target resolution instead of preserving the aspect ratio.
-        aug_config: ``None`` for default augmentation, ``{}`` to disable it.
+        aug_config: ``None`` for default augmentation, ``{}`` to drop the horizontal flip; the resize transforms still
+            apply.
         scale_jitter: If ``True`` (default), the training resize pipeline randomly picks between
             a direct resize (Option A) and a resize → crop → resize sequence (Option B). Set to
             ``False`` to use Option A only — no random crop.
@@ -1865,11 +1867,11 @@ def make_coco_transforms_square_div_64(
     keypoint_flip_pairs: list[int] | None = None,
     uint8_transfer: bool = False,
 ) -> Compose:
-    """Create COCO transforms with square resizing where the output size is divisible by 64.
+    """Create COCO transforms that resize every image to exactly the configured size, without keeping the aspect ratio.
 
     This function builds a torchvision-native transform pipeline for COCO images that resizes them to exactly the
-    configured square side or ``(height, width)``, without keeping the aspect ratio, for models that require spatial
-    dimensions divisible by their block size. It supports multi-scale training and optional
+    configured square side or ``(height, width)``, without keeping the aspect ratio. The configured size is used as
+    given, not rounded to a multiple of 64 or of the model's block size. It supports multi-scale training and optional
     random resizing and cropping for the training split. Non-empty custom ``aug_config`` values continue to use the
     optional Albumentations path.
 
@@ -1894,7 +1896,8 @@ def make_coco_transforms_square_div_64(
             determining valid resolutions (typically related to the model's patch embedding or stride).
         num_windows: Number of windows used by ``compute_multi_scale_scales`` to
             derive the list of candidate resolutions.
-        aug_config: ``None`` for default torchvision augmentation, ``{}`` to disable augmentation, or a non-empty
+        aug_config: ``None`` for default torchvision augmentation, ``{}`` to drop the horizontal flip (the training
+            resize still follows ``multi_scale`` and ``scale_jitter``), or a non-empty
             Albumentations augmentation config dictionary.  On the ``None`` default, ``RandomHorizontalFlip`` is
             further gated by ``keypoint_flip_pairs`` (see below).
 
