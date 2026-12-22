@@ -74,7 +74,7 @@ class TestDefaultTorchvisionTransforms:
         native default path (``aug_config=None``) has no such config object; the only actionable remedy here is
         providing ``keypoint_flip_pairs``.
         """
-        mock_logger = mocker.patch("rfdetr.datasets.coco.logger")
+        mock_logger = mocker.patch("rfdetr.datasets._coco_transforms.logger")
 
         builder("train", 640, keypoint_flip_pairs=[])
 

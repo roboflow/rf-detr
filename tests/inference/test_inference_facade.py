@@ -28,8 +28,9 @@ from supervision import Detections, KeyPoints
 
 from rfdetr import RFDETRKeypointPreview as RFDETRKeypointPreviewFromTopLevel
 from rfdetr.config import KeypointTrainConfig, RFDETRKeypointPreviewConfig, RFDETRNanoConfig
-from rfdetr.detr import RFDETR, _CUDAGraphInferenceModel, _default_compile_backend
+from rfdetr.detr import RFDETR
 from rfdetr.detr import RFDETRKeypointPreview as RFDETRKeypointPreviewFromDetr
+from rfdetr.detr._runtime import _CUDAGraphInferenceModel, _default_compile_backend
 from rfdetr.export._runtime.metadata import ExportMetadata
 from rfdetr.inference import RFDETRInference, _build_model_context
 from rfdetr.models.backbone.dinov2_with_windowed_attn import (
@@ -257,7 +258,8 @@ class TestLiveModelSource:
         fail_on_placement = Mock(side_effect=AssertionError("Reading facade properties must not place the model."))
 
         with monkeypatch.context() as property_patch:
-            property_patch.setattr("rfdetr.detr._move_model_context_to_device", fail_on_placement)
+            property_patch.setattr("rfdetr.detr._runtime._move_model_context_to_device", fail_on_placement)
+            property_patch.setattr("rfdetr.detr._core._move_model_context_to_device", fail_on_placement)
             assert facade.class_names == ["cat", "dog"]
             assert facade.runtime_info == {
                 "backend": "pytorch",
@@ -589,9 +591,10 @@ class TestFacadeContracts:
         """A typo must fail before a borrowed model changes device or executes."""
         facade = RFDETRInference(nano_model)
         placement = mocker.patch(
-            "rfdetr.detr._move_model_context_to_device",
+            "rfdetr.detr._runtime._move_model_context_to_device",
             side_effect=AssertionError("Unknown options must fail before placement."),
         )
+        mocker.patch("rfdetr.detr._core._move_model_context_to_device", new=placement)
 
         with pytest.raises(TypeError, match="unexpected keyword argument"):
             facade.predict(np.zeros((64, 64, 3), dtype=np.uint8), **{keyword: 0.9})
@@ -923,7 +926,7 @@ class TestDefaultCompileBackend:
         self, mocker: MockerFixture, device: str, codegen_installed: bool, expected: str
     ) -> None:
         """CUDA graphs on CUDA; inductor only on MPS with its code generator installed; TorchScript otherwise."""
-        mocker.patch("rfdetr.detr.is_installed", return_value=codegen_installed)
+        mocker.patch("rfdetr.detr._runtime.is_installed", return_value=codegen_installed)
 
         assert _default_compile_backend(torch.device(device)) == expected
 
@@ -938,7 +941,7 @@ class TestDefaultCompileBackend:
     def test_mps_default_compiles_with_inductor(self, mps_nano_model: RFDETRNano, mocker: MockerFixture) -> None:
         """The MPS default goes through ``torch.compile``; a TorchScript trace would bypass it."""
         compile_mock = mocker.patch.object(torch, "compile", side_effect=lambda module, **_: module)
-        mocker.patch("rfdetr.detr.is_installed", return_value=True)
+        mocker.patch("rfdetr.detr._runtime.is_installed", return_value=True)
 
         mps_nano_model.inference()
 
