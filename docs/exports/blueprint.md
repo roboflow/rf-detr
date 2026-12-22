@@ -53,7 +53,9 @@ RFDETRInference(artifact)
 - runs one forward pass, so a broken graph fails here rather than inside a third-party converter
 - moves everything to CPU, where every converter traces
 
-It returns a frozen `ExportGraph` with `model`, `input_tensors`, `input_names`, `output_names`, `dynamic_axes`, `shape`, `backbone_only`, and optional `metadata`. `RFDETR.export()` captures inference metadata from the source model with `metadata_from_model` and passes it to `prepare_export_graph` to attach. This metadata records the requested format and prediction semantics. The exporter adapts it to the final artifact's interface. Exporters that support user `notes` embed them separately.
+It returns a frozen `ExportGraph` with `model`, `input_tensors`, `input_names`, `output_names`, `dynamic_axes`, `shape`, `backbone_only`, and optional `metadata`.
+
+`RFDETR.export()` captures inference metadata from the source model with `metadata_from_model` and passes it to `prepare_export_graph` to attach. This metadata records the requested format and prediction semantics. The exporter adapts it to the final artifact's interface. Exporters that support user `notes` embed them separately.
 
 ### `registry.py` — data, not imports
 
@@ -83,9 +85,15 @@ An entry also carries the user-facing `label`, the `pip_extra` named in the miss
 - calls `_metadata_for_artifact(metadata, path)` to adapt metadata when the format changes the exported interface
 - writes metadata and logs the success line; a metadata-write failure warns while preserving the successfully converted artifact
 
-`Exporter.__init__` validates the configuration against the class's declared capabilities, and checks that `notes` serialize for a format that embeds them, so an unsupported request is refused at construction. Keep format-specific metadata behavior in the metadata hooks. Exporters that produce multiple final files or alter names, layout, or dtype override these hooks. `RFDETR.export()` then calls `check_dependencies()`, so a missing package is reported too, and `check_environment()`, for a setting the installed packages or the host cannot build (TensorRT's `trt_version_compatible` without its lean runtime, or `trt_hardware_compatibility="ampere_plus"` on a GPU older than Ampere) — all before the caller pays for a full DINOv2 forward pass.
+`Exporter.__init__` validates the configuration against the class's declared capabilities, and checks that `notes` serialize for a format that embeds them, so an unsupported request is refused at construction.
 
-`ExportMetadata` (`src/rfdetr/export/_runtime/metadata.py`) rejects fields it does not know, so any new, removed, or redefined field bumps `SCHEMA_VERSION` and the `schema_version` literal with it. `read_metadata` loads only its own schema version: for any other it raises a `ValueError` that names the `producer_version` that wrote the artifact and asks the user to upgrade rfdetr. There is no migration step between versions.
+Keep format-specific metadata behavior in the metadata hooks. Exporters that produce multiple final files or alter names, layout, or dtype override these hooks.
+
+`RFDETR.export()` then calls `check_dependencies()`, so a missing package is reported too, and `check_environment()`, for a setting the installed packages or the host cannot build (TensorRT's `trt_version_compatible` without its lean runtime, or `trt_hardware_compatibility="ampere_plus"` on a GPU older than Ampere) — all before the caller pays for a full DINOv2 forward pass.
+
+`ExportMetadata` (`src/rfdetr/export/_runtime/metadata.py`) rejects fields it does not know, so any new, removed, or redefined field bumps `SCHEMA_VERSION` and the `schema_version` literal with it.
+
+`read_metadata` loads only its own schema version: for any other it raises a `ValueError` that names the `producer_version` that wrote the artifact and asks the user to upgrade rfdetr. There is no migration step between versions.
 
 ## Adding a format
 
@@ -174,7 +182,9 @@ The capability attributes:
 | `experimental`           | Whether constructing the exporter warns that the format is work-in-progress                     |
 | `pip_extra`              | The `rfdetr[...]` extra that installs your dependencies                                         |
 
-If your format needs validation the class attributes above cannot express — an unknown precision or quantization name (TFLite, OpenVINO, CoreML, Core AI), or TensorRT's dynamic-batch optimization-profile bounds (`opt_batch_size <= max_batch_size`, both present and integer) — override `_check_capabilities`, call `super()._check_capabilities()` first, and raise `ValueError` for your own rejections (distinct from the base class's `NotImplementedError` for an unsupported class-attribute capability). Check each setting there, not where `_convert` first reads it: `_convert` runs only after the forward pass, and a two-stage format reads some settings only after its whole ONNX stage.
+If your format needs validation the class attributes above cannot express — an unknown precision or quantization name (TFLite, OpenVINO, CoreML, Core AI), or TensorRT's dynamic-batch optimization-profile bounds (`opt_batch_size <= max_batch_size`, both present and integer) — override `_check_capabilities`, call `super()._check_capabilities()` first, and raise `ValueError` for your own rejections (distinct from the base class's `NotImplementedError` for an unsupported class-attribute capability).
+
+Check each setting there, not where `_convert` first reads it: `_convert` runs only after the forward pass, and a two-stage format reads some settings only after its whole ONNX stage.
 
 Four rules for `_convert`:
 
@@ -229,9 +239,25 @@ RUNTIME_LOADERS: Mapping[str, str] = {
 }
 ```
 
-`supports_dynamic_batch`, `label` and `dynamic_batch_reason` must match your class attributes exactly. Add one callable `load_export_runtime(path, metadata, device, options)` and its dotted path to `RUNTIME_LOADERS`; the registry tests check loader coverage, resolution and that signature. Its first statement passes `options` (`RFDETRInference(runtime_options=...)`) through `_runtime_options(label, options, accepted_keys)` from `rfdetr.export._runtime.adapters`, with no accepted keys unless your session loader already takes a setting worth exposing. Add the format name to the `ExportFormat` literal in `src/rfdetr/export/_runtime/metadata.py` as well: export metadata validates its `format` against that literal, so a name missing there cannot be recorded, and a registry test checks that the literal and `REGISTRY` list the same formats. Add a short spelling to `ALIASES` if one is worth having (`"trt"`, `"pte"`). Set `preimport` only if your format has an import-order hazard; TFLite is the one precedent, because TensorFlow must load before anything pulls in ONNX's C extension.
+`supports_dynamic_batch`, `label` and `dynamic_batch_reason` must match your class attributes exactly.
 
-**Write the runtime loader.** Use `load_export_runtime` in `src/rfdetr/export/_onnx/inference.py` as the model: validate options before importing the optional runtime, select the requested device, check the artifact's input and output interface against the metadata, and return `ExportRuntime` from `src/rfdetr/export/_runtime/adapters.py`. Supply the format key (`backend`), `metadata`, the loaded `session`, a `device_policy` description, `input_name`, and an `execute(batch)` callable returning raw outputs keyed by graph name or ordered by output index to match `metadata.outputs`. Set `device` for the returned tensors (CPU by default), and keep `borrowed_outputs=True` when the runtime reuses output buffers so the shared adapter copies them before the next call; ONNX returns owned arrays and uses `False`.
+- Add one callable `load_export_runtime(path, metadata, device, options)` and its dotted path to `RUNTIME_LOADERS`; the registry tests check loader coverage, resolution and that signature. Its first statement passes `options` (`RFDETRInference(runtime_options=...)`) through `_runtime_options(label, options, accepted_keys)` from `rfdetr.export._runtime.adapters`, with no accepted keys unless your session loader already takes a setting worth exposing.
+- Add the format name to the `ExportFormat` literal in `src/rfdetr/export/_runtime/metadata.py` as well: export metadata validates its `format` against that literal, so a name missing there cannot be recorded, and a registry test checks that the literal and `REGISTRY` list the same formats.
+- Add a short spelling to `ALIASES` if one is worth having (`"trt"`, `"pte"`).
+- Set `preimport` only if your format has an import-order hazard; TFLite is the one precedent, because TensorFlow must load before anything pulls in ONNX's C extension.
+
+**Write the runtime loader.** Use `load_export_runtime` in `src/rfdetr/export/_onnx/inference.py` as the model: validate options before importing the optional runtime, select the requested device, check the artifact's input and output interface against the metadata, and return `ExportRuntime` from `src/rfdetr/export/_runtime/adapters.py`.
+
+Supply these to `ExportRuntime`:
+
+- `backend`: the format key.
+- `metadata`.
+- `session`: the loaded session.
+- `device_policy`: a description of the device policy.
+- `input_name`.
+- `execute(batch)`: a callable returning raw outputs keyed by graph name or ordered by output index to match `metadata.outputs`.
+- `device`: set it for the returned tensors (CPU by default).
+- `borrowed_outputs=True`: keep it when the runtime reuses output buffers so the shared adapter copies them before the next call; ONNX returns owned arrays and uses `False`.
 
 ### 5. Add the dependency extra
 
@@ -239,11 +265,18 @@ Add `myformat = [...]` under `[project.optional-dependencies]` in `pyproject.tom
 
 ### 6. Document the format
 
-Add it to `RFDETR.export()`'s `format` docstring in `src/rfdetr/detr.py` and to the user-facing export docs ([Overview](index.md), [Export Basics](basics.md), [Advanced Export](advanced.md)) — installation extra, a basic example, output files, and an `RFDETRInference` prediction snippet. Keep raw tensor examples clearly marked as advanced. Existing ONNX and TFLite NumPy reference helpers remain useful for dependency-light numerical checks and share raw execution with their adapters. TensorRT and OpenVINO session loading and execution live in shared module-level functions. Their deprecated classes delegate to these functions for compatibility. Adapters call the functions directly, so removing the classes needs no runtime changes. CoreML and Core AI loaders use their vendor APIs directly.
+Add it to `RFDETR.export()`'s `format` docstring in `src/rfdetr/detr.py` and to the user-facing export docs ([Overview](index.md), [Export Basics](basics.md), [Advanced Export](advanced.md)) — installation extra, a basic example, output files, and an `RFDETRInference` prediction snippet. Keep raw tensor examples clearly marked as advanced. Existing ONNX and TFLite NumPy reference helpers remain useful for dependency-light numerical checks and share raw execution with their adapters.
+
+TensorRT and OpenVINO session loading and execution live in shared module-level functions. Their deprecated classes delegate to these functions for compatibility. Adapters call the functions directly, so removing the classes needs no runtime changes. CoreML and Core AI loaders use their vendor APIs directly.
 
 ### 7. Test it
 
-Tests parametrized from `REGISTRY` automatically cover your format. In `tests/export/core/test_registry.py`, they check the capability mirrors and the dynamic-batch guard, which verifies that fixed-batch formats explain what to do instead. In `tests/export/api/test_validation.py`, they check that an exporter handed a graph directly runs `check_dependencies` before `_convert`. Add your format to the configuration-type list in `TestBuildConfig` in `tests/export/core/test_registry.py` and to the per-format lists in `tests/export/api/test_validation.py` (`TestExportDependencyCheck` for its missing package, `TestExportWarningLocation` if constructing it warns, and `TestExportRejectsBeforeForwardPass` for each setting it validates). Write `tests/export/myformat/test_export.py` (in a package with an `__init__.py`) for filename resolution, the backbone marker, the missing-dependency message, and numerical parity against eager PyTorch if the runtime can be installed in CI.
+Tests parametrized from `REGISTRY` automatically cover your format.
+
+- In `tests/export/core/test_registry.py`, they check the capability mirrors and the dynamic-batch guard, which verifies that fixed-batch formats explain what to do instead.
+- In `tests/export/api/test_validation.py`, they check that an exporter handed a graph directly runs `check_dependencies` before `_convert`.
+
+Add your format to the configuration-type list in `TestBuildConfig` in `tests/export/core/test_registry.py` and to the per-format lists in `tests/export/api/test_validation.py` (`TestExportDependencyCheck` for its missing package, `TestExportWarningLocation` if constructing it warns, and `TestExportRejectsBeforeForwardPass` for each setting it validates). Write `tests/export/myformat/test_export.py` (in a package with an `__init__.py`) for filename resolution, the backbone marker, the missing-dependency message, and numerical parity against eager PyTorch if the runtime can be installed in CI.
 
 Add a per-format adapter test class in `tests/export/runtime/test_adapter_contract.py`, following `TestONNXRuntimeAdapter`, to exercise device selection, metadata-to-output mapping, and output ownership through `load_runtime()` and `runtime.run()`.
 
@@ -268,7 +301,11 @@ def _convert(self, graph: ExportGraph) -> str:
     return self.build_engine(str(onnx_path))
 ```
 
-`OnnxConfig.derive` copies every shared setting, so the intermediate `.onnx` uses the same filename settings as a direct `format="onnx"` export and embeds any supplied `notes`. The graph carries inference metadata for the final format, and the shared exporter publishes it only when that format matches the exporter. To load the intermediate directly with `RFDETRInference`, supply its ONNX inference metadata through `metadata=`. Composing the ONNX exporter is safe because the export-mode switch in `__call__` is idempotent, and importing it at module scope is safe because loading `rfdetr.export._onnx.exporter` imports no ONNX package — it imports `onnx` inside the methods that use it, so TFLite can still load TensorFlow first. `TestExportDependencyCheck` in `tests/export/api/test_validation.py` pins that.
+`OnnxConfig.derive` copies every shared setting, so the intermediate `.onnx` uses the same filename settings as a direct `format="onnx"` export and embeds any supplied `notes`.
+
+The graph carries inference metadata for the final format, and the shared exporter publishes it only when that format matches the exporter. To load the intermediate directly with `RFDETRInference`, supply its ONNX inference metadata through `metadata=`.
+
+Composing the ONNX exporter is safe because the export-mode switch in `__call__` is idempotent, and importing it at module scope is safe because loading `rfdetr.export._onnx.exporter` imports no ONNX package — it imports `onnx` inside the methods that use it, so TFLite can still load TensorFlow first. `TestExportDependencyCheck` in `tests/export/api/test_validation.py` pins that.
 
 ### Validating rather than copying a setting
 

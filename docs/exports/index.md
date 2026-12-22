@@ -48,7 +48,12 @@ Export cookbook latency numbers are end to end through `RFDETRInference` (prepro
 
 ### PyTorch Baseline
 
-The PyTorch rows every cookbook measures, per machine. `predict()` is the eager model; `inference()` is the snapshot it returns (TorchScript, plus a CUDA graph on CUDA and inductor on the Mac GPU). `FPS` is images per second at each batch size, `—` where that batch was not run. `mAP@50:95` is a seeded 500-image `val2017` subset, scored at batch 1 on the artifact that was timed.
+The PyTorch rows every cookbook measures, per machine:
+
+- `predict()` is the eager model.
+- `inference()` is the snapshot it returns (TorchScript, plus a CUDA graph on CUDA and inductor on the Mac GPU).
+
+`FPS` is images per second at each batch size, `—` where that batch was not run. `mAP@50:95` is a seeded 500-image `val2017` subset, scored at batch 1 on the artifact that was timed.
 
 === "NVIDIA L4"
 
@@ -80,7 +85,9 @@ The PyTorch rows every cookbook measures, per machine. `predict()` is the eager 
     | predict() eager | fp32      | 329.0 ± 18.3 | 56.5          | 3.0    | 3.3    |
     | inference() JIT | fp32      | 318.5 ± 19.8 | 56.5          | 3.1    | 3.4    |
 
-`Memory [MB]` in the cookbooks is comparable only within one cookbook: the CUDA cookbook measures device memory, the others host resident memory (RSS). The subset is chosen for run time, so these are not the full-`val2017` numbers on the [Benchmarks page](../learn/benchmarks.md); set `FULL_VAL = True` in a cookbook to score all 5000 images. For static INT8 with `FULL_VAL = True`, edit the CPU or CUDA calibration cell to set `CALIBRATION_DIR` to your own held-out images in place of the assertion and the val2017 sampling code. The unmodified cell stops because all val2017 images are used for scoring.
+`Memory [MB]` in the cookbooks is comparable only within one cookbook: the CUDA cookbook measures device memory, the others host resident memory (RSS).
+
+The subset is chosen for run time, so these are not the full-`val2017` numbers on the [Benchmarks page](../learn/benchmarks.md); set `FULL_VAL = True` in a cookbook to score all 5000 images. For static INT8 with `FULL_VAL = True`, edit the CPU or CUDA calibration cell to set `CALIBRATION_DIR` to your own held-out images in place of the assertion and the val2017 sampling code. The unmodified cell stops because all val2017 images are used for scoring.
 
 !!! note "Which latency number is this?"
 
@@ -89,7 +96,9 @@ The PyTorch rows every cookbook measures, per machine. `predict()` is the eager 
 !!! warning "fp16 pays off only where the silicon implements it"
 
     - **GPU: large win.** TensorRT fp16 engines and PyTorch `inference(dtype=torch.float16)` on CUDA are the fast routes; see the [TensorRT latency tables](tensorrt.md#latency-across-nvidia-gpus).
+
     - **CPU: no measured win.** A CPU without native fp16 kernels computes in fp32, so fp16 saves disk and bandwidth, not arithmetic (OpenVINO fp16 268.1 ms against 246.8 ms fp32 on the Colab host, at half the size). INT8 changes CPU arithmetic but not consistently: in the CPU cookbook OpenVINO INT8 was no faster than its fp32 IR, and in the Speed / Latency page CPU tables for [detection](../learn/speed/x86-cpu.md#detection), [segmentation](../learn/speed/x86-cpu.md#segmentation) and [keypoints](../learn/speed/x86-cpu.md#keypoints) it takes 0.86 to 1.09 times the OpenVINO fp32 time depending on size, while ONNX INT8 takes 0.64 to 0.80 times the ONNX fp32 time where measured. See [OpenVINO](openvino.md#measured-latency-on-an-x86-cpu) and [ONNX](onnx.md#on-an-x86-cpu). The TFLite rows are pending a rerun (they ran at the interpreter's default thread count).
+
     - **Apple: runtime-dependent.** On the M4 Max with `RFDETRSmall`, CoreML fp16 was *slower* than its fp32 default (24.0 against 11.0 and 11.7 ms) at half the size, and ExecuTorch's CoreML backend (fp16 only) was level with CoreML fp16. Core AI fp16 took 12.8 and 15.7 ms in two runs against 14.4 ms in fp32, so neither precision came out ahead. Measure per runtime. See [CoreML](coreml.md#measured-latency-on-apple-silicon) and [ExecuTorch](executorch.md#measured-latency-on-apple-silicon).
 
 ## Per-Format Guides
