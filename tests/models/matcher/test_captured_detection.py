@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import pytest
 import torch
+from pytest_mock import MockerFixture
 from scipy.optimize import linear_sum_assignment
 
 from rfdetr.models import _captured_detection as captured
 from rfdetr.models.criterion import SetCriterion
-from rfdetr.models.matcher import HungarianMatcher
+from rfdetr.models.matcher import HungarianMatcher, _check_captured_assignment_offsets
 from rfdetr.utilities.box_ops import box_cxcywh_to_xyxy
 from tests._markers import _cuda_marks, _requires_linux, _requires_native_cuda_bf16, _requires_triton
 from tests.models.matcher.helpers import _random_detection_batch
@@ -146,6 +147,56 @@ def test_rectangular_assignment_uses_real_columns(device: str, ties: bool) -> No
         cost[:, length:] = -1e6
     actual = batched_assignment(costs.to(device), counts.to(device), groups).cpu()
     torch.testing.assert_close(actual, expected)
+
+
+class TestCapturedAssignmentOffsets:
+    """The captured assignment must refuse a batch whose kernel offsets do not fit 32-bit integers."""
+
+    @pytest.mark.parametrize(
+        ("problems", "queries", "capacity", "block"),
+        [
+            pytest.param(2048, 1024, 1024, 1024, id="cost-offset"),
+            pytest.param(4096, 1024, 512, 1024, id="capacity-limits-search-row"),
+            pytest.param(2**29, 3, 1, 4, id="buffer-offset"),
+        ],
+    )
+    def test_accepts_largest_offset_at_int32_max(self, problems: int, queries: int, capacity: int, block: int) -> None:
+        """A batch whose largest offset is exactly 2**31 - 1 passes, whether costs or the potentials reach it."""
+        assert _check_captured_assignment_offsets(problems, queries, capacity) == block
+
+    @pytest.mark.parametrize(
+        ("problems", "queries", "capacity"),
+        [
+            pytest.param(2049, 1024, 1024, id="cost-offset"),
+            pytest.param(4096, 512, 1024, id="masked-transposed-lane"),
+            pytest.param(2**29 + 1, 3, 1, id="buffer-offset"),
+        ],
+    )
+    def test_rejects_offset_past_int32_max(self, problems: int, queries: int, capacity: int) -> None:
+        """Reject overflow in a cost, a masked lane or a scratch buffer and explain how to disable capture."""
+        with pytest.raises(ValueError, match="32-bit.*full_step_cuda_graph=False"):
+            _check_captured_assignment_offsets(problems, queries, capacity)
+
+    @pytest.mark.gpu
+    @_requires_triton
+    def test_batched_assignment_refuses_oversized_batch(self, mocker: MockerFixture) -> None:
+        """The dispatch rejects unsafe shapes before allocating, materializing costs or launching."""
+        from rfdetr.models import _captured_assignment_triton as backend
+
+        costs = mocker.Mock(spec=torch.Tensor, shape=torch.Size((2049, 1024, 1024)), device=torch.device("meta"))
+        costs.contiguous.side_effect = AssertionError("Unsupported costs reached materialization")
+        counts = torch.empty(2049, dtype=torch.int64, device="meta")
+        device_operations = mocker.patch.object(backend, "torch")
+        device_operations.zeros.side_effect = AssertionError("Unsupported shape reached scratch allocation")
+        kernel = mocker.patch.object(backend, "_assignment_kernel")
+        kernel.__getitem__.side_effect = AssertionError("Unsupported shape reached the assignment kernel")
+
+        with pytest.raises(ValueError, match="32-bit"):
+            backend.batched_assignment(costs, counts, groups=1)
+
+        costs.contiguous.assert_not_called()
+        assert not device_operations.mock_calls
+        assert not kernel.mock_calls
 
 
 @pytest.mark.parametrize("device", [pytest.param("cuda", marks=_linux_cuda)])

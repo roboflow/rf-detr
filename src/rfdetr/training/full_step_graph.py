@@ -132,7 +132,8 @@ class FullStepGraph:
         # Near a tie, fusing across eager BF16 rounding boundaries can change the winning query and every
         # supervised loss. Match the native cost arithmetic without changing detector compilation.
         loss_options = dict(options, emulate_precision_casts=True) if autocast_dtype is torch.bfloat16 else options
-        self._loss = torch.compile(PackedDetectionLoss(criterion), fullgraph=True, dynamic=False, options=loss_options)
+        self._packed_loss = PackedDetectionLoss(criterion)
+        self._loss = torch.compile(self._packed_loss, fullgraph=True, dynamic=False, options=loss_options)
         self._stream = torch.cuda.Stream(device=self.device)  # type: ignore[no-untyped-call]
         self._graph: torch.cuda.CUDAGraph | None = None
         self._signature: tuple[Any, ...] = ()
@@ -173,6 +174,8 @@ class FullStepGraph:
         """Execute a single update from staged tensors and return detached, unweighted per-exit metrics."""
         self.optimizer.zero_grad(set_to_none=True)
         outputs = self._forward(self._images, self._mask)
+        # Reject unsupported shapes before building assignment costs or tracing a ValueError through Dynamo.
+        self._packed_loss._check_assignment_offsets(outputs, self._targets)
         losses = self._loss(outputs, self._targets)
         weights = self.criterion.weight_dict
         total = torch.stack([loss * weights[name] for name, loss in losses.items() if name in weights]).sum()
