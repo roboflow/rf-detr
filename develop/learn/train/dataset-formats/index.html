@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-22T13:44:25">
+  <meta property="article:modified_time" content="2026-12-22T13:52:08">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-22T13:44:25",
+    "dateModified": "2026-12-22T13:52:08",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4436,7 +4436,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-18-9"><a id="__codelineno-18-9" name="__codelineno-18-9" href="#__codelineno-18-9"></a>    <span class="n">num_workers</span><span class="o">=</span><span class="mi">16</span><span class="p">,</span>
 </span><span id="__span-18-10"><a id="__codelineno-18-10" name="__codelineno-18-10" href="#__codelineno-18-10"></a><span class="p">)</span>
 </span></code></pre></div>
-<p>Install the reader with <code>pip install "rfdetr[data]"</code>.</p>
+<p>Install the reader and the training dependencies with <code>pip install "rfdetr[train,data]"</code>; <code>rfdetr[data]</code> alone has no training loop.</p>
 <p><code>num_classes</code> auto-detects from <code>train-index.json</code> when not set on the model, the same as the other formats — under <code>raw</code>, that is the <strong>highest <code>id</code> in <code>categories</code>, plus one</strong> (COCO's own ids run 1-90 with gaps for its 80 categories, so <code>len(categories)</code> undercounts it — the same <code>max_obj_id + 1</code> convention <code>dataset_file="coco"</code> uses); under <code>remap</code>, it is simply the number of categories left after grouping nodes are dropped. Class <em>names</em> are read from the same index, indexed by the same labels the loader emits, so checkpoints and <code>predict()</code> label output are unaffected. Pass <code>num_classes</code> explicitly to override auto-detection, e.g. to keep a pretrained head's width.</p>
 <h3 id="how-an-epoch-is-sized">How an epoch is sized<a class="headerlink" href="#how-an-epoch-is-sized" title="Permanent link">&para;</a></h3>
 <p><strong>Training.</strong> Each rank gets the same number of full batches. With an index that records per-shard sample counts (<code>samples_per_shard</code>), workers read disjoint ranges of images, so two workers can share one training tar without repeating any images. If a rank needs five batches, two workers read three batches and two batches respectively. Changing <code>num_workers</code> does not change how many images or optimizer steps fit in an epoch. An index without those counts is sized differently, see <a href="#existing-packs">Existing packs</a>.</p>
@@ -4619,7 +4619,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 13:44:25 UTC">2026-12-22 13:44:25</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 13:52:08 UTC">2026-12-22 13:52:08</span>
   </span>
 
     

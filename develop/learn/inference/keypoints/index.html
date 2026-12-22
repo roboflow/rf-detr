@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-18T22:02:27">
+  <meta property="article:modified_time" content="2026-12-22T13:52:08">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-18T22:02:27",
+    "dateModified": "2026-12-22T13:52:08",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3400,6 +3400,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </ul>
 </div>
 <h2 id="speed-on-your-hardware">Speed on Your Hardware<a class="headerlink" href="#speed-on-your-hardware" title="Permanent link">&para;</a></h2>
+<p><a id="fastest-configuration-on-nvidia-gpus"></a><a id="fastest-configuration-on-apple-silicon"></a><a id="fastest-configuration-on-an-x86-cpu"></a></p>
 <p>End-to-end latency of every size is on the Speed / Latency pages for <a href="../../speed/nvidia-gpu/#keypoints">NVIDIA GPUs</a>, <a href="../../speed/apple-silicon/#keypoints">Apple Silicon</a> and an <a href="../../speed/x86-cpu/#keypoints">x86 CPU</a>. <a href="../../speed/">How the numbers were measured</a>. The <a href="../../../cookbooks/measure-latency/">latency cookbook</a> finds the fastest configuration on your own hardware.</p>
 <div class="admonition note">
 <p class="admonition-title">License note</p>
@@ -3481,7 +3482,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p class="admonition-title">Built-in video and stream sources</p>
 <p><code>RFDETRInference(model).predict()</code> reads video files, video URLs, webcams, RTSP streams, and YouTube directly and can yield results lazily with <code>stream=True</code>. See <a href="../videos-and-streams/">Videos and Streams</a>. The example below keeps full control of decoding and display with OpenCV.</p>
 </div>
-<p>This example uses OpenCV for decoding and display. Replace <code>&lt;SOURCE_VIDEO_PATH&gt;</code> with your video. For a webcam, pass the camera index to <code>cv2.VideoCapture</code> instead, usually <code>0</code> for the default camera. For an RTSP stream, pass its URL, for example <code>"rtsp://&lt;HOST&gt;/&lt;PATH&gt;"</code>. The rest of the loop does not change.</p>
+<p>This example uses OpenCV for decoding and display. Replace <code>&lt;SOURCE_VIDEO_PATH&gt;</code> with your video. For a webcam, pass the camera index to <code>cv2.VideoCapture</code> instead, usually <code>0</code> for the default camera. For an RTSP stream, pass its URL, for example <code>"rtsp://&lt;HOST&gt;/&lt;PATH&gt;"</code>. The rest of the loop does not change. OpenCV is not part of the core install: the <code>stream</code> extra (<code>pip install "rfdetr[stream]"</code>) brings <code>opencv-python-headless</code>, which has no window support: <code>cv2.imshow</code> raises <code>cv2.error</code> there. To see the window, install a GUI build of OpenCV (<code>opencv-python</code>) in an environment without the headless build, or replace the <code>cv2.imshow</code> and <code>cv2.waitKey</code> lines with <code>cv2.imwrite</code> or a <code>cv2.VideoWriter</code> that saves the frames.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">cv2</span>
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
 </span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRKeypointPreview</span>
@@ -3557,7 +3558,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 18, 2026 22:02:27 UTC">2026-12-18 22:02:27</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 13:52:08 UTC">2026-12-22 13:52:08</span>
   </span>
 
     

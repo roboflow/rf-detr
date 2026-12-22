@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-11T22:35:00">
+  <meta property="article:modified_time" content="2026-12-22T13:52:08">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-11T22:35:00",
+    "dateModified": "2026-12-22T13:52:08",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3465,7 +3465,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <p><em>OBS Virtual Camera playing a highway video into RF-DETR Small on the CPU.</em></p>
 <h2 id="predict-on-an-rtsp-stream">Predict on an RTSP stream<a class="headerlink" href="#predict-on-an-rtsp-stream" title="Permanent link">&para;</a></h2>
-<p>RTSP, RTSPS, RTMP, TCP, UDP, and SRT URLs are read as live streams. If a read fails, RF-DETR reopens the stream up to three times before it raises, so a publisher restart does not end the generator.</p>
+<p>RTSP, RTSPS, RTMP, TCP, UDP, and SRT URLs are read as live streams. If a read fails on a stream of unknown length, RF-DETR reopens it after a 0.1 s delay, up to three failures in a row, then raises <code>RuntimeError</code>; a good frame resets the count. Only a brief interruption is survived; a longer outage ends the generator. A source that reports a frame count is finite and stops at its first failed read without reconnecting.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRInference</span><span class="p">,</span> <span class="n">RFDETRSmall</span>
 </span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>
 </span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="n">predictor</span> <span class="o">=</span> <span class="n">RFDETRInference</span><span class="p">(</span><span class="n">RFDETRSmall</span><span class="p">())</span>
@@ -3510,7 +3510,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>Text manifests list one source per line. CSV manifests list one source per cell; when the first row has a <code>source</code> or <code>path</code> cell, that row is a header and only its column is read. Manifests can contain images, videos, and live sources. Relative paths are resolved from the manifest directory. A <code>.streams</code> file lists cameras, network streams, and local video files for concurrent reading. Each result batch follows the source order in that file. The stream stops when a source with a known frame count ends. Screen capture is not supported inside a <code>.streams</code> file.</p>
 <h2 id="eager-lists-and-lazy-streams">Eager lists and lazy streams<a class="headerlink" href="#eager-lists-and-lazy-streams" title="Permanent link">&para;</a></h2>
 <p>Directories, globs, manifests, and video files return a flat list by default (<code>stream=False</code>). Use <code>stream=True</code> to get the results one at a time from a generator instead of a list. Each item of the generator is a <code>sv.Detections</code> or <code>sv.KeyPoints</code> result for one image or video frame.</p>
-<p>The flat list keeps every result in memory. With the default <code>include_source_image=True</code>, each result also holds its full RGB source image, so one minute of 1080p video at 30 fps keeps about 11 GB. RF-DETR warns before a video, directory, or glob whose estimated source images exceed 1 GiB. It estimates a video from its reported frame count and frame size, and a directory or glob from its image count and the size of its first image. Use <code>stream=True</code> or <code>include_source_image=False</code> to keep memory use bounded. A scalar still image returns one result. With <code>stream=False</code>, a list or tuple of images forms one batch unless you pass <code>batch</code>.</p>
+<p>The flat list keeps every result in memory. With the default <code>include_source_image=True</code>, each result also holds its full RGB source image, so one minute of 1080p video at 30 fps keeps about 11 GB. RF-DETR warns before a video, directory, or glob whose estimated source images exceed 1 GiB. It estimates a video from its reported frame count and frame size, and a directory or glob from its image count and the size of its first image. Use <code>stream=True</code> to keep memory use bounded. <code>include_source_image=False</code> only drops the source image from each result; the list still holds every result, including each instance mask of a segmentation model, so it shrinks the list but does not bound it. A scalar still image returns one result. With <code>stream=False</code>, a list or tuple of images forms one batch unless you pass <code>batch</code>.</p>
 <p>Live sources also run with <code>stream=False</code>. This call stores every result in memory and warns after source resolution identifies a live input. This includes live sources inside text and CSV manifests. Recorded YouTube videos are finite and do not trigger this warning. Use <code>stream=True</code> to keep memory use bounded.</p>
 <p>An empty collection of sources is quiet; an empty location is loud. A text or CSV manifest with no entries, and a tensor batch with no frames, return <code>[]</code> with <code>stream=False</code> and yield nothing with <code>stream=True</code>. An empty list or tuple yields nothing with <code>stream=True</code> and raises <code>ValueError</code> with <code>stream=False</code>. A directory or glob without supported files raises <code>FileNotFoundError</code>, and a <code>.streams</code> file without sources raises <code>ValueError</code>, in both modes.</p>
 <h2 id="batching-and-frame-stride">Batching and frame stride<a class="headerlink" href="#batching-and-frame-stride" title="Permanent link">&para;</a></h2>
@@ -3520,7 +3520,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>Set <code>vid_stride</code> to capture every Nth frame for prediction. It defaults to <code>1</code>. For live sources, the latest-frame policy can still skip frames when prediction is slower than capture.</p>
 <h2 id="live-capture-behavior">Live capture behavior<a class="headerlink" href="#live-capture-behavior" title="Permanent link">&para;</a></h2>
 <p>Pass an integer webcam index, a numeric camera index as text, or an explicit live stream URL as the source. RF-DETR treats RTSP, RTSPS, RTMP, TCP, UDP, and SRT URLs as live streams. When the installed OpenCV cannot open the URL, for example because it lacks support for the protocol, RF-DETR raises <code>ValueError: Could not open the video source.</code> For HTTP URLs, use <code>.m3u8</code>, <code>.mjpg</code>, or <code>.mjpeg</code> to identify a live stream. An extensionless HTTP URL is treated as an image by default. Put an extensionless live HTTP URL in a <code>.streams</code> file.</p>
-<p>Capture keeps the first frame. By default, it replaces pending frames with the latest frame. This policy can skip frames when prediction is slower than capture. Set <code>stream_buffer=True</code> to queue up to 30 pending frames per source. If a stream read fails, RF-DETR tries to reconnect three times, then raises an error. Finite videos in <code>.streams</code> always use the bounded buffer, even with <code>stream_buffer=False</code>, so prediction speed does not discard frames.</p>
+<p>Capture keeps the first frame. By default, it replaces pending frames with the latest frame. This policy can skip frames when prediction is slower than capture. Set <code>stream_buffer=True</code> to queue up to 30 pending frames per source. If a read of a stream of unknown length fails, RF-DETR reopens it after a short delay and raises an error after the third consecutive failed reconnect; a good frame resets the count. A source with a known frame count is finite and stops at its first failed read. Finite videos in <code>.streams</code> always use the bounded buffer, even with <code>stream_buffer=False</code>, so prediction speed does not discard frames.</p>
 <p>Use <code>screen</code> to capture the desktop. Add an optional monitor index, or a monitor index and crop rectangle. For example, use <code>screen 1 100 100 640 480</code>.</p>
 <p>The generator closes its capture at the end, on error, or when you call <code>close()</code>. If an OpenCV backend blocks while it reads, capture cleanup waits for that read to return. Network read timeouts depend on backend support. When a finite network stream stops, RF-DETR logs a warning because OpenCV cannot distinguish EOF from a read failure.</p>
 <p>OpenCV converts captured video frames from BGR to RGB before prediction.</p>
@@ -3545,7 +3545,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 11, 2026 22:35:00 UTC">2026-12-11 22:35:00</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 13:52:08 UTC">2026-12-22 13:52:08</span>
   </span>
 
     
