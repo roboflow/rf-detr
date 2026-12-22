@@ -151,7 +151,7 @@ class TestCombinedUpdateWithFullStepCapture:
     def test_capture_eligible_run_builds_plain_adamw(self, mocker: MockerFixture, tmp_path: Path) -> None:
         """A run that capture will take gets plain AdamW, which the captured step updates itself."""
         module = _capture_eligible_module(tmp_path)
-        mocker.patch("rfdetr.training.module_model.get_param_dict", return_value=_param_dicts())
+        mocker.patch("rfdetr.training._module_optim.get_param_dict", return_value=_param_dicts())
 
         optimizer = module.configure_optimizers()["optimizer"]
 
@@ -161,7 +161,7 @@ class TestCombinedUpdateWithFullStepCapture:
         """Per-batch multi-scale rules capture out before the optimizer is built, so the combined update stays."""
         module = _capture_eligible_module(tmp_path)
         module.train_config.multi_scale = MultiScale.PER_BATCH
-        mocker.patch("rfdetr.training.module_model.get_param_dict", return_value=_param_dicts())
+        mocker.patch("rfdetr.training._module_optim.get_param_dict", return_value=_param_dicts())
 
         optimizer = module.configure_optimizers()["optimizer"]
 
@@ -173,10 +173,12 @@ class TestCombinedUpdateWithFullStepCapture:
     ) -> None:
         """A subclass disabling clipping must keep control even when it preserves the parent hook's metadata."""
         module = _capture_eligible_module(tmp_path)
-        mocker.patch("rfdetr.training.module_model.get_param_dict", autospec=True, return_value=_param_dicts())
+        mocker.patch("rfdetr.training._module_optim.get_param_dict", autospec=True, return_value=_param_dicts())
 
         def disable_clipping(self: RFDETRModelModule, *args: Any, **kwargs: Any) -> None:
             """Leave gradients untouched."""
+            return None
+
         hook = wraps(RFDETRModelModule.configure_gradient_clipping)(disable_clipping) if wrapped else disable_clipping
         module.__class__ = type("UnclippedModule", (RFDETRModelModule,), {"configure_gradient_clipping": hook})
 
@@ -188,7 +190,7 @@ class TestCombinedUpdateWithFullStepCapture:
     def test_gate_builds_runner_around_the_plain_adamw(self, mocker: MockerFixture, tmp_path: Path) -> None:
         """The optimizer built for capture passes the gate at train start, which then builds the runner."""
         module = _capture_eligible_module(tmp_path)
-        mocker.patch("rfdetr.training.module_model.get_param_dict", return_value=_param_dicts())
+        mocker.patch("rfdetr.training._module_optim.get_param_dict", return_value=_param_dicts())
         module.trainer.optimizers = [module.configure_optimizers()["optimizer"]]
         runner_class = mocker.patch.object(module_model, "FullStepGraph")
         runner_class.backend_available.return_value = True
@@ -208,7 +210,7 @@ class TestCombinedUpdateWithFullStepCapture:
         which does not clip on its own.
         """
         module = _capture_eligible_module(tmp_path)
-        mocker.patch("rfdetr.training.module_model.get_param_dict", return_value=_param_dicts())
+        mocker.patch("rfdetr.training._module_optim.get_param_dict", return_value=_param_dicts())
         optimizer = module.configure_optimizers()["optimizer"]
         parameter = optimizer.param_groups[0]["params"][0]
         parameter.grad = torch.full_like(parameter, 10.0)
