@@ -3254,6 +3254,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>PyTorch 2.16 compatibility: 2.16 removed the public <code>torch.jit.script</code>, <code>torch.jit.trace</code> and <code>torch.jit.freeze</code>, so <code>RFDETR.inference()</code> with the TorchScript or CUDA graph backend raised <code>AttributeError</code>. Tracing and freezing now use the implementations 2.16 keeps in <code>torch.jit</code>'s private modules; the <code>*_loss_jit</code> aliases are the plain eager functions there. OpenVINO export, whose PyTorch frontend calls the removed names itself, gets them back for the length of the conversion.</p>
 </li>
 <li>
+<p>Segmentation training with CPU preprocessing (torchvision or Albumentations) now supports batches with different image sizes, including aspect-preserving resizing, per-sample multi-scale training, and size-changing augmentations. Collation aligns instance masks with the padded image canvas for matching and mask loss. COCO evaluation excludes padding from prediction and target masks, including crowd regions. Batches that already fill their shared canvas keep their existing target masks. (<a href="https://github.com/roboflow/rf-detr/issues/1893">#1893</a>)</p>
+</li>
+<li>
 <p>WebDataset reads packed shards from local directories containing <code>#</code> or (where supported) <code>?</code> without truncating the path. Literal percent escapes in file names stay literal.</p>
 </li>
 <li>
