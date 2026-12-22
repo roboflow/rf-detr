@@ -146,11 +146,8 @@ def restored_torchscript_api() -> Iterator[None]:
 def is_compiling() -> bool:
     """Return whether the current execution is inside a ``torch.compile`` graph.
 
-    PyTorch 2.3 added the public ``torch.compiler.is_compiling`` predicate, so every supported PyTorch (2.5 or
-    newer) has it; the Dynamo predicate is a fallback kept from older releases. The
-    public name is looked up on every call rather than bound once at import: that keeps
-    ``torch._dynamo`` untouched wherever the public predicate exists, and lets a test patch
-    either torch predicate to drive the compile-only branches on CPU without a real compile.
+    ``torch.compiler.is_compiling`` is looked up on every call rather than bound once at import, so
+    a test can patch it to drive the compile-only branches on CPU without a real compile.
 
     Returns:
         Whether Dynamo is compiling the current code path.
@@ -159,8 +156,7 @@ def is_compiling() -> bool:
         >>> is_compiling()
         False
     """
-    predicate = getattr(torch.compiler, "is_compiling", None)
-    return predicate() if predicate is not None else torch._dynamo.is_compiling()
+    return torch.compiler.is_compiling()
 
 
 def is_tracing() -> bool:
@@ -179,10 +175,6 @@ def is_tracing() -> bool:
 def cuda_autocast_dtype() -> torch.dtype | None:
     """Return the CUDA autocast compute dtype, or ``None`` when CUDA autocast is off.
 
-    Every supported PyTorch (2.5 or newer) takes a device argument in ``is_autocast_enabled`` and has
-    ``get_autocast_dtype``; the fallbacks to the device-less call and ``get_autocast_gpu_dtype`` are kept from older
-    releases.
-
     Returns:
         The dtype CUDA autocast casts eligible inputs to, or ``None`` when it is disabled.
 
@@ -190,11 +182,4 @@ def cuda_autocast_dtype() -> torch.dtype | None:
         >>> cuda_autocast_dtype() is None
         True
     """
-    try:
-        enabled = torch.is_autocast_enabled("cuda")
-    except TypeError:  # PyTorch 2.2 took no device argument; 2.5 and newer do.
-        enabled = torch.is_autocast_enabled()
-    if not enabled:
-        return None
-    get_dtype = getattr(torch, "get_autocast_dtype", None)
-    return get_dtype("cuda") if get_dtype is not None else torch.get_autocast_gpu_dtype()
+    return torch.get_autocast_dtype("cuda") if torch.is_autocast_enabled("cuda") else None

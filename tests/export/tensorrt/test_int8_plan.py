@@ -31,6 +31,7 @@ from packaging.version import Version
 from pytest_mock import MockerFixture
 
 from rfdetr.export._onnx import exporter as onnx_export
+from rfdetr.export._tensorrt import _int8_plan as int8_plan_module
 from rfdetr.export._tensorrt import exporter as tensorrt_export
 from rfdetr.export._tensorrt import quantize
 from rfdetr.export._tensorrt.exporter import TensorRTConfig, TensorRTExporter
@@ -1273,7 +1274,9 @@ class TestAttentionShapes:
             helper.make_node("MatMul", ["p", "v"], ["c"], f"{BACKBONE}context/MatMul"),
         ]
         graph = helper.make_graph(nodes, "cross", [infos["q"], infos["k"], infos["v"]], [infos["c"]])
-        (block,) = quantize._attention_blocks(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)]))
+        (block,) = int8_plan_module._attention_blocks(
+            helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)])
+        )
         assert block.int8 is fusable
 
     @pytest.mark.parametrize(
@@ -1285,7 +1288,7 @@ class TestAttentionShapes:
     )
     def test_unknown_dimensions_are_reported_as_none(self, info: Any, dims: tuple[int | None, ...] | None) -> None:
         """A symbolic dimension reads as None and a missing shape as None."""
-        assert quantize._dims({"t": info}, "t") == dims
+        assert int8_plan_module._dims({"t": info}, "t") == dims
 
 
 class TestNanoInt8Plan:
@@ -1324,7 +1327,7 @@ class TestNanoInt8Plan:
         """
         return quantize.plan_int8(onnx.load(str(nano_onnx)))
 
-    @pytest.mark.parametrize("region", quantize._QUANTIZED_REGIONS)
+    @pytest.mark.parametrize("region", int8_plan_module._QUANTIZED_REGIONS)
     def test_every_quantized_region_names_a_node(self, nano_onnx: Path, region: str) -> None:
         """Each quantized-region prefix matches at least one node name of the Nano export.
 
@@ -1413,7 +1416,7 @@ class TestNanoInt8Plan:
         assert [
             n.name
             for n in quantized.graph.node
-            if n.op_type == "Conv" and n.name.startswith(quantize._QUANTIZED_REGIONS[0])
+            if n.op_type == "Conv" and n.name.startswith(int8_plan_module._QUANTIZED_REGIONS[0])
         ] == []
 
     @_requires_onnx_and_onnxruntime
@@ -1591,7 +1594,7 @@ class TestSegmentationAndKeypointInt8Plan:
     def test_heads_stay_float(self, kind: str, plans: dict[str, quantize.Int8Plan]) -> None:
         """Only layers in the backbone and decoder regions are quantized; the head is not."""
         head, _, _ = _HEAD_MODELS[kind]
-        quantized = [name for name in plans[kind].weighted if not name.startswith(quantize._QUANTIZED_REGIONS)]
+        quantized = [name for name in plans[kind].weighted if not name.startswith(int8_plan_module._QUANTIZED_REGIONS)]
         assert (quantized, [n for n in plans[kind].weighted if n.startswith(head)]) == ([], [])
 
     @pytest.mark.parametrize(

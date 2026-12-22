@@ -28,15 +28,12 @@ try:
 except ImportError:  # pragma: no cover - exercised in unit tests via monkeypatch
     _MultiProcessingLauncher = None  # type: ignore[assignment,misc]
 
-from rfdetr.config import (
-    KeypointTrainConfig,
-    ModelConfig,
-    TrainConfig,
+from rfdetr._config_resolve import (
     _cuda_bf16_supported_on_devices,
     _cuda_native_bf16_on_devices,
     _cuda_training_device_indices,
-    _resolve_amp_dtype,
 )
+from rfdetr.config import KeypointTrainConfig, ModelConfig, TrainConfig, _resolve_amp_dtype
 from rfdetr.training.callbacks import (
     BestModelCallback,
     DropPathCallback,

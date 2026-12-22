@@ -41,22 +41,6 @@ from rfdetr.utilities.compiler import (
 from rfdetr.utilities.decorators import _warn_deprecated_module
 
 
-def _is_autocast_enabled_without_device(*args: object) -> bool:
-    """Stand in for PyTorch 2.2's ``torch.is_autocast_enabled``, which takes no device argument.
-
-    Examples:
-        >>> _is_autocast_enabled_without_device()
-        True
-        >>> _is_autocast_enabled_without_device("cuda")
-        Traceback (most recent call last):
-        ...
-        TypeError: is_autocast_enabled() takes 0 positional arguments but 1 was given
-    """
-    if args:
-        raise TypeError(f"is_autocast_enabled() takes 0 positional arguments but {len(args)} was given")
-    return True
-
-
 class TestIsCompiling:
     """is_compiling reflects torch's current compile-state predicate on every call."""
 
@@ -64,24 +48,9 @@ class TestIsCompiling:
         """Returns False on plain eager execution with no monkeypatching involved."""
         assert is_compiling() is False
 
-    def test_uses_public_predicate_when_available(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Reflects torch.compiler.is_compiling when that public predicate is present.
-
-        PyTorch >=2.3 exposes the public predicate directly on torch.compiler; when it is present, is_compiling must
-        defer to it rather than touching the legacy Dynamo API.
-        """
-        monkeypatch.setattr(torch.compiler, "is_compiling", lambda: True, raising=False)
-
-        assert is_compiling() is True
-
-    def test_falls_back_to_dynamo_predicate_when_public_absent(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Reflects torch._dynamo.is_compiling when the public predicate is absent.
-
-        Simulates PyTorch 2.2, which lacks torch.compiler.is_compiling: the legacy Dynamo predicate must be consulted
-        instead so the module keeps working on that minimum supported version.
-        """
-        monkeypatch.delattr(torch.compiler, "is_compiling", raising=False)
-        monkeypatch.setattr(torch._dynamo, "is_compiling", lambda: True)
+    def test_reflects_torch_predicate(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Returns True while ``torch.compiler.is_compiling`` does, although it was patched after import."""
+        monkeypatch.setattr(torch.compiler, "is_compiling", lambda: True)
 
         assert is_compiling() is True
 
@@ -135,25 +104,12 @@ class TestCudaAutocastDtype:
     def test_returns_the_compute_dtype_when_enabled(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Returns the dtype from ``torch.get_autocast_dtype("cuda")`` while CUDA autocast is on.
 
-        This is the path every current torch takes; the CUDA graph runner keys captures on it and the decoder emits its
-        folded casts in it.
+        The CUDA graph runner keys captures on it and the decoder emits its folded casts in it.
         """
         monkeypatch.setattr(torch, "is_autocast_enabled", lambda *args: True)
-        monkeypatch.setattr(torch, "get_autocast_dtype", lambda device: torch.bfloat16, raising=False)
+        monkeypatch.setattr(torch, "get_autocast_dtype", lambda device: torch.bfloat16)
 
         assert cuda_autocast_dtype() == torch.bfloat16
-
-    def test_falls_back_to_the_torch_2_2_api(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Uses the device-less ``is_autocast_enabled`` and ``get_autocast_gpu_dtype`` when torch lacks the new API.
-
-        Simulates PyTorch 2.2, the minimum supported version: ``is_autocast_enabled`` rejects a device argument and
-        ``get_autocast_dtype`` does not exist yet.
-        """
-        monkeypatch.setattr(torch, "is_autocast_enabled", _is_autocast_enabled_without_device)
-        monkeypatch.delattr(torch, "get_autocast_dtype", raising=False)
-        monkeypatch.setattr(torch, "get_autocast_gpu_dtype", lambda: torch.float16, raising=False)
-
-        assert cuda_autocast_dtype() == torch.float16
 
 
 def _sum_variadic(*tensors: torch.Tensor) -> torch.Tensor:

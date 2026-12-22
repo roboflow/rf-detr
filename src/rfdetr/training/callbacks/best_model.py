@@ -933,7 +933,7 @@ class BestModelCallback(ModelCheckpoint):
             The checkpoint's model state.
         """
         checkpoint = _safe_torch_load(total_path, trust=True)
-        weights = checkpoint["model"]
+        weights: dict[str, Any] = checkpoint["model"]
         model_config = getattr(pl_module, "model_config", None)
         if isinstance(model_config, ModelConfig):
             interpolate_position_embeddings(

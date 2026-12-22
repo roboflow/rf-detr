@@ -456,7 +456,7 @@ class RFDETRDataModule(LightningDataModule):
             if resolved == AugmentationBackend.ALBU and ns.aug_config is None:
                 ns.aug_config = AUG_CONFIG
             if self.train_config.pad_targets_to is not None and is_gpu_postprocess(resolved):
-                # The Kornia GPU pipeline's own collate_boxes/unpack_boxes (kornia_transforms.py)
+                # The Kornia GPU pipeline's own collate_boxes/unpack_boxes (_kornia_targets.py)
                 # rebuild their own real/filler mask from each image's box count -- they don't know
                 # about pad_targets_to's "valid" key, so they treat every padded filler row as real,
                 # then unpack_boxes strips the zero-area fillers back out and leaves the fixed row
