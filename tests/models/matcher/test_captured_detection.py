@@ -13,7 +13,7 @@ from scipy.optimize import linear_sum_assignment
 
 from rfdetr.models import _captured_detection as captured
 from rfdetr.models.criterion import SetCriterion
-from rfdetr.models.matcher import HungarianMatcher
+from rfdetr.models.matcher import HungarianMatcher, _check_captured_assignment_offsets
 from rfdetr.utilities.box_ops import box_cxcywh_to_xyxy
 from tests._markers import _cuda_marks, _requires_linux, _requires_native_cuda_bf16, _requires_triton
 from tests.models.matcher.helpers import _random_detection_batch
@@ -146,6 +146,46 @@ def test_rectangular_assignment_uses_real_columns(device: str, ties: bool) -> No
         cost[:, length:] = -1e6
     actual = batched_assignment(costs.to(device), counts.to(device), groups).cpu()
     torch.testing.assert_close(actual, expected)
+
+
+class TestCapturedAssignmentOffsets:
+    """The captured assignment must refuse a batch whose kernel offsets do not fit 32-bit integers."""
+
+    @pytest.mark.parametrize(
+        ("problems", "queries", "capacity", "block"),
+        [
+            pytest.param(2048, 1024, 1024, 1024, id="cost-offset"),
+            pytest.param(2**29, 3, 1, 4, id="buffer-offset"),
+        ],
+    )
+    def test_accepts_largest_offset_at_int32_max(self, problems: int, queries: int, capacity: int, block: int) -> None:
+        """A batch whose largest offset is exactly 2**31 - 1 passes, whether costs or the potentials reach it."""
+        _check_captured_assignment_offsets(problems, queries, capacity, block)
+
+    @pytest.mark.parametrize(
+        ("problems", "queries", "capacity", "block"),
+        [
+            pytest.param(2049, 1024, 1024, 1024, id="cost-offset"),
+            pytest.param(2**29 + 1, 3, 1, 4, id="buffer-offset"),
+        ],
+    )
+    def test_rejects_offset_past_int32_max(self, problems: int, queries: int, capacity: int, block: int) -> None:
+        """One problem more pushes an offset past 2**31 - 1: the cost offset for square problems, and the potentials
+        offset for 3 x 1 problems, whose cost offset stays below the limit."""
+        with pytest.raises(ValueError, match="32-bit"):
+            _check_captured_assignment_offsets(problems, queries, capacity, block)
+
+    @pytest.mark.parametrize("device", [pytest.param("cuda", marks=_linux_cuda)])
+    def test_batched_assignment_refuses_oversized_batch(self, device: str) -> None:
+        """The kernel launch refuses a batch past the offset limit before it reads or copies the costs."""
+        from rfdetr.models._captured_assignment_triton import batched_assignment
+
+        # A zero-stride view has the oversized shape without allocating 2**31 cost elements.
+        costs = torch.zeros(1, 1, 1, device=device).expand(2049, 1024, 1024)
+        counts = torch.ones(2049, dtype=torch.int64, device=device)
+
+        with pytest.raises(ValueError, match="32-bit"):
+            batched_assignment(costs, counts, groups=1)
 
 
 @pytest.mark.parametrize("device", [pytest.param("cuda", marks=_linux_cuda)])
