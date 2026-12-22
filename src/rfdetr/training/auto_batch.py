@@ -900,7 +900,7 @@ class _DistributedAutoBatch(Callback):
         if stage != "fit" or config.batch_size != "auto":
             return
 
-        from rfdetr.detr._runtime import _save_dataset_grids, _save_training_config
+        from rfdetr.detr._training import _save_dataset_grids, _save_training_config
 
         device = trainer.strategy.root_device
         if device.type != "cuda" or not dist.is_initialized() or trainer.world_size < 2:

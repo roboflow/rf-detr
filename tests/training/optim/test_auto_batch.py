@@ -19,7 +19,7 @@ from pytest_mock import MockerFixture
 
 from rfdetr.config import KeypointTrainConfig, RFDETRBaseConfig, RFDETRKeypointPreviewConfig, TrainConfig
 from rfdetr.detr import RFDETR
-from rfdetr.detr._runtime import _prepare_run_config
+from rfdetr.detr._training import _prepare_run_config
 from rfdetr.models import build_criterion_from_config
 from rfdetr.training import auto_batch, build_trainer
 from rfdetr.training.auto_batch import AutoBatchResult

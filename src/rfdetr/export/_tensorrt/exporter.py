@@ -44,17 +44,14 @@ from numpy.typing import NDArray
 from rfdetr.export._naming import resolve_export_stem
 from rfdetr.export._onnx.exporter import OnnxConfig, OnnxExporter
 from rfdetr.export._runtime.calibration_checks import calibration_array_problem, check_calibration_data
-from rfdetr.export._tensorrt._fp16 import (
-    _IS_FP16_CASTER_AVAILABLE,
-    _dynamic_batch_inputs,
-    _reject_dynamic_graph_under_static_request,
-)
+from rfdetr.export._tensorrt._fp16 import _IS_FP16_CASTER_AVAILABLE
 from rfdetr.export._tensorrt._fp16 import (
     Fp16CastUnsupportedError as Fp16CastUnsupportedError,
 )
 from rfdetr.export._tensorrt._fp16 import (
     fp16_source_graph as fp16_source_graph,
 )
+from rfdetr.export._tensorrt._graph import _dynamic_batch_inputs, _reject_dynamic_graph_under_static_request
 from rfdetr.export._tensorrt.metadata import (
     build_engine_metadata,
     gpu_facts,

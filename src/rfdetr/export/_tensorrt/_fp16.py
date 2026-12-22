@@ -13,7 +13,7 @@ from __future__ import annotations
 import contextlib
 import os
 import tempfile
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -21,11 +21,11 @@ from rfdetr.export._tensorrt._graph import (
     _QUANTIZATION_OP_TYPES,
     _iter_graphs,
     _onnx_dynamic_batch_inputs,
+    _reject_dynamic_graph_under_static_request,
     _subgraphs,
     _tensor_names,
     _unique_name,
 )
-from rfdetr.export.prepare import BATCH_AXIS
 from rfdetr.utilities.logger import get_logger
 from rfdetr.utilities.package import is_installed
 
@@ -46,69 +46,6 @@ class Fp16CastUnsupportedError(ValueError):
     Subclasses ``ValueError`` so callers already guarding the conversion keep working, while the message stays in rfdetr
     terms instead of naming converter internals the caller has no way to reach.
     """
-
-
-def _dynamic_batch_inputs(network: Any) -> dict[str, tuple[int, ...]]:
-    """Collect the network inputs whose batch axis is dynamic (``-1``), in input order.
-
-    Args:
-        network: A parsed TensorRT network, or anything exposing ``num_inputs`` and ``get_input(index)`` with a
-            ``name`` and a ``shape``.
-
-    Returns:
-        Each such input's name mapped to its full shape. A rank-0 input has no batch axis and is never included.
-
-    Examples:
-        >>> from types import SimpleNamespace
-        >>> inputs = [
-        ...     SimpleNamespace(name="input", shape=(-1, 3, 384, 384)),
-        ...     SimpleNamespace(name="orig_size", shape=(1, 2)),
-        ...     SimpleNamespace(name="threshold", shape=()),
-        ... ]
-        >>> _dynamic_batch_inputs(SimpleNamespace(num_inputs=len(inputs), get_input=inputs.__getitem__))
-        {'input': (-1, 3, 384, 384)}
-    """
-    dynamic_inputs = {}
-    for index in range(network.num_inputs):
-        tensor = network.get_input(index)
-        shape = tuple(int(dim) for dim in tensor.shape)
-        if len(shape) > BATCH_AXIS and shape[BATCH_AXIS] == -1:
-            dynamic_inputs[tensor.name] = shape
-    return dynamic_inputs
-
-
-def _reject_dynamic_graph_under_static_request(onnx_path: str, dynamic_inputs: Iterable[str]) -> None:
-    """Refuse a graph whose batch axis is dynamic when the engine was not asked to carry one.
-
-    Without an optimization profile, polygraphy fixes every dynamic dimension to 1 and only warns, so the build
-    would hand back an engine that accepts batch 1 only. Both places that can notice the mismatch — the ONNX file
-    before an fp16 cast, and the parsed network before the builder runs — raise through here, so the caller reads
-    the same sentence whichever one got there first.
-
-    Args:
-        onnx_path: The caller's ``.onnx`` file, named in the error even when the mismatch was found on a cast copy.
-        dynamic_inputs: Names of the inputs carrying a dynamic batch axis; empty when the graph carries none.
-
-    Raises:
-        ValueError: If *dynamic_inputs* names any input.
-
-    Examples:
-        >>> _reject_dynamic_graph_under_static_request("model.onnx", [])
-        >>> try:
-        ...     _reject_dynamic_graph_under_static_request("model.onnx", ["input"])
-        ... except ValueError as error:
-        ...     print(str(error).split(", but")[0])
-        'model.onnx' has a dynamic batch axis on ['input']
-    """
-    named = list(dynamic_inputs)
-    if not named:
-        return
-    raise ValueError(
-        f"'{onnx_path}' has a dynamic batch axis on {named}, but dynamic_batch is off, so "
-        "polygraphy would fix that axis to 1 and build an engine that accepts batch 1 only. Build it with "
-        "TensorRTConfig(dynamic_batch=True, max_batch_size=<largest batch>), or export the ONNX graph without "
-        "dynamic_batch for a fixed-batch engine."
-    )
 
 
 def _rename_tensor_uses(graph: Any, old: str, new: str) -> None:

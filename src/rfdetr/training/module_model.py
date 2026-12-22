@@ -41,6 +41,7 @@ from rfdetr.models.weights import (
 )
 from rfdetr.training._module_optim import _OptimStateMixin
 from rfdetr.training._optimizer_factory import (
+    _has_fused_adamw_ema_kernel,
     _is_builtin_fused_adamw,
 )
 from rfdetr.training.callbacks.coco_eval import _get_ema_inner_module
@@ -48,6 +49,7 @@ from rfdetr.training.callbacks.drop_schedule import DropPathCallback
 from rfdetr.training.callbacks.ema import RFDETREMACallback
 from rfdetr.training.cuda_graph_step import CudaGraphTrainingRunner
 from rfdetr.training.full_step_graph import FullStepGraph
+from rfdetr.training.fused_adamw_ema import UNSUPPORTED_ADAMW_OPTIONS
 from rfdetr.utilities.logger import get_logger
 
 logger = get_logger()
@@ -466,6 +468,36 @@ class RFDETRModelModule(_OptimStateMixin):
             "shape runs eager warm-up and capture.",
             self.device,
             self.trainer.precision,
+        )
+
+    @property
+    def _use_fused_adamw_ema(self) -> bool:
+        """Return whether the measured combined CUDA training update is applicable."""
+        tc = self.train_config
+        runtime_world_size = getattr(self.trainer, "world_size", None)
+        if isinstance(runtime_world_size, int) and runtime_world_size != 1:
+            return False
+        strategy_name = type(getattr(self.trainer, "strategy", None)).__name__.lower()
+        if any(distributed in strategy_name for distributed in ("ddp", "fsdp", "deepspeed", "xla")):
+            return False
+        return (
+            self._use_fused_optimizer
+            and self._compile_active
+            and tc.use_ema
+            and tc.ema_update_interval == 1
+            and not any(tc.optimizer_kwargs.get(option) for option in UNSUPPORTED_ADAMW_OPTIONS)
+            and tc.devices == 1
+            and tc.num_nodes == 1
+            and tc.strategy == "auto"
+            and not self.model_config.segmentation_head
+            and not self.model_config.use_grouppose_keypoints
+            and not self.model_config.cuda_graphs
+            and not (
+                getattr(self.model_config, "full_step_cuda_graph", False)
+                and self._full_step_unsupported_reason() is None
+            )
+            and str(self.trainer.precision) == "bf16-mixed"
+            and _has_fused_adamw_ema_kernel()
         )
 
     def _full_step_unsupported_reason(self) -> str | None:

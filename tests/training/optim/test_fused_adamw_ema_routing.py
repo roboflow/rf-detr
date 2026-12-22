@@ -22,7 +22,6 @@ from pytorch_lightning import strategies as lightning_strategies
 from pytorch_lightning.plugins.precision import MixedPrecision
 from torch import nn
 
-from rfdetr.training import _module_optim as module_optim_module
 from rfdetr.training import _optimizer_factory as optimizer_factory_module
 from rfdetr.training.full_step_graph import FullStepGraph
 from rfdetr.training.fused_adamw_ema import LIBDEVICE_FUNCTIONS, UNSUPPORTED_ADAMW_OPTIONS, FusedAdamWEMA
@@ -85,7 +84,7 @@ def cuda_bf16_runtime(mocker: MockerFixture) -> None:
 @pytest.fixture
 def cuda_kernel_runtime(cuda_bf16_runtime: None, mocker: MockerFixture) -> None:
     """Report a CUDA device with bf16 support and a Triton that provides the combined kernels."""
-    mocker.patch("rfdetr.training._module_optim._has_fused_adamw_ema_kernel", return_value=True)
+    mocker.patch("rfdetr.training.module_model._has_fused_adamw_ema_kernel", return_value=True)
 
 
 class TestKernelSupportGate:
@@ -94,9 +93,9 @@ class TestKernelSupportGate:
     @pytest.fixture(autouse=True)
     def _fresh_gate(self) -> Iterator[None]:
         """Drop the gate's cached verdict before and after each test."""
-        module_optim_module._has_fused_adamw_ema_kernel.cache_clear()
+        optimizer_factory_module._has_fused_adamw_ema_kernel.cache_clear()
         yield
-        module_optim_module._has_fused_adamw_ema_kernel.cache_clear()
+        optimizer_factory_module._has_fused_adamw_ema_kernel.cache_clear()
 
     @pytest.mark.parametrize(
         ("platform", "hip", "libdevice", "expected"),
@@ -138,7 +137,7 @@ class TestKernelSupportGate:
             return_value=libdevice,
         )
 
-        assert module_optim_module._has_fused_adamw_ema_kernel() is expected
+        assert optimizer_factory_module._has_fused_adamw_ema_kernel() is expected
         # Whenever the gate imports, it asks for exactly the module the kernels' libdevice functions live in.
         assert {call.args for call in import_module.call_args_list} <= {("triton.language.extra.cuda.libdevice",)}
 
@@ -161,7 +160,7 @@ class TestKernelSupportGate:
         mocker.patch.object(optimizer_factory_module.importlib, "import_module", side_effect=error)
 
         with pytest.raises(ImportError) as exc_info:
-            module_optim_module._has_fused_adamw_ema_kernel()
+            optimizer_factory_module._has_fused_adamw_ema_kernel()
 
         assert str(error) in str(exc_info.value)
 
@@ -360,7 +359,7 @@ class TestFusedAdamWEMARouting:
     @pytest.mark.usefixtures("cuda_bf16_runtime")
     def test_falls_back_when_triton_api_is_unavailable(self, mocker: MockerFixture, tmp_path: Path) -> None:
         """Older Triton keeps the existing fused AdamW path instead of failing at first step."""
-        mocker.patch("rfdetr.training._module_optim._has_fused_adamw_ema_kernel", return_value=False)
+        mocker.patch("rfdetr.training.module_model._has_fused_adamw_ema_kernel", return_value=False)
         module, _ = _eligible_module(tmp_path)
 
         assert module._use_fused_adamw_ema is False

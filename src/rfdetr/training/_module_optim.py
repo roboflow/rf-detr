@@ -34,7 +34,6 @@ from rfdetr.models.weights import (
 from rfdetr.training._optimizer_factory import (
     _FUSED_IGNORED_MSG,
     _build_managed_scheduler,
-    _has_fused_adamw_ema_kernel,
     _import_optimizer_class,
     _import_scheduler_class,
     _instantiate_explicit_optimizer,
@@ -45,7 +44,7 @@ from rfdetr.training._optimizer_factory import (
     _wrap_with_warmup,
 )
 from rfdetr.training.callbacks.best_model import BestModelCallback
-from rfdetr.training.fused_adamw_ema import UNSUPPORTED_ADAMW_OPTIONS, FusedAdamWEMA
+from rfdetr.training.fused_adamw_ema import FusedAdamWEMA
 from rfdetr.training.param_groups import (
     _PARAM_GROUP_SETTINGS,
     _apply_configured_param_group_settings,
@@ -104,7 +103,6 @@ class _OptimStateMixin(LightningModule):
         train_config: TrainConfig
         model: LWDETR
         _accumulated_box_normalizer: Tensor | None
-        _compile_active: bool
         _configured_param_group_settings: list[tuple[float, float | None]]
         _lr_scheduler_interval: str
         _lr_scheduler_monitor: str | None
@@ -115,7 +113,8 @@ class _OptimStateMixin(LightningModule):
         _restarts_groups_without_base: bool
         _use_manual_optimization: bool
 
-        def _full_step_unsupported_reason(self) -> str | None: ...
+        @property
+        def _use_fused_adamw_ema(self) -> bool: ...
 
     def _reapply_configured_param_group_settings(self) -> None:
         """Give the optimizer restored from a checkpoint the learning rates and weight decay this run configured.
@@ -413,36 +412,6 @@ class _OptimStateMixin(LightningModule):
         if not self._fused_adamw_env_eligible:
             return False
         return _is_builtin_fused_adamw(self.train_config.optimizer)
-
-    @property
-    def _use_fused_adamw_ema(self) -> bool:
-        """Return whether the measured combined CUDA training update is applicable."""
-        tc = self.train_config
-        runtime_world_size = getattr(self.trainer, "world_size", None)
-        if isinstance(runtime_world_size, int) and runtime_world_size != 1:
-            return False
-        strategy_name = type(getattr(self.trainer, "strategy", None)).__name__.lower()
-        if any(distributed in strategy_name for distributed in ("ddp", "fsdp", "deepspeed", "xla")):
-            return False
-        return (
-            self._use_fused_optimizer
-            and self._compile_active
-            and tc.use_ema
-            and tc.ema_update_interval == 1
-            and not any(tc.optimizer_kwargs.get(option) for option in UNSUPPORTED_ADAMW_OPTIONS)
-            and tc.devices == 1
-            and tc.num_nodes == 1
-            and tc.strategy == "auto"
-            and not self.model_config.segmentation_head
-            and not self.model_config.use_grouppose_keypoints
-            and not self.model_config.cuda_graphs
-            and not (
-                getattr(self.model_config, "full_step_cuda_graph", False)
-                and self._full_step_unsupported_reason() is None
-            )
-            and str(self.trainer.precision) == "bf16-mixed"
-            and _has_fused_adamw_ema_kernel()
-        )
 
     def configure_optimizers(self) -> OptimizerLRSchedulerConfig:
         """Build the configured optimizer with layer-wise LR decay and scheduler.

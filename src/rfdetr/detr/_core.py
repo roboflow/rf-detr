@@ -41,11 +41,13 @@ from rfdetr.detr._runtime import (
     _ensure_model_on_device,
     _locked_move,
     _move_model_context_to_device,
-    _prepare_run_config,
     _raised_dynamo_recompile_limit,
+    _rewrite_for_mps_prediction,
+)
+from rfdetr.detr._training import (
+    _prepare_run_config,
     _resolve_resumed_optimizer_settings,
     _restore_resolution_on_failure,
-    _rewrite_for_mps_prediction,
     _save_dataset_grids,
     _save_training_config,
 )

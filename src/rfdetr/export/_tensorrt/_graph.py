@@ -3,7 +3,7 @@
 # Copyright (c) 2025 Roboflow. All Rights Reserved.
 # Licensed under the Apache License, Version 2.0 [see LICENSE for details]
 # ------------------------------------------------------------------------
-"""Format-neutral ONNX graph helpers shared by the TensorRT FP16 cast and the INT8 quantizer.
+"""Graph helpers shared by the TensorRT engine builder, FP16 cast and INT8 quantizer.
 
 The FP16 cast (:mod:`rfdetr.export._tensorrt._fp16`) and the INT8 modules (``quantize``, ``_int8_plan``) import from
 here, and this module imports none of them, so they never need each other's privates for these helpers.
@@ -24,7 +24,7 @@ _QUANTIZATION_OP_TYPES = frozenset({"QuantizeLinear", "DequantizeLinear", "Dynam
 def _onnx_dynamic_batch_inputs(graph: Any) -> list[str]:
     """Collect the ONNX graph inputs whose batch axis is symbolic, in graph order.
 
-    The file-level twin of :func:`~rfdetr.export._tensorrt._fp16._dynamic_batch_inputs`, which asks the same
+    The file-level twin of :func:`_dynamic_batch_inputs`, which asks the same
     question of an already parsed TensorRT network. Reading it from the graph is what lets a request and a graph
     that disagree be refused before an fp16 cast rewrites every weight into a second copy of the model. An axis is
     symbolic when it carries a ``dim_param`` — how ``torch.onnx.export`` marks a dynamic dimension — or nothing at
@@ -51,6 +51,69 @@ def _onnx_dynamic_batch_inputs(graph: Any) -> list[str]:
         if len(dims) > BATCH_AXIS and dims[BATCH_AXIS].WhichOneof("value") != "dim_value":
             dynamic_inputs.append(value_info.name)
     return dynamic_inputs
+
+
+def _dynamic_batch_inputs(network: Any) -> dict[str, tuple[int, ...]]:
+    """Collect the network inputs whose batch axis is dynamic (``-1``), in input order.
+
+    Args:
+        network: A parsed TensorRT network, or anything exposing ``num_inputs`` and ``get_input(index)`` with a
+            ``name`` and a ``shape``.
+
+    Returns:
+        Each such input's name mapped to its full shape. A rank-0 input has no batch axis and is never included.
+
+    Examples:
+        >>> from types import SimpleNamespace
+        >>> inputs = [
+        ...     SimpleNamespace(name="input", shape=(-1, 3, 384, 384)),
+        ...     SimpleNamespace(name="orig_size", shape=(1, 2)),
+        ...     SimpleNamespace(name="threshold", shape=()),
+        ... ]
+        >>> _dynamic_batch_inputs(SimpleNamespace(num_inputs=len(inputs), get_input=inputs.__getitem__))
+        {'input': (-1, 3, 384, 384)}
+    """
+    dynamic_inputs = {}
+    for index in range(network.num_inputs):
+        tensor = network.get_input(index)
+        shape = tuple(int(dim) for dim in tensor.shape)
+        if len(shape) > BATCH_AXIS and shape[BATCH_AXIS] == -1:
+            dynamic_inputs[tensor.name] = shape
+    return dynamic_inputs
+
+
+def _reject_dynamic_graph_under_static_request(onnx_path: str, dynamic_inputs: Iterable[str]) -> None:
+    """Refuse a graph whose batch axis is dynamic when the engine was not asked to carry one.
+
+    Without an optimization profile, polygraphy fixes every dynamic dimension to 1 and only warns, so the build
+    would hand back an engine that accepts batch 1 only. Both places that can notice the mismatch — the ONNX file
+    before an fp16 cast, and the parsed network before the builder runs — raise through here, so the caller reads
+    the same sentence whichever one got there first.
+
+    Args:
+        onnx_path: The caller's ``.onnx`` file, named in the error even when the mismatch was found on a cast copy.
+        dynamic_inputs: Names of the inputs carrying a dynamic batch axis; empty when the graph carries none.
+
+    Raises:
+        ValueError: If *dynamic_inputs* names any input.
+
+    Examples:
+        >>> _reject_dynamic_graph_under_static_request("model.onnx", [])
+        >>> try:
+        ...     _reject_dynamic_graph_under_static_request("model.onnx", ["input"])
+        ... except ValueError as error:
+        ...     print(str(error).split(", but")[0])
+        'model.onnx' has a dynamic batch axis on ['input']
+    """
+    named = list(dynamic_inputs)
+    if not named:
+        return
+    raise ValueError(
+        f"'{onnx_path}' has a dynamic batch axis on {named}, but dynamic_batch is off, so "
+        "polygraphy would fix that axis to 1 and build an engine that accepts batch 1 only. Build it with "
+        "TensorRTConfig(dynamic_batch=True, max_batch_size=<largest batch>), or export the ONNX graph without "
+        "dynamic_batch for a fixed-batch engine."
+    )
 
 
 def _subgraphs(node: Any) -> Iterator[Any]:

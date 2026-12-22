@@ -120,7 +120,7 @@ def combined_update_runtime(mocker: MockerFixture) -> None:
     """
     mocker.patch("rfdetr.training.module_model.torch.cuda.is_available", return_value=True)
     mocker.patch("rfdetr.training.module_model.torch.cuda.is_bf16_supported", return_value=True)
-    mocker.patch("rfdetr.training._module_optim._has_fused_adamw_ema_kernel", return_value=True)
+    mocker.patch("rfdetr.training.module_model._has_fused_adamw_ema_kernel", return_value=True)
 
 
 @_requires_bf16_compiled_loss
