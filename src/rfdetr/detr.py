@@ -534,6 +534,45 @@ def _ensure_model_on_device(method: Callable[Concatenate[Any, _P], _R]) -> Calla
     return typed_wrapper
 
 
+def _grid_for_resolution_override(
+    saved_config: dict[str, Any], resolution: Any, patch_size: int
+) -> int | tuple[int, int] | None:
+    """Return the positional-embedding grid of a new ``resolution`` when the checkpoint derived its grid from its own.
+
+    A saved grid equal to the saved resolution divided by the patch size was derived from it, so a new resolution gets
+    its own grid, as the model constructor and ``train(resolution=...)`` give it. Any other saved grid is specific to
+    the pretrained weights (37 at 560 px for DINOv2's native 518 px grid) and is kept.
+
+    Args:
+        saved_config: The checkpoint's ``model_config``.
+        resolution: The resolution the caller passes.
+        patch_size: The patch size of the model being built.
+
+    Returns:
+        The grid for *resolution*, an ``int`` when it is square, or ``None`` to keep the saved grid, also when a value
+        cannot be read.
+
+    Examples:
+        >>> saved = {"resolution": (320, 448), "positional_encoding_size": (20, 28), "patch_size": 16}
+        >>> _grid_for_resolution_override(saved, (448, 320), 16), _grid_for_resolution_override(saved, 384, 16)
+        ((28, 20), 24)
+        >>> pretrained = {"resolution": 560, "positional_encoding_size": 37, "patch_size": 14}
+        >>> _grid_for_resolution_override(pretrained, 640, 14) is None
+        True
+    """
+    try:
+        saved_height, saved_width = as_pair(saved_config["resolution"])
+        saved_grid = as_pair(saved_config["positional_encoding_size"])
+        saved_patch = saved_config.get("patch_size", patch_size)
+        derived = saved_grid == (saved_height // saved_patch, saved_width // saved_patch)
+        height, width = as_pair(resolution)
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+        return None
+    if not derived:
+        return None
+    return height // patch_size if height == width else (height // patch_size, width // patch_size)
+
+
 def _restore_resolution_on_failure(method: _TrainMethod) -> _TrainMethod:
     """Restore the detector's resolution metadata if training raises before the trained weights are adopted.
 
@@ -1013,7 +1052,12 @@ class RFDETR:
                 The checkpoint's other ``model_config`` fields (``resolution``,
                 ``num_select``, ``dec_layers`` and the rest of the trained
                 architecture) are restored the same way: an explicit caller kwarg
-                always wins over the saved value.  ``device`` and
+                always wins over the saved value.  A ``resolution`` passed without
+                ``positional_encoding_size`` also replaces a saved grid that was
+                derived from the saved resolution (``resolution // patch_size``)
+                with the grid of the new resolution, and the saved positional
+                embeddings are resized to it at load; a pretrained-specific grid is
+                kept.  ``device`` and
                 ``pretrain_weights`` are the two exceptions — *path* itself supplies
                 the weights, and ``device`` is never restored, so the loading host's
                 own default applies unless ``device=`` is passed, letting a
@@ -1382,6 +1426,17 @@ class RFDETR:
                     checkpoint_config_keys.add("num_classes")
 
         constructor_kwargs.update(kwargs)
+        if isinstance(saved_model_config, dict) and "resolution" in kwargs and "positional_encoding_size" not in kwargs:
+            # A saved grid derived from the saved resolution follows the caller's resolution; the saved embeddings are
+            # then resized to it when the constructor loads them. It stays a checkpoint-derived field, not a user one.
+            patch_size = constructor_kwargs.get("patch_size", getattr(_mc_fields.get("patch_size"), "default", None))
+            derived_grid = (
+                _grid_for_resolution_override(saved_model_config, kwargs["resolution"], patch_size)
+                if type(patch_size) is int and patch_size > 0
+                else None
+            )
+            if derived_grid is not None:
+                constructor_kwargs["positional_encoding_size"] = derived_grid
         # pretrain_weights is placed after **kwargs so it always wins even if
         # a caller accidentally passes pretrain_weights inside kwargs.
         # Fully resolved, because the config sends a bare filename to the model cache, which is not the file read above.
@@ -3505,13 +3560,14 @@ class RFDETR:
 
         Raises:
             TypeError: If a source option of :meth:`RFDETRInference.predict` is passed, or if ``threshold`` is neither a
-                number nor a sequence of numbers, such as a ``dict`` keyed by class name.
+                number nor a :class:`~rfdetr.ClassThresholds`, such as a list or a ``dict`` keyed by class name.
             ValueError: If ``shape`` cannot be unpacked as a two-element sequence,
                 if either dimension does not support the ``__index__`` protocol (e.g. ``float``) or is a ``bool``, if
                 either dimension is zero or negative, if either dimension is not divisible by ``patch_size *
-                num_windows``, if ``patch_size`` is not a positive integer, if ``threshold`` is a sequence that is not
-                one-dimensional, whose length differs from ``len(class_names)``, or that holds a NaN, or if a
-                four-channel model receives an image without a fourth channel.
+                num_windows``, if ``patch_size`` is not a positive integer, if ``threshold`` is NaN, if a
+                :class:`~rfdetr.ClassThresholds` names a class that ``class_names`` does not hold or has a different
+                number of entries than ``class_names``, or if a four-channel model receives an image without a fourth
+                channel.
 
         Examples:
             Skipped because this example requires pretrained weights and a local image file.

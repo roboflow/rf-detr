@@ -82,8 +82,8 @@ def _safe_torch_load(path: str | Path, *, trust: bool = False) -> Any:
     # ``safe_globals`` context manager scopes the allow-list to this single load
     # (instead of the process-global ``add_safe_globals``) and folds the retry
     # into one ``torch.load`` call rather than a separate double-load.
-    # Some supported PyTorch versions lack the scoped API. Skip the retry
-    # in that case to avoid changing the process-wide allow-list.
+    # Every supported PyTorch (2.5 or newer) has the scoped API. A build
+    # without it skips the retry rather than change the process-wide allow-list.
     has_scoped_safe_globals = hasattr(torch.serialization, "safe_globals")
     if has_scoped_safe_globals:
         try:

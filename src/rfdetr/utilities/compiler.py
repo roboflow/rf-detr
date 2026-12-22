@@ -146,8 +146,8 @@ def restored_torchscript_api() -> Iterator[None]:
 def is_compiling() -> bool:
     """Return whether the current execution is inside a ``torch.compile`` graph.
 
-    PyTorch 2.3 added the public ``torch.compiler.is_compiling`` predicate. RF-DETR supports
-    PyTorch 2.2, where the equivalent Dynamo predicate remains the compatible fallback. The
+    PyTorch 2.3 added the public ``torch.compiler.is_compiling`` predicate, so every supported PyTorch (2.5 or
+    newer) has it; the Dynamo predicate is a fallback kept from older releases. The
     public name is looked up on every call rather than bound once at import: that keeps
     ``torch._dynamo`` untouched wherever the public predicate exists, and lets a test patch
     either torch predicate to drive the compile-only branches on CPU without a real compile.
@@ -179,8 +179,9 @@ def is_tracing() -> bool:
 def cuda_autocast_dtype() -> torch.dtype | None:
     """Return the CUDA autocast compute dtype, or ``None`` when CUDA autocast is off.
 
-    Works on every supported torch: ``is_autocast_enabled`` takes no device argument on 2.2, and
-    ``get_autocast_dtype`` replaced ``get_autocast_gpu_dtype`` later.
+    Every supported PyTorch (2.5 or newer) takes a device argument in ``is_autocast_enabled`` and has
+    ``get_autocast_dtype``; the fallbacks to the device-less call and ``get_autocast_gpu_dtype`` are kept from older
+    releases.
 
     Returns:
         The dtype CUDA autocast casts eligible inputs to, or ``None`` when it is disabled.
@@ -191,7 +192,7 @@ def cuda_autocast_dtype() -> torch.dtype | None:
     """
     try:
         enabled = torch.is_autocast_enabled("cuda")
-    except TypeError:  # PyTorch 2.2 accepts no device argument.
+    except TypeError:  # PyTorch 2.2 took no device argument; 2.5 and newer do.
         enabled = torch.is_autocast_enabled()
     if not enabled:
         return None
