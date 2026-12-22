@@ -92,7 +92,7 @@ class TestExportPatchSize:
 
         monkeypatch.setattr("rfdetr.export.prepare.make_infer_image", _fake_make_infer_image)
         monkeypatch.setattr("rfdetr.export._onnx.exporter.OnnxExporter._convert", _fake_convert)
-        monkeypatch.setattr("rfdetr.detr.deepcopy", lambda x: x)
+        monkeypatch.setattr("rfdetr._detr.export.deepcopy", lambda x: x)
         return model
 
     def test_patch_size_mismatch_raises(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -386,7 +386,7 @@ def _stub_export_dependencies(
     """
     onnx_path = str(tmp_path / "inference_model.onnx")
     stubs: dict[str, MagicMock] = {
-        "rfdetr.detr.deepcopy": MagicMock(side_effect=lambda module: module),
+        "rfdetr._detr.export.deepcopy": MagicMock(side_effect=lambda module: module),
         "rfdetr.export.prepare.make_infer_image": MagicMock(side_effect=lambda *_a, **_kw: _make_mock_infer_tensor()),
         "rfdetr.export._onnx.exporter.OnnxExporter._convert": MagicMock(return_value=onnx_path),
         "rfdetr.export._backend._resolve_export_backend": MagicMock(return_value=(None, None)),
@@ -428,7 +428,7 @@ class TestExportSeamInventory:
     @pytest.mark.parametrize(
         "seam, export_format",
         [
-            ("rfdetr.detr.deepcopy", "onnx"),
+            ("rfdetr._detr.export.deepcopy", "onnx"),
             ("rfdetr.export.prepare.make_infer_image", "onnx"),
             ("rfdetr.export._onnx.exporter.OnnxExporter._convert", "onnx"),
             ("rfdetr.export._backend._resolve_export_backend", "onnx"),
@@ -920,7 +920,7 @@ class TestExportDependencyCheck:
         monkeypatch.setattr(
             "rfdetr.export._onnx.exporter.OnnxExporter._convert", lambda *_a, **_kw: str(tmp_path / "model.onnx")
         )
-        monkeypatch.setattr("rfdetr.detr.deepcopy", lambda module: module)
+        monkeypatch.setattr("rfdetr._detr.export.deepcopy", lambda module: module)
         monkeypatch.setattr("rfdetr.export._tensorrt.exporter._IS_TENSORRT_AVAILABLE", True)
         monkeypatch.setattr("rfdetr.export._tensorrt.exporter._IS_POLYGRAPHY_AVAILABLE", True)
         tensorrt = types.ModuleType("tensorrt")
@@ -1310,7 +1310,7 @@ class TestExportRefusalHasNoSideEffects:
         error: type[Exception],
     ) -> None:
         """The live model is neither moved to the CPU nor copied, and no output directory is created."""
-        deepcopy = mocker.patch("rfdetr.detr.deepcopy")
+        deepcopy = mocker.patch("rfdetr._detr.export.deepcopy")
         mocker.patch.object(OnnxExporter, "check_dependencies", side_effect=dependency_error)
         model = _make_tensorrt_export_model(device="original-device")
         output_dir = tmp_path / "out"

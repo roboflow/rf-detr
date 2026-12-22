@@ -25,13 +25,13 @@ import torch
 from rfdetr._prediction.core import (
     PredictionContext,
     _decode_batch,
-    _decode_local_image,
     _predict_batch,
     _PrefetchedImage,
     _prepare_batch,
     _PreparedBatch,
     _ViewRetryState,
 )
+from rfdetr._prediction.decode import _decode_local_image
 from rfdetr._prediction.sources import has_only_finite_images, iter_source_batches
 from rfdetr._prediction.tta import view_count
 from rfdetr._prediction.types import _ImageInput, _PredictionInput, _ThresholdInput

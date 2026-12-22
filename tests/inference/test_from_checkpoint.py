@@ -27,8 +27,9 @@ import pytest
 import torch
 from pytest_mock import MockerFixture
 
+from rfdetr._detr.checkpoint import _CHECKPOINT_PLUS_MODEL_MAP_ENTRIES, _CHECKPOINT_PLUS_STEM_ENTRIES
 from rfdetr.config import PretrainWeightsCompatibilityWarning
-from rfdetr.detr import _CHECKPOINT_PLUS_MODEL_MAP_ENTRIES, _CHECKPOINT_PLUS_STEM_ENTRIES, RFDETR
+from rfdetr.detr import RFDETR
 from rfdetr.detr import logger as detr_logger
 from rfdetr.platform import _IS_RFDETR_PLUS_AVAILABLE, _PLUS_EXPORTS
 from rfdetr.training.checkpoint import convert_legacy_checkpoint

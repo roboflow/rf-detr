@@ -148,7 +148,7 @@ def _patch_tiny_training(mocker: MockerFixture, criterion: _FakeCriterion) -> No
     )
     mocker.patch("rfdetr.training.module_data.build_dataset", return_value=_FakeDataset(length=20))
     mocker.patch(
-        "rfdetr.training.module_model.get_param_dict", side_effect=lambda args, model: _make_param_dicts(model)
+        "rfdetr.training._module_optim.get_param_dict", side_effect=lambda args, model: _make_param_dicts(model)
     )
 
 
@@ -429,7 +429,7 @@ class TestAutomaticOptimizationAccumulationScaling:
         )
         mocker.patch("rfdetr.training.module_data.build_dataset", return_value=_FakeDataset(length=20))
         mocker.patch(
-            "rfdetr.training.module_model.get_param_dict", side_effect=lambda args, model: _make_param_dicts(model)
+            "rfdetr.training._module_optim.get_param_dict", side_effect=lambda args, model: _make_param_dicts(model)
         )
         module = RFDETRModelModule(mc, tc)
         datamodule = RFDETRDataModule(mc, tc)

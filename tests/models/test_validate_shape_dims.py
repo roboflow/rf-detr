@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from rfdetr.detr import _resolve_patch_size, _validate_shape_dims
+from rfdetr._prediction.core import _resolve_patch_size, _validate_shape_dims
 
 
 class TestValidateShapeDimsHappyPath:

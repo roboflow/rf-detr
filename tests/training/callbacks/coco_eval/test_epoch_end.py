@@ -73,12 +73,12 @@ class TestMetricsTablePrinting:
         trainer.is_global_zero = True
         console = MagicMock(name="console")
 
-        mocker.patch("rfdetr.training.callbacks.coco_eval._get_rich_console", return_value=console)
+        mocker.patch("rfdetr.training.callbacks._coco_reporting._get_rich_console", return_value=console)
         mocker.patch(
-            "rfdetr.training.callbacks.coco_eval._render_overall_merged",
+            "rfdetr.training.callbacks._coco_reporting._render_overall_merged",
             side_effect=["overall-1", "overall-2"],
         )
-        render_tables = mocker.patch("rfdetr.training.callbacks.coco_eval._render_summary_tables")
+        render_tables = mocker.patch("rfdetr.training.callbacks._coco_reporting._render_summary_tables")
         cb._print_metrics_tables(trainer, split, {"mAP": 0.1}, [])
         cb._print_metrics_tables(trainer, split, {"mAP": 0.2}, [])
 
@@ -99,7 +99,7 @@ class TestMetricsTablePrinting:
 
         from rich.console import Console
 
-        mocker.patch("rfdetr.training.callbacks.coco_eval._render_overall_merged", return_value="overall")
+        mocker.patch("rfdetr.training.callbacks._coco_reporting._render_overall_merged", return_value="overall")
 
         console = Console(file=io.StringIO(), width=200, color_system=None)
         cb = COCOEvalCallback(in_notebook=False)
@@ -107,16 +107,16 @@ class TestMetricsTablePrinting:
         trainer.is_global_zero = True
         per_class = [{"name": name, "ap": 0.5, "ar": 0.6, "f1": 0.55, "precision": 0.6, "recall": 0.5}]
 
-        mocker.patch("rfdetr.training.callbacks.coco_eval._get_rich_console", return_value=console)
+        mocker.patch("rfdetr.training.callbacks._coco_reporting._get_rich_console", return_value=console)
         cb._print_metrics_tables(trainer, "val", {"mAP": 0.1}, per_class)
 
         assert name in console.file.getvalue()
 
     def test_missing_rich_warns_once_and_skips_metric_tables(self, mocker: MockerFixture) -> None:
         """Missing Rich emits one warning and skips noisy table rendering."""
-        get_console = mocker.patch("rfdetr.training.callbacks.coco_eval._get_rich_console")
+        get_console = mocker.patch("rfdetr.training.callbacks._coco_reporting._get_rich_console")
         warning = mocker.patch("rfdetr.training.callbacks.coco_eval.logger.warning")
-        mocker.patch("rfdetr.training.callbacks.coco_eval._IS_RICH_AVAILABLE", False)
+        mocker.patch("rfdetr.training.callbacks._coco_reporting._IS_RICH_AVAILABLE", False)
         cb = COCOEvalCallback(in_notebook=False)
         trainer = _make_trainer()
         trainer.is_global_zero = True
@@ -151,7 +151,7 @@ class TestMetricsTablePrinting:
 
     def test_terminal_prints_through_rich_progress_bar_console(self, mocker: MockerFixture) -> None:
         """Metric tables route through RichProgressBar._console when active."""
-        mocker.patch("rfdetr.training.callbacks.coco_eval._render_overall_merged", return_value="overall")
+        mocker.patch("rfdetr.training.callbacks._coco_reporting._render_overall_merged", return_value="overall")
         # Create a fake callback whose class name is RichProgressBar so
         # _get_rich_console picks it up without importing PTL.
         rich_progress_bar_fake = type("RichProgressBar", (), {})
@@ -206,9 +206,9 @@ class TestMetricsTablePrinting:
             },
         )
         mocker.patch(
-            "rfdetr.training.callbacks.coco_eval._render_overall_merged", side_effect=["overall-1", "overall-2"]
+            "rfdetr.training.callbacks._coco_reporting._render_overall_merged", side_effect=["overall-1", "overall-2"]
         )
-        render_summary_tables = mocker.patch("rfdetr.training.callbacks.coco_eval._render_summary_tables")
+        render_summary_tables = mocker.patch("rfdetr.training.callbacks._coco_reporting._render_summary_tables")
         cb._print_metrics_tables(trainer, "val", {"mAP": 0.1}, [])
         cb._print_metrics_tables(trainer, "val", {"mAP": 0.2}, [])
 

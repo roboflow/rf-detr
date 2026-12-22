@@ -15,6 +15,8 @@ from rfdetr.models.transformer import Transformer, TransformerDecoderLayer
 
 #: Patch target of the shared eager-CUDA gate every decoder rewrite consults.
 EAGER_CUDA = "rfdetr.models.transformer._eager_cuda"
+#: The same gate where the moved transformer operations read it; patch both.
+EAGER_CUDA_OPS = "rfdetr.models._transformer_ops._eager_cuda"
 
 
 def gate_open(tensor: torch.Tensor) -> bool:

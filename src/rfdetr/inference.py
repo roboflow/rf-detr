@@ -111,7 +111,8 @@ class RFDETRInference:
                 refuses a device or runtime option.
         """
         # Keep RFDETR imports local because detr imports ModelContext from this module.
-        from rfdetr.detr import RFDETR, _rewrite_for_mps_prediction
+        from rfdetr._detr.runtime import _rewrite_for_mps_prediction
+        from rfdetr.detr import RFDETR
 
         # Format loaders compare device strings; RFDETR itself also accepts a torch.device.
         device = str(device)

@@ -24,6 +24,7 @@ import torch
 from pytest_mock import MockerFixture
 
 from rfdetr.detr import RFDETR
+from rfdetr.export._tensorrt import _fp16 as fp16_module
 from rfdetr.export._tensorrt import exporter as tensorrt_export
 from rfdetr.export._tensorrt.exporter import TensorRTConfig, TensorRTExporter
 from tests._markers import (
@@ -628,7 +629,7 @@ class TestPortableEngines:
         monkeypatch.setattr(torch.cuda, "current_device", host.current_device)
         monkeypatch.setattr(torch.cuda, "get_device_capability", host.get_device_capability)
         monkeypatch.setattr(torch.cuda, "device", host.device)
-        monkeypatch.setattr("rfdetr.detr.deepcopy", lambda module: module)
+        monkeypatch.setattr("rfdetr._detr.export.deepcopy", lambda module: module)
         mocker.patch("rfdetr.export.prepare.prepare_export_graph", side_effect=RuntimeError("stop after the preflight"))
         model = _make_tensorrt_export_model(device="cuda:1")
 
@@ -865,7 +866,7 @@ class TestPortableEngines:
         strongly_typed.HardwareCompatibilityLevel = types.SimpleNamespace(AMPERE_PLUS="ampere-plus-level")
         monkeypatch.setitem(sys.modules, "tensorrt", strongly_typed)
         casts: list[str] = []
-        monkeypatch.setattr(tensorrt_export, "_cast_onnx_to_fp16", lambda path, **_: casts.append(path) or path)
+        monkeypatch.setattr(fp16_module, "_cast_onnx_to_fp16", lambda path, **_: casts.append(path) or path)
         exporter = TensorRTExporter(TensorRTConfig(fp16=True, hardware_compatibility="same_compute_capability"))
 
         with pytest.raises(ValueError, match="same_compute_capability"):

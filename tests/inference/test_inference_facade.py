@@ -257,7 +257,7 @@ class TestLiveModelSource:
         fail_on_placement = Mock(side_effect=AssertionError("Reading facade properties must not place the model."))
 
         with monkeypatch.context() as property_patch:
-            property_patch.setattr("rfdetr.detr._move_model_context_to_device", fail_on_placement)
+            property_patch.setattr("rfdetr._detr.runtime._move_model_context_to_device", fail_on_placement)
             assert facade.class_names == ["cat", "dog"]
             assert facade.runtime_info == {
                 "backend": "pytorch",
@@ -589,7 +589,7 @@ class TestFacadeContracts:
         """A typo must fail before a borrowed model changes device or executes."""
         facade = RFDETRInference(nano_model)
         placement = mocker.patch(
-            "rfdetr.detr._move_model_context_to_device",
+            "rfdetr._detr.runtime._move_model_context_to_device",
             side_effect=AssertionError("Unknown options must fail before placement."),
         )
 
@@ -923,7 +923,7 @@ class TestDefaultCompileBackend:
         self, mocker: MockerFixture, device: str, codegen_installed: bool, expected: str
     ) -> None:
         """CUDA graphs on CUDA; inductor only on MPS with its code generator installed; TorchScript otherwise."""
-        mocker.patch("rfdetr.detr.is_installed", return_value=codegen_installed)
+        mocker.patch("rfdetr._detr.runtime.is_installed", return_value=codegen_installed)
 
         assert _default_compile_backend(torch.device(device)) == expected
 
@@ -938,7 +938,7 @@ class TestDefaultCompileBackend:
     def test_mps_default_compiles_with_inductor(self, mps_nano_model: RFDETRNano, mocker: MockerFixture) -> None:
         """The MPS default goes through ``torch.compile``; a TorchScript trace would bypass it."""
         compile_mock = mocker.patch.object(torch, "compile", side_effect=lambda module, **_: module)
-        mocker.patch("rfdetr.detr.is_installed", return_value=True)
+        mocker.patch("rfdetr._detr.runtime.is_installed", return_value=True)
 
         mps_nano_model.inference()
 

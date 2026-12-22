@@ -37,18 +37,15 @@ import torch
 import torch.distributed as dist
 from pytorch_lightning import Callback, LightningModule, Trainer
 
-from rfdetr.config import (
-    ModelConfig,
-    MultiScale,
-    TrainConfig,
+from rfdetr._config_resolve import (
     _cuda_bf16_supported_on_devices,
     _cuda_native_bf16_on_devices,
     _cuda_training_device_indices,
-    _resolve_amp_dtype,
 )
+from rfdetr.config import ModelConfig, MultiScale, TrainConfig, _resolve_amp_dtype
 from rfdetr.datasets.coco import compute_multi_scale_scales
 from rfdetr.models import build_criterion_from_config
-from rfdetr.training.module_model import _is_builtin_fused_adamw
+from rfdetr.training._optimizer_factory import _is_builtin_fused_adamw
 from rfdetr.training.trainer import _accelerator_resolves_to_xla
 from rfdetr.utilities.distributed import _launcher_local_rank
 from rfdetr.utilities.logger import get_logger
@@ -903,7 +900,7 @@ class _DistributedAutoBatch(Callback):
         if stage != "fit" or config.batch_size != "auto":
             return
 
-        from rfdetr.detr import _save_dataset_grids, _save_training_config
+        from rfdetr._detr.runtime import _save_dataset_grids, _save_training_config
 
         device = trainer.strategy.root_device
         if device.type != "cuda" or not dist.is_initialized() or trainer.world_size < 2:

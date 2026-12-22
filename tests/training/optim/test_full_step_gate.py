@@ -120,7 +120,7 @@ def combined_update_runtime(mocker: MockerFixture) -> None:
     """
     mocker.patch("rfdetr.training.module_model.torch.cuda.is_available", return_value=True)
     mocker.patch("rfdetr.training.module_model.torch.cuda.is_bf16_supported", return_value=True)
-    mocker.patch("rfdetr.training.module_model._has_fused_adamw_ema_kernel", return_value=True)
+    mocker.patch("rfdetr.training._module_optim._has_fused_adamw_ema_kernel", return_value=True)
 
 
 @_requires_bf16_compiled_loss
@@ -145,7 +145,7 @@ class TestCombinedUpdateWithFullStepCapture:
     def test_capture_eligible_run_builds_plain_adamw(self, mocker: MockerFixture, tmp_path: Path) -> None:
         """A run that capture will take gets plain AdamW, which the captured step updates itself."""
         module = _capture_eligible_module(tmp_path)
-        mocker.patch("rfdetr.training.module_model.get_param_dict", return_value=_param_dicts())
+        mocker.patch("rfdetr.training._module_optim.get_param_dict", return_value=_param_dicts())
 
         optimizer = module.configure_optimizers()["optimizer"]
 
@@ -155,7 +155,7 @@ class TestCombinedUpdateWithFullStepCapture:
         """Per-batch multi-scale rules capture out before the optimizer is built, so the combined update stays."""
         module = _capture_eligible_module(tmp_path)
         module.train_config.multi_scale = MultiScale.PER_BATCH
-        mocker.patch("rfdetr.training.module_model.get_param_dict", return_value=_param_dicts())
+        mocker.patch("rfdetr.training._module_optim.get_param_dict", return_value=_param_dicts())
 
         optimizer = module.configure_optimizers()["optimizer"]
 
@@ -164,7 +164,7 @@ class TestCombinedUpdateWithFullStepCapture:
     def test_gate_builds_runner_around_the_plain_adamw(self, mocker: MockerFixture, tmp_path: Path) -> None:
         """The optimizer built for capture passes the gate at train start, which then builds the runner."""
         module = _capture_eligible_module(tmp_path)
-        mocker.patch("rfdetr.training.module_model.get_param_dict", return_value=_param_dicts())
+        mocker.patch("rfdetr.training._module_optim.get_param_dict", return_value=_param_dicts())
         module.trainer.optimizers = [module.configure_optimizers()["optimizer"]]
         runner_class = mocker.patch.object(module_model, "FullStepGraph")
         runner_class.backend_available.return_value = True
@@ -184,7 +184,7 @@ class TestCombinedUpdateWithFullStepCapture:
         which does not clip on its own.
         """
         module = _capture_eligible_module(tmp_path)
-        mocker.patch("rfdetr.training.module_model.get_param_dict", return_value=_param_dicts())
+        mocker.patch("rfdetr.training._module_optim.get_param_dict", return_value=_param_dicts())
         optimizer = module.configure_optimizers()["optimizer"]
         parameter = optimizer.param_groups[0]["params"][0]
         parameter.grad = torch.full_like(parameter, 10.0)

@@ -11,7 +11,7 @@ module imports neither, so the two never need to import each other's privates.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from typing import Any
 
 from rfdetr.export.prepare import BATCH_AXIS
@@ -144,3 +144,68 @@ def _unique_name(base: str, taken: set[str]) -> str:
         suffix += 1
     taken.add(candidate)
     return candidate
+
+
+def _constant_weights(graph: Any) -> dict[str, Any]:
+    """Map every tensor of *graph* that holds a constant to its ``TensorProto``.
+
+    Besides initializers this follows ``Identity`` nodes, which the exporter emits when two layers start from identical
+    weights (an untrained model's zero-initialized deformable-attention projections, say) and it stores the tensor
+    once, and ``Constant`` nodes.
+
+    Examples:
+        >>> import numpy as np
+        >>> from onnx import helper, numpy_helper
+        >>> graph = helper.make_graph(
+        ...     [helper.make_node("Identity", ["w"], ["w_alias"])], "g", [], [],
+        ...     [numpy_helper.from_array(np.zeros(2, np.float32), "w")])
+        >>> sorted(_constant_weights(graph))
+        ['w', 'w_alias']
+    """
+    constants = {init.name: init for init in graph.initializer}
+    for node in graph.node:
+        if node.op_type == "Identity" and node.input[0] in constants:
+            constants[node.output[0]] = constants[node.input[0]]
+        elif node.op_type == "Constant" and node.attribute and node.attribute[0].name == "value":
+            constants[node.output[0]] = node.attribute[0].t
+    return constants
+
+
+def _consumers(graph: Any) -> dict[str, list[Any]]:
+    """Map every tensor that a node of *graph* reads to those nodes, in graph order.
+
+    Only the top-level nodes are read: a tensor read inside an ``If``/``Loop`` subgraph is not listed for that read. A
+    node that reads one tensor through two of its inputs is listed twice.
+
+    Examples:
+        >>> import numpy as np
+        >>> from onnx import helper
+        >>> graph = helper.make_graph(
+        ...     [helper.make_node("Relu", ["x"], ["y"], "relu"), helper.make_node("Add", ["x", "y"], ["z"], "add")],
+        ...     "g", [], [])
+        >>> {name: [node.name for node in nodes] for name, nodes in _consumers(graph).items()}
+        {'x': ['relu', 'add'], 'y': ['add']}
+    """
+    consumers: dict[str, list[Any]] = {}
+    for node in graph.node:
+        for name in node.input:
+            consumers.setdefault(name, []).append(node)
+    return consumers
+
+
+def _drop_unread_initializers(graph: Any, names: Iterable[str]) -> None:
+    """Remove the initializers called *names* that no node, subgraph, graph input or graph output refers to any more.
+
+    Examples:
+        >>> import numpy as np
+        >>> from onnx import TensorProto, helper, numpy_helper
+        >>> graph = helper.make_graph([helper.make_node("Relu", ["x"], ["y"])], "g", [], [],
+        ...     [numpy_helper.from_array(np.zeros(1, np.float32), name) for name in ("old", "x")])
+        >>> _drop_unread_initializers(graph, ["old", "x"])
+        >>> [init.name for init in graph.initializer]
+        ['x']
+    """
+    read = {name for nested in _iter_graphs(graph) for node in nested.node for name in node.input}
+    read |= {value.name for value in (*graph.input, *graph.output)}
+    for initializer in [init for init in graph.initializer if init.name in set(names) - read]:
+        graph.initializer.remove(initializer)

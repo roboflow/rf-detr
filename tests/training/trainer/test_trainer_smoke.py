@@ -80,7 +80,7 @@ def patched_stack(mocker: MockerFixture) -> None:
     )
     mocker.patch("rfdetr.training.module_data.build_dataset", return_value=_FakeDataset(length=20))
     mocker.patch(
-        "rfdetr.training.module_model.get_param_dict", side_effect=lambda args, model: _make_param_dicts(model)
+        "rfdetr.training._module_optim.get_param_dict", side_effect=lambda args, model: _make_param_dicts(model)
     )
 
 
