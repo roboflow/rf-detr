@@ -22,10 +22,7 @@ def reset_torch_safe_globals():
     tests and can mask trust-gate failures.
     """
     yield
-    try:
-        torch.serialization.clear_safe_globals()
-    except AttributeError:
-        pass  # torch <2.4 does not have clear_safe_globals
+    torch.serialization.clear_safe_globals()
 
 
 @pytest.fixture(params=["highest", "high"])
