@@ -155,7 +155,8 @@ _requires_kornia = pytest.mark.skipif(not _IS_KORNIA_INSTALLED, reason="kornia n
 _requires_triton = pytest.mark.skipif(not _IS_TRITON_INSTALLED, reason="triton not installed")
 
 #: Skip a test node that needs BF16 full-step capture to be eligible: it needs an Inductor that keeps eager precision
-#: casts in the matching costs (PyTorch 2.5+).
+#: casts in the matching costs (PyTorch 2.5+). ``torch.__version__`` is a ``TorchVersion``, which compares to a string
+#: as a version, not as text, so 2.10 counts as newer than 2.5.
 _requires_bf16_compiled_loss = pytest.mark.skipif(
     torch.__version__ < "2.5", reason="BF16 capture requires PyTorch 2.5+"
 )
