@@ -403,7 +403,7 @@ def _build_and_fit(
     monkeypatch.setattr("rfdetr.training.module_model.build_model_from_config", lambda *args, **kwargs: model)
     monkeypatch.setattr("rfdetr.training.module_model.build_criterion_from_config", lambda *args, **kwargs: criterion)
     monkeypatch.setattr("rfdetr.training.module_data.build_dataset", lambda *args, **kwargs: dataset)
-    monkeypatch.setattr("rfdetr.training.module_model.get_param_dict", lambda args, model: _make_param_dicts(model))
+    monkeypatch.setattr("rfdetr.training._module_optim.get_param_dict", lambda args, model: _make_param_dicts(model))
 
     module = RFDETRModelModule(mc, tc)
     datamodule = RFDETRDataModule(mc, tc)

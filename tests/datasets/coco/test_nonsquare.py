@@ -13,10 +13,9 @@ import torch
 from PIL import Image
 
 from rfdetr.datasets import _torchvision
+from rfdetr.datasets._coco_transforms import _build_train_resize_config, _random_sized_crop_config
 from rfdetr.datasets._torchvision import RandomSizedCrop
 from rfdetr.datasets.coco import (
-    _build_train_resize_config,
-    _random_sized_crop_config,
     compute_multi_scale_scales,
     draft_size_for_transforms,
     make_coco_transforms,

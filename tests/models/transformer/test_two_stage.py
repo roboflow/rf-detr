@@ -1445,7 +1445,7 @@ class TestTwoStageGroupSelection:
         assert len(cast_once_calls) == 1
         cast_once_calls.clear()
 
-        mocker.patch("rfdetr.models.transformer._is_tracing", return_value=True)
+        mocker.patch("rfdetr.models._transformer_ops._is_tracing", return_value=True)
         with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16):
             transformer._two_stage_group_selection(memory, proposals, transformer.group_detr)
 

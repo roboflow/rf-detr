@@ -18,6 +18,12 @@ import torch
 from pydantic import Field, ValidationError
 
 import rfdetr.config as config_module
+from rfdetr._config_resolve import (
+    _cuda_bf16_supported_on_devices,
+    _cuda_supports_native_bf16,
+    _cuda_training_device_indices,
+    _detect_device,
+)
 from rfdetr.config import (
     AugmentationBackend,
     KeypointTrainConfig,
@@ -37,10 +43,6 @@ from rfdetr.config import (
     RFDETRSmallConfig,
     SegmentationTrainConfig,
     TrainConfig,
-    _cuda_bf16_supported_on_devices,
-    _cuda_supports_native_bf16,
-    _cuda_training_device_indices,
-    _detect_device,
     _resolve_amp_dtype,
 )
 from rfdetr.detr import RFDETR
@@ -1131,8 +1133,8 @@ class TestDetectDevice:
 
     @pytest.fixture
     def mock_torch(self, mocker):
-        """Replace the ``torch`` module seen by ``rfdetr.config`` with a mock."""
-        return mocker.patch("rfdetr.config.torch")
+        """Replace the ``torch`` module seen by ``rfdetr._config_resolve`` with a mock."""
+        return mocker.patch("rfdetr._config_resolve.torch")
 
     def test_falls_back_to_cuda_when_accelerator_module_absent(self, mocker, mock_torch) -> None:
         """Returns 'cuda' via legacy fallback when torch.accelerator lacks current_accelerator (PyTorch < 2.4)."""

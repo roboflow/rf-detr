@@ -27,7 +27,7 @@ import torch
 from torch.jit import TracerWarning
 
 from rfdetr import RFDETRKeypointPreview, RFDETRNano, RFDETRSegNano
-from rfdetr import detr as _detr_module
+from rfdetr.detr import _core as _detr_module
 from rfdetr.export._onnx.exporter import OnnxConfig, OnnxExporter
 from rfdetr.export.prepare import ExportGraph
 from rfdetr.models.backbone.dinov2 import DinoV2
@@ -362,7 +362,7 @@ def test_rfdetr_export_dynamic_batch_forwards_dynamic_axes(
 
     monkeypatch.setattr("rfdetr.export.prepare.make_infer_image", _fake_make_infer_image)
     monkeypatch.setattr("rfdetr.export._onnx.exporter.OnnxExporter._convert", _fake_convert)
-    monkeypatch.setattr("rfdetr.detr.deepcopy", lambda x: x)
+    monkeypatch.setattr("rfdetr.detr._export.deepcopy", lambda x: x)
 
     _detr_module.RFDETR.export(model, output_dir=str(tmp_path), dynamic_batch=dynamic_batch, shape=(14, 14))
 
@@ -515,7 +515,7 @@ class TestExportOnnxVariantNaming:
 
         monkeypatch.setattr("rfdetr.export.prepare.make_infer_image", _fake_make_infer_image)
         monkeypatch.setattr("rfdetr.export._onnx.exporter.OnnxExporter._convert", _fake_convert)
-        monkeypatch.setattr("rfdetr.detr.deepcopy", lambda x: x)
+        monkeypatch.setattr("rfdetr.detr._export.deepcopy", lambda x: x)
 
         export_kwargs = {"output_dir": str(tmp_path), "shape": (14, 14)}
         if output_name_kwarg is not None:

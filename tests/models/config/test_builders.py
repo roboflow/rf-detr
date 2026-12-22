@@ -45,7 +45,8 @@ from rfdetr.config import (
 )
 from rfdetr.datasets._aug_utils import cycle_channel_stats
 from rfdetr.datasets.kornia_transforms import IMAGENET_MEAN, IMAGENET_STD, build_normalize
-from rfdetr.detr import ModelContext, _build_model_context
+from rfdetr.detr import ModelContext
+from rfdetr.detr._core import _build_model_context
 from rfdetr.models import MODEL_DEFAULTS
 from rfdetr.models.criterion import SetCriterion
 from rfdetr.models.lwdetr import LWDETR, build_criterion_and_postprocessors, build_model

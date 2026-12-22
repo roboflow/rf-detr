@@ -1112,7 +1112,7 @@ class TestOnBeforeOptimizerStepFiresOncePerAccumulationWindow:
         )
         mocker.patch("rfdetr.training.module_data.build_dataset", return_value=fake_dataset)
         mocker.patch(
-            "rfdetr.training.module_model.get_param_dict",
+            "rfdetr.training._module_optim.get_param_dict",
             side_effect=lambda args, model: _make_param_dicts(model),
         )
         module = RFDETRModelModule(mc, tc)
