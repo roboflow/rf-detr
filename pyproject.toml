@@ -307,6 +307,15 @@ typing = [
     "types-tqdm",
 ]
 
+# Installed by the LiteRT rows of ci-integrations.yml beside the `litert` extra, never by users: it freezes the
+# litert-torch stack (litert-torch 0.11.1 requires litert-converter 0.6.*, litert-quantizer 0.12.* and ai-edge-litert
+# below 2.5) so that a new litert-torch release reaches CI as its own Dependabot pull request, not as a red run on
+# every unrelated branch. With litert-torch 0.12.0 the keypoint canary in tests/export/litert/test_litert_export.py
+# stopped raising. The extra keeps its range, so users are not held back.
+litert-pin = [
+    "litert-torch==0.11.1",
+]
+
 docs = [
     "mkdocs-material[imaging]>=9.7",
     "pymdown-extensions<12.2",  # 12.2 requires md in Highlight.__init__, which mkdocstrings does not pass.
@@ -376,6 +385,11 @@ conflicts = [
         { extra = "litert" },
         { extra = "tflite" },
     ],
+    # The litert-pin group freezes litert-torch, so it meets the same ai-edge-litert pin of onnx2tf.
+    [
+        { group = "litert-pin" },
+        { extra = "tflite" },
+    ],
     # coreai-torch 0.4.3 needs coreai-core 1.0.0b3, which requires numpy>=2.3.0, while onnx2tf (the tflite extra)
     # pins numpy 2.2.6 or 1.26.4 -- same fork rationale.
     [
@@ -396,6 +410,10 @@ conflicts = [
     [
         { extra = "executorch-tensorrt" },
         { extra = "litert" },
+    ],
+    [
+        { extra = "executorch-tensorrt" },
+        { group = "litert-pin" },
     ],
     [
         { extra = "executorch-tensorrt" },
