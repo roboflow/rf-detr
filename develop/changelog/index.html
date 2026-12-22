@@ -3268,6 +3268,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li>
 <p><code>ColorJitter</code> on the Kornia (GPU) augmentation backend, used by <code>AUG_AGGRESSIVE</code>, now uses the same adjustment formulas as Albumentations when the factors and operation order match. Each backend samples its factors and operation order independently. It was built on <code>K.ColorJiggle</code>, which adds the brightness factor minus one instead of multiplying by it, scales contrast without the image mean and scales the HSV saturation channel, so <code>brightness=0.2</code> shifted every pixel by up to 0.2 rather than scaling it by 0.8 to 1.2. It now uses <code>K.ColorJitter</code>, which follows the torchvision formulas Albumentations uses.</p>
 </li>
+<li>
+<p><code>CocoDetection</code> reads its annotation file as UTF-8. It was read with the locale encoding of the host, so on a host whose locale is not UTF-8, such as a stock Windows install, an image with a non-ASCII <code>file_name</code> was not found or the file failed to load with <code>UnicodeDecodeError</code>. (<a href="https://github.com/roboflow/rf-detr/pull/1904">#1904</a>)</p>
+</li>
 </ul>
 <h2 id="1132-2026-12-11">[1.13.2] — 2026-12-11<a class="headerlink" href="#1132-2026-12-11" title="Permanent link">&para;</a></h2>
 <h3 id="changed_1">Changed<a class="headerlink" href="#changed_1" title="Permanent link">&para;</a></h3>
