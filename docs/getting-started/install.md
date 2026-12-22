@@ -85,7 +85,7 @@ If you plan to contribute to RF-DETR or modify the codebase locally, set up a lo
 
         # Install the package in development mode with the extras used for training and tests.
         # `--all-extras` cannot resolve: some extras conflict (for example `executorch` with `tflite`).
-        uv pip install -e ".[train,augment,cli,visual,data]"
+        uv pip install -e ".[train,augment,cli,visual,data]" --group tests
         ```
 
 ## Optional Extras
