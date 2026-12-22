@@ -1,10 +1,20 @@
 ---
-description: Replace RT-DETR in Transformers or Ultralytics with RF-DETR. Map box outputs, reuse COCO annotations, run a webcam and verify an ONNX export.
+description: Compare RT-DETR and RF-DETR licensing, COCO accuracy and latency. Switch from Transformers or Ultralytics, reuse COCO annotations and verify an ONNX export.
 ---
 
 # Migrate from RT-DETR to RF-DETR
 
-RF-DETR and RT-DETR use different model architectures. You can reuse your images and annotations, but an RT-DETR checkpoint cannot initialize RF-DETR. Start with pretrained RF-DETR weights and fine-tune on your dataset if you need custom classes.
+**The license depends on how you run RT-DETR.** The [PekingU checkpoint](https://huggingface.co/PekingU/rtdetr_r50vd) and [RF-DETR Small and Large](../../faq.md#can-i-use-rf-detr-in-a-commercial-product) use Apache 2.0. You can self-host them in a closed-source commercial product without a license fee. If you use the [Ultralytics package](https://www.ultralytics.com/license), its AGPL-3.0 or Enterprise terms also apply.
+
+| Model                                              | License    | COCO AP<sub>50:95</sub> ↑ | Latency ↓ |
+| -------------------------------------------------- | ---------- | ------------------------: | --------: |
+| [RT-DETR R50](https://github.com/lyuwenyu/RT-DETR) | Apache 2.0 |                      55.0 |    8.5 ms |
+| RF-DETR Small                                      | Apache 2.0 |                      53.0 |    3.5 ms |
+| RF-DETR Large                                      | Apache 2.0 |                      56.5 |    6.8 ms |
+
+The [R50 baseline from Table 12](https://arxiv.org/html/2511.09554v1#A5.T12) and [RF-DETR benchmarks](../../learn/benchmarks.md#detection) use an NVIDIA T4 with TensorRT FP16, one image at a time. Your checkpoint and Python runtime can give different results.
+
+The example uses Small for lower latency. Choose Large for higher accuracy. You can reuse your images and annotations, but you'll need to fine-tune RF-DETR for custom classes because it cannot load RT-DETR weights.
 
 ## Run both models on one image
 
@@ -90,5 +100,3 @@ For [COCO format](../../learn/train/dataset-formats.md#coco-format), put each sp
 If you trained RT-DETR with Ultralytics, you can also [reuse YOLO labels](../../learn/train/dataset-formats.md#yolo-format). Pass the directory containing `data.yaml` to RF-DETR and keep the zero-based class IDs in your label files.
 
 --8<-- "docs/snippets/migrate-detector.md"
-
-Review the licenses for the RT-DETR implementation and checkpoint you use and the [RF-DETR weights](../../learn/pretrained.md) you plan to deploy.

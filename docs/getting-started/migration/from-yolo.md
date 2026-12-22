@@ -1,10 +1,20 @@
 ---
-description: Replace Ultralytics YOLO11 with RF-DETR in Python. Read boxes and class names, reuse YOLO labels, run a webcam and test an ONNX export.
+description: Compare Ultralytics YOLO11 and RF-DETR licensing, COCO accuracy and latency. Switch detectors in Python, reuse YOLO labels and verify an ONNX export.
 ---
 
 # Migrate from YOLO to RF-DETR
 
-If you use [Ultralytics YOLO11](https://docs.ultralytics.com/models/yolo11/) for object detection, you can keep your images, YOLO labels and dataset splits. Replace the model and the code that reads its predictions. For custom classes, fine-tune RF-DETR on your dataset. A YOLO `best.pt` checkpoint cannot initialize RF-DETR.
+**You can ship RF-DETR Small in a closed-source product without a license fee.** [Apache 2.0](../../faq.md#can-i-use-rf-detr-in-a-commercial-product) covers the `rfdetr` package and the Nano, Small, Medium and Large detection weights, including commercial self-hosting. For YOLO11, Ultralytics offers an [Enterprise license](https://www.ultralytics.com/license) if you need to keep your source code private.
+
+| Model         | License                | COCO AP<sub>50:95</sub> ↑ | Latency ↓ |
+| ------------- | ---------------------- | ------------------------: | --------: |
+| YOLO11n       | AGPL-3.0 or Enterprise |                      37.4 |    2.5 ms |
+| RF-DETR Nano  | Apache 2.0             |                      48.4 |    2.3 ms |
+| RF-DETR Small | Apache 2.0             |                      53.0 |    3.5 ms |
+
+[Detection benchmarks](../../learn/benchmarks.md#detection) measure one image at a time on an NVIDIA T4 with TensorRT FP16. Nano has the lowest latency here. The example uses Small for higher accuracy.
+
+Keep your images, YOLO labels and dataset splits. For custom classes, fine-tune RF-DETR on your dataset. A YOLO `best.pt` checkpoint cannot initialize RF-DETR.
 
 ## Run both models on one image
 
@@ -59,5 +69,3 @@ If you read your own frames with OpenCV, convert each BGR frame to RGB before pa
 If you called `model.train(data="traffic/data.yaml", epochs=20)`, pass the **directory** containing `data.yaml` to RF-DETR. Keep the zero-based class IDs in your label files. Check that the training and validation paths resolve inside that directory and that the matching label directories exist. See [YOLO format](../../learn/train/dataset-formats.md#yolo-format).
 
 --8<-- "docs/snippets/migrate-detector.md"
-
-For the licenses that cover the package and each set of weights, see [RF-DETR models](../../learn/pretrained.md) and [Ultralytics licensing](https://www.ultralytics.com/license).
