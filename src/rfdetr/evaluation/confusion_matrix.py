@@ -13,7 +13,7 @@ import math
 import numbers
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import numpy as np
 import torch
@@ -537,9 +537,7 @@ def render_confusion_matrix_text(
     )
     if len(confusion_matrix.classes) > max_full_classes:
         summary_rows = _build_per_class_summary_rows(confusion_matrix)
-        header = (
-            f"{'Class':<24} {'GT':>6} {'TP':>6} {'FP':>6} {'FN':>6} {'Prec':>8} {'Recall':>8}  Top Confused"
-        )
+        header = f"{'Class':<24} {'GT':>6} {'TP':>6} {'FP':>6} {'FN':>6} {'Prec':>8} {'Recall':>8}  Top Confused"
         lines = [title, header]
         for row in summary_rows:
             lines.append(
@@ -551,9 +549,7 @@ def render_confusion_matrix_text(
     x_labels = [*confusion_matrix.classes, "FN"]
     y_labels = [*confusion_matrix.classes, "FP"]
     values = normalize_confusion_matrix(confusion_matrix.matrix) if normalize else confusion_matrix.matrix
-    formatted_rows = [
-        [f"{float(val):.2f}" if normalize else str(int(val)) for val in row] for row in values.tolist()
-    ]
+    formatted_rows = [[f"{float(val):.2f}" if normalize else str(int(val)) for val in row] for row in values.tolist()]
     col_widths = [max(len("True\\Pred"), *(len(label) for label in y_labels))]
     for col_idx, x_label in enumerate(x_labels):
         col_widths.append(max(len(x_label), *(len(row[col_idx]) for row in formatted_rows)))
