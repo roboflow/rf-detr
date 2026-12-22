@@ -333,6 +333,8 @@ class TestTFLiteMetadataArtifacts:
         assert exporter._metadata_artifacts(primary) == (primary,)
 
 
+@pytest.mark.e2e_tflite
+@pytest.mark.integration
 @_requires_onnx2tf
 class TestExportTfliteConverter:
     """Tests for ``TFLiteExporter.convert_onnx()``."""
@@ -1224,6 +1226,8 @@ class TestLoadCalibrationImages:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.e2e_tflite
+@pytest.mark.integration
 @_requires_onnx2tf
 class TestCheckOnnx2tfAvailable:
     """Tests for ``_check_onnx2tf_available()``."""
@@ -1523,6 +1527,8 @@ class TestConstantGatherElementsOnnxRewrite:
 class TestNamedTFLiteOutputs:
     """Real conversion must preserve semantic names when signature outputs are reordered."""
 
+    @pytest.mark.e2e_tflite
+    @pytest.mark.integration
     @_requires_onnx2tf
     def test_keypoint_output_names_preserve_their_tensors(self, tmp_path: Path) -> None:
         """Alphabetically sorted signatures must not swap logits and keypoint tensors."""

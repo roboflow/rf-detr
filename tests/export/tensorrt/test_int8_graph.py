@@ -18,6 +18,8 @@ from typing import Any
 import numpy as np
 import pytest
 
+from rfdetr.export._tensorrt import _graph as graph_module
+from rfdetr.export._tensorrt import _int8_plan as int8_plan_module
 from rfdetr.export._tensorrt import exporter as tensorrt_export
 from rfdetr.export._tensorrt import quantize
 from tests._markers import _requires_onnx_and_onnxruntime, _requires_onnxconverter_common, _requires_onnxruntime
@@ -105,14 +107,14 @@ class TestWeightLookup:
         self, node: Any, dims: tuple[int, ...], plannable: bool, _reads: bool
     ) -> None:
         """_weight_name returns the weight only for a named, untransposed-A weight layer."""
-        assert (quantize._weight_name(node, _weights("w", dims=dims)) == "w") is plannable
+        assert (int8_plan_module._weight_name(node, _weights("w", dims=dims)) == "w") is plannable
 
     @pytest.mark.parametrize(("node", "dims", "_plannable", "reads"), CASES)
     def test_holds_weight_ignores_everything_but_the_constant(
         self, node: Any, dims: tuple[int, ...], _plannable: bool, reads: bool
     ) -> None:
         """_holds_weight is true for any weight op that reads the constant, named or not."""
-        assert quantize._holds_weight(node, _weights("w", dims=dims)) is reads
+        assert int8_plan_module._holds_weight(node, _weights("w", dims=dims)) is reads
 
     def test_weight_reached_through_an_identity_is_constant(self) -> None:
         """An Identity or Constant output counts as a constant weight."""
@@ -123,7 +125,7 @@ class TestWeightLookup:
             [],
             [_weights("w")["w"]],
         )
-        assert sorted(quantize._constant_weights(graph)) == ["c", "w", "w_alias"]
+        assert sorted(graph_module._constant_weights(graph)) == ["c", "w", "w_alias"]
 
 
 class TestGraphWalkers:
@@ -137,7 +139,7 @@ class TestGraphWalkers:
             _node(op, ["s0", "mask"], "s", "scale"),
             _node("Softmax", ["s"], "p", "softmax"),
         ]
-        assert quantize._scores_matmul(nodes[2], _producers(nodes), {}).name == "scores"
+        assert int8_plan_module._scores_matmul(nodes[2], _producers(nodes), {}).name == "scores"
 
     @pytest.mark.parametrize(
         "nodes",
@@ -160,7 +162,7 @@ class TestGraphWalkers:
     def test_scores_are_not_found_where_they_are_not_a_multiply_of_activations(self, nodes: list[Any]) -> None:
         """No scores multiply is found for a missing producer, a weight multiply or a blocking op."""
         softmax = next(node for node in nodes if node.op_type == "Softmax")
-        assert quantize._scores_matmul(softmax, _producers(nodes), _weights("w")) is None
+        assert int8_plan_module._scores_matmul(softmax, _producers(nodes), _weights("w")) is None
 
     def test_scores_are_found_when_a_node_is_reached_twice(self) -> None:
         """A node reached by two paths does not break the scores search."""
@@ -169,7 +171,7 @@ class TestGraphWalkers:
             _node("Add", ["s0", "s0"], "s", "twice"),
             _node("Softmax", ["s"], "p", "softmax"),
         ]
-        assert quantize._scores_matmul(nodes[2], _producers(nodes), {}).name == "scores"
+        assert int8_plan_module._scores_matmul(nodes[2], _producers(nodes), {}).name == "scores"
 
     @pytest.mark.parametrize("passthrough", [[], ["Cast"], ["Identity"], ["Cast", "Identity"]])
     def test_context_is_found_behind_casts(self, passthrough: list[str]) -> None:
@@ -179,7 +181,7 @@ class TestGraphWalkers:
             nodes.append(_node(op, [tensor], f"p{index + 1}", f"pass{index}"))
             tensor = f"p{index + 1}"
         nodes.append(_node("MatMul", [tensor, "v"], "c", "context"))
-        assert quantize._context_matmul(nodes[0], _readers(nodes)).name == "context"
+        assert int8_plan_module._context_matmul(nodes[0], _readers(nodes)).name == "context"
 
     @pytest.mark.parametrize(
         "nodes",
@@ -209,7 +211,7 @@ class TestGraphWalkers:
     )
     def test_context_is_not_found_unless_probabilities_feed_one_multiply(self, nodes: list[Any]) -> None:
         """No context multiply is found unless the probabilities feed exactly one first operand."""
-        assert quantize._context_matmul(nodes[0], _readers(nodes)) is None
+        assert int8_plan_module._context_matmul(nodes[0], _readers(nodes)) is None
 
     def test_projection_is_traced_through_unnamed_nodes(self) -> None:
         """A projection is traced through unnamed Reshape and Transpose nodes."""
@@ -220,7 +222,7 @@ class TestGraphWalkers:
             helper.make_node("Transpose", ["q_heads"], ["q_t"]),
         ]
         producers = {output: node for node in nodes for output in node.output}
-        assert quantize._trace_projection("q_t", producers, weights) == "q_proj"
+        assert int8_plan_module._trace_projection("q_t", producers, weights) == "q_proj"
 
     @pytest.mark.parametrize(
         "follower",
@@ -234,7 +236,7 @@ class TestGraphWalkers:
             _node(follower, ["p"], "p1", "follow"),
             _node("MatMul", ["p1", "v"], "c", "context"),
         ]
-        assert quantize._feeds_activation_matmul(nodes[0], _readers(nodes), {}) is True
+        assert int8_plan_module._feeds_activation_matmul(nodes[0], _readers(nodes), {}) is True
 
     @pytest.mark.parametrize(
         "nodes",
@@ -281,13 +283,13 @@ class TestGraphWalkers:
     )
     def test_softmax_that_never_reaches_a_multiply_of_activations_is_not_attention(self, nodes: list[Any]) -> None:
         """A Softmax that reaches no activation multiply is not attention."""
-        assert quantize._feeds_activation_matmul(nodes[0], _readers(nodes), _weights("w")) is False
+        assert int8_plan_module._feeds_activation_matmul(nodes[0], _readers(nodes), _weights("w")) is False
 
     @pytest.mark.parametrize("op", ["Add", "Cast", "Div", "Identity", "Mul", "Transpose"])
     def test_projection_is_found_behind_each_passthrough_op(self, op: str) -> None:
         """A projection is found behind each pass-through op."""
         nodes = [_node("MatMul", ["x", "w"], "q0", "q_proj"), _node(op, ["q0", "bias"], "q", "after")]
-        assert quantize._trace_projection("q", _producers(nodes), _weights("w", "bias")) == "q_proj"
+        assert int8_plan_module._trace_projection("q", _producers(nodes), _weights("w", "bias")) == "q_proj"
 
     @pytest.mark.parametrize("op", ["Reshape", "Squeeze", "Unsqueeze"])
     def test_projection_is_found_through_the_data_input_of_a_shape_op(self, op: str) -> None:
@@ -298,7 +300,7 @@ class TestGraphWalkers:
             _node("MatMul", ["x", "w"], "shape", "shape_proj"),
             _node(op, ["q0", "shape"], "q", "after"),
         ]
-        assert quantize._trace_projection("q", _producers(nodes), _weights("w")) == "q_proj"
+        assert int8_plan_module._trace_projection("q", _producers(nodes), _weights("w")) == "q_proj"
 
     @pytest.mark.parametrize(
         "nodes",
@@ -310,7 +312,7 @@ class TestGraphWalkers:
     )
     def test_projection_is_not_found_behind_other_ops(self, nodes: list[Any]) -> None:
         """No projection is found behind a graph input, shape arithmetic or an activation."""
-        assert quantize._trace_projection("q", _producers(nodes), _weights("w")) is None
+        assert int8_plan_module._trace_projection("q", _producers(nodes), _weights("w")) is None
 
     @pytest.mark.parametrize("hops", [0, 1, 3])
     def test_output_projection_is_found_within_three_shape_ops(self, hops: int) -> None:
@@ -321,7 +323,7 @@ class TestGraphWalkers:
             tensor = f"t{index}"
         nodes.append(_node("MatMul", [tensor, "w"], "y", "out_proj"))
         context = _node("MatMul", ["p", "v"], "ctx", "context")
-        assert quantize._output_projection(context, _readers(nodes), _weights("w", "shape")) == "out_proj"
+        assert int8_plan_module._output_projection(context, _readers(nodes), _weights("w", "shape")) == "out_proj"
 
     @pytest.mark.parametrize(
         "nodes",
@@ -337,7 +339,7 @@ class TestGraphWalkers:
     def test_output_projection_is_not_found_unless_one_weight_reads_the_context(self, nodes: list[Any]) -> None:
         """No output projection is found unless exactly one weight multiply reads the context."""
         context = _node("MatMul", ["p", "v"], "ctx", "context")
-        assert quantize._output_projection(context, _readers(nodes), _weights("w")) is None
+        assert int8_plan_module._output_projection(context, _readers(nodes), _weights("w")) is None
 
     def test_output_projection_is_not_found_beyond_three_shape_ops(self) -> None:
         """The output projection search stops after three shape ops."""
@@ -345,7 +347,7 @@ class TestGraphWalkers:
         nodes[0].input[0] = "ctx"
         nodes.append(_node("MatMul", ["t4", "w"], "y", "out_proj"))
         context = _node("MatMul", ["p", "v"], "ctx", "context")
-        assert quantize._output_projection(context, _readers(nodes), _weights("w", "shape")) is None
+        assert int8_plan_module._output_projection(context, _readers(nodes), _weights("w", "shape")) is None
 
 
 class TestGeluConsumers:
@@ -1182,7 +1184,7 @@ class TestPatchEmbeddingAsMatmul:
             [helper.make_tensor_value_info("y", TensorProto.FLOAT, [1])],
             [numpy_helper.from_array(np.zeros(1, np.float32), name) for name in ("old", "unused")],
         )
-        quantize._drop_unread_initializers(graph, ["old", "unused"])
+        graph_module._drop_unread_initializers(graph, ["old", "unused"])
         assert [init.name for init in graph.initializer] == ["old"]
 
     def test_generated_names_never_reuse_a_name_in_the_graph(self) -> None:

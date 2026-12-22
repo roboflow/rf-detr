@@ -578,9 +578,10 @@ def decode_image(
     therefore the frame its labels were drawn in. ``simplejpeg`` cannot turn a JPEG, so one whose orientation is not 1
     goes to Pillow; the decode scales are reported for the upright axes.
 
-    ``RFDETR.predict()`` does not use this function for local files: ``rfdetr.detr._decode_local_image`` decodes them
-    with torchvision, a core dependency, straight into the CHW tensor inference consumes, because ``simplejpeg`` is
-    only installed with the ``[train]`` extra and this function returns HWC NumPy arrays.
+    ``RFDETR.predict()`` does not use this function for local files:
+    ``rfdetr._prediction.decode._decode_local_image`` decodes them with torchvision, a core dependency, straight
+    into the CHW tensor inference consumes, because ``simplejpeg`` is only installed with the ``[train]`` extra and
+    this function returns HWC NumPy arrays.
 
     Args:
         path: Image file to decode.
