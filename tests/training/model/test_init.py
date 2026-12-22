@@ -1110,9 +1110,11 @@ class TestOnLoadCheckpoint:
             },
             "legacy_ema_state_dict": {self._PE_KEY[len("model.") :]: legacy_pe.clone()},
         }
-        expected_ema, expected_legacy = {self._PE_KEY: ema_pe.clone()}, {self._PE_KEY: legacy_pe.clone()}
-        interpolate_position_embeddings(expected_ema, target, source_pe_size=source)
-        interpolate_position_embeddings(expected_legacy, target, source_pe_size=source)
+        expected_live, expected_ema, expected_legacy = (
+            {self._PE_KEY: weights.clone()} for weights in (pe, ema_pe, legacy_pe)
+        )
+        for expected in (expected_live, expected_ema, expected_legacy):
+            interpolate_position_embeddings(expected, target, source_pe_size=source)
 
         module, _, _, _ = build_module(model_config=_base_model_config(positional_encoding_size=target))
         with pytest.warns(UserWarning, match="legacy EMA weights"):
@@ -1121,7 +1123,7 @@ class TestOnLoadCheckpoint:
         live = checkpoint["state_dict"][self._PE_KEY]
         ema = checkpoint["callbacks"]["RFDETREMACallback"]["average_model_state_dict"]
         assert live.shape == (1, target[0] * target[1] + 1, 16)
-        assert not torch.equal(live, pe) if live.shape == pe.shape else True
+        assert torch.equal(live, expected_live[self._PE_KEY])
         assert torch.equal(ema["module." + self._PE_KEY], expected_ema[self._PE_KEY])
         assert torch.equal(
             checkpoint["legacy_ema_state_dict"][self._PE_KEY[len("model.") :]], expected_legacy[self._PE_KEY]
