@@ -68,6 +68,10 @@ def _restore_resolution_on_failure(method: _TrainMethod) -> _TrainMethod:
         model_config = getattr(self, "model_config", None)
         resolution = getattr(model_config, "resolution", missing)
         positional_encoding_size = getattr(model_config, "positional_encoding_size", missing)
+        resolution_fields = {"resolution", "positional_encoding_size"}
+        originally_unset = (
+            resolution_fields - model_config.model_fields_set if isinstance(model_config, ModelConfig) else set()
+        )
         model = getattr(self, "model", None)
         model_args = getattr(model, "args", None) if model is not None else None
         model_resolution = getattr(model, "resolution", missing)
@@ -85,6 +89,9 @@ def _restore_resolution_on_failure(method: _TrainMethod) -> _TrainMethod:
                 model_config.resolution = resolution
             if model_config is not None and positional_encoding_size is not missing:
                 model_config.positional_encoding_size = positional_encoding_size
+            if isinstance(model_config, ModelConfig):
+                # Restore whether the resolution and grid were supplied, as well as their values.
+                model_config.model_fields_set.difference_update(originally_unset)
             if model is not None:
                 if model_resolution is not missing and hasattr(model, "resolution"):
                     model.resolution = model_resolution
@@ -184,7 +191,8 @@ def _prepare_run_config(
             new_pe = (_height // _patch_size, _width // _patch_size)
             if new_pe[0] == new_pe[1]:
                 new_pe = new_pe[0]
-            detector.model_config.positional_encoding_size = new_pe
+            # The validated resolution and patch size determine this grid. Preserve the existing field provenance.
+            object.__setattr__(detector.model_config, "positional_encoding_size", new_pe)
         else:
             # Pretrained-specific PE; leave it unchanged.
             new_pe = _current_pe
