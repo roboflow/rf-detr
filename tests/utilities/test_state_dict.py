@@ -23,6 +23,7 @@ from types import SimpleNamespace
 
 import pytest
 import torch
+from pytest_mock import MockerFixture
 from pytorch_lightning import LightningModule, Trainer
 
 from rfdetr.config import RFDETRNanoConfig
@@ -577,7 +578,7 @@ class TestStripCheckpoint:
         strip_checkpoint(ckpt_path)
         assert stat.S_IMODE(ckpt_path.stat().st_mode) == mode
 
-    def test_cleanup_failure_does_not_mask_save_error(self, tmp_path: Path, mocker) -> None:
+    def test_cleanup_failure_does_not_mask_save_error(self, tmp_path: Path, mocker: MockerFixture) -> None:
         """A temp file that cannot be removed after a failed save must not hide the save's own error."""
         ckpt_path = self._make_minimal_ckpt(tmp_path)
         mocker.patch("torch.save", side_effect=RuntimeError("save failed"))
@@ -614,7 +615,9 @@ class TestStripCheckpoint:
         assert set(stripped.keys()) == expected
         assert stripped.get("model_name") == extra.get("model_name")
 
-    def test_refuses_unlisted_metadata_without_overwriting_checkpoint(self, tmp_path: Path, mocker) -> None:
+    def test_refuses_unlisted_metadata_without_overwriting_checkpoint(
+        self, tmp_path: Path, mocker: MockerFixture
+    ) -> None:
         """Stripping a checkpoint with unsupported metadata refuses it before writing."""
         checkpoint = self._make_minimal_ckpt(tmp_path, extra={"extra": _ArbitraryObject()})
         original = checkpoint.read_bytes()
