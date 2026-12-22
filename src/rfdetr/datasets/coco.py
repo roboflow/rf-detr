@@ -1476,7 +1476,8 @@ def _build_albumentations_pipeline(
         image_set: Dataset split name.
         resolution: Target resolution: a side length, or ``(height, width)``.
         scales: Candidate train resize scales.
-        square: Whether to resize to exactly the target resolution instead of preserving the aspect ratio.
+        square: Whether to resize directly to the selected training scale or evaluation resolution without
+            preserving the aspect ratio.
         aug_config: Custom Albumentations config. The ordered prefix through the last source-geometry transform runs
             before resizing; earlier fixed-size crops pad images that are too small.
         scale_jitter: If ``True`` (default), the training resize pipeline randomly picks between
@@ -1567,7 +1568,8 @@ def _build_torchvision_pipeline(
         image_set: Dataset split name.
         resolution: Target resolution: a side length, or ``(height, width)``.
         scales: Candidate train resize scales.
-        square: Whether to resize to exactly the target resolution instead of preserving the aspect ratio.
+        square: Whether to resize directly to the selected training scale or evaluation resolution without
+            preserving the aspect ratio.
         aug_config: ``None`` for default augmentation, ``{}`` to drop the horizontal flip; the resize transforms still
             apply.
         scale_jitter: If ``True`` (default), the training resize pipeline randomly picks between
@@ -1867,13 +1869,12 @@ def make_coco_transforms_square_div_64(
     keypoint_flip_pairs: list[int] | None = None,
     uint8_transfer: bool = False,
 ) -> Compose:
-    """Create COCO transforms that resize every image to exactly the configured size, without keeping the aspect ratio.
+    """Create COCO transforms that resize images without preserving the aspect ratio.
 
-    This function builds a torchvision-native transform pipeline for COCO images that resizes them to exactly the
-    configured square side or ``(height, width)``, without keeping the aspect ratio. The configured size is used as
-    given, not rounded to a multiple of 64 or of the model's block size. It supports multi-scale training and optional
-    random resizing and cropping for the training split. Non-empty custom ``aug_config`` values continue to use the
-    optional Albumentations path.
+    Fixed-scale training and evaluation use the configured side length or ``(height, width)`` without rounding.
+    Multi-scale training samples sizes in multiples of ``patch_size * num_windows`` (64 pixels by default) or uses
+    the largest candidate when ``skip_random_resize=True``. Training also supports optional random cropping.
+    Non-empty custom ``aug_config`` values use the optional Albumentations path.
 
     When *gpu_postprocess* is ``True``, both CPU augmentation and the ``Normalize`` step are
     omitted from the ``"train"`` pipeline. The ``RFDETRDataModule`` then applies augmentation and normalization on the

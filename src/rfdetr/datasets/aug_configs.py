@@ -21,8 +21,8 @@ model.train(dataset_dir="...", aug_config=AUG_CONSERVATIVE)
 # Or the aggressive preset
 model.train(dataset_dir="...", aug_config=AUG_AGGRESSIVE)
 
-# No flip and no Albumentations transforms. The training resize still draws random scales and, with the default
-# scale_jitter=True, a random crop; add multi_scale=False and scale_jitter=False for one fixed resize.
+# Disable flips and Albumentations transforms. Multi-scale training and random cropping remain enabled by default.
+# Pass multi_scale=False and scale_jitter=False for one fixed resize.
 model.train(dataset_dir="...", aug_config={})
 
 # Fully custom
