@@ -242,11 +242,15 @@ Both tests used `onnxruntime-web` 1.31.1, WebGPU, batch 1 and the same decoded 7
 
 On the cookbooks' 500-image COCO val2017 subset (seed 0), Small scored **56.51 box mAP@50:95** with both Python ONNX Runtime on CPU and WebGPU FP32 on the M3. Across Nano, Small and Medium, the other two machines matched the M3 within 0.3 points at each precision. Neither test measured mask mAP.
 
-The **FP16** timings come from graphs converted separately with RF-DETR's private `_cast_onnx_to_fp16` helper, before [the benchmark changed converters](https://github.com/c0d3ster/browser-vision-bench/pull/7). Those graphs require the WebGPU `shader-f16` feature. The FP32 example above does not require it.
+The **FP16** timings come from graphs converted with RF-DETR's private `_cast_onnx_to_fp16` helper, which uses `onnxconverter-common`. Those graphs require the WebGPU `shader-f16` feature. The FP32 example above does not require it.
+
+In a [follow-up test on the RTX 4070 Laptop](https://github.com/c0d3ster/browser-vision-bench/pull/7), switching to ONNX Runtime's `onnxruntime.transformers.float16` converter changed box mAP by at most 0.07 points across all five models. WebGPU inference speed stayed within normal run-to-run variation.
 
 !!! warning "Test sustained use on the target device"
 
-    In the M3 test, Safari 26.3.1 ran Nano but WebKit terminated the page after 60–90 seconds for exceeding its memory limit. Also test with your page's graphics running. In the M2 Max video test, a heavy WebGL scene reduced the estimated throughput of Seg Nano FP16 from 31 to 6 results per second.
+    In the M3 test, Safari 26.3.1 ran Nano but WebKit terminated the page after 60–90 seconds for exceeding its memory limit.
+
+    Test with your page's graphics running, too. In the [M2 Max video test](https://github.com/c0d3ster/browser-vision-bench/blob/7e03ec54f9b3a48284232643a398c8e265408bfd/results/2026-12-21-macbook-pro-16-m2-max-chrome159-video-test-fp16.json#L30-L34), a heavy WebGL scene used about 14 ms of GPU time per frame. With the scene running, estimated Seg Nano FP16 throughput fell from 31 to 6 results per second.
 
 ## INT8 Quantization
 
