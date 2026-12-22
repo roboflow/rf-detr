@@ -17,7 +17,9 @@ from __future__ import annotations
 import json
 import random
 from collections.abc import Callable, Iterator
+from copy import copy
 from functools import partial
+from itertools import accumulate
 from math import gcd
 from pathlib import Path, PurePath
 from typing import Any
@@ -219,6 +221,7 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
         # Set once a sample's boxes fit its quarter-turned photo only as stored; later samples are then not checked.
         self._warned_stored_frame_labels = False
         self.index = read_shard_index(self._shard_dir, split)
+        self._shard_starts = tuple(accumulate(self.index.samples_per_shard, initial=0))
         self._label_categories = self.index.categories
         self.cat2label = self.index.cat2label() if cat2label is None else dict(cat2label)
         self.label2cat = None if self.cat2label is None else {label: cat_id for cat_id, label in self.cat2label.items()}
@@ -227,8 +230,9 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
         # Set by build_webdataset_loader: True once a training loader reads this dataset, False for evaluation.
         self._loader_fixed_epoch: bool | None = None
         self._epoch_counter = -1
-        # Loaders built over this dataset so far; each one seeds its generator past the previous ones.
+        # Count reloads within one distributed training plan.
         self._loader_builds = 0
+        self._auto_batch_grid_pending = False
         self._rank: int | None = None
         self._world_size: int | None = None
 
@@ -280,6 +284,11 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
             rank: This process's rank.
             world_size: Total ranks sharing the split.
         """
+        # A rank-zero grid can iterate the dataset before the trainer attaches, with world size one.
+        # Start the distributed plan from the same seed on every rank, including with zero workers.
+        if self._world_size != world_size:
+            self._loader_builds = 0
+            self._epoch_counter = -1
         self._rank = rank
         self._world_size = world_size
 
@@ -396,7 +405,6 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
         missing sample that disagrees with the index raises :class:`tarfile.ReadError` instead of repeating some samples
         and skipping others.
         """
-        counts = self.index.samples_per_shard
         for shard, start, stop in ranges:
             path = resolve_within(self._shard_dir, self.index.shards[shard])
             yield from iter_shard_range(
@@ -405,7 +413,7 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
                 start,
                 stop,
                 self.index.seek_point(shard, start),
-                first_position=sum(counts[:shard]),
+                first_position=self._shard_starts[shard],
             )
 
     def __iter__(self) -> Iterator[tuple[Any, Any]]:
@@ -610,6 +618,11 @@ def build_webdataset_loader(
             f"loader, and a {modes[fixed_epoch]} loader would change its epoch plan. Build a separate "
             "WebDatasetDetection for each loader mode."
         )
+    # Distributed auto-batch renders its rank-zero grid after DDP setup, with the training world size.
+    # Give that preview its own counters, including when it iterates in the main process.
+    if dataset._auto_batch_grid_pending and resolved_rank == 0:
+        dataset._auto_batch_grid_pending = False
+        dataset = copy(dataset)
     dataset.configure_distribution(rank=resolved_rank, world_size=ranks)
     if not fixed_epoch:
         dataset._worker_samples = None
@@ -723,15 +736,16 @@ def build_webdataset_loader(
         # All ranks draw the same worker base seed even when their global RNG states differ. A loader rebuilt over the
         # same dataset (reload_dataloaders_every_n_epochs) starts fresh workers whose epoch counter is back at zero, so
         # reseeding with the dataset seed alone would repeat the first epoch's shard order and dropped tail.
-        "generator": torch.Generator().manual_seed(dataset._seed + dataset._loader_builds),
+        "generator": torch.Generator().manual_seed((dataset._seed + dataset._loader_builds) % (2**64)),
     }
-    dataset._loader_builds += 1
     if num_workers > 0:
         loader_kwargs["persistent_workers"] = persistent_workers
         if prefetch_factor is not None:
             loader_kwargs["prefetch_factor"] = prefetch_factor
+    loader = DataLoader(dataset, **loader_kwargs)
     dataset._loader_fixed_epoch = fixed_epoch
-    return DataLoader(dataset, **loader_kwargs)
+    dataset._loader_builds += 1
+    return loader
 
 
 def build_webdataset(image_set: str, args: Any, resolution: int | tuple[int, int]) -> WebDatasetDetection:
@@ -842,7 +856,11 @@ def build_webdataset(image_set: str, args: Any, resolution: int | tuple[int, int
         draft_size=draft_size,
         num_channels=getattr(args, "num_channels", 3),
     )
-    if not is_train:
+    if is_train:
+        dataset._auto_batch_grid_pending = getattr(args, "batch_size", None) == "auto" and getattr(
+            args, "save_dataset_grids", False
+        )
+    else:
         # Evaluation indexes may omit categories; names must follow the same train-owned label space as labels.
         dataset._label_categories = train_index.categories
     return dataset

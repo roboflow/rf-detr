@@ -18,6 +18,8 @@ import tarfile
 import types
 import warnings
 from collections.abc import Iterable
+from dataclasses import replace
+from functools import partial
 from io import BytesIO
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
@@ -823,6 +825,22 @@ def _pack(tmp_path: Path, **kwargs: Any) -> Path:
 class TestWebDatasetDetection:
     """Streaming a packed split reproduces the loose-file dataset it was packed from."""
 
+    def test_range_reads_reuse_shard_positions(self, tmp_path: Path, mocker: MockerFixture) -> None:
+        """Reading ranges out of order uses the cached positions without rescanning earlier shard counts."""
+        image_dir, annotations = _build_coco_split(tmp_path, count=4)
+        folder = tmp_path / "shards"
+        pack_coco_to_shards(image_dir, annotations, folder, split="train", max_shard_bytes=1)
+        dataset = WebDatasetDetection(folder, "train", None)
+        counts = mocker.MagicMock(spec=tuple)
+        counts.__getitem__.side_effect = dataset.index.samples_per_shard.__getitem__
+        counts.__iter__.return_value = dataset.index.samples_per_shard
+        dataset.index = replace(dataset.index, samples_per_shard=counts)
+
+        samples = dataset._read_ranges(iter([(3, 0, 1), (1, 0, 1)]))
+        assert [sample["__key__"] for sample in samples] == ["00000003", "00000001"]
+        counts.__getitem__.assert_not_called()
+        counts.__iter__.assert_not_called()
+
     @pytest.mark.parametrize(
         ("path", "expected"),
         [
@@ -1297,6 +1315,29 @@ class TestPlanSamplesPerWorker:
 class TestBuildWebdatasetLoader:
     """Training plans a fixed epoch; evaluation passes over every sample exactly once."""
 
+    @pytest.mark.parametrize("num_workers", [0, 1])
+    def test_rank_zero_preview_preserves_training_partition(self, tmp_path: Path, num_workers: int) -> None:
+        """A preview before distributed setup leaves both ranks on the same first shuffled epoch."""
+        folder = _pack(tmp_path, count=40)
+        rank_zero = WebDatasetDetection(folder, "train", None, shard_shuffle=100, seed=42)
+        rank_one = WebDatasetDetection(folder, "train", None, shard_shuffle=100, seed=42)
+        build = partial(build_webdataset_loader, batch_size=2, collate_fn=_id_collate, num_workers=num_workers)
+        preview = build(rank_zero, world_size=1, rank=0)
+        next(iter(preview))
+
+        first = build(rank_zero, world_size=2, rank=0)
+        second = build(rank_one, world_size=2, rank=1)
+        image_ids = [image_id for loader in (first, second) for batch in loader for image_id in batch]
+        assert sorted(image_ids) == list(range(1000, 1040))
+        assert first.generator.initial_seed() == second.generator.initial_seed() == 42
+
+    def test_rebuilt_loader_wraps_maximum_seed(self, tmp_path: Path) -> None:
+        """Rebuilding at the largest PyTorch seed wraps the worker generator seed to zero."""
+        dataset = WebDatasetDetection(_pack(tmp_path), "train", None, seed=2**64 - 1)
+        build = partial(build_webdataset_loader, dataset, batch_size=2, collate_fn=_id_collate, num_workers=1)
+        assert build().generator.initial_seed() == 2**64 - 1
+        assert build().generator.initial_seed() == 0
+
     @pytest.mark.parametrize("num_workers", [0, 2])
     def test_training_length_matches_the_batches_produced(self, tmp_path: Path, num_workers: int) -> None:
         """The training loader's ``len`` equals the batches it yields, all of full size."""
@@ -1751,6 +1792,18 @@ class TestBuildWebdataset:
         }
         defaults.update(overrides)
         return types.SimpleNamespace(**defaults)
+
+    def test_auto_batch_preview_preserves_distributed_seed(self, tmp_path: Path) -> None:
+        """A rank-zero grid after distributed batch sizing leaves both training generators in sync on reload."""
+        args = self._namespace(_pack(tmp_path, count=16), batch_size="auto", save_dataset_grids=True, seed=42)
+        rank_zero = build_webdataset("train", args, 224)
+        rank_one = build_webdataset("train", args, 224)
+        build = partial(build_webdataset_loader, batch_size=2, collate_fn=_id_collate, num_workers=1, world_size=2)
+        build(rank_zero, rank=0)
+
+        seeds_zero = [build(rank_zero, rank=0).generator.initial_seed() for _ in range(2)]
+        seeds_one = [build(rank_one, rank=1).generator.initial_seed() for _ in range(2)]
+        assert seeds_zero == seeds_one == [42, 43]
 
     def test_missing_shard_directory_is_reported(self, tmp_path: Path) -> None:
         """A nonexistent shard directory raises FileNotFoundError."""

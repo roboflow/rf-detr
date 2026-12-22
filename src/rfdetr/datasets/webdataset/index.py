@@ -385,13 +385,15 @@ class ShardIndex:
         raw_shards = payload.get("shards")
         if not isinstance(raw_shards, list) or any(type(shard) is not str for shard in raw_shards):
             raise ValueError("Shard index shards must be a list of shard file names; re-pack the split.")
+        seen_shards: set[str] = set()
+        for shard in raw_shards:
+            if shard in seen_shards:
+                raise ValueError(
+                    f"Shard index lists {shard} more than once, so a reader would yield their samples "
+                    "twice; re-pack the split."
+                )
+            seen_shards.add(shard)
         shards = tuple(raw_shards)
-        if len(set(shards)) != len(shards):
-            repeated = sorted({shard for shard in shards if shards.count(shard) > 1})
-            raise ValueError(
-                f"Shard index lists {', '.join(repeated)} more than once, so a reader would yield their samples "
-                "twice; re-pack the split."
-            )
         num_samples = payload.get("num_samples")
         if type(num_samples) is not int or num_samples < 0:
             raise ValueError(

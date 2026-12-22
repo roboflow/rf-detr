@@ -168,30 +168,38 @@ def test_null_sample_counts_are_rejected() -> None:
 @pytest.mark.parametrize(
     ("field", "value"),
     [
-        ("version", None),
-        ("version", "1"),
-        ("num_samples", None),
-        ("num_samples", True),
-        ("num_samples", -1),
-        ("shards", None),
-        ("shards", "a.tar"),
-        ("shards", ["a.tar", 2]),
+        pytest.param("version", None, id="null-version"),
+        pytest.param("version", "1", id="string-version"),
+        pytest.param("num_samples", None, id="null-total"),
+        pytest.param("num_samples", True, id="bool-total"),
+        pytest.param("num_samples", -1, id="negative-total"),
+        pytest.param("shards", None, id="null-shards"),
+        pytest.param("shards", "x.tar", id="string-shards"),
+        pytest.param("shards", ["a.tar", 2], id="non-string-shard"),
     ],
 )
 def test_null_or_mistyped_index_field_is_rejected(field: str, value: Any) -> None:
     """A null or mistyped version, total or shard list raises ValueError naming a re-pack, never a TypeError."""
-    payload = _valid_payload()
+    # Omit optional counts and seek points so a mismatch cannot mask an invalid field.
+    payload = {"version": 1, "split": "train", "shards": ["a.tar"], "num_samples": 1}
     payload[field] = value
     with pytest.raises(ValueError, match="re-pack the"):
         ShardIndex.from_json(payload)
 
 
-def test_shard_listed_twice_is_rejected() -> None:
-    """An index naming one shard file twice is rejected, so no reader yields that shard's samples twice."""
-    payload = _valid_payload()
-    payload["shards"] = ["a.tar", "a.tar"]
-    with pytest.raises(ValueError, match="lists a.tar more than once"):
+@pytest.mark.parametrize(
+    ("shards", "repeated"),
+    [
+        pytest.param(["a.tar", "a.tar"], "a.tar", id="single-duplicate"),
+        pytest.param(["a.tar", "b.tar", "b.tar", "a.tar"], "b.tar", id="first-repeat-in-packing-order"),
+    ],
+)
+def test_shard_listed_twice_is_rejected(shards: list[str], repeated: str) -> None:
+    """The error names the first shard encountered twice, even if another shard repeats later."""
+    payload = {"version": 1, "split": "train", "shards": shards, "num_samples": len(shards)}
+    with pytest.raises(ValueError) as error:
         ShardIndex.from_json(payload)
+    assert f"lists {repeated} more than once" in str(error.value)
 
 
 def test_index_without_seek_points_reads_from_shard_start(
