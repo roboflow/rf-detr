@@ -57,9 +57,7 @@ Progress needed a common yardstick. The [PASCAL VOC](https://www.robots.ox.ac.uk
 
 Neural networks were older than any of this. **LeNet-5** (1998) was an early [convolutional network trained with back-propagation](http://yann.lecun.com/exdb/lenet/), built for document recognition such as handwritten digits. Such networks needed data and compute that did not yet exist at scale.
 
-By 2012 both existed: ImageNet supplied the data and GPUs the compute, and **AlexNet** used them, a [deep convolutional network trained on GPUs](https://papers.nips.cc/paper_files/paper/2012/hash/c399862d3b9d6b76c8436e924a68c45b-Abstract.html) with five convolutional layers and 60 million parameters, trained on the 1.3 million images of the ImageNet 2010 training set. It reached 39.7% top-1 and 18.9% top-5 error on that challenge's test data, considerably better than the previous state of the art.
-
-The difference from the filters above is that AlexNet *learned* its kernels from the labeled images instead of having them designed by hand.
+By 2012 both existed: ImageNet supplied the data and GPUs the compute, and **AlexNet** used them, a [deep convolutional network trained on GPUs](https://papers.nips.cc/paper_files/paper/2012/hash/c399862d3b9d6b76c8436e924a68c45b-Abstract.html) with five convolutional layers and 60 million parameters, trained on the 1.3 million images of the ImageNet 2010 training set. It reached 39.7% top-1 and 18.9% top-5 error on that challenge's test data, considerably better than the previous state of the art. The difference from the filters above is that AlexNet *learned* its kernels from the labeled images instead of having them designed by hand.
 
 That is the turning point of Part 1. Features stopped being something people wrote down and became something a network learned, and the next question was how to find objects with such a network.
 
@@ -80,9 +78,7 @@ The next two models removed that cost step by step:
 
 The other direction was to drop proposals altogether. **[YOLO](https://arxiv.org/abs/1506.02640)** (2015) framed detection as a regression problem: one network looks at the full image once and predicts boxes and class probabilities directly. The base model ran in real time at 45 frames per second and a smaller version at 155. **[SSD](https://arxiv.org/abs/1512.02325)** (2015) did the same with *default boxes*, a fixed set of boxes of several shapes and scales at every position of several feature maps, and reached 72.1% mAP on VOC2007 at 58 frames per second for 300 × 300 inputs.
 
-Those default boxes are SSD's version of the **anchors** that Faster R-CNN had introduced months earlier, and anchors became one of two hand-made parts that most later detectors shared.
-
-The second is **non-maximum suppression (NMS)**. Because a grid or an anchor set predicts a box at many neighboring positions, several of them fire on the same object, and a rule has to remove the duplicates: keep the highest-scoring box, delete every box that overlaps it by more than a threshold, repeat.
+Those default boxes are SSD's version of the **anchors** that Faster R-CNN had introduced months earlier, and anchors became one of two hand-made parts that most later detectors shared. The second is **non-maximum suppression (NMS)**. Because a grid or an anchor set predicts a box at many neighboring positions, several of them fire on the same object, and a rule has to remove the duplicates: keep the highest-scoring box, delete every box that overlaps it by more than a threshold, repeat.
 
 [How It Works](how-it-works.md#guess-everywhere-then-clean-up) explains why that threshold is a knob you must tune and why the network is never trained to avoid duplicates.
 
@@ -126,15 +122,8 @@ DETR had real problems: slow convergence and limited feature resolution, both tr
 
 Two lines of work then made detection transformers practical:
 
-- **Better training and faster decoders.**
-    - [DINO](https://arxiv.org/abs/2203.03605) (2022) improved DETR training with contrastive denoising, mixed query selection and a look-forward-twice box scheme, reaching 49.4 AP in 12 epochs with a ResNet-50 backbone.
-    - [RT-DETR](https://arxiv.org/abs/2304.08069) (2023) observed that NMS hurts the speed and accuracy of YOLO detectors and built what its authors describe as the first real-time end-to-end detector, with an efficient hybrid encoder; its R50 model reaches 53.1% AP at 108 FPS on a T4 GPU.
-    - [YOLOv10](https://arxiv.org/abs/2405.14458) (2024) brought NMS-free training to the YOLO family, following earlier NMS-free CNN detectors, so the most widely used classical line ended up at the same place from the other side.
-    - [YOLOv12](https://arxiv.org/abs/2502.12524) (2025) borrowed from the transformer side too, with an attention-centric YOLO that, according to its abstract, matches the speed of earlier CNN-based YOLO models; its paper does not claim NMS-free inference for itself.
-    - [D-FINE](https://arxiv.org/abs/2410.13842) (2024) redefined box regression as refining probability distributions.
-- **Better backbones.**
-    - [DINOv2](https://arxiv.org/abs/2304.07193) (2023) showed that self-supervised pre-training on enough curated data produces all-purpose visual features that work across tasks without fine-tuning.
-    - [LW-DETR](https://arxiv.org/abs/2406.03459) (2024) put a ViT encoder, a projector and a shallow DETR decoder together, with interleaved window and global attention to keep the encoder cheap, and outperformed YOLO detectors on COCO and other benchmarks.
+- **Better training and faster decoders.** [DINO](https://arxiv.org/abs/2203.03605) (2022) improved DETR training with contrastive denoising, mixed query selection and a look-forward-twice box scheme, reaching 49.4 AP in 12 epochs with a ResNet-50 backbone. [RT-DETR](https://arxiv.org/abs/2304.08069) (2023) observed that NMS hurts the speed and accuracy of YOLO detectors and built what its authors describe as the first real-time end-to-end detector, with an efficient hybrid encoder; its R50 model reaches 53.1% AP at 108 FPS on a T4 GPU. [YOLOv10](https://arxiv.org/abs/2405.14458) (2024) brought NMS-free training to the YOLO family, following earlier NMS-free CNN detectors, so the most widely used classical line ended up at the same place from the other side. [YOLOv12](https://arxiv.org/abs/2502.12524) (2025) borrowed from the transformer side too, with an attention-centric YOLO that, according to its abstract, matches the speed of earlier CNN-based YOLO models; its paper does not claim NMS-free inference for itself. [D-FINE](https://arxiv.org/abs/2410.13842) (2024) redefined box regression as refining probability distributions.
+- **Better backbones.** [DINOv2](https://arxiv.org/abs/2304.07193) (2023) showed that self-supervised pre-training on enough curated data produces all-purpose visual features that work across tasks without fine-tuning. [LW-DETR](https://arxiv.org/abs/2406.03459) (2024) put a ViT encoder, a projector and a shallow DETR decoder together, with interleaved window and global attention to keep the encoder cheap, and outperformed YOLO detectors on COCO and other benchmarks.
 
 ### Where RF-DETR fits
 

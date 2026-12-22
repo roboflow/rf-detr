@@ -92,16 +92,9 @@ The subset is chosen for run time, so these are not the full-`val2017` numbers o
 
     - **GPU: large win.** TensorRT fp16 engines and PyTorch `inference(dtype=torch.float16)` on CUDA are the fast routes; see the [TensorRT latency tables](tensorrt.md#latency-across-nvidia-gpus).
 
-    - **CPU: no measured win.** A CPU without native fp16 kernels computes in fp32, so fp16 saves disk and bandwidth, not arithmetic (OpenVINO fp16 268.1 ms against 246.8 ms fp32 on the Colab host, at half the size).
+    - **CPU: no measured win.** A CPU without native fp16 kernels computes in fp32, so fp16 saves disk and bandwidth, not arithmetic (OpenVINO fp16 268.1 ms against 246.8 ms fp32 on the Colab host, at half the size). INT8 changes CPU arithmetic but not consistently: in the CPU cookbook OpenVINO INT8 was no faster than its fp32 IR, and in the Speed / Latency page CPU tables for [detection](../learn/speed/x86-cpu.md#detection), [segmentation](../learn/speed/x86-cpu.md#segmentation) and [keypoints](../learn/speed/x86-cpu.md#keypoints) it takes 0.86 to 1.09 times the OpenVINO fp32 time depending on size, while ONNX INT8 takes 0.64 to 0.80 times the ONNX fp32 time where measured. See [OpenVINO](openvino.md#measured-latency-on-an-x86-cpu) and [ONNX](onnx.md#on-an-x86-cpu). The TFLite rows are pending a rerun (they ran at the interpreter's default thread count).
 
-        - INT8 changes CPU arithmetic but not consistently: in the CPU cookbook OpenVINO INT8 was no faster than its fp32 IR, and in the Speed / Latency page CPU tables for [detection](../learn/speed/x86-cpu.md#detection), [segmentation](../learn/speed/x86-cpu.md#segmentation) and [keypoints](../learn/speed/x86-cpu.md#keypoints) it takes 0.86 to 1.09 times the OpenVINO fp32 time depending on size, while ONNX INT8 takes 0.64 to 0.80 times the ONNX fp32 time where measured.
-        - See [OpenVINO](openvino.md#measured-latency-on-an-x86-cpu) and [ONNX](onnx.md#on-an-x86-cpu).
-        - The TFLite rows are pending a rerun (they ran at the interpreter's default thread count).
-
-    - **Apple: runtime-dependent.** On the M4 Max with `RFDETRSmall`, CoreML fp16 was *slower* than its fp32 default (24.0 against 11.0 and 11.7 ms) at half the size, and ExecuTorch's CoreML backend (fp16 only) was level with CoreML fp16.
-
-        - Core AI fp16 took 12.8 and 15.7 ms in two runs against 14.4 ms in fp32, so neither precision came out ahead.
-        - Measure per runtime. See [CoreML](coreml.md#measured-latency-on-apple-silicon) and [ExecuTorch](executorch.md#measured-latency-on-apple-silicon).
+    - **Apple: runtime-dependent.** On the M4 Max with `RFDETRSmall`, CoreML fp16 was *slower* than its fp32 default (24.0 against 11.0 and 11.7 ms) at half the size, and ExecuTorch's CoreML backend (fp16 only) was level with CoreML fp16. Core AI fp16 took 12.8 and 15.7 ms in two runs against 14.4 ms in fp32, so neither precision came out ahead. Measure per runtime. See [CoreML](coreml.md#measured-latency-on-apple-silicon) and [ExecuTorch](executorch.md#measured-latency-on-apple-silicon).
 
 ## Per-Format Guides
 

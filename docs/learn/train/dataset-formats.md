@@ -23,8 +23,7 @@ COCO takes precedence when both formats are present. If neither format is detect
 
     Phones and many cameras store a photo's pixels in sensor order and record how the camera was held in an EXIF orientation tag. Image viewers and labeling tools show the photo turned by that tag, so that is where labels are drawn.
 
-    - RF-DETR turns photos upright during training and validation and when you pass a file path or URL to `predict()`.
-    - For a PIL image, `predict()` keeps the supplied pixel order, so call `PIL.ImageOps.exif_transpose` first.
+    RF-DETR turns photos upright during training and validation and when you pass a file path or URL to `predict()`. For a PIL image, `predict()` keeps the supplied pixel order, so call `PIL.ImageOps.exif_transpose` first.
 
     Like that function, RF-DETR also reads the orientation from two other places: `tiff:Orientation` in the file's XMP metadata, when the EXIF block records none, and a PNG's `Raw profile type exif` text chunk, when the file has no EXIF block. OpenCV's `imread` reads only the EXIF block and shows such a file as stored, so check how your labeling tool shows one before training on it.
 
@@ -291,9 +290,7 @@ test: test/images
       2: bird
     ```
 
-    Both formats are supported. Dictionary keys may be integers or quoted numeric strings (for example, `"0"`). Declare `names` once in the mapping that supplies the class list.
-
-    Repeating a class key in that class map or one of its merge sources (for example, `0: cat` followed by `0: dog` in the same mapping) raises `ValueError`. An explicit class entry can override a YAML merge entry when PyYAML treats the two keys as equal. For example, an explicit integer `0` overrides an inherited integer `0`, while a quoted `"0"` is a distinct YAML key.
+    Both formats are supported. Dictionary keys may be integers or quoted numeric strings (for example, `"0"`). Declare `names` once in the mapping that supplies the class list. Repeating a class key in that class map or one of its merge sources (for example, `0: cat` followed by `0: dog` in the same mapping) raises `ValueError`. An explicit class entry can override a YAML merge entry when PyYAML treats the two keys as equal. For example, an explicit integer `0` overrides an inherited integer `0`, while a quoted `"0"` is a distinct YAML key.
 
     Class IDs must be unique after numeric conversion and form a contiguous range starting at `0`; names are ordered by numeric ID.
 
@@ -424,9 +421,7 @@ This is an alternative input path, not a replacement — `coco`, `roboflow` and 
 
 !!! note "It is not a general speed-up"
 
-    Whether packing helps depends on where your input pipeline is actually blocked.
-
-    Measured on a 32-vCPU machine with an NVMe-attached persistent disk, on COCO 2017, throughput was the same either way — between 0.92x and 1.03x across six configurations. Measurements identified the worker-to-main batch transfer as the ceiling, not decode/augmentation or file access: `iowait` stayed under 1%, and raw reads on the same disk sustained roughly 5.5x the images per second the loader consumed.
+    Whether packing helps depends on where your input pipeline is actually blocked. Measured on a 32-vCPU machine with an NVMe-attached persistent disk, on COCO 2017, throughput was the same either way — between 0.92x and 1.03x across six configurations. Measurements identified the worker-to-main batch transfer as the ceiling, not decode/augmentation or file access: `iowait` stayed under 1%, and raw reads on the same disk sustained roughly 5.5x the images per second the loader consumed.
 
     Packing pays off where per-file access genuinely is the constraint — network filesystems, object-store mounts, directories with millions of small files. What it improves regardless is construction.
 
@@ -492,10 +487,7 @@ model.train(
 
 Install the reader and the training dependencies with `pip install "rfdetr[train,data]"`; `rfdetr[data]` alone has no training loop.
 
-`num_classes` auto-detects from `train-index.json` when not set on the model, the same as the other formats:
-
-- Under `raw`, that is the **highest `id` in `categories`, plus one** (COCO's own ids run 1-90 with gaps for its 80 categories, so `len(categories)` undercounts it — the same `max_obj_id + 1` convention `dataset_file="coco"` uses).
-- Under `remap`, it is simply the number of categories left after grouping nodes are dropped.
+`num_classes` auto-detects from `train-index.json` when not set on the model, the same as the other formats — under `raw`, that is the **highest `id` in `categories`, plus one** (COCO's own ids run 1-90 with gaps for its 80 categories, so `len(categories)` undercounts it — the same `max_obj_id + 1` convention `dataset_file="coco"` uses); under `remap`, it is simply the number of categories left after grouping nodes are dropped.
 
 Class *names* are read from the same index, indexed by the same labels the loader emits, so checkpoints and `predict()` label output are unaffected. Pass `num_classes` explicitly to override auto-detection, e.g. to keep a pretrained head's width.
 
@@ -509,9 +501,7 @@ One global optimizer step consumes `world_size × batch_size × grad_accum_steps
 
 **Validation and test.** Workers still drain whole shards once, with no padding or cropping of the split. Pack at least one evaluation shard per rank.
 
-An uneven distribution can give ranks different numbers of evaluation batches, and a rank that reaches epoch-end synchronization before the busiest one can wait there indefinitely. To reduce the imbalance, re-pack with a smaller `--max-shard-mb` and aim for a shard count that is a multiple of the number of ranks.
-
-These loaders report no length, so their progress bar shows no total.
+An uneven distribution can give ranks different numbers of evaluation batches, and a rank that reaches epoch-end synchronization before the busiest one can wait there indefinitely. To reduce the imbalance, re-pack with a smaller `--max-shard-mb` and aim for a shard count that is a multiple of the number of ranks. These loaders report no length, so their progress bar shows no total.
 
 The test stage uses a packed `test` split when the directory has one, and falls back to `val` with a log line when it does not — a shard directory only has a split someone packed deliberately.
 
@@ -519,19 +509,11 @@ The test stage uses a packed `test` split when the directory has one, and falls 
 
 Training uses the `samples_per_shard` counts in the index. Older packs with counts need no conversion. New packs also store occasional byte offsets so a worker starting partway through a tar can seek near its first image. Without offsets the worker reads past the prefix before yielding its range.
 
-An index without per-shard counts still uses whole shards for training. That path needs at least one shard per rank and worker, and can repeat images from shorter shards.
-
-When the shards do not divide evenly among all rank and worker pairs, the loader measures how many fewer shards than average the smallest worker gets: above 5% it logs a warning, and above 30% it refuses to build the training loader.
-
-The worker count also changes the epoch size here, because each worker's quota is rounded down to whole batches on its own. Re-pack that split to use sample ranges.
+An index without per-shard counts still uses whole shards for training. That path needs at least one shard per rank and worker, and can repeat images from shorter shards. When the shards do not divide evenly among all rank and worker pairs, the loader measures how many fewer shards than average the smallest worker gets: above 5% it logs a warning, and above 30% it refuses to build the training loader. The worker count also changes the epoch size here, because each worker's quota is rounded down to whole batches on its own. Re-pack that split to use sample ranges.
 
 ### Shuffling
 
-For training from a counted index, every rank derives the same shuffled shard order and starting image from the epoch seed. The start moves even for a single archive, so an incomplete optimizer window does not always exclude the same images.
-
-Each worker then shuffles its samples in a reservoir buffer. This is a local shuffle, not the global permutation of a map-style loader.
-
-Use the same dataset seed, worker configuration and epoch sequence on all ranks. Changing the worker count can change sample order; restarting from a checkpoint does not guarantee the same order.
+For training from a counted index, every rank derives the same shuffled shard order and starting image from the epoch seed. The start moves even for a single archive, so an incomplete optimizer window does not always exclude the same images. Each worker then shuffles its samples in a reservoir buffer. This is a local shuffle, not the global permutation of a map-style loader. Use the same dataset seed, worker configuration and epoch sequence on all ranks. Changing the worker count can change sample order; restarting from a checkpoint does not guarantee the same order.
 
 ### Not covered
 
@@ -561,14 +543,19 @@ model = RFDETRSmall(num_channels=4, pretrain_weights="output/checkpoint_best_tot
 | `3` (default)  | RGB                  | Any image.                                                                                     |
 | `4`            | RGBA                 | A fourth channel in every file, for example a PNG with an alpha channel.                       |
 
-- **Alpha as data:** With `num_channels=4` the alpha channel is treated as data, such as depth, infrared or optical flow stored next to RGB. A missing fourth channel stops training. The error identifies the file for loose images or the sample key and shard URL for WebDataset. A transparency colour key counts as a fourth channel only for palette images.
-- **File formats:** For loose TIFF files, tag data planes `ExtraSamples=2` because the reader un-premultiplies associated alpha (`ExtraSamples=1`). The WebDataset packer accepts only `.jpg`, `.jpeg`, `.png`, `.webp` and `.bmp`, so use PNG with an alpha channel for four-channel shards.
-- **Channel counts and encoders:** Other channel counts are not supported by the dataset loaders and are refused when the dataset is built. A `num_channels` other than 3 works only with DINOv2 encoders, so the PE-based Plus models Atto, Femto and Pico raise a `ValueError`.
-- **Bit depth:** Unsigned 16-bit grayscale images in Pillow modes `I;16`, `I;16L`, and `I;16B`, including 16-bit grayscale PNGs, are reduced to 8 bits by integer division by 257 before grayscale or RGB conversion. Single-channel datasets still reject 32-bit integer (`I`) and floating-point (`F`) images.
-- **Checkpoints and normalization:** An RGB checkpoint initializes the fourth channel from the pretrained RGB filters. A four-channel checkpoint restores the saved filters and requires `num_channels=4`. Training and `predict()` normalize the fourth channel with the red mean and standard deviation.
-- **Frozen patch embedding:** With `freeze_encoder=True` or `backbone_lora=True`, RF-DETR freezes the patch embedding and warns that its filters will not be trained. The fourth-channel filters keep their RGB-derived or saved values. Without either option, layer-wise decay gives the patch embedding the lowest learning rate, about 2% of `lr_encoder` with the default `lr_vit_layer_decay=0.8` and `lr_component_decay=0.7`.
-- **Augmentations:** Color augmentations that need RGB input, such as `HueSaturationValue`, `ColorJitter` and `ToGray`, do not accept four-channel images. Geometric augmentations work. Pixel augmentations that accept any channel count, such as `RandomBrightnessContrast`, change the fourth channel as well. An Albumentations transform that changes the channel count now raises an error instead of silently continuing.
-- **Prediction sources:** `predict()` reads image files and PIL images for the same three channel counts, and a four-channel model refuses an image without a fourth channel there too. Video, camera and screen sources supply RGB frames only, so pass four-channel frames as arrays or tensors.
+With `num_channels=4` the alpha channel is treated as data, such as depth, infrared or optical flow stored next to RGB. A missing fourth channel stops training. The error identifies the file for loose images or the sample key and shard URL for WebDataset. A transparency colour key counts as a fourth channel only for palette images.
+
+For loose TIFF files, tag data planes `ExtraSamples=2` because the reader un-premultiplies associated alpha (`ExtraSamples=1`). The WebDataset packer accepts only `.jpg`, `.jpeg`, `.png`, `.webp` and `.bmp`, so use PNG with an alpha channel for four-channel shards.
+
+Other channel counts are not supported by the dataset loaders and are refused when the dataset is built. A `num_channels` other than 3 works only with DINOv2 encoders, so the PE-based Plus models Atto, Femto and Pico raise a `ValueError`.
+
+Unsigned 16-bit grayscale images in Pillow modes `I;16`, `I;16L`, and `I;16B`, including 16-bit grayscale PNGs, are reduced to 8 bits by integer division by 257 before grayscale or RGB conversion. Single-channel datasets still reject 32-bit integer (`I`) and floating-point (`F`) images.
+
+An RGB checkpoint initializes the fourth channel from the pretrained RGB filters. A four-channel checkpoint restores the saved filters and requires `num_channels=4`. Training and `predict()` normalize the fourth channel with the red mean and standard deviation.
+
+With `freeze_encoder=True` or `backbone_lora=True`, RF-DETR freezes the patch embedding and warns that its filters will not be trained. The fourth-channel filters keep their RGB-derived or saved values. Without either option, layer-wise decay gives the patch embedding the lowest learning rate, about 2% of `lr_encoder` with the default `lr_vit_layer_decay=0.8` and `lr_component_decay=0.7`.
+
+Color augmentations that need RGB input, such as `HueSaturationValue`, `ColorJitter` and `ToGray`, do not accept four-channel images. Geometric augmentations work. Pixel augmentations that accept any channel count, such as `RandomBrightnessContrast`, change the fourth channel as well. An Albumentations transform that changes the channel count now raises an error instead of silently continuing. `predict()` reads image files and PIL images for the same three channel counts, and a four-channel model refuses an image without a fourth channel there too. Video, camera and screen sources supply RGB frames only, so pass four-channel frames as arrays or tensors.
 
 ---
 

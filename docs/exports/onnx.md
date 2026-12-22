@@ -23,9 +23,7 @@ On the CPU provider, `RFDETRInference` sizes the ONNX Runtime thread pool to the
 
 ## Advanced: Run ONNX Runtime directly
 
-The exported graph returns **raw** tensors — `dets` (`pred_boxes`, normalized `cxcywh`) and `labels` (`pred_logits`, un-activated).
-
-The code below shows direct ONNX Runtime execution and NumPy decoding for low-level inspection. The private `_run_inference` helper remains a dependency-light numerical reference and shares raw execution with the `RFDETRInference` adapter; use `RFDETRInference` for normal image prediction.
+The exported graph returns **raw** tensors — `dets` (`pred_boxes`, normalized `cxcywh`) and `labels` (`pred_logits`, un-activated). The code below shows direct ONNX Runtime execution and NumPy decoding for low-level inspection. The private `_run_inference` helper remains a dependency-light numerical reference and shares raw execution with the `RFDETRInference` adapter; use `RFDETRInference` for normal image prediction.
 
 !!! warning "Match outputs by name, not by shape"
 
@@ -130,15 +128,7 @@ model.export(format="onnx", quantization="int8", calibration_data="calibration_i
 
 `calibration_data` is **required** and must be representative of your deployment domain. Static quantization reads activation ranges from that data; out-of-domain or synthetic images produce a model that loads, runs, and is quietly wrong.
 
-Accepted forms are:
-
-- a directory of images (preprocessed exactly as `predict()` does, capped by `max_images`)
-- a `.npy` file of shape `(N, C, H, W)` already normalized
-- or an equivalent array.
-
-For four-channel models, pass a normalized `(N, 4, H, W)` array or `.npy` file. Directory calibration decodes those images as RGB and cannot supply the fourth channel.
-
-A few dozen to a few hundred images from your validation split is the normal choice.
+Accepted forms are a directory of images (preprocessed exactly as `predict()` does, capped by `max_images`), a `.npy` file of shape `(N, C, H, W)` already normalized, or an equivalent array. For four-channel models, pass a normalized `(N, 4, H, W)` array or `.npy` file. Directory calibration decodes those images as RGB and cannot supply the fourth channel. A few dozen to a few hundred images from your validation split is the normal choice.
 
 Pass `int8_keep_mlp_float=True` to also keep GELU-fed weighted projections in float. This includes the second layer of backbone MLPs and can include projections in segmentation heads. GELU outputs can have outlier channels that determine the 8-bit step for the entire tensor. The option defaults to `False` and requires `quantization="int8"` for ONNX.
 
@@ -188,17 +178,11 @@ Colab NVIDIA L4, `rfdetr` 1.12.0.dev0, CUDA execution provider, 20 warmup + 100 
 | CUDA EP | fp32      | 4     | 30.1         | 132.9       | —             | 127.5     |
 | CUDA EP | fp32      | 8     | 66.4         | 120.5       | —             | 127.5     |
 
-ONNX Runtime on CUDA scales little with batch: batch 8 is slower per image than batch 4 (120.5 against 132.9 img/s).
-
-The batch 4 and 8 latencies are batch size divided by the measured img/s, rounded to one decimal.
-
-On this GPU a [TensorRT engine](tensorrt.md#latency-across-nvidia-gpus) is the faster route.
+ONNX Runtime on CUDA scales little with batch: batch 8 is slower per image than batch 4 (120.5 against 132.9 img/s). The batch 4 and 8 latencies are batch size divided by the measured img/s, rounded to one decimal. On this GPU a [TensorRT engine](tensorrt.md#latency-across-nvidia-gpus) is the faster route.
 
 ### On an x86 CPU
 
-Colab x86-64 host, AMD EPYC 7B12 with 4 physical cores (8 logical), Linux 6.6, `RFDETRSmall`, `rfdetr` 1.13.0.dev0 from the `develop` archive (commit not recorded), PyTorch version not recorded, ONNX Runtime 1.22.1, run on 2026-11-24, 15 warmup + 50 timed runs per row, from the [CPU cookbook](../../cookbooks/export-cpu/).
-
-The cookbook sets `num_threads=4` to match the physical core count without pinning threads to cores. The INT8 models were calibrated on 100 val2017 images held out of the scored subset and are batch 1 only.
+Colab x86-64 host, AMD EPYC 7B12 with 4 physical cores (8 logical), Linux 6.6, `RFDETRSmall`, `rfdetr` 1.13.0.dev0 from the `develop` archive (commit not recorded), PyTorch version not recorded, ONNX Runtime 1.22.1, run on 2026-11-24, 15 warmup + 50 timed runs per row, from the [CPU cookbook](../../cookbooks/export-cpu/). The cookbook sets `num_threads=4` to match the physical core count without pinning threads to cores. The INT8 models were calibrated on 100 val2017 images held out of the scored subset and are batch 1 only.
 
 | Runtime | Precision | Quantization          | Batch | end2end [ms]   | FPS [img/s] | mAP@50:95 [%] | Size [MB] |
 | ------- | --------- | --------------------- | ----- | -------------- | ----------- | ------------- | --------- |
@@ -228,9 +212,7 @@ On Intel CPUs, [OpenVINO](openvino.md#measured-latency-on-an-x86-cpu) is also a 
 
     `rfdetr_plus` 1.3.1 changes the graph that `model.export()` writes for these three models, to one that `rfdetr_plus` reports as faster on several runtimes.
 
-    A file keeps the graph it was exported with, so export your ONNX files again, and rebuild the TensorRT engines and OpenVINO models made from them. Checkpoints do not change, and neither does `export_cpu_onnx()`.
-
-    The Atto, Femto and Pico x86 CPU timings quoted on this page were measured with `rfdetr_plus` 1.3.1.
+    A file keeps the graph it was exported with, so export your ONNX files again, and rebuild the TensorRT engines and OpenVINO models made from them. Checkpoints do not change, and neither does `export_cpu_onnx()`. The Atto, Femto and Pico x86 CPU timings quoted on this page were measured with `rfdetr_plus` 1.3.1.
 
 ### Compact PE models on CPU
 

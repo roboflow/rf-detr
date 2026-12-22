@@ -71,11 +71,13 @@ The configuration with the lowest end-to-end latency for each size on four NVIDI
 Cells are median ms (95th percentile), lower is better. Bold marks the fastest median of each row and every median within 5% of it, and those are tied. [How the numbers were measured](index.md).
 
 - For Atto, Femto and Pico the best INT8 engine takes 0.91 to 1.01 times the time of the best FP16 engine, so INT8 and FP16 are tied on most GPUs. INT8 is clearly ahead only for Atto on the T4 (0.91) and Pico on the RTX PRO 6000 (0.95). On the L4, PyTorch CUDA graph FP16 is the fastest configuration for Atto and Femto.
+
 - The Atto, Femto and Pico rows are from a second run on 2026-11-21, after the INT8 placement of these sizes changed; all five configurations were timed again in it.
-    - The later change that keeps the fused `qkv` projection of FP16 attention blocks in FP16 is not in these rows.
-    - A rerun of the three sizes with that change and `rfdetr_plus` 1.3.1 (`rfdetr` commit `b8d29ddc`, 2026-12-07) on the L4 and A100 80 GB moved the TensorRT times, each divided by the PyTorch time of its own run, by -8% to +3% against this table, and on the T4, in a noisier session, by -3% to +20%; the RTX PRO 6000 was not rerun.
-    - The A100 of that run is the 80 GB part, the other sizes were timed on the 40 GB part. See [How the numbers were measured](#configurations-and-runs).
+
+    The later change that keeps the fused `qkv` projection of FP16 attention blocks in FP16 is not in these rows. A rerun of the three sizes with that change and `rfdetr_plus` 1.3.1 (`rfdetr` commit `b8d29ddc`, 2026-12-07) on the L4 and A100 80 GB moved the TensorRT times, each divided by the PyTorch time of its own run, by -8% to +3% against this table, and on the T4, in a noisier session, by -3% to +20%; the RTX PRO 6000 was not rerun. The A100 of that run is the 80 GB part, the other sizes were timed on the 40 GB part. See [How the numbers were measured](#configurations-and-runs).
+
 - From Small up an INT8 engine is among the fastest on every GPU, except at Large on the A100, where FP16 graph alone is.
+
 - The 95th percentile stays within 1.22 times the median, except for Femto on the L4 (1.28 times) and on the A100 (1.26 times).
 
 ## Segmentation
@@ -173,13 +175,14 @@ TensorRT INT8 graph is among the fastest on every GPU. FP16 graph is level with 
 
 ## Configurations and Runs
 
-- **Configurations:** PyTorch CUDA graph FP16 is `model.inference()` with fp16 and a captured CUDA graph.
-    - TensorRT FP16 and INT8 are static engines from `RFDETR.export(format="tensorrt")`, loaded by `RFDETRInference`, and *graph* replays the same engine as a CUDA graph through the `cuda_graph` runtime option.
-    - The INT8 engines are calibrated on 128 train2017 images.
-    - The TensorRT INT8 engines of Atto, Femto and Pico keep the MLPs of the first six backbone blocks in FP16, and their accuracy at that placement is scored on the [Detection page](../inference/detection.md#pre-trained-checkpoints). The later change that also keeps the fused `qkv` projection of FP16 attention blocks in FP16 is not in these tables and was not scored there.
-- **Run:** NVIDIA T4, NVIDIA L4, NVIDIA A100-SXM4-40GB and NVIDIA RTX PRO 6000 Blackwell Server Edition, one run of the cookbook per GPU on 2026-11-13, each with the versions in the [table below](#package-versions).
-    - Every engine was built on the GPU that timed it.
-    - Atto, Femto and Pico were timed again in a second run of the cookbook limited to those three models, on 2026-11-21 with `rfdetr` at commit `e4cadc4f`, because their INT8 placement changed after the first run; all five configurations were timed again in it, and its A100 is an NVIDIA A100-SXM4-80GB.
+- **Configurations:** PyTorch CUDA graph FP16 is `model.inference()` with fp16 and a captured CUDA graph. TensorRT FP16 and INT8 are static engines from `RFDETR.export(format="tensorrt")`, loaded by `RFDETRInference`, and *graph* replays the same engine as a CUDA graph through the `cuda_graph` runtime option. The INT8 engines are calibrated on 128 train2017 images.
+
+    The TensorRT INT8 engines of Atto, Femto and Pico keep the MLPs of the first six backbone blocks in FP16, and their accuracy at that placement is scored on the [Detection page](../inference/detection.md#pre-trained-checkpoints). The later change that also keeps the fused `qkv` projection of FP16 attention blocks in FP16 is not in these tables and was not scored there.
+
+- **Run:** NVIDIA T4, NVIDIA L4, NVIDIA A100-SXM4-40GB and NVIDIA RTX PRO 6000 Blackwell Server Edition, one run of the cookbook per GPU on 2026-11-13, each with the versions in the [table below](#package-versions). Every engine was built on the GPU that timed it.
+
+    Atto, Femto and Pico were timed again in a second run of the cookbook limited to those three models, on 2026-11-21 with `rfdetr` at commit `e4cadc4f`, because their INT8 placement changed after the first run; all five configurations were timed again in it, and its A100 is an NVIDIA A100-SXM4-80GB.
+
 - **Host:** the host CPU was not recorded, and a call includes host work, so a small model on a fast GPU can be limited by the host.
 
 ## Package Versions

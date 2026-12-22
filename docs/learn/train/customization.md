@@ -25,11 +25,9 @@ trainer.fit(module, datamodule, ckpt_path=train_config.resume or None)
 
 Each of these objects is a standard PTL class. You can construct them directly, modify them, swap out callbacks, or replace the trainer entirely.
 
-The animated blueprint follows one batch through a training step.
+The animated blueprint follows one batch through a training step. The left half is the data path, top to bottom: the dataset holds images with annotations, augmentation applies a random set of transforms such as rotate, scale and flip to both together, and the augmented samples are composed into a batch.
 
-- The left half is the data path, top to bottom: the dataset holds images with annotations, augmentation applies a random set of transforms such as rotate, scale and flip to both together, and the augmented samples are composed into a batch.
-- The batch then forks: the images go to the network on the right, the annotations go on to the compare step.
-- The network turns the images into predictions, the predictions are compared with the annotations to give the loss, and the loss goes back into the network as a gradient for every weight, after which the optimizer step changes the weights. Nothing goes back to the data.
+The batch then forks: the images go to the network on the right, the annotations go on to the compare step. The network turns the images into predictions, the predictions are compared with the annotations to give the loss, and the loss goes back into the network as a gradient for every weight, after which the optimizer step changes the weights. Nothing goes back to the data.
 
 A symbol moves along the flow and changes with the data it stands for: an image, an augmented image, a batch tensor, predicted boxes, the loss, gradients and the weights. The half that is working is bright and the other half is dimmed. Each stage is tagged with what it changes.
 
@@ -75,10 +73,7 @@ module = RFDETRModelModule(model_config, train_config)
 | `configure_optimizers`     | Builds the configured optimizer, preserves layer-wise LR decay, applies optional parameter-group kwargs, and attaches the configured LR scheduler (managed preset, import path, or callable).                                   |
 | `on_load_checkpoint`       | Auto-converts legacy `.pth` checkpoints to PTL format.                                                                                                                                                                          |
 
-`transfer_batch_to_device` also prepares the batch:
-
-- With the default `TrainConfig.pack_targets=True`, it materializes `PackedTargets` into a plain per-sample dict list.
-- With `TrainConfig.uint8_transfer=True` it also converts uint8 images to float32, normalizes them and refills the padding with zeros (the Kornia path only scales them here and normalizes later), so an `RFDETRDataModule` subclass that overrides it must call `super()`.
+`transfer_batch_to_device` also prepares the batch. With the default `TrainConfig.pack_targets=True`, it materializes `PackedTargets` into a plain per-sample dict list. With `TrainConfig.uint8_transfer=True` it also converts uint8 images to float32, normalizes them and refills the padding with zeros (the Kornia path only scales them here and normalizes later), so an `RFDETRDataModule` subclass that overrides it must call `super()`.
 
 ### Accessing the underlying model
 
@@ -90,9 +85,7 @@ The raw `nn.Module` is `module.model`. After training completes, `RFDETR.train()
 
 - **Managed short name** — a bare `torch.optim` optimizer name such as the default `"adamw"`, `"sgd"`, or `"adam"` (case-insensitive). **Only native `torch.optim` optimizers may be chosen by short name.** RF-DETR manages construction here: it injects `lr`, a signature-aware `weight_decay`, and your `optimizer_kwargs`.
 - **Explicit import path** — a dotted string such as `"torch.optim.AdamW"` or `"pytorch_optimizer.Lion"`. This is how you select any non-`torch.optim` optimizer, e.g. one from [`pytorch-optimizer`](https://kozistr.tech/pytorch_optimizer/) (a third-party library you install yourself — RF-DETR does not depend on it). The class is constructed from the RF-DETR parameter groups (which already carry per-group learning rates) plus your `optimizer_kwargs` only; RF-DETR injects no `lr` or `weight_decay`, so pass any you need in `optimizer_kwargs`.
-- **Callable** — a class or `functools.partial` is called as `optimizer(param_groups)` and nothing else, so bake all hyperparameters into the callable.
-    - `optimizer_kwargs` is ignored (with a warning) in this mode.
-    - A reconstructable callable (an importable top-level class / `functools.partial` with JSON-serializable keyword arguments) is desugared to its dotted import path plus keyword arguments so the config round-trips through `training_config.json`; a lambda, locally-defined class, or non-serializable argument still trains but cannot be restored from a saved config (RF-DETR warns with a specific hint).
+- **Callable** — a class or `functools.partial` is called as `optimizer(param_groups)` and nothing else, so bake all hyperparameters into the callable. `optimizer_kwargs` is ignored (with a warning) in this mode. A reconstructable callable (an importable top-level class / `functools.partial` with JSON-serializable keyword arguments) is desugared to its dotted import path plus keyword arguments so the config round-trips through `training_config.json`; a lambda, locally-defined class, or non-serializable argument still trains but cannot be restored from a saved config (RF-DETR warns with a specific hint).
 
 ```python
 import functools
@@ -220,9 +213,7 @@ class MultiSourceDataModule(RFDETRDataModule):
 
 Overriding `build_train_sampler` instead of `train_dataloader` keeps the base `DataLoader` construction — `num_workers`, `pin_memory`, `persistent_workers`, `prefetch_factor`, `collate_fn`, and per-worker augmentation-stream seeding all still apply; only the batching strategy changes.
 
-A source that runs out of samples part-way through an epoch is reshuffled and reused, which is what keeps the ratio exact.
-
-By default, the largest source sets the epoch length. Pass `epoch_length="smallest"` to aim for one pass over the smallest source.
+A source that runs out of samples part-way through an epoch is reshuffled and reused, which is what keeps the ratio exact. By default, the largest source sets the epoch length. Pass `epoch_length="smallest"` to aim for one pass over the smallest source.
 
 The sampler drops the remainder by default (`drop_last=True`). Even with `drop_last=False`, rounding down to equal batch counts across DDP ranks and multiples of `batch_multiple` can leave samples unused. If the source cannot fill one batch per rank, the sampler warns and may repeat samples.
 

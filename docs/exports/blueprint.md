@@ -188,22 +188,9 @@ Check each setting there, not where `_convert` first reads it: `_convert` runs o
 
 Four rules for `_convert`:
 
-- **Import the heavy dependency inside a method, never at module scope of a file the registry might import early.**
-
-    - Raise `ImportError` with the exact `pip install "rfdetr[myformat]"` command; the other formats route this through a small `_check_<dep>_available()` helper so tests can monkeypatch one choke point.
-    - Wrap that helper in a `@classmethod` override of `check_dependencies` (keep it cheap: a metadata probe such as `rfdetr.utilities.package.is_installed`, or an import the conversion performs anyway; run the probes first and import only once they pass, so a refused request loads nothing, as TensorRT does before importing `onnx`), and never call `check_dependencies` yourself: `RFDETR.export()` runs it before the forward pass, and `Exporter.__call__` again before `_convert`.
-    - Calling the helper itself inside the conversion is fine where a public entry point skips `__call__`, as TFLite's `convert_onnx()` does.
-    - Never check dependencies in `__init__` or `_check_capabilities` — a TensorRT `dry_run` and the stubbed-converter tests construct exporters without them.
-    - A setting that needs more of the installed packages or the host than the packages' presence (TensorRT's lean runtime for `trt_version_compatible`, an Ampere or newer GPU for `"ampere_plus"`) goes in a `check_environment` override instead: it is an instance method, so it sees the configuration, and it runs right after `check_dependencies` at the same two places.
-
-- **Refuse what only the graph shows first.**
-
-    - An output the converter cannot lower (LiteRT refuses the keypoint head this way) is refused at the top of `_convert`, before any conversion work.
-    - Anything the configuration or the installed packages already decide belongs in the two hooks above instead.
-    - A refusal that needs the filesystem or has side effects (TensorRT's timing-cache preflight creates its directory and lock file) also goes at the top of `_convert`, before any conversion work, and again in any public entry point that bypasses `_convert`, as TensorRT's `build_engine` does.
-
+- **Import the heavy dependency inside a method, never at module scope of a file the registry might import early.** Raise `ImportError` with the exact `pip install "rfdetr[myformat]"` command; the other formats route this through a small `_check_<dep>_available()` helper so tests can monkeypatch one choke point. Wrap that helper in a `@classmethod` override of `check_dependencies` (keep it cheap: a metadata probe such as `rfdetr.utilities.package.is_installed`, or an import the conversion performs anyway; run the probes first and import only once they pass, so a refused request loads nothing, as TensorRT does before importing `onnx`), and never call `check_dependencies` yourself: `RFDETR.export()` runs it before the forward pass, and `Exporter.__call__` again before `_convert`. Calling the helper itself inside the conversion is fine where a public entry point skips `__call__`, as TFLite's `convert_onnx()` does. Never check dependencies in `__init__` or `_check_capabilities` — a TensorRT `dry_run` and the stubbed-converter tests construct exporters without them. A setting that needs more of the installed packages or the host than the packages' presence (TensorRT's lean runtime for `trt_version_compatible`, an Ampere or newer GPU for `"ampere_plus"`) goes in a `check_environment` override instead: it is an instance method, so it sees the configuration, and it runs right after `check_dependencies` at the same two places.
+- **Refuse what only the graph shows first.** An output the converter cannot lower (LiteRT refuses the keypoint head this way) is refused at the top of `_convert`, before any conversion work. Anything the configuration or the installed packages already decide belongs in the two hooks above instead. A refusal that needs the filesystem or has side effects (TensorRT's timing-cache preflight creates its directory and lock file) also goes at the top of `_convert`, before any conversion work, and again in any public entry point that bypasses `_convert`, as TensorRT's `build_engine` does.
 - **Return the path, do not log the success line.** The base class does that, and doing it twice is how log output drifted between formats before.
-
 - **Do not switch the model into export mode.** It already is — `__call__` did it.
 
 ### 3. Name the artifact through the shared helpers
@@ -269,20 +256,15 @@ Add `myformat = [...]` under `[project.optional-dependencies]` in `pyproject.tom
 
 ### 6. Document the format
 
-Add it to `RFDETR.export()`'s `format` docstring in `src/rfdetr/detr.py` and to the user-facing export docs ([Overview](index.md), [Export Basics](basics.md), [Advanced Export](advanced.md)) — installation extra, a basic example, output files, and an `RFDETRInference` prediction snippet.
-
-Keep raw tensor examples clearly marked as advanced. Existing ONNX and TFLite NumPy reference helpers remain useful for dependency-light numerical checks and share raw execution with their adapters.
+Add it to `RFDETR.export()`'s `format` docstring in `src/rfdetr/detr.py` and to the user-facing export docs ([Overview](index.md), [Export Basics](basics.md), [Advanced Export](advanced.md)) — installation extra, a basic example, output files, and an `RFDETRInference` prediction snippet. Keep raw tensor examples clearly marked as advanced. Existing ONNX and TFLite NumPy reference helpers remain useful for dependency-light numerical checks and share raw execution with their adapters.
 
 TensorRT and OpenVINO session loading and execution live in shared module-level functions. Their deprecated classes delegate to these functions for compatibility. Adapters call the functions directly, so removing the classes needs no runtime changes. CoreML and Core AI loaders use their vendor APIs directly.
 
 ### 7. Test it
 
-Tests parametrized from `REGISTRY` automatically cover your format.
+Tests parametrized from `REGISTRY` automatically cover your format. In `tests/export/core/test_registry.py`, they check the capability mirrors and the dynamic-batch guard, which verifies that fixed-batch formats explain what to do instead. In `tests/export/api/test_validation.py`, they check that an exporter handed a graph directly runs `check_dependencies` before `_convert`.
 
-- In `tests/export/core/test_registry.py`, they check the capability mirrors and the dynamic-batch guard, which verifies that fixed-batch formats explain what to do instead.
-- In `tests/export/api/test_validation.py`, they check that an exporter handed a graph directly runs `check_dependencies` before `_convert`.
-- Add your format to the configuration-type list in `TestBuildConfig` in `tests/export/core/test_registry.py` and to the per-format lists in `tests/export/api/test_validation.py` (`TestExportDependencyCheck` for its missing package, `TestExportWarningLocation` if constructing it warns, and `TestExportRejectsBeforeForwardPass` for each setting it validates).
-- Write `tests/export/myformat/test_export.py` (in a package with an `__init__.py`) for filename resolution, the backbone marker, the missing-dependency message, and numerical parity against eager PyTorch if the runtime can be installed in CI.
+Add your format to the configuration-type list in `TestBuildConfig` in `tests/export/core/test_registry.py` and to the per-format lists in `tests/export/api/test_validation.py` (`TestExportDependencyCheck` for its missing package, `TestExportWarningLocation` if constructing it warns, and `TestExportRejectsBeforeForwardPass` for each setting it validates). Write `tests/export/myformat/test_export.py` (in a package with an `__init__.py`) for filename resolution, the backbone marker, the missing-dependency message, and numerical parity against eager PyTorch if the runtime can be installed in CI.
 
 Add a per-format adapter test class in `tests/export/runtime/test_adapter_contract.py`, following `TestONNXRuntimeAdapter`, to exercise device selection, metadata-to-output mapping, and output ownership through `load_runtime()` and `runtime.run()`.
 

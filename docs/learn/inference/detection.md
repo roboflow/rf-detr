@@ -8,10 +8,9 @@ RF-DETR is a real-time transformer architecture for object detection, built on a
 
 ## Pre-trained Checkpoints
 
-RF-DETR offers model sizes from Atto to 2XLarge, allowing trade-offs between accuracy, latency, and parameter count.
+RF-DETR offers model sizes from Atto to 2XLarge, allowing trade-offs between accuracy, latency, and parameter count. Nano to Large are licensed under Apache 2.0, so they're commercially usable out of the box: you can ship them in closed-source, commercial products, including self-hosted deployments, without paying a license fee or open-sourcing your code.
 
-- **Nano to Large** are licensed under Apache 2.0, so they're commercially usable out of the box: you can ship them in closed-source, commercial products, including self-hosted deployments, without paying a license fee or open-sourcing your code.
-- **Atto, Femto, Pico, XLarge and 2XLarge** (marked with △) are provided by the [`rfdetr_plus`](https://github.com/roboflow/rf-detr_plus) extension (`pip install "rfdetr[plus]" "rfdetr_plus>=1.2.0"`) under the [Roboflow Platform Model License (PML 1.0)](https://github.com/roboflow/rf-detr_plus/blob/main/LICENSE): commercial use is included when you deploy on Roboflow, and commercial self-hosting requires the Enterprise add-on.
+Atto, Femto, Pico, XLarge and 2XLarge (marked with △) are provided by the [`rfdetr_plus`](https://github.com/roboflow/rf-detr_plus) extension (`pip install "rfdetr[plus]" "rfdetr_plus>=1.2.0"`) under the [Roboflow Platform Model License (PML 1.0)](https://github.com/roboflow/rf-detr_plus/blob/main/LICENSE): commercial use is included when you deploy on Roboflow, and commercial self-hosting requires the Enterprise add-on.
 
 <!-- COPIES: the three AP columns come from the results table of docs/cookbooks/coco-accuracy.ipynb (one run, provenance in the note below); params and resolution repeat the Detection table of docs/learn/benchmarks.md. -->
 
@@ -31,13 +30,9 @@ RF-DETR offers model sizes from Atto to 2XLarge, allowing trade-offs between acc
 >
 > ‡ Atto, Femto and Pico were scored in a second run of `coco-accuracy.ipynb` limited to these three models, on the same GPU as the rest of the column (NVIDIA RTX PRO 6000 Blackwell Server Edition) on 2026-11-21, with `rfdetr` at commit `e4cadc4f`, `rfdetr_plus` 1.3.0, torch 2.14.1+cu130 and TensorRT 11.4.0.106, because their TensorRT INT8 placement changed: the MLPs of the first six PE-Core-T backbone blocks now stay FP16.
 >
-> The first INT8 placement for these sizes quantized those MLPs and lost 7.0, 8.7 and 8.5 AP against PyTorch FP32 (a development build, never released).
+> The first INT8 placement for these sizes quantized those MLPs and lost 7.0, 8.7 and 8.5 AP against PyTorch FP32 (a development build, never released). With the November 21 placement that kept the first six MLPs in FP16, INT8 was 0.3, 0.2 and 0.7 AP below PyTorch FP32 and 0.3, 0.2 and 0.6 AP below TensorRT FP16.
 >
-> With the November 21 placement that kept the first six MLPs in FP16, INT8 was 0.3, 0.2 and 0.7 AP below PyTorch FP32 and 0.3, 0.2 and 0.6 AP below TensorRT FP16.
->
-> Since then the fused `qkv` projection of every block whose attention runs in FP16 (all 12 blocks of Atto, 4 of Femto and Pico) also stays FP16; these rows were not scored again, and no row was scored with `rfdetr_plus` 1.3.1.
->
-> At the placement scored here, INT8 is at most 9% faster than FP16 end to end ([latency below](../speed/nvidia-gpu.md#detection)), so prefer FP16 unless you need INT8 for another reason.
+> Since then the fused `qkv` projection of every block whose attention runs in FP16 (all 12 blocks of Atto, 4 of Femto and Pico) also stays FP16; these rows were not scored again, and no row was scored with `rfdetr_plus` 1.3.1. At the placement scored here, INT8 is at most 9% faster than FP16 end to end ([latency below](../speed/nvidia-gpu.md#detection)), so prefer FP16 unless you need INT8 for another reason.
 
 --8<-- "docs/snippets/reproduced-coco-ap.md"
 
@@ -69,23 +64,13 @@ annotated_image = sv.LabelAnnotator().annotate(annotated_image, detections, labe
 
     COCO uses sparse category IDs (1–90, with gaps) for its 80 classes. `detections.data["class_name"]` resolves names for both COCO and fine-tuned models.
 
-`predict()` resizes without antialiasing by default (`antialias=False`), which matches checkpoints trained with the default CPU augmentation backend when `rfdetr[augment]` is installed (Albumentations). Antialiasing costs a little extra preprocessing time per image.
+`predict()` resizes without antialiasing by default (`antialias=False`), which matches checkpoints trained with the default CPU augmentation backend when `rfdetr[augment]` is installed (Albumentations). Pass `antialias=True` for checkpoints trained with torchvision resizing: the Kornia/GPU augmentation backend, the CPU backend without `rfdetr[augment]`, or older RF-DETR releases. Antialiasing costs a little extra preprocessing time per image.
 
-| Case                                                                                                                                                     | Antialiasing                                                                                                           |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Checkpoints trained with torchvision resizing: the Kornia/GPU augmentation backend, the CPU backend without `rfdetr[augment]`, or older RF-DETR releases | Pass `antialias=True`.                                                                                                 |
-| `RFDETRInference` with exported models                                                                                                                   | Uses the artifact metadata's `resize_antialias` by default; pass `antialias=True` or `antialias=False` to override it. |
-| The lower-level `rfdetr.export` runtime preprocessing helpers                                                                                            | Always resize without antialiasing.                                                                                    |
+`RFDETRInference` uses the artifact metadata's `resize_antialias` by default for exported models; pass an explicit `antialias=True` or `antialias=False` to override it. The lower-level `rfdetr.export` runtime preprocessing helpers always resize without antialiasing. On MPS with PyTorch older than 2.7, `antialias=True` resizes on the CPU because MPS has no antialiased resize kernel there.
 
-On MPS with PyTorch older than 2.7, `antialias=True` resizes on the CPU because MPS has no antialiased resize kernel there.
+For repeated inference with the `rfdetr` package on CUDA, a fixed batch size, and a fixed resolution, the direct CUDA Graph backend records the TorchScript forward once and replays it. Capture allocates a graph-private memory pool holding the captured forward's intermediates plus the static input/output buffers; it persists for the graph's lifetime and scales with batch size, resolution and model, so this backend uses more device memory than the TorchScript backend.
 
-For repeated inference with the `rfdetr` package on CUDA, a fixed batch size, and a fixed resolution, the direct CUDA Graph backend records the TorchScript forward once and replays it.
-
-Capture allocates a graph-private memory pool holding the captured forward's intermediates plus the static input/output buffers; it persists for the graph's lifetime and scales with batch size, resolution and model, so this backend uses more device memory than the TorchScript backend.
-
-The [NVIDIA GPU tables](../speed/nvidia-gpu.md#detection) report its end-to-end latency at batch size 1 for every size; they do not measure memory, and replay/clone memory cost grows with masks and batch size.
-
-Outputs are cloned before they leave the graph, so predictions returned by an earlier call are not overwritten by the next one. It is the default on CUDA; pass `compile_backend="torchscript"` to trace without capturing:
+The [NVIDIA GPU tables](../speed/nvidia-gpu.md#detection) report its end-to-end latency at batch size 1 for every size; they do not measure memory, and replay/clone memory cost grows with masks and batch size. Outputs are cloned before they leave the graph, so predictions returned by an earlier call are not overwritten by the next one. It is the default on CUDA; pass `compile_backend="torchscript"` to trace without capturing:
 
 ```python
 predictor = model.inference(compile_backend="cudagraph", batch_size=1, dtype="float16")
@@ -94,9 +79,7 @@ detections = predictor.predict("image.jpg")
 
 An operator that CUDA Graphs cannot capture makes `inference()` raise a `RuntimeError`. A failed capture can leave CUDA random-number state unusable, so restart the process before choosing another backend.
 
-PyTorch Inductor is another backend for long-running inference. It is the default on MPS when the installed PyTorch has its MPS code generator, and opt-in on other devices. Cold compilation can have a higher one-time setup cost, but Inductor can apply broader graph optimizations and later processes may reuse its disk cache.
-
-The CUDA Graph example requires a compatible CUDA device; Inductor does not require CUDA. Both need operators and an installed PyTorch version that support them; `dtype="float16"` also requires FP16 support:
+PyTorch Inductor is another backend for long-running inference. It is the default on MPS when the installed PyTorch has its MPS code generator, and opt-in on other devices. Cold compilation can have a higher one-time setup cost, but Inductor can apply broader graph optimizations and later processes may reuse its disk cache. The CUDA Graph example requires a compatible CUDA device; Inductor does not require CUDA. Both need operators and an installed PyTorch version that support them; `dtype="float16"` also requires FP16 support:
 
 ```python
 predictor = model.inference(compile_backend="inductor", batch_size=1, dtype="float16")

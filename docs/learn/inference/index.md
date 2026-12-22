@@ -30,32 +30,17 @@ predictor = model.inference(compile=False)
 results = predictor.predict("image.jpg")
 ```
 
-The native factory defaults to batch size 1, float32, and a compile backend chosen by device:
-
-| Device                                                                     | Default compilation                                  |
-| -------------------------------------------------------------------------- | ---------------------------------------------------- |
-| CUDA                                                                       | Captured CUDA graph (`compile_backend="cudagraph"`). |
-| Apple Silicon (MPS), when the installed PyTorch has its MPS code generator | Inductor compilation.                                |
-| Otherwise                                                                  | TorchScript compilation.                             |
+The native factory defaults to a captured CUDA graph (`compile_backend="cudagraph"`) on CUDA, inductor compilation on Apple Silicon (MPS), when the installed PyTorch has its MPS code generator, and TorchScript compilation otherwise, batch size 1, and float32.
 
 Pass `compile=False` for a CPU-safe eager predictor. Compilation settings such as `batch_size`, `dtype`, and `compile_backend` belong to each returned predictor; the factory does not change the source model. The removed `inplace` keyword is rejected. `remove_optimized_model()` and `is_optimized_inplace` remain only for legacy model state and do not manage predictor lifetime.
 
 ### Choose a fast route
 
-| Route                                                        | What runs                                                             |
-| ------------------------------------------------------------ | --------------------------------------------------------------------- |
-| `model.inference()`                                          | The fast native route.                                                |
-| `RFDETRInference(model)`                                     | The eager model, which is slower per image than a compiled predictor. |
-| A `.pth`, `.pt`, or `.ckpt` path passed to `RFDETRInference` | The eager model, which is slower per image than a compiled predictor. |
+`model.inference()` is the fast native route. `RFDETRInference(model)` and a `.pth`, `.pt`, or `.ckpt` path passed to `RFDETRInference` run the eager model, which is slower per image than a compiled predictor.
 
 For a checkpoint, load it with `RFDETR.from_checkpoint()` and call `inference()` on the result. On MPS, a checkpoint path passed to `RFDETRInference` takes the same model rewrites as `inference()` (see below); a live model never does.
 
-#### Apple Silicon
-
-On Apple Silicon, `inference()` compiles with inductor by default when the installed PyTorch has its MPS code generator, which can be faster than TorchScript; pass `compile_backend="torchscript"` to compare with your model, batch size and resolution.
-
-- Inductor compilation takes several seconds the first time, so TorchScript can suit short runs better.
-- A compiled predictor accepts only the resolution and batch size it was compiled for, including for the last batch of a source.
+On Apple Silicon, `inference()` compiles with inductor by default when the installed PyTorch has its MPS code generator, which can be faster than TorchScript; pass `compile_backend="torchscript"` to compare with your model, batch size and resolution. Inductor compilation takes several seconds the first time, so TorchScript can suit short runs better. A compiled predictor accepts only the resolution and batch size it was compiled for, including for the last batch of a source.
 
 On an M4 Max with `RFDETRSmall` at batch 1, a [Core ML export](../../exports/coreml.md#measured-latency-on-apple-silicon) in fp32 loaded with `RFDETRInference` had the lowest observed latency of the routes the export cookbook timed (11.0 and 11.7 ms). The second run's median load of 9.1 exceeded the preset limit of 8. The two runs do not order what came next:
 
@@ -79,46 +64,25 @@ if not images:
 results = predictor.predict(images, batch=8)
 ```
 
-#### What changes on MPS
-
 On MPS, the predictor also samples the decoder's deformable attention with PyTorch's fused `grid_sample` and, for TorchScript and eager predictors, folds the backbone's LayerScale weights into the Linear layers before them. Only the predictor's copy of the model changes; at float32 its predictions match the source model's to float rounding, and in half precision they can differ by more.
 
-#### CUDA graph capture
-
-On CUDA, `inference()` captures the predictor's forward pass into a CUDA graph by default and replays it on every call, which removes most of the kernel-launch cost that bounds small batches.
-
-The capture runs before `inference()` returns. It synchronizes the device and empties the process-wide CUDA caches, so build predictors before any serving threads start. If a capture fails, restart the process before trying another backend; `compile_backend="torchscript"` skips the capture.
-
-#### More CUDA throughput
+On CUDA, `inference()` captures the predictor's forward pass into a CUDA graph by default and replays it on every call, which removes most of the kernel-launch cost that bounds small batches. The capture runs before `inference()` returns. It synchronizes the device and empties the process-wide CUDA caches, so build predictors before any serving threads start. If a capture fails, restart the process before trying another backend; `compile_backend="torchscript"` skips the capture.
 
 For more CUDA throughput, export a TensorRT engine and load it with `RFDETRInference`. An engine exported with `dynamic_batch=True` and a `max_batch_size` runs a directory or glob in batches of up to eight without a `batch` argument, and so does any other export with a dynamic batch axis. ONNX Runtime with the CUDA execution provider (`onnxruntime-gpu`) also prepares its batches on the GPU and keeps them there.
 
-#### JPEG decoding on the GPU
+With `include_source_image=False`, a directory, glob, manifest or batched list predicted on a CUDA device decodes its baseline color JPEG files on the GPU, one nvjpeg call per batch, instead of on CPU threads. The first file of each kind is checked against the CPU decoder, and a GPU that gives different pixels sends those files back to the CPU, so the model sees the same input either way. Not every GPU matches: a NVIDIA T4 differed for every kind and so keeps decoding on the CPU.
 
-With `include_source_image=False`, a directory, glob, manifest or batched list predicted on a CUDA device decodes its baseline color JPEG files on the GPU, one nvjpeg call per batch, instead of on CPU threads.
-
-The first file of each kind is checked against the CPU decoder, and a GPU that gives different pixels sends those files back to the CPU, so the model sees the same input either way. Not every GPU matches: a NVIDIA T4 differed for every kind and so keeps decoding on the CPU.
-
-Other files go to the CPU decoder:
-
-- Grayscale, CMYK, progressive and PNG files always decode on the CPU.
-- Pillow also decodes JPEGs with an EXIF orientation other than 1 on the CPU and turns them upright before prediction.
+Grayscale, CMYK, progressive and PNG files always decode on the CPU. Pillow also decodes JPEGs with an EXIF orientation other than 1 on the CPU and turns them upright before prediction.
 
 ![Decoder choice on a CUDA device with include_source_image=False: baseline color JPEG files go to nvjpeg on the GPU once the first file of their kind matches the CPU decoder, otherwise to the CPU. All other files are decoded on the CPU.](../../assets/gpu-jpeg-decode.svg){ loading=lazy }
-
-### Borrow a live model
 
 For the borrowed live-model behavior, construct `RFDETRInference(model)` directly. That facade reads the model's current state on every prediction, so it observes later training or optimization changes; configure the model's device and omit `device`, `metadata`, and `runtime_options` for this source. This mode does not promise safety when training mutates the model concurrently with prediction.
 
 ### Load an export file
 
-For export files, install the runtime extra for the target format and keep any `.rfdetr.json` sidecar beside its artifact.
+For export files, install the runtime extra for the target format and keep any `.rfdetr.json` sidecar beside its artifact. ONNX stores inference metadata in the model; other exported formats use the sidecar.
 
-- ONNX stores inference metadata in the model; other exported formats use the sidecar.
-- For older exports, load the source checkpoint and call `model.write_export_metadata(path, format=...)` with the original export settings; without that checkpoint, supply missing inference semantics through `metadata=` as a JSON path or mapping.
-- Sidecar metadata is checked against the artifact. `notes` do not replace task, classes, output, or preprocessing metadata.
-
-See [Export Basics](../../exports/basics.md#predict-with-rfdetrinference) and its format guides for runtime installation and options.
+For older exports, load the source checkpoint and call `model.write_export_metadata(path, format=...)` with the original export settings; without that checkpoint, supply missing inference semantics through `metadata=` as a JSON path or mapping. Sidecar metadata is checked against the artifact. `notes` do not replace task, classes, output, or preprocessing metadata. See [Export Basics](../../exports/basics.md#predict-with-rfdetrinference) and its format guides for runtime installation and options.
 
 ```python
 from rfdetr import RFDETRSmall
@@ -131,8 +95,6 @@ Backbone-only artifacts contain features rather than predictions and cannot be l
 
 ## Predict images
 
-### Accepted inputs
-
 `predict()` accepts:
 
 - a file path (`str` or `os.PathLike[str]`)
@@ -142,11 +104,7 @@ Backbone-only artifacts contain features rather than predictions and cannot be l
 - a PyTorch tensor
 - a list or tuple of these inputs
 
-A list or tuple of images returns one result per image. By default it runs as one batch. `batch` or `stream=True` can split it into smaller batches.
-
-Plain prediction runs once per batch, while multi-view `tta` runs one view at a time on CPU and MPS. On CUDA, views with the same canvas size can share a forward pass if they fit within the pixel and memory limits. The API never pads a batch. Each item must meet the source's channel, shape, and batch constraints.
-
-### URL downloads
+A list or tuple of images returns one result per image. By default it runs as one batch. `batch` or `stream=True` can split it into smaller batches. Plain prediction runs once per batch, while multi-view `tta` runs one view at a time on CPU and MPS. On CUDA, views with the same canvas size can share a forward pass if they fit within the pixel and memory limits. The API never pads a batch. Each item must meet the source's channel, shape, and batch constraints.
 
 !!! warning "Untrusted URLs"
 
@@ -154,24 +112,13 @@ Plain prediction runs once per batch, while multi-view `tta` runs one view at a 
 
 ### EXIF orientation
 
-A file path or URL whose image has an EXIF orientation tag, as phone photos usually do, is turned upright first, as image viewers show it and as training reads it.
+A file path or URL whose image has an EXIF orientation tag, as phone photos usually do, is turned upright first, as image viewers show it and as training reads it. As for `PIL.ImageOps.exif_transpose`, an orientation recorded as `tiff:Orientation` in the XMP metadata (when the EXIF block records none) or in a PNG's `Raw profile type exif` text chunk (when the file has no EXIF block) counts too, although OpenCV's `imread` shows such a file as stored.
 
-- As for `PIL.ImageOps.exif_transpose`, an orientation recorded as `tiff:Orientation` in the XMP metadata (when the EXIF block records none) or in a PNG's `Raw profile type exif` text chunk (when the file has no EXIF block) counts too, although OpenCV's `imread` shows such a file as stored.
-- In a PNG, metadata stored after the pixel data counts only as an `eXIf` chunk: an XMP packet or `Raw profile type exif` chunk placed there is ignored, and an orientation found before the pixel data wins over a different one in a later `eXIf` chunk, unlike `PIL.ImageOps.exif_transpose`.
-- A PIL image is used in the pixel order you pass, so call `PIL.ImageOps.exif_transpose` yourself if you want it upright.
+In a PNG, metadata stored after the pixel data counts only as an `eXIf` chunk: an XMP packet or `Raw profile type exif` chunk placed there is ignored, and an orientation found before the pixel data wins over a different one in a later `eXIf` chunk, unlike `PIL.ImageOps.exif_transpose`. A PIL image is used in the pixel order you pass, so call `PIL.ImageOps.exif_transpose` yourself if you want it upright.
 
 ### Channels and pixel values
 
-PIL images and files are converted to the model's expected channels:
-
-| Model channels   | PIL images and files                                                                                                                |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| One              | Converted to grayscale (`L`).                                                                                                       |
-| Three            | Converted to RGB.                                                                                                                   |
-| Four             | PIL images, files and URLs are converted to RGBA; an image without a fourth channel raises a `ValueError` instead of inventing one. |
-| Other than these | Require a NumPy array or tensor.                                                                                                    |
-
-NumPy arrays retain their supplied layout:
+PIL images and files are converted to the model's expected channels: grayscale (`L`) for a one-channel model and RGB for a three-channel model. A four-channel model converts PIL images, files and URLs to RGBA, and refuses an image without a fourth channel with a `ValueError` instead of inventing one. Models with channel counts other than one, three or four require a NumPy array or tensor. NumPy arrays retain their supplied layout:
 
 - `(H, W)` or `(H, W, 1)` for one channel
 - `(H, W, 3)` for RGB
@@ -179,23 +126,17 @@ NumPy arrays retain their supplied layout:
 
 Tensor inputs use channel-first `(C, H, W)` and must already have the model's channel count. Video, camera and screen sources supply RGB frames only, so a four-channel model needs those frames as four-channel arrays or tensors that you capture yourself.
 
-Pixel values:
-
-- Floating-point arrays and all tensor inputs must have pixel values in `[0, 1]`, and a NaN is rejected with the same range error before the forward pass.
-- PIL images and `uint8` NumPy arrays use `[0, 255]`.
-- Tensors are image pixels before mean/std normalization, not already-preprocessed runtime batches.
+Floating-point arrays and all tensor inputs must have pixel values in `[0, 1]`, and a NaN is rejected with the same range error before the forward pass; PIL images and `uint8` NumPy arrays use `[0, 255]`. Tensors are image pixels before mean/std normalization, not already-preprocessed runtime batches.
 
 ### Source images in results
 
-With `include_source_image=True` (the default), predictions retain a writable `uint8` source image:
+With `include_source_image=True` (the default), predictions retain a writable `uint8` source image. Its shape is:
 
-| Input                                           | `source_image` shape                                   |
-| ----------------------------------------------- | ------------------------------------------------------ |
-| Single-channel PIL/file inputs converted to `L` | `(H, W)`                                               |
-| NumPy arrays                                    | Kept as `(H, W)` or `(H, W, 1)`                        |
-| Single-channel tensor inputs                    | `(H, W, 1)` after conversion from channel-first layout |
-| RGB source images                               | `(H, W, 3)`                                            |
-| A four-channel model's source images            | `(H, W, 4)` in RGBA order                              |
+- `(H, W)` for single-channel PIL/file inputs converted to `L`
+- `(H, W)` or `(H, W, 1)`, as supplied, for NumPy arrays
+- `(H, W, 1)` for single-channel tensor inputs, after conversion from channel-first layout
+- `(H, W, 3)` for RGB source images
+- `(H, W, 4)` in RGBA order for a four-channel model's source images
 
 `source_image` is stored in `Detections.metadata`; `KeyPoints` stores it per object in `data`. Convert grayscale to RGB explicitly before passing it to annotation code that expects three-channel color:
 

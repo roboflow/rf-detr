@@ -148,27 +148,15 @@ results = predictor.predict(Path("images"), threshold=0.5)
 results = predictor.predict("images/*.jpg", threshold=0.5)
 ```
 
-Manifests can contain images, videos, and live sources. Relative paths are resolved from the manifest directory.
+Text manifests list one source per line. CSV manifests list one source per cell; when the first row has a `source` or `path` cell, that row is a header and only its column is read. Manifests can contain images, videos, and live sources. Relative paths are resolved from the manifest directory.
 
-| Manifest   | Contents                                                                                                                 |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Text       | One source per line.                                                                                                     |
-| CSV        | One source per cell; when the first row has a `source` or `path` cell, that row is a header and only its column is read. |
-| `.streams` | Cameras, network streams, and local video files for concurrent reading.                                                  |
-
-For a `.streams` file:
-
-- Each result batch follows the source order in that file.
-- The stream stops when a source with a known frame count ends.
-- Screen capture is not supported inside it.
+A `.streams` file lists cameras, network streams, and local video files for concurrent reading. Each result batch follows the source order in that file. The stream stops when a source with a known frame count ends. Screen capture is not supported inside a `.streams` file.
 
 ## Eager lists and lazy streams
 
 Directories, globs, manifests, and video files return a flat list by default (`stream=False`). Use `stream=True` to get the results one at a time from a generator instead of a list. Each item of the generator is a `sv.Detections` or `sv.KeyPoints` result for one image or video frame.
 
-The flat list keeps every result in memory. With the default `include_source_image=True`, each result also holds its full RGB source image, so one minute of 1080p video at 30 fps keeps about 11 GB.
-
-RF-DETR warns before a video, directory, or glob whose estimated source images exceed 1 GiB. It estimates a video from its reported frame count and frame size, and a directory or glob from its image count and the size of its first image.
+The flat list keeps every result in memory. With the default `include_source_image=True`, each result also holds its full RGB source image, so one minute of 1080p video at 30 fps keeps about 11 GB. RF-DETR warns before a video, directory, or glob whose estimated source images exceed 1 GiB. It estimates a video from its reported frame count and frame size, and a directory or glob from its image count and the size of its first image.
 
 Use `stream=True` to keep memory use bounded. `include_source_image=False` only drops the source image from each result; the list still holds every result, including each instance mask of a segmentation model, so it shrinks the list but does not bound it. A scalar still image returns one result. With `stream=False`, a list or tuple of images forms one batch unless you pass `batch`.
 
@@ -189,17 +177,11 @@ Use `batch` to set the number of finite images or recorded video frames per forw
 
 The default is `batch=None`. What it does depends on the input:
 
-| Input with `batch=None`                                                         | Batch used                                                                                               |
-| ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| A BCHW tensor                                                                   | Kept in one batch.                                                                                       |
-| A list of images with `stream=False`                                            | Kept in one batch.                                                                                       |
-| An image list with `stream=True`                                                | A batch size of one, unless the predictor or export requires a fixed batch size; then it uses that size. |
-| An eager directory or glob, on a model without a fixed batch size               | Batches of eight (or a smaller export `max_batch_size`).                                                 |
-| Other finite expanded or streamed inputs, on a model without a fixed batch size | One image or frame at a time.                                                                            |
+- A BCHW tensor is kept in one batch, and so is a list of images with `stream=False`.
+- An image list with `stream=True` uses a batch size of one, unless the predictor or export requires a fixed batch size; then it uses that size.
+- On a model without a fixed batch size, an eager directory or glob uses batches of eight (or a smaller export `max_batch_size`), and other finite expanded or streamed inputs use one image or frame at a time.
 
-A predictor from `model.inference(batch_size=N)` or an export with a fixed batch size accepts only batches of `N`. For finite expanded sources, such as directories, globs and recorded videos, `batch=None` uses `N` with either `stream=True` or `stream=False`.
-
-RF-DETR predicts a final partial batch when the source length is not divisible by `batch`, except when the runtime requires a fixed batch size: it rejects a final batch with fewer than `N` images and does not pad it.
+A predictor from `model.inference(batch_size=N)` or an export with a fixed batch size accepts only batches of `N`. For finite expanded sources, such as directories, globs and recorded videos, `batch=None` uses `N` with either `stream=True` or `stream=False`. RF-DETR predicts a final partial batch when the source length is not divisible by `batch`, except when the runtime requires a fixed batch size: it rejects a final batch with fewer than `N` images and does not pad it.
 
 In a manifest, a live source or `.streams` entry also sends any pending finite images through prediction first. A fixed-batch runtime rejects this smaller batch, so use separate calls for finite images and live sources.
 
@@ -209,31 +191,15 @@ Set `vid_stride` to capture every Nth frame for prediction. It defaults to `1`. 
 
 ## Live capture behavior
 
-Pass an integer webcam index, a numeric camera index as text, or an explicit live stream URL as the source.
+Pass an integer webcam index, a numeric camera index as text, or an explicit live stream URL as the source. RF-DETR treats RTSP, RTSPS, RTMP, TCP, UDP, and SRT URLs as live streams. When the installed OpenCV cannot open the URL, for example because it lacks support for the protocol, RF-DETR raises `ValueError: Could not open the video source.` For HTTP URLs, use `.m3u8`, `.mjpg`, or `.mjpeg` to identify a live stream. An extensionless HTTP URL is treated as an image by default. Put an extensionless live HTTP URL in a `.streams` file.
 
-| URL                                         | How it is read                                                                |
-| ------------------------------------------- | ----------------------------------------------------------------------------- |
-| RTSP, RTSPS, RTMP, TCP, UDP, and SRT        | Live stream.                                                                  |
-| HTTP URL with `.m3u8`, `.mjpg`, or `.mjpeg` | Live stream.                                                                  |
-| Extensionless HTTP URL                      | An image by default. Put an extensionless live HTTP URL in a `.streams` file. |
+Capture keeps the first frame. By default, it replaces pending frames with the latest frame. This policy can skip frames when prediction is slower than capture. Set `stream_buffer=True` to queue up to 30 pending frames per source.
 
-When the installed OpenCV cannot open the URL, for example because it lacks support for the protocol, RF-DETR raises `ValueError: Could not open the video source.`
-
-### Frame buffering and reconnects
-
-- Capture keeps the first frame.
-- By default, it replaces pending frames with the latest frame. This policy can skip frames when prediction is slower than capture.
-- Set `stream_buffer=True` to queue up to 30 pending frames per source.
-- If a read of a stream of unknown length fails, RF-DETR reopens it after a short delay and raises an error after the third consecutive failed reconnect; a good frame resets the count. A source with a known frame count is finite and stops at its first failed read.
-- Finite videos in `.streams` always use the bounded buffer, even with `stream_buffer=False`, so prediction speed does not discard frames.
+If a read of a stream of unknown length fails, RF-DETR reopens it after a short delay and raises an error after the third consecutive failed reconnect; a good frame resets the count. A source with a known frame count is finite and stops at its first failed read. Finite videos in `.streams` always use the bounded buffer, even with `stream_buffer=False`, so prediction speed does not discard frames.
 
 ![When prediction is slower than capture, the default keeps only the latest pending frame and skips the ones before it, while stream_buffer=True queues up to 30 pending frames per source.](../../assets/live-buffer.svg){ loading=lazy }
 
-### Screen capture
-
 Use `screen` to capture the desktop. Add an optional monitor index, or a monitor index and crop rectangle. For example, use `screen 1 100 100 640 480`.
-
-### Closing and limits
 
 The generator closes its capture at the end, on error, or when you call `close()`. If an OpenCV backend blocks while it reads, capture cleanup waits for that read to return. Network read timeouts depend on backend support. When a finite network stream stops, RF-DETR logs a warning because OpenCV cannot distinguish EOF from a read failure.
 

@@ -94,9 +94,7 @@ config = WindowedDinov2WithRegistersConfig(hidden_act=torch.nn.functional.relu)
 
 #### Photos with an orientation tag are read upright
 
-Training, validation, `predict()` on a path or URL, INT8 calibration, the export sample image and the export benchmark and COCO scoring helpers now turn a tagged photo upright, as image viewers and annotation tools show it.
-
-A PIL image passed to `predict()` keeps the caller's pixel order. Untagged 8-bit images decode as before.
+Training, validation, `predict()` on a path or URL, INT8 calibration, the export sample image and the export benchmark and COCO scoring helpers now turn a tagged photo upright, as image viewers and annotation tools show it. A PIL image passed to `predict()` keeps the caller's pixel order. Untagged 8-bit images decode as before.
 
 Unsigned 16-bit grayscale images, including untagged PNGs, now scale to 8 bits by integer division by 257. Previously, values above 255 clipped to white. Predictions can change. If you used these images for INT8 calibration, recalibrate and re-export the model.
 
@@ -179,12 +177,7 @@ If you catch `SyntaxError` or `ValueError` around training for these files, catc
 
 #### ONNX Runtime on the CPU uses every logical core
 
-`RFDETRInference` on an ONNX file with ONNX Runtime's CPU provider used to leave the size of the intra-op thread pool to ONNX Runtime, which uses the physical cores. When `runtime_options` sets no `num_threads`, the pool is now sized to the logical cores:
-
-- Where Python can read the process's CPU affinity (`os.sched_getaffinity`, as on Linux), that is the cores the process may run on, so cores removed by `taskset` or a container CPU set are left out.
-- Elsewhere, such as on Windows and macOS, it is every logical core of the machine, even when the process is restricted to fewer.
-
-The CUDA provider keeps ONNX Runtime's own default.
+`RFDETRInference` on an ONNX file with ONNX Runtime's CPU provider used to leave the size of the intra-op thread pool to ONNX Runtime, which uses the physical cores. When `runtime_options` sets no `num_threads`, the pool is now sized to the logical cores. Where Python can read the process's CPU affinity (`os.sched_getaffinity`, as on Linux), that is the cores the process may run on, so cores removed by `taskset` or a container CPU set are left out. Elsewhere, such as on Windows and macOS, it is every logical core of the machine, even when the process is restricted to fewer. The CUDA provider keeps ONNX Runtime's own default.
 
 To cap the pool, for example to keep the previous size or to leave cores for other work in the process, pass the thread count:
 
@@ -212,13 +205,9 @@ Building a model with a larger `num_queries` than its checkpoint was trained wit
 
 #### Checkpoints without a query layout refuse custom query settings
 
-Some checkpoints record neither `num_queries` nor `group_detr`, such as a `last.ckpt` written by RF-DETR 1.11.0 and earlier.
+Some checkpoints record neither `num_queries` nor `group_detr`, such as a `last.ckpt` written by RF-DETR 1.11.0 and earlier. 1.12 loaded such a file as `pretrain_weights` with any query settings that needed no more query rows than it held, by keeping the first rows. RF-DETR 1.13.0 and 1.13.1 raise a `ValueError` when `num_queries` or `group_detr` differs from the model's default, or when the file holds fewer query rows than the model needs. Published RF-DETR weight files that pass their checksum are not affected.
 
-- 1.12 loaded such a file as `pretrain_weights` with any query settings that needed no more query rows than it held, by keeping the first rows.
-- RF-DETR 1.13.0 and 1.13.1 raise a `ValueError` when `num_queries` or `group_detr` differs from the model's default, or when the file holds fewer query rows than the model needs.
-- Releases after 1.13.1 also load such a file when `num_queries` × `group_detr` equals the number of query rows it holds, and take the split you pass as given.
-
-Published RF-DETR weight files that pass their checksum are not affected.
+Releases after 1.13.1 also load such a file when `num_queries` × `group_detr` equals the number of query rows it holds, and take the split you pass as given.
 
 If your file is refused, use one of these:
 
@@ -366,13 +355,7 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
     detections = predictor.predict("image.jpg")
     ```
 
-    The defaults are batch size 1 and float32. The predictor is:
-
-    - compiled with TorchScript,
-    - captured as a CUDA graph on CUDA,
-    - or compiled with inductor on Apple Silicon (MPS) when the installed PyTorch has its MPS code generator.
-
-    Pass `compile_backend="torchscript"` on either to keep TorchScript alone. Pass `compile=False` for eager CPU inference. The removed `inplace` keyword is rejected. Each predictor owns one copy of the current base weights; deleting it releases its runtime when no other references remain.
+    The defaults are batch size 1 and float32, compiled with TorchScript, captured as a CUDA graph on CUDA, or compiled with inductor on Apple Silicon (MPS) when the installed PyTorch has its MPS code generator; pass `compile_backend="torchscript"` on either to keep TorchScript alone. Pass `compile=False` for eager CPU inference. The removed `inplace` keyword is rejected. Each predictor owns one copy of the current base weights; deleting it releases its runtime when no other references remain.
 
     The legacy `remove_optimized_model()` and `is_optimized_inplace` APIs remain for legacy model state and do not manage predictor lifetime. Direct `RFDETRInference(live_model)` construction still borrows the live model; checkpoint and export paths keep their existing owned loading behavior.
 
@@ -416,9 +399,7 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
     | `TRTInference(engine_path, cuda_graph=True)`     | `RFDETRInference(engine_path, runtime_options={"cuda_graph": True}).predict(image)` | `cuda_graph`, `engine_host_code_allowed`, `verbose` |
     | `OpenVINOInference(model_path, cache_dir=cache)` | `RFDETRInference(model_path, runtime_options={"cache_dir": cache}).predict(image)`  | `cache_dir`, `inference_precision`, `config`        |
 
-    Pass the runtime choice through `RFDETRInference`'s `device` keyword. TensorRT's former `sync_mode` flag has no `runtime_options` key because the shared TensorRT adapter uses `execute_v2` by default. For example, `OpenVINOInference(model_path, cache_dir=cache)` becomes `RFDETRInference(model_path, runtime_options={"cache_dir": cache})`.
-
-    The shared API handles preprocessing and postprocessing; use the format-specific session interfaces only when a raw-runtime benchmark or numerical check requires raw tensors.
+    Pass the runtime choice through `RFDETRInference`'s `device` keyword. TensorRT's former `sync_mode` flag has no `runtime_options` key because the shared TensorRT adapter uses `execute_v2` by default. For example, `OpenVINOInference(model_path, cache_dir=cache)` becomes `RFDETRInference(model_path, runtime_options={"cache_dir": cache})`. The shared API handles preprocessing and postprocessing; use the format-specific session interfaces only when a raw-runtime benchmark or numerical check requires raw tensors.
 
 ### Deprecated in v1.12 → Remove in v2.0
 
@@ -611,10 +592,7 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
 
 !!! warning "Breaking: validation evaluates one model, and `val/mAP_*` follows it"
 
-    Validation now runs **one** forward pass per batch instead of two:
-
-    - through the EMA weights when `use_ema=True` (the default),
-    - through the base weights otherwise.
+    Validation now runs **one** forward pass per batch instead of two: through the EMA weights when `use_ema=True` (the default), through the base weights otherwise.
 
     `val/mAP_50_95`, `val/mAP_50`, `val/mAP_75`, `val/mAR`, and per-class `val/AP/<class>` therefore report the EMA model on a default run — they used to report the base model — while the matching `val/ema_*` namespace remains available.
 

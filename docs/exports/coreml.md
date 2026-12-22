@@ -10,9 +10,7 @@ description: Export RF-DETR models directly to native CoreML (`.mlpackage`) for 
 
 !!! warning "fp16 Femto and Pico need a fixed RF-DETR with `rfdetr_plus` 1.3.1"
 
-    With `rfdetr_plus` 1.3.1 and an RF-DETR release up to 1.13.0, a `coreml_precision="float16"` export of `RFDETRFemto` or `RFDETRPico` fails under the default compute units (`device="auto"`) with `Failed to build the model execution plan ... error code: -5` (Apple M4 Max, macOS 27.2.1, coremltools 9.0). float32, the default precision, and `RFDETRAtto` are not affected.
-
-    RF-DETR 1.13.1 and later trace these two models with the earlier channel order, so export the package again after you upgrade. To keep a package you already have, load it with `device="cpu_and_gpu"`.
+    With `rfdetr_plus` 1.3.1 and an RF-DETR release up to 1.13.0, a `coreml_precision="float16"` export of `RFDETRFemto` or `RFDETRPico` fails under the default compute units (`device="auto"`) with `Failed to build the model execution plan ... error code: -5` (Apple M4 Max, macOS 27.2.1, coremltools 9.0). float32, the default precision, and `RFDETRAtto` are not affected. RF-DETR 1.13.1 and later trace these two models with the earlier channel order, so export the package again after you upgrade. To keep a package you already have, load it with `device="cpu_and_gpu"`.
 
     This is not the slow Femto plan described under [Measured Latency](#measured-latency-on-apple-silicon), which was seen on macOS 26.7.1 with `rfdetr_plus` 1.2.0.
 
@@ -76,9 +74,7 @@ model.export(format="coreml", coreml_precision="float16")
 
     This is a property of the ranking, not a conversion error, and it is not specific to `format="coreml"`: any runtime whose arithmetic differs from eager in the last bits can trip it, and fp16 — the ExecuTorch CoreML delegate, or `coreml_precision="float16"` — makes it more likely, not less.
 
-    On one pretrained `RFDETRSmall` image at threshold 0.5 (Apple M3 Pro, coremltools 9.0, default `ComputeUnit.ALL`) the two agree on every detection, within 1.1e-4 on scores and 0.005 px on boxes. A detection sitting *on* the threshold can still cross it, since a swap was measured to move post-processed scores by up to 1.2e-3.
-
-    Compare **post-processed detections**, not raw tensors, when validating an export.
+    On one pretrained `RFDETRSmall` image at threshold 0.5 (Apple M3 Pro, coremltools 9.0, default `ComputeUnit.ALL`) the two agree on every detection, within 1.1e-4 on scores and 0.005 px on boxes. A detection sitting *on* the threshold can still cross it, since a swap was measured to move post-processed scores by up to 1.2e-3. Compare **post-processed detections**, not raw tensors, when validating an export.
 
 ## Predict with RFDETRInference
 
@@ -180,9 +176,7 @@ Single-image latency, pretrained `RFDETRNano` at 384x384, Apple M3 Pro (macOS 27
 | fp32      | 75.1            | 76.3              | **26.1**           | 27.0       |
 | fp16      | 50.7            | 24.9              | 25.5               | **22.7**   |
 
-On this M3 Pro, with this one model: **fp32 belongs on the GPU, fp16 on the ANE or `ALL`.** The ranking depends on the chip and the model, so measure on your target device.
-
-Loading an fp16 bundle with `CPU_AND_NE` is about 2.0x faster than CPU and about as fast as the GPU here (back to back, with no sleep between passes: 12.7 ms on the ANE, 12.1 ms on the GPU). Single-image latency is therefore no longer a reason to prefer the ANE over the GPU.
+On this M3 Pro, with this one model: **fp32 belongs on the GPU, fp16 on the ANE or `ALL`.** The ranking depends on the chip and the model, so measure on your target device. Loading an fp16 bundle with `CPU_AND_NE` is about 2.0x faster than CPU and about as fast as the GPU here (back to back, with no sleep between passes: 12.7 ms on the ANE, 12.1 ms on the GPU). Single-image latency is therefore no longer a reason to prefer the ANE over the GPU.
 
 The ANE pays for that at load: compiling an fp16 RFDETRNano for it takes about 5 s on first load, against about 0.5 s for the GPU or CPU path (subsequent loads of the same bundle are cached by the system). For a process that runs a handful of images and exits, the GPU is the better trade.
 
@@ -197,10 +191,7 @@ The ANE pays for that at load: compiling an fp16 RFDETRNano for it takes about 5
 
 The fp16 bundle is an iOS 15 program on purpose. An iOS 16 program runs `resample` on the Neural Engine in fp16, and that moved mAP down by about 3 points (45.1) while the same bundle was fine on the GPU or CPU; as an iOS 15 program that op stays off the ANE. Validate an fp16 bundle on your own data before shipping it.
 
-**Not every size keeps it under the default compute units.** The [COCO accuracy cookbook](../../cookbooks/coco-accuracy/) scored `RFDETRAtto`, `RFDETRFemto` and `RFDETRPico` on all 5000 val2017 images.
-
-- Against eager PyTorch fp32, fp16 with `device="auto"` lost 0.6 AP on Atto and 0.1 AP on Femto.
-- With `device="cpu_and_gpu"` the same fp16 package stayed within 0.02 AP for all three sizes, and fp32 stayed within 0.01 AP with either setting.
+**Not every size keeps it under the default compute units.** The [COCO accuracy cookbook](../../cookbooks/coco-accuracy/) scored `RFDETRAtto`, `RFDETRFemto` and `RFDETRPico` on all 5000 val2017 images. Against eager PyTorch fp32, fp16 with `device="auto"` lost 0.6 AP on Atto and 0.1 AP on Femto. With `device="cpu_and_gpu"` the same fp16 package stayed within 0.02 AP for all three sizes, and fp32 stayed within 0.01 AP with either setting.
 
 The table below rounds to 0.1 AP and does not list the Core ML fp32 rows, so differences that small do not show in it.
 
@@ -291,26 +282,17 @@ The PyTorch baseline of the same machine is on the [export overview](index.md#py
 | `ALL` (`device="auto"`) | fp32      | 11.0 / 11.7     | 114.7     | 56.5          | 90.6 / 85.4 | 126.6  | 138.1 / 119.1 |
 | `ALL` (`device="auto"`) | fp16      | 24.0            | 57.7      | 56.5          | 41.7        | 49.5   | 56.9          |
 
-This table summarizes two observed runs, including the second run that exceeded the preset load limit. Each value is the mean of those two runs; `a / b` gives run 1 and run 2 where they differ by more than 5% of their mean.
+This table summarizes two observed runs, including the second run that exceeded the preset load limit. Each value is the mean of those two runs; `a / b` gives run 1 and run 2 where they differ by more than 5% of their mean. Run on an Apple M4 Max (16-core CPU, 40-core GPU) with macOS 27.2.1, `rfdetr` 1.13.1, PyTorch 2.15.0, coremltools 9.0, coreai-torch 0.4.3, ExecuTorch 1.5.1 and ONNX Runtime 1.22.1, on 2026-12-09 UTC.
 
-Run on an Apple M4 Max (16-core CPU, 40-core GPU) with macOS 27.2.1, `rfdetr` 1.13.1, PyTorch 2.15.0, coremltools 9.0, coreai-torch 0.4.3, ExecuTorch 1.5.1 and ONNX Runtime 1.22.1, on 2026-12-09 UTC.
+In both runs CoreML fp32 was the faster of the two CoreML rows at every batch size, and a folder of 64 images ran at 137.7 and 130.0 img/s in fp32 against 68.2 and 54.8 in fp16. At batch 1 it was also faster than every PyTorch route in the [PyTorch baseline](index.md#pytorch-baseline), by 1.8 to 1.9 ms over the best one, and 1.8 to 1.9 times faster than eager `predict()` (11.0 and 11.7 ms against 20.7 and 21.1 ms). That lead does not carry to larger batches: `inference()` with TorchScript in fp16 was level with it at batch 4 and faster at batch 8.
 
-- In both runs CoreML fp32 was the faster of the two CoreML rows at every batch size, and a folder of 64 images ran at 137.7 and 130.0 img/s in fp32 against 68.2 and 54.8 in fp16.
-- At batch 1 it was also faster than every PyTorch route in the [PyTorch baseline](index.md#pytorch-baseline), by 1.8 to 1.9 ms over the best one, and 1.8 to 1.9 times faster than eager `predict()` (11.0 and 11.7 ms against 20.7 and 21.1 ms). That lead does not carry to larger batches: `inference()` with TorchScript in fp16 was level with it at batch 4 and faster at batch 8.
-- The CoreML fp16 export is half the size but about twice as slow at batch 1 (24.0 against 11.0 and 11.7 ms), so for `RFDETRSmall`'s default graph under `ALL`, fp16 saves disk space, not time.
-- Both rows score the same mAP on the subset as eager `predict()`.
+The CoreML fp16 export is half the size but about twice as slow at batch 1 (24.0 against 11.0 and 11.7 ms), so for `RFDETRSmall`'s default graph under `ALL`, fp16 saves disk space, not time. That is not a rule for every model and compute unit: in the [Neural Engine export](#neural-engine-export) table, the fp16 Neural Engine graph on `CPU_AND_NE` is the fastest row for `RFDETRNano`, and in the M3 Pro table fp16 under `ALL` beats fp32.
 
-That is not a rule for every model and compute unit: in the [Neural Engine export](#neural-engine-export) table, the fp16 Neural Engine graph on `CPU_AND_NE` is the fastest row for `RFDETRNano`, and in the M3 Pro table fp16 under `ALL` beats fp32.
+Those tables come from another macOS release and timing method (p50 over 3 runs of 100 iterations, not 30 timed `predict()` calls), so compare rankings across them, not milliseconds. Measure fp16 per model and chip generation. Both rows score the same mAP on the subset as eager `predict()`.
 
-Those tables come from another macOS release and timing method (p50 over 3 runs of 100 iterations, not 30 timed `predict()` calls), so compare rankings across them, not milliseconds. Measure fp16 per model and chip generation.
+The [latency cookbook](../../cookbooks/measure-latency/) times every pretrained size on the same M4 Max, with 500 images in each of three runs, and the results are on the Speed / Latency pages for [detection](../learn/speed/apple-silicon.md#detection), [segmentation](../learn/speed/apple-silicon.md#segmentation) and [keypoints](../learn/speed/apple-silicon.md#keypoints). It measures CoreML twice: with the default `device="auto"`, which lets Core ML plan work on the Neural Engine, and with `device="cpu_and_gpu"`.
 
-The [latency cookbook](../../cookbooks/measure-latency/) times every pretrained size on the same M4 Max, with 500 images in each of three runs, and the results are on the Speed / Latency pages for [detection](../learn/speed/apple-silicon.md#detection), [segmentation](../learn/speed/apple-silicon.md#segmentation) and [keypoints](../learn/speed/apple-silicon.md#keypoints).
-
-It measures CoreML twice: with the default `device="auto"`, which lets Core ML plan work on the Neural Engine, and with `device="cpu_and_gpu"`.
-
-- The default is fastest for Atto and Femto only, in fp16 (3.19 and 6.09 ms), where it also lost 0.6 AP on Atto and 0.1 AP on Femto against PyTorch fp32.
-- `cpu_and_gpu` in fp16 is the fastest configuration for Small to 2XLarge, Seg Nano to Seg Large and Keypoint, and ties with PyTorch for Seg XLarge.
-- From Nano up, and for every segmentation size and keypoints, the default fp16 plan is slower than `cpu_and_gpu` in fp16 (Small: 23.66 against 9.63 ms), so pass `device="cpu_and_gpu"` to `RFDETRInference` and measure fp16 and fp32 per model.
+The default is fastest for Atto and Femto only, in fp16 (3.19 and 6.09 ms), where it also lost 0.6 AP on Atto and 0.1 AP on Femto against PyTorch fp32. `cpu_and_gpu` in fp16 is the fastest configuration for Small to 2XLarge, Seg Nano to Seg Large and Keypoint, and ties with PyTorch for Seg XLarge. From Nano up, and for every segmentation size and keypoints, the default fp16 plan is slower than `cpu_and_gpu` in fp16 (Small: 23.66 against 9.63 ms), so pass `device="cpu_and_gpu"` to `RFDETRInference` and measure fp16 and fp32 per model.
 
 On macOS 26.7.1 with `rfdetr_plus` 1.2.0, Femto's fp16 package took about 25 ms under the default compute units, because the Neural Engine compiler failed on it (`ANECCompile() FAILED`). The three runs on macOS 27.2.1 did not show that slowdown.
 
