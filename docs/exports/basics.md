@@ -118,7 +118,12 @@ Filenames are built from the model's variant name (e.g. `rfdetr-medium`, falling
 
 Non-ONNX exports normally write an inference metadata sidecar named `<artifact>.rfdetr.json`, including the artifact's extension (for example, `rfdetr-small_fp16.trt.rfdetr.json`). Copy it alongside the artifact when deploying with `RFDETRInference`; without it, loading fails unless you supply the missing metadata through `metadata=`. ONNX normally embeds its inference metadata in the `.onnx` file.
 
-Pass `output_name="my-model"` to override the variant name and write `{output_name}.{ext}` verbatim — this suppresses the detail suffix for every format **except** `tflite` and `onnx` with `quantization="int8"`. Both write several files from one call: `tflite` keeps its `_fp32`/`_fp16`/`_dynamic_range_quant` suffix even with a custom name (`{output_name}_gs_patched_fp32.tflite`, etc.), and ONNX int8 writes the FP32 `{output_name}.onnx` beside the quantized `{output_name}_int8.onnx`, so dropping the suffix would make the two collide. OpenVINO int8 writes a single IR, so a custom `output_name` is taken verbatim and the `_int8` suffix is dropped.
+Pass `output_name="my-model"` to override the variant name and write `{output_name}.{ext}` verbatim — this suppresses the detail suffix for every format **except** `tflite` and `onnx` with `quantization="int8"`. Both write several files from one call:
+
+- `tflite` keeps its `_fp32`/`_fp16`/`_dynamic_range_quant` suffix even with a custom name (`{output_name}_gs_patched_fp32.tflite`, etc.).
+- ONNX int8 writes the FP32 `{output_name}.onnx` beside the quantized `{output_name}_int8.onnx`, so dropping the suffix would make the two collide.
+
+OpenVINO int8 writes a single IR, so a custom `output_name` is taken verbatim and the `_int8` suffix is dropped.
 
 With `backbone_only=True`, ONNX, CoreML, ExecuTorch, TensorRT, and OpenVINO retain a `-backbone` marker before the extension even when `output_name` is set, for example `my-model-backbone.onnx`. This distinguishes the backbone artifact from the full detector exported with the same name.
 
@@ -144,9 +149,17 @@ native_model = RFDETRSmall()
 model = RFDETRInference(native_model)
 ```
 
-This wraps the live model without copying its weights. Each prediction reads the model's current state, including changes from training or legacy inference optimization. Do not pass `device` with a live model. Configure the native model's device when you create it. When you pass a path, the `RFDETRInference` instance loads and owns the native model or exported runtime. For an independent native snapshot, call `native_model.inference()` and use the returned predictor; it keeps its own copy of the current base weights and prediction settings.
+This wraps the live model without copying its weights. Each prediction reads the model's current state, including changes from training or legacy inference optimization. Do not pass `device` with a live model. Configure the native model's device when you create it.
 
-The public constructor supports ONNX, TensorRT (`.trt` and `.engine`), TFLite, LiteRT, ExecuTorch, OpenVINO, native CoreML, Core AI, and native `.pth`/`.pt`/`.ckpt` checkpoints. Install the runtime package for the format on the target system. For ONNX, install `rfdetr[onnx]`: the loader reads the metadata embedded in the model with the `onnx` package and runs it with ONNX Runtime, and the extra installs both. LiteRT currently cannot export a full keypoint model. Backbone-only exports contain features rather than predictions and are not supported by this prediction API.
+When you pass a path, the `RFDETRInference` instance loads and owns the native model or exported runtime.
+
+For an independent native snapshot, call `native_model.inference()` and use the returned predictor; it keeps its own copy of the current base weights and prediction settings.
+
+The public constructor supports ONNX, TensorRT (`.trt` and `.engine`), TFLite, LiteRT, ExecuTorch, OpenVINO, native CoreML, Core AI, and native `.pth`/`.pt`/`.ckpt` checkpoints.
+
+Install the runtime package for the format on the target system. For ONNX, install `rfdetr[onnx]`: the loader reads the metadata embedded in the model with the `onnx` package and runs it with ONNX Runtime, and the extra installs both.
+
+LiteRT currently cannot export a full keypoint model. Backbone-only exports contain features rather than predictions and are not supported by this prediction API.
 
 Pass an image-only list to `predict()` to return one result per image. With `stream=False`, the list runs as one batch. A fixed-shape export must accept that batch size and input shape. If it does not, `predict()` raises before runtime execution. It does not split or pad the list.
 
@@ -164,11 +177,19 @@ finally:
     results.close()
 ```
 
-`stream=True` yields one result per frame and keeps memory bounded unless the caller retains results. `stream_buffer=False` keeps the latest live frame; `True` queues frames in a bounded buffer. Close the generator on early exit to release capture.
+`stream=True` yields one result per frame and keeps memory bounded unless the caller retains results.
 
-Every inference batch must satisfy the export's shape and batch limits. Use a batch-one export for arbitrary-length video, or a dynamic-batch export to accept a short final batch. A fixed-batch export rejects a short final batch. A `.streams` manifest sends one frame per source as one batch, which must also fit the export.
+`stream_buffer=False` keeps the latest live frame; `True` queues frames in a bounded buffer. Close the generator on early exit to release capture.
 
-`runtime_info` reports the selected runtime and device policy. Some vendor runtimes choose a physical device after model load, so the policy might not identify one chip. An explicit device request must match the runtime and available hardware. For example, TensorRT requires CUDA. Core AI accepts `auto` or `cpu`; its GPU and Neural Engine options express a preference and cannot pin execution to that device.
+Every inference batch must satisfy the export's shape and batch limits.
+
+- Use a batch-one export for arbitrary-length video, or a dynamic-batch export to accept a short final batch.
+- A fixed-batch export rejects a short final batch.
+- A `.streams` manifest sends one frame per source as one batch, which must also fit the export.
+
+`runtime_info` reports the selected runtime and device policy. Some vendor runtimes choose a physical device after model load, so the policy might not identify one chip.
+
+An explicit device request must match the runtime and available hardware. For example, TensorRT requires CUDA. Core AI accepts `auto` or `cpu`; its GPU and Neural Engine options express a preference and cannot pin execution to that device.
 
 Pass `runtime_options` to configure the runtime of an exported artifact. Each format reads only its own keys and raises `ValueError` for any other key, so a misspelled key, or one meant for another format, fails when the artifact is loaded instead of being ignored. Native models and checkpoints take no runtime options.
 
@@ -186,7 +207,15 @@ from rfdetr import RFDETRInference
 model = RFDETRInference("output/rfdetr-medium.xml", runtime_options={"cache_dir": "output/openvino-cache"})
 ```
 
-New exports normally include versioned inference metadata. ONNX stores it in the model. Other formats use an adjacent `<artifact-name>.rfdetr.json` file. For example, `model.trt` uses `model.trt.rfdetr.json`. Keep this file with the artifact. The file records a SHA-256 hash of the artifact so the loader can refuse a sidecar left over from another export; the hash is a staleness check, not proof that the artifact is authentic. If metadata validation or publication fails, the exporter warns and can still return the artifact. Pass the missing metadata through `metadata=` when loading it. For an older export, load its source checkpoint and call `model.write_export_metadata(path, format=...)` with the original export settings; without the source checkpoint, pass a JSON path or mapping through `metadata=`. The metadata must supply missing task, class, output, and preprocessing semantics. The loader rejects missing or conflicting values. User-defined `notes` are separate from inference metadata.
+New exports normally include versioned inference metadata. ONNX stores it in the model. Other formats use an adjacent `<artifact-name>.rfdetr.json` file. For example, `model.trt` uses `model.trt.rfdetr.json`. Keep this file with the artifact.
+
+The file records a SHA-256 hash of the artifact so the loader can refuse a sidecar left over from another export; the hash is a staleness check, not proof that the artifact is authentic.
+
+If metadata validation or publication fails, the exporter warns and can still return the artifact. Pass the missing metadata through `metadata=` when loading it.
+
+For an older export, load its source checkpoint and call `model.write_export_metadata(path, format=...)` with the original export settings; without the source checkpoint, pass a JSON path or mapping through `metadata=`. The metadata must supply missing task, class, output, and preprocessing semantics. The loader rejects missing or conflicting values.
+
+User-defined `notes` are separate from inference metadata.
 
 ```python
 from rfdetr import RFDETRSmall
@@ -197,9 +226,15 @@ model.write_export_metadata("output/model.xml", format="openvino")
 
 The loader selects the runtime from the metadata format and refuses a file whose extension does not belong to that format. For TensorRT engines, prefer `.trt` or `.engine`. Avoid `.pt`, `.pth` and `.ckpt`, which select the native checkpoint loader, and `.onnx`, which the loader parses as ONNX before reading the sidecar.
 
-When loading an artifact with a sidecar, the constructor reads and hashes the artifact to check that the metadata still matches it. Reuse the loaded `RFDETRInference` instance across predictions. Intermediate ONNX files created while exporting TensorRT or TFLite are conversion inputs, not final artifacts, and do not receive ONNX metadata. To load one directly, pass the missing semantics through `metadata=`.
+When loading an artifact with a sidecar, the constructor reads and hashes the artifact to check that the metadata still matches it. Reuse the loaded `RFDETRInference` instance across predictions.
 
-The shared API prepares images and decodes results on the native model's device or the runtime adapter's tensor device. TensorRT, and ONNX on the CUDA provider when its outputs allow IO binding, keep tensors on CUDA through decoding. The other exported adapters currently use CPU tensors for these stages. Runtime outputs belong to each call, so later calls cannot change earlier results. The format guides retain advanced raw-runtime examples and numerical-reference helpers for low-level access and forward-only benchmarks; `RFDETRInference` is the common prediction path. The benchmarks in the overview measure the per-runtime cookbook pipelines.
+Intermediate ONNX files created while exporting TensorRT or TFLite are conversion inputs, not final artifacts, and do not receive ONNX metadata. To load one directly, pass the missing semantics through `metadata=`.
+
+The shared API prepares images and decodes results on the native model's device or the runtime adapter's tensor device.
+
+TensorRT, and ONNX on the CUDA provider when its outputs allow IO binding, keep tensors on CUDA through decoding. The other exported adapters currently use CPU tensors for these stages. Runtime outputs belong to each call, so later calls cannot change earlier results.
+
+The format guides retain advanced raw-runtime examples and numerical-reference helpers for low-level access and forward-only benchmarks; `RFDETRInference` is the common prediction path. The benchmarks in the overview measure the per-runtime cookbook pipelines.
 
 ### Metadata for older exports
 
@@ -288,9 +323,17 @@ model = RFDETRInference("output/rfdetr-small.onnx", metadata="metadata.json")
 detections = model.predict("image.jpg", threshold=0.5)
 ```
 
-The JSON file or mapping may instead hold an envelope of the form `{"artifact_sha256": "<artifact digest>", "metadata": { ... }}`, with the complete metadata object under `metadata`. Both keys must be present for an explicit override to be treated as an envelope. For a single-file ONNX artifact, the digest is the SHA-256 hex digest of its bytes. Automatically loaded `<artifact-name>.rfdetr.json` sidecars require this envelope. A digest mismatch is rejected, including when you also pass `metadata=`.
+The JSON file or mapping may instead hold an envelope of the form `{"artifact_sha256": "<artifact digest>", "metadata": { ... }}`, with the complete metadata object under `metadata`. Both keys must be present for an explicit override to be treated as an envelope.
 
-Supplied metadata can fill missing stored fields but cannot replace a stored value with a different value. Embedded ONNX metadata and a sidecar must agree if both exist. Omitting `schema_version` selects version 1; an unsupported version is rejected with an instruction to upgrade `rfdetr`. Do not relabel newer metadata as version 1 to bypass this check. Schema validation is followed by runtime interface checks; a schema-valid object alone does not establish that it matches an artifact.
+For a single-file ONNX artifact, the digest is the SHA-256 hex digest of its bytes.
+
+Automatically loaded `<artifact-name>.rfdetr.json` sidecars require this envelope. A digest mismatch is rejected, including when you also pass `metadata=`.
+
+Supplied metadata can fill missing stored fields but cannot replace a stored value with a different value. Embedded ONNX metadata and a sidecar must agree if both exist.
+
+Omitting `schema_version` selects version 1; an unsupported version is rejected with an instruction to upgrade `rfdetr`. Do not relabel newer metadata as version 1 to bypass this check.
+
+Schema validation is followed by runtime interface checks; a schema-valid object alone does not establish that it matches an artifact.
 
 ## Using the Exported Model
 

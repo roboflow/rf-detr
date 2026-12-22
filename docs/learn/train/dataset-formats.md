@@ -21,7 +21,16 @@ COCO takes precedence when both formats are present. If neither format is detect
 
 !!! note "Photo orientation"
 
-    Phones and many cameras store a photo's pixels in sensor order and record how the camera was held in an EXIF orientation tag. Image viewers and labeling tools show the photo turned by that tag, so that is where labels are drawn. RF-DETR turns photos upright during training and validation and when you pass a file path or URL to `predict()`. For a PIL image, `predict()` keeps the supplied pixel order, so call `PIL.ImageOps.exif_transpose` first. Like that function, RF-DETR also reads the orientation from two other places: `tiff:Orientation` in the file's XMP metadata, when the EXIF block records none, and a PNG's `Raw profile type exif` text chunk, when the file has no EXIF block. OpenCV's `imread` reads only the EXIF block and shows such a file as stored, so check how your labeling tool shows one before training on it. In a PNG, metadata stored after the pixel data counts only as an `eXIf` chunk: an XMP packet or `Raw profile type exif` chunk placed there is ignored, and an orientation found before the pixel data wins over a different one in a later `eXIf` chunk, unlike `PIL.ImageOps.exif_transpose`. Files with no orientation in any of these places are read as stored. If your labels were drawn on the stored (unturned) pixels instead, remove the orientation from those files before training: the EXIF tag, `tiff:Orientation` from their XMP metadata, or the `Raw profile type exif` chunk.
+    Phones and many cameras store a photo's pixels in sensor order and record how the camera was held in an EXIF orientation tag. Image viewers and labeling tools show the photo turned by that tag, so that is where labels are drawn.
+
+    - RF-DETR turns photos upright during training and validation and when you pass a file path or URL to `predict()`.
+    - For a PIL image, `predict()` keeps the supplied pixel order, so call `PIL.ImageOps.exif_transpose` first.
+
+    Like that function, RF-DETR also reads the orientation from two other places: `tiff:Orientation` in the file's XMP metadata, when the EXIF block records none, and a PNG's `Raw profile type exif` text chunk, when the file has no EXIF block. OpenCV's `imread` reads only the EXIF block and shows such a file as stored, so check how your labeling tool shows one before training on it.
+
+    In a PNG, metadata stored after the pixel data counts only as an `eXIf` chunk: an XMP packet or `Raw profile type exif` chunk placed there is ignored, and an orientation found before the pixel data wins over a different one in a later `eXIf` chunk, unlike `PIL.ImageOps.exif_transpose`. Files with no orientation in any of these places are read as stored.
+
+    If your labels were drawn on the stored (unturned) pixels instead, remove the orientation from those files before training: the EXIF tag, `tiff:Orientation` from their XMP metadata, or the `Raw profile type exif` chunk.
 
 ---
 
@@ -112,7 +121,9 @@ Each `_annotations.coco.json` file contains:
 
 For loose-file COCO datasets, each record's `id` must be unique within its collection (`images`, `annotations`, or `categories`) in a split. Multiple annotations can reference the same image or category. Category remapping can also make two IDs, such as `1` and `"01"`, refer to the same label. If the loader reports a duplicate, correct the ID in the named collection and file, then update any references to the changed record.
 
-Crowd regions (`iscrowd: 1`) are not training targets. In validation and test mAP, a detection on a crowd region of its class is ignored, as in pycocotools; `val/F1` ignores it only when its IoU with the crowd is at least 0.5 — measured against the crowd box for detection models, and against the crowd mask for segmentation models. This applies to loose-file COCO datasets loaded through the `RFDETRDataModule`; WebDataset shards do not score crowd regions (see [WebDataset Shards](#webdataset-shards-sequential-io) below), and neither does a hand-built `Trainer.validate(model, dataloaders=...)` call with no datamodule attached — both fall back to scoring crowd detections as false positives.
+Crowd regions (`iscrowd: 1`) are not training targets. In validation and test mAP, a detection on a crowd region of its class is ignored, as in pycocotools; `val/F1` ignores it only when its IoU with the crowd is at least 0.5 — measured against the crowd box for detection models, and against the crowd mask for segmentation models.
+
+This applies to loose-file COCO datasets loaded through the `RFDETRDataModule`; WebDataset shards do not score crowd regions (see [WebDataset Shards](#webdataset-shards-sequential-io) below), and neither does a hand-built `Trainer.validate(model, dataloaders=...)` call with no datamodule attached — both fall back to scoring crowd detections as false positives.
 
 ### Segmentation Annotations
 
@@ -241,7 +252,9 @@ dataset/
         └── ...
 ```
 
-The YAML split paths also support layouts such as `images/train` with `labels/train`, and `images/val` with `labels/val`. An optional `path` sets the base for these paths; relative bases are resolved from the dataset root, and a relative base that is not a directory under the root is ignored in favour of the root itself, so a stock Ultralytics file whose `path` repeats the dataset directory name works unchanged. YAML paths must resolve within the dataset root. Without usable YAML split paths, RF-DETR falls back to `train/images` and `valid/images` (or `val/images`), with matching `labels` directories. Class discovery requires both training and validation directories; the test split is optional.
+The YAML split paths also support layouts such as `images/train` with `labels/train`, and `images/val` with `labels/val`. An optional `path` sets the base for these paths; relative bases are resolved from the dataset root, and a relative base that is not a directory under the root is ignored in favour of the root itself, so a stock Ultralytics file whose `path` repeats the dataset directory name works unchanged. YAML paths must resolve within the dataset root.
+
+Without usable YAML split paths, RF-DETR falls back to `train/images` and `valid/images` (or `val/images`), with matching `labels` directories. Class discovery requires both training and validation directories; the test split is optional.
 
 ### data.yaml Configuration
 
@@ -278,7 +291,11 @@ test: test/images
       2: bird
     ```
 
-    Both formats are supported. Dictionary keys may be integers or quoted numeric strings (for example, `"0"`). Declare `names` once in the mapping that supplies the class list. Repeating a class key in that class map or one of its merge sources (for example, `0: cat` followed by `0: dog` in the same mapping) raises `ValueError`. An explicit class entry can override a YAML merge entry when PyYAML treats the two keys as equal. For example, an explicit integer `0` overrides an inherited integer `0`, while a quoted `"0"` is a distinct YAML key. Class IDs must be unique after numeric conversion and form a contiguous range starting at `0`; names are ordered by numeric ID.
+    Both formats are supported. Dictionary keys may be integers or quoted numeric strings (for example, `"0"`). Declare `names` once in the mapping that supplies the class list.
+
+    Repeating a class key in that class map or one of its merge sources (for example, `0: cat` followed by `0: dog` in the same mapping) raises `ValueError`. An explicit class entry can override a YAML merge entry when PyYAML treats the two keys as equal. For example, an explicit integer `0` overrides an inherited integer `0`, while a quoted `"0"` is a distinct YAML key.
+
+    Class IDs must be unique after numeric conversion and form a contiguous range starting at `0`; names are ordered by numeric ID.
 
 !!! warning "Zero-padded numeric keys in the dictionary format"
 
@@ -407,7 +424,11 @@ This is an alternative input path, not a replacement — `coco`, `roboflow` and 
 
 !!! note "It is not a general speed-up"
 
-    Whether packing helps depends on where your input pipeline is actually blocked. Measured on a 32-vCPU machine with an NVMe-attached persistent disk, on COCO 2017, throughput was the same either way — between 0.92x and 1.03x across six configurations. Measurements identified the worker-to-main batch transfer as the ceiling, not decode/augmentation or file access: `iowait` stayed under 1%, and raw reads on the same disk sustained roughly 5.5x the images per second the loader consumed. Packing pays off where per-file access genuinely is the constraint — network filesystems, object-store mounts, directories with millions of small files. What it improves regardless is construction.
+    Whether packing helps depends on where your input pipeline is actually blocked.
+
+    Measured on a 32-vCPU machine with an NVMe-attached persistent disk, on COCO 2017, throughput was the same either way — between 0.92x and 1.03x across six configurations. Measurements identified the worker-to-main batch transfer as the ceiling, not decode/augmentation or file access: `iowait` stayed under 1%, and raw reads on the same disk sustained roughly 5.5x the images per second the loader consumed.
+
+    Packing pays off where per-file access genuinely is the constraint — network filesystems, object-store mounts, directories with millions of small files. What it improves regardless is construction.
 
 ### What it does change, everywhere
 
@@ -441,7 +462,9 @@ coco-shards/
 
 The hex segment in a shard name is a generation token derived from the packed contents. It lets a re-pack write its shards alongside the ones the published index still points at, so the index swap is the only moment the pack changes; because it is derived from the contents rather than random, re-packing unchanged data reproduces the same names instead of churning the directory.
 
-Repacking is an offline operation: stop every reader and other packer for that split before starting. Publication swaps the index after all new shards exist, then removes the old generation. The packer finds the old generation through the previous index, so when that index cannot be read or fails the current release's checks, it logs a warning and leaves those shards on disk for you to delete. A running dataset retains its old index and can fail with `FileNotFoundError` after that cleanup. Atomic index publication does not make live repacking safe; construct new datasets/loaders after repacking completes.
+!!! warning "Repacking a split"
+
+    Repacking is an offline operation: stop every reader and other packer for that split before starting. Publication swaps the index after all new shards exist, then removes the old generation. The packer finds the old generation through the previous index, so when that index cannot be read or fails the current release's checks, it logs a warning and leaves those shards on disk for you to delete. A running dataset retains its old index and can fail with `FileNotFoundError` after that cleanup. Atomic index publication does not make live repacking safe; construct new datasets/loaders after repacking completes.
 
 Image bytes are copied verbatim — no re-encode — so a packed split decodes to exactly the same pixels as the directory it came from. A `.json` member next to each image carries that image's `image_id`, `file_name` and annotation list, segmentation polygons included.
 
@@ -469,15 +492,26 @@ model.train(
 
 Install the reader and the training dependencies with `pip install "rfdetr[train,data]"`; `rfdetr[data]` alone has no training loop.
 
-`num_classes` auto-detects from `train-index.json` when not set on the model, the same as the other formats — under `raw`, that is the **highest `id` in `categories`, plus one** (COCO's own ids run 1-90 with gaps for its 80 categories, so `len(categories)` undercounts it — the same `max_obj_id + 1` convention `dataset_file="coco"` uses); under `remap`, it is simply the number of categories left after grouping nodes are dropped. Class *names* are read from the same index, indexed by the same labels the loader emits, so checkpoints and `predict()` label output are unaffected. Pass `num_classes` explicitly to override auto-detection, e.g. to keep a pretrained head's width.
+`num_classes` auto-detects from `train-index.json` when not set on the model, the same as the other formats:
+
+- Under `raw`, that is the **highest `id` in `categories`, plus one** (COCO's own ids run 1-90 with gaps for its 80 categories, so `len(categories)` undercounts it — the same `max_obj_id + 1` convention `dataset_file="coco"` uses).
+- Under `remap`, it is simply the number of categories left after grouping nodes are dropped.
+
+Class *names* are read from the same index, indexed by the same labels the loader emits, so checkpoints and `predict()` label output are unaffected. Pass `num_classes` explicitly to override auto-detection, e.g. to keep a pretrained head's width.
 
 ### How an epoch is sized
 
-**Training.** Each rank gets the same number of full batches. With an index that records per-shard sample counts (`samples_per_shard`), workers read disjoint ranges of images, so two workers can share one training tar without repeating any images. If a rank needs five batches, two workers read three batches and two batches respectively. Changing `num_workers` does not change how many images or optimizer steps fit in an epoch. An index without those counts is sized differently, see [Existing packs](#existing-packs).
+**Training.** Each rank gets the same number of full batches. With an index that records per-shard sample counts (`samples_per_shard`), workers read disjoint ranges of images, so two workers can share one training tar without repeating any images. If a rank needs five batches, two workers read three batches and two batches respectively.
+
+Changing `num_workers` does not change how many images or optimizer steps fit in an epoch. An index without those counts is sized differently, see [Existing packs](#existing-packs).
 
 One global optimizer step consumes `world_size × batch_size × grad_accum_steps` images. The loader drops only the remainder that cannot fill that step. For example, 43 images on two ranks with batch size 2 and accumulation 2 give 40 distinct images per epoch: ten batches and five optimizer steps on each rank. Fewer than eight images cannot fill one step with those settings. Reduce the batch size, accumulation or number of ranks in that case.
 
-**Validation and test.** Workers still drain whole shards once, with no padding or cropping of the split. Pack at least one evaluation shard per rank. An uneven distribution can give ranks different numbers of evaluation batches, and a rank that reaches epoch-end synchronization before the busiest one can wait there indefinitely. To reduce the imbalance, re-pack with a smaller `--max-shard-mb` and aim for a shard count that is a multiple of the number of ranks. These loaders report no length, so their progress bar shows no total.
+**Validation and test.** Workers still drain whole shards once, with no padding or cropping of the split. Pack at least one evaluation shard per rank.
+
+An uneven distribution can give ranks different numbers of evaluation batches, and a rank that reaches epoch-end synchronization before the busiest one can wait there indefinitely. To reduce the imbalance, re-pack with a smaller `--max-shard-mb` and aim for a shard count that is a multiple of the number of ranks.
+
+These loaders report no length, so their progress bar shows no total.
 
 The test stage uses a packed `test` split when the directory has one, and falls back to `val` with a log line when it does not — a shard directory only has a split someone packed deliberately.
 
@@ -485,11 +519,19 @@ The test stage uses a packed `test` split when the directory has one, and falls 
 
 Training uses the `samples_per_shard` counts in the index. Older packs with counts need no conversion. New packs also store occasional byte offsets so a worker starting partway through a tar can seek near its first image. Without offsets the worker reads past the prefix before yielding its range.
 
-An index without per-shard counts still uses whole shards for training. That path needs at least one shard per rank and worker, and can repeat images from shorter shards. When the shards do not divide evenly among all rank and worker pairs, the loader measures how many fewer shards than average the smallest worker gets: above 5% it logs a warning, and above 30% it refuses to build the training loader. The worker count also changes the epoch size here, because each worker's quota is rounded down to whole batches on its own. Re-pack that split to use sample ranges.
+An index without per-shard counts still uses whole shards for training. That path needs at least one shard per rank and worker, and can repeat images from shorter shards.
+
+When the shards do not divide evenly among all rank and worker pairs, the loader measures how many fewer shards than average the smallest worker gets: above 5% it logs a warning, and above 30% it refuses to build the training loader.
+
+The worker count also changes the epoch size here, because each worker's quota is rounded down to whole batches on its own. Re-pack that split to use sample ranges.
 
 ### Shuffling
 
-For training from a counted index, every rank derives the same shuffled shard order and starting image from the epoch seed. The start moves even for a single archive, so an incomplete optimizer window does not always exclude the same images. Each worker then shuffles its samples in a reservoir buffer. This is a local shuffle, not the global permutation of a map-style loader. Use the same dataset seed, worker configuration and epoch sequence on all ranks. Changing the worker count can change sample order; restarting from a checkpoint does not guarantee the same order.
+For training from a counted index, every rank derives the same shuffled shard order and starting image from the epoch seed. The start moves even for a single archive, so an incomplete optimizer window does not always exclude the same images.
+
+Each worker then shuffles its samples in a reservoir buffer. This is a local shuffle, not the global permutation of a map-style loader.
+
+Use the same dataset seed, worker configuration and epoch sequence on all ranks. Changing the worker count can change sample order; restarting from a checkpoint does not guarantee the same order.
 
 ### Not covered
 
@@ -519,19 +561,14 @@ model = RFDETRSmall(num_channels=4, pretrain_weights="output/checkpoint_best_tot
 | `3` (default)  | RGB                  | Any image.                                                                                     |
 | `4`            | RGBA                 | A fourth channel in every file, for example a PNG with an alpha channel.                       |
 
-With `num_channels=4` the alpha channel is treated as data, such as depth, infrared or optical flow stored next to RGB. A missing fourth channel stops training. The error identifies the file for loose images or the sample key and shard URL for WebDataset. A transparency colour key counts as a fourth channel only for palette images.
-
-For loose TIFF files, tag data planes `ExtraSamples=2` because the reader un-premultiplies associated alpha (`ExtraSamples=1`). The WebDataset packer accepts only `.jpg`, `.jpeg`, `.png`, `.webp` and `.bmp`, so use PNG with an alpha channel for four-channel shards.
-
-Other channel counts are not supported by the dataset loaders and are refused when the dataset is built. A `num_channels` other than 3 works only with DINOv2 encoders, so the PE-based Plus models Atto, Femto and Pico raise a `ValueError`.
-
-Unsigned 16-bit grayscale images in Pillow modes `I;16`, `I;16L`, and `I;16B`, including 16-bit grayscale PNGs, are reduced to 8 bits by integer division by 257 before grayscale or RGB conversion. Single-channel datasets still reject 32-bit integer (`I`) and floating-point (`F`) images.
-
-An RGB checkpoint initializes the fourth channel from the pretrained RGB filters. A four-channel checkpoint restores the saved filters and requires `num_channels=4`. Training and `predict()` normalize the fourth channel with the red mean and standard deviation.
-
-With `freeze_encoder=True` or `backbone_lora=True`, RF-DETR freezes the patch embedding and warns that its filters will not be trained. The fourth-channel filters keep their RGB-derived or saved values. Without either option, layer-wise decay gives the patch embedding the lowest learning rate, about 2% of `lr_encoder` with the default `lr_vit_layer_decay=0.8` and `lr_component_decay=0.7`.
-
-Color augmentations that need RGB input, such as `HueSaturationValue`, `ColorJitter` and `ToGray`, do not accept four-channel images. Geometric augmentations work. Pixel augmentations that accept any channel count, such as `RandomBrightnessContrast`, change the fourth channel as well. An Albumentations transform that changes the channel count now raises an error instead of silently continuing. `predict()` reads image files and PIL images for the same three channel counts, and a four-channel model refuses an image without a fourth channel there too. Video, camera and screen sources supply RGB frames only, so pass four-channel frames as arrays or tensors.
+- **Alpha as data:** With `num_channels=4` the alpha channel is treated as data, such as depth, infrared or optical flow stored next to RGB. A missing fourth channel stops training. The error identifies the file for loose images or the sample key and shard URL for WebDataset. A transparency colour key counts as a fourth channel only for palette images.
+- **File formats:** For loose TIFF files, tag data planes `ExtraSamples=2` because the reader un-premultiplies associated alpha (`ExtraSamples=1`). The WebDataset packer accepts only `.jpg`, `.jpeg`, `.png`, `.webp` and `.bmp`, so use PNG with an alpha channel for four-channel shards.
+- **Channel counts and encoders:** Other channel counts are not supported by the dataset loaders and are refused when the dataset is built. A `num_channels` other than 3 works only with DINOv2 encoders, so the PE-based Plus models Atto, Femto and Pico raise a `ValueError`.
+- **Bit depth:** Unsigned 16-bit grayscale images in Pillow modes `I;16`, `I;16L`, and `I;16B`, including 16-bit grayscale PNGs, are reduced to 8 bits by integer division by 257 before grayscale or RGB conversion. Single-channel datasets still reject 32-bit integer (`I`) and floating-point (`F`) images.
+- **Checkpoints and normalization:** An RGB checkpoint initializes the fourth channel from the pretrained RGB filters. A four-channel checkpoint restores the saved filters and requires `num_channels=4`. Training and `predict()` normalize the fourth channel with the red mean and standard deviation.
+- **Frozen patch embedding:** With `freeze_encoder=True` or `backbone_lora=True`, RF-DETR freezes the patch embedding and warns that its filters will not be trained. The fourth-channel filters keep their RGB-derived or saved values. Without either option, layer-wise decay gives the patch embedding the lowest learning rate, about 2% of `lr_encoder` with the default `lr_vit_layer_decay=0.8` and `lr_component_decay=0.7`.
+- **Augmentations:** Color augmentations that need RGB input, such as `HueSaturationValue`, `ColorJitter` and `ToGray`, do not accept four-channel images. Geometric augmentations work. Pixel augmentations that accept any channel count, such as `RandomBrightnessContrast`, change the fourth channel as well. An Albumentations transform that changes the channel count now raises an error instead of silently continuing.
+- **Prediction sources:** `predict()` reads image files and PIL images for the same three channel counts, and a four-channel model refuses an image without a fourth channel there too. Video, camera and screen sources supply RGB frames only, so pass four-channel frames as arrays or tensors.
 
 ---
 

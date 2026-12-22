@@ -28,7 +28,9 @@ With `trt_metadata=True`, a TensorRT export replaces `<engine>.json` only when i
 
 ### Test-time augmentation fusion needs `supervision>=0.34.0`
 
-`rfdetr` now requires `supervision>=0.34.0`, up from 0.29.0. That release needs `pyDeprecate>=0.14`. If another package pins either one lower, upgrade it together with `rfdetr` when it has a release that accepts these versions. `inference` 1.10.1 and its `inference-cpu`, `inference-gpu` and `inference-core` packages require `supervision<0.31.0`, so they cannot be installed in the same environment as this release. Keep the two in separate environments, or stay on `rfdetr` 1.13.x until an `inference` release accepts `supervision` 0.34.
+`rfdetr` now requires `supervision>=0.34.0`, up from 0.29.0. That release needs `pyDeprecate>=0.14`. If another package pins either one lower, upgrade it together with `rfdetr` when it has a release that accepts these versions.
+
+`inference` 1.10.1 and its `inference-cpu`, `inference-gpu` and `inference-core` packages require `supervision<0.31.0`, so they cannot be installed in the same environment as this release. Keep the two in separate environments, or stay on `rfdetr` 1.13.x until an `inference` release accepts `supervision` 0.34.
 
 Test-time augmentation, `RFDETRInference.predict(..., tta=TTAConfig(...))`, now fuses the views with `supervision`'s Weighted Box Fusion. Prediction without `tta` does not use it.
 
@@ -92,9 +94,15 @@ config = WindowedDinov2WithRegistersConfig(hidden_act=torch.nn.functional.relu)
 
 #### Photos with an orientation tag are read upright
 
-Training, validation, `predict()` on a path or URL, INT8 calibration, the export sample image and the export benchmark and COCO scoring helpers now turn a tagged photo upright, as image viewers and annotation tools show it. A PIL image passed to `predict()` keeps the caller's pixel order. Untagged 8-bit images decode as before. Unsigned 16-bit grayscale images, including untagged PNGs, now scale to 8 bits by integer division by 257. Previously, values above 255 clipped to white. Predictions can change. If you used these images for INT8 calibration, recalibrate and re-export the model.
+Training, validation, `predict()` on a path or URL, INT8 calibration, the export sample image and the export benchmark and COCO scoring helpers now turn a tagged photo upright, as image viewers and annotation tools show it.
 
-Nothing changes for labels drawn on the upright photo. Labels drawn on the stored pixels of a tagged photo, such as pseudo-labels saved from `predict()` on a file path in 1.12, no longer line up. Regenerate them on the upright photos, or strip the orientation metadata from those files. WebDataset shards store copies of the image bytes and annotation sidecars. After regenerating labels or stripping orientation metadata, repack the affected splits. The COCO and WebDataset readers warn once per dataset object when the boxes of a quarter-turned photo fit only its stored frame.
+A PIL image passed to `predict()` keeps the caller's pixel order. Untagged 8-bit images decode as before.
+
+Unsigned 16-bit grayscale images, including untagged PNGs, now scale to 8 bits by integer division by 257. Previously, values above 255 clipped to white. Predictions can change. If you used these images for INT8 calibration, recalibrate and re-export the model.
+
+Nothing changes for labels drawn on the upright photo. Labels drawn on the stored pixels of a tagged photo, such as pseudo-labels saved from `predict()` on a file path in 1.12, no longer line up. Regenerate them on the upright photos, or strip the orientation metadata from those files.
+
+WebDataset shards store copies of the image bytes and annotation sidecars. After regenerating labels or stripping orientation metadata, repack the affected splits. The COCO and WebDataset readers warn once per dataset object when the boxes of a quarter-turned photo fit only its stored frame.
 
 A file with corrupt EXIF can now raise Pillow's `Possibly corrupt EXIF data` `UserWarning`.
 
@@ -171,7 +179,12 @@ If you catch `SyntaxError` or `ValueError` around training for these files, catc
 
 #### ONNX Runtime on the CPU uses every logical core
 
-`RFDETRInference` on an ONNX file with ONNX Runtime's CPU provider used to leave the size of the intra-op thread pool to ONNX Runtime, which uses the physical cores. When `runtime_options` sets no `num_threads`, the pool is now sized to the logical cores. Where Python can read the process's CPU affinity (`os.sched_getaffinity`, as on Linux), that is the cores the process may run on, so cores removed by `taskset` or a container CPU set are left out. Elsewhere, such as on Windows and macOS, it is every logical core of the machine, even when the process is restricted to fewer. The CUDA provider keeps ONNX Runtime's own default.
+`RFDETRInference` on an ONNX file with ONNX Runtime's CPU provider used to leave the size of the intra-op thread pool to ONNX Runtime, which uses the physical cores. When `runtime_options` sets no `num_threads`, the pool is now sized to the logical cores:
+
+- Where Python can read the process's CPU affinity (`os.sched_getaffinity`, as on Linux), that is the cores the process may run on, so cores removed by `taskset` or a container CPU set are left out.
+- Elsewhere, such as on Windows and macOS, it is every logical core of the machine, even when the process is restricted to fewer.
+
+The CUDA provider keeps ONNX Runtime's own default.
 
 To cap the pool, for example to keep the previous size or to leave cores for other work in the process, pass the thread count:
 
@@ -199,9 +212,13 @@ Building a model with a larger `num_queries` than its checkpoint was trained wit
 
 #### Checkpoints without a query layout refuse custom query settings
 
-Some checkpoints record neither `num_queries` nor `group_detr`, such as a `last.ckpt` written by RF-DETR 1.11.0 and earlier. 1.12 loaded such a file as `pretrain_weights` with any query settings that needed no more query rows than it held, by keeping the first rows. RF-DETR 1.13.0 and 1.13.1 raise a `ValueError` when `num_queries` or `group_detr` differs from the model's default, or when the file holds fewer query rows than the model needs. Published RF-DETR weight files that pass their checksum are not affected.
+Some checkpoints record neither `num_queries` nor `group_detr`, such as a `last.ckpt` written by RF-DETR 1.11.0 and earlier.
 
-Releases after 1.13.1 also load such a file when `num_queries` × `group_detr` equals the number of query rows it holds, and take the split you pass as given.
+- 1.12 loaded such a file as `pretrain_weights` with any query settings that needed no more query rows than it held, by keeping the first rows.
+- RF-DETR 1.13.0 and 1.13.1 raise a `ValueError` when `num_queries` or `group_detr` differs from the model's default, or when the file holds fewer query rows than the model needs.
+- Releases after 1.13.1 also load such a file when `num_queries` × `group_detr` equals the number of query rows it holds, and take the split you pass as given.
+
+Published RF-DETR weight files that pass their checksum are not affected.
 
 If your file is refused, use one of these:
 
@@ -349,7 +366,15 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
     detections = predictor.predict("image.jpg")
     ```
 
-    The defaults are batch size 1 and float32, compiled with TorchScript, captured as a CUDA graph on CUDA, or compiled with inductor on Apple Silicon (MPS) when the installed PyTorch has its MPS code generator; pass `compile_backend="torchscript"` on either to keep TorchScript alone. Pass `compile=False` for eager CPU inference. The removed `inplace` keyword is rejected. Each predictor owns one copy of the current base weights; deleting it releases its runtime when no other references remain. The legacy `remove_optimized_model()` and `is_optimized_inplace` APIs remain for legacy model state and do not manage predictor lifetime. Direct `RFDETRInference(live_model)` construction still borrows the live model; checkpoint and export paths keep their existing owned loading behavior.
+    The defaults are batch size 1 and float32. The predictor is:
+
+    - compiled with TorchScript,
+    - captured as a CUDA graph on CUDA,
+    - or compiled with inductor on Apple Silicon (MPS) when the installed PyTorch has its MPS code generator.
+
+    Pass `compile_backend="torchscript"` on either to keep TorchScript alone. Pass `compile=False` for eager CPU inference. The removed `inplace` keyword is rejected. Each predictor owns one copy of the current base weights; deleting it releases its runtime when no other references remain.
+
+    The legacy `remove_optimized_model()` and `is_optimized_inplace` APIs remain for legacy model state and do not manage predictor lifetime. Direct `RFDETRInference(live_model)` construction still borrows the live model; checkpoint and export paths keep their existing owned loading behavior.
 
 ### Removed in v1.12
 
@@ -371,7 +396,9 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
 
     `TRTInference` and `OpenVINOInference` are deprecated in v1.12.0 and will be removed in v1.15.0, following the three-minor-release deprecation window. Both legacy classes remain available until v1.15.0 and emit a `FutureWarning` when constructed.
 
-    Use `RFDETRInference` for image inputs and decoded Supervision results. The old TensorRT facade accepts already-preprocessed, normalized NCHW CUDA tensors and returns raw engine output tensors; the old OpenVINO facade accepts an already-preprocessed, normalized, contiguous `float32` NCHW array and returns raw output arrays. `RFDETRInference.predict()` accepts images and returns `supervision.Detections` for detection or segmentation models, or `supervision.KeyPoints` for keypoint models.
+    Use `RFDETRInference` for image inputs and decoded Supervision results. The old TensorRT facade accepts already-preprocessed, normalized NCHW CUDA tensors and returns raw engine output tensors; the old OpenVINO facade accepts an already-preprocessed, normalized, contiguous `float32` NCHW array and returns raw output arrays.
+
+    `RFDETRInference.predict()` accepts images and returns `supervision.Detections` for detection or segmentation models, or `supervision.KeyPoints` for keypoint models.
 
     The example assumes the engine has a `.rfdetr.json` sidecar. For an older engine without one, pass its inference metadata via `metadata=` or re-export from the checkpoint. Otherwise `RFDETRInference` raises `ValueError`.
 
@@ -389,7 +416,9 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
     | `TRTInference(engine_path, cuda_graph=True)`     | `RFDETRInference(engine_path, runtime_options={"cuda_graph": True}).predict(image)` | `cuda_graph`, `engine_host_code_allowed`, `verbose` |
     | `OpenVINOInference(model_path, cache_dir=cache)` | `RFDETRInference(model_path, runtime_options={"cache_dir": cache}).predict(image)`  | `cache_dir`, `inference_precision`, `config`        |
 
-    Pass the runtime choice through `RFDETRInference`'s `device` keyword. TensorRT's former `sync_mode` flag has no `runtime_options` key because the shared TensorRT adapter uses `execute_v2` by default. For example, `OpenVINOInference(model_path, cache_dir=cache)` becomes `RFDETRInference(model_path, runtime_options={"cache_dir": cache})`. The shared API handles preprocessing and postprocessing; use the format-specific session interfaces only when a raw-runtime benchmark or numerical check requires raw tensors.
+    Pass the runtime choice through `RFDETRInference`'s `device` keyword. TensorRT's former `sync_mode` flag has no `runtime_options` key because the shared TensorRT adapter uses `execute_v2` by default. For example, `OpenVINOInference(model_path, cache_dir=cache)` becomes `RFDETRInference(model_path, runtime_options={"cache_dir": cache})`.
+
+    The shared API handles preprocessing and postprocessing; use the format-specific session interfaces only when a raw-runtime benchmark or numerical check requires raw tensors.
 
 ### Deprecated in v1.12 → Remove in v2.0
 
@@ -437,7 +466,9 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
 
 !!! warning "Breaking: `TrainConfig.multi_scale` is now a three-state enum, `do_random_resize_via_padding` is gone"
 
-    `multi_scale` accepts `MultiScale.OFF` / `PER_BATCH` / `PER_SAMPLE` (or the equivalent strings `"off"` / `"per-batch"` / `"per-sample"`) instead of a plain `bool`; the default is `PER_BATCH`. Booleans still work as input — `True` normalizes to `PER_BATCH` (the old default's behavior), `False` to `OFF` — so an existing `multi_scale=True`/`False` config keeps its behavior unchanged. `do_random_resize_via_padding` is removed: its `True` setting is now `multi_scale="per-sample"`.
+    `multi_scale` accepts `MultiScale.OFF` / `PER_BATCH` / `PER_SAMPLE` (or the equivalent strings `"off"` / `"per-batch"` / `"per-sample"`) instead of a plain `bool`; the default is `PER_BATCH`.
+
+    Booleans still work as input — `True` normalizes to `PER_BATCH` (the old default's behavior), `False` to `OFF` — so an existing `multi_scale=True`/`False` config keeps its behavior unchanged. `do_random_resize_via_padding` is removed: its `True` setting is now `multi_scale="per-sample"`.
 
     ```python
     # Before
@@ -580,7 +611,14 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
 
 !!! warning "Breaking: validation evaluates one model, and `val/mAP_*` follows it"
 
-    Validation now runs **one** forward pass per batch instead of two: through the EMA weights when `use_ema=True` (the default), through the base weights otherwise. `val/mAP_50_95`, `val/mAP_50`, `val/mAP_75`, `val/mAR`, and per-class `val/AP/<class>` therefore report the EMA model on a default run — they used to report the base model — while the matching `val/ema_*` namespace remains available. Previously, the regular checkpoint won when its score matched or exceeded the EMA score. On a default run only EMA is now scored, so `checkpoint_best_total.pth` comes from the EMA checkpoint and no `checkpoint_best_regular.pth` is written.
+    Validation now runs **one** forward pass per batch instead of two:
+
+    - through the EMA weights when `use_ema=True` (the default),
+    - through the base weights otherwise.
+
+    `val/mAP_50_95`, `val/mAP_50`, `val/mAP_75`, `val/mAR`, and per-class `val/AP/<class>` therefore report the EMA model on a default run — they used to report the base model — while the matching `val/ema_*` namespace remains available.
+
+    Previously, the regular checkpoint won when its score matched or exceeded the EMA score. On a default run only EMA is now scored, so `checkpoint_best_total.pth` comes from the EMA checkpoint and no `checkpoint_best_regular.pth` is written.
 
     `val/F1` and `val/loss` (when computed) follow the same single forward, so they now describe the EMA model too — consistent with the mAP under the primary key, but a change of meaning if you monitor `val/loss` with a `ReduceLROnPlateau` scheduler, `ModelCheckpoint`, or early stopping.
 
@@ -600,11 +638,15 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
 
 !!! warning "Breaking: optimizer parameter groups are now merged by hyperparameter"
 
-    `get_param_dict` now builds one parameter group per distinct learning-rate/weight-decay combination instead of one group per parameter (`rfdetr-nano` goes from 465 groups to 28). Layer-wise LR decay and per-parameter weight decay are preserved, and the resulting AdamW steps are bit-identical; checkpoints saved with the old per-parameter layout resume automatically. If you pass an explicit `lr_scheduler` whose `lr_scheduler_kwargs` include a list sized to a specific parameter-group count (e.g. `LambdaLR`'s per-group `lr_lambda`), resize that list to match the new (smaller) group count.
+    `get_param_dict` now builds one parameter group per distinct learning-rate/weight-decay combination instead of one group per parameter (`rfdetr-nano` goes from 465 groups to 28). Layer-wise LR decay and per-parameter weight decay are preserved, and the resulting AdamW steps are bit-identical; checkpoints saved with the old per-parameter layout resume automatically.
+
+    If you pass an explicit `lr_scheduler` whose `lr_scheduler_kwargs` include a list sized to a specific parameter-group count (e.g. `LambdaLR`'s per-group `lr_lambda`), resize that list to match the new (smaller) group count.
 
 !!! warning "Breaking: dataset builders require a complete pipeline-option namespace"
 
-    `build_roboflow_from_coco`, `build_roboflow_from_yolo`, and `build_o365_raw` now raise instead of silently substituting a default when the config namespace passed to them is missing `square_resize_div_64`, `segmentation_head`, `multi_scale`, `expanded_scales`, `do_random_resize_via_padding`, `patch_size`, or `num_windows` (`build_o365_raw` doesn't take `segmentation_head` — detection-only). Calling these with a complete `TrainConfig`/`ModelConfig` (the normal `.train()`/`RFDETRDataModule` path) is unaffected — this only affects callers who assemble a partial config namespace by hand and pass it to these builders directly. Supply every field on that namespace to fix it:
+    `build_roboflow_from_coco`, `build_roboflow_from_yolo`, and `build_o365_raw` now raise instead of silently substituting a default when the config namespace passed to them is missing `square_resize_div_64`, `segmentation_head`, `multi_scale`, `expanded_scales`, `do_random_resize_via_padding`, `patch_size`, or `num_windows` (`build_o365_raw` doesn't take `segmentation_head` — detection-only).
+
+    Calling these with a complete `TrainConfig`/`ModelConfig` (the normal `.train()`/`RFDETRDataModule` path) is unaffected — this only affects callers who assemble a partial config namespace by hand and pass it to these builders directly. Supply every field on that namespace to fix it:
 
     ```python
     # Before — missing fields silently fell back to (sometimes wrong) defaults

@@ -16,7 +16,11 @@ RF-DETR ships COCO-pretrained checkpoints for object detection, instance segment
 | Instance segmentation | `RFDETRSegNano` to `RFDETRSeg2XLarge` (6 sizes) | 80 COCO classes     | [Segmentation checkpoints](inference/segmentation.md#pre-trained-checkpoints) |
 | Keypoint detection    | `RFDETRKeypointPreview`                         | 17 person keypoints | [Keypoint checkpoint](inference/keypoints.md#pre-trained-checkpoints)         |
 
-`RFDETRSmall` is a good default for detection. Larger sizes are more accurate and slower; compare them on the [Benchmarks](benchmarks.md) page. Use the [COCO accuracy cookbook](../../cookbooks/coco-accuracy/) to reproduce the COCO accuracy of every checkpoint on your own hardware. Atto, Femto, Pico, XLarge and 2XLarge detection require the Plus extension. Atto, Femto and Pico need version 1.2.0 or later. Install with `pip install "rfdetr[plus]" "rfdetr_plus>=1.2.0"`.
+`RFDETRSmall` is a good default for detection. Larger sizes are more accurate and slower; compare them on the [Benchmarks](benchmarks.md) page.
+
+Use the [COCO accuracy cookbook](../../cookbooks/coco-accuracy/) to reproduce the COCO accuracy of every checkpoint on your own hardware.
+
+Atto, Femto, Pico, XLarge and 2XLarge detection require the Plus extension. Atto, Femto and Pico need version 1.2.0 or later. Install with `pip install "rfdetr[plus]" "rfdetr_plus>=1.2.0"`.
 
 ## Run on an image
 
@@ -34,7 +38,13 @@ annotated_image = sv.LabelAnnotator().annotate(annotated_image, detections, labe
 sv.plot_image(annotated_image)
 ```
 
-`predict()` accepts RGB PIL images and NumPy arrays. It accepts normalized CHW tensors and normalized BCHW tensor batches. It also accepts image paths, HTTP image URLs, `pathlib.Path` objects, and `os.PathLike` objects. An extensionless HTTP URL is treated as an image URL.
+`predict()` accepts:
+
+- RGB PIL images and NumPy arrays
+- normalized CHW tensors and normalized BCHW tensor batches
+- image paths, HTTP image URLs, `pathlib.Path` objects, and `os.PathLike` objects
+
+An extensionless HTTP URL is treated as an image URL.
 
 One image returns one `sv.Detections` or `sv.KeyPoints` object. An iterable of images, such as a list, tuple, or generator, returns a list of results from one batched forward pass. A BCHW tensor returns one result per image.
 

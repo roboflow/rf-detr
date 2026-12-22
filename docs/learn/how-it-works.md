@@ -139,7 +139,9 @@ Training is where the "one answer per object" behavior comes from. Suppose a tra
 
 ![A cost matrix scores every pair of predicted query and ground-truth object. The Hungarian algorithm picks the cheapest assignment in which each object gets exactly one query. Query 3 is close to object A but loses to query 2, so it is trained to predict no object.](../assets/how-it-works/matching.svg){ loading=lazy }
 
-RF-DETR builds a cost for every (query, object) pair from three terms: how wrong the class is, the L1 distance between the boxes, and their generalized IoU (GIoU). The Hungarian algorithm finds the cheapest one-to-one assignment. Each object gets one query unless there are more objects than queries in the group, in which case the surplus objects go unmatched. Matched queries are trained toward their object. All other queries are trained toward ∅.
+RF-DETR builds a cost for every (query, object) pair from three terms: how wrong the class is, the L1 distance between the boxes, and their generalized IoU (GIoU).
+
+The Hungarian algorithm finds the cheapest one-to-one assignment. Each object gets one query unless there are more objects than queries in the group, in which case the surplus objects go unmatched. Matched queries are trained toward their object. All other queries are trained toward ∅.
 
 Look at query 3 in the picture. It is a good guess for object A, but query 2 is a better one. So query 3 is told "no object." That is the mechanism that suppresses duplicates: the network is penalized for them during training, so it learns not to produce them. Nothing enforces this at inference, so it is a learned tendency, not a guarantee.
 
@@ -177,7 +179,11 @@ Masks enter training in two places:
 - **Matching.** The cost of a (query, object) pair gains two mask terms next to the class, L1 and GIoU terms: a binary cross-entropy between the predicted and the true mask, and a Dice cost. A query whose box looks right but whose mask covers the wrong pixels becomes a worse match.
 - **The loss.** Each matched query is trained with the same two terms. Binary cross-entropy scores every pixel on its own. Dice scores the overlap of the whole shape, so a small object with few pixels still counts.
 
-Comparing every pixel of every mask with its target would be expensive, so training compares them at sampled points, an idea from [PointRend](https://arxiv.org/abs/1912.08193). For matching, the head samples shared pixel features before evaluating each query's dot product. For the loss, it first builds dense logits for matched queries and then evaluates sampled points from those logits. By default, the loss samples about one point per 16 mask pixels, with at least as many points as the mask has rows. Three quarters of the points go where the prediction is least certain, usually along object boundaries; the rest are spread at random.
+Comparing every pixel of every mask with its target would be expensive, so training compares them at sampled points, an idea from [PointRend](https://arxiv.org/abs/1912.08193).
+
+For matching, the head samples shared pixel features before evaluating each query's dot product. For the loss, it first builds dense logits for matched queries and then evaluates sampled points from those logits.
+
+By default, the loss samples about one point per 16 mask pixels, with at least as many points as the mask has rows. Three quarters of the points go where the prediction is least certain, usually along object boundaries; the rest are spread at random.
 
 As with boxes, every decoder layer gets its own mask, and each one is supervised directly.
 
@@ -212,7 +218,9 @@ RF-DETR Keypoint keeps the backbone, the projector, the object queries, the matc
 
 ### A team of queries for every object
 
-Each object query is joined by one keypoint query per keypoint type, so 17 for a COCO person. They start from 17 learned vectors shared by every object, and each object query scales and shifts them for its own object. That adjustment starts switched off, so early in training the keypoint queries are plain learned "nose", "left eye", "right eye" vectors. A learned position embedding per keypoint type keeps the left wrist apart from the right wrist even where the image looks symmetric.
+Each object query is joined by one keypoint query per keypoint type, so 17 for a COCO person. They start from 17 learned vectors shared by every object, and each object query scales and shifts them for its own object. That adjustment starts switched off, so early in training the keypoint queries are plain learned "nose", "left eye", "right eye" vectors.
+
+A learned position embedding per keypoint type keeps the left wrist apart from the right wrist even where the image looks symmetric.
 
 In every decoder layer, once the object query has done its own self-attention, cross-attention and feed-forward steps from Step 5, the keypoint queries take three steps of their own:
 
@@ -248,13 +256,17 @@ The matching cost of a (query, object) pair keeps the class, L1 and GIoU terms a
 - **Binary cross-entropy on findable** and **on visible**, against the dataset's visibility flags.
 - **Gaussian negative log-likelihood** of the true location under the predicted ellipse.
 
-The last term is how the model learns its uncertainty without labels. A tight ellipse around the right spot is cheap. A tight ellipse around the wrong spot is very expensive. Widening the ellipse reduces the penalty for a location error, but increases a separate penalty for being vague; the total still depends on how far the prediction is from the true point. Over many images, the cheapest strategy is to draw tight ellipses where the model is reliably right and wide ones where it tends to miss.
+The last term is how the model learns its uncertainty without labels.
+
+A tight ellipse around the right spot is cheap. A tight ellipse around the wrong spot is very expensive. Widening the ellipse reduces the penalty for a location error, but increases a separate penalty for being vague; the total still depends on how far the prediction is from the true point. Over many images, the cheapest strategy is to draw tight ellipses where the model is reliably right and wide ones where it tends to miss.
 
 Points that were not labeled (visibility flag 0) still train findable and visible, as points that cannot be found, but they do not train location or uncertainty. As with boxes and masks, the keypoints of every decoder layer are supervised directly.
 
 ### Reading the keypoints
 
-At inference, the object score goes through one extra step before your threshold sees it: it is combined with the keypoint uncertainty. RF-DETR averages the size of the object's ellipses, weighting each by its findable probability so that a point that is probably not there counts less. For the same initial score, wider ellipses give a lower final score. With the default strength of 0.2, a score `s` and a mean ellipse size `T` become `s · T^-0.2 / (1 + s · T^-0.2)`, which stays below 1.
+At inference, the object score goes through one extra step before your threshold sees it: it is combined with the keypoint uncertainty. RF-DETR averages the size of the object's ellipses, weighting each by its findable probability so that a point that is probably not there counts less.
+
+For the same initial score, wider ellipses give a lower final score. With the default strength of 0.2, a score `s` and a mean ellipse size `T` become `s · T^-0.2 / (1 + s · T^-0.2)`, which stays below 1.
 
 That transformation puts keypoint scores on a different scale from detection scores, so choose the threshold for a keypoint model separately. To turn the fusion off and get the plain object score, pass `postprocess_trace_alpha=0.0` when you create the model.
 
@@ -270,7 +282,9 @@ key_points.data["covariance"]  # (N, 17, 2, 2) per unit of normalized box area
 
 For an error covariance in pixel coordinates, multiply each matrix by the person's box area divided by the image area.
 
-Keypoint accuracy is measured with object keypoint similarity (OKS), the keypoint counterpart of box IoU: each predicted point scores by a Gaussian of its distance to the true point, scaled by the object's size and by a per-keypoint tolerance, since an eye must be placed more precisely than a hip. On COCO val2017 person keypoints, the preview model scores 71.8 AP50:95 at 9.7 ms on an NVIDIA T4 (TensorRT FP16, batch size 1); see [Keypoints Inference](inference/keypoints.md) for the comparison with YOLO pose models.
+Keypoint accuracy is measured with object keypoint similarity (OKS), the keypoint counterpart of box IoU: each predicted point scores by a Gaussian of its distance to the true point, scaled by the object's size and by a per-keypoint tolerance, since an eye must be placed more precisely than a hip.
+
+On COCO val2017 person keypoints, the preview model scores 71.8 AP50:95 at 9.7 ms on an NVIDIA T4 (TensorRT FP16, batch size 1); see [Keypoints Inference](inference/keypoints.md) for the comparison with YOLO pose models.
 
 The keypoint model uses 12 pixel patches like the segmentation models, at a larger resolution:
 
@@ -284,7 +298,11 @@ Most detector families are trained once per size. In the RF-DETR paper, the Nano
 
 ![Five architecture knobs (patch size, resolution, number of attention windows, decoder layers and queries) are sampled at random during a single training run, and every setting can then be evaluated without retraining. The N, S, M and L points on the accuracy-latency curve come from the benchmark table; the grey dots are illustrative, not measured.](../assets/how-it-works/nas.svg){ loading=lazy }
 
-Five architecture knobs are varied: patch size, input resolution, number of attention windows, number of decoder layers, and number of queries. In the paper's words, "at every training iteration, we uniformly sample a random model configuration and perform a gradient update." The same weights therefore learn to work at every setting. After training, each configuration is evaluated on a validation set without any fine-tuning, and the best ones form a continuous accuracy–latency curve. In the paper, the Nano, Small, Medium, and Large sizes are points on that curve; as the table in Step 1 shows, they differ mainly in resolution and decoder depth. The grey dots in the chart are illustrative, not measured: they only suggest the other settings of the same weights.
+Five architecture knobs are varied: patch size, input resolution, number of attention windows, number of decoder layers, and number of queries. In the paper's words, "at every training iteration, we uniformly sample a random model configuration and perform a gradient update." The same weights therefore learn to work at every setting.
+
+After training, each configuration is evaluated on a validation set without any fine-tuning, and the best ones form a continuous accuracy–latency curve.
+
+In the paper, the Nano, Small, Medium, and Large sizes are points on that curve; as the table in Step 1 shows, they differ mainly in resolution and decoder depth. The grey dots in the chart are illustrative, not measured: they only suggest the other settings of the same weights.
 
 You can run the same search on your own dataset on the [Roboflow platform](https://roboflow.com/).
 
@@ -303,9 +321,14 @@ You can run the same search on your own dataset on the [Roboflow platform](https
 What this buys you in practice, from the [Benchmarks](benchmarks.md) page (COCO val2017, NVIDIA T4, TensorRT FP16, batch size 1):
 
 - **Accuracy at lower latency.** At 4.4 ms, RF-DETR-M scores 54.7 AP50:95 and YOLO26-M scores 52.5; YOLO26-L needs 5.7 ms to reach 54.1. At the top end, RF-DETR-L reaches 56.5 at 6.8 ms, while YOLO26-X reaches 56.9 but needs 9.6 ms and YOLO11-X reaches 50.9 at 10.5 ms.
+
 - **Transfer to new domains.** On RF100-VL, an average over 100 diverse real-world datasets, RF-DETR-L scores 62.2 AP50:95 against 56.5 for YOLO11-L and 59.3 for YOLO26-L. The paper credits the DINOv2 backbone for part of the gain on small datasets, but this table does not isolate it: LW-DETR-L, built on a different backbone, also reaches 61.5.
+
 - **No post-processing to tune or to port.** An exported model needs only a top-k score selection after the forward pass. Compared with the default YOLOv8 and YOLO11 export path, there is no NMS implementation to reproduce in ONNX, TensorRT, CoreML, or any other runtime.
-- **A permissive license.** RF-DETR Nano through Large detection, every segmentation size and Keypoint are Apache 2.0, so you can ship them in a closed-source, commercial product, including self-hosted deployments, without paying a license fee or open-sourcing your code. YOLOv8, YOLO11 and YOLO26 are AGPL-3.0: using them in a commercial product or service, including one users reach over a network, means open-sourcing your application code under AGPL-3.0 or buying a commercial license. Deploying on Roboflow includes that license for every user; commercial self-hosting is an Enterprise add-on ([details](https://roboflow.com/ultralytics)).
+
+- **A permissive license.** RF-DETR Nano through Large detection, every segmentation size and Keypoint are Apache 2.0, so you can ship them in a closed-source, commercial product, including self-hosted deployments, without paying a license fee or open-sourcing your code.
+
+    YOLOv8, YOLO11 and YOLO26 are AGPL-3.0: using them in a commercial product or service, including one users reach over a network, means open-sourcing your application code under AGPL-3.0 or buying a commercial license. Deploying on Roboflow includes that license for every user; commercial self-hosting is an Enterprise add-on ([details](https://roboflow.com/ultralytics)).
 
 The trade-offs are real as well:
 
@@ -332,7 +355,11 @@ The closest relative is **LW-DETR**, which RF-DETR builds on. The paper lists wh
 - **Normalization.** LayerNorm replaces BatchNorm in the projector, so gradient accumulation works on consumer GPUs.
 - **Training recipe.** The paper's recipe limits augmentation to horizontal flips and random crops, and the per-size models come from NAS rather than separate training runs.
 
-**RT-DETR** and **D-FINE** take a different route to real time: a convolutional backbone followed by a dedicated hybrid encoder. RF-DETR instead relies on a large pretrained ViT and has no separate encoder at all. On COCO, RF-DETR-N scores 48.4 AP50:95 against 42.7 for D-FINE-N, but at larger sizes D-FINE is slightly ahead: D-FINE-M scores 55.0 against 54.7 for RF-DETR-M, and D-FINE-L scores 57.2 against 56.5 for RF-DETR-L, at 1.0 ms and 0.7 ms more latency. On RF100-VL the two families are closer, with D-FINE-N slightly ahead at the smallest size (58.2 against 57.7) and RF-DETR-L ahead at the large size (62.2 against 61.6). The RF-DETR paper notes that RT-DETR beats D-FINE on RF100-VL AP50, which suggests D-FINE's hyperparameters may be tuned closely to COCO. That is the general lesson of the comparison: COCO alone does not tell you how a detector will behave on your data.
+**RT-DETR** and **D-FINE** take a different route to real time: a convolutional backbone followed by a dedicated hybrid encoder. RF-DETR instead relies on a large pretrained ViT and has no separate encoder at all.
+
+On COCO, RF-DETR-N scores 48.4 AP50:95 against 42.7 for D-FINE-N, but at larger sizes D-FINE is slightly ahead: D-FINE-M scores 55.0 against 54.7 for RF-DETR-M, and D-FINE-L scores 57.2 against 56.5 for RF-DETR-L, at 1.0 ms and 0.7 ms more latency.
+
+On RF100-VL the two families are closer, with D-FINE-N slightly ahead at the smallest size (58.2 against 57.7) and RF-DETR-L ahead at the large size (62.2 against 61.6). The RF-DETR paper notes that RT-DETR beats D-FINE on RF100-VL AP50, which suggests D-FINE's hyperparameters may be tuned closely to COCO. That is the general lesson of the comparison: COCO alone does not tell you how a detector will behave on your data.
 
 ## Where to go next
 

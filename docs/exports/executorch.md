@@ -31,7 +31,11 @@ CI tests the `rfdetr[executorch]` extra on Linux with Python 3.11 and 3.13, and 
 
 The `"xnnpack"` backend targets CPUs on platforms supported by ExecuTorch and runs in fp32. It is the recommended, portable backend and requires only the standard `rfdetr[executorch]` wheel. `backend` has no default — it must always be passed explicitly for `format="executorch"`.
 
-On this backend the export rewrites attention without a mask as two batched matrix multiplications and a softmax, and computes the query, key and value slices of the decoder's packed `in_proj_weight` at export time. XNNPACK then runs the encoder and decoder attention, which `F.scaled_dot_product_attention` and `nn.MultiheadAttention` otherwise split into portable kernels between many small XNNPACK partitions. The outputs are the same to float32 rounding, and the median CPU latency is 33–54% lower (1.5–2.2x faster) in the measurements of the changelog entry for this change (ExecuTorch 1.5.1, 16 threads, Xeon and Apple M4 Max).
+On this backend the export rewrites attention without a mask as two batched matrix multiplications and a softmax, and computes the query, key and value slices of the decoder's packed `in_proj_weight` at export time.
+
+XNNPACK then runs the encoder and decoder attention, which `F.scaled_dot_product_attention` and `nn.MultiheadAttention` otherwise split into portable kernels between many small XNNPACK partitions.
+
+The outputs are the same to float32 rounding, and the median CPU latency is 33–54% lower (1.5–2.2x faster) in the measurements of the changelog entry for this change (ExecuTorch 1.5.1, 16 threads, Xeon and Apple M4 Max).
 
 === "Object Detection"
 
@@ -77,7 +81,11 @@ model.export(format="executorch", backend="coreml")
 
 RF-DETR's graph lowers to a **single** CoreML delegate — no operator is left behind on ExecuTorch's portable CPU kernels — so the `.pte` carries one Core ML model, and the Neural Engine is reachable through it. The compute units are not baked in; the app that loads the `.pte` chooses them, exactly as for a native `.mlpackage`.
 
-Measured on a pretrained `RFDETRNano` (Apple M3 Pro, macOS 27.0.1, COCO val2017, all 5000 images), this delegate scores 48.0 mAP, the same as eager PyTorch and as a native fp16 `.mlpackage`. Both are iOS 15 (specification 6) Core ML programs holding fp16 weights, so the resample ops stay off the Neural Engine in each. The delegate does reach the Neural Engine, but its op split cannot be measured, because `MLComputePlan` needs an `.mlpackage` (see [Native CoreML Export](coreml.md#neural-engine-compute-units-and-the-fallback-boundary)).
+Measured on a pretrained `RFDETRNano` (Apple M3 Pro, macOS 27.0.1, COCO val2017, all 5000 images), this delegate scores 48.0 mAP, the same as eager PyTorch and as a native fp16 `.mlpackage`.
+
+Both are iOS 15 (specification 6) Core ML programs holding fp16 weights, so the resample ops stay off the Neural Engine in each.
+
+The delegate does reach the Neural Engine, but its op split cannot be measured, because `MLComputePlan` needs an `.mlpackage` (see [Native CoreML Export](coreml.md#neural-engine-compute-units-and-the-fallback-boundary)).
 
 !!! note
 
@@ -103,9 +111,17 @@ The `soc` parameter is required for QNN and must be a `QcomChipset` name matchin
 
 ## TensorRT Backend (NVIDIA GPU, fp32)
 
-The `"tensorrt"` backend targets NVIDIA GPUs. Torch-TensorRT builds a TensorRT engine from the `torch.export` graph and stores it in the `.pte`, so there is no ONNX step. For the models we checked (detection Nano to Large, segmentation Nano and the keypoint preview model), TensorRT converts every operator, so the program runs as one TensorRT engine. It takes and returns CPU tensors, like the other backends.
+The `"tensorrt"` backend targets NVIDIA GPUs. Torch-TensorRT builds a TensorRT engine from the `torch.export` graph and stores it in the `.pte`, so there is no ONNX step.
 
-It needs its own extra, on Linux with Python 3.11 to 3.14. It is validated on Linux x86-64; aarch64 is untested. On aarch64 it needs glibc 2.39 or newer, because the Torch-TensorRT 2.15 wheels for that architecture are built for `manylinux_2_39`. It needs an NVIDIA Ampere or newer GPU (compute capability 8.0 or higher): TensorRT 11.4, which Torch-TensorRT 2.15 installs, builds attention with a layer that older GPUs such as the Tesla T4 reject, so `export()` refuses such a GPU before it runs the model. The extra installs Torch-TensorRT and the ExecuTorch release it was built with, which is newer than the one `rfdetr[executorch]` pins, so the two extras cannot share an environment. Use this environment for `backend="tensorrt"`; the other backends are tested with `rfdetr[executorch]`.
+For the models we checked (detection Nano to Large, segmentation Nano and the keypoint preview model), TensorRT converts every operator, so the program runs as one TensorRT engine. It takes and returns CPU tensors, like the other backends.
+
+It needs its own extra, on Linux with Python 3.11 to 3.14.
+
+- It is validated on Linux x86-64; aarch64 is untested.
+- On aarch64 it needs glibc 2.39 or newer, because the Torch-TensorRT 2.15 wheels for that architecture are built for `manylinux_2_39`.
+- It needs an NVIDIA Ampere or newer GPU (compute capability 8.0 or higher): TensorRT 11.4, which Torch-TensorRT 2.15 installs, builds attention with a layer that older GPUs such as the Tesla T4 reject, so `export()` refuses such a GPU before it runs the model.
+
+The extra installs Torch-TensorRT and the ExecuTorch release it was built with, which is newer than the one `rfdetr[executorch]` pins, so the two extras cannot share an environment. Use this environment for `backend="tensorrt"`; the other backends are tested with `rfdetr[executorch]`.
 
 ```bash
 pip install "rfdetr[executorch-tensorrt]"
@@ -121,7 +137,11 @@ model = RFDETRSmall()
 model.export(format="executorch", backend="tensorrt")
 ```
 
-This produces `output/rfdetr-small_tensorrt.pte`. [`RFDETRInference`](#predict-with-rfdetrinference) loads it on the current CUDA device: pass `device="auto"` or `device="cuda"`, or `device="cuda:N"` only when `N` is the current CUDA device (any other index is refused, because the delegate takes no device argument). To run on another GPU, restrict the visible GPUs with `CUDA_VISIBLE_DEVICES` before starting Python. To use the ExecuTorch runtime directly, import the TensorRT delegate first, because it ships outside the `executorch` wheel:
+This produces `output/rfdetr-small_tensorrt.pte`. [`RFDETRInference`](#predict-with-rfdetrinference) loads it on the current CUDA device: pass `device="auto"` or `device="cuda"`, or `device="cuda:N"` only when `N` is the current CUDA device (any other index is refused, because the delegate takes no device argument).
+
+To run on another GPU, restrict the visible GPUs with `CUDA_VISIBLE_DEVICES` before starting Python.
+
+To use the ExecuTorch runtime directly, import the TensorRT delegate first, because it ships outside the `executorch` wheel:
 
 ```python
 import torch_tensorrt_executorch_runtime  # registers the TensorRT delegate
@@ -152,7 +172,11 @@ CoreML backend, `RFDETRSmall` on an Apple M4 Max, 5 warmup + 30 timed runs per r
 | ------- | --------- | --------------- | --------- | ------------- | ------ | ------ | ----------- |
 | CoreML  | fp16      | 23.4            | 58.2      | 56.5          | —      | 49.0   | 91.0 / 76.9 |
 
-The batch 1 `FPS` is left out: the 42.5 img/s it showed cannot be the mean of two runs whose mean latency is 23.4 ms (`FPS` is 1000 divided by the mean latency, and a mean of two such rates cannot fall below the rate of their mean), and the rows were not rerun to find out which of the two was wrong. Each other value is the mean of two runs of the cookbook; `a / b` gives run 1 and run 2 where they differ by more than 5% of their mean. Run on an Apple M4 Max (16-core CPU, 40-core GPU) with macOS 27.2.1, `rfdetr` 1.13.1, PyTorch 2.15.0, coremltools 9.0, coreai-torch 0.4.3, ExecuTorch 1.5.1 and ONNX Runtime 1.22.1, on 2026-12-09 UTC. The first run's median one-minute load was 6.5. The second run reached 9.1, above the preset limit of 8, so the two-run summary describes observations under mixed load.
+The batch 1 `FPS` is left out: the 42.5 img/s it showed cannot be the mean of two runs whose mean latency is 23.4 ms (`FPS` is 1000 divided by the mean latency, and a mean of two such rates cannot fall below the rate of their mean), and the rows were not rerun to find out which of the two was wrong. Each other value is the mean of two runs of the cookbook; `a / b` gives run 1 and run 2 where they differ by more than 5% of their mean.
+
+Run on an Apple M4 Max (16-core CPU, 40-core GPU) with macOS 27.2.1, `rfdetr` 1.13.1, PyTorch 2.15.0, coremltools 9.0, coreai-torch 0.4.3, ExecuTorch 1.5.1 and ONNX Runtime 1.22.1, on 2026-12-09 UTC.
+
+The first run's median one-minute load was 6.5. The second run reached 9.1, above the preset limit of 8, so the two-run summary describes observations under mixed load.
 
 At batch 1 it was within 3% of [native CoreML fp16](coreml.md#measured-latency-on-apple-silicon) (24.0 ms) in both runs, and about twice as slow as native CoreML fp32 (11.0 and 11.7 ms). At batch 8 it was faster than native CoreML fp16 (91.0 and 76.9 img/s against 56.9).
 
@@ -171,11 +195,32 @@ This loads the `.pte` with ExecuTorch and returns the shared Supervision result 
 
 !!! warning "torch/executorch ABI compatibility"
 
-    Loading a `.pte` via `executorch.runtime` (below) requires a `torch` version whose ABI matches the `executorch` wheel you installed — `.pte` **export** itself does not need `executorch.runtime` and is unaffected. Each `executorch` release is compiled against one `torch` minor release: 1.3 against `torch` 2.12, 1.4 against 2.13, 1.5 against 2.14 and 1.6 against 2.15. `pip install "rfdetr[executorch]"` allows `executorch` 1.5 with `torch` 2.14 or 2.15, and RF-DETR validated 1.5.1 with both, so you do not need to downgrade from 2.15. Outside those two versions, a `torch` release newer than the wheel was built for can break `executorch.runtime` with an `undefined symbol` / `dlopen` error at import time, and `executorch` 1.5 next to `torch` 2.12 imports cleanly and then fails every `execute` call with `tensor does not have a device`. In both cases install the matching `torch`, for example `pip install "torch>=2.14,<2.16"` for `executorch` 1.5.
+    Loading a `.pte` via `executorch.runtime` (below) requires a `torch` version whose ABI matches the `executorch` wheel you installed — `.pte` **export** itself does not need `executorch.runtime` and is unaffected.
+
+    Each `executorch` release is compiled against one `torch` minor release:
+
+    | `executorch` | `torch` it is compiled against |
+    | ------------ | ------------------------------ |
+    | 1.3          | 2.12                           |
+    | 1.4          | 2.13                           |
+    | 1.5          | 2.14                           |
+    | 1.6          | 2.15                           |
+
+    `pip install "rfdetr[executorch]"` allows `executorch` 1.5 with `torch` 2.14 or 2.15, and RF-DETR validated 1.5.1 with both, so you do not need to downgrade from 2.15.
+
+    Outside those two versions, a `torch` release newer than the wheel was built for can break `executorch.runtime` with an `undefined symbol` / `dlopen` error at import time.
+
+    Also, `executorch` 1.5 next to `torch` 2.12 imports cleanly and then fails every `execute` call with `tensor does not have a device`.
+
+    In both cases install the matching `torch`, for example `pip install "torch>=2.14,<2.16"` for `executorch` 1.5.
 
 !!! warning "The input tensor must be contiguous"
 
-    The ExecuTorch runtime reads the input buffer as contiguous NCHW and ignores tensor strides. Preprocessing steps that permute axes — `np.transpose`, `Tensor.permute`, torchvision's `ToImage` — return a strided view rather than a copy, and such a view is misread as a scrambled image. Nothing errors: the model runs without error and returns plausible-shaped output, but every detection's score collapses below threshold. Finish preprocessing with `np.ascontiguousarray(...)` (or `Tensor.contiguous()`) before calling `execute`.
+    The ExecuTorch runtime reads the input buffer as contiguous NCHW and ignores tensor strides.
+
+    Preprocessing steps that permute axes — `np.transpose`, `Tensor.permute`, torchvision's `ToImage` — return a strided view rather than a copy, and such a view is misread as a scrambled image. Nothing errors: the model runs without error and returns plausible-shaped output, but every detection's score collapses below threshold.
+
+    Finish preprocessing with `np.ascontiguousarray(...)` (or `Tensor.contiguous()`) before calling `execute`.
 
 ```python
 import torch

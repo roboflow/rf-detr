@@ -92,11 +92,21 @@ model = RFDETRInference(
 
 !!! warning "Execution precision: OpenVINO computes in float32 by default through RF-DETR"
 
-    OpenVINO's CPU plugin picks its own execution precision, whatever precision the IR was stored in, and on hardware with native half-precision support it can compute in f16 or bf16. In f16 RF-DETR's class logits collapse: on an Apple M4 Max, `RFDETRNano` went from 3 detections above 0.5 to none. The same collapse in bf16 on x86 is expected but has not been measured. `RFDETRInference` therefore sets `INFERENCE_PRECISION_HINT` to `"f32"` unless told otherwise (on the NPU it sends no hint, because that plugin does not support f32; an explicit `inference_precision` is always passed through), which keeps the confident logits close to ONNX Runtime's (the CPU cookbook's `parity` check reports the actual drift). OpenVINO's own `EXECUTION_MODE_HINT=ACCURACY` is another way to ask for full precision. Pass `runtime_options={"inference_precision": None}` to keep the device default (faster on hardware that computes natively in reduced precision, at that accuracy cost), or another hint such as `"f16"` to set it explicitly. Further compile properties, such as `{"INFERENCE_NUM_THREADS": 4}`, go in `runtime_options["config"]`. Calling `openvino.Core().compile_model(...)` yourself leaves the device default in place, so pass `{"INFERENCE_PRECISION_HINT": "f32"}` there too.
+    OpenVINO's CPU plugin picks its own execution precision, whatever precision the IR was stored in, and on hardware with native half-precision support it can compute in f16 or bf16.
+
+    In f16 RF-DETR's class logits collapse: on an Apple M4 Max, `RFDETRNano` went from 3 detections above 0.5 to none. The same collapse in bf16 on x86 is expected but has not been measured.
+
+    `RFDETRInference` therefore sets `INFERENCE_PRECISION_HINT` to `"f32"` unless told otherwise (on the NPU it sends no hint, because that plugin does not support f32; an explicit `inference_precision` is always passed through), which keeps the confident logits close to ONNX Runtime's (the CPU cookbook's `parity` check reports the actual drift). OpenVINO's own `EXECUTION_MODE_HINT=ACCURACY` is another way to ask for full precision.
+
+    Pass `runtime_options={"inference_precision": None}` to keep the device default (faster on hardware that computes natively in reduced precision, at that accuracy cost), or another hint such as `"f16"` to set it explicitly. Further compile properties, such as `{"INFERENCE_NUM_THREADS": 4}`, go in `runtime_options["config"]`.
+
+    Calling `openvino.Core().compile_model(...)` yourself leaves the device default in place, so pass `{"INFERENCE_PRECISION_HINT": "f32"}` there too.
 
 !!! tip "Construct once, and use one instance per worker thread"
 
-    Building an `RFDETRInference` for an OpenVINO model compiles it, which is the expensive step — do it once and reuse the instance for every image. Pass `runtime_options={"cache_dir": "<dir>"}` to reuse compiled kernels across process starts as well. Calls through a single instance are serialized by an internal lock, so sharing one instance across threads is safe but not faster; for parallel throughput give each worker thread its own instance.
+    Building an `RFDETRInference` for an OpenVINO model compiles it, which is the expensive step — do it once and reuse the instance for every image. Pass `runtime_options={"cache_dir": "<dir>"}` to reuse compiled kernels across process starts as well.
+
+    Calls through a single instance are serialized by an internal lock, so sharing one instance across threads is safe but not faster; for parallel throughput give each worker thread its own instance.
 
 ## Benchmark OpenVINO Model
 
@@ -154,7 +164,13 @@ On the Colab x86 host of the [measured table below](#measured-latency-on-an-x86-
 
 ## Measured Latency on an x86 CPU
 
-Colab x86-64 host, AMD EPYC 7B12 with 4 physical cores (8 logical), Linux 6.6, `RFDETRSmall`, `rfdetr` 1.13.0.dev0 from the `develop` archive (commit not recorded), PyTorch version not recorded, ONNX Runtime 1.22.1, OpenVINO 2026.4.1, NNCF 3.4.0, run on 2026-11-24, 15 warmup + 50 timed runs per row, from the [CPU cookbook](../../cookbooks/export-cpu/). Every latency is the end-to-end `predict()` call (preprocessing, forward, postprocessing) through `RFDETRInference`; OpenVINO is pinned to the physical-core count. `FPS` is images per second. `mAP@50:95` is a seeded 500-image COCO val2017 subset, scored on the same batch-1 artifact that was timed; the INT8 artifacts were calibrated on 100 other val2017 images held out of that subset. The cookbook exported the INT8 artifacts at batch 1 and timed them only at that batch size.
+Colab x86-64 host, AMD EPYC 7B12 with 4 physical cores (8 logical), Linux 6.6, `RFDETRSmall`, `rfdetr` 1.13.0.dev0 from the `develop` archive (commit not recorded), PyTorch version not recorded, ONNX Runtime 1.22.1, OpenVINO 2026.4.1, NNCF 3.4.0, run on 2026-11-24, 15 warmup + 50 timed runs per row, from the [CPU cookbook](../../cookbooks/export-cpu/).
+
+Every latency is the end-to-end `predict()` call (preprocessing, forward, postprocessing) through `RFDETRInference`; OpenVINO is pinned to the physical-core count. `FPS` is images per second.
+
+`mAP@50:95` is a seeded 500-image COCO val2017 subset, scored on the same batch-1 artifact that was timed; the INT8 artifacts were calibrated on 100 other val2017 images held out of that subset.
+
+The cookbook exported the INT8 artifacts at batch 1 and timed them only at that batch size.
 
 | Runtime | Precision | Quantization | Batch | end2end [ms] | FPS [img/s] | mAP@50:95 [%] | Size [MB] | Memory [MB] |
 | ------- | --------- | ------------ | ----- | ------------ | ----------- | ------------- | --------- | ----------- |
@@ -175,10 +191,17 @@ What the table supports:
 
 ### Every Size on the Run Pages
 
-The [latency cookbook](../../cookbooks/measure-latency/) times OpenVINO FP32 and FP16 for every pretrained size, and INT8 for every size except Atto, Femto and Pico, on a Colab x86 CPU (AMD EPYC 7B12, 8 logical cores, OpenVINO 2026.4.1, NNCF 3.4.0, `rfdetr` 1.13.0.dev0, or 1.13.0 for Atto, Femto and Pico), as the median of 200 images at batch 1 after 50 warm-up calls. Its tables are on the Speed / Latency pages for [detection](../learn/speed/x86-cpu.md#detection), [segmentation](../learn/speed/x86-cpu.md#segmentation) and [keypoints](../learn/speed/x86-cpu.md#keypoints). They use a different protocol from the table above: OpenVINO is asked for all 8 logical cores with hyper-threading enabled, where the table above pins it to the 4 physical cores, and it takes the median over 200 different images where the table above averages 50 calls on one image, so compare numbers only within one set. For `RFDETRSmall` the cookbook measured OpenVINO FP32 at 258.05 ms, against 246.8 ms in the table above. In the cookbook:
+The [latency cookbook](../../cookbooks/measure-latency/) times OpenVINO FP32 and FP16 for every pretrained size, and INT8 for every size except Atto, Femto and Pico, on a Colab x86 CPU (AMD EPYC 7B12, 8 logical cores, OpenVINO 2026.4.1, NNCF 3.4.0, `rfdetr` 1.13.0.dev0, or 1.13.0 for Atto, Femto and Pico), as the median of 200 images at batch 1 after 50 warm-up calls.
+
+Its tables are on the Speed / Latency pages for [detection](../learn/speed/x86-cpu.md#detection), [segmentation](../learn/speed/x86-cpu.md#segmentation) and [keypoints](../learn/speed/x86-cpu.md#keypoints).
+
+They use a different protocol from the table above: OpenVINO is asked for all 8 logical cores with hyper-threading enabled, where the table above pins it to the 4 physical cores, and it takes the median over 200 different images where the table above averages 50 calls on one image, so compare numbers only within one set.
+
+For `RFDETRSmall` the cookbook measured OpenVINO FP32 at 258.05 ms, against 246.8 ms in the table above. In the cookbook:
 
 - OpenVINO is among the fastest configurations for detection Femto to Large and segmentation Small to XLarge. Only on Femto and Pico is no other runtime tied with it.
-- OpenVINO INT8 takes 0.86 to 1.01 times the FP32 time for detection, 0.92 to 1.09 times for segmentation and 0.97 times for keypoints, and FP16, whose IR stores the weights in FP16 and still computes in FP32, takes 0.95 to 1.25 times, 1.00 to 1.04 times and 1.03 times. INT8 speed on a CPU depends on the host, so measure it on yours.
+- OpenVINO INT8 takes 0.86 to 1.01 times the FP32 time for detection, 0.92 to 1.09 times for segmentation and 0.97 times for keypoints. INT8 speed on a CPU depends on the host, so measure it on yours.
+- FP16, whose IR stores the weights in FP16 and still computes in FP32, takes 0.95 to 1.25 times, 1.00 to 1.04 times and 1.03 times.
 
 !!! note "Memory column"
 
