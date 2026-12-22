@@ -1889,3 +1889,13 @@ class TestAnnotationsAreReadAsUtf8:
 
         assert result.returncode == 0, result.stderr
         assert result.stdout.strip().splitlines()[-1] == "True"
+
+    def test_rejects_annotation_root_that_is_not_an_object(self, tmp_path: Path) -> None:
+        """An annotation file whose root is a list is refused with an error that names the file."""
+        annotation_file = tmp_path / "annotations.json"
+        annotation_file.write_text("[]", encoding="utf-8")
+
+        with pytest.raises(ValueError, match="got list") as error:
+            CocoDetection(tmp_path, str(annotation_file), transforms=None)
+
+        assert str(annotation_file) in str(error.value)
