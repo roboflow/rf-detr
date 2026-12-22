@@ -3236,6 +3236,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
+<p>Full-step CUDA graph capture falls back to ordinary training for custom Lightning hooks, including hooks resolved dynamically. A custom callback or module step hook that prevents capture keeps the ordinary AdamW step.</p>
+</li>
+<li>
 <p>Evaluation and training preserve whether the positional grid follows resolution changes. Checkpoint loading uses the same grid for equivalent patch sizes accepted by the model configuration.</p>
 </li>
 <li>
