@@ -25,7 +25,11 @@ trainer.fit(module, datamodule, ckpt_path=train_config.resume or None)
 
 Each of these objects is a standard PTL class. You can construct them directly, modify them, swap out callbacks, or replace the trainer entirely.
 
-The animated blueprint follows one batch through a training step. The left half is the data path, top to bottom: the dataset holds images with annotations, augmentation applies a random set of transforms such as rotate, scale and flip to both together, and the augmented samples are composed into a batch. The batch then forks: the images go to the network on the right, the annotations go on to the compare step. The network turns the images into predictions, the predictions are compared with the annotations to give the loss, and the loss goes back into the network as a gradient for every weight, after which the optimizer step changes the weights. Nothing goes back to the data. A symbol moves along the flow and changes with the data it stands for: an image, an augmented image, a batch tensor, predicted boxes, the loss, gradients and the weights. The half that is working is bright and the other half is dimmed. Each stage is tagged with what it changes.
+The animated blueprint follows one batch through a training step. The left half is the data path, top to bottom: the dataset holds images with annotations, augmentation applies a random set of transforms such as rotate, scale and flip to both together, and the augmented samples are composed into a batch.
+
+The batch then forks: the images go to the network on the right, the annotations go on to the compare step. The network turns the images into predictions, the predictions are compared with the annotations to give the loss, and the loss goes back into the network as a gradient for every weight, after which the optimizer step changes the weights. Nothing goes back to the data.
+
+A symbol moves along the flow and changes with the data it stands for: an image, an augmented image, a batch tensor, predicted boxes, the loss, gradients and the weights. The half that is working is bright and the other half is dimmed. Each stage is tagged with what it changes.
 
 ![A blueprint of one training step with a symbol that follows the data. Left, the data path: 1 the dataset holds images with annotations and is unchanged; 2 augmentation applies a random set of transforms, for example rotate, scale and flip, to the image and moves the annotations with it; 3 the augmented samples are composed into a float batch tensor with a list of targets. The batch forks: images go to the network, annotations go to the compare step. Right, the model: 4 the network reads its weights and turns the images into predictions; 5 the predictions are boxes with class scores; 6 they are compared with the annotations; 7 the loss gives one number. The loss goes back into the network only, as a gradient for every weight clipped to a norm of 0.1, and the AdamW step changes the weights and the EMA copy. Nothing goes back to the data. After the last batch the epoch validates without augmentation, computes COCO mAP, saves the best checkpoints and checks early stopping if enabled.](../../assets/training-loop.svg){ loading=lazy }
 
@@ -57,17 +61,22 @@ module = RFDETRModelModule(model_config, train_config)
 
 ### Lifecycle hooks
 
-| Hook                       | Behaviour                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `on_fit_start`             | Seeds RNGs when `train_config.seed` is set.                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `on_train_batch_start`     | Applies the per-batch multi-scale resize when `train_config.multi_scale="per-batch"`.                                                                                                                                                                                                                                                                                                                                                                          |
-| `transfer_batch_to_device` | Moves `NestedTensor` batches and targets to the target device. With the default `TrainConfig.pack_targets=True`, it materializes `PackedTargets` into a plain per-sample dict list. With `TrainConfig.uint8_transfer=True` it also converts uint8 images to float32, normalizes them and refills the padding with zeros (the Kornia path only scales them here and normalizes later), so an `RFDETRDataModule` subclass that overrides it must call `super()`. |
-| `training_step`            | Computes loss and logs `train/loss` plus per-term losses. Keypoint models use manual optimization with box-normalized accumulation across microbatches; detection and segmentation use Lightning's automatic optimization path.                                                                                                                                                                                                                                |
-| `validation_step`          | Runs forward pass and postprocessing; returns `{results, targets}` for `COCOEvalCallback`.                                                                                                                                                                                                                                                                                                                                                                     |
-| `test_step`                | Same as `validation_step`, logs under `test/`.                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `predict_step`             | Runs inference-only forward pass and returns postprocessed detections.                                                                                                                                                                                                                                                                                                                                                                                         |
-| `configure_optimizers`     | Builds the configured optimizer, preserves layer-wise LR decay, applies optional parameter-group kwargs, and attaches the configured LR scheduler (managed preset, import path, or callable).                                                                                                                                                                                                                                                                  |
-| `on_load_checkpoint`       | Auto-converts legacy `.pth` checkpoints to PTL format.                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Hook                       | Behaviour                                                                                                                                                                                                                       |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `on_fit_start`             | Seeds RNGs when `train_config.seed` is set.                                                                                                                                                                                     |
+| `on_train_batch_start`     | Applies the per-batch multi-scale resize when `train_config.multi_scale="per-batch"`.                                                                                                                                           |
+| `transfer_batch_to_device` | Moves `NestedTensor` batches and targets to the target device. Details below the table.                                                                                                                                         |
+| `training_step`            | Computes loss and logs `train/loss` plus per-term losses. Keypoint models use manual optimization with box-normalized accumulation across microbatches; detection and segmentation use Lightning's automatic optimization path. |
+| `validation_step`          | Runs forward pass and postprocessing; returns `{results, targets}` for `COCOEvalCallback`.                                                                                                                                      |
+| `test_step`                | Same as `validation_step`, logs under `test/`.                                                                                                                                                                                  |
+| `predict_step`             | Runs inference-only forward pass and returns postprocessed detections.                                                                                                                                                          |
+| `configure_optimizers`     | Builds the configured optimizer, preserves layer-wise LR decay, applies optional parameter-group kwargs, and attaches the configured LR scheduler (managed preset, import path, or callable).                                   |
+| `on_load_checkpoint`       | Auto-converts legacy `.pth` checkpoints to PTL format.                                                                                                                                                                          |
+
+`transfer_batch_to_device` also prepares the batch:
+
+- `TrainConfig.pack_targets=True` (default): it materializes `PackedTargets` into a plain per-sample dict list.
+- `TrainConfig.uint8_transfer=True`: it also converts uint8 images to float32, normalizes them and refills the padding with zeros (the Kornia path only scales them here and normalizes later), so an `RFDETRDataModule` subclass that overrides it must call `super()`.
 
 ### Accessing the underlying model
 
@@ -132,7 +141,11 @@ train_config = TrainConfig(
 train_config = TrainConfig(..., lr_scheduler=functools.partial(torch.optim.lr_scheduler.StepLR, step_size=30))
 ```
 
-With `warmup_epochs > 0`, an explicit scheduler is automatically prepended with a linear warmup ramp via `SequentialLR` (managed presets bake warmup into their own schedule). The ramp steps at the scheduler's cadence: with `lr_scheduler_interval="epoch"` it lasts `warmup_epochs` rounded up to whole epochs and needs at least two, so a `warmup_epochs` of 1 or less is skipped with a warning. `ReduceLROnPlateau` is special: it cannot be warmup-wrapped, always steps once per epoch, and reads the metric named by `lr_scheduler_monitor` (default `"val/loss"`). The default `compute_val_loss="auto"` preserves `val/loss` when that monitor is used. Use `lr_scheduler_interval="epoch"` to step other explicit schedulers per epoch instead of per optimizer step.
+With `warmup_epochs > 0`, an explicit scheduler is automatically prepended with a linear warmup ramp via `SequentialLR` (managed presets bake warmup into their own schedule). The ramp steps at the scheduler's cadence: with `lr_scheduler_interval="epoch"` it lasts `warmup_epochs` rounded up to whole epochs and needs at least two, so a `warmup_epochs` of 1 or less is skipped with a warning.
+
+`ReduceLROnPlateau` is special: it cannot be warmup-wrapped, always steps once per epoch, and reads the metric named by `lr_scheduler_monitor` (default `"val/loss"`). The default `compute_val_loss="auto"` preserves `val/loss` when that monitor is used.
+
+Use `lr_scheduler_interval="epoch"` to step other explicit schedulers per epoch instead of per optimizer step.
 
 See [Training parameters — scheduler](training-parameters.md#scheduler-and-regularization) for the full parameter reference.
 
@@ -156,7 +169,12 @@ datamodule = RFDETRDataModule(model_config, train_config)
 | `"validate"` | `val` only                                 |
 | `"test"`     | `test` or `val`, depending on the dataset. |
 
-Plain COCO and Objects365 use `val` for testing. YOLO falls back to `val` if it cannot resolve the test split, and WebDataset does the same if the test shard index is missing. Roboflow COCO exports require `test/_annotations.coco.json`.
+What `"test"` uses depends on the dataset format:
+
+- Plain COCO and Objects365 use `val` for testing.
+- YOLO falls back to `val` if it cannot resolve the test split.
+- WebDataset falls back to `val` if the test shard index is missing.
+- Roboflow COCO exports require `test/_annotations.coco.json`.
 
 The `setup(stage)` method is lazy — each split is built at most once, even if called multiple times.
 
@@ -203,7 +221,17 @@ class MultiSourceDataModule(RFDETRDataModule):
 
 Overriding `build_train_sampler` instead of `train_dataloader` keeps the base `DataLoader` construction — `num_workers`, `pin_memory`, `persistent_workers`, `prefetch_factor`, `collate_fn`, and per-worker augmentation-stream seeding all still apply; only the batching strategy changes.
 
-A source that runs out of samples part-way through an epoch is reshuffled and reused, which is what keeps the ratio exact. By default, the largest source sets the epoch length. Pass `epoch_length="smallest"` to aim for one pass over the smallest source. The sampler drops the remainder by default (`drop_last=True`). Even with `drop_last=False`, rounding down to equal batch counts across DDP ranks and multiples of `batch_multiple` can leave samples unused. If the source cannot fill one batch per rank, the sampler warns and may repeat samples.
+A source that runs out of samples part-way through an epoch is reshuffled and reused, which is what keeps the ratio exact. The epoch length depends on `epoch_length`:
+
+- By default, the largest source sets the epoch length.
+- `epoch_length="smallest"` aims for one pass over the smallest source.
+
+The remainder depends on `drop_last`:
+
+- `drop_last=True` (default): the sampler drops the remainder.
+- `drop_last=False`: rounding down to equal batch counts across DDP ranks and multiples of `batch_multiple` can still leave samples unused.
+
+If the source cannot fill one batch per rank, the sampler warns and may repeat samples.
 
 !!! warning "Set `use_distributed_sampler=False` under DDP"
 
@@ -231,18 +259,27 @@ trainer = build_trainer(train_config, model_config)
 
 ### What build_trainer configures
 
-| Concern               | Source                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Max epochs            | `train_config.epochs`                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Gradient accumulation | Detection/segmentation: `train_config.grad_accum_steps` forwarded to Trainer. Keypoint models: owned by `RFDETRModelModule` manual optimization (Trainer always sees `1`).                                                                                                                                                                                                                                                                                                                       |
-| Gradient clipping     | Detection/segmentation: `train_config.clip_max_norm` forwarded to Trainer. Keypoint models: owned by `RFDETRModelModule` manual optimization (Trainer always sees `None`).                                                                                                                                                                                                                                                                                                                       |
-| Mixed precision       | `train_config.amp_dtype` controls AMP (`None` disables it; `"auto"` and `"bf16"` select XLA `bf16-true` on TPU; explicit XLA uses FP32 until CPU/GPU PJRT BF16 execution is verified; elsewhere, `"auto"` selects `bf16-mixed` on Ampere+ CUDA and `16-mixed` on older CUDA GPUs such as the T4, whose bf16 is only emulated; `"fp16"` selects fp16 on supported CUDA/MPS backends; and `"fp8"` selects Lightning Transformer Engine on supported NVIDIA GPUs); `model_config.amp` is deprecated |
-| Accelerator           | `train_config.accelerator` (default `"auto"`)                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Strategy              | Set via `train_config.strategy` (default `"auto"`) or pass `strategy=` as a `**trainer_kwarg` to `build_trainer`. Common values: `"auto"`, `"ddp"`, `"ddp_spawn"`. `TrainConfig` also exposes `devices` and `num_nodes` for multi-GPU and multi-node training.                                                                                                                                                                                                                                   |
-| Sync batch norm       | `train_config.sync_bn`                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Progress bar          | `train_config.progress_bar`                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Loggers               | CSVLogger always; TensorBoard, WandB, MLflow when their `train_config` flags are `True`                                                                                                                                                                                                                                                                                                                                                                                                          |
-| Callbacks             | `RFDETREMACallback`, `DropPathCallback`, `COCOEvalCallback`, `BestModelCallback`, `RFDETREarlyStopping` (conditional)                                                                                                                                                                                                                                                                                                                                                                            |
+| Concern               | Source                                                                                                                                                                                                                                                         |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Max epochs            | `train_config.epochs`                                                                                                                                                                                                                                          |
+| Gradient accumulation | Detection/segmentation: `train_config.grad_accum_steps` forwarded to Trainer. Keypoint models: owned by `RFDETRModelModule` manual optimization (Trainer always sees `1`).                                                                                     |
+| Gradient clipping     | Detection/segmentation: `train_config.clip_max_norm` forwarded to Trainer. Keypoint models: owned by `RFDETRModelModule` manual optimization (Trainer always sees `None`).                                                                                     |
+| Mixed precision       | `train_config.amp_dtype` controls AMP (values below the table); `model_config.amp` is deprecated                                                                                                                                                               |
+| Accelerator           | `train_config.accelerator` (default `"auto"`)                                                                                                                                                                                                                  |
+| Strategy              | Set via `train_config.strategy` (default `"auto"`) or pass `strategy=` as a `**trainer_kwarg` to `build_trainer`. Common values: `"auto"`, `"ddp"`, `"ddp_spawn"`. `TrainConfig` also exposes `devices` and `num_nodes` for multi-GPU and multi-node training. |
+| Sync batch norm       | `train_config.sync_bn`                                                                                                                                                                                                                                         |
+| Progress bar          | `train_config.progress_bar`                                                                                                                                                                                                                                    |
+| Loggers               | CSVLogger always; TensorBoard, WandB, MLflow when their `train_config` flags are `True`                                                                                                                                                                        |
+| Callbacks             | `RFDETREMACallback`, `DropPathCallback`, `COCOEvalCallback`, `BestModelCallback`, `RFDETREarlyStopping` (conditional)                                                                                                                                          |
+
+How `train_config.amp_dtype` maps to mixed precision:
+
+- `None` disables it.
+- `"auto"` and `"bf16"` select XLA `bf16-true` on TPU.
+- Explicit XLA uses FP32 until CPU/GPU PJRT BF16 execution is verified.
+- Elsewhere, `"auto"` selects `bf16-mixed` on Ampere+ CUDA and `16-mixed` on older CUDA GPUs such as the T4, whose bf16 is only emulated.
+- `"fp16"` selects fp16 on supported CUDA/MPS backends.
+- `"fp8"` selects Lightning Transformer Engine on supported NVIDIA GPUs.
 
 ### Overriding PTL Trainer kwargs
 
@@ -301,7 +338,11 @@ trainer.fit(module, datamodule, ckpt_path="output/last.ckpt")
 trainer.fit(module, datamodule, ckpt_path="output/checkpoint.pth")
 ```
 
-When the checkpoint carries optimizer state, `on_load_checkpoint` orders the learning-rate and weight-decay settings (`lr`, `lr_encoder`, `lr_vit_layer_decay`, `lr_component_decay`, `weight_decay`) as `model.train(resume=...)` does: a value the module's `TrainConfig` sets explicitly wins, and one it leaves out takes the value recorded in the checkpoint. Explicit values win even when they equal defaults. A `TrainConfig` built from a complete Python or JSON mapping treats every supplied key as explicit; omit optimizer keys you want to inherit from the checkpoint. LightningCLI tracks the keys supplied in arguments or configuration files before adding defaults, and preserves those choices when merging checkpoint hyperparameters. The optimizer's moments and the schedule's progress carry over. A `configure_optimizers` of your own records nothing to compare with, so the resumed optimizer then keeps its saved learning rates and weight decay, and warns when one of these settings is set.
+When the checkpoint carries optimizer state, `on_load_checkpoint` orders the learning-rate and weight-decay settings (`lr`, `lr_encoder`, `lr_vit_layer_decay`, `lr_component_decay`, `weight_decay`) as `model.train(resume=...)` does: a value the module's `TrainConfig` sets explicitly wins, and one it leaves out takes the value recorded in the checkpoint.
+
+Explicit values win even when they equal defaults. A `TrainConfig` built from a complete Python or JSON mapping treats every supplied key as explicit; omit optimizer keys you want to inherit from the checkpoint. LightningCLI tracks the keys supplied in arguments or configuration files before adding defaults, and preserves those choices when merging checkpoint hyperparameters.
+
+The optimizer's moments and the schedule's progress carry over. A `configure_optimizers` of your own records nothing to compare with, so the resumed optimizer then keeps its saved learning rates and weight decay, and warns when one of these settings is set.
 
 When selecting checkpoints by box or mask mAP, changing `min_class_support` on resume resets the best score and early-stopping history.
 

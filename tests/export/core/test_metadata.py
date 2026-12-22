@@ -22,9 +22,9 @@ from pydantic import ValidationError
 from pytest_mock import MockerFixture
 from torchvision.transforms import functional
 
-from rfdetr import detr as _detr_module
 from rfdetr.assets.coco_classes import COCO_CLASS_NAMES
 from rfdetr.detr import RFDETR
+from rfdetr.detr import _core as _detr_module
 from rfdetr.export._onnx.exporter import OnnxConfig, OnnxExporter
 from rfdetr.export._runtime.metadata import (
     METADATA_KEY,

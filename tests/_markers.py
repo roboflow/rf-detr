@@ -36,6 +36,7 @@ from rfdetr.utilities.imports import (
     _IS_SAFETENSORS_INSTALLED,
     _IS_SIMPLEJPEG_INSTALLED,
     _IS_TORCH_XLA_INSTALLED,
+    _IS_TRITON_INSTALLED,
     _IS_UFCOCO_INSTALLED,
     _IS_VERNIER_INSTALLED,
     _IS_WEBDATASET_INSTALLED,
@@ -66,8 +67,7 @@ _requires_native_cuda_bf16 = pytest.mark.skipif(
     reason="Requires native CUDA BF16",
 )
 
-#: ``torch.amp.GradScaler`` is the device-agnostic API added in torch 2.3; on torch 2.2 (the project's own floor)
-#: ``torch.amp`` has no ``GradScaler`` attribute at all, so constructing one unconditionally raises ``AttributeError``.
+#: The device-agnostic ``torch.amp.GradScaler`` API was added in torch 2.3.
 _HAS_DEVICE_AGNOSTIC_GRAD_SCALER = hasattr(torch.amp, "GradScaler")
 
 #: Skip a test node that needs ``torch.amp.GradScaler(device, ...)`` (torch 2.3+).
@@ -149,6 +149,16 @@ _requires_albumentations = pytest.mark.skipif(not _IS_ALBUMENTATIONS_INSTALLED, 
 
 #: Skip a test node that needs ``kornia`` (the ``augment`` extra).
 _requires_kornia = pytest.mark.skipif(not _IS_KORNIA_INSTALLED, reason="kornia not installed")
+
+#: Skip a test node that runs RF-DETR's Triton kernels (the captured Hungarian assignment).
+_requires_triton = pytest.mark.skipif(not _IS_TRITON_INSTALLED, reason="triton not installed")
+
+#: Skip a test node that needs BF16 full-step capture to be eligible: it needs an Inductor that keeps eager precision
+#: casts in the matching costs (PyTorch 2.5+). ``torch.__version__`` is a ``TorchVersion``, which compares to a string
+#: as a version, not as text, so 2.10 counts as newer than 2.5.
+_requires_bf16_compiled_loss = pytest.mark.skipif(
+    torch.__version__ < "2.5", reason="BF16 capture requires PyTorch 2.5+"
+)
 
 #: Skip a test node that needs OpenCV (``cv2``, the ``stream`` extra).
 _requires_opencv = pytest.mark.skipif(not _IS_OPENCV_INSTALLED, reason="opencv not installed")

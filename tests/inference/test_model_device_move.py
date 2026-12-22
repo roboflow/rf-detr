@@ -28,8 +28,8 @@ import torch
 from pytest_mock import MockerFixture
 from torch import nn
 
-from rfdetr import detr as detr_module
-from rfdetr.detr import _device_move_lock, _locked_move, _move_model_context_to_device
+from rfdetr.detr import _core as detr_module
+from rfdetr.detr._runtime import _device_move_lock, _locked_move, _move_model_context_to_device
 from tests.inference.helpers import _BaseFakeRFDETR
 
 

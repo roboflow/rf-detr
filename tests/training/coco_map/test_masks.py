@@ -167,7 +167,7 @@ def test_stored_masks_do_not_depend_on_the_encoding_chunk(monkeypatch: pytest.Mo
     """
     reference = MeanAveragePrecision(**_KWARGS)
     reference.update(*_segmentation_batch(_mask_stack("random")))
-    monkeypatch.setattr("rfdetr.training.coco_map._RLE_CHUNK_PIXELS", chunk_pixels)
+    monkeypatch.setattr("rfdetr.training._mask_rle._RLE_CHUNK_PIXELS", chunk_pixels)
     metric = OnePassCocoMeanAveragePrecision(**_KWARGS)
 
     metric.update(*_segmentation_batch(_mask_stack("random")))
@@ -183,7 +183,7 @@ def test_dense_mask_chunks_bound_extra_cuda_memory(monkeypatch: pytest.MonkeyPat
     Input allocation is excluded; both stacks encode two masks per chunk. Exact stored RLE is compared with the CPU
     backend, while the larger stack may add at most 64 KiB of encoder scratch beyond the small stack's peak.
     """
-    monkeypatch.setattr("rfdetr.training.coco_map._RLE_CHUNK_PIXELS", 2 * 64 * 65)
+    monkeypatch.setattr("rfdetr.training._mask_rle._RLE_CHUNK_PIXELS", 2 * 64 * 65)
     mask = (torch.arange(64 * 65).reshape(64, 65) % 2).bool()
     peaks = []
     for count in (2, 64):

@@ -456,7 +456,7 @@ class RFDETRDataModule(LightningDataModule):
             if resolved == AugmentationBackend.ALBU and ns.aug_config is None:
                 ns.aug_config = AUG_CONFIG
             if self.train_config.pad_targets_to is not None and is_gpu_postprocess(resolved):
-                # The Kornia GPU pipeline's own collate_boxes/unpack_boxes (kornia_transforms.py)
+                # The Kornia GPU pipeline's own collate_boxes/unpack_boxes (_kornia_targets.py)
                 # rebuild their own real/filler mask from each image's box count -- they don't know
                 # about pad_targets_to's "valid" key, so they treat every padded filler row as real,
                 # then unpack_boxes strips the zero-area fillers back out and leaves the fixed row
@@ -472,8 +472,8 @@ class RFDETRDataModule(LightningDataModule):
                     # on_after_batch_transfer normalizes Kornia-augmented boxes and keypoints by the padded batch
                     # canvas, not by each image's own size. Aspect-ratio resize (square_resize_div_64=False) and
                     # per-sample random resize both collate images of different sizes into that canvas, so every
-                    # smaller image would get its targets shrunk toward the origin, and collate_masks cannot stack the
-                    # masks of such a batch. Reject the combination instead of training on wrong targets.
+                    # smaller image would get its targets shrunk toward the origin. Reject the combination instead of
+                    # training on wrong targets.
                     raise ValueError(
                         f"augmentation_backend='{resolved.value}' does not support training with padded batches "
                         f"(square_resize_div_64={self.train_config.square_resize_div_64}, "

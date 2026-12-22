@@ -353,6 +353,25 @@ class TestConfigValuesReachTheTransformPipeline:
 
         assert captured["transform_kwargs"][transform_option] == expected_value
 
+    @pytest.mark.parametrize(
+        "builder",
+        [
+            pytest.param(_call_coco_builder, id="coco"),
+            pytest.param(_call_roboflow_coco_builder, id="roboflow-coco"),
+            pytest.param(_call_yolo_builder, id="yolo"),
+        ],
+    )
+    @pytest.mark.parametrize("square_resize_div_64", [True, False])
+    def test_builder_forwards_uint8_transfer(self, builder: BuilderCall, square_resize_div_64: bool) -> None:
+        """``uint8_transfer`` reaches the transform on both resize branches of every map-style training builder."""
+        namespace = _training_namespace(RFDETRSmallConfig())
+        namespace.square_resize_div_64 = square_resize_div_64
+        namespace.uint8_transfer = True
+
+        captured = builder(namespace, resolution=512)
+
+        assert captured["transform_kwargs"]["uint8_transfer"] is True
+
     def test_o365_does_not_consume_segmentation_option(self) -> None:
         """Object365's documented detection-only builder must not require or forward mask configuration."""
         namespace = _training_namespace(RFDETRSegSmallConfig())

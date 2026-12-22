@@ -194,8 +194,8 @@ class TestNamespaceProtocol:
     def test_namespace_satisfies_builderargs_protocol(self) -> None:
         """The namespace passes ``isinstance(..., BuilderArgs)`` on every supported Python version.
 
-        On Python 3.11 this is a structural no-op (no method members to check); on 3.12+ it verifies data-attribute
-        presence.
+        The check verifies that every protocol member, data attributes included, is present; it does not check their
+        types.
         """
         assert isinstance(_make_ns(), BuilderArgs)
 

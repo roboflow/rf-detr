@@ -14,6 +14,7 @@ import yaml
 from PIL import Image
 from pycocotools.coco import COCO
 from pytest_mock import MockerFixture
+from torchvision.ops import masks_to_boxes
 
 from rfdetr.config import KeypointTrainConfig, RFDETRKeypointPreviewConfig
 from rfdetr.datasets import build_dataset, yolo
@@ -343,6 +344,15 @@ class TestSharedYoloLabels:
         assert len(dataset) == 2
         assert dataset[0][1]["boxes"].tolist() == [[4, 3, 12, 9]]
         assert dataset[1][1]["boxes"].tolist() == [[2, 1.5, 6, 4.5]]
+        if task == "segmentation":
+            # The mask covers the polygon's box in each image's own pixel grid.
+            assert dataset[0][1]["masks"].shape == (1, 12, 16)
+            assert dataset[1][1]["masks"].shape == (1, 6, 8)
+            assert masks_to_boxes(dataset[0][1]["masks"]).tolist() == [[4, 3, 12, 9]]
+            assert masks_to_boxes(dataset[1][1]["masks"]).tolist() == [[2, 1, 6, 4]]
+        if task == "pose":
+            assert dataset[0][1]["keypoints"].tolist() == [[[4, 3, 2], [0, 0, 0]]]
+            assert dataset[1][1]["keypoints"].tolist() == [[[2, 1.5, 2], [0, 0, 0]]]
 
     @pytest.mark.parametrize("fail_first", [True, False])
     def test_intermittent_file_identity(self, tmp_path: Path, mocker: MockerFixture, fail_first: bool) -> None:

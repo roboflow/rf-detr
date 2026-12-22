@@ -44,6 +44,8 @@ RF-DETR supports several installation methods. Choose the option which best fits
         pip install https://github.com/roboflow/rf-detr/archive/refs/heads/develop.zip
         ```
 
+This release requires PyTorch 2.5.0 or newer and TorchVision 0.20.0 or newer. On macOS, the standard PyPI install for this release needs an Apple silicon Python interpreter because PyTorch stopped publishing Intel macOS wheels after 2.2.2.
+
 ## Dev Environment
 
 If you plan to contribute to RF-DETR or modify the codebase locally, set up a local development environment using the steps below.
@@ -83,8 +85,9 @@ If you plan to contribute to RF-DETR or modify the codebase locally, set up a lo
         # Sync environment (creates .venv, installs pinned Python, and installs dependencies)
         uv sync
 
-        # Install the package in development mode with all extras
-        uv pip install -e . --all-extras
+        # Install the package in development mode with the extras used for training and tests.
+        # `--all-extras` cannot resolve: some extras conflict (for example `executorch` with `tflite`).
+        uv pip install -e ".[train,augment,cli,visual,data]" --group tests
         ```
 
 ## Optional Extras
@@ -108,7 +111,7 @@ RF-DETR provides several optional extras for additional functionality:
 | `augment`             | `pip install "rfdetr[augment]"`                         | Custom CPU (Albumentations) + GPU (Kornia) augmentations                                                                                                                                                                                                            |
 | `lora`                | `pip install "rfdetr[lora]"`                            | LoRA fine-tuning with PEFT, and loading a checkpoint trained with `backbone_lora=True`                                                                                                                                                                              |
 | `visual`              | `pip install "rfdetr[visual]"`                          | Visualization utilities (matplotlib, pandas, seaborn)                                                                                                                                                                                                               |
-| `cli`                 | `pip install "rfdetr[cli]"`                             | CLI with typed argument parsing (jsonargparse)                                                                                                                                                                                                                      |
+| `cli`                 | `pip install "rfdetr[train,cli]"`                       | CLI with typed argument parsing (jsonargparse); `cli` has no Lightning, so install it together with `train`                                                                                                                                                         |
 | `plus`                | `pip install "rfdetr[plus]"`                            | Atto, Femto, Pico (these three need `rfdetr_plus>=1.2.0`), XLarge and 2XLarge detection models ([PML 1.0](https://github.com/roboflow/rf-detr_plus/blob/main/LICENSE): commercial use included on Roboflow; commercial self-hosting requires the Enterprise add-on) |
 | `stream`              | `pip install "rfdetr[stream]"`                          | Video, webcam, YouTube and screen sources (OpenCV, mss, yt-dlp)                                                                                                                                                                                                     |
 | `data`                | `pip install "rfdetr[data]"`                            | WebDataset streaming reader (`dataset_file="webdataset"`)                                                                                                                                                                                                           |

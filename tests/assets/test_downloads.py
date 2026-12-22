@@ -312,7 +312,7 @@ class TestMaybeDownloadPretrainWeightsCacheDir:
         """Bare filename (no directory separator) is joined with RF_HOME before download."""
         monkeypatch.setenv("RF_HOME", str(tmp_path))
         downloaded = []
-        monkeypatch.setattr("rfdetr.detr.download_pretrain_weights", lambda p, **kw: downloaded.append(p))
+        monkeypatch.setattr("rfdetr.detr._core.download_pretrain_weights", lambda p, **kw: downloaded.append(p))
 
         self._make_rfdetr("rf-detr-base.pth").maybe_download_pretrain_weights()
 
@@ -323,7 +323,7 @@ class TestMaybeDownloadPretrainWeightsCacheDir:
     ) -> None:
         """With pretrain_weights omitted, the default filename is joined with RF_HOME before download."""
         monkeypatch.setenv("RF_HOME", str(tmp_path))
-        download = mocker.patch("rfdetr.detr.download_pretrain_weights")
+        download = mocker.patch("rfdetr.detr._core.download_pretrain_weights")
         model = object.__new__(RFDETR)
         # A field default skips the validator that resolves an explicit value, so the config still holds a bare name.
         model.model_config = RFDETRNanoConfig()
@@ -335,7 +335,7 @@ class TestMaybeDownloadPretrainWeightsCacheDir:
     def test_bare_filename_resolved_to_xdg_default_without_rf_home(self, isolated_home, monkeypatch):
         """With no RF_HOME, ROBOFLOW_HOME, XDG_CACHE_HOME or legacy directory, a bare filename lands in ~/.cache."""
         downloaded = []
-        monkeypatch.setattr("rfdetr.detr.download_pretrain_weights", lambda p, **kw: downloaded.append(p))
+        monkeypatch.setattr("rfdetr.detr._core.download_pretrain_weights", lambda p, **kw: downloaded.append(p))
 
         self._make_rfdetr("rf-detr-nano.pth").maybe_download_pretrain_weights()
 
@@ -346,7 +346,7 @@ class TestMaybeDownloadPretrainWeightsCacheDir:
         legacy_dir = isolated_home / ".roboflow" / "models"
         legacy_dir.mkdir(parents=True)
         downloaded = []
-        monkeypatch.setattr("rfdetr.detr.download_pretrain_weights", lambda p, **kw: downloaded.append(p))
+        monkeypatch.setattr("rfdetr.detr._core.download_pretrain_weights", lambda p, **kw: downloaded.append(p))
 
         self._make_rfdetr("rf-detr-nano.pth").maybe_download_pretrain_weights()
 
@@ -356,7 +356,7 @@ class TestMaybeDownloadPretrainWeightsCacheDir:
         """Path containing a directory separator is not modified by RF_HOME."""
         monkeypatch.setenv("RF_HOME", str(tmp_path / "should_not_be_used"))
         downloaded = []
-        monkeypatch.setattr("rfdetr.detr.download_pretrain_weights", lambda p, **kw: downloaded.append(p))
+        monkeypatch.setattr("rfdetr.detr._core.download_pretrain_weights", lambda p, **kw: downloaded.append(p))
 
         explicit = str(tmp_path / "custom" / "my_weights.pth")
         self._make_rfdetr(explicit).maybe_download_pretrain_weights()
@@ -366,7 +366,7 @@ class TestMaybeDownloadPretrainWeightsCacheDir:
     def test_none_pretrain_weights_skips_download(self, monkeypatch):
         """None pretrain_weights returns without calling download."""
         called = []
-        monkeypatch.setattr("rfdetr.detr.download_pretrain_weights", lambda *a, **kw: called.append(True))
+        monkeypatch.setattr("rfdetr.detr._core.download_pretrain_weights", lambda *a, **kw: called.append(True))
 
         self._make_rfdetr(None).maybe_download_pretrain_weights()
 
@@ -376,7 +376,7 @@ class TestMaybeDownloadPretrainWeightsCacheDir:
         """RF_HOME directory is created if it does not already exist."""
         cache_dir = tmp_path / "new_cache"
         monkeypatch.setenv("RF_HOME", str(cache_dir))
-        monkeypatch.setattr("rfdetr.detr.download_pretrain_weights", lambda *a, **kw: None)
+        monkeypatch.setattr("rfdetr.detr._core.download_pretrain_weights", lambda *a, **kw: None)
 
         self._make_rfdetr("rf-detr-base.pth").maybe_download_pretrain_weights()
 

@@ -49,7 +49,12 @@ from rfdetr.datasets.webdataset.load import (
     build_webdataset_loader,
     plan_samples_per_worker,
 )
-from rfdetr.datasets.webdataset.pack import _pack_generation, pack_coco_to_shards, tar_member_bytes
+from rfdetr.datasets.webdataset.pack import (
+    _pack_generation,
+    _published_shard_names,
+    pack_coco_to_shards,
+    tar_member_bytes,
+)
 from rfdetr.utilities.imports import _IS_MATPLOTLIB_INSTALLED, _IS_PYTORCH_LIGHTNING_INSTALLED
 from rfdetr.utilities.tensors import make_collate_fn
 from tests._markers import _requires_webdataset
@@ -539,16 +544,14 @@ class TestPackCocoToShardsFailures:
     ) -> None:
         """A same-data re-pack that fails keeps every shard, even when the previous index cannot be read.
 
-        Regression test: a rejected index was treated as absent, so the identically named shards this run moved in
-        counted as new and the rollback deleted files that the still-present old index names.
+        Regression test: an unreadable index was treated as absent, so the identically named shards this run moved in
+        counted as new and the rollback deleted files that the still-present old index names. The index is made
+        unparsable rather than inconsistent, so it stays unreadable whatever the index validation accepts.
         """
         image_dir, annotations = _build_coco_split(tmp_path, count=3)
         shard_dir = tmp_path / "shards"
         pack_coco_to_shards(image_dir, annotations, shard_dir, max_shard_bytes=1)
-        index_path = shard_dir / index_name("train")
-        payload = json.loads(index_path.read_text(encoding="utf-8"))
-        payload["num_samples"] += 1
-        index_path.write_text(json.dumps(payload), encoding="utf-8")
+        (shard_dir / index_name("train")).write_text("{not json", encoding="utf-8")
         before = {path.name: path.read_bytes() for path in shard_dir.iterdir()}
         real_replace = Path.replace
 
@@ -581,6 +584,33 @@ class TestPackCocoToShardsFailures:
         log = capsys.readouterr().err
         assert "Cannot read the previous shard index" in log
         assert index_name("train") in log
+
+    @pytest.mark.parametrize("content", ["null", "[]", '"train"'])
+    def test_repack_over_an_index_that_is_not_an_object_warns(self, tmp_path: Path, capsys: Any, content: str) -> None:
+        """A previous index holding valid JSON that is not an object takes the same warning path as broken JSON."""
+        image_dir, annotations = _build_coco_split(tmp_path, count=2)
+        shard_dir = tmp_path / "shards"
+        pack_coco_to_shards(image_dir, annotations, shard_dir)
+        (shard_dir / index_name("train")).write_text(content, encoding="utf-8")
+        capsys.readouterr()
+
+        pack_coco_to_shards(image_dir, annotations, shard_dir)
+
+        log = capsys.readouterr().err
+        assert "Cannot read the previous shard index" in log
+        assert "must be a JSON object" in log
+
+    def test_published_shard_names_warns_when_the_index_file_cannot_be_opened(
+        self, tmp_path: Path, capsys: Any, mocker: MockerFixture
+    ) -> None:
+        """A previous index the operating system refuses to open is reported like one that cannot be parsed."""
+        mocker.patch.object(pack, "read_shard_index", side_effect=PermissionError("denied"))
+
+        assert _published_shard_names(tmp_path, "train") == set()
+
+        log = capsys.readouterr().err
+        assert "Cannot read the previous shard index" in log
+        assert "denied" in log
 
 
 class TestShardIndex:
@@ -1274,6 +1304,25 @@ class TestBuildWebdatasetLoader:
         streamed = [image_id for batch in loader for image_id in batch]
         assert sorted(streamed) == list(range(1000, 1014))
 
+    @pytest.mark.parametrize("first_fixed_epoch", [True, False])
+    def test_one_dataset_refuses_loaders_of_both_modes(self, tmp_path: Path, first_fixed_epoch: bool) -> None:
+        """A second loader of the other mode raises and leaves the first loader's epoch plan as it was."""
+        dataset = WebDatasetDetection(_pack(tmp_path, count=20), "train", transforms=None)
+        first = build_webdataset_loader(
+            dataset, batch_size=3, collate_fn=_id_collate, num_workers=0, fixed_epoch=first_fixed_epoch, world_size=1
+        )
+        with pytest.raises(ValueError, match="separate WebDatasetDetection for each loader mode"):
+            build_webdataset_loader(
+                dataset,
+                batch_size=3,
+                collate_fn=_id_collate,
+                num_workers=0,
+                fixed_epoch=not first_fixed_epoch,
+                world_size=1,
+            )
+        streamed = [image_id for batch in first for image_id in batch]
+        assert len(streamed) == (18 if first_fixed_epoch else 20)
+
     def test_evaluation_loader_reports_no_length(self, tmp_path: Path) -> None:
         """The evaluation loader is unsized: ``len`` raises TypeError."""
         dataset = WebDatasetDetection(_pack(tmp_path, count=8), "train", transforms=None)
@@ -1449,6 +1498,27 @@ class TestBuildWebdatasetLoader:
         )
         assert sorted(image_id for batch in loader for image_id in batch) == list(range(1074, 1148))
 
+    def test_seek_point_that_lands_on_another_sample_raises(self, tmp_path: Path) -> None:
+        """An index whose seek stride disagrees with its offsets fails the read instead of repeating images.
+
+        Stride 70 still needs three seek points for 150 samples, so the index passes validation, but the second
+        point holds sample 64: rank 1 would read samples 64-137 for its range 74-147, repeating 64-73 and dropping
+        138-147.
+        """
+        images, annotations = _build_coco_split(tmp_path, count=150)
+        folder = tmp_path / "shards"
+        pack_coco_to_shards(images, annotations, folder)
+        index_path = folder / index_name("train")
+        payload = json.loads(index_path.read_text(encoding="utf-8"))
+        payload["seek_stride"] = 70
+        index_path.write_text(json.dumps(payload), encoding="utf-8")
+        dataset = WebDatasetDetection(folder, "train", None)
+        loader = build_webdataset_loader(
+            dataset, batch_size=2, collate_fn=_id_collate, num_workers=0, rank=1, world_size=2
+        )
+        with pytest.raises(tarfile.ReadError, match="re-pack the split"):
+            list(loader)
+
     def test_training_workers_with_no_batch_to_read_end_cleanly(self, tmp_path: Path) -> None:
         """Two batches across four workers leave two workers idle, and the epoch still yields both batches."""
         dataset = WebDatasetDetection(_pack(tmp_path, count=8), "train", transforms=None)
@@ -1488,6 +1558,26 @@ class TestBuildWebdatasetLoader:
         dataset.index = ShardIndex("train", shards, 100, (), (), "raw")
         capsys.readouterr()
         build_webdataset_loader(dataset, batch_size=1, collate_fn=_count_collate, num_workers=2, world_size=1)
+        assert ("fewer shards than average" in capsys.readouterr().err) is expect_warning
+
+    @pytest.mark.parametrize(
+        ("shard_count", "num_workers", "expect_warning"),
+        [
+            # 10 shards over 7 workers: the smallest gets 1 against an average of 10/7, exactly 30% fewer.
+            pytest.param(10, 7, True, id="exactly-30-percent-warns-without-raising"),
+            # 20 shards over 19 workers: 1 against 20/19, exactly 5% fewer.
+            pytest.param(20, 19, False, id="exactly-5-percent-stays-quiet"),
+        ],
+    )
+    def test_legacy_index_skew_limits_apply_only_above_their_fraction(
+        self, tmp_path: Path, capsys: Any, shard_count: int, num_workers: int, expect_warning: bool
+    ) -> None:
+        """A shortfall of exactly 30% builds the loader and one of exactly 5% stays quiet, as "above" promises."""
+        dataset = WebDatasetDetection(_pack(tmp_path, count=4), "train", transforms=None)
+        shards = tuple(f"{position}.tar" for position in range(shard_count))
+        dataset.index = ShardIndex("train", shards, 100, (), (), "raw")
+        capsys.readouterr()
+        build_webdataset_loader(dataset, batch_size=1, collate_fn=_count_collate, num_workers=num_workers, world_size=1)
         assert ("fewer shards than average" in capsys.readouterr().err) is expect_warning
 
     @pytest.mark.parametrize(
@@ -1949,6 +2039,23 @@ class TestDataModuleStreaming:
         datamodule.setup("test")
         assert "evaluating the 'val' split instead" in capsys.readouterr().err
         assert _batched_sample_count(datamodule.test_dataloader()) == 32
+
+    def test_uint8_transfer_reaches_streamed_training_batches(self, tmp_path: Path) -> None:
+        """With ``uint8_transfer=True`` the streaming training loader ships uint8 images via the transfer collator."""
+        from rfdetr.training.module_data import _collate_transfer_images
+
+        module = _setup_datamodule(
+            tmp_path,
+            {"train": 64, "val": 32},
+            uint8_transfer=True,
+            augmentation_backend="torchvision",
+            aug_config={},
+            num_workers=0,
+        )
+        loader = module.train_dataloader()
+        samples, _ = next(iter(loader))
+        assert getattr(loader.collate_fn, "func", None) is _collate_transfer_images
+        assert samples.tensors.dtype == torch.uint8
 
     def test_class_names_come_from_the_shard_index(self, datamodule: Any) -> None:
         """The data module reports the class names recorded in the shard index."""

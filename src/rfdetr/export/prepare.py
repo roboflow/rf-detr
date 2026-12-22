@@ -168,8 +168,8 @@ def validate_export_shape(
         model_config: The model's configuration object; read for ``patch_size`` and ``num_windows``.
         resolution: The model's default resolution, a side length or ``(height, width)``, used when *shape* is
             ``None``.
-        resolve_patch_size: ``rfdetr.detr._resolve_patch_size``.
-        validate_shape_dims: ``rfdetr.detr._validate_shape_dims``.
+        resolve_patch_size: ``rfdetr._prediction.core._resolve_patch_size``.
+        validate_shape_dims: ``rfdetr._prediction.core._validate_shape_dims``.
 
     Returns:
         The validated ``(height, width)`` shape, both dimensions divisible by ``patch_size * num_windows``.
