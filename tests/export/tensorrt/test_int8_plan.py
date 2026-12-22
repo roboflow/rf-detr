@@ -554,7 +554,9 @@ class TestInt8Host:
         monkeypatch.setitem(sys.modules, "tensorrt", types.SimpleNamespace(__version__="11.3.0.99"))
         monkeypatch.setattr(tensorrt_export, "gpu_facts", lambda: None)
         monkeypatch.setattr(
-            tensorrt_export, "write_engine_metadata", lambda engine_path, document: written.update(document) or tmp_path
+            tensorrt_export,
+            "write_engine_metadata",
+            lambda engine_path, document, **_: written.update(document) or tmp_path,
         )
         exporter = TensorRTExporter(
             TensorRTConfig(quantization="int8", calibration_data=str(_calibration_dir(tmp_path)), metadata=True)
