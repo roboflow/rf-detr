@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from copy import deepcopy
 from io import BytesIO
 from pathlib import Path
@@ -30,12 +31,14 @@ from rfdetr.training.callbacks.ema import RFDETREMACallback
 from rfdetr.training.full_step_graph import FullStepGraph
 from rfdetr.training.module_model import RFDETRModelModule
 from rfdetr.utilities.tensors import NestedTensor
-from tests._markers import _requires_cuda, _requires_linux, _requires_native_cuda_bf16
+from tests._markers import _requires_bf16_compiled_loss, _requires_cuda, _requires_linux, _requires_native_cuda_bf16
 from tests.training.helpers import _base_model_config, _base_train_config, _build_module, _make_batch
 
-#: BF16 full-step graphs need an Inductor that retains eager precision casts in the matching costs.
-_requires_bf16_compiled_loss = pytest.mark.skipif(
-    torch.__version__ < "2.5", reason="BF16 capture requires PyTorch 2.5+"
+#: Capture needs everything ``FullStepGraph.backend_available`` checks (SM 7.0+, Triton, ``torch._assert_async``);
+#: without it training intentionally falls back to the ordinary path, so a capture test cannot run.
+_requires_full_step_backend = pytest.mark.skipif(
+    not torch.cuda.is_available() or not FullStepGraph.backend_available(torch.device("cuda")),
+    reason="full-step capture backend unavailable",
 )
 
 
@@ -141,6 +144,54 @@ class TestFullStepGraph:
         module.on_train_batch_start((samples, []), 0)
         assert module._full_step_runner is None
 
+    @staticmethod
+    def _native_batch(module: RFDETRModelModule) -> tuple[NestedTensor, list[dict[str, Tensor]]]:
+        """Return a one-image batch at the module's square resolution with an empty target.
+
+        Examples:
+            >>> module, *_ = _build_module()
+            >>> samples, targets = TestFullStepGraph._native_batch(module)
+            >>> tuple(samples.tensors.shape[-2:]) == (module.model_config.resolution,) * 2, len(targets)
+            (True, 1)
+        """
+        side = module.model_config.resolution
+        samples = NestedTensor(torch.zeros(1, 3, side, side), torch.zeros(1, side, side, dtype=torch.bool))
+        return samples, [{"labels": torch.zeros(0, dtype=torch.int64), "boxes": torch.zeros(0, 4)}]
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            pytest.param(
+                lambda module, optimizer, target: setattr(module.trainer, "accumulate_grad_batches", 2),
+                id="accumulation-raised",
+            ),
+            pytest.param(
+                lambda module, optimizer, target: target.update(valid=torch.ones(0, dtype=torch.bool)),
+                id="valid-mask",
+            ),
+            pytest.param(
+                lambda module, optimizer, target: module.criterion.register_forward_hook(MagicMock()),
+                id="criterion-hook",
+            ),
+            pytest.param(
+                lambda module, optimizer, target: optimizer.register_step_pre_hook(MagicMock()),
+                id="optimizer-hook",
+            ),
+        ],
+    )
+    def test_change_after_start_falls_back_before_optimizer_closure(
+        self, eligible_module: RFDETRModelModule, change: Callable[..., object]
+    ) -> None:
+        """A change made after the runner is built sends the batch, and the rest of the fit, to the ordinary path."""
+        optimizer = torch.optim.AdamW([nn.Parameter(torch.zeros(1))])
+        eligible_module._full_step_runner = MagicMock(optimizer=optimizer)
+        samples, targets = self._native_batch(eligible_module)
+        change(eligible_module, optimizer, targets[0])
+
+        eligible_module.on_train_batch_start((samples, targets), 0)
+
+        assert eligible_module._full_step_runner is None
+
     @pytest.mark.parametrize("component", ["criterion", "matcher"])
     @pytest.mark.parametrize("pre_hook", [False, True])
     def test_hooked_criterion_uses_ordinary_forward(
@@ -219,6 +270,7 @@ class TestFullStepGraph:
     @pytest.mark.gpu
     @_requires_cuda
     @_requires_linux
+    @_requires_full_step_backend
     @pytest.mark.parametrize(
         "dtype",
         [
@@ -325,8 +377,12 @@ class TestFullStepGraph:
             else:
                 ref_opt.step()
             ref_ema.update_parameters(control)
+            before = [parameter.detach().clone() for parameter in model.parameters()]
             with torch.autocast("cuda", dtype=dtype, enabled=mixed_precision):
                 actual = runner(samples, targets)
+            if not (use_scaler and step == 3):
+                # Parity tolerances exceed one AdamW step at these rates, so a replay with a zero rate would pass them.
+                assert all(not torch.equal(parameter, old) for parameter, old in zip(model.parameters(), before))
             if use_scaler:
                 assert scaler.state_dict() == ref_scaler.state_dict()
                 if step == 3:
@@ -364,6 +420,7 @@ class TestFullStepGraph:
     @pytest.mark.gpu
     @_requires_cuda
     @_requires_linux
+    @_requires_full_step_backend
     def test_nano_trainer_fit_and_resume(self, tmp_path: Path, request: pytest.FixtureRequest) -> None:
         """Nano's public flag captures real Lightning updates, logs LR and validation, and resumes all counters."""
         previous_mode = torch.get_deterministic_debug_mode()

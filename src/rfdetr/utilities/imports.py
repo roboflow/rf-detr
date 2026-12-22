@@ -28,6 +28,8 @@ _IS_TRANSFORMER_ENGINE_INSTALLED = is_installed("transformer_engine")
 _IS_PYTORCH_LIGHTNING_INSTALLED = is_installed("pytorch_lightning")
 #: Whether the optional pytorch-optimizer package is installed.
 _IS_PYTORCH_OPTIMIZER_INSTALLED = is_installed("pytorch_optimizer")
+#: Whether the optional Triton compiler is installed (CUDA kernels for full-step capture and the combined AdamW+EMA).
+_IS_TRITON_INSTALLED = is_installed("triton")
 #: Whether the optional PEFT package is installed.
 _IS_PEFT_INSTALLED = is_installed("peft")
 #: Whether the Hugging Face Hub client is installed (downloads the DINOv2 backbone weights).

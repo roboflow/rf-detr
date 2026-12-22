@@ -44,6 +44,7 @@ from rfdetr.training.param_groups import (
 )
 from rfdetr.utilities.reproducibility import seed_all
 from tests.conftest import build_synthetic_dataset
+from tests.training.helpers import _build_module
 
 #: A value no setting defaults to, so a restored value cannot be mistaken for the default.
 _CHECKPOINT_VALUE = 0.123
@@ -1147,3 +1148,35 @@ class TestResumeWithChangedSettings:
     ) -> None:
         """The resumed ``last.ckpt`` ``args`` record the resumed run's effective setting."""
         assert last_ckpts[1]["args"][setting] == {**_FIRST_RUN, **_RESUMED_RUN}[setting]
+
+
+class TestResizedEmbeddingOptimizerState:
+    """A positional embedding whose saved state a resume dropped gets the state its optimizer builds eagerly."""
+
+    def test_adagrad_gets_fresh_state_for_reset_embedding(self) -> None:
+        """Adagrad, which before PyTorch 2.12 reads its state without creating it, gets a fresh ``sum`` and ``step``."""
+        embedding = torch.nn.Parameter(torch.ones(1, 5, 4))
+        other = torch.nn.Parameter(torch.ones(3))
+        optimizer = torch.optim.Adagrad([embedding, other], initial_accumulator_value=0.5)
+        del optimizer.state[embedding]
+        module, *_ = _build_module()
+        module._resized_pe_parameters = [embedding]
+        module._trainer = MagicMock(optimizers=[optimizer])
+
+        module._initialize_reset_optimizer_state()
+
+        torch.testing.assert_close(optimizer.state[embedding]["sum"], torch.full_like(embedding, 0.5))
+        assert optimizer.state[embedding]["step"].item() == 0
+        assert module._resized_pe_parameters == []
+
+    def test_lazy_optimizer_leaves_entry_absent(self) -> None:
+        """AdamW creates the entry on its next step, so none is added."""
+        embedding = torch.nn.Parameter(torch.ones(1, 5, 4))
+        optimizer = torch.optim.AdamW([embedding])
+        module, *_ = _build_module()
+        module._resized_pe_parameters = [embedding]
+        module._trainer = MagicMock(optimizers=[optimizer])
+
+        module._initialize_reset_optimizer_state()
+
+        assert embedding not in optimizer.state

@@ -232,13 +232,17 @@ def _capped_longest_max_size_cls() -> type:
     This subclass clamps the resolved scale factor to ``<= 1.0``, giving it torchvision
     ``RandomResize``-style conditional-cap semantics: a no-op when the image already fits within ``max_size``, a
     shrink when it doesn't. Lazily defined (not at module scope) so importing this module never requires
-    Albumentations to be installed.
+    Albumentations to be installed. The class is also this module's ``CappedLongestMaxSize`` attribute (see
+    :func:`__getattr__`), so it pickles into DataLoader workers started with ``spawn`` or ``forkserver``.
 
     Returns:
         A ``LongestMaxSize`` subclass with capped (never-upscale) resize behaviour.
     """
 
     class CappedLongestMaxSize(alb.LongestMaxSize):  # type: ignore[misc]
+        # Pickle looks the class up by its module and this name. Set before Albumentations registers the class.
+        __qualname__ = _CAPPED_LONGEST_MAX_SIZE_NAME
+
         def get_params_dependent_on_data(self, params: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
             resolved: dict[str, Any] = super().get_params_dependent_on_data(params, data)
             resolved["scale"] = min(resolved["scale"], 1.0)
@@ -256,7 +260,8 @@ def _aspect_random_sized_crop_cls() -> type:
     ``size`` stretches it. This subclass shrinks both sides by one factor instead, as
     :class:`rfdetr.datasets._torchvision.RandomSizedCrop` does. A crop that fits the image keeps the standard crop box
     and random draws. Lazily defined (not at module scope) so importing this module never requires Albumentations to
-    be installed.
+    be installed. The class is also this module's ``AspectRandomSizedCrop`` attribute (see :func:`__getattr__`), so it
+    pickles into DataLoader workers started with ``spawn`` or ``forkserver``.
 
     Returns:
         A ``RandomSizedCrop`` subclass that keeps the crop's aspect ratio.
@@ -264,6 +269,9 @@ def _aspect_random_sized_crop_cls() -> type:
 
     class AspectRandomSizedCrop(alb.RandomSizedCrop):  # type: ignore[misc]
         """``RandomSizedCrop`` that shrinks both crop sides by one factor to fit the image."""
+
+        # Pickle looks the class up by its module and this name. Set before Albumentations registers the class.
+        __qualname__ = _ASPECT_RANDOM_SIZED_CROP_NAME
 
         def get_params_dependent_on_data(self, params: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
             image_height, image_width = params["shape"][:2]
@@ -287,6 +295,34 @@ _CUSTOM_TRANSFORM_FACTORIES: dict[str, Callable[[], type]] = {
     _CAPPED_LONGEST_MAX_SIZE_NAME: _capped_longest_max_size_cls,
     _ASPECT_RANDOM_SIZED_CROP_NAME: _aspect_random_sized_crop_cls,
 }
+
+
+def __getattr__(name: str) -> type:
+    """Return an RF-DETR Albumentations transform class by its module-level name, building it on first access.
+
+    The classes subclass optional Albumentations transforms, so they are built by their factories rather than at
+    import. Pickle finds a class by its module and name, and a DataLoader worker started with ``spawn`` or
+    ``forkserver`` resolves the classes through this hook.
+
+    Args:
+        name: Attribute requested from this module.
+
+    Returns:
+        The transform class built for ``name``.
+
+    Raises:
+        AttributeError: If ``name`` is not an RF-DETR transform class, or Albumentations is not installed.
+
+    Examples:
+        >>> import pickle
+        >>> resize = _build_albu_transform("CappedLongestMaxSize", {"max_size": 64})
+        >>> type(pickle.loads(pickle.dumps(resize))) is type(resize)
+        True
+    """
+    factory = _CUSTOM_TRANSFORM_FACTORIES.get(name)
+    if factory is None or alb is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    return factory()
 
 
 def _is_geometric_transform(transform: alb.BasicTransform) -> bool:
