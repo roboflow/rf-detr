@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-21T23:57:57">
+  <meta property="article:modified_time" content="2026-12-22T14:20:08">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-21T23:57:57",
+    "dateModified": "2026-12-22T14:20:08",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -846,6 +846,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-ellipsis">
       
         Minimum PyTorch and TorchVision versions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tensorrt-descriptions-from-112-and-113-are-not-replaced" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TensorRT descriptions from 1.12 and 1.13 are not replaced
       
     </span>
   </a>
@@ -3950,6 +3961,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
         
           <li class="md-nav__item">
+  <a href="#tensorrt-descriptions-from-112-and-113-are-not-replaced" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TensorRT descriptions from 1.12 and 1.13 are not replaced
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#test-time-augmentation-fusion-needs-supervision0340" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4705,6 +4727,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="minimum-pytorch-and-torchvision-versions">Minimum PyTorch and TorchVision versions<a class="headerlink" href="#minimum-pytorch-and-torchvision-versions" title="Permanent link">&para;</a></h3>
 <p>The core requirements are now <code>torch&gt;=2.5.0</code> and <code>torchvision&gt;=0.20.0</code>. Upgrade any older pins before installing this release. The higher PyTorch floor provides the scoped allowlist used to load checkpoints that contain an <code>args</code> namespace.</p>
 <p>This release cannot resolve its PyTorch dependency from official PyPI wheels on Intel macOS or with an x86-64 Python interpreter on Apple silicon. PyTorch 2.2.2 was the last release with those wheels.</p>
+<h3 id="tensorrt-descriptions-from-112-and-113-are-not-replaced">TensorRT descriptions from 1.12 and 1.13 are not replaced<a class="headerlink" href="#tensorrt-descriptions-from-112-and-113-are-not-replaced" title="Permanent link">&para;</a></h3>
+<p>With <code>trt_metadata=True</code>, a TensorRT export replaces <code>&lt;engine&gt;.json</code> only when it carries <code>"producer": "rfdetr-tensorrt-export"</code>. A description written by 1.12 or 1.13 has no such key, so exporting over one raises <code>FileExistsError</code> before the build. Rename or remove the file, or choose another <code>output_name</code>. Loading an engine with one of those descriptions beside it is unchanged.</p>
 <h3 id="test-time-augmentation-fusion-needs-supervision0340">Test-time augmentation fusion needs <code>supervision&gt;=0.34.0</code><a class="headerlink" href="#test-time-augmentation-fusion-needs-supervision0340" title="Permanent link">&para;</a></h3>
 <p><code>rfdetr</code> now requires <code>supervision&gt;=0.34.0</code>, up from 0.29.0. That release needs <code>pyDeprecate&gt;=0.14</code>. If another package pins either one lower, upgrade it together with <code>rfdetr</code> when it has a release that accepts these versions. <code>inference</code> 1.10.1 and its <code>inference-cpu</code>, <code>inference-gpu</code> and <code>inference-core</code> packages require <code>supervision&lt;0.31.0</code>, so they cannot be installed in the same environment as this release. Keep the two in separate environments, or stay on <code>rfdetr</code> 1.13.x until an <code>inference</code> release accepts <code>supervision</code> 0.34.</p>
 <p>Test-time augmentation, <code>RFDETRInference.predict(..., tta=TTAConfig(...))</code>, now fuses the views with <code>supervision</code>'s Weighted Box Fusion. Prediction without <code>tta</code> does not use it.</p>
@@ -5748,7 +5772,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 21, 2026 23:57:57 UTC">2026-12-21 23:57:57</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 14:20:08 UTC">2026-12-22 14:20:08</span>
   </span>
 
     

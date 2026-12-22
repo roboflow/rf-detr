@@ -3205,6 +3205,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>The minimum supported Python is now 3.11; <code>requires-python</code> is <code>&gt;=3.11</code> and Python 3.10 is no longer tested. The <code>tomli</code> backport is no longer a dependency of the <code>tests</code> and <code>docs</code> groups, and <code>onnxruntime</code> is no longer capped below 1.24 for older interpreters.</p>
 </li>
 <li>
+<p><code>trt_metadata=True</code> writes <code>"producer": "rfdetr-tensorrt-export"</code> into the TensorRT description (<code>&lt;engine&gt;.json</code>) and replaces only a file that carries it, checked before the build and again before the swap. A description written by rfdetr 1.12 or 1.13 has no marker, so a rebuild over one raises <code>FileExistsError</code> until you rename or remove it; <code>RFDETRInference</code> still reads those files. (<a href="https://github.com/roboflow/rf-detr/pull/1900">#1900</a>)</p>
+</li>
+<li>
 <p><code>pyDeprecate&gt;=0.12,&lt;0.17</code> is now required, so that RF-DETR can be installed beside supervision releases after 0.32.3, which need <code>pyDeprecate&gt;=0.14</code>. If another package pins <code>pyDeprecate</code> below 0.12, upgrade it together with RF-DETR. <code>supervision</code> releases before 0.30.8 do not accept <code>pyDeprecate</code> 0.12, so an installer picks 0.30.8 or later.</p>
 </li>
 <li>
