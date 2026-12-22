@@ -70,7 +70,7 @@ def script_or_eager(fn: Callable[..., Any]) -> Callable[..., Any]:
 
 def torchscript_trace(
     func: Callable[..., Any], example_inputs: torch.Tensor | tuple[torch.Tensor, ...], **kwargs: Any
-) -> torch.jit.ScriptModule:
+) -> torch.jit.ScriptModule | torch.jit.ScriptFunction[Any, Any]:
     """Record a module or function with the TorchScript tracer.
 
     PyTorch 2.16 removed the public ``torch.jit.trace`` and keeps the tracer in ``torch.jit._trace``. The public
@@ -83,14 +83,16 @@ def torchscript_trace(
         **kwargs: Further ``torch.jit.trace`` arguments, such as ``check_trace``.
 
     Returns:
-        The traced module. A traced plain function comes back as a ``torch.jit.ScriptFunction``.
+        A ``torch.jit.ScriptModule`` for a traced module, a ``torch.jit.ScriptFunction`` for a traced plain function.
 
     Examples:
         >>> torchscript_trace(torch.nn.ReLU(), torch.zeros(2))(torch.tensor([-1.0, 1.0]))
         tensor([0., 1.])
+        >>> isinstance(torchscript_trace(torch.nn.functional.relu, torch.zeros(2)), torch.jit.ScriptFunction)
+        True
     """
     trace = getattr(torch.jit, "trace", None) or torch.jit._trace.trace
-    return cast("torch.jit.ScriptModule", trace(func, example_inputs, **kwargs))
+    return cast("torch.jit.ScriptModule | torch.jit.ScriptFunction[Any, Any]", trace(func, example_inputs, **kwargs))
 
 
 def torchscript_freeze(module: torch.jit.ScriptModule) -> torch.jit.ScriptModule:

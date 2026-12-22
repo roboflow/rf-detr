@@ -1857,15 +1857,20 @@ class TestLoadPretrainWeightsNonSquareGrid(_PatchWeightsIO):
 
     @staticmethod
     def _load(monkeypatch, resolution: tuple[int, int], grid: tuple[int, int], **metadata: Any) -> torch.Tensor:
-        """Load a checkpoint whose position embeddings lie on ``grid`` into a Nano config at ``resolution``."""
+        """Load a checkpoint whose position embeddings lie on ``grid`` into a Nano config at ``resolution``.
+
+        Returns the position embeddings handed to the model's ``load_state_dict``.
+        """
         state = _pe_state(grid)
         state["class_embed.bias"] = torch.zeros(91)
         _serve_checkpoint(monkeypatch, {"model": state, **metadata})
         model_config = RFDETRNanoConfig(pretrain_weights="/fake/weights.pth", device="cpu", resolution=resolution)
+        nn_model = _fake_nn_model()
 
-        load_pretrain_weights(_fake_nn_model(), model_config)
+        load_pretrain_weights(nn_model, model_config)
 
-        return state[_PE_KEY]
+        nn_model.load_state_dict.assert_called_once()
+        return nn_model.load_state_dict.call_args.args[0][_PE_KEY]
 
     def test_square_checkpoint_loads_into_a_non_square_model(self, monkeypatch) -> None:
         """A 24x24 checkpoint is resized to the 20x28 grid of a 320x448 model."""

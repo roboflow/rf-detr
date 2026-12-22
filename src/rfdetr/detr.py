@@ -336,7 +336,8 @@ def _trace_for_prediction(module: torch.nn.Module, example_input: torch.Tensor) 
         >>> traced(torch.ones(1, 3, 2, 2)).shape
         torch.Size([1, 3, 2, 2])
     """
-    return torchscript_trace(module, example_input)
+    # Tracing a module, not a plain function, gives a ScriptModule.
+    return cast("torch.jit.ScriptModule", torchscript_trace(module, example_input))
 
 
 #: Compiled variants per function that an inductor predictor build allows Dynamo to keep. Dynamo's default of 8 is

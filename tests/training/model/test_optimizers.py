@@ -1248,7 +1248,15 @@ class TestOnLoadCheckpointResetsResizedPeOptimizerState:
 
     @staticmethod
     def _real_module(tmp_path: Path, resolution: tuple[int, int]) -> Any:
-        """Return a real Nano module at ``resolution`` with a stub trainer for ``configure_optimizers``."""
+        """Return a real Nano module at ``resolution`` with a stub trainer for ``configure_optimizers``.
+
+        Examples:
+            >>> import tempfile
+            >>> with tempfile.TemporaryDirectory() as directory:
+            ...     module = TestOnLoadCheckpointResetsResizedPeOptimizerState._real_module(Path(directory), (64, 96))
+            >>> module.model_config.positional_encoding_size
+            (4, 6)
+        """
         torch.manual_seed(0)
         model_config = RFDETRNanoConfig(pretrain_weights=None, device="cpu", num_classes=2, resolution=resolution)
         module = RFDETRModelModule(model_config, TrainConfig(dataset_dir=str(tmp_path), tensorboard=False))
@@ -1257,14 +1265,31 @@ class TestOnLoadCheckpointResetsResizedPeOptimizerState:
 
     @staticmethod
     def _step(optimizer: torch.optim.Optimizer) -> None:
-        """Take one optimizer step with a gradient of ones on every parameter."""
+        """Take one optimizer step with a gradient of ones on every parameter.
+
+        Examples:
+            >>> parameter = torch.nn.Parameter(torch.zeros(2))
+            >>> TestOnLoadCheckpointResetsResizedPeOptimizerState._step(torch.optim.SGD([parameter], lr=0.5))
+            >>> parameter.data
+            tensor([-0.5000, -0.5000])
+        """
         for group in optimizer.param_groups:
             for parameter in group["params"]:
                 parameter.grad = torch.ones_like(parameter)
         optimizer.step()
 
     def _saved_checkpoint(self, tmp_path: Path, resolution: tuple[int, int]) -> dict[str, Any]:
-        """Return a full checkpoint of a module at ``resolution`` whose optimizer has taken one step."""
+        """Return a full checkpoint of a module at ``resolution`` whose optimizer has taken one step.
+
+        Examples:
+            >>> import tempfile
+            >>> with tempfile.TemporaryDirectory() as directory:
+            ...     checkpoint = TestOnLoadCheckpointResetsResizedPeOptimizerState()._saved_checkpoint(
+            ...         Path(directory), (64, 96)
+            ...     )
+            >>> sorted(checkpoint)
+            ['model_config', 'optimizer_states', 'state_dict']
+        """
         module = self._real_module(tmp_path, resolution)
         optimizer = module.configure_optimizers()["optimizer"]
         self._step(optimizer)
@@ -1303,13 +1328,18 @@ class TestOnLoadCheckpointResetsResizedPeOptimizerState:
         assert float(optimizer.state[other]["step"]) == 2
 
     def test_resume_on_the_same_grid_keeps_pe_state(self, tmp_path: Path) -> None:
-        """Embeddings that are not resized keep their optimizer state."""
+        """Embeddings that are not resized keep their optimizer state, entry for entry and value for value."""
         checkpoint = self._saved_checkpoint(tmp_path, (64, 96))
         saved_state = copy.deepcopy(checkpoint["optimizer_states"][0]["state"])
 
         self._real_module(tmp_path, (64, 96)).on_load_checkpoint(checkpoint)
 
-        assert checkpoint["optimizer_states"][0]["state"].keys() == saved_state.keys()
+        state = checkpoint["optimizer_states"][0]["state"]
+        assert state.keys() == saved_state.keys()
+        assert all(
+            state[index].keys() == entry.keys() and all(torch.equal(state[index][name], entry[name]) for name in entry)
+            for index, entry in saved_state.items()
+        )
 
     def test_state_that_is_not_the_position_embeddings_is_refused(self, tmp_path: Path) -> None:
         """Optimizer state whose layout does not put the embeddings where this run does is not reset by guesswork."""

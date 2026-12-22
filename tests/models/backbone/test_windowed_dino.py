@@ -491,7 +491,12 @@ class TestNonSquarePositionGrid:
 
     @staticmethod
     def _embeddings(image_size: tuple[int, int]) -> WindowedDinov2WithRegistersEmbeddings:
-        """Return patch-16 embeddings whose position table is laid out for ``image_size``."""
+        """Return patch-16 embeddings whose position table is laid out for ``image_size``.
+
+        Examples:
+            >>> TestNonSquarePositionGrid._embeddings((32, 96)).patch_grid_size
+            (2, 6)
+        """
         config = WindowedDinov2WithRegistersConfig(
             hidden_size=32, patch_size=16, num_windows=1, image_size=image_size, num_register_tokens=0
         )
