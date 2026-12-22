@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-22T13:52:08">
+  <meta property="article:modified_time" content="2026-12-22T18:04:18">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-22T13:52:08",
+    "dateModified": "2026-12-22T18:04:18",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3480,10 +3480,39 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="nb">print</span><span class="p">(</span><span class="n">sv</span><span class="o">.</span><span class="n">mask_to_polygons</span><span class="p">(</span><span class="n">detections</span><span class="o">.</span><span class="n">mask</span><span class="p">[</span><span class="mi">0</span><span class="p">]))</span>  <span class="c1"># polygon outline of the first instance</span>
 </span><span id="__span-1-9"><a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="nb">print</span><span class="p">(</span><span class="n">detections</span><span class="o">.</span><span class="n">area</span><span class="p">)</span>  <span class="c1"># per-instance pixel area, computed from the masks</span>
 </span></code></pre></div>
-<p>Instances scoring below <code>threshold</code> are dropped before their masks are upsampled to the image size, so a higher threshold also means less mask memory and post-processing time. With per-class thresholds (a <code>ClassThresholds</code>, see <a href="../detection/#set-a-confidence-threshold-for-each-class">Set a confidence threshold for each class</a>), the lowest of them sets only the mask pre-filter cut-off before upsampling; each instance is then filtered by its own class's threshold. Use <code>sv.MaskAnnotator</code> to draw filled masks, <code>sv.PolygonAnnotator</code> to draw outlines only, or <code>sv.BoxAnnotator</code> to overlay the boxes as well.</p>
+<p>Instances scoring below <code>threshold</code> are dropped before their masks are upsampled to the image size, so a higher threshold also means less mask memory and post-processing time. With per-class thresholds (a <code>ClassThresholds</code>, see <a href="../detection/#set-a-confidence-threshold-for-each-class">Set a confidence threshold for each class</a>), the lowest of them sets only the mask pre-filter cut-off before upsampling; each instance is then filtered by its own class's threshold.</p>
+<p>Pick an annotator for what you want to draw:</p>
+<ul>
+<li><code>sv.MaskAnnotator</code> draws filled masks.</li>
+<li><code>sv.PolygonAnnotator</code> draws outlines only.</li>
+<li><code>sv.BoxAnnotator</code> overlays the boxes as well.</li>
+</ul>
 <h3 id="preprocessing-and-inference-backends">Preprocessing and inference backends<a class="headerlink" href="#preprocessing-and-inference-backends" title="Permanent link">&para;</a></h3>
-<p><code>predict()</code> resizes without antialiasing by default (<code>antialias=False</code>), which matches checkpoints trained with the default CPU augmentation backend when <code>rfdetr[augment]</code> is installed (Albumentations). Pass <code>antialias=True</code> for checkpoints trained with torchvision resizing: the Kornia/GPU augmentation backend, the CPU backend without <code>rfdetr[augment]</code>, or older RF-DETR releases. Antialiasing costs a little extra preprocessing time per image. <code>RFDETRInference</code> uses the artifact metadata's <code>resize_antialias</code> by default for exported models; pass an explicit <code>antialias=True</code> or <code>antialias=False</code> to override it. The lower-level <code>rfdetr.export</code> runtime preprocessing helpers always resize without antialiasing.</p>
-<p>For repeated inference with the <code>rfdetr</code> package on CUDA, a fixed batch size, and a fixed resolution, the direct CUDA Graph backend records the TorchScript forward once and replays it. Capture allocates a graph-private memory pool that persists for the graph's lifetime and scales with batch size, resolution and model. Segmentation models also carry the mask outputs in that pool, so expect higher memory cost than for detection. The <a href="../../speed/nvidia-gpu/#segmentation">NVIDIA GPU tables</a> report end-to-end segmentation latency with this backend at batch size 1. They do not measure memory use. It is the default on CUDA; pass <code>compile_backend="torchscript"</code> to trace without capturing:</p>
+<p><code>predict()</code> resizes without antialiasing by default (<code>antialias=False</code>), which matches checkpoints trained with the default CPU augmentation backend when <code>rfdetr[augment]</code> is installed (Albumentations). Antialiasing costs a little extra preprocessing time per image.</p>
+<table>
+<thead>
+<tr>
+<th>Case</th>
+<th>Antialiasing</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Checkpoints trained with torchvision resizing: the Kornia/GPU augmentation backend, the CPU backend without <code>rfdetr[augment]</code>, or older RF-DETR releases</td>
+<td>Pass <code>antialias=True</code>.</td>
+</tr>
+<tr>
+<td><code>RFDETRInference</code> with exported models</td>
+<td>Uses the artifact metadata's <code>resize_antialias</code> by default; pass <code>antialias=True</code> or <code>antialias=False</code> to override it.</td>
+</tr>
+<tr>
+<td>The lower-level <code>rfdetr.export</code> runtime preprocessing helpers</td>
+<td>Always resize without antialiasing.</td>
+</tr>
+</tbody>
+</table>
+<p>For repeated inference with the <code>rfdetr</code> package on CUDA, a fixed batch size, and a fixed resolution, the direct CUDA Graph backend records the TorchScript forward once and replays it.</p>
+<p>Capture allocates a graph-private memory pool that persists for the graph's lifetime and scales with batch size, resolution and model. Segmentation models also carry the mask outputs in that pool, so expect higher memory cost than for detection. The <a href="../../speed/nvidia-gpu/#segmentation">NVIDIA GPU tables</a> report end-to-end segmentation latency with this backend at batch size 1. They do not measure memory use. It is the default on CUDA; pass <code>compile_backend="torchscript"</code> to trace without capturing:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">predictor</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">inference</span><span class="p">(</span><span class="n">compile_backend</span><span class="o">=</span><span class="s2">"cudagraph"</span><span class="p">,</span> <span class="n">batch_size</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="s2">"float16"</span><span class="p">)</span>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="n">detections</span> <span class="o">=</span> <span class="n">predictor</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="s2">"image.jpg"</span><span class="p">)</span>
 </span></code></pre></div>
@@ -3502,7 +3531,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p class="admonition-title">Built-in video and stream sources</p>
 <p><code>RFDETRInference(model).predict()</code> reads video files, video URLs, webcams, RTSP streams, and YouTube directly and can yield results lazily with <code>stream=True</code>. See <a href="../videos-and-streams/">Videos and Streams</a>. The example below keeps full control of decoding and display with OpenCV.</p>
 </div>
-<p>This example uses OpenCV for decoding and display. Replace <code>&lt;SOURCE_VIDEO_PATH&gt;</code> with your video. For a webcam, pass the camera index to <code>cv2.VideoCapture</code> instead, usually <code>0</code> for the default camera. For an RTSP stream, pass its URL, for example <code>"rtsp://&lt;HOST&gt;/&lt;PATH&gt;"</code>. The rest of the loop does not change. OpenCV is not part of the core install: the <code>stream</code> extra (<code>pip install "rfdetr[stream]"</code>) brings <code>opencv-python-headless</code>, which has no window support: <code>cv2.imshow</code> raises <code>cv2.error</code> there. To see the window, install a GUI build of OpenCV (<code>opencv-python</code>) in an environment without the headless build, or replace the <code>cv2.imshow</code> and <code>cv2.waitKey</code> lines with <code>cv2.imwrite</code> or a <code>cv2.VideoWriter</code> that saves the frames.</p>
+<p>This example uses OpenCV for decoding and display. Replace <code>&lt;SOURCE_VIDEO_PATH&gt;</code> with your video. For other sources, change what you pass to <code>cv2.VideoCapture</code>:</p>
+<ul>
+<li>For a webcam, pass the camera index instead, usually <code>0</code> for the default camera.</li>
+<li>For an RTSP stream, pass its URL, for example <code>"rtsp://&lt;HOST&gt;/&lt;PATH&gt;"</code>.</li>
+</ul>
+<p>The rest of the loop does not change. OpenCV is not part of the core install: the <code>stream</code> extra (<code>pip install "rfdetr[stream]"</code>) brings <code>opencv-python-headless</code>, which has no window support: <code>cv2.imshow</code> raises <code>cv2.error</code> there. To see the window, install a GUI build of OpenCV (<code>opencv-python</code>) in an environment without the headless build, or replace the <code>cv2.imshow</code> and <code>cv2.waitKey</code> lines with <code>cv2.imwrite</code> or a <code>cv2.VideoWriter</code> that saves the frames.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">cv2</span>
 </span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
 </span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRSegMedium</span>
@@ -3555,7 +3589,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 13:52:08 UTC">2026-12-22 13:52:08</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 18:04:18 UTC">2026-12-22 18:04:18</span>
   </span>
 
     

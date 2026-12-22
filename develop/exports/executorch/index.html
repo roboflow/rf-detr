@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-22T13:52:08">
+  <meta property="article:modified_time" content="2026-12-22T18:04:18">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-22T13:52:08",
+    "dateModified": "2026-12-22T18:04:18",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3437,7 +3437,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>CI tests the <code>rfdetr[executorch]</code> extra on Linux with Python 3.11 and 3.13, and on macOS with Python 3.13. The macOS wheels for ExecuTorch 1.5.1 require Apple silicon (arm64) and macOS 14 or newer. ExecuTorch 1.5 also ships wheels for Windows, Linux aarch64 and Python 3.14, but RF-DETR export and prediction are not tested there.</p>
 <h2 id="xnnpack-backend-portable-cpu-fp32">XNNPACK Backend (Portable CPU, fp32)<a class="headerlink" href="#xnnpack-backend-portable-cpu-fp32" title="Permanent link">&para;</a></h2>
 <p>The <code>"xnnpack"</code> backend targets CPUs on platforms supported by ExecuTorch and runs in fp32. It is the recommended, portable backend and requires only the standard <code>rfdetr[executorch]</code> wheel. <code>backend</code> has no default — it must always be passed explicitly for <code>format="executorch"</code>.</p>
-<p>On this backend the export rewrites attention without a mask as two batched matrix multiplications and a softmax, and computes the query, key and value slices of the decoder's packed <code>in_proj_weight</code> at export time. XNNPACK then runs the encoder and decoder attention, which <code>F.scaled_dot_product_attention</code> and <code>nn.MultiheadAttention</code> otherwise split into portable kernels between many small XNNPACK partitions. The outputs are the same to float32 rounding, and the median CPU latency is 33–54% lower (1.5–2.2x faster) in the measurements of the changelog entry for this change (ExecuTorch 1.5.1, 16 threads, Xeon and Apple M4 Max).</p>
+<p>On this backend the export rewrites attention without a mask as two batched matrix multiplications and a softmax, and computes the query, key and value slices of the decoder's packed <code>in_proj_weight</code> at export time. XNNPACK then runs the encoder and decoder attention, which <code>F.scaled_dot_product_attention</code> and <code>nn.MultiheadAttention</code> otherwise split into portable kernels between many small XNNPACK partitions.</p>
+<p>The outputs are the same to float32 rounding, and the median CPU latency is 33–54% lower (1.5–2.2x faster) in the measurements of the changelog entry for this change (ExecuTorch 1.5.1, 16 threads, Xeon and Apple M4 Max).</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio" /><input id="__tabbed_1_2" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="__tabbed_1_1">Object Detection</label><label for="__tabbed_1_2">Image Segmentation</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
@@ -3474,7 +3475,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="n">model</span><span class="o">.</span><span class="n">export</span><span class="p">(</span><span class="nb">format</span><span class="o">=</span><span class="s2">"executorch"</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="s2">"coreml"</span><span class="p">)</span>
 </span></code></pre></div>
 <p>RF-DETR's graph lowers to a <strong>single</strong> CoreML delegate — no operator is left behind on ExecuTorch's portable CPU kernels — so the <code>.pte</code> carries one Core ML model, and the Neural Engine is reachable through it. The compute units are not baked in; the app that loads the <code>.pte</code> chooses them, exactly as for a native <code>.mlpackage</code>.</p>
-<p>Measured on a pretrained <code>RFDETRNano</code> (Apple M3 Pro, macOS 27.0.1, COCO val2017, all 5000 images), this delegate scores 48.0 mAP, the same as eager PyTorch and as a native fp16 <code>.mlpackage</code>. Both are iOS 15 (specification 6) Core ML programs holding fp16 weights, so the resample ops stay off the Neural Engine in each. The delegate does reach the Neural Engine, but its op split cannot be measured, because <code>MLComputePlan</code> needs an <code>.mlpackage</code> (see <a href="../coreml/#neural-engine-compute-units-and-the-fallback-boundary">Native CoreML Export</a>).</p>
+<p>Measured on a pretrained <code>RFDETRNano</code> (Apple M3 Pro, macOS 27.0.1, COCO val2017, all 5000 images), this delegate scores 48.0 mAP, the same as eager PyTorch and as a native fp16 <code>.mlpackage</code>. Both are iOS 15 (specification 6) Core ML programs holding fp16 weights, so the resample ops stay off the Neural Engine in each.</p>
+<p>The delegate does reach the Neural Engine, but its op split cannot be measured, because <code>MLComputePlan</code> needs an <code>.mlpackage</code> (see <a href="../coreml/#neural-engine-compute-units-and-the-fallback-boundary">Native CoreML Export</a>).</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
 <p>CoreML export uses fp16 arithmetic. Top-level detections (bounding boxes and class labels) are correct, but raw tensor values will differ from the PyTorch fp32 baseline — at the fp16 precision level, and through the two-stage query ranking described under <a href="../coreml/#neural-engine-compute-units-and-the-fallback-boundary">Native CoreML Export</a>, which fp16 makes more likely to diverge rather than less. For how Core ML splits the model across the ANE, GPU and CPU, see <a href="../coreml/#neural-engine-compute-units-and-the-fallback-boundary">Neural Engine, compute units, and the fallback boundary</a>.</p>
@@ -3494,7 +3496,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 <h2 id="tensorrt-backend-nvidia-gpu-fp32">TensorRT Backend (NVIDIA GPU, fp32)<a class="headerlink" href="#tensorrt-backend-nvidia-gpu-fp32" title="Permanent link">&para;</a></h2>
 <p>The <code>"tensorrt"</code> backend targets NVIDIA GPUs. Torch-TensorRT builds a TensorRT engine from the <code>torch.export</code> graph and stores it in the <code>.pte</code>, so there is no ONNX step. For the models we checked (detection Nano to Large, segmentation Nano and the keypoint preview model), TensorRT converts every operator, so the program runs as one TensorRT engine. It takes and returns CPU tensors, like the other backends.</p>
-<p>It needs its own extra, on Linux with Python 3.11 to 3.14. It is validated on Linux x86-64; aarch64 is untested. On aarch64 it needs glibc 2.39 or newer, because the Torch-TensorRT 2.15 wheels for that architecture are built for <code>manylinux_2_39</code>. It needs an NVIDIA Ampere or newer GPU (compute capability 8.0 or higher): TensorRT 11.4, which Torch-TensorRT 2.15 installs, builds attention with a layer that older GPUs such as the Tesla T4 reject, so <code>export()</code> refuses such a GPU before it runs the model. The extra installs Torch-TensorRT and the ExecuTorch release it was built with, which is newer than the one <code>rfdetr[executorch]</code> pins, so the two extras cannot share an environment. Use this environment for <code>backend="tensorrt"</code>; the other backends are tested with <code>rfdetr[executorch]</code>.</p>
+<p>It needs its own extra, on Linux with Python 3.11 to 3.14.</p>
+<ul>
+<li>It is validated on Linux x86-64; aarch64 is untested.</li>
+<li>On aarch64 it needs glibc 2.39 or newer, because the Torch-TensorRT 2.15 wheels for that architecture are built for <code>manylinux_2_39</code>.</li>
+<li>It needs an NVIDIA Ampere or newer GPU (compute capability 8.0 or higher): TensorRT 11.4, which Torch-TensorRT 2.15 installs, builds attention with a layer that older GPUs such as the Tesla T4 reject, so <code>export()</code> refuses such a GPU before it runs the model.</li>
+</ul>
+<p>The extra installs Torch-TensorRT and the ExecuTorch release it was built with, which is newer than the one <code>rfdetr[executorch]</code> pins, so the two extras cannot share an environment. Use this environment for <code>backend="tensorrt"</code>; the other backends are tested with <code>rfdetr[executorch]</code>.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"rfdetr[executorch-tensorrt]"</span>
 </span></code></pre></div>
 <p>Export on a machine with an NVIDIA GPU:</p>
@@ -3504,7 +3512,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>
 </span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="n">model</span><span class="o">.</span><span class="n">export</span><span class="p">(</span><span class="nb">format</span><span class="o">=</span><span class="s2">"executorch"</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="s2">"tensorrt"</span><span class="p">)</span>
 </span></code></pre></div>
-<p>This produces <code>output/rfdetr-small_tensorrt.pte</code>. <a href="#predict-with-rfdetrinference"><code>RFDETRInference</code></a> loads it on the current CUDA device: pass <code>device="auto"</code> or <code>device="cuda"</code>, or <code>device="cuda:N"</code> only when <code>N</code> is the current CUDA device (any other index is refused, because the delegate takes no device argument). To run on another GPU, restrict the visible GPUs with <code>CUDA_VISIBLE_DEVICES</code> before starting Python. To use the ExecuTorch runtime directly, import the TensorRT delegate first, because it ships outside the <code>executorch</code> wheel:</p>
+<p>This produces <code>output/rfdetr-small_tensorrt.pte</code>. <a href="#predict-with-rfdetrinference"><code>RFDETRInference</code></a> loads it on the current CUDA device. Pass one of:</p>
+<ul>
+<li><code>device="auto"</code> or <code>device="cuda"</code>.</li>
+<li><code>device="cuda:N"</code>, only when <code>N</code> is the current CUDA device (any other index is refused, because the delegate takes no device argument).</li>
+</ul>
+<p>To run on another GPU, restrict the visible GPUs with <code>CUDA_VISIBLE_DEVICES</code> before starting Python. To use the ExecuTorch runtime directly, import the TensorRT delegate first, because it ships outside the <code>executorch</code> wheel:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">torch_tensorrt_executorch_runtime</span>  <span class="c1"># registers the TensorRT delegate</span>
 </span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">executorch.runtime</span><span class="w"> </span><span class="kn">import</span> <span class="n">Runtime</span>
 </span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>
@@ -3550,7 +3563,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 </tbody>
 </table>
-<p>The batch 1 <code>FPS</code> is left out: the 42.5 img/s it showed cannot be the mean of two runs whose mean latency is 23.4 ms (<code>FPS</code> is 1000 divided by the mean latency, and a mean of two such rates cannot fall below the rate of their mean), and the rows were not rerun to find out which of the two was wrong. Each other value is the mean of two runs of the cookbook; <code>a / b</code> gives run 1 and run 2 where they differ by more than 5% of their mean. Run on an Apple M4 Max (16-core CPU, 40-core GPU) with macOS 27.2.1, <code>rfdetr</code> 1.13.1, PyTorch 2.15.0, coremltools 9.0, coreai-torch 0.4.3, ExecuTorch 1.5.1 and ONNX Runtime 1.22.1, on 2026-12-09 UTC. The first run's median one-minute load was 6.5. The second run reached 9.1, above the preset limit of 8, so the two-run summary describes observations under mixed load.</p>
+<p>The batch 1 <code>FPS</code> is left out: the 42.5 img/s it showed cannot be the mean of two runs whose mean latency is 23.4 ms (<code>FPS</code> is 1000 divided by the mean latency, and a mean of two such rates cannot fall below the rate of their mean), and the rows were not rerun to find out which of the two was wrong. Each other value is the mean of two runs of the cookbook; <code>a / b</code> gives run 1 and run 2 where they differ by more than 5% of their mean. Run on an Apple M4 Max (16-core CPU, 40-core GPU) with macOS 27.2.1, <code>rfdetr</code> 1.13.1, PyTorch 2.15.0, coremltools 9.0, coreai-torch 0.4.3, ExecuTorch 1.5.1 and ONNX Runtime 1.22.1, on 2026-12-09 UTC.</p>
+<p>The first run's median one-minute load was 6.5. The second run reached 9.1, above the preset limit of 8, so the two-run summary describes observations under mixed load.</p>
 <p>At batch 1 it was within 3% of <a href="../coreml/#measured-latency-on-apple-silicon">native CoreML fp16</a> (24.0 ms) in both runs, and about twice as slow as native CoreML fp32 (11.0 and 11.7 ms). At batch 8 it was faster than native CoreML fp16 (91.0 and 76.9 img/s against 56.9).</p>
 <h2 id="predict-with-rfdetrinference">Predict with RFDETRInference<a class="headerlink" href="#predict-with-rfdetrinference" title="Permanent link">&para;</a></h2>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRInference</span>
@@ -3562,7 +3576,35 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h2 id="advanced-use-the-executorch-runtime-directly">Advanced: Use the ExecuTorch runtime directly<a class="headerlink" href="#advanced-use-the-executorch-runtime-directly" title="Permanent link">&para;</a></h2>
 <div class="admonition warning">
 <p class="admonition-title">torch/executorch ABI compatibility</p>
-<p>Loading a <code>.pte</code> via <code>executorch.runtime</code> (below) requires a <code>torch</code> version whose ABI matches the <code>executorch</code> wheel you installed — <code>.pte</code> <strong>export</strong> itself does not need <code>executorch.runtime</code> and is unaffected. Each <code>executorch</code> release is compiled against one <code>torch</code> minor release: 1.3 against <code>torch</code> 2.12, 1.4 against 2.13, 1.5 against 2.14 and 1.6 against 2.15. <code>pip install "rfdetr[executorch]"</code> allows <code>executorch</code> 1.5 with <code>torch</code> 2.14 or 2.15, and RF-DETR validated 1.5.1 with both, so you do not need to downgrade from 2.15. Outside those two versions, a <code>torch</code> release newer than the wheel was built for can break <code>executorch.runtime</code> with an <code>undefined symbol</code> / <code>dlopen</code> error at import time, and <code>executorch</code> 1.5 next to <code>torch</code> 2.12 imports cleanly and then fails every <code>execute</code> call with <code>tensor does not have a device</code>. In both cases install the matching <code>torch</code>, for example <code>pip install "torch&gt;=2.14,&lt;2.16"</code> for <code>executorch</code> 1.5.</p>
+<p>Loading a <code>.pte</code> via <code>executorch.runtime</code> (below) requires a <code>torch</code> version whose ABI matches the <code>executorch</code> wheel you installed — <code>.pte</code> <strong>export</strong> itself does not need <code>executorch.runtime</code> and is unaffected. Each <code>executorch</code> release is compiled against one <code>torch</code> minor release:</p>
+<table>
+<thead>
+<tr>
+<th><code>executorch</code></th>
+<th><code>torch</code> it is compiled against</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1.3</td>
+<td>2.12</td>
+</tr>
+<tr>
+<td>1.4</td>
+<td>2.13</td>
+</tr>
+<tr>
+<td>1.5</td>
+<td>2.14</td>
+</tr>
+<tr>
+<td>1.6</td>
+<td>2.15</td>
+</tr>
+</tbody>
+</table>
+<p><code>pip install "rfdetr[executorch]"</code> allows <code>executorch</code> 1.5 with <code>torch</code> 2.14 or 2.15, and RF-DETR validated 1.5.1 with both, so you do not need to downgrade from 2.15.</p>
+<p>Outside those two versions, a <code>torch</code> release newer than the wheel was built for can break <code>executorch.runtime</code> with an <code>undefined symbol</code> / <code>dlopen</code> error at import time, and <code>executorch</code> 1.5 next to <code>torch</code> 2.12 imports cleanly and then fails every <code>execute</code> call with <code>tensor does not have a device</code>. In both cases install the matching <code>torch</code>, for example <code>pip install "torch&gt;=2.14,&lt;2.16"</code> for <code>executorch</code> 1.5.</p>
 </div>
 <div class="admonition warning">
 <p class="admonition-title">The input tensor must be contiguous</p>
@@ -3615,7 +3657,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 13:52:08 UTC">2026-12-22 13:52:08</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 18:04:18 UTC">2026-12-22 18:04:18</span>
   </span>
 
     

@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-18T21:02:11">
+  <meta property="article:modified_time" content="2026-12-22T18:04:18">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-18T21:02:11",
+    "dateModified": "2026-12-22T18:04:18",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3421,7 +3421,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 </tbody>
 </table>
-<p>Cells are median ms (95th percentile) over three runs, lower is better. A second line gives the lowest and highest median of the three runs, shown where they differ by more than 5%. Bold marks a configuration within 5% of the fastest median of its row in every run. <a href="#configurations-and-runs">How the numbers were measured</a>. Run on an Apple M4 Max (16-core CPU, 40-core GPU) with macOS 27.2.1, <code>rfdetr</code> 1.13.0 with the FP16 CoreML fix released in 1.13.1, <code>rfdetr_plus</code> 1.3.1, PyTorch 2.14.0 and coremltools 9.0, from 2026-12-08 19:49 to 2026-12-09 02:17 UTC.</p>
+<p>Cells are median ms (95th percentile) over three runs, lower is better. A second line gives the lowest and highest median of the three runs, shown where they differ by more than 5%. Bold marks a configuration within 5% of the fastest median of its row in every run. <a href="#configurations-and-runs">How the numbers were measured</a>.</p>
+<p>Run on an Apple M4 Max (16-core CPU, 40-core GPU) with macOS 27.2.1, <code>rfdetr</code> 1.13.0 with the FP16 CoreML fix released in 1.13.1, <code>rfdetr_plus</code> 1.3.1, PyTorch 2.14.0 and coremltools 9.0, from 2026-12-08 19:49 to 2026-12-09 02:17 UTC.</p>
 <ul>
 <li>From Small to 2XLarge, CoreML GPU FP16 is the only bold cell.</li>
 <li>Atto and Femto are fastest with CoreML FP16 under the default compute units (3.19 and 6.09 ms), but that setting lost 0.6 AP on Atto and 0.1 AP on Femto against PyTorch FP32. With <code>device="cpu_and_gpu"</code> the same FP16 package stayed within 0.02 AP (see the <a href="../../../exports/coreml/">CoreML export page</a>).</li>
@@ -3552,12 +3553,31 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 <h2 id="configurations-and-runs">Configurations and Runs<a class="headerlink" href="#configurations-and-runs" title="Permanent link">&para;</a></h2>
 <ul>
-<li><strong>Configurations:</strong> PyTorch with inductor in FP32 and FP16, PyTorch with TorchScript in FP16, and CoreML in FP32 and FP16 with two sets of compute units. PyTorch TorchScript is the traced model that <code>model.inference()</code> builds with <code>compile_backend="torchscript"</code>. CoreML uses the default <code>device="auto"</code>, which lets Core ML plan work on the Neural Engine, and CoreML GPU loads the same package with <code>device="cpu_and_gpu"</code>. No INT8 configuration is measured on Apple Silicon, because the Core ML export has no INT8 option.</li>
-<li><strong>Runs:</strong> Apple M4 Max (16-core CPU, 40-core GPU), macOS 27.2.1 (build 26B131), Python 3.13, three runs of the cookbook for all 16 models on 2026-12-08 and 2026-12-09 UTC, with <code>rfdetr</code> 1.13.0 plus the fix that loads FP16 CoreML Femto and Pico (released in 1.13.1), from a local commit that is not on <code>develop</code> and whose <code>src</code> is identical to that of commit <code>70fab4cc</code>, and the versions in the <a href="#package-versions">table below</a>. The result rows do not record the commit.</li>
-<li><strong>Load:</strong> each model ran in its own notebook process. It started after three checks, 20 seconds apart, found AC power, High Power mode, a one-minute load average under 6, no other process above one CPU core and the GPU at most 25% busy. A model was timed again when, during its timing, the median load was above 8, another process was above one core in more than 25% of the samples, or High Power mode was lost. Six model timings were repeated for this reason, and one because a package installation overlapped it.</li>
-<li><strong>Cells:</strong> each is the median of the three run medians, with the median of the three 95th percentiles. The cookbook produces one run at a time. The per-run rows behind these cells, and behind the two-run means on the export pages, are not published.</li>
-<li><strong>Spread:</strong> 48 of the 112 cells, in 12 of the 16 models, differ by more than 5% between runs and show their range. The largest differences are on Femto and Pico (up to 60% of the middle value), also in timings that passed the load checks. The cause is not established.</li>
-<li><strong>Inductor:</strong> PyTorch inductor predictors are built by <code>model.inference()</code>, which holds Dynamo's recompile limit above the default of 8 and compiles with <code>dynamic=False</code>. Without that, inductor predictors built after the eighth in one process run several times slower or fail to compile, as the <a href="../../../faq/#why-is-an-inductor-predictor-slower-after-i-built-several-models-in-one-process">FAQ</a> explains.</li>
+<li>
+<p><strong>Configurations:</strong> PyTorch with inductor in FP32 and FP16, PyTorch with TorchScript in FP16, and CoreML in FP32 and FP16 with two sets of compute units.</p>
+<ul>
+<li>PyTorch TorchScript is the traced model that <code>model.inference()</code> builds with <code>compile_backend="torchscript"</code>.</li>
+<li>CoreML uses the default <code>device="auto"</code>, which lets Core ML plan work on the Neural Engine.</li>
+<li>CoreML GPU loads the same package with <code>device="cpu_and_gpu"</code>.</li>
+</ul>
+<p>No INT8 configuration is measured on Apple Silicon, because the Core ML export has no INT8 option.</p>
+</li>
+<li>
+<p><strong>Runs:</strong> Apple M4 Max (16-core CPU, 40-core GPU), macOS 27.2.1 (build 26B131), Python 3.13, three runs of the cookbook for all 16 models on 2026-12-08 and 2026-12-09 UTC, with <code>rfdetr</code> 1.13.0 plus the fix that loads FP16 CoreML Femto and Pico (released in 1.13.1), from a local commit that is not on <code>develop</code> and whose <code>src</code> is identical to that of commit <code>70fab4cc</code>, and the versions in the <a href="#package-versions">table below</a>. The result rows do not record the commit.</p>
+</li>
+<li>
+<p><strong>Load:</strong> each model ran in its own notebook process. It started after three checks, 20 seconds apart, found AC power, High Power mode, a one-minute load average under 6, no other process above one CPU core and the GPU at most 25% busy.</p>
+<p>A model was timed again when, during its timing, the median load was above 8, another process was above one core in more than 25% of the samples, or High Power mode was lost. Six model timings were repeated for this reason, and one because a package installation overlapped it.</p>
+</li>
+<li>
+<p><strong>Cells:</strong> each is the median of the three run medians, with the median of the three 95th percentiles. The cookbook produces one run at a time. The per-run rows behind these cells, and behind the two-run means on the export pages, are not published.</p>
+</li>
+<li>
+<p><strong>Spread:</strong> 48 of the 112 cells, in 12 of the 16 models, differ by more than 5% between runs and show their range. The largest differences are on Femto and Pico (up to 60% of the middle value), also in timings that passed the load checks. The cause is not established.</p>
+</li>
+<li>
+<p><strong>Inductor:</strong> PyTorch inductor predictors are built by <code>model.inference()</code>, which holds Dynamo's recompile limit above the default of 8 and compiles with <code>dynamic=False</code>. Without that, inductor predictors built after the eighth in one process run several times slower or fail to compile, as the <a href="../../../faq/#why-is-an-inductor-predictor-slower-after-i-built-several-models-in-one-process">FAQ</a> explains.</p>
+</li>
 </ul>
 <h2 id="package-versions">Package Versions<a class="headerlink" href="#package-versions" title="Permanent link">&para;</a></h2>
 <table>
@@ -3601,7 +3621,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 18, 2026 21:02:11 UTC">2026-12-18 21:02:11</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 18:04:18 UTC">2026-12-22 18:04:18</span>
   </span>
 
     

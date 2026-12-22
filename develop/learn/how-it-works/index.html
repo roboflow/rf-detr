@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-18T20:15:32">
+  <meta property="article:modified_time" content="2026-12-22T18:04:18">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-18T20:15:32",
+    "dateModified": "2026-12-22T18:04:18",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3934,7 +3934,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li><strong>Matching.</strong> The cost of a (query, object) pair gains two mask terms next to the class, L1 and GIoU terms: a binary cross-entropy between the predicted and the true mask, and a Dice cost. A query whose box looks right but whose mask covers the wrong pixels becomes a worse match.</li>
 <li><strong>The loss.</strong> Each matched query is trained with the same two terms. Binary cross-entropy scores every pixel on its own. Dice scores the overlap of the whole shape, so a small object with few pixels still counts.</li>
 </ul>
-<p>Comparing every pixel of every mask with its target would be expensive, so training compares them at sampled points, an idea from <a href="https://arxiv.org/abs/1912.08193">PointRend</a>. For matching, the head samples shared pixel features before evaluating each query's dot product. For the loss, it first builds dense logits for matched queries and then evaluates sampled points from those logits. By default, the loss samples about one point per 16 mask pixels, with at least as many points as the mask has rows. Three quarters of the points go where the prediction is least certain, usually along object boundaries; the rest are spread at random.</p>
+<p>Comparing every pixel of every mask with its target would be expensive, so training compares them at sampled points, an idea from <a href="https://arxiv.org/abs/1912.08193">PointRend</a>. For matching, the head samples shared pixel features before evaluating each query's dot product. For the loss, it first builds dense logits for matched queries and then evaluates sampled points from those logits.</p>
+<p>By default, the loss samples about one point per 16 mask pixels, with at least as many points as the mask has rows. Three quarters of the points go where the prediction is least certain, usually along object boundaries; the rest are spread at random.</p>
 <p>As with boxes, every decoder layer gets its own mask, and each one is supervised directly.</p>
 <h3 id="reading-the-masks">Reading the masks<a class="headerlink" href="#reading-the-masks" title="Permanent link">&para;</a></h3>
 <p>At inference, the queries scoring below your confidence threshold are dropped first. Only the remaining masks are upsampled to the original image size and cut at logit 0, which turns them into boolean masks. That ordering means a higher threshold also saves mask memory and time. There is still no NMS. Two overlapping objects are two queries, so they get two masks, and a pixel can belong to both.</p>
@@ -4045,7 +4046,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="n">key_points</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="s2">"covariance"</span><span class="p">]</span>  <span class="c1"># (N, 17, 2, 2) per unit of normalized box area</span>
 </span></code></pre></div>
 <p>For an error covariance in pixel coordinates, multiply each matrix by the person's box area divided by the image area.</p>
-<p>Keypoint accuracy is measured with object keypoint similarity (OKS), the keypoint counterpart of box IoU: each predicted point scores by a Gaussian of its distance to the true point, scaled by the object's size and by a per-keypoint tolerance, since an eye must be placed more precisely than a hip. On COCO val2017 person keypoints, the preview model scores 71.8 AP50:95 at 9.7 ms on an NVIDIA T4 (TensorRT FP16, batch size 1); see <a href="../inference/keypoints/">Keypoints Inference</a> for the comparison with YOLO pose models.</p>
+<p>Keypoint accuracy is measured with object keypoint similarity (OKS), the keypoint counterpart of box IoU: each predicted point scores by a Gaussian of its distance to the true point, scaled by the object's size and by a per-keypoint tolerance, since an eye must be placed more precisely than a hip.</p>
+<p>On COCO val2017 person keypoints, the preview model scores 71.8 AP50:95 at 9.7 ms on an NVIDIA T4 (TensorRT FP16, batch size 1); see <a href="../inference/keypoints/">Keypoints Inference</a> for the comparison with YOLO pose models.</p>
 <p>The keypoint model uses 12 pixel patches like the segmentation models, at a larger resolution:</p>
 <table>
 <thead>
@@ -4074,7 +4076,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h2 id="one-training-run-a-whole-family-of-models">One training run, a whole family of models<a class="headerlink" href="#one-training-run-a-whole-family-of-models" title="Permanent link">&para;</a></h2>
 <p>Most detector families are trained once per size. In the RF-DETR paper, the Nano through Large sizes come from a single training run, using weight-sharing neural architecture search (NAS). The Atto, Femto, and Pico models use a different backbone (PE-Core-T), and the XL and 2XL models have about 126 M parameters, so they cannot share weights with that family.</p>
 <p><img alt="Five architecture knobs (patch size, resolution, number of attention windows, decoder layers and queries) are sampled at random during a single training run, and every setting can then be evaluated without retraining. The N, S, M and L points on the accuracy-latency curve come from the benchmark table; the grey dots are illustrative, not measured." loading="lazy" src="../../assets/how-it-works/nas.svg" /></p>
-<p>Five architecture knobs are varied: patch size, input resolution, number of attention windows, number of decoder layers, and number of queries. In the paper's words, "at every training iteration, we uniformly sample a random model configuration and perform a gradient update." The same weights therefore learn to work at every setting. After training, each configuration is evaluated on a validation set without any fine-tuning, and the best ones form a continuous accuracy–latency curve. In the paper, the Nano, Small, Medium, and Large sizes are points on that curve; as the table in Step 1 shows, they differ mainly in resolution and decoder depth. The grey dots in the chart are illustrative, not measured: they only suggest the other settings of the same weights.</p>
+<p>Five architecture knobs are varied: patch size, input resolution, number of attention windows, number of decoder layers, and number of queries. In the paper's words, "at every training iteration, we uniformly sample a random model configuration and perform a gradient update." The same weights therefore learn to work at every setting. After training, each configuration is evaluated on a validation set without any fine-tuning, and the best ones form a continuous accuracy–latency curve.</p>
+<p>In the paper, the Nano, Small, Medium, and Large sizes are points on that curve; as the table in Step 1 shows, they differ mainly in resolution and decoder depth. The grey dots in the chart are illustrative, not measured: they only suggest the other settings of the same weights.</p>
 <p>You can run the same search on your own dataset on the <a href="https://roboflow.com/">Roboflow platform</a>.</p>
 <h2 id="rf-detr-vs-convolutional-detectors">RF-DETR vs. convolutional detectors<a class="headerlink" href="#rf-detr-vs-convolutional-detectors" title="Permanent link">&para;</a></h2>
 <table>
@@ -4185,7 +4188,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li><strong>Normalization.</strong> LayerNorm replaces BatchNorm in the projector, so gradient accumulation works on consumer GPUs.</li>
 <li><strong>Training recipe.</strong> The paper's recipe limits augmentation to horizontal flips and random crops, and the per-size models come from NAS rather than separate training runs.</li>
 </ul>
-<p><strong>RT-DETR</strong> and <strong>D-FINE</strong> take a different route to real time: a convolutional backbone followed by a dedicated hybrid encoder. RF-DETR instead relies on a large pretrained ViT and has no separate encoder at all. On COCO, RF-DETR-N scores 48.4 AP50:95 against 42.7 for D-FINE-N, but at larger sizes D-FINE is slightly ahead: D-FINE-M scores 55.0 against 54.7 for RF-DETR-M, and D-FINE-L scores 57.2 against 56.5 for RF-DETR-L, at 1.0 ms and 0.7 ms more latency. On RF100-VL the two families are closer, with D-FINE-N slightly ahead at the smallest size (58.2 against 57.7) and RF-DETR-L ahead at the large size (62.2 against 61.6). The RF-DETR paper notes that RT-DETR beats D-FINE on RF100-VL AP50, which suggests D-FINE's hyperparameters may be tuned closely to COCO. That is the general lesson of the comparison: COCO alone does not tell you how a detector will behave on your data.</p>
+<p><strong>RT-DETR</strong> and <strong>D-FINE</strong> take a different route to real time: a convolutional backbone followed by a dedicated hybrid encoder. RF-DETR instead relies on a large pretrained ViT and has no separate encoder at all.</p>
+<p>On COCO, RF-DETR-N scores 48.4 AP50:95 against 42.7 for D-FINE-N, but at larger sizes D-FINE is slightly ahead: D-FINE-M scores 55.0 against 54.7 for RF-DETR-M, and D-FINE-L scores 57.2 against 56.5 for RF-DETR-L, at 1.0 ms and 0.7 ms more latency.</p>
+<p>On RF100-VL the two families are closer, with D-FINE-N slightly ahead at the smallest size (58.2 against 57.7) and RF-DETR-L ahead at the large size (62.2 against 61.6). The RF-DETR paper notes that RT-DETR beats D-FINE on RF100-VL AP50, which suggests D-FINE's hyperparameters may be tuned closely to COCO. That is the general lesson of the comparison: COCO alone does not tell you how a detector will behave on your data.</p>
 <h2 id="where-to-go-next">Where to go next<a class="headerlink" href="#where-to-go-next" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../benchmarks/">Benchmarks</a>: the full accuracy and latency tables behind the numbers on this page</li>
@@ -4217,7 +4222,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 18, 2026 20:15:32 UTC">2026-12-18 20:15:32</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 18:04:18 UTC">2026-12-22 18:04:18</span>
   </span>
 
     

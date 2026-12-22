@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-22T13:52:08">
+  <meta property="article:modified_time" content="2026-12-22T18:04:18">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-22T13:52:08",
+    "dateModified": "2026-12-22T18:04:18",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3455,7 +3455,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <tr>
 <td><code>key_points.class_id</code></td>
 <td><code>(N,)</code></td>
-<td>Model label ID for each detection. COCO-pretrained checkpoints use sparse COCO category IDs (1–90). Fine-tuned active-first keypoint checkpoints use normal 0-based class IDs; in the one-class preview setup, <code>class_id=0</code> is the foreground class and <code>class_id=1</code> is <code>"__background__"</code>. Legacy background-first keypoint checkpoints use slot 0 as <code>"__background__"</code> and start foreground classes at slot 1. Use <code>key_points.data["class_name"]</code> for name resolution rather than indexing your class list by <code>class_id</code>.</td>
+<td>Model label ID for each detection. Numbering depends on the checkpoint; see the list below. Use <code>key_points.data["class_name"]</code> for name resolution rather than indexing your class list by <code>class_id</code>.</td>
 </tr>
 <tr>
 <td><code>key_points.data["class_name"]</code></td>
@@ -3474,6 +3474,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 </tbody>
 </table>
+<p><code>class_id</code> numbering by checkpoint:</p>
+<ul>
+<li><strong>COCO-pretrained checkpoints</strong> use sparse COCO category IDs (1–90).</li>
+<li><strong>Fine-tuned active-first keypoint checkpoints</strong> use normal 0-based class IDs; in the one-class preview setup, <code>class_id=0</code> is the foreground class and <code>class_id=1</code> is <code>"__background__"</code>.</li>
+<li><strong>Legacy background-first keypoint checkpoints</strong> use slot 0 as <code>"__background__"</code> and start foreground classes at slot 1.</li>
+</ul>
 <p><code>K=17</code> for the pretrained COCO person-keypoint preview checkpoint. Fine-tuned checkpoints use the keypoint count from their dataset schema, so custom keypoint datasets can return any <code>K</code> supported by their COCO keypoint annotations.</p>
 <p>Keypoints with <code>visible=False</code> are skipped by supervision annotators. To hide low-confidence joints manually, threshold <code>key_points.keypoint_confidence</code> and set matching entries to <code>False</code> in <code>key_points.visible</code>.</p>
 <p>For fine-tuning on a custom keypoint dataset, see <a href="../../train/#keypoint-preview-custom-datasets">Keypoint preview custom datasets</a>.</p>
@@ -3482,7 +3488,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p class="admonition-title">Built-in video and stream sources</p>
 <p><code>RFDETRInference(model).predict()</code> reads video files, video URLs, webcams, RTSP streams, and YouTube directly and can yield results lazily with <code>stream=True</code>. See <a href="../videos-and-streams/">Videos and Streams</a>. The example below keeps full control of decoding and display with OpenCV.</p>
 </div>
-<p>This example uses OpenCV for decoding and display. Replace <code>&lt;SOURCE_VIDEO_PATH&gt;</code> with your video. For a webcam, pass the camera index to <code>cv2.VideoCapture</code> instead, usually <code>0</code> for the default camera. For an RTSP stream, pass its URL, for example <code>"rtsp://&lt;HOST&gt;/&lt;PATH&gt;"</code>. The rest of the loop does not change. OpenCV is not part of the core install: the <code>stream</code> extra (<code>pip install "rfdetr[stream]"</code>) brings <code>opencv-python-headless</code>, which has no window support: <code>cv2.imshow</code> raises <code>cv2.error</code> there. To see the window, install a GUI build of OpenCV (<code>opencv-python</code>) in an environment without the headless build, or replace the <code>cv2.imshow</code> and <code>cv2.waitKey</code> lines with <code>cv2.imwrite</code> or a <code>cv2.VideoWriter</code> that saves the frames.</p>
+<p>This example uses OpenCV for decoding and display. Replace <code>&lt;SOURCE_VIDEO_PATH&gt;</code> with your video. For other sources, change what you pass to <code>cv2.VideoCapture</code>:</p>
+<ul>
+<li>For a webcam, pass the camera index instead, usually <code>0</code> for the default camera.</li>
+<li>For an RTSP stream, pass its URL, for example <code>"rtsp://&lt;HOST&gt;/&lt;PATH&gt;"</code>.</li>
+</ul>
+<p>The rest of the loop does not change. OpenCV is not part of the core install: the <code>stream</code> extra (<code>pip install "rfdetr[stream]"</code>) brings <code>opencv-python-headless</code>, which has no window support: <code>cv2.imshow</code> raises <code>cv2.error</code> there. To see the window, install a GUI build of OpenCV (<code>opencv-python</code>) in an environment without the headless build, or replace the <code>cv2.imshow</code> and <code>cv2.waitKey</code> lines with <code>cv2.imwrite</code> or a <code>cv2.VideoWriter</code> that saves the frames.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">cv2</span>
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
 </span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRKeypointPreview</span>
@@ -3558,7 +3569,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 13:52:08 UTC">2026-12-22 13:52:08</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 18:04:18 UTC">2026-12-22 18:04:18</span>
   </span>
 
     

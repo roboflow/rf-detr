@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-22T14:20:08">
+  <meta property="article:modified_time" content="2026-12-22T18:04:18">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-22T14:20:08",
+    "dateModified": "2026-12-22T18:04:18",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -1998,6 +1998,23 @@ APIs described here may change or may never ship in a release, so use the <a hre
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Engine Description File">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#writing-and-replacing-the-description-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Writing and replacing the description file
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -3452,6 +3469,23 @@ APIs described here may change or may never ship in a release, so use the <a hre
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Engine Description File">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#writing-and-replacing-the-description-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Writing and replacing the description file
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -3531,7 +3565,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>The ONNX file is an intermediate conversion input and has no RF-DETR inference metadata. The final engine receives its own metadata sidecar. To load the intermediate ONNX directly with <code>RFDETRInference</code>, pass the missing task and interface semantics through <code>metadata=</code>; see the <a href="../basics/#predict-with-rfdetrinference">metadata notes</a>.</p>
 <div class="admonition note">
 <p class="admonition-title">Dynamic batch</p>
-<p>Pass <code>dynamic_batch=True</code> together with <code>max_batch_size</code> to build one engine that accepts any batch from 1 to <code>max_batch_size</code>. The engine gets a single optimization profile with <code>min=1</code>, <code>opt=batch_size</code> and <code>max=max_batch_size</code>, so set <code>batch_size</code> to the batch you serve most often: other sizes in the range run, but TensorRT tunes its kernels for <code>opt</code>. Without <code>dynamic_batch</code> the engine accepts only the batch size baked into the ONNX graph.</p>
+<ul>
+<li><code>dynamic_batch=True</code>: pass it together with <code>max_batch_size</code> to build one engine that accepts any batch from 1 to <code>max_batch_size</code>. The engine gets a single optimization profile with <code>min=1</code>, <code>opt=batch_size</code> and <code>max=max_batch_size</code>, so set <code>batch_size</code> to the batch you serve most often: other sizes in the range run, but TensorRT tunes its kernels for <code>opt</code>.</li>
+<li>Without <code>dynamic_batch</code> the engine accepts only the batch size baked into the ONNX graph.</li>
+</ul>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">model</span><span class="o">.</span><span class="n">export</span><span class="p">(</span><span class="nb">format</span><span class="o">=</span><span class="s2">"tensorrt"</span><span class="p">,</span> <span class="n">dynamic_batch</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">batch_size</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">max_batch_size</span><span class="o">=</span><span class="mi">16</span><span class="p">)</span>
 </span></code></pre></div>
 <p>One profile spanning <code>1 .. max_batch_size</code> is a deliberate trade-off: it keeps the export API and the runtime simple (no profile selection in the caller) at a small measured cost at <code>opt</code>. A deployment that never serves small batches still pays for kernels tuned down to batch 1; per-band multi-profile support (<code>min_batch_size</code>, several <code>opt_batch_sizes</code>) may follow if a need appears (see <a href="https://github.com/roboflow/rf-detr/issues/376">#376</a>).</p>
@@ -3544,8 +3581,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>
 </span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">model</span><span class="o">.</span><span class="n">export</span><span class="p">(</span><span class="nb">format</span><span class="o">=</span><span class="s2">"tensorrt"</span><span class="p">,</span> <span class="n">quantization</span><span class="o">=</span><span class="s2">"int8"</span><span class="p">,</span> <span class="n">calibration_data</span><span class="o">=</span><span class="s2">"path/to/images"</span><span class="p">,</span> <span class="n">batch_size</span><span class="o">=</span><span class="mi">8</span><span class="p">)</span>
 </span></code></pre></div>
-<p>This writes <code>output/rfdetr-small_int8.trt</code> (next to the intermediate <code>output/rfdetr-small.onnx</code>). The export runs the first <code>max_images</code> (default <code>100</code>) calibration images by file name through the FP32 graph with onnxruntime on the CPU, preprocessed exactly as <code>predict()</code> does, and records each quantized tensor's largest absolute value. For detection models, the exporter can make up to two more passes over the calibration images. One measures per-channel ranges for backbone LayerNorm smoothing and the other measures mean output shifts for MLP bias correction. The exporter skips a pass if no layers meet its <a href="#placement-rules">placement rules</a>.</p>
-<p>Those ranges decide the engine's accuracy, so use images from the deployment domain: out-of-domain images give an engine that loads, runs and is quietly less accurate. <code>calibration_data</code> also accepts a <code>.npy</code> path or an array shaped <code>(N, C, H, W)</code>, already normalized the way <code>predict()</code> normalizes (an integer array of raw pixels is refused). <code>max_images</code> caps only a directory of images; an array or <code>.npy</code> file is used whole. Calibration runs the graph at the export's <code>batch_size</code>, so its host memory grows with the batch.</p>
+<p>This writes <code>output/rfdetr-small_int8.trt</code> (next to the intermediate <code>output/rfdetr-small.onnx</code>). The export runs the first <code>max_images</code> (default <code>100</code>) calibration images by file name through the FP32 graph with onnxruntime on the CPU, preprocessed exactly as <code>predict()</code> does, and records each quantized tensor's largest absolute value.</p>
+<p>For detection models, the exporter can make up to two more passes over the calibration images. One measures per-channel ranges for backbone LayerNorm smoothing and the other measures mean output shifts for MLP bias correction. The exporter skips a pass if no layers meet its <a href="#placement-rules">placement rules</a>.</p>
+<p>Those ranges decide the engine's accuracy, so use images from the deployment domain: out-of-domain images give an engine that loads, runs and is quietly less accurate.</p>
+<p><code>calibration_data</code> also accepts a <code>.npy</code> path or an array shaped <code>(N, C, H, W)</code>, already normalized the way <code>predict()</code> normalizes (an integer array of raw pixels is refused). <code>max_images</code> caps only a directory of images; an array or <code>.npy</code> file is used whole. Calibration runs the graph at the export's <code>batch_size</code>, so its host memory grows with the batch.</p>
 <h3 id="results">Results<a class="headerlink" href="#results" title="Permanent link">&para;</a></h3>
 <p>The numbers come from <a href="../../cookbooks/export-cuda/#81-benchmark-for-the-docs-tables">Section 8.1 of the CUDA cookbook</a>, run on a NVIDIA T4 (Colab) with TensorRT 11.4.0.106. The three tabs hold every model.</p>
 <!-- COPIES: these tables come from Section 8.1 of docs/cookbooks/export-cuda.ipynb. Any range quoted from it elsewhere (INT8 summary text) must match it. Update them together. -->
@@ -3736,31 +3775,21 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>The <code>.trt</code> engine produced by <code>format="tensorrt"</code> is a standalone artifact, loaded with <code>RFDETRInference</code> or raw TensorRT. By default it is locked to the GPU architecture and TensorRT version of the machine that built it; see <a href="#portable-engines">Portable Engines</a> for options that widen that.</p>
 </div>
 <h2 id="latency-across-nvidia-gpus">Latency Across NVIDIA GPUs<a class="headerlink" href="#latency-across-nvidia-gpus" title="Permanent link">&para;</a></h2>
-<p>The same end-to-end measurement for the four detection sizes on four GPUs, from one run per GPU, timed with the same <code>RFDETRInference</code> calls as the <a href="../../cookbooks/export-cuda/">CUDA cookbook</a>, which times one size per run, set by <code>MODEL_SIZE</code>. Its Section 8 subsection <em>Batch 1, 4 and 8, end to end</em> shows how to time the <code>.trt</code> FP16 and INT8 engines, with one static engine per batch size. All ran <code>rfdetr</code> 1.12.0.dev0, PyTorch 2.15.0 with CUDA 13.2 and TensorRT 10.16.1.11, with 20 warmup and 100 timed runs per row. The cookbook now installs <code>rfdetr</code> 1.13.1 and leaves the exact TensorRT version unpinned, so timings can differ. Every row times one decoded RGB NumPy array through preprocessing, forward, postprocessing and conversion to <code>sv.Detections</code>, and passes <code>include_source_image=False</code>.</p>
+<p>The same end-to-end measurement for the four detection sizes on four GPUs, from one run per GPU, timed with the same <code>RFDETRInference</code> calls as the <a href="../../cookbooks/export-cuda/">CUDA cookbook</a>, which times one size per run, set by <code>MODEL_SIZE</code>. Its Section 8 subsection <em>Batch 1, 4 and 8, end to end</em> shows how to time the <code>.trt</code> FP16 and INT8 engines, with one static engine per batch size.</p>
+<p>All ran <code>rfdetr</code> 1.12.0.dev0, PyTorch 2.15.0 with CUDA 13.2 and TensorRT 10.16.1.11, with 20 warmup and 100 timed runs per row. The cookbook now installs <code>rfdetr</code> 1.13.1 and leaves the exact TensorRT version unpinned, so timings can differ. Every row times one decoded RGB NumPy array through preprocessing, forward, postprocessing and conversion to <code>sv.Detections</code>, and passes <code>include_source_image=False</code>.</p>
 <p>The <a href="../../cookbooks/measure-latency/">latency cookbook</a> times every pretrained size on the same four GPUs, as the median of 500 images with TensorRT 11.4.0.106, at batch 1 only. Its tables are on the Speed / Latency pages for <a href="../../learn/speed/nvidia-gpu/#detection">detection</a>, <a href="../../learn/speed/nvidia-gpu/#segmentation">segmentation</a> and <a href="../../learn/speed/nvidia-gpu/#keypoints">keypoints</a>. They do not time the managed engine or batch 8, and they use a different protocol and TensorRT version from the tables below, so compare numbers only within one set.</p>
 <p>Routes in the tables below:</p>
 <ul>
-<li>
-<p><strong><code>inference()</code> graph, FP16:</strong> <code>model.inference()</code> with fp16 and a captured CUDA graph.</p>
-</li>
-<li>
-<p><strong><code>.trt</code> engine, FP16:</strong> a static engine from <code>RFDETR.export(format="tensorrt")</code>, loaded by <code>RFDETRInference</code>.</p>
-</li>
-<li>
-<p><strong><code>.trt</code> engine, INT8:</strong> the same export with <code>quantization="int8"</code> and calibration images.</p>
-</li>
-<li>
-<p><strong>Managed engine:</strong> the TensorRT package that <code>inference-models</code> selects itself, so its precision is not set here. <code>no engine</code> means <code>inference-models</code> 0.39.8 selected none (<code>NoModelPackagesAvailableError</code>).</p>
-</li>
-<li>
-<p><strong><code>.trt</code> engine, FP32:</strong> a <code>.trt</code> engine with <code>fp16=False</code>. It is only in these tables, because it is never the fastest.</p>
-</li>
-<li>
-<p><strong>Latency only.</strong> No accuracy was scored; the INT8 accuracy is in <a href="#results">Results</a>, whose latency is engine-only time and so not comparable with these tables.</p>
-</li>
-<li>
-<p>Each cell is <code>latency (throughput)</code>, for example <code>5.12 ms (334 img/s)</code>: latency in ms at <strong>batch 1</strong>, throughput in img/s at <strong>batch 8</strong>. Lower latency is better, higher throughput is better, so the two numbers move in opposite directions.</p>
-</li>
+<li><strong><code>inference()</code> graph, FP16:</strong> <code>model.inference()</code> with fp16 and a captured CUDA graph.</li>
+<li><strong><code>.trt</code> engine, FP16:</strong> a static engine from <code>RFDETR.export(format="tensorrt")</code>, loaded by <code>RFDETRInference</code>.</li>
+<li><strong><code>.trt</code> engine, INT8:</strong> the same export with <code>quantization="int8"</code> and calibration images.</li>
+<li><strong>Managed engine:</strong> the TensorRT package that <code>inference-models</code> selects itself, so its precision is not set here. <code>no engine</code> means <code>inference-models</code> 0.39.8 selected none (<code>NoModelPackagesAvailableError</code>).</li>
+<li><strong><code>.trt</code> engine, FP32:</strong> a <code>.trt</code> engine with <code>fp16=False</code>. It is only in these tables, because it is never the fastest.</li>
+</ul>
+<p>Reading the tables below:</p>
+<ul>
+<li><strong>Latency only.</strong> No accuracy was scored; the INT8 accuracy is in <a href="#results">Results</a>, whose latency is engine-only time and so not comparable with these tables.</li>
+<li>Each cell is <code>latency (throughput)</code>, for example <code>5.12 ms (334 img/s)</code>: latency in ms at <strong>batch 1</strong>, throughput in img/s at <strong>batch 8</strong>. Lower latency is better, higher throughput is better, so the two numbers move in opposite directions.</li>
 </ul>
 <div class="tabbed-set tabbed-alternate" data-tabs="2:4"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio" /><input id="__tabbed_2_2" name="__tabbed_2" type="radio" /><input id="__tabbed_2_3" name="__tabbed_2" type="radio" /><input id="__tabbed_2_4" name="__tabbed_2" type="radio" /><div class="tabbed-labels"><label for="__tabbed_2_1">NVIDIA T4</label><label for="__tabbed_2_2">NVIDIA L4</label><label for="__tabbed_2_3">NVIDIA A100</label><label for="__tabbed_2_4">NVIDIA RTX PRO 6000</label></div>
 <div class="tabbed-content">
@@ -3981,7 +4010,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>The managed engine row needs <code>inference-models</code>: version 0.39.8 selected no engine for any size on the A100 and RTX PRO 6000 (<code>NoModelPackagesAvailableError</code>), so those cells are empty. On such a GPU, set <code>MANAGED_ENGINE = False</code> in the <a href="../../cookbooks/export-cuda/">CUDA cookbook</a> to skip the managed engine and still run its <code>.trt</code> sections.</p>
 </div>
 <h3 id="instance-segmentation">Instance Segmentation<a class="headerlink" href="#instance-segmentation" title="Permanent link">&para;</a></h3>
-<p>The same measurement for the four instance segmentation sizes (<code>RFDETRSeg*</code>) on the same four GPUs, one run per GPU with 20 warmup and 100 timed runs. The A100 here is the 40 GB part, and the RTX PRO 6000 ran PyTorch 2.14.1 with CUDA 13.0; the other GPUs ran PyTorch 2.15.0 with CUDA 13.2. Each call returns masks, so the times include decoding them on the host and are not comparable with the detection tables above. Latency only: no mask AP was scored. Cells and the INT8 speedup read as in the detection tabs above.</p>
+<p>The same measurement for the four instance segmentation sizes (<code>RFDETRSeg*</code>) on the same four GPUs, one run per GPU with 20 warmup and 100 timed runs. The A100 here is the 40 GB part, and the RTX PRO 6000 ran PyTorch 2.14.1 with CUDA 13.0; the other GPUs ran PyTorch 2.15.0 with CUDA 13.2.</p>
+<p>Each call returns masks, so the times include decoding them on the host and are not comparable with the detection tables above. Latency only: no mask AP was scored. Cells and the INT8 speedup read as in the detection tabs above.</p>
 <!-- COPIES: none yet. If these tables are copied elsewhere, list the copy here and in the copy. -->
 
 <div class="tabbed-set tabbed-alternate" data-tabs="3:4"><input checked="checked" id="__tabbed_3_1" name="__tabbed_3" type="radio" /><input id="__tabbed_3_2" name="__tabbed_3" type="radio" /><input id="__tabbed_3_3" name="__tabbed_3" type="radio" /><input id="__tabbed_3_4" name="__tabbed_3" type="radio" /><div class="tabbed-labels"><label for="__tabbed_3_1">NVIDIA T4</label><label for="__tabbed_3_2">NVIDIA L4</label><label for="__tabbed_3_3">NVIDIA A100</label><label for="__tabbed_3_4">NVIDIA RTX PRO 6000</label></div>
@@ -4262,7 +4292,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 <tr>
 <td><code>input</code></td>
-<td>The input tensor: <code>name</code>, <code>layout</code> (<code>NCHW</code>), <code>dtype</code>, <code>height</code>, <code>width</code>, <code>channels</code>, <code>channel_order</code> (<code>"RGB"</code> for three channels, otherwise <code>null</code>), <code>normalization</code> and <code>resize</code>. Pixel values are divided by <code>normalization.scale</code>, then <code>(x - mean) / std</code> is applied per channel; <code>resize</code> is bilinear with half-pixel centers and no antialiasing, and its <code>aspect_ratio</code> is <code>"stretch"</code>: the whole image is resized to <code>height</code> x <code>width</code>, with no letterbox and no padding, so the boxes are normalized to the image and scale by its original width and height.</td>
+<td>The input tensor: <code>name</code>, <code>layout</code> (<code>NCHW</code>), <code>dtype</code>, <code>height</code>, <code>width</code>, <code>channels</code>, <code>channel_order</code> (<code>"RGB"</code> for three channels, otherwise <code>null</code>), <code>normalization</code> and <code>resize</code>. See the notes below the table.</td>
 </tr>
 <tr>
 <td><code>outputs</code></td>
@@ -4274,7 +4304,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 <tr>
 <td><code>build</code></td>
-<td>How the engine was built: <code>precision</code> (the one actually built, which can differ from <code>fp16</code> on a lean TensorRT wheel, and is <code>int8</code> for a <code>quantization="int8"</code> engine; on TensorRT before 11 it records that the FP16 builder flag was set, so FP16 is allowed but not forced, while on TensorRT 11 and later it records an fp16 cast graph, so read <code>tensorrt_version</code> to tell which applies), <code>opset</code>, <code>tensorrt_version</code> and <code>gpu</code> (<code>name</code> and <code>compute_capability</code>, or <code>null</code> when PyTorch has no CUDA).</td>
+<td>How the engine was built: <code>precision</code> (see the notes below the table), <code>opset</code>, <code>tensorrt_version</code> and <code>gpu</code> (<code>name</code> and <code>compute_capability</code>, or <code>null</code> when PyTorch has no CUDA).</td>
 </tr>
 <tr>
 <td><code>notes</code></td>
@@ -4282,13 +4312,28 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 </tbody>
 </table>
+<p>For <code>input</code>:</p>
+<ul>
+<li><code>normalization</code>: pixel values are divided by <code>normalization.scale</code>, then <code>(x - mean) / std</code> is applied per channel.</li>
+<li><code>resize</code> is bilinear with half-pixel centers and no antialiasing, and its <code>aspect_ratio</code> is <code>"stretch"</code>: the whole image is resized to <code>height</code> x <code>width</code>, with no letterbox and no padding, so the boxes are normalized to the image and scale by its original width and height.</li>
+</ul>
+<p><code>build.precision</code> is the one actually built, which can differ from <code>fp16</code> on a lean TensorRT wheel, and is <code>int8</code> for a <code>quantization="int8"</code> engine.</p>
+<ul>
+<li>On TensorRT before 11 it records that the FP16 builder flag was set, so FP16 is allowed but not forced.</li>
+<li>On TensorRT 11 and later it records an fp16 cast graph.</li>
+</ul>
+<p>So read <code>tensorrt_version</code> to tell which applies.</p>
 <p>All inputs and outputs are <code>float32</code>, also for an <code>fp16</code> engine. The normalization values are the ones <code>RFDETR.predict()</code> applies. The <code>resize</code> block records the convention of the export runtime and of <code>RFDETR.predict()</code> by default; a checkpoint trained with an antialiased resize may expect <code>antialias=True</code>, which is the <code>antialias</code> argument of <code>RFDETR.predict()</code>, and the file does not record that.</p>
 <div class="admonition note">
 <p class="admonition-title">What the file does not say</p>
-<p>It does not record class names or which logit slot is the background class. How a slot maps to a class depends on the checkpoint (official COCO weights use sparse COCO category ids, fine-tuned models use contiguous ids), and <code>RFDETR.predict()</code> decides it internally. For <code>dets</code> and <code>labels</code> outputs, <code>dets</code> holds normalized <code>cx, cy, w, h</code> boxes and <code>labels</code> holds raw class logits, which <code>RFDETR.predict()</code> turns into scores with a per-class sigmoid (not a softmax) before it keeps the highest-scoring (query, class) pairs above the confidence threshold; see <a href="https://github.com/roboflow/rf-detr/blob/develop/src/rfdetr/export/_runtime/decode.py"><code>decode_detections</code></a> for how the repository turns them into detections.</p>
+<p>It does not record class names or which logit slot is the background class. How a slot maps to a class depends on the checkpoint (official COCO weights use sparse COCO category ids, fine-tuned models use contiguous ids), and <code>RFDETR.predict()</code> decides it internally.</p>
+<p>For <code>dets</code> and <code>labels</code> outputs, <code>dets</code> holds normalized <code>cx, cy, w, h</code> boxes and <code>labels</code> holds raw class logits, which <code>RFDETR.predict()</code> turns into scores with a per-class sigmoid (not a softmax) before it keeps the highest-scoring (query, class) pairs above the confidence threshold; see <a href="https://github.com/roboflow/rf-detr/blob/develop/src/rfdetr/export/_runtime/decode.py"><code>decode_detections</code></a> for how the repository turns them into detections.</p>
 </div>
-<p>With <code>trt_metadata=True</code>, <code>export()</code> checks the <code>.json</code> matching the final engine name before building. It replaces that file only when the file is a JSON object whose <code>producer</code> is <code>"rfdetr-tensorrt-export"</code>. Anything else at that path (a file of your own, a directory, or a description written by rfdetr 1.12 or 1.13, which has no <code>producer</code> key) makes <code>export()</code> raise <code>FileExistsError</code> and leaves the file as it is. Rename or remove that file or choose another <code>output_name</code>. The generated name uses the precision that will be built and includes any portability suffixes. On TensorRT releases before 11 that lack the FP16 builder flag, a non-quantized <code>fp16=True</code> export falls back to FP32, so the generated default with portability options off is <code>&lt;name&gt;_fp32.json</code>. An explicit <code>output_name</code> overrides the generated name, so <code>output_name="my-engine"</code> checks <code>my-engine.json</code> for a full-model export.</p>
-<p>The file is written after the engine and replaces an older description of the same name that has the <code>producer</code> marker in one step, so a reader never sees half a file. The marker is checked again just before that swap, so a file of your own that appears while the engine builds is kept and <code>export()</code> raises <code>OSError</code> after the build. A file created in the instant between that last check and the swap is not detected. On Linux and macOS it gets the engine's permission bits and, where you are allowed to set it, the engine's group, so a service that can read the engine can read the description too. Only <code>RFDETR.export</code> (or calling the exporter on a prepared graph) writes it. <code>TensorRTExporter.build_engine</code> on an <code>.onnx</code> file has no graph to describe and warns with <code>TensorRTConfig(metadata=True)</code> that the setting has no effect there. If the file can't be written, <code>export()</code> raises <code>OSError</code> after the engine is built, and the message says so.</p>
+<h3 id="writing-and-replacing-the-description-file">Writing and replacing the description file<a class="headerlink" href="#writing-and-replacing-the-description-file" title="Permanent link">&para;</a></h3>
+<p>With <code>trt_metadata=True</code>, <code>export()</code> checks the <code>.json</code> matching the final engine name before building. It replaces that file only when the file is a JSON object whose <code>producer</code> is <code>"rfdetr-tensorrt-export"</code>. Anything else at that path (a file of your own, a directory, or a description written by rfdetr 1.12 or 1.13, which has no <code>producer</code> key) makes <code>export()</code> raise <code>FileExistsError</code> and leaves the file as it is. Rename or remove that file or choose another <code>output_name</code>.</p>
+<p>The generated name uses the precision that will be built and includes any portability suffixes. On TensorRT releases before 11 that lack the FP16 builder flag, a non-quantized <code>fp16=True</code> export falls back to FP32, so the generated default with portability options off is <code>&lt;name&gt;_fp32.json</code>. An explicit <code>output_name</code> overrides the generated name, so <code>output_name="my-engine"</code> checks <code>my-engine.json</code> for a full-model export.</p>
+<p>The file is written after the engine and replaces an older description of the same name that has the <code>producer</code> marker in one step, so a reader never sees half a file. The marker is checked again just before that swap, so a file of your own that appears while the engine builds is kept and <code>export()</code> raises <code>OSError</code> after the build. A file created in the instant between that last check and the swap is not detected. On Linux and macOS it gets the engine's permission bits and, where you are allowed to set it, the engine's group, so a service that can read the engine can read the description too.</p>
+<p>Only <code>RFDETR.export</code> (or calling the exporter on a prepared graph) writes it. <code>TensorRTExporter.build_engine</code> on an <code>.onnx</code> file has no graph to describe and warns with <code>TensorRTConfig(metadata=True)</code> that the setting has no effect there. If the file can't be written, <code>export()</code> raises <code>OSError</code> after the engine is built, and the message says so.</p>
 <p>The engine and its description file are still two files, replaced one after the other. A program that reads them while an export is running, or after two exports of the same name ran at the same time, can find an engine next to the description file of another build. That is what <code>engine</code> is for: compare its <code>sha256</code> with the bytes you load, as the example above does, before you trust the rest.</p>
 <p>The engine's file name doesn't include its batch profile or input size, so a later export of the same model overwrites the engine and can leave an old <code>.json</code> next to it. When a build doesn't write a description file (<code>export()</code> without <code>trt_metadata=True</code>, or <code>build_engine</code>) and one with the engine's name is already there, you get a warning that it may no longer match. The warning repeats on every rebuild of that engine name for as long as the old description file stays in place. The file is never deleted, because this build didn't write it; a program that checks its <code>engine.sha256</code> finds out whether it still matches.</p>
 <h2 id="portable-engines">Portable Engines<a class="headerlink" href="#portable-engines" title="Permanent link">&para;</a></h2>
@@ -4299,9 +4344,22 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="c1"># Ask for an engine that other releases of the same TensorRT major version may load.</span>
 </span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="n">model</span><span class="o">.</span><span class="n">export</span><span class="p">(</span><span class="nb">format</span><span class="o">=</span><span class="s2">"tensorrt"</span><span class="p">,</span> <span class="n">trt_version_compatible</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </span></code></pre></div>
-<p><code>trt_hardware_compatibility</code> is <code>"ampere_plus"</code> or <code>"same_compute_capability"</code>. The first targets Ampere and every newer GPU, and has to be built on one of them; the second targets GPUs with the same compute capability as the one you build on. TensorRT records the level in the engine. We only had one GPU, so we haven't tested running such an engine on a second one. NVIDIA doesn't support hardware compatibility on Jetson (JetPack) or DriveOS (<a href="https://docs.nvidia.com/deeplearning/tensorrt/latest/inference-library/engine-compatibility.html">engine compatibility</a>). If your TensorRT doesn't have the level, you get a <code>ValueError</code> before the export runs the model.</p>
-<p><code>trt_version_compatible=True</code> asks for an engine that other releases of the same TensorRT major version may load. It worked between TensorRT 11.2 and 11.3, in both directions. It didn't work across major versions (10 and 11), or between TensorRT 10.13 and 10.16, so test your pair of releases before you rely on it. The build needs TensorRT's lean runtime, which is a separate package: install the lean wheel that matches your <code>tensorrt</code> wheel, for example <a href="https://pypi.org/project/tensorrt-lean-cu13-libs/"><code>tensorrt-lean-cu13-libs</code></a> next to <a href="https://pypi.org/project/tensorrt-cu13-libs/"><code>tensorrt-cu13-libs</code></a> (the version may differ by a <code>.post</code> suffix), or use the library from the TensorRT archive or system package. Without it the export raises <code>ImportError</code> naming the library, before it runs the model.</p>
-<p>The options have a cost, so measure on your own model. In our FP16 tests, <code>ampere_plus</code> made the build about 3.5 times slower, the engine about 60% larger and inference about 10% slower. <code>same_compute_capability</code> cost nothing we could measure. <code>trt_version_compatible</code> added about 105 MB to an <code>RFDETRNano</code> engine on TensorRT 11 (on TensorRT 10.16 the engine was the size of a default one). The <a href="https://github.com/roboflow/rf-detr/blob/develop/CHANGELOG.md">changelog</a> has the numbers.</p>
+<p><code>trt_hardware_compatibility</code> takes one of two levels:</p>
+<ul>
+<li><code>"ampere_plus"</code> targets Ampere and every newer GPU, and has to be built on one of them.</li>
+<li><code>"same_compute_capability"</code> targets GPUs with the same compute capability as the one you build on.</li>
+</ul>
+<p>TensorRT records the level in the engine. We only had one GPU, so we haven't tested running such an engine on a second one. NVIDIA doesn't support hardware compatibility on Jetson (JetPack) or DriveOS (<a href="https://docs.nvidia.com/deeplearning/tensorrt/latest/inference-library/engine-compatibility.html">engine compatibility</a>). If your TensorRT doesn't have the level, you get a <code>ValueError</code> before the export runs the model.</p>
+<p><code>trt_version_compatible=True</code> asks for an engine that other releases of the same TensorRT major version may load.</p>
+<p>It worked between TensorRT 11.2 and 11.3, in both directions. It didn't work across major versions (10 and 11), or between TensorRT 10.13 and 10.16, so test your pair of releases before you rely on it.</p>
+<p>The build needs TensorRT's lean runtime, which is a separate package: install the lean wheel that matches your <code>tensorrt</code> wheel, for example <a href="https://pypi.org/project/tensorrt-lean-cu13-libs/"><code>tensorrt-lean-cu13-libs</code></a> next to <a href="https://pypi.org/project/tensorrt-cu13-libs/"><code>tensorrt-cu13-libs</code></a> (the version may differ by a <code>.post</code> suffix), or use the library from the TensorRT archive or system package. Without it the export raises <code>ImportError</code> naming the library, before it runs the model.</p>
+<p>The options have a cost, so measure on your own model.</p>
+<ul>
+<li>In our FP16 tests, <code>ampere_plus</code> made the build about 3.5 times slower, the engine about 60% larger and inference about 10% slower.</li>
+<li><code>same_compute_capability</code> cost nothing we could measure.</li>
+<li><code>trt_version_compatible</code> added about 105 MB to an <code>RFDETRNano</code> engine on TensorRT 11 (on TensorRT 10.16 the engine was the size of a default one).</li>
+</ul>
+<p>The <a href="https://github.com/roboflow/rf-detr/blob/develop/CHANGELOG.md">changelog</a> has the numbers.</p>
 <p>An engine built by TensorRT 11 with <code>trt_version_compatible=True</code> contains host code, and TensorRT only loads it if you say you trust the file. <code>RFDETRInference</code> takes <code>engine_host_code_allowed</code> in <code>runtime_options</code> for that; it is off by default:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRInference</span>
 </span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>
@@ -4313,10 +4371,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>A large share of an engine build goes into timing candidate kernels for each layer. TensorRT can save those timings in a cache file, and a later build that uses the file skips the timing it already did. Pass <code>trt_timing_cache</code> to keep one across exports:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="n">model</span><span class="o">.</span><span class="n">export</span><span class="p">(</span><span class="nb">format</span><span class="o">=</span><span class="s2">"tensorrt"</span><span class="p">,</span> <span class="n">trt_timing_cache</span><span class="o">=</span><span class="s2">"output/rfdetr.cache"</span><span class="p">)</span>
 </span></code></pre></div>
-<p>The first export creates the file (and its folder). Later exports load it and write the merged timings back. It pays off when you rebuild the same model at the same precision and batch profile, on the same GPU and TensorRT version, for example after fine-tuning: the timings depend on the layers' shapes, not on the weights. In our tests, a cache from the pretrained model saved about as much time for a model fine-tuned to 3 classes, whose class head has a different shape. A different resolution changes every layer's shape, and we haven't measured it. A cache from a matching dynamic-batch build (batch 1-8) helps too: it cut the build time by 74-76% in fp16 and 42-43% in fp32. We did not measure reusing a cache between a static and a dynamic batch profile, or across precisions.</p>
-<p>A cache TensorRT can't use doesn't stop the export. For a file written by another TensorRT major version, or an empty or corrupt one, TensorRT logs a serialization error, builds as if there were no cache, and the file is replaced with the new timings. A timing cache is specific to the GPU, the CUDA version and the TensorRT version, so keep one cache file per GPU and per software stack. TensorRT's API reference says a cache whose recorded CUDA device properties differ from the current environment is reported as a failure; we had one GPU and could not test that. We tested TensorRT 10.16 and 11.3 with Polygraphy 0.53.4, while the supported range is <code>tensorrt&gt;=8.6.1,&lt;11.5</code> and the Polygraphy version is not pinned, so behavior on other versions is untested.</p>
+<p>The first export creates the file (and its folder). Later exports load it and write the merged timings back. It pays off when you rebuild the same model at the same precision and batch profile, on the same GPU and TensorRT version, for example after fine-tuning: the timings depend on the layers' shapes, not on the weights.</p>
+<p>In our tests, a cache from the pretrained model saved about as much time for a model fine-tuned to 3 classes, whose class head has a different shape. A different resolution changes every layer's shape, and we haven't measured it. A cache from a matching dynamic-batch build (batch 1-8) helps too: it cut the build time by 74-76% in fp16 and 42-43% in fp32. We did not measure reusing a cache between a static and a dynamic batch profile, or across precisions.</p>
+<p>A cache TensorRT can't use doesn't stop the export. For a file written by another TensorRT major version, or an empty or corrupt one, TensorRT logs a serialization error, builds as if there were no cache, and the file is replaced with the new timings.</p>
+<p>A timing cache is specific to the GPU, the CUDA version and the TensorRT version, so keep one cache file per GPU and per software stack. TensorRT's API reference says a cache whose recorded CUDA device properties differ from the current environment is reported as a failure; we had one GPU and could not test that. We tested TensorRT 10.16 and 11.3 with Polygraphy 0.53.4, while the supported range is <code>tensorrt&gt;=8.6.1,&lt;11.5</code> and the Polygraphy version is not pinned, so behavior on other versions is untested.</p>
 <p>A cache that can't be written does stop the export, though: Polygraphy writes the timing cache before it returns the engine, so if that write fails (a full disk, say) the export raises and the built engine is not saved. Fix the cause and export again; the engine can simply be rebuilt.</p>
-<p>A bad path is refused before the engine is built: a directory, or a path ending in a separator, raises <code>ValueError</code>, and a location that can't be created or written raises <code>OSError</code>. <code>~</code> is expanded, and a relative path is relative to the working directory, not to <code>output_dir</code>.</p>
+<p>A bad path is refused before the engine is built:</p>
+<ul>
+<li>A directory, or a path ending in a separator, raises <code>ValueError</code>.</li>
+<li>A location that can't be created or written raises <code>OSError</code>.</li>
+</ul>
+<p><code>~</code> is expanded, and a relative path is relative to the working directory, not to <code>output_dir</code>.</p>
 <p>Polygraphy keeps an empty <code>&lt;file&gt;.lock</code> next to the cache and locks it while it reads or writes the cache, so the folder has to be writable. We did not test two exports sharing one cache file at the same time. Without <code>trt_timing_cache</code>, no file is read or written.</p>
 <h2 id="advanced-convert-an-existing-onnx-file-with-the-python-api">Advanced: Convert an existing ONNX file with the Python API<a class="headerlink" href="#advanced-convert-an-existing-onnx-file-with-the-python-api" title="Permanent link">&para;</a></h2>
 <p>Use this only to convert an <strong>already-exported</strong> <code>.onnx</code> file without re-running the model export. To go straight from a checkpoint to an engine, use <a href="#export-directly-to-tensorrt"><code>format="tensorrt"</code></a> above.</p>
@@ -4330,8 +4395,18 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="n">engine_path</span> <span class="o">=</span> <span class="n">exporter</span><span class="o">.</span><span class="n">build_engine</span><span class="p">(</span><span class="s2">"output/rfdetr-medium.onnx"</span><span class="p">)</span>
 </span><span id="__span-9-5"><a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a><span class="c1"># -&gt; "output/rfdetr-medium_fp16.trt"</span>
 </span></code></pre></div>
-<p><code>TensorRTExporter.build_engine</code> builds the engine in-process via the TensorRT Python API (no <code>trtexec</code> subprocess) and returns the path to the generated <code>.trt</code> engine file. Precision and progress logging come from the <code>TensorRTConfig</code> the exporter is constructed with — pass <code>TensorRTConfig(output_name="my-engine")</code> to write <code>output/my-engine.trt</code> verbatim instead. <code>TensorRTConfig(timing_cache="output/rfdetr.cache")</code> reuses a timing cache here too; see <a href="#reuse-the-timing-cache">Reuse the Timing Cache</a>.</p>
-<p>An <code>.onnx</code> file exported with <code>dynamic_batch=True</code> needs <code>dynamic_batch=True</code> here as well, plus <code>max_batch_size</code>, the largest batch the engine accepts. <code>opt_batch_size</code> (default <code>1</code>) is the batch its kernels are tuned for. Without <code>dynamic_batch=True</code>, <code>build_engine</code> raises <code>ValueError</code> rather than building an engine that accepts batch 1 only.</p>
+<p><code>TensorRTExporter.build_engine</code> builds the engine in-process via the TensorRT Python API (no <code>trtexec</code> subprocess) and returns the path to the generated <code>.trt</code> engine file.</p>
+<p>Precision and progress logging come from the <code>TensorRTConfig</code> the exporter is constructed with.</p>
+<ul>
+<li><code>TensorRTConfig(output_name="my-engine")</code>: pass it to write <code>output/my-engine.trt</code> verbatim instead.</li>
+<li><code>TensorRTConfig(timing_cache="output/rfdetr.cache")</code> reuses a timing cache here too; see <a href="#reuse-the-timing-cache">Reuse the Timing Cache</a>.</li>
+</ul>
+<p>An <code>.onnx</code> file exported with <code>dynamic_batch=True</code> needs these settings:</p>
+<ul>
+<li><code>dynamic_batch=True</code> here as well.</li>
+<li><code>max_batch_size</code>: the largest batch the engine accepts.</li>
+</ul>
+<p><code>opt_batch_size</code> (default <code>1</code>) is the batch its kernels are tuned for. Without <code>dynamic_batch=True</code>, <code>build_engine</code> raises <code>ValueError</code> rather than building an engine that accepts batch 1 only.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="n">exporter</span> <span class="o">=</span> <span class="n">TensorRTExporter</span><span class="p">(</span><span class="n">TensorRTConfig</span><span class="p">(</span><span class="n">fp16</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">dynamic_batch</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">max_batch_size</span><span class="o">=</span><span class="mi">16</span><span class="p">,</span> <span class="n">opt_batch_size</span><span class="o">=</span><span class="mi">4</span><span class="p">))</span>
 </span><span id="__span-10-2"><a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="n">engine_path</span> <span class="o">=</span> <span class="n">exporter</span><span class="o">.</span><span class="n">build_engine</span><span class="p">(</span><span class="s2">"output/rfdetr-medium.onnx"</span><span class="p">)</span>
 </span></code></pre></div>
@@ -4356,7 +4431,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 14:20:08 UTC">2026-12-22 14:20:08</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 18:04:18 UTC">2026-12-22 18:04:18</span>
   </span>
 
     

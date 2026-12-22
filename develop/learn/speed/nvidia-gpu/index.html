@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-18T21:02:11">
+  <meta property="article:modified_time" content="2026-12-22T18:04:18">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-18T21:02:11",
+    "dateModified": "2026-12-22T18:04:18",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3673,10 +3673,19 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 <p>Cells are median ms (95th percentile), lower is better. Bold marks the fastest median of each row and every median within 5% of it, and those are tied. <a href="../">How the numbers were measured</a>.</p>
 <ul>
-<li>For Atto, Femto and Pico the best INT8 engine takes 0.91 to 1.01 times the time of the best FP16 engine, so INT8 and FP16 are tied on most GPUs. INT8 is clearly ahead only for Atto on the T4 (0.91) and Pico on the RTX PRO 6000 (0.95). On the L4, PyTorch CUDA graph FP16 is the fastest configuration for Atto and Femto.</li>
-<li>The Atto, Femto and Pico rows are from a second run on 2026-11-21, after the INT8 placement of these sizes changed; all five configurations were timed again in it. The later change that keeps the fused <code>qkv</code> projection of FP16 attention blocks in FP16 is not in these rows. A rerun of the three sizes with that change and <code>rfdetr_plus</code> 1.3.1 (<code>rfdetr</code> commit <code>b8d29ddc</code>, 2026-12-07) on the L4 and A100 80 GB moved the TensorRT times, each divided by the PyTorch time of its own run, by -8% to +3% against this table, and on the T4, in a noisier session, by -3% to +20%; the RTX PRO 6000 was not rerun. The A100 of that run is the 80 GB part, the other sizes were timed on the 40 GB part. See <a href="#configurations-and-runs">How the numbers were measured</a>.</li>
-<li>From Small up an INT8 engine is among the fastest on every GPU, except at Large on the A100, where FP16 graph alone is.</li>
-<li>The 95th percentile stays within 1.22 times the median, except for Femto on the L4 (1.28 times) and on the A100 (1.26 times).</li>
+<li>
+<p>For Atto, Femto and Pico the best INT8 engine takes 0.91 to 1.01 times the time of the best FP16 engine, so INT8 and FP16 are tied on most GPUs. INT8 is clearly ahead only for Atto on the T4 (0.91) and Pico on the RTX PRO 6000 (0.95). On the L4, PyTorch CUDA graph FP16 is the fastest configuration for Atto and Femto.</p>
+</li>
+<li>
+<p>The Atto, Femto and Pico rows are from a second run on 2026-11-21, after the INT8 placement of these sizes changed; all five configurations were timed again in it.</p>
+<p>The later change that keeps the fused <code>qkv</code> projection of FP16 attention blocks in FP16 is not in these rows. A rerun of the three sizes with that change and <code>rfdetr_plus</code> 1.3.1 (<code>rfdetr</code> commit <code>b8d29ddc</code>, 2026-12-07) on the L4 and A100 80 GB moved the TensorRT times, each divided by the PyTorch time of its own run, by -8% to +3% against this table, and on the T4, in a noisier session, by -3% to +20%; the RTX PRO 6000 was not rerun. The A100 of that run is the 80 GB part, the other sizes were timed on the 40 GB part. See <a href="#configurations-and-runs">How the numbers were measured</a>.</p>
+</li>
+<li>
+<p>From Small up an INT8 engine is among the fastest on every GPU, except at Large on the A100, where FP16 graph alone is.</p>
+</li>
+<li>
+<p>The 95th percentile stays within 1.22 times the median, except for Femto on the L4 (1.28 times) and on the A100 (1.26 times).</p>
+</li>
 </ul>
 <h2 id="segmentation">Segmentation<a class="headerlink" href="#segmentation" title="Permanent link">&para;</a></h2>
 <p>The configuration with the lowest end-to-end latency for each size on four NVIDIA GPUs, batch 1. Run the <a href="../../../cookbooks/measure-latency/">latency cookbook</a> on your own GPU to find yours.</p>
@@ -4059,9 +4068,22 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 <h2 id="configurations-and-runs">Configurations and Runs<a class="headerlink" href="#configurations-and-runs" title="Permanent link">&para;</a></h2>
 <ul>
-<li><strong>Configurations:</strong> PyTorch CUDA graph FP16 is <code>model.inference()</code> with fp16 and a captured CUDA graph. TensorRT FP16 and INT8 are static engines from <code>RFDETR.export(format="tensorrt")</code>, loaded by <code>RFDETRInference</code>, and <em>graph</em> replays the same engine as a CUDA graph through the <code>cuda_graph</code> runtime option. The INT8 engines are calibrated on 128 train2017 images. The TensorRT INT8 engines of Atto, Femto and Pico keep the MLPs of the first six backbone blocks in FP16, and their accuracy at that placement is scored on the <a href="../../inference/detection/#pre-trained-checkpoints">Detection page</a>. The later change that also keeps the fused <code>qkv</code> projection of FP16 attention blocks in FP16 is not in these tables and was not scored there.</li>
-<li><strong>Run:</strong> NVIDIA T4, NVIDIA L4, NVIDIA A100-SXM4-40GB and NVIDIA RTX PRO 6000 Blackwell Server Edition, one run of the cookbook per GPU on 2026-11-13, each with the versions in the <a href="#package-versions">table below</a>. Every engine was built on the GPU that timed it. Atto, Femto and Pico were timed again in a second run of the cookbook limited to those three models, on 2026-11-21 with <code>rfdetr</code> at commit <code>e4cadc4f</code>, because their INT8 placement changed after the first run; all five configurations were timed again in it, and its A100 is an NVIDIA A100-SXM4-80GB.</li>
-<li><strong>Host:</strong> the host CPU was not recorded, and a call includes host work, so a small model on a fast GPU can be limited by the host.</li>
+<li>
+<p><strong>Configurations:</strong></p>
+<ul>
+<li>PyTorch CUDA graph FP16 is <code>model.inference()</code> with fp16 and a captured CUDA graph.</li>
+<li>TensorRT FP16 and INT8 are static engines from <code>RFDETR.export(format="tensorrt")</code>, loaded by <code>RFDETRInference</code>. The INT8 engines are calibrated on 128 train2017 images.</li>
+<li>TensorRT <em>graph</em> replays the same engine as a CUDA graph through the <code>cuda_graph</code> runtime option.</li>
+</ul>
+<p>The TensorRT INT8 engines of Atto, Femto and Pico keep the MLPs of the first six backbone blocks in FP16, and their accuracy at that placement is scored on the <a href="../../inference/detection/#pre-trained-checkpoints">Detection page</a>. The later change that also keeps the fused <code>qkv</code> projection of FP16 attention blocks in FP16 is not in these tables and was not scored there.</p>
+</li>
+<li>
+<p><strong>Run:</strong> NVIDIA T4, NVIDIA L4, NVIDIA A100-SXM4-40GB and NVIDIA RTX PRO 6000 Blackwell Server Edition, one run of the cookbook per GPU on 2026-11-13, each with the versions in the <a href="#package-versions">table below</a>. Every engine was built on the GPU that timed it.</p>
+<p>Atto, Femto and Pico were timed again in a second run of the cookbook limited to those three models, on 2026-11-21 with <code>rfdetr</code> at commit <code>e4cadc4f</code>, because their INT8 placement changed after the first run; all five configurations were timed again in it, and its A100 is an NVIDIA A100-SXM4-80GB.</p>
+</li>
+<li>
+<p><strong>Host:</strong> the host CPU was not recorded, and a call includes host work, so a small model on a fast GPU can be limited by the host.</p>
+</li>
 </ul>
 <h2 id="package-versions">Package Versions<a class="headerlink" href="#package-versions" title="Permanent link">&para;</a></h2>
 <table>
@@ -4112,7 +4134,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 18, 2026 21:02:11 UTC">2026-12-18 21:02:11</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 18:04:18 UTC">2026-12-22 18:04:18</span>
   </span>
 
     

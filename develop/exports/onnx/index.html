@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-18T21:02:11">
+  <meta property="article:modified_time" content="2026-12-22T18:04:18">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-18T21:02:11",
+    "dateModified": "2026-12-22T18:04:18",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3382,7 +3382,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 <div class="admonition warning">
 <p class="admonition-title">Choose the background slot from the checkpoint layout</p>
-<p>The tensor width does not identify the background slot, and the layout depends on how categories were mapped during training, not simply on whether the checkpoint is fine-tuned. Checkpoints trained with contiguous 0-based category IDs — the common case for custom/Roboflow datasets — and active-first keypoint checkpoints use the final slot (index <code>-1</code>) as background. Checkpoints trained directly on sparse COCO category IDs — including the official pretrained weights — retain every slot with <code>background_class_id=None</code>, since a real foreground category (90 for official COCO) occupies the final slot. Legacy background-first keypoint checkpoints use slot <code>0</code>. The ONNX and TFLite <code>_run_inference</code> reference helpers expose this choice explicitly and default to <code>-1</code> for backward compatibility.</p>
+<p>The tensor width does not identify the background slot, and the layout depends on how categories were mapped during training, not simply on whether the checkpoint is fine-tuned.</p>
+<ul>
+<li>Checkpoints trained with contiguous 0-based category IDs — the common case for custom/Roboflow datasets — and active-first keypoint checkpoints use the final slot (index <code>-1</code>) as background.</li>
+<li>Checkpoints trained directly on sparse COCO category IDs — including the official pretrained weights — retain every slot with <code>background_class_id=None</code>, since a real foreground category (90 for official COCO) occupies the final slot.</li>
+<li>Legacy background-first keypoint checkpoints use slot <code>0</code>.</li>
+</ul>
+<p>The ONNX and TFLite <code>_run_inference</code> reference helpers expose this choice explicitly and default to <code>-1</code> for backward compatibility.</p>
 </div>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">onnxruntime</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">ort</span>
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
@@ -3464,7 +3470,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="c1"># output/rfdetr-small.onnx        (FP32, the source)</span>
 </span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="c1"># output/rfdetr-small_int8.onnx   (INT8, ~3x smaller)</span>
 </span></code></pre></div>
-<p><code>calibration_data</code> is <strong>required</strong> and must be representative of your deployment domain. Static quantization reads activation ranges from that data; out-of-domain or synthetic images produce a model that loads, runs, and is quietly wrong. Accepted forms are a directory of images (preprocessed exactly as <code>predict()</code> does, capped by <code>max_images</code>), a <code>.npy</code> file of shape <code>(N, C, H, W)</code> already normalized, or an equivalent array. For four-channel models, pass a normalized <code>(N, 4, H, W)</code> array or <code>.npy</code> file. Directory calibration decodes those images as RGB and cannot supply the fourth channel. A few dozen to a few hundred images from your validation split is the normal choice.</p>
+<p><code>calibration_data</code> is <strong>required</strong> and must be representative of your deployment domain. Static quantization reads activation ranges from that data; out-of-domain or synthetic images produce a model that loads, runs, and is quietly wrong.</p>
+<p>Accepted forms are:</p>
+<ul>
+<li>a directory of images (preprocessed exactly as <code>predict()</code> does, capped by <code>max_images</code>)</li>
+<li>a <code>.npy</code> file of shape <code>(N, C, H, W)</code> already normalized</li>
+<li>an equivalent array</li>
+</ul>
+<p>For four-channel models, pass a normalized <code>(N, 4, H, W)</code> array or <code>.npy</code> file. Directory calibration decodes those images as RGB and cannot supply the fourth channel. A few dozen to a few hundred images from your validation split is the normal choice.</p>
 <p>Pass <code>int8_keep_mlp_float=True</code> to also keep GELU-fed weighted projections in float. This includes the second layer of backbone MLPs and can include projections in segmentation heads. GELU outputs can have outlier channels that determine the 8-bit step for the entire tensor. The option defaults to <code>False</code> and requires <code>quantization="int8"</code> for ONNX.</p>
 <p>In the <a href="../../cookbooks/export-cpu/">CPU cookbook</a> x86 run on <code>RFDETRSmall</code>, keeping these projections in float recovered half the accuracy loss and increased inference time by 19% over default INT8. This comparison covered only Small. Compare both settings on your own model and data.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">model</span><span class="o">.</span><span class="n">export</span><span class="p">(</span>
@@ -3478,7 +3491,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <div class="admonition warning">
 <p class="admonition-title">What gets quantized, and why it is not everything</p>
 <p>Only <code>MatMul</code> and <code>Gemm</code> run in 8-bit. Attention-score and attention-value multiplies, the detection heads, normalization, softmax and the surrounding elementwise math stay in float, and those ops' <em>outputs</em> are not quantized either.</p>
-<p>This is not conservatism. Measured on a 500-image COCO val2017 subset, ONNX Runtime's default op coverage — which quantizes <code>LayerNormalization</code>, <code>Mul</code>, <code>Div</code>, <code>Reshape</code> and every shape op as well — costs <strong>9.65 mAP on Nano and 12.14 on Small</strong>. Restricting to the matrix multiplies brings most of that back (the current cost on Small is in the note below). It is also <em>faster</em>: the Q/DQ conversions around non-matmul ops cost more than the 8-bit kernels save, so quantizing less wins on both axes.</p>
+<p>This is not conservatism. Measured on a 500-image COCO val2017 subset, ONNX Runtime's default op coverage — which quantizes <code>LayerNormalization</code>, <code>Mul</code>, <code>Div</code>, <code>Reshape</code> and every shape op as well — costs <strong>9.65 mAP on Nano and 12.14 on Small</strong>.</p>
+<p>Restricting to the matrix multiplies brings most of that back (the current cost on Small is in the note below). It is also <em>faster</em>: the Q/DQ conversions around non-matmul ops cost more than the 8-bit kernels save, so quantizing less wins on both axes.</p>
 </div>
 <div class="admonition note">
 <p class="admonition-title">Expect a measurable accuracy cost</p>
@@ -3487,7 +3501,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>Quantization runs on CPU via ONNX Runtime, which the <code>rfdetr[onnx]</code> extra already installs.</p>
 <p>The latency and accuracy of both INT8 placements against the fp32 model on an x86 CPU are in <a href="#on-an-x86-cpu">On an x86 CPU</a> below.</p>
 <h2 id="measured-latency">Measured Latency<a class="headerlink" href="#measured-latency" title="Permanent link">&para;</a></h2>
-<p>Every latency is the end-to-end <code>predict()</code> call (preprocessing, forward, postprocessing) through <code>RFDETRInference</code>, <code>RFDETRSmall</code>. <code>FPS</code> is images per second. <code>mAP@50:95</code> is a seeded 500-image COCO val2017 subset, scored at batch 1 on the same artifact that was timed. The PyTorch baseline of each machine is on the <a href="../#pytorch-baseline">export overview</a>.</p>
+<p>Every latency is the end-to-end <code>predict()</code> call (preprocessing, forward, postprocessing) through <code>RFDETRInference</code>, <code>RFDETRSmall</code>. <code>FPS</code> is images per second.</p>
+<p><code>mAP@50:95</code> is a seeded 500-image COCO val2017 subset, scored at batch 1 on the same artifact that was timed.</p>
+<p>The PyTorch baseline of each machine is on the <a href="../#pytorch-baseline">export overview</a>.</p>
 <h3 id="on-an-nvidia-l4">On an NVIDIA L4<a class="headerlink" href="#on-an-nvidia-l4" title="Permanent link">&para;</a></h3>
 <p>Colab NVIDIA L4, <code>rfdetr</code> 1.12.0.dev0, CUDA execution provider, 20 warmup + 100 timed runs per row, from the <a href="../../cookbooks/export-cuda/">CUDA cookbook</a>. On this provider <code>RFDETRInference</code> prepares each batch on the GPU and hands it to ONNX Runtime through IO binding, so the input never returns to the host.</p>
 <table>
@@ -3591,13 +3607,18 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 </tbody>
 </table>
-<p><code>static QDQ</code> is the default INT8 export and <code>static QDQ, MLP float</code> is <code>int8_keep_mlp_float=True</code>. In this run:</p>
+<ul>
+<li><code>static QDQ</code> is the default INT8 export.</li>
+<li><code>static QDQ, MLP float</code> is <code>int8_keep_mlp_float=True</code>.</li>
+</ul>
+<p>In this run:</p>
 <ul>
 <li>The default INT8 export takes 73% of the fp32 time and costs 0.8 mAP. The precise placement takes 87% of it and costs 0.4 mAP, so on <code>RFDETRSmall</code> it gives back half of the accuracy loss for a 19% slower call than the default.</li>
 <li>The default INT8 export runs at the speed of the <a href="../openvino/#measured-latency-on-an-x86-cpu">OpenVINO fp32 IR</a> (246.8 ms) on the same host, which keeps the full accuracy.</li>
 <li><code>RFDETRInference</code>'s ONNX path took 335.9 ms against 314.8 ± 62.4 ms for the same model through <code>inference-models</code> on the same ONNX Runtime, a 7% gap inside that package's noise. An earlier run had measured a 39% gap that was never explained.</li>
 </ul>
-<p>The <a href="../../cookbooks/measure-latency/">latency cookbook</a> times ONNX Runtime FP32 and INT8 on a Colab x86 CPU (AMD EPYC 7B12, 8 logical cores, ONNX Runtime 1.32.0, <code>rfdetr</code> 1.13.0.dev0, or 1.13.0 for Atto, Femto and Pico) for every pretrained size, except INT8 for Atto, Femto and Pico, as the median of 200 images at batch 1, with the thread count set to the 8 logical cores through the <code>num_threads</code> runtime option. The tables are on the Speed / Latency pages for <a href="../../learn/speed/x86-cpu/#detection">detection</a>, <a href="../../learn/speed/x86-cpu/#segmentation">segmentation</a> and <a href="../../learn/speed/x86-cpu/#keypoints">keypoints</a>, next to PyTorch TorchScript and OpenVINO. In them:</p>
+<p>The <a href="../../cookbooks/measure-latency/">latency cookbook</a> times ONNX Runtime FP32 and INT8 on a Colab x86 CPU (AMD EPYC 7B12, 8 logical cores, ONNX Runtime 1.32.0, <code>rfdetr</code> 1.13.0.dev0, or 1.13.0 for Atto, Femto and Pico) for every pretrained size, except INT8 for Atto, Femto and Pico, as the median of 200 images at batch 1, with the thread count set to the 8 logical cores through the <code>num_threads</code> runtime option.</p>
+<p>The tables are on the Speed / Latency pages for <a href="../../learn/speed/x86-cpu/#detection">detection</a>, <a href="../../learn/speed/x86-cpu/#segmentation">segmentation</a> and <a href="../../learn/speed/x86-cpu/#keypoints">keypoints</a>, next to PyTorch TorchScript and OpenVINO. In them:</p>
 <ul>
 <li>ONNX INT8 takes 64% to 80% of the ONNX FP32 time at every size it was timed for.</li>
 <li>ONNX INT8 is among the fastest of the six configurations for 10 of the 16 models (the three PE sizes have no INT8 configuration, and Nano, Seg Nano and Seg Small are faster in another configuration). ONNX FP32 is never among them: it is slower than PyTorch TorchScript FP32 at every size.</li>
@@ -3607,7 +3628,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>On Intel CPUs, <a href="../openvino/#measured-latency-on-an-x86-cpu">OpenVINO</a> is also a measured route.</p>
 <div class="admonition note">
 <p class="admonition-title">Re-export Atto, Femto and Pico after upgrading to <code>rfdetr_plus</code> 1.3.1</p>
-<p><code>rfdetr_plus</code> 1.3.1 changes the graph that <code>model.export()</code> writes for these three models, to one that <code>rfdetr_plus</code> reports as faster on several runtimes. A file keeps the graph it was exported with, so export your ONNX files again, and rebuild the TensorRT engines and OpenVINO models made from them. Checkpoints do not change, and neither does <code>export_cpu_onnx()</code>. The Atto, Femto and Pico x86 CPU timings quoted on this page were measured with <code>rfdetr_plus</code> 1.3.1.</p>
+<p><code>rfdetr_plus</code> 1.3.1 changes the graph that <code>model.export()</code> writes for these three models, to one that <code>rfdetr_plus</code> reports as faster on several runtimes.</p>
+<p>A file keeps the graph it was exported with, so export your ONNX files again, and rebuild the TensorRT engines and OpenVINO models made from them. Checkpoints do not change, and neither does <code>export_cpu_onnx()</code>. The Atto, Femto and Pico x86 CPU timings quoted on this page were measured with <code>rfdetr_plus</code> 1.3.1.</p>
 </div>
 <h3 id="compact-pe-models-on-cpu">Compact PE models on CPU<a class="headerlink" href="#compact-pe-models-on-cpu" title="Permanent link">&para;</a></h3>
 <p><code>export_cpu_onnx()</code> requires RF-DETR Plus 1.3 or newer. Run <code>pip install "rfdetr_plus[onnx]&gt;=1.3,&lt;2"</code> to export Atto, Femto or Pico with ONNX Runtime's CPU operators. Export a released detector or reload a fine-tuned checkpoint to retain its trained weights, class head and resolution.</p>
@@ -3643,7 +3665,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 18, 2026 21:02:11 UTC">2026-12-18 21:02:11</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 18:04:18 UTC">2026-12-22 18:04:18</span>
   </span>
 
     

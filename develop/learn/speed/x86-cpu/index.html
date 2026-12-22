@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-18T22:22:20">
+  <meta property="article:modified_time" content="2026-12-22T18:04:18">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-18T22:22:20",
+    "dateModified": "2026-12-22T18:04:18",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3424,7 +3424,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 </tbody>
 </table>
-<p>Cells are median ms (95th percentile), lower is better. Bold marks the fastest median of each row and every median within 5% of it, and those are tied. <a href="../">How the numbers were measured</a>. Atto, Femto and Pico have no INT8 cell, and ONNX compact exists only for them. Their row is from a different run than the other sizes, see <a href="#configurations-and-runs">How the numbers were measured</a>. Run on an AMD EPYC 7B12 with 8 logical cores, <code>rfdetr</code> 1.13.0.dev0 (commit <code>add6c3e4</code>), <code>rfdetr_plus</code> 1.3.0, PyTorch 2.14.1 (CPU build), ONNX Runtime 1.32.0, OpenVINO 2026.4.1 and NNCF 3.4.0, from 2026-11-22 21:41 to 2026-11-23 03:47 UTC. The Atto, Femto and Pico rows were run on 2026-12-07 on the same CPU type, with <code>rfdetr</code> 1.13.0 (commit <code>b8d29ddc</code>), <code>rfdetr_plus</code> 1.3.1 and the same PyTorch and runtime versions.</p>
+<p>Cells are median ms (95th percentile), lower is better. Bold marks the fastest median of each row and every median within 5% of it, and those are tied. <a href="../">How the numbers were measured</a>. Atto, Femto and Pico have no INT8 cell, and ONNX compact exists only for them. Their row is from a different run than the other sizes, see <a href="#configurations-and-runs">How the numbers were measured</a>.</p>
+<p>Run on an AMD EPYC 7B12 with 8 logical cores, <code>rfdetr</code> 1.13.0.dev0 (commit <code>add6c3e4</code>), <code>rfdetr_plus</code> 1.3.0, PyTorch 2.14.1 (CPU build), ONNX Runtime 1.32.0, OpenVINO 2026.4.1 and NNCF 3.4.0, from 2026-11-22 21:41 to 2026-11-23 03:47 UTC. The Atto, Femto and Pico rows were run on 2026-12-07 on the same CPU type, with <code>rfdetr</code> 1.13.0 (commit <code>b8d29ddc</code>), <code>rfdetr_plus</code> 1.3.1 and the same PyTorch and runtime versions.</p>
 <ul>
 <li>Atto, Femto and Pico have no single fastest configuration. On Atto, TorchScript FP32 and ONNX compact are tied. On Femto and Pico, OpenVINO FP32 and FP16 are tied. Medium is a four-way tie.</li>
 <li>ONNX compact takes 22% to 25% less time than ONNX FP32 on all three sizes. It does not beat TorchScript FP32 on any of them, and on Femto and Pico it takes 28% and 20% more time than OpenVINO FP32. With <code>rfdetr_plus</code> 1.3.0, whose <code>export_cpu_onnx()</code> output 1.3.1 does not change, it scored 30.35, 37.45 and 41.45 AP on all 5000 val2017 images, 0.32, 0.16 and 0.21 below PyTorch FP32 on the same CPU.</li>
@@ -3545,8 +3546,26 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 <h2 id="configurations-and-runs">Configurations and Runs<a class="headerlink" href="#configurations-and-runs" title="Permanent link">&para;</a></h2>
 <ul>
-<li><strong>Configurations:</strong> PyTorch TorchScript in FP32 (<code>model.inference()</code> with <code>compile_backend="torchscript"</code>), ONNX Runtime in FP32 and INT8, the compact CPU ONNX export of <code>rfdetr_plus</code> 1.3 (<code>export_cpu_onnx</code>, for Atto, Femto and Pico only) and OpenVINO in FP32, FP16 and INT8 (the FP16 IR stores its weights in FP16 and still computes in FP32), all loaded by <code>RFDETRInference</code> on the CPU. The cookbook uses <code>export_cpu_onnx</code> for compact ONNX and <code>RFDETR.export</code> for the other ONNX and OpenVINO artifacts. Every runtime is asked for all 8 logical cores: PyTorch through <code>torch.set_num_threads</code>, ONNX Runtime and OpenVINO through the <code>num_threads</code> runtime option, with OpenVINO hyper-threading enabled. The INT8 artifacts are calibrated on 128 train2017 images. The cookbook skips static ONNX and OpenVINO INT8 for Atto, Femto and Pico because their accuracy in those configurations has not been measured.</li>
-<li><strong>Run:</strong> a Colab x86 host with an AMD EPYC 7B12 and 8 logical cores, with the versions in the <a href="#package-versions">table below</a>. Nano to 2XLarge, every segmentation size and keypoints were timed in one continuous run of the cookbook from 2026-11-22 21:41 to 2026-11-23 03:47 UTC, with <code>rfdetr</code> at commit <code>add6c3e496b4b9546ceee25183aba802f2ed629a</code>, which keeps the attention-value multiply of the ONNX INT8 export in float. Atto, Femto and Pico were timed on 2026-12-07 with <code>rfdetr</code> at commit <code>b8d29ddcd5b4b90aa4ce0023dd7fdfd971aafc30</code> and <code>rfdetr_plus</code> 1.3.1, every configuration of the three sizes, the compact ONNX export included, in one session. Three sessions on the same host type on 2026-11-20 gave different absolute times (PyTorch TorchScript FP32 on Pico: 135, 98 and 106 ms), so compare configurations within a session, not across sessions. The host is shared, and the 95th percentile reaches 2.68 times the median in the worst cell (TorchScript FP32 on detection Medium).</li>
+<li>
+<p><strong>Configurations:</strong> all loaded by <code>RFDETRInference</code> on the CPU.</p>
+<ul>
+<li>PyTorch TorchScript in FP32 (<code>model.inference()</code> with <code>compile_backend="torchscript"</code>).</li>
+<li>ONNX Runtime in FP32 and INT8.</li>
+<li>The compact CPU ONNX export of <code>rfdetr_plus</code> 1.3 (<code>export_cpu_onnx</code>, for Atto, Femto and Pico only).</li>
+<li>OpenVINO in FP32, FP16 and INT8 (the FP16 IR stores its weights in FP16 and still computes in FP32).</li>
+</ul>
+<p>The cookbook uses <code>export_cpu_onnx</code> for compact ONNX and <code>RFDETR.export</code> for the other ONNX and OpenVINO artifacts.</p>
+<p>Every runtime is asked for all 8 logical cores:</p>
+<ul>
+<li>PyTorch through <code>torch.set_num_threads</code>.</li>
+<li>ONNX Runtime and OpenVINO through the <code>num_threads</code> runtime option, with OpenVINO hyper-threading enabled.</li>
+</ul>
+<p>The INT8 artifacts are calibrated on 128 train2017 images. The cookbook skips static ONNX and OpenVINO INT8 for Atto, Femto and Pico because their accuracy in those configurations has not been measured.</p>
+</li>
+<li>
+<p><strong>Run:</strong> a Colab x86 host with an AMD EPYC 7B12 and 8 logical cores, with the versions in the <a href="#package-versions">table below</a>. Nano to 2XLarge, every segmentation size and keypoints were timed in one continuous run of the cookbook from 2026-11-22 21:41 to 2026-11-23 03:47 UTC, with <code>rfdetr</code> at commit <code>add6c3e496b4b9546ceee25183aba802f2ed629a</code>, which keeps the attention-value multiply of the ONNX INT8 export in float.</p>
+<p>Atto, Femto and Pico were timed on 2026-12-07 with <code>rfdetr</code> at commit <code>b8d29ddcd5b4b90aa4ce0023dd7fdfd971aafc30</code> and <code>rfdetr_plus</code> 1.3.1, every configuration of the three sizes, the compact ONNX export included, in one session. Three sessions on the same host type on 2026-11-20 gave different absolute times (PyTorch TorchScript FP32 on Pico: 135, 98 and 106 ms), so compare configurations within a session, not across sessions. The host is shared, and the 95th percentile reaches 2.68 times the median in the worst cell (TorchScript FP32 on detection Medium).</p>
+</li>
 </ul>
 <h2 id="package-versions">Package Versions<a class="headerlink" href="#package-versions" title="Permanent link">&para;</a></h2>
 <table>
@@ -3597,7 +3616,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 18, 2026 22:22:20 UTC">2026-12-18 22:22:20</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 18:04:18 UTC">2026-12-22 18:04:18</span>
   </span>
 
     

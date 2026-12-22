@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-22T13:52:08">
+  <meta property="article:modified_time" content="2026-12-22T18:04:18">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-22T13:52:08",
+    "dateModified": "2026-12-22T18:04:18",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3334,7 +3334,11 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h1 id="run-an-rf-detr-object-detection-model">Run an RF-DETR Object Detection Model<a class="headerlink" href="#run-an-rf-detr-object-detection-model" title="Permanent link">&para;</a></h1>
 <p>RF-DETR is a real-time transformer architecture for object detection, built on a DINOv2 vision transformer backbone (a PE-Core-T backbone for Atto, Femto and Pico). The base models are trained on the Microsoft COCO dataset and achieve state-of-the-art accuracy and latency trade-offs.</p>
 <h2 id="pre-trained-checkpoints">Pre-trained Checkpoints<a class="headerlink" href="#pre-trained-checkpoints" title="Permanent link">&para;</a></h2>
-<p>RF-DETR offers model sizes from Atto to 2XLarge, allowing trade-offs between accuracy, latency, and parameter count. Nano to Large are licensed under Apache 2.0, so they're commercially usable out of the box: you can ship them in closed-source, commercial products, including self-hosted deployments, without paying a license fee or open-sourcing your code. Atto, Femto, Pico, XLarge and 2XLarge (marked with △) are provided by the <a href="https://github.com/roboflow/rf-detr_plus"><code>rfdetr_plus</code></a> extension (<code>pip install "rfdetr[plus]" "rfdetr_plus&gt;=1.2.0"</code>) under the <a href="https://github.com/roboflow/rf-detr_plus/blob/main/LICENSE">Roboflow Platform Model License (PML 1.0)</a>: commercial use is included when you deploy on Roboflow, and commercial self-hosting requires the Enterprise add-on.</p>
+<p>RF-DETR offers model sizes from Atto to 2XLarge, allowing trade-offs between accuracy, latency, and parameter count.</p>
+<ul>
+<li><strong>Nano to Large</strong> are licensed under Apache 2.0, so they're commercially usable out of the box: you can ship them in closed-source, commercial products, including self-hosted deployments, without paying a license fee or open-sourcing your code.</li>
+<li><strong>Atto, Femto, Pico, XLarge and 2XLarge</strong> (marked with △) are provided by the <a href="https://github.com/roboflow/rf-detr_plus"><code>rfdetr_plus</code></a> extension (<code>pip install "rfdetr[plus]" "rfdetr_plus&gt;=1.2.0"</code>) under the <a href="https://github.com/roboflow/rf-detr_plus/blob/main/LICENSE">Roboflow Platform Model License (PML 1.0)</a>: commercial use is included when you deploy on Roboflow, and commercial self-hosting requires the Enterprise add-on.</li>
+</ul>
 <!-- COPIES: the three AP columns come from the results table of docs/cookbooks/coco-accuracy.ipynb (one run, provenance in the note below); params and resolution repeat the Detection table of docs/learn/benchmarks.md. -->
 
 <table>
@@ -3435,7 +3439,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </table>
 <blockquote>
 <p>△ Requires the <code>rfdetr_plus</code> extension. Atto, Femto and Pico need version 1.2.0 or later. Install with <code>pip install "rfdetr[plus]" "rfdetr_plus&gt;=1.2.0"</code>.</p>
-<p>‡ Atto, Femto and Pico were scored in a second run of <code>coco-accuracy.ipynb</code> limited to these three models, on the same GPU as the rest of the column (NVIDIA RTX PRO 6000 Blackwell Server Edition) on 2026-11-21, with <code>rfdetr</code> at commit <code>e4cadc4f</code>, <code>rfdetr_plus</code> 1.3.0, torch 2.14.1+cu130 and TensorRT 11.4.0.106, because their TensorRT INT8 placement changed: the MLPs of the first six PE-Core-T backbone blocks now stay FP16. The first INT8 placement for these sizes quantized those MLPs and lost 7.0, 8.7 and 8.5 AP against PyTorch FP32 (a development build, never released). With the November 21 placement that kept the first six MLPs in FP16, INT8 was 0.3, 0.2 and 0.7 AP below PyTorch FP32 and 0.3, 0.2 and 0.6 AP below TensorRT FP16. Since then the fused <code>qkv</code> projection of every block whose attention runs in FP16 (all 12 blocks of Atto, 4 of Femto and Pico) also stays FP16; these rows were not scored again, and no row was scored with <code>rfdetr_plus</code> 1.3.1. At the placement scored here, INT8 is at most 9% faster than FP16 end to end (<a href="../../speed/nvidia-gpu/#detection">latency below</a>), so prefer FP16 unless you need INT8 for another reason.</p>
+<p>‡ Atto, Femto and Pico were scored in a second run of <code>coco-accuracy.ipynb</code> limited to these three models, on the same GPU as the rest of the column (NVIDIA RTX PRO 6000 Blackwell Server Edition) on 2026-11-21, with <code>rfdetr</code> at commit <code>e4cadc4f</code>, <code>rfdetr_plus</code> 1.3.0, torch 2.14.1+cu130 and TensorRT 11.4.0.106, because their TensorRT INT8 placement changed: the MLPs of the first six PE-Core-T backbone blocks now stay FP16.</p>
+<p>The first INT8 placement for these sizes quantized those MLPs and lost 7.0, 8.7 and 8.5 AP against PyTorch FP32 (a development build, never released). With the November 21 placement that kept the first six MLPs in FP16, INT8 was 0.3, 0.2 and 0.7 AP below PyTorch FP32 and 0.3, 0.2 and 0.6 AP below TensorRT FP16.</p>
+<p>Since then the fused <code>qkv</code> projection of every block whose attention runs in FP16 (all 12 blocks of Atto, 4 of Femto and Pico) also stays FP16; these rows were not scored again, and no row was scored with <code>rfdetr_plus</code> 1.3.1. At the placement scored here, INT8 is at most 9% faster than FP16 end to end (<a href="../../speed/nvidia-gpu/#detection">latency below</a>), so prefer FP16 unless you need INT8 for another reason.</p>
 </blockquote>
 <div class="admonition info">
 <p class="admonition-title">How these numbers were obtained</p>
@@ -3465,8 +3471,32 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p class="admonition-title">Using COCO classes vs. fine-tuned model classes</p>
 <p>COCO uses sparse category IDs (1–90, with gaps) for its 80 classes. <code>detections.data["class_name"]</code> resolves names for both COCO and fine-tuned models.</p>
 </div>
-<p><code>predict()</code> resizes without antialiasing by default (<code>antialias=False</code>), which matches checkpoints trained with the default CPU augmentation backend when <code>rfdetr[augment]</code> is installed (Albumentations). Pass <code>antialias=True</code> for checkpoints trained with torchvision resizing: the Kornia/GPU augmentation backend, the CPU backend without <code>rfdetr[augment]</code>, or older RF-DETR releases. Antialiasing costs a little extra preprocessing time per image. <code>RFDETRInference</code> uses the artifact metadata's <code>resize_antialias</code> by default for exported models; pass an explicit <code>antialias=True</code> or <code>antialias=False</code> to override it. The lower-level <code>rfdetr.export</code> runtime preprocessing helpers always resize without antialiasing. On MPS with PyTorch older than 2.7, <code>antialias=True</code> resizes on the CPU because MPS has no antialiased resize kernel there.</p>
-<p>For repeated inference with the <code>rfdetr</code> package on CUDA, a fixed batch size, and a fixed resolution, the direct CUDA Graph backend records the TorchScript forward once and replays it. Capture allocates a graph-private memory pool holding the captured forward's intermediates plus the static input/output buffers; it persists for the graph's lifetime and scales with batch size, resolution and model, so this backend uses more device memory than the TorchScript backend. The <a href="../../speed/nvidia-gpu/#detection">NVIDIA GPU tables</a> report its end-to-end latency at batch size 1 for every size; they do not measure memory, and replay/clone memory cost grows with masks and batch size. Outputs are cloned before they leave the graph, so predictions returned by an earlier call are not overwritten by the next one. It is the default on CUDA; pass <code>compile_backend="torchscript"</code> to trace without capturing:</p>
+<p><code>predict()</code> resizes without antialiasing by default (<code>antialias=False</code>), which matches checkpoints trained with the default CPU augmentation backend when <code>rfdetr[augment]</code> is installed (Albumentations). Antialiasing costs a little extra preprocessing time per image.</p>
+<table>
+<thead>
+<tr>
+<th>Case</th>
+<th>Antialiasing</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Checkpoints trained with torchvision resizing: the Kornia/GPU augmentation backend, the CPU backend without <code>rfdetr[augment]</code>, or older RF-DETR releases</td>
+<td>Pass <code>antialias=True</code>.</td>
+</tr>
+<tr>
+<td><code>RFDETRInference</code> with exported models</td>
+<td>Uses the artifact metadata's <code>resize_antialias</code> by default; pass <code>antialias=True</code> or <code>antialias=False</code> to override it.</td>
+</tr>
+<tr>
+<td>The lower-level <code>rfdetr.export</code> runtime preprocessing helpers</td>
+<td>Always resize without antialiasing.</td>
+</tr>
+</tbody>
+</table>
+<p>On MPS with PyTorch older than 2.7, <code>antialias=True</code> resizes on the CPU because MPS has no antialiased resize kernel there.</p>
+<p>For repeated inference with the <code>rfdetr</code> package on CUDA, a fixed batch size, and a fixed resolution, the direct CUDA Graph backend records the TorchScript forward once and replays it. Capture allocates a graph-private memory pool holding the captured forward's intermediates plus the static input/output buffers; it persists for the graph's lifetime and scales with batch size, resolution and model, so this backend uses more device memory than the TorchScript backend.</p>
+<p>The <a href="../../speed/nvidia-gpu/#detection">NVIDIA GPU tables</a> report its end-to-end latency at batch size 1 for every size; they do not measure memory, and replay/clone memory cost grows with masks and batch size. Outputs are cloned before they leave the graph, so predictions returned by an earlier call are not overwritten by the next one. It is the default on CUDA; pass <code>compile_backend="torchscript"</code> to trace without capturing:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">predictor</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">inference</span><span class="p">(</span><span class="n">compile_backend</span><span class="o">=</span><span class="s2">"cudagraph"</span><span class="p">,</span> <span class="n">batch_size</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="s2">"float16"</span><span class="p">)</span>
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="n">detections</span> <span class="o">=</span> <span class="n">predictor</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="s2">"image.jpg"</span><span class="p">)</span>
 </span></code></pre></div>
@@ -3509,10 +3539,19 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>The animation shows sequential execution on CPU and MPS.</p>
 <p><img alt="Two pages showing sequential shift views. Page 1: a plain predict() runs the network once on the whole input image, which holds a person and a small dog, and returns a bounding box with a score for each: person 0.91 and dog 0.70, both kept. Page 2: with tta=TTAConfig(shift=4) the same input is moved down and right by 0, a quarter, a half and three quarters of a patch on a canvas one block larger in each dimension (patch size times windows per side, or 32 pixels for Small), so nothing is cropped. Each snapshot goes through the same network once and returns its own boxes and scores. The network finds the person in every pass but misses the dog in one. The combine panel then plays the steps in order: the boxes of each pass slide back by subtracting their offset, taken highest score first, each box joins the group of its class whose running mean box it overlaps with IoU above 0.6, at most one box per pass, each group is averaged into one box, and its score is built from one quarter of every pass score, so a missed pass adds nothing and counts as 0. The person gets 0.91 and the dog 0.54, and both are kept. Scores are illustrative." loading="lazy" src="../../../assets/shift-tta.svg" /></p>
 <ul>
-<li>On CPU and MPS, each shift runs its own forward pass. CUDA can batch shifts on the same canvas and split them when the forward pixel budget limits how many views fit together. Two shifts require less work than four.</li>
-<li>Detections match across passes when they have the same class and overlap the running mean box of a group with IoU above 0.6; a group takes at most one detection per pass. The fused box is the mean box, and the fused score is the mean score over all passes, with a pass that missed the object counting as 0. No pass is held to <code>threshold</code> on its own: a pass that scores the object low still counts at its own score, and <code>threshold</code> applies to the averaged score; only a detection above it may start a group. Averaged scores can sit a little lower than single-pass ones; pick the threshold with <code>tta</code> on.</li>
-<li>Segmentation masks keep the pixels that at least half of the matched masks cover. Keypoint models, <code>inference()</code> snapshots and exported runtimes reject multiple views before reading any image. A single view such as <code>TTAConfig(zoom=())</code> runs plain prediction on all predictors.</li>
-<li><code>RFDETRInference.predict(..., tta=TTAConfig())</code> opts into zoomed views: the native-scale view plus zooms of 1.5 and 2.0, three views. Set <code>shift</code> to request shifted views and supply <code>zoom</code> explicitly to combine them with zoomed views. <a href="../../tta/">Test-Time Augmentation</a> measures what each recipe adds and costs on COCO val2017.</li>
+<li>
+<p>On CPU and MPS, each shift runs its own forward pass. CUDA can batch shifts on the same canvas and split them when the forward pixel budget limits how many views fit together. Two shifts require less work than four.</p>
+</li>
+<li>
+<p>Detections match across passes when they have the same class and overlap the running mean box of a group with IoU above 0.6; a group takes at most one detection per pass. The fused box is the mean box, and the fused score is the mean score over all passes, with a pass that missed the object counting as 0.</p>
+<p>No pass is held to <code>threshold</code> on its own: a pass that scores the object low still counts at its own score, and <code>threshold</code> applies to the averaged score; only a detection above it may start a group. Averaged scores can sit a little lower than single-pass ones; pick the threshold with <code>tta</code> on.</p>
+</li>
+<li>
+<p>Segmentation masks keep the pixels that at least half of the matched masks cover. Keypoint models, <code>inference()</code> snapshots and exported runtimes reject multiple views before reading any image. A single view such as <code>TTAConfig(zoom=())</code> runs plain prediction on all predictors.</p>
+</li>
+<li>
+<p><code>RFDETRInference.predict(..., tta=TTAConfig())</code> opts into zoomed views: the native-scale view plus zooms of 1.5 and 2.0, three views. Set <code>shift</code> to request shifted views and supply <code>zoom</code> explicitly to combine them with zoomed views. <a href="../../tta/">Test-Time Augmentation</a> measures what each recipe adds and costs on COCO val2017.</p>
+</li>
 </ul>
 <p>On RF-DETR-N fine-tuned on the <code>deeppcb</code> dataset of RF100-VL, moving each test image by 0 to 16 pixels changed the keep-or-drop decision for 21.0% of the defects with one pass, 7.4% with <code>TTAConfig(shift=2)</code> and 3.7% with <code>TTAConfig(shift=4)</code>, each at its own best-F1 threshold. Test mAP50-95 was 0.702, 0.699 and 0.708. These figures were measured with the <a href="../../tta/#what-was-measured">earlier fusion</a>, not the one described above.</p>
 <h2 id="run-on-video-webcam-or-rtsp-stream">Run on video, webcam, or RTSP stream<a class="headerlink" href="#run-on-video-webcam-or-rtsp-stream" title="Permanent link">&para;</a></h2>
@@ -3520,7 +3559,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p class="admonition-title">Built-in video and stream sources</p>
 <p><code>RFDETRInference(model).predict()</code> reads video files, video URLs, webcams, RTSP streams, and YouTube directly and can yield results lazily with <code>stream=True</code>. See <a href="../videos-and-streams/">Videos and Streams</a>. The example below keeps full control of decoding and display with OpenCV.</p>
 </div>
-<p>This example uses OpenCV for decoding and display. Replace <code>&lt;SOURCE_VIDEO_PATH&gt;</code> with your video. For a webcam, pass the camera index to <code>cv2.VideoCapture</code> instead, usually <code>0</code> for the default camera. For an RTSP stream, pass its URL, for example <code>"rtsp://&lt;HOST&gt;/&lt;PATH&gt;"</code>. The rest of the loop does not change. OpenCV is not part of the core install: the <code>stream</code> extra (<code>pip install "rfdetr[stream]"</code>) brings <code>opencv-python-headless</code>, which has no window support: <code>cv2.imshow</code> raises <code>cv2.error</code> there. To see the window, install a GUI build of OpenCV (<code>opencv-python</code>) in an environment without the headless build, or replace the <code>cv2.imshow</code> and <code>cv2.waitKey</code> lines with <code>cv2.imwrite</code> or a <code>cv2.VideoWriter</code> that saves the frames.</p>
+<p>This example uses OpenCV for decoding and display. Replace <code>&lt;SOURCE_VIDEO_PATH&gt;</code> with your video. For other sources, change what you pass to <code>cv2.VideoCapture</code>:</p>
+<ul>
+<li>For a webcam, pass the camera index instead, usually <code>0</code> for the default camera.</li>
+<li>For an RTSP stream, pass its URL, for example <code>"rtsp://&lt;HOST&gt;/&lt;PATH&gt;"</code>.</li>
+</ul>
+<p>The rest of the loop does not change. OpenCV is not part of the core install: the <code>stream</code> extra (<code>pip install "rfdetr[stream]"</code>) brings <code>opencv-python-headless</code>, which has no window support: <code>cv2.imshow</code> raises <code>cv2.error</code> there. To see the window, install a GUI build of OpenCV (<code>opencv-python</code>) in an environment without the headless build, or replace the <code>cv2.imshow</code> and <code>cv2.waitKey</code> lines with <code>cv2.imwrite</code> or a <code>cv2.VideoWriter</code> that saves the frames.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">cv2</span>
 </span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
 </span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRMedium</span>
@@ -3571,7 +3615,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 13:52:08 UTC">2026-12-22 13:52:08</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 18:04:18 UTC">2026-12-22 18:04:18</span>
   </span>
 
     

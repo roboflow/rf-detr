@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-11T22:10:50">
+  <meta property="article:modified_time" content="2026-12-22T18:04:18">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-11T22:10:50",
+    "dateModified": "2026-12-22T18:04:18",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3423,9 +3423,16 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 <p>The detection example writes <code>output/rfdetr-small_gs_patched_fp32.tflite</code> and <code>output/rfdetr-small_gs_patched_fp16.tflite</code>. The segmentation example uses <code>rfdetr-seg-nano</code> in place of <code>rfdetr-small</code>. The <code>_gs_patched</code> infix appears only when the exporter rewrites GridSample operations.</p>
 <h2 id="int8-quantization">INT8 Quantization<a class="headerlink" href="#int8-quantization" title="Permanent link">&para;</a></h2>
-<p><code>quantization="int8"</code> produces a <strong>dynamic-range</strong> INT8 model: weights are stored as INT8, activations stay in float, and the weight scales are derived from the weights themselves. No calibration data is required, and supplying it does not change the result — static/full-integer INT8, the mode that <em>would</em> need representative data, is intentionally unsupported because RF-DETR's transformer activations are not expected to survive TFLite's full-integer mode, which gives every activation a per-tensor 8-bit scale — no TFLite full-integer measurement exists yet to confirm this; it is the current best understanding, not a proven fact. Other toolchains can be configured to keep transformer-sensitive ops in float during 8-bit quantization — ONNX Runtime's QDQ <code>quantize_static</code> via <code>op_types_to_quantize</code>/<code>nodes_to_exclude</code>, OpenVINO's NNCF via <code>model_type=ModelType.TRANSFORMER</code> (NNCF excludes Softmax by default; ORT does not) — so this is a limit of the TFLite route, not of 8-bit post-training quantization in general.</p>
+<p><code>quantization="int8"</code> produces a <strong>dynamic-range</strong> INT8 model: weights are stored as INT8, activations stay in float, and the weight scales are derived from the weights themselves.</p>
+<p>No calibration data is required, and supplying it does not change the result — static/full-integer INT8, the mode that <em>would</em> need representative data, is intentionally unsupported because RF-DETR's transformer activations are not expected to survive TFLite's full-integer mode, which gives every activation a per-tensor 8-bit scale — no TFLite full-integer measurement exists yet to confirm this; it is the current best understanding, not a proven fact.</p>
+<p>Other toolchains can be configured to keep transformer-sensitive ops in float during 8-bit quantization — ONNX Runtime's QDQ <code>quantize_static</code> via <code>op_types_to_quantize</code>/<code>nodes_to_exclude</code>, OpenVINO's NNCF via <code>model_type=ModelType.TRANSFORMER</code> (NNCF excludes Softmax by default; ORT does not) — so this is a limit of the TFLite route, not of 8-bit post-training quantization in general.</p>
 <p>Dynamic-range INT8 requires a float-capable runtime and is not suitable for integer-only accelerators such as the Coral Edge TPU or integer-only NPUs.</p>
-<p><code>calibration_data</code> and <code>max_images</code> are accepted for backward compatibility but ignored: neither is read, validated or used when building the generated <code>.tflite</code> models, so a missing path does not fail the export. Passing <code>calibration_data</code> raises a <code>UserWarning</code> that says so; <code>max_images</code> has no effect and raises nothing. Omit both:</p>
+<p><code>calibration_data</code> and <code>max_images</code> are accepted for backward compatibility but ignored: neither is read, validated or used when building the generated <code>.tflite</code> models, so a missing path does not fail the export.</p>
+<ul>
+<li><code>calibration_data</code>: passing it raises a <code>UserWarning</code> that says so.</li>
+<li><code>max_images</code> has no effect and raises nothing.</li>
+</ul>
+<p>Omit both:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRSmall</span>
 </span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>
 </span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="n">model</span> <span class="o">=</span> <span class="n">RFDETRSmall</span><span class="p">()</span>
@@ -3468,7 +3475,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <div class="admonition warning">
 <p class="admonition-title">RF-DETR's TFLite outputs are not named <code>dets</code> / <code>labels</code></p>
 <p>RF-DETR converts through <code>onnx2tf</code>'s SavedModel route, which renames every output: the <code>dets</code> / <code>labels</code> / <code>masks</code> / <code>keypoints</code> names visible in the <code>.onnx</code> file arrive as <code>StatefulPartitionedCall:0</code>, <code>StatefulPartitionedCall:1</code>, … in the <code>.tflite</code> file, and the signature def exposes them as <code>output_0</code>, <code>output_1</code>, … Only the <em>input</em> keeps a readable name (<code>serving_default_input:0</code>). Match outputs by rank and last dimension instead — boxes are the rank-3 tensor with last dim <code>4</code>, logits the other rank-3 tensor — and treat the name check as a best-effort first attempt.</p>
-<p>Segmentation masks and keypoints are both rank-4, so neither the name nor the rank tells them apart. The TFLite <code>_run_inference</code> reference helper safely defaults <code>rank4_output</code> to <code>None</code>, decoding a mask only from an output that names itself. For a name-stripped segmentation export, pass <code>rank4_output="masks"</code>; pass <code>"keypoints"</code> to suppress anonymous-mask decoding for a keypoint export.</p>
+<p>Segmentation masks and keypoints are both rank-4, so neither the name nor the rank tells them apart. The TFLite <code>_run_inference</code> reference helper takes <code>rank4_output</code> to resolve this:</p>
+<ul>
+<li><code>None</code>, the safe default, decodes a mask only from an output that names itself.</li>
+<li><code>"masks"</code>: pass <code>rank4_output="masks"</code> for a name-stripped segmentation export.</li>
+<li><code>"keypoints"</code>: pass it to suppress anonymous-mask decoding for a keypoint export.</li>
+</ul>
 </div>
 <p>This private NumPy helper is kept for dependency-light numerical reference checks and shares raw interpreter execution with the common runtime adapter. Use <code>RFDETRInference</code> for normal image prediction.</p>
 <h2 id="measured-latency-on-a-laptop-cpu">Measured Latency on a Laptop CPU<a class="headerlink" href="#measured-latency-on-a-laptop-cpu" title="Permanent link">&para;</a></h2>
@@ -3548,7 +3560,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 11, 2026 22:10:50 UTC">2026-12-11 22:10:50</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 18:04:18 UTC">2026-12-22 18:04:18</span>
   </span>
 
     
