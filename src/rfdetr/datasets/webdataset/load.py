@@ -44,6 +44,7 @@ from rfdetr.datasets.webdataset._ranges import iter_shard_range
 from rfdetr.datasets.webdataset.index import (
     IMAGE_EXTENSIONS,
     WebDatasetSplitUnavailableError,
+    _sample_key,
     category_names_by_label,
     read_shard_index,
     resolve_within,
@@ -58,7 +59,7 @@ DEFAULT_SHUFFLE_BUFFER = 1000
 #: Report an evaluation imbalance, legacy shard imbalance or training remainder above this fraction.
 SHARD_SKEW_WARN_FRACTION = 0.05
 
-#: Reject a whole-shard training assignment this uneven when the index does not record sample counts.
+#: Reject a whole-shard training assignment more uneven than this when the index does not record sample counts.
 SHARD_SKEW_RAISE_FRACTION = 0.30
 
 #: Shards held in the training shard-order shuffle buffer.
@@ -224,6 +225,8 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
         self.label2cat = None if self.cat2label is None else {label: cat_id for cat_id, label in self.cat2label.items()}
         self.prepare = ConvertCoco(include_masks=include_masks, cat2label=self.cat2label)
         self._worker_samples: tuple[int, ...] | None = None
+        # Set by build_webdataset_loader: True once a training loader reads this dataset, False for evaluation.
+        self._loader_fixed_epoch: bool | None = None
         self._epoch_counter = -1
         self._rank: int | None = None
         self._world_size: int | None = None
@@ -386,10 +389,18 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
         return [resolve_within(self._shard_dir, shard) for shard in self.index.shards]
 
     def _read_ranges(self, ranges: Iterator[tuple[int, int, int]]) -> Iterator[dict[str, Any]]:
-        """Read the raw samples in this worker's spans, opening one local archive at a time."""
+        """Read the raw samples in this worker's spans, opening one local archive at a time.
+
+        A read that seeks past the start of a shard checks that the sample at the seek point carries the key the packer
+        gave that position of the split, so a seek point that disagrees with its shard raises :class:`tarfile.ReadError`
+        instead of repeating some samples and skipping others.
+        """
+        counts = self.index.samples_per_shard
         for shard, start, stop in ranges:
             path = resolve_within(self._shard_dir, self.index.shards[shard])
-            yield from iter_shard_range(path, _shard_url(path), start, stop, self.index.seek_point(shard, start))
+            ordinal, offset = self.index.seek_point(shard, start)
+            seek_key = _sample_key(sum(counts[:shard]) + ordinal) if offset else None
+            yield from iter_shard_range(path, _shard_url(path), start, stop, (ordinal, offset), seek_key=seek_key)
 
     def __iter__(self) -> Iterator[tuple[Any, Any]]:
         """Iterate this worker's share of the split.
@@ -575,15 +586,24 @@ def build_webdataset_loader(
         A ``DataLoader`` over *dataset*.
 
     Raises:
-        ValueError: If ``rank`` is outside ``[0, world_size)``, training cannot fill one global accumulation
-            window, evaluation would leave a rank empty, or an index without sample counts cannot supply the
-            requested whole-shard assignment.
+        ValueError: If ``rank`` is outside ``[0, world_size)``, *dataset* already backs a loader of the other mode
+            (training versus evaluation), training cannot fill one global accumulation window, evaluation would leave
+            a rank empty, or an index without sample counts cannot supply the requested whole-shard assignment.
     """
     _require_webdataset()
     ranks = _distributed_world_size() if world_size is None else world_size
     resolved_rank = _distributed_rank() if rank is None else rank
     if not 0 <= resolved_rank < ranks:
         raise ValueError(f"rank={resolved_rank} is outside world_size={ranks}.")
+    if dataset._loader_fixed_epoch is not None and dataset._loader_fixed_epoch != fixed_epoch:
+        # Both loaders read the epoch plan from the dataset: an evaluation loader would unplan the training one,
+        # and a training loader would cut the evaluation stream to whole batches.
+        modes = ("evaluation", "training")
+        raise ValueError(
+            f"WebDatasetDetection({dataset.index.split!r}) already backs a {modes[dataset._loader_fixed_epoch]} "
+            f"loader, and a {modes[fixed_epoch]} loader would change its epoch plan. Build a separate "
+            "WebDatasetDetection for each loader mode."
+        )
     dataset.configure_distribution(rank=resolved_rank, world_size=ranks)
     if not fixed_epoch:
         dataset._worker_samples = None
@@ -611,7 +631,9 @@ def build_webdataset_loader(
                     f"Split {dataset.index.split!r} has {shard_count} shard(s), which cannot cover {slots} rank/worker "
                     "slots with an index without samples_per_shard. Re-pack the split or use fewer ranks or workers."
                 )
-            deficit = 1 - (shard_count // slots) / (shard_count / slots)
+            # 1 - floor(n / s) / (n / s) reduced to one division, so a shortfall of exactly 30% (or 5%) equals its
+            # threshold instead of landing a rounding error above it.
+            deficit = (shard_count % slots) / shard_count
             if deficit > SHARD_SKEW_RAISE_FRACTION:
                 raise ValueError(
                     f"Split {dataset.index.split!r}: the smallest worker gets {deficit:.0%} fewer shards than average. "
@@ -699,6 +721,7 @@ def build_webdataset_loader(
         loader_kwargs["persistent_workers"] = persistent_workers
         if prefetch_factor is not None:
             loader_kwargs["prefetch_factor"] = prefetch_factor
+    dataset._loader_fixed_epoch = fixed_epoch
     return DataLoader(dataset, **loader_kwargs)
 
 

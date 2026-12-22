@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import json
 import warnings
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Container, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Dict, List, NamedTuple, Optional, TypeAlias, cast
 
@@ -210,6 +210,41 @@ def _check_unique_ids(ids: Iterable[Any], collection: str, ann_file: str | Path)
         seen.add(record_id)
 
 
+class _UnmatchedCocoAnnotationError(ValueError):
+    """Identify an annotation of no image even when a caller tolerates malformed metadata."""
+
+
+def _check_annotations_match_images(
+    annotation_image_ids: Iterable[Any], image_ids: Container[Any], ann_file: str | Path
+) -> None:
+    """Reject an annotation whose ``image_id`` matches no image of the split.
+
+    Only listed images are sampled, so such an annotation would never reach a target, yet its category would still
+    count as annotated when label indices are assigned.
+
+    Args:
+        annotation_image_ids: ``image_id`` of each annotation.
+        image_ids: IDs of the split's images.
+        ann_file: Source annotation file, named in the error.
+
+    Raises:
+        ValueError: If an annotation's ``image_id`` is not in *image_ids*.
+
+    Examples:
+        >>> _check_annotations_match_images([1, 1, 2], {1, 2}, "train.json")
+        >>> _check_annotations_match_images([1, 99], {1}, "train.json")  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        rfdetr.datasets.coco._UnmatchedCocoAnnotationError: train.json: annotation image_id 99 matches no image. ...
+    """
+    for image_id in annotation_image_ids:
+        if image_id not in image_ids:
+            raise _UnmatchedCocoAnnotationError(
+                f"{ann_file}: annotation image_id {image_id!r} matches no image. "
+                "Check that images[].id and annotations[].image_id use the same values and types."
+            )
+
+
 def _train_split_label_space(dataset_root: Path) -> tuple[dict[int, int] | None, list[dict[str, Any]]]:
     """Derive the train split's ``category_id`` → label-index mapping so the other splits can reuse it.
 
@@ -225,6 +260,10 @@ def _train_split_label_space(dataset_root: Path) -> tuple[dict[int, int] | None,
     Returns:
         The mapping and the categories it indexes, or ``(None, [])`` when the train annotation file is missing
         or unreadable and the caller keeps the split-local mapping.
+
+    Raises:
+        ValueError: If the train annotations repeat a record ID or hold an annotation whose ``image_id`` matches no
+            image: the train reader rejects that file, so it cannot define the label space either.
     """
     train_ann_file = dataset_root / "train" / "_annotations.coco.json"
     if not train_ann_file.exists():
@@ -240,10 +279,16 @@ def _train_split_label_space(dataset_root: Path) -> tuple[dict[int, int] | None,
             ("annotations", train_annotations.get("annotations", [])),
         ):
             _check_unique_ids((record["id"] for record in records if "id" in record), collection, train_ann_file)
+        # The train reader refuses these too; counting them could keep a grouping category only they annotate.
+        _check_annotations_match_images(
+            (annotation["image_id"] for annotation in train_annotations.get("annotations", [])),
+            {image["id"] for image in train_annotations.get("images", [])},
+            train_ann_file,
+        )
         kept = filter_parent_categories(categories, annotated_category_ids(train_annotations))
         category_ids = [int(category["id"]) for category in kept]
         _check_unique_ids(category_ids, "categories", train_ann_file)
-    except _DuplicateCocoIdError:
+    except (_DuplicateCocoIdError, _UnmatchedCocoAnnotationError):
         raise
     except (OSError, ValueError, KeyError, TypeError) as exc:
         logger.warning(
@@ -867,12 +912,7 @@ class CocoDetection(torchvision.datasets.CocoDetection):  # type: ignore[misc]
         # Set once a sample's boxes fit its quarter-turned photo only as stored; later samples are then not checked.
         self._warned_stored_frame_labels = False
         # Only IDs in imgs are sampled. An unmatched annotation would never reach _load_target.
-        for image_id in self.coco.imgToAnns:
-            if image_id not in self.coco.imgs:
-                raise ValueError(
-                    f"{ann_file}: annotation image_id {image_id!r} matches no image. "
-                    "Check that images[].id and annotations[].image_id use the same values and types."
-                )
+        _check_annotations_match_images(self.coco.imgToAnns, self.coco.imgs, ann_file)
         self._skip_unreadable = skip_unreadable
         self.include_masks = include_masks
         self.include_keypoints = include_keypoints
