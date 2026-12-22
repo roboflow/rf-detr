@@ -75,9 +75,21 @@ ONNX INT8 is fastest (738.26 ms, p95 848.24). OpenVINO INT8 (775.78 ms) is 5.1% 
 
 ## Configurations and Runs
 
-- **Configurations:** PyTorch TorchScript in FP32 (`model.inference()` with `compile_backend="torchscript"`), ONNX Runtime in FP32 and INT8, the compact CPU ONNX export of `rfdetr_plus` 1.3 (`export_cpu_onnx`, for Atto, Femto and Pico only) and OpenVINO in FP32, FP16 and INT8 (the FP16 IR stores its weights in FP16 and still computes in FP32), all loaded by `RFDETRInference` on the CPU. The cookbook uses `export_cpu_onnx` for compact ONNX and `RFDETR.export` for the other ONNX and OpenVINO artifacts.
+- **Configurations:** all loaded by `RFDETRInference` on the CPU.
 
-    Every runtime is asked for all 8 logical cores: PyTorch through `torch.set_num_threads`, ONNX Runtime and OpenVINO through the `num_threads` runtime option, with OpenVINO hyper-threading enabled. The INT8 artifacts are calibrated on 128 train2017 images. The cookbook skips static ONNX and OpenVINO INT8 for Atto, Femto and Pico because their accuracy in those configurations has not been measured.
+    - PyTorch TorchScript in FP32 (`model.inference()` with `compile_backend="torchscript"`).
+    - ONNX Runtime in FP32 and INT8.
+    - The compact CPU ONNX export of `rfdetr_plus` 1.3 (`export_cpu_onnx`, for Atto, Femto and Pico only).
+    - OpenVINO in FP32, FP16 and INT8 (the FP16 IR stores its weights in FP16 and still computes in FP32).
+
+    The cookbook uses `export_cpu_onnx` for compact ONNX and `RFDETR.export` for the other ONNX and OpenVINO artifacts.
+
+    Every runtime is asked for all 8 logical cores:
+
+    - PyTorch through `torch.set_num_threads`.
+    - ONNX Runtime and OpenVINO through the `num_threads` runtime option, with OpenVINO hyper-threading enabled.
+
+    The INT8 artifacts are calibrated on 128 train2017 images. The cookbook skips static ONNX and OpenVINO INT8 for Atto, Femto and Pico because their accuracy in those configurations has not been measured.
 
 - **Run:** a Colab x86 host with an AMD EPYC 7B12 and 8 logical cores, with the versions in the [table below](#package-versions). Nano to 2XLarge, every segmentation size and keypoints were timed in one continuous run of the cookbook from 2026-11-22 21:41 to 2026-11-23 03:47 UTC, with `rfdetr` at commit `add6c3e496b4b9546ceee25183aba802f2ed629a`, which keeps the attention-value multiply of the ONNX INT8 export in float.
 

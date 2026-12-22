@@ -25,7 +25,10 @@ Raising `num_queries` above a variant's default keeps the pretrained queries and
 
 Pick by the accuracy/latency trade-off in the [pre-trained checkpoints table](learn/inference/detection.md#pre-trained-checkpoints): `RFDETRAtto` through `RFDETR2XLarge`. `RFDETRSmall` is a good default. The older `RFDETRBase` is legacy — use `RFDETRSmall` instead.
 
-Nano to Large are Apache 2.0 and commercially usable out of the box; Atto, Femto, Pico, XLarge and 2XLarge need `rfdetr[plus]` (Atto, Femto and Pico need `rfdetr_plus>=1.2.0`) and use PML 1.0 (commercial use included on Roboflow; commercial self-hosting requires the Enterprise add-on). See [licensing](#can-i-use-rf-detr-in-a-commercial-product).
+- Nano to Large are Apache 2.0 and commercially usable out of the box.
+- Atto, Femto, Pico, XLarge and 2XLarge need `rfdetr[plus]` (Atto, Femto and Pico need `rfdetr_plus>=1.2.0`) and use PML 1.0 (commercial use included on Roboflow; commercial self-hosting requires the Enterprise add-on).
+
+See [licensing](#can-i-use-rf-detr-in-a-commercial-product).
 
 ## Can I use RF-DETR in a commercial product?
 
@@ -90,7 +93,10 @@ Published checkpoints download from `https://repo.roboflow.com/rfdetr`. On a net
 
 `resolution` is a positive integer, or a `(height, width)` pair of positive integers, divisible by `patch_size × num_windows` for the selected variant (for example, Nano to Large detection checkpoints use a block size of 32). A non-divisible value raises `ValueError` indicating the required divisor.
 
-An integer gives a square input, and each variant ships a sensible default resolution. For a non-square input, pass a `(height, width)` pair whose sides are both divisible by the block size, such as `resolution=(384, 672)`. The Plus models (Atto, Femto, Pico, XLarge, and 2XLarge) accept only an integer for now; see [Non-square resolution](learn/train/training-parameters.md#non-square-resolution).
+- An integer gives a square input, and each variant ships a sensible default resolution.
+- A `(height, width)` pair gives a non-square input. Its sides must both be divisible by the block size, such as `resolution=(384, 672)`.
+
+The Plus models (Atto, Femto, Pico, XLarge, and 2XLarge) accept only an integer for now; see [Non-square resolution](learn/train/training-parameters.md#non-square-resolution).
 
 ## Does my effective batch size have to be 16?
 
@@ -116,24 +122,35 @@ Keeping `batch_size × grad_accum_steps` constant preserves only the nominal eff
 
 ## Does FP8 training work on Apple MPS, and do I need the CUDA extra?
 
-FP8 training uses NVIDIA Transformer Engine and requires supported NVIDIA CUDA hardware. It does not run on Apple MPS. The `cuda` extra adds the PyTorch extension on Linux x86-64; ordinary CUDA and MPS training only need `rfdetr[train]`. FP8 remains opt-in through `amp_dtype="fp8"`.
+FP8 training uses NVIDIA Transformer Engine and requires supported NVIDIA CUDA hardware. It does not run on Apple MPS.
+
+- The `cuda` extra adds the PyTorch extension on Linux x86-64.
+- `rfdetr[train]` is the only extra that ordinary CUDA and MPS training need.
+
+FP8 remains opt-in through `amp_dtype="fp8"`.
 
 See [Advanced FP8 setup](learn/train/advanced.md#fp8-training-on-nvidia-cuda) for installation, CUDA-major compatibility, and fixes for empty-metapackage, skipped-layer, and EMA extra-state messages.
 
 ## What export formats are supported?
 
-- ONNX: `rfdetr[onnx]`
-- TFLite (FP32/FP16/INT8): `rfdetr[tflite]`
-- LiteRT (`.tflite` straight from PyTorch via litert-torch): `rfdetr[litert]`
-- TensorRT (`.trt`): `rfdetr[tensorrt]`
-- ExecuTorch (XNNPACK, CoreML, QNN, TensorRT): `rfdetr[executorch]` (`rfdetr[executorch-tensorrt]` for the ExecuTorch TensorRT backend)
-- Native CoreML (`.mlpackage`): `rfdetr[coreml]`
-- Core AI (`.aimodel`): `rfdetr[coreai]`
-- OpenVINO IR: `rfdetr[openvino]`
+| Format                                                    | Extra to install                                                                         |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| ONNX                                                      | `rfdetr[onnx]`                                                                           |
+| TFLite (FP32/FP16/INT8)                                   | `rfdetr[tflite]`                                                                         |
+| LiteRT (`.tflite` straight from PyTorch via litert-torch) | `rfdetr[litert]`                                                                         |
+| TensorRT (`.trt`)                                         | `rfdetr[tensorrt]`                                                                       |
+| ExecuTorch (XNNPACK, CoreML, QNN, TensorRT)               | `rfdetr[executorch]` (`rfdetr[executorch-tensorrt]` for the ExecuTorch TensorRT backend) |
+| Native CoreML (`.mlpackage`)                              | `rfdetr[coreml]`                                                                         |
+| Core AI (`.aimodel`)                                      | `rfdetr[coreai]`                                                                         |
+| OpenVINO IR                                               | `rfdetr[openvino]`                                                                       |
 
 Install the matching extra, then call `model.export(format=...)`.
 
-ExecuTorch also requires a backend. For example, use `model.export(format="executorch", backend="tensorrt")` for ExecuTorch with TensorRT. `format="tensorrt"` (alias `"trt"`) exports ONNX and builds the engine in-process, so it is one call rather than a separate conversion step. Native CoreML (`format="coreml"`) is distinct from the ExecuTorch CoreML backend (`format="executorch", backend="coreml"`) — the former produces a `.mlpackage` directly, the latter a `.pte`. See [Export Model](exports/index.md).
+- ExecuTorch also requires a backend. For example, use `model.export(format="executorch", backend="tensorrt")` for ExecuTorch with TensorRT.
+- `format="tensorrt"` (alias `"trt"`) exports ONNX and builds the engine in-process, so it is one call rather than a separate conversion step.
+- Native CoreML (`format="coreml"`) is distinct from the ExecuTorch CoreML backend (`format="executorch", backend="coreml"`) — the former produces a `.mlpackage` directly, the latter a `.pte`.
+
+See [Export Model](exports/index.md).
 
 ## Why is an inductor predictor slower after I built several models in one process?
 

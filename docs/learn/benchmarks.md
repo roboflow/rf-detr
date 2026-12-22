@@ -59,7 +59,8 @@ The diagram pools people and dogs into one curve with an area of about 0.69. COC
 
 --8<-- "docs/snippets/license-yolo-note.md"
 
-RF-DETR rows marked PML 1.0 use the Roboflow Platform Model License: commercial use is included when you deploy on Roboflow, and commercial self-hosting requires the Enterprise add-on. LW-DETR and D-FINE are Apache 2.0.
+- RF-DETR rows marked PML 1.0 use the Roboflow Platform Model License: commercial use is included when you deploy on Roboflow, and commercial self-hosting requires the Enterprise add-on.
+- LW-DETR and D-FINE are Apache 2.0.
 
 ## Detection
 
@@ -154,7 +155,12 @@ RF-DETR rows marked PML 1.0 use the Roboflow Platform Model License: commercial 
 
 ## Reproduce the COCO Accuracy
 
-The tables above are the official numbers, from SAB on an NVIDIA T4 with TensorRT 10.4 in FP16, using the same artifact for accuracy and latency, except for the author-reported rows marked †. The [COCO accuracy cookbook](../../cookbooks/coco-accuracy/) rescores every pretrained checkpoint on all 5000 val2017 images through `RFDETRInference.predict` at a 0.001 score floor, batch 1 and default preprocessing, as eager PyTorch FP32 on any device and as static TensorRT FP16 and INT8 engines on a CUDA GPU. Plus models need `rfdetr[plus]` and `ACCEPT_PLATFORM_MODEL_LICENSE = True` in the notebook.
+The tables above are the official numbers, from SAB on an NVIDIA T4 with TensorRT 10.4 in FP16, using the same artifact for accuracy and latency, except for the author-reported rows marked †. The [COCO accuracy cookbook](../../cookbooks/coco-accuracy/) rescores every pretrained checkpoint on all 5000 val2017 images through `RFDETRInference.predict` at a 0.001 score floor, batch 1 and default preprocessing. It scores two backends:
+
+- Eager PyTorch FP32, on any device.
+- Static TensorRT FP16 and INT8 engines, on a CUDA GPU.
+
+Plus models need `rfdetr[plus]` and `ACCEPT_PLATFORM_MODEL_LICENSE = True` in the notebook.
 
 The Inference pages for [detection](inference/detection.md#pre-trained-checkpoints), [segmentation](inference/segmentation.md#pre-trained-checkpoints) and [keypoints](inference/keypoints.md#pre-trained-checkpoints) list cookbook scores measured on an NVIDIA RTX PRO 6000 Blackwell Server Edition with TensorRT 11.4, with the exact versions under each table. The INT8 detection scores for Atto, Femto and Pico come from a second run. Those models were not rescored after the subsequent change to keep the fused `qkv` projection in FP16 for attention blocks that run in FP16.
 

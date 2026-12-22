@@ -48,7 +48,12 @@ Export cookbook latency numbers are end to end through `RFDETRInference` (prepro
 
 ### PyTorch Baseline
 
-The PyTorch rows every cookbook measures, per machine. `predict()` is the eager model; `inference()` is the snapshot it returns (TorchScript, plus a CUDA graph on CUDA and inductor on the Mac GPU). `FPS` is images per second at each batch size, `—` where that batch was not run. `mAP@50:95` is a seeded 500-image `val2017` subset, scored at batch 1 on the artifact that was timed.
+The PyTorch rows every cookbook measures, per machine:
+
+- `predict()` is the eager model.
+- `inference()` is the snapshot it returns (TorchScript, plus a CUDA graph on CUDA and inductor on the Mac GPU).
+
+`FPS` is images per second at each batch size, `—` where that batch was not run. `mAP@50:95` is a seeded 500-image `val2017` subset, scored at batch 1 on the artifact that was timed.
 
 === "NVIDIA L4"
 

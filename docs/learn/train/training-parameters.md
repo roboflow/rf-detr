@@ -22,9 +22,16 @@ model.train(
 )
 ```
 
-`batch_size="auto"` requires a CUDA-capable GPU because it probes CUDA memory. For multi-GPU training with `strategy="auto"` or `strategy="ddp"`, each process probes its GPU after Lightning initializes the workers. All ranks use the smallest safe batch and the same accumulation count. The same applies to `ddp_find_unused_parameters_true` and `ddp_find_unused_parameters_false`.
+`batch_size="auto"` requires a CUDA-capable GPU because it probes CUDA memory. For CPU or MPS training, provide a concrete integer batch size and use `grad_accum_steps` if memory limits the physical batch.
 
-Other distributed strategies do not coordinate the ranks and log a warning. Spawned workers, as with `ddp_spawn` and `ddp_notebook`, all use the size the launching process measured on the first selected GPU. Ranks started by a launcher each measure their own GPU and can pick different sizes. Set an integer batch size if your GPUs differ in free memory. For CPU or MPS training, provide a concrete integer batch size and use `grad_accum_steps` if memory limits the physical batch.
+How the probe behaves with several GPUs depends on `strategy`:
+
+- `strategy="auto"`, `strategy="ddp"`, `ddp_find_unused_parameters_true` or `ddp_find_unused_parameters_false`: each process probes its GPU after Lightning initializes the workers. All ranks use the smallest safe batch and the same accumulation count.
+- Other distributed strategies do not coordinate the ranks and log a warning:
+    - `ddp_spawn` and `ddp_notebook`: spawned workers all use the size the launching process measured on the first selected GPU.
+    - Ranks started by a launcher each measure their own GPU and can pick different sizes.
+
+Set an integer batch size if your GPUs differ in free memory.
 
 ## Core Parameters
 
@@ -51,11 +58,17 @@ The **nominal effective batch size** is calculated as:
 effective_batch_size = batch_size × grad_accum_steps × num_gpus
 ```
 
-**Set `batch_size` first, `grad_accum_steps` second.** Raise `batch_size` only as far as the selected model, task, resolution, and GPU allow, and leave `grad_accum_steps` at its default of `1` when possible. If hardware memory prevents the physical batch from reaching your nominal target, increase `grad_accum_steps` to recover that target's optimizer-step window.
+**Set `batch_size` first, `grad_accum_steps` second.**
+
+1. `batch_size`: raise it only as far as the selected model, task, resolution, and GPU allow.
+2. `grad_accum_steps`: leave it at its default of `1` when possible. If hardware memory prevents the physical batch from reaching your nominal target, increase `grad_accum_steps` to recover that target's optimizer-step window.
 
 This is not an optimization-equivalent substitute: it splits the window across smaller forward/backward passes, changes microbatch cadence, and a small physical batch tends to leave the GPU under-occupied. On one L4 training `rfdetr-small`, `batch_size=16, grad_accum_steps=1` ran about 27% faster per epoch than `batch_size=4, grad_accum_steps=4` at the same nominal effective batch of 16, with mAP equal within run-to-run noise. That figure is one GPU and one dataset, so treat the direction as the lesson, not the number.
 
-When you trade between the two, use the product `batch_size × grad_accum_steps` as a nominal effective-batch target. Keeping that product constant does not guarantee identical optimization behavior: changing `batch_size` changes the forward/backward microbatch cadence even when the nominal images-per-optimizer-update target is unchanged. Start with `batch_size="auto"` on CUDA when the available memory or workload is uncertain; on CPU or MPS, choose a conservative integer batch size instead.
+When you trade between the two, use the product `batch_size × grad_accum_steps` as a nominal effective-batch target. Keeping that product constant does not guarantee identical optimization behavior: changing `batch_size` changes the forward/backward microbatch cadence even when the nominal images-per-optimizer-update target is unchanged. Where to start depends on the device:
+
+- `batch_size="auto"`: start here on CUDA when the available memory or workload is uncertain.
+- A conservative integer batch size: choose this on CPU or MPS instead.
 
 Configurations reaching a nominal effective batch size of 16 on illustrative hardware:
 
@@ -129,7 +142,9 @@ detections = model.predict("frame.jpg")
 - The pair is `(height, width)`, the order of an image tensor's last two dimensions. `(384, 672)` and `(672, 384)` are different models.
 - Pretrained weights load into a non-square model: the backbone's positional embeddings are interpolated from the checkpoint's grid to the model's `(height / patch_size, width / patch_size)` grid, as they are for a custom square resolution. This holds for square checkpoints, such as the published weights, and for checkpoints that record their grid in `model_config.positional_encoding_size`, as RF-DETR training checkpoints do. A non-square checkpoint that records no grid cannot be told from a square or transposed one with the same number of tokens: a square token count is read as a square grid, another count is loaded unchanged when it equals the model's token count, and otherwise its interpolation is skipped. A warning names each such case.
 - `predict()`, `inference()`, `export()` and `evaluate()` default to the model's `(height, width)`. `train(resolution=(height, width))` and `evaluate(resolution=(height, width))` accept a pair as well.
-- With the default `square_resize_div_64=True`, validation images, and training images with `multi_scale=False`, are resized to exactly `(height, width)` without keeping their aspect ratio, as they are resized to a square for an integer resolution. Under the default `multi_scale="per-batch"`, training images are resized to the largest multi-scale `(height, width)` and each batch then to one of the scales below. Pick a pair close to the aspect ratio of your images. The scale-jitter crop is taken at the pair's aspect ratio, so it adds no stretch of its own. With `square_resize_div_64=False` the pipeline keeps each image's aspect ratio and treats the pair as its shorter side: `(384, 672)` resizes and crops training and validation images exactly as `384` does, and the model still builds its positional embeddings for 384x672.
+- How images are resized depends on `square_resize_div_64`:
+    - `square_resize_div_64=True` (default): validation images, and training images with `multi_scale=False`, are resized to exactly `(height, width)` without keeping their aspect ratio, as they are resized to a square for an integer resolution. Under the default `multi_scale="per-batch"`, training images are resized to the largest multi-scale `(height, width)` and each batch then to one of the scales below. Pick a pair close to the aspect ratio of your images. The scale-jitter crop is taken at the pair's aspect ratio, so it adds no stretch of its own.
+    - `square_resize_div_64=False`: the pipeline keeps each image's aspect ratio and treats the pair as its shorter side: `(384, 672)` resizes and crops training and validation images exactly as `384` does, and the model still builds its positional embeddings for 384x672.
 - Multi-scale training steps the shorter side by `patch_size * num_windows` and scales the longer side with it, rounded to a multiple of `patch_size * num_windows`. The default `multi_scale="per-batch"` resizes each collated batch to one of these `(height, width)` scales whatever `square_resize_div_64` is, as it resizes a batch to a square for an integer resolution; with `square_resize_div_64=False` only the per-image resize and crop before collation follow the shorter side.
 
 ## Regularization Parameters
@@ -150,17 +165,29 @@ detections = model.predict("frame.jpg")
 
 ### Training precision
 
-`amp_dtype` accepts `None`, `"auto"`, `"bf16"`, `"fp16"`, or `"fp8"`, and is the single setting controlling mixed precision. Pass `amp_dtype=None` to disable autocast.
+`amp_dtype` is the single setting controlling mixed precision. It accepts:
 
-`build_trainer()` still sets FP32 matrix multiplication precision to `"high"`, which allows TF32 on supported NVIDIA GPUs. If you need full FP32 matrix multiplication, call `torch.set_float32_matmul_precision("highest")` after `build_trainer()` and before `trainer.fit()`.
+| `amp_dtype`        | Effect                                                                                                                                       |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `"auto"` (default) | BF16 on NVIDIA GPUs with native BF16 (Ampere and newer); FP16 on older ones such as the T4 and V100, where BF16 is only emulated.            |
+| `"bf16"`           | BF16. An explicit `"bf16"` is still honoured on GPUs that only emulate it, with a warning.                                                   |
+| `"fp16"`           | FP16.                                                                                                                                        |
+| `"fp8"`            | Lightning's Transformer Engine precision plugin, which replaces eligible linear and layer-normalization layers while retaining BF16 weights. |
+| `None`             | Autocast disabled.                                                                                                                           |
 
-The default `"auto"` picks BF16 on NVIDIA GPUs with native BF16 (Ampere and newer) and FP16 on older ones such as the T4 and V100, where BF16 is only emulated (on a T4, RF-DETR Nano trained about 2x slower in emulated BF16 than in FP16). An explicit `"bf16"` is still honoured on those GPUs, with a warning.
+On a T4, RF-DETR Nano trained about 2x slower in emulated BF16 than in FP16.
 
-FP8 selects Lightning's Transformer Engine precision plugin, which replaces eligible linear and layer-normalization layers while retaining BF16 weights. FP8 requires a Transformer Engine-supported NVIDIA GPU; it is rejected for CPU, MPS, TPU/XLA, FSDP, and DeepSpeed. Use DDP for multi-GPU FP8 training. Hardware support and speedups vary, so benchmark the exact model and GPU before adopting it.
+`build_trainer()` still sets FP32 matrix multiplication precision to `"high"`, even with `amp_dtype=None`, which allows TF32 on supported NVIDIA GPUs. If you need full FP32 matrix multiplication, call `torch.set_float32_matmul_precision("highest")` after `build_trainer()` and before `trainer.fit()`.
+
+`amp_dtype="fp8"` requires:
+
+- A Transformer Engine-supported NVIDIA GPU; FP8 is rejected for CPU, MPS, TPU/XLA, FSDP, and DeepSpeed.
+- DDP for multi-GPU FP8 training.
+- An explicit integer `batch_size`: automatic batch sizing probes an unconverted model and is rejected with `amp_dtype="fp8"`; BF16/FP16 retain automatic sizing.
+
+Hardware support and speedups vary, so benchmark the exact model and GPU before adopting it.
 
 The constructor-only `amp` boolean is deprecated: it is consulted only when `amp_dtype` has its default value `"auto"`, and any non-default `amp_dtype` overrides it. Replace `amp=False` with `amp_dtype=None`.
-
-FP8 requires an explicit integer `batch_size`. Automatic batch sizing probes an unconverted model and is rejected with `amp_dtype="fp8"`; BF16/FP16 retain automatic sizing.
 
 See [Advanced Training — FP8 on NVIDIA CUDA](advanced.md#fp8-training-on-nvidia-cuda) for the `cuda` extra, CUDA-version compatibility, an environment check, and troubleshooting. The extra does not enable FP8 automatically and does not support Apple MPS.
 
@@ -173,7 +200,12 @@ See [Advanced Training — FP8 on NVIDIA CUDA](advanced.md#fp8-training-on-nvidi
 | `ema_tau`         | `int`   | `100`   | Warm-up time constant in EMA updates. Set to 0 or less to use `ema_decay` directly. Only used when `use_ema=True`.                                                                                                                                                                                  |
 | `eval_base_model` | `bool`  | `False` | Validation-only: also evaluate the base model. Validation forwards through one model by default — the EMA weights when EMA is active — instead of two, removing a full model forward pass from every validation batch. Set to `True` to restore the base+EMA comparison. See Evaluation Parameters. |
 
-The first EMA update copies the model weights. For subsequent EMA updates, the effective decay is `ema_decay * (1 - exp(-updates / ema_tau))` when `ema_tau > 0`, where `updates` counts EMA updates including that first copy. The update is `effective_decay * ema + (1 - effective_decay) * weight`. When `ema_tau <= 0`, the effective decay is `ema_decay`. EMA updates occur every `ema_update_interval` optimizer steps, which defaults to 1.
+The first EMA update copies the model weights. For subsequent EMA updates, the effective decay depends on `ema_tau`:
+
+- `ema_tau > 0`: the effective decay is `ema_decay * (1 - exp(-updates / ema_tau))`, where `updates` counts EMA updates including that first copy.
+- `ema_tau <= 0`: the effective decay is `ema_decay`.
+
+The update is `effective_decay * ema + (1 - effective_decay) * weight`. EMA updates occur every `ema_update_interval` optimizer steps, which defaults to 1.
 
 !!! info "What is EMA?"
 
@@ -282,9 +314,18 @@ model.train(
 
 ### Validation performance
 
-- `log_per_class_metrics=False` is the default. It retains aggregate mAP/mAR and F1/precision/recall while omitting per-class rows. It skips per-class AP computation unless `min_class_support > 0`, which requires per-class AP for the gated mean. Set it to `True` when per-class reporting is needed.
+- `log_per_class_metrics` controls per-class reporting:
 
-- `compute_val_loss="auto"` is the default. It computes `val/loss` only when a configured scheduler, checkpoint, or early-stopping callback monitors that key. Set it to `True` to always log validation loss or `False` to disable it. At fit start, RF-DETR rejects `False` if a configured consumer monitors `val/loss`. A standalone `trainer.validate()` skips this check. When computed, `val/loss` describes whichever model validation forwards through — the EMA model when EMA is active and `eval_base_model=False`, the base model otherwise.
+    - `log_per_class_metrics=False` (default): retains aggregate mAP/mAR and F1/precision/recall while omitting per-class rows. It skips per-class AP computation unless `min_class_support > 0`, which requires per-class AP for the gated mean.
+    - `log_per_class_metrics=True`: set it when per-class reporting is needed.
+
+- `compute_val_loss` controls when `val/loss` is computed:
+
+    - `compute_val_loss="auto"` (default): computes `val/loss` only when a configured scheduler, checkpoint, or early-stopping callback monitors that key.
+    - `compute_val_loss=True`: always logs validation loss.
+    - `compute_val_loss=False`: disables it. At fit start, RF-DETR rejects `False` if a configured consumer monitors `val/loss`. A standalone `trainer.validate()` skips this check.
+
+    When computed, `val/loss` describes whichever model validation forwards through — the EMA model when EMA is active and `eval_base_model=False`, the base model otherwise.
 
 - `eval_base_model=False` is the default: validation runs **one** forward pass per batch, through the EMA weights when EMA is active and through the base weights otherwise. Sharded strategies and multi-device XLA disable EMA even with `use_ema=True`. `val/mAP_*` and per-class `val/AP/<class>` report the model that was evaluated — the EMA model under the default — so schedulers, early stopping, checkpoint monitors and dashboards keep receiving a real number. With EMA active, `val/ema_*` and `val/ema_AP/<class>` remain available for explicit EMA monitors. When only EMA weights are scored, RF-DETR skips the regular checkpoint and promotes `checkpoint_best_ema.pth` to `checkpoint_best_total.pth`.
 
@@ -296,27 +337,29 @@ model.train(
 
 - Segmentation validation compares masks at full image resolution, so its cost grows with image size. The metric run-length encodes masks on CUDA when they are there and copies only the encoded runs to host memory; masks on any other device are encoded on the CPU. `eval_masks_head_resolution=True` also skips the upsample to full resolution and is still faster, but `val/segm_mAP_50_95` is then not comparable to a full-resolution run. On 500 COCO val2017 images upscaled to about 1920x1440, `RFDETRSegMedium` on an RTX 4090 validates in 19.2 s with it and in 24.7 s without.
 
-- `eval_backend` selects the COCO evaluator. The default `"vernier"` ([vernier](https://github.com/NoeFontana/vernier)) ships with `rfdetr[train]`; `"faster_coco_eval"` restores the previous evaluator. Metrics are identical, not merely close: the parity tests compare every aggregate, per-class and class-ID output of every backend for box-only and box-plus-mask evaluation and require exact equality.
+- `eval_backend` selects the COCO evaluator. Metrics are identical, not merely close: the parity tests compare every aggregate, per-class and class-ID output of every backend for box-only and box-plus-mask evaluation and require exact equality.
 
-    The knob changes the cost of `compute()`, not the validation forward pass that usually dominates a validation epoch, so it matters most on large validation sets.
+    The knob changes the cost of `compute()`, not the validation forward pass that usually dominates a validation epoch, so it matters most on large validation sets. Keypoint evaluation uses its own OKS path and is unaffected, as is the ONNX/TensorRT benchmark evaluator. To add a new `eval_backend` or benchmark an existing one, see [Advanced Training → COCO Evaluation Backends](advanced.md#coco-evaluation-backends).
 
-    `"vernier"` is the one backend that requires a box on every annotation, so it cannot evaluate a mask-only run: an `iou_type` without `"bbox"` is rejected when the metric is constructed rather than at `compute()`, so the run fails immediately instead of after a validation epoch.
+    - `eval_backend="vernier"` (default) selects [vernier](https://github.com/NoeFontana/vernier), which ships with `rfdetr[train]`.
 
-    On a synthetic COCO-val-shaped state (5,000 images, 300 detections per image, 80 classes, box-only) one Linux four-core `compute()` took 3.18 s on `hotcoco` against 1.86 s on `vernier`, a ~1.7x speedup; the macOS-CPU figures below were measured on a different machine and are not directly comparable to these. The margin is wider away from that shape: on the 20-class synthetic configuration `vernier` is 2.1-2.3x `hotcoco` on box-only and 5.9-8.6x on box-plus-mask evaluation, at every core count from one to eight.
+        `"vernier"` is the one backend that requires a box on every annotation, so it cannot evaluate a mask-only run: an `iou_type` without `"bbox"` is rejected when the metric is constructed rather than at `compute()`, so the run fails immediately instead of after a validation epoch.
 
-    These are single-process timings; under multi-GPU DDP each rank merges the gathered state and runs the whole `compute()` itself, so the ranks evaluate concurrently and the wall-clock saving per validation epoch may differ. Keypoint evaluation uses its own OKS path and is unaffected, as is the ONNX/TensorRT benchmark evaluator.
+        On a synthetic COCO-val-shaped state (5,000 images, 300 detections per image, 80 classes, box-only) one Linux four-core `compute()` took 3.18 s on `hotcoco` against 1.86 s on `vernier`, a ~1.7x speedup; the macOS-CPU figures below were measured on a different machine and are not directly comparable to these. The margin is wider away from that shape: on the 20-class synthetic configuration `vernier` is 2.1-2.3x `hotcoco` on box-only and 5.9-8.6x on box-plus-mask evaluation, at every core count from one to eight.
 
-- `eval_backend="hotcoco"` selects [hotcoco](https://github.com/derekallman/hotcoco), a Rust COCO evaluator. On synthetic COCO-val-shaped state (5,000 images, 36.6k ground-truth boxes, 300 detections per image, 80 classes, `eval_max_dets=500`) one macOS-CPU `compute()` took 6.2 s on `faster_coco_eval` against 1.1 s on `hotcoco`. It ships with `rfdetr[train]` like the other backends.
+        These are single-process timings; under multi-GPU DDP each rank merges the gathered state and runs the whole `compute()` itself, so the ranks evaluate concurrently and the wall-clock saving per validation epoch may differ.
 
-- `eval_backend="ufcoco"` selects [ultrafast-pycocotools](https://github.com/developer0hye/ultrafast-pycocotools), a Rust evaluator that reproduces pycocotools' precision, recall and score arrays byte for byte. It ships with `rfdetr[train]` like the other backends; pass `eval_backend="ufcoco"` to `model.train(...)` or `model.evaluate(...)`. The selection reaches the validation, train-split and EMA metrics alike, and the parity tests hold it to the same exact equality against `faster_coco_eval` as `hotcoco`, for box-only and box-plus-mask evaluation at `eval_max_dets` 100 and 500.
+    - `eval_backend="faster_coco_eval"` restores the previous evaluator.
 
-- `eval_backend="hotcoco_streaming"` runs hotcoco's `StreamingEval`: each validation batch is matched in the validation step, and the end of the epoch only accumulates and summarizes. Metrics are bit-identical to `"hotcoco"`.
+    - `eval_backend="hotcoco"` selects [hotcoco](https://github.com/derekallman/hotcoco), a Rust COCO evaluator. On synthetic COCO-val-shaped state (5,000 images, 36.6k ground-truth boxes, 300 detections per image, 80 classes, `eval_max_dets=500`) one macOS-CPU `compute()` took 6.2 s on `faster_coco_eval` against 1.1 s on `hotcoco`. It ships with `rfdetr[train]` like the other backends.
 
-    On synthetic data on an Apple M-series CPU, the end-of-epoch step took 0.025 s instead of 0.238 s for 2,000 images with 300 box detections each, but the whole evaluation took 1.05 s instead of 0.29 s because building the per-batch records costs more than the batch path's array load. For a bbox+segm run (200 images, 100 detections each) the end-of-epoch step took 0.005 s instead of 0.178 s and the whole evaluation 0.66 s instead of 0.71 s.
+    - `eval_backend="ufcoco"` selects [ultrafast-pycocotools](https://github.com/developer0hye/ultrafast-pycocotools), a Rust evaluator that reproduces pycocotools' precision, recall and score arrays byte for byte. It ships with `rfdetr[train]` like the other backends; pass `eval_backend="ufcoco"` to `model.train(...)` or `model.evaluate(...)`. The selection reaches the validation, train-split and EMA metrics alike, and the parity tests hold it to the same exact equality against `faster_coco_eval` as `hotcoco`, for box-only and box-plus-mask evaluation at `eval_max_dets` 100 and 500.
 
-    Memory: it keeps the stored evaluation state for the fallback and adds the stream's matching state during the epoch, but skips the full COCO dataset build at the end; peak memory has not been measured. Streaming needs the model's `num_classes` and a single process; under DDP, with a label outside `[0, num_classes]`, or after the metric is pickled mid-epoch, it evaluates in one batch exactly as `"hotcoco"` does and logs why.
+    - `eval_backend="hotcoco_streaming"` runs hotcoco's `StreamingEval`: each validation batch is matched in the validation step, and the end of the epoch only accumulates and summarizes. Metrics are bit-identical to `"hotcoco"`.
 
-- Adding a new `eval_backend` or benchmarking an existing one: see [Advanced Training → COCO Evaluation Backends](advanced.md#coco-evaluation-backends).
+        On synthetic data on an Apple M-series CPU, the end-of-epoch step took 0.025 s instead of 0.238 s for 2,000 images with 300 box detections each, but the whole evaluation took 1.05 s instead of 0.29 s because building the per-batch records costs more than the batch path's array load. For a bbox+segm run (200 images, 100 detections each) the end-of-epoch step took 0.005 s instead of 0.178 s and the whole evaluation 0.66 s instead of 0.71 s.
+
+        Memory: it keeps the stored evaluation state for the fallback and adds the stream's matching state during the epoch, but skips the full COCO dataset build at the end; peak memory has not been measured. Streaming needs the model's `num_classes` and a single process; under DDP, with a label outside `[0, num_classes]`, or after the metric is pickled mid-epoch, it evaluates in one batch exactly as `"hotcoco"` does and logs why.
 
 ### Long-tailed datasets
 
@@ -350,7 +393,13 @@ These parameters apply when training `RFDETRKeypointPreview` on COCO keypoint an
 
     The current pydantic default for `keypoint_flip_pairs` is `[]`, matching the field definition in `src/rfdetr/config.py`. See `_build_torchvision_pipeline` in `src/rfdetr/datasets/coco.py` for the default-backend gating check, and `AlbumentationsWrapper.from_config` in `src/rfdetr/datasets/transforms.py` for the Albumentations-backend equivalent — both use the same `keypoint_flip_pairs is not None and not keypoint_flip_pairs` check.
 
-Keypoint training also accepts `augmentation_backend="kornia"` on CUDA when Kornia is installed. The default remains `"cpu"`; `"gpu"` is an alias for `"kornia"`, and an explicit `"auto"` can select Kornia on CUDA. The GPU pipeline transforms keypoint coordinates with images and boxes, keeps visibility for joints inside the image, zeroes the x, y and visibility of joints outside the image or with visibility \<= 0, and swaps paired joints after a horizontal flip. With an empty `keypoint_flip_pairs`, it disables horizontal flips, as the CPU backends do.
+Keypoint training also accepts `augmentation_backend="kornia"` on CUDA when Kornia is installed. Other values relate to it as follows:
+
+- `"cpu"` remains the default.
+- `"gpu"` is an alias for `"kornia"`.
+- `"auto"`, set explicitly, can select Kornia on CUDA.
+
+The GPU pipeline transforms keypoint coordinates with images and boxes, keeps visibility for joints inside the image, zeroes the x, y and visibility of joints outside the image or with visibility \<= 0, and swaps paired joints after a horizontal flip. With an empty `keypoint_flip_pairs`, it disables horizontal flips, as the CPU backends do.
 
 Kornia follows the CPU paths' continuous keypoint coordinates (`x` flips to `W - x`). Boxes share that continuous frame on every model, detection and segmentation included: the Kornia path shifts boxes and keypoints half a pixel into Kornia's pixel-index frame (`x` flips to `W - 1 - x`) before its transforms and back after them. The libraries can also sample transforms differently, so this option does not promise identical augmentation distributions or a training-speed gain.
 
@@ -403,9 +452,18 @@ With `pack_targets=True`, train, validation, test, and predict loaders yield bat
 
 With `pad_targets_to` set, only the training loader pads; validation, test and predict keep the real targets, since padded rows would otherwise be counted as ground truth by COCO matching. Padding runs before packing in the collate seam, so a batch with both options set always packs, at the padded shape. It is semantically transparent: the padded columns get a query-independent matcher cost so they cannot displace a real target, and the box losses and `class_error` are masked to the real rows.
 
-Segmentation models, keypoint models, and the position-supervised, varifocal and plain focal classification branches (`ia_bce_loss=False`) raise instead of silently including padded rows in the loss — leave `pad_targets_to` unset for those.
+Leave `pad_targets_to` unset in these cases, which raise instead of silently including padded rows in the loss:
 
-`setup("fit")` raises `ValueError` if `pad_targets_to` is set and the augmentation backend resolves to Kornia. This includes `"kornia"` and `"gpu"`, as well as `"auto"` on CUDA with Kornia installed and `"cpu"` on the same host if Albumentations is absent. Set `augmentation_backend="torchvision"` or `"albumentations"` to avoid automatic selection. The GPU pipeline reconstructs its own real/filler mask from the padded box count and strips it back to a variable row count, undoing the fixed shape.
+- segmentation models and keypoint models;
+- the position-supervised, varifocal and plain focal classification branches (`ia_bce_loss=False`).
+
+`setup("fit")` raises `ValueError` if `pad_targets_to` is set and the augmentation backend resolves to Kornia, because the GPU pipeline reconstructs its own real/filler mask from the padded box count and strips it back to a variable row count, undoing the fixed shape. These `augmentation_backend` values resolve to Kornia:
+
+- `"kornia"` and `"gpu"`;
+- `"auto"` on CUDA with Kornia installed;
+- `"cpu"` on the same host if Albumentations is absent.
+
+Set `augmentation_backend="torchvision"` or `"albumentations"` to avoid automatic selection.
 
 An image whose real ground-truth count exceeds `pad_targets_to` has its extra boxes dropped from training, logged as a warning.
 
@@ -413,7 +471,12 @@ An image whose real ground-truth count exceeds `pad_targets_to` has its extra bo
 
 `skip_unreadable_images` (`bool`, default `False`) is an opt-in for long or multi-GPU runs on storage where a read can fail.
 
-By default an image the training loader cannot read (a missing file, an I/O error, or a truncated or unidentifiable file) ends the run: for COCO the error is raised in the DataLoader worker, and for YOLO an unreadable image header fails the dataset build, including when a file disappears after YOLO lists it. YOLO ignores labels with no matching image at listing time. Under DDP a failure on rank 0 can leave the other ranks blocked until the process-group timeout. The option keeps the run alive; it does not prevent a hang.
+By default an image the training loader cannot read (a missing file, an I/O error, or a truncated or unidentifiable file) ends the run:
+
+- COCO: the error is raised in the DataLoader worker.
+- YOLO: an unreadable image header fails the dataset build, including when a file disappears after YOLO lists it. YOLO ignores labels with no matching image at listing time.
+
+Under DDP a failure on rank 0 can leave the other ranks blocked until the process-group timeout. The option keeps the run alive; it does not prevent a hang.
 
 With `skip_unreadable_images=True` the loader goes through these steps:
 
@@ -425,11 +488,18 @@ The worst case is 24 reads and 2.5 s of pauses, and only then is a `RuntimeError
 
 ![Flow for one unreadable training image: three reads with pauses of 0.5 s and 1 s, then the next 10 samples, then a 1 s pause, the requested image once more and those samples again, and only then a RuntimeError. Any successful read ends the search.](../../assets/unreadable-images.svg){ loading=lazy }
 
-A file Pillow reports as corrupt on open or decode counts as unreadable like a truncated one. Process-resource errors (too many open files, out of memory, `EAGAIN` when a worker process is spawned) trigger retries for the requested image and end the run if those retries fail, without substitution. A process-resource error while reading a substitute ends the run immediately, without retries. A crash of the decoder process is not covered and also ends the run.
+| Case                                                                                           | Behaviour                                                                                 |
+| ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| A file Pillow reports as corrupt on open or decode                                             | Counts as unreadable, like a truncated one.                                               |
+| Process-resource error (too many open files, out of memory, `EAGAIN` when a worker is spawned) | Retries for the requested image; ends the run without substitution if those retries fail. |
+| Process-resource error while reading a substitute                                              | Ends the run immediately, without retries.                                                |
+| Crash of the decoder process                                                                   | Not covered; ends the run.                                                                |
+| Validation and test loaders                                                                    | Always raise, because a substituted sample would be scored twice.                         |
+| WebDataset                                                                                     | Not covered: a shard is read as one stream. The option applies to COCO and YOLO datasets. |
 
 For YOLO datasets, a header that stays unreadable while the training dataset is built (after the same retries) marks that sample unreadable for the whole run, so it keeps being substituted on that process even if the file is repaired later; an error naming the file is logged when this happens. The retry pauses of all header reads in one dataset build share a 30 s budget, so that unreadable files scattered through a large dataset cannot stall startup; once it is spent, a warning is logged and each remaining header is read once, without a retry, so a passing read failure from then on also marks its sample unreadable for the run.
 
-A substituted sample changes the batch it lands in, so the run no longer matches one with the file intact; search the log for `is unreadable` to find and repair the files. Validation and test loaders always raise, because a substituted sample would be scored twice. The option applies to COCO and YOLO datasets; a WebDataset shard is read as one stream and is not covered.
+A substituted sample changes the batch it lands in, so the run no longer matches one with the file intact; search the log for `is unreadable` to find and repair the files.
 
 ## Complete Parameter Reference
 

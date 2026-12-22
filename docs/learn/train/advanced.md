@@ -408,7 +408,12 @@ For fine-grained control over strategy, sync batch norm, precision, and other di
 
 ## Custom Augmentations
 
-By default, `augmentation_backend="cpu"` prefers Albumentations. If Albumentations is missing, RF-DETR uses Kornia when installed with CUDA available and torchvision otherwise. When Albumentations is selected and `aug_config` is omitted, RF-DETR uses `AUG_CONFIG`. Pass `augmentation_backend="torchvision"` and omit `aug_config` to pin torchvision.
+The `augmentation_backend` setting selects the pipeline:
+
+- `augmentation_backend="cpu"` (default): prefers Albumentations. If Albumentations is missing, RF-DETR uses Kornia when installed with CUDA available and torchvision otherwise. When Albumentations is selected and `aug_config` is omitted, RF-DETR uses `AUG_CONFIG`.
+- `augmentation_backend="torchvision"`: pass it and omit `aug_config` to pin torchvision.
+
+The two optional backends are:
 
 - **CPU:** [Albumentations](https://albumentations.ai/) integration, with access to over 70 image transformations optimized for object detection.
 - **GPU (`augmentation_backend="kornia"` or `"auto"` with CUDA and Kornia installed):** [Kornia](https://kornia.readthedocs.io/) integration, applying augmentations on-batch on the GPU instead of per-sample on CPU workers.
@@ -598,11 +603,23 @@ Graph pools are private CUDA allocations; compare peak memory and the largest us
 There are two capture routes:
 
 - **BF16/eager route:** `cuda_graphs=True` with `compile=False` supports single-GPU detection with BF16 (`amp_dtype="bf16"` or `"auto"` resolving to BF16; on pre-Ampere GPUs such as the T4, `"auto"` resolves to FP16, so those runs stay eager). Segmentation, keypoints, distributed training, gradient checkpointing, CPU, MPS, FP16, FP32, and unsupported trainer combinations remain eager and log a warning. BF16 graph replay supports gradient accumulation; the runner preserves gradients already accumulated by earlier microbatches.
-- **FP8/Transformer Engine route:** with a tested-compatible Transformer Engine release (2.19.0 was tested), use `cuda_graphs=True`, `compile=False`, and `amp_dtype="fp8"`. This route calls Transformer Engine's native `make_graphed_callables` with the active Lightning FP8 recipe, disables quantized-parameter caching, and clones returned parameter gradients. It is intentionally limited to single-GPU detection, `grad_accum_steps=1`, no gradient checkpointing, `multi_scale=False` and `square_resize_div_64=True`. The last setting keeps the external image boundary on a fixed square shape; aspect-preserving batches with `square_resize_div_64=False` stay eager. It captures one fixed batch/resolution signature; a later shape change raises. Unsupported shape/accumulation combinations stay eager with a warning; an incompatible Transformer Engine version or precision-plugin misconfiguration stops training with an error instead.
+
+- **FP8/Transformer Engine route:** with a tested-compatible Transformer Engine release (2.19.0 was tested), use `cuda_graphs=True`, `compile=False`, and `amp_dtype="fp8"`. This route calls Transformer Engine's native `make_graphed_callables` with the active Lightning FP8 recipe, disables quantized-parameter caching, and clones returned parameter gradients. It is intentionally limited to:
+
+    - single-GPU detection;
+    - `grad_accum_steps=1`;
+    - no gradient checkpointing;
+    - `multi_scale=False`;
+    - `square_resize_div_64=True`, which keeps the external image boundary on a fixed square shape; aspect-preserving batches with `square_resize_div_64=False` stay eager.
+
+    It captures one fixed batch/resolution signature; a later shape change raises. Unsupported shape/accumulation combinations stay eager with a warning; an incompatible Transformer Engine version or precision-plugin misconfiguration stops training with an error instead.
 
 `cuda_graphs=True` may be combined with `compile=True` (see [Combining CUDA graphs with compilation](#combining-cuda-graphs-with-compilation)), but that is the Inductor route. Ordinary FP8 with `compile=False` still uses Lightning's normal Transformer Engine plugin.
 
-When all three flags — `cuda_graphs=True`, `compile=True`, and `amp_dtype="fp8"` — are selected, RF-DETR warns and keeps the run compile-only; it does not wrap the compiled module in the Transformer Engine graph helper. FP8 with `compile=True` but `cuda_graphs=False` uses ordinary compiled FP8 training without this graph-routing warning.
+FP8 with compilation behaves as follows:
+
+- `cuda_graphs=True` with `compile=True` and `amp_dtype="fp8"` (all three flags selected): RF-DETR warns and keeps the run compile-only; it does not wrap the compiled module in the Transformer Engine graph helper.
+- `cuda_graphs=False` with FP8 and `compile=True`: ordinary compiled FP8 training without this graph-routing warning.
 
 !!! warning "A capture failure stops training"
 
@@ -748,13 +765,29 @@ Requirements:
 - BF16 capture requires PyTorch 2.5 or newer to preserve eager rounding in the Hungarian costs.
 - Deterministic algorithms require PyTorch 2.9 or newer for capture.
 
-Detection runs with gradient accumulation, distributed strategies, scheduled dropout or drop path, training-set AP, criterion or matcher forward hooks, custom gradient callbacks, or `pad_targets_to` follow the ordinary training path.
+Detection runs with any of these follow the ordinary training path:
+
+- gradient accumulation;
+- distributed strategies;
+- scheduled dropout or drop path;
+- training-set AP;
+- criterion or matcher forward hooks;
+- custom gradient callbacks;
+- `pad_targets_to`.
 
 A crop or custom loader that supplies a different spatial grid, a gradient-accumulation schedule that raises accumulation, a criterion, matcher or optimizer hook registered after training starts, or targets that carry a `valid` padding mask switch the remainder of the fit to ordinary training before that batch is processed. The first batch for a new batch size or target capacity is an ordinary warm-up update. The next batch records and replays its graph.
 
 The target buffer grows for unusually crowded images and retains every annotation. Capture storage is released when the fit ends. A CUDA error during graph recording requires restarting the process. Non-finite matching costs are replaced as in ordinary training, but without the warning ordinary training logs.
 
-Keep `multi_scale=False` as in the example: it defaults to `"per-batch"`, which never captures. `cuda_graphs=True`, `gradient_checkpointing=True`, `fused_optimizer=False`, gradient clipping by value and optimizer step hooks (on the optimizer or global) also keep a run on the ordinary path. When capture is declined at the start of training, a warning that begins with `Full-step CUDA capture disabled:` gives the reason.
+Keep `multi_scale=False` as in the example: it defaults to `"per-batch"`, which never captures. These also keep a run on the ordinary path:
+
+- `cuda_graphs=True`
+- `gradient_checkpointing=True`
+- `fused_optimizer=False`
+- gradient clipping by value
+- optimizer step hooks (on the optimizer or global)
+
+When capture is declined at the start of training, a warning that begins with `Full-step CUDA capture disabled:` gives the reason.
 
 ## Memory Optimization
 

@@ -20,7 +20,11 @@ RF-DETR also supports advanced custom data augmentations via optional [Albumenta
 | `"albumentations"` | Forces the CPU Albumentations pipeline; requires `rfdetr[augment]`.                                                         |
 | `"kornia"`         | Forces the GPU Kornia pipeline; requires `rfdetr[augment]`.                                                                 |
 
-`"cpu"`/`"auto"` resolution is late (checked at dataset-build time, not when `TrainConfig` is constructed), so a saved config stays portable across environments with different optional packages installed. The legacy strings `"tv"`, `"albu"`, and `"gpu"` are still accepted as aliases for `"torchvision"`, `"albumentations"`, and `"kornia"` respectively.
+`"cpu"`/`"auto"` resolution is late (checked at dataset-build time, not when `TrainConfig` is constructed), so a saved config stays portable across environments with different optional packages installed. The legacy strings are still accepted as aliases:
+
+- `"tv"` for `"torchvision"`.
+- `"albu"` for `"albumentations"`.
+- `"gpu"` for `"kornia"`.
 
 ## Quick Start
 
@@ -103,7 +107,10 @@ aug_config = {
 }
 ```
 
-Each child's `p` controls its relative selection weight when the container fires. The container-level `p` controls whether the whole container is applied; RF-DETR defaults an omitted value to `1.0` for backward compatibility, while explicit values follow standard Albumentations semantics.
+A container has `p` at two levels:
+
+- Each child's `p` controls its relative selection weight when the container fires.
+- The container-level `p` controls whether the whole container is applied; RF-DETR defaults an omitted value to `1.0` for backward compatibility, while explicit values follow standard Albumentations semantics.
 
 `model.train()` requires a dictionary for `aug_config`. To repeat a transform in order, put the list under `Sequential` as its `transforms` value. Only the lower-level `AlbumentationsWrapper.from_config()` accepts a top-level list.
 
@@ -111,7 +118,10 @@ Bounding boxes are updated automatically when a container holds any geometric tr
 
 ## Geometric vs. Pixel-Level Transforms
 
-RF-DETR automatically handles bounding boxes for **geometric transforms** (flips, rotations, crops, affine, perspective). **Pixel-level transforms** (blur, noise, color) preserve coordinates unchanged. You don't need to handle this distinction — it's automatic based on the transform name.
+- **Geometric transforms** (flips, rotations, crops, affine, perspective): RF-DETR automatically handles bounding boxes.
+- **Pixel-level transforms** (blur, noise, color): coordinates are preserved unchanged.
+
+You don't need to handle this distinction — it's automatic based on the transform name.
 
 ## Best Practices
 

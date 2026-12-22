@@ -54,7 +54,8 @@ Detection produces `output/rfdetr-medium_fp32.mlpackage` and segmentation produc
 
 ## Compute Precision
 
-CoreML export defaults to `FLOAT32` for tight CPU parity with eager PyTorch. Pass `coreml_precision="float16"` for a bundle half the size that Core ML can schedule onto the Neural Engine — this also changes the output filename to `output/rfdetr-medium_fp16.mlpackage` for detection or `output/rfdetr-seg-medium_fp16.mlpackage` for segmentation.
+- `FLOAT32` is the default, for tight CPU parity with eager PyTorch.
+- `coreml_precision="float16"`: pass it for a bundle half the size that Core ML can schedule onto the Neural Engine. This also changes the output filename to `output/rfdetr-medium_fp16.mlpackage` for detection or `output/rfdetr-seg-medium_fp16.mlpackage` for segmentation.
 
 ```python
 model.export(format="coreml", coreml_precision="float16")
@@ -62,7 +63,11 @@ model.export(format="coreml", coreml_precision="float16")
 
 !!! note
 
-    Output tensor names in the saved `.mlpackage` spec are coremltools-inferred, not renamed to `dets`/`labels`/etc. — match outputs by **position**, in the same order as the ONNX `output_names` contract (`dets, labels` for detection; `dets, labels, masks` for segmentation; `dets, labels, keypoints` for keypoints).
+    Output tensor names in the saved `.mlpackage` spec are coremltools-inferred, not renamed to `dets`/`labels`/etc. — match outputs by **position**, in the same order as the ONNX `output_names` contract:
+
+    - `dets, labels` for detection
+    - `dets, labels, masks` for segmentation
+    - `dets, labels, keypoints` for keypoints
 
 !!! note "Provenance metadata"
 

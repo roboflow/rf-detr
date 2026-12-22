@@ -34,7 +34,8 @@ The ONNX file is an intermediate conversion input and has no RF-DETR inference m
 
 !!! note "Dynamic batch"
 
-    Pass `dynamic_batch=True` together with `max_batch_size` to build one engine that accepts any batch from 1 to `max_batch_size`. The engine gets a single optimization profile with `min=1`, `opt=batch_size` and `max=max_batch_size`, so set `batch_size` to the batch you serve most often: other sizes in the range run, but TensorRT tunes its kernels for `opt`. Without `dynamic_batch` the engine accepts only the batch size baked into the ONNX graph.
+    - `dynamic_batch=True`: pass it together with `max_batch_size` to build one engine that accepts any batch from 1 to `max_batch_size`. The engine gets a single optimization profile with `min=1`, `opt=batch_size` and `max=max_batch_size`, so set `batch_size` to the batch you serve most often: other sizes in the range run, but TensorRT tunes its kernels for `opt`.
+    - Without `dynamic_batch` the engine accepts only the batch size baked into the ONNX graph.
 
     ```python
     model.export(format="tensorrt", dynamic_batch=True, batch_size=4, max_batch_size=16)
@@ -316,9 +317,17 @@ height, width = description["input"]["height"], description["input"]["width"]
 | `build`          | How the engine was built: `precision` (see the notes below the table), `opset`, `tensorrt_version` and `gpu` (`name` and `compute_capability`, or `null` when PyTorch has no CUDA).                               |
 | `notes`          | The `notes` passed to `export()`: a string as it is, any other value JSON-encoded into a string (decode it once more), or `null`.                                                                                 |
 
-For `input`, pixel values are divided by `normalization.scale`, then `(x - mean) / std` is applied per channel. `resize` is bilinear with half-pixel centers and no antialiasing, and its `aspect_ratio` is `"stretch"`: the whole image is resized to `height` x `width`, with no letterbox and no padding, so the boxes are normalized to the image and scale by its original width and height.
+For `input`:
 
-`build.precision` is the one actually built, which can differ from `fp16` on a lean TensorRT wheel, and is `int8` for a `quantization="int8"` engine. On TensorRT before 11 it records that the FP16 builder flag was set, so FP16 is allowed but not forced, while on TensorRT 11 and later it records an fp16 cast graph, so read `tensorrt_version` to tell which applies.
+- `normalization`: pixel values are divided by `normalization.scale`, then `(x - mean) / std` is applied per channel.
+- `resize` is bilinear with half-pixel centers and no antialiasing, and its `aspect_ratio` is `"stretch"`: the whole image is resized to `height` x `width`, with no letterbox and no padding, so the boxes are normalized to the image and scale by its original width and height.
+
+`build.precision` is the one actually built, which can differ from `fp16` on a lean TensorRT wheel, and is `int8` for a `quantization="int8"` engine.
+
+- On TensorRT before 11 it records that the FP16 builder flag was set, so FP16 is allowed but not forced.
+- On TensorRT 11 and later it records an fp16 cast graph.
+
+So read `tensorrt_version` to tell which applies.
 
 All inputs and outputs are `float32`, also for an `fp16` engine. The normalization values are the ones `RFDETR.predict()` applies. The `resize` block records the convention of the export runtime and of `RFDETR.predict()` by default; a checkpoint trained with an antialiased resize may expect `antialias=True`, which is the `antialias` argument of `RFDETR.predict()`, and the file does not record that.
 
@@ -354,7 +363,10 @@ model.export(format="tensorrt", trt_hardware_compatibility="ampere_plus")
 model.export(format="tensorrt", trt_version_compatible=True)
 ```
 
-`trt_hardware_compatibility` is `"ampere_plus"` or `"same_compute_capability"`. The first targets Ampere and every newer GPU, and has to be built on one of them; the second targets GPUs with the same compute capability as the one you build on.
+`trt_hardware_compatibility` takes one of two levels:
+
+- `"ampere_plus"` targets Ampere and every newer GPU, and has to be built on one of them.
+- `"same_compute_capability"` targets GPUs with the same compute capability as the one you build on.
 
 TensorRT records the level in the engine. We only had one GPU, so we haven't tested running such an engine on a second one. NVIDIA doesn't support hardware compatibility on Jetson (JetPack) or DriveOS ([engine compatibility](https://docs.nvidia.com/deeplearning/tensorrt/latest/inference-library/engine-compatibility.html)). If your TensorRT doesn't have the level, you get a `ValueError` before the export runs the model.
 
@@ -401,7 +413,12 @@ A timing cache is specific to the GPU, the CUDA version and the TensorRT version
 
 A cache that can't be written does stop the export, though: Polygraphy writes the timing cache before it returns the engine, so if that write fails (a full disk, say) the export raises and the built engine is not saved. Fix the cause and export again; the engine can simply be rebuilt.
 
-A bad path is refused before the engine is built: a directory, or a path ending in a separator, raises `ValueError`, and a location that can't be created or written raises `OSError`. `~` is expanded, and a relative path is relative to the working directory, not to `output_dir`.
+A bad path is refused before the engine is built:
+
+- A directory, or a path ending in a separator, raises `ValueError`.
+- A location that can't be created or written raises `OSError`.
+
+`~` is expanded, and a relative path is relative to the working directory, not to `output_dir`.
 
 Polygraphy keeps an empty `<file>.lock` next to the cache and locks it while it reads or writes the cache, so the folder has to be writable. We did not test two exports sharing one cache file at the same time. Without `trt_timing_cache`, no file is read or written.
 
@@ -423,9 +440,17 @@ engine_path = exporter.build_engine("output/rfdetr-medium.onnx")
 
 `TensorRTExporter.build_engine` builds the engine in-process via the TensorRT Python API (no `trtexec` subprocess) and returns the path to the generated `.trt` engine file.
 
-Precision and progress logging come from the `TensorRTConfig` the exporter is constructed with — pass `TensorRTConfig(output_name="my-engine")` to write `output/my-engine.trt` verbatim instead. `TensorRTConfig(timing_cache="output/rfdetr.cache")` reuses a timing cache here too; see [Reuse the Timing Cache](#reuse-the-timing-cache).
+Precision and progress logging come from the `TensorRTConfig` the exporter is constructed with.
 
-An `.onnx` file exported with `dynamic_batch=True` needs `dynamic_batch=True` here as well, plus `max_batch_size`, the largest batch the engine accepts. `opt_batch_size` (default `1`) is the batch its kernels are tuned for. Without `dynamic_batch=True`, `build_engine` raises `ValueError` rather than building an engine that accepts batch 1 only.
+- `TensorRTConfig(output_name="my-engine")`: pass it to write `output/my-engine.trt` verbatim instead.
+- `TensorRTConfig(timing_cache="output/rfdetr.cache")` reuses a timing cache here too; see [Reuse the Timing Cache](#reuse-the-timing-cache).
+
+An `.onnx` file exported with `dynamic_batch=True` needs these settings:
+
+- `dynamic_batch=True` here as well.
+- `max_batch_size`: the largest batch the engine accepts.
+
+`opt_batch_size` (default `1`) is the batch its kernels are tuned for. Without `dynamic_batch=True`, `build_engine` raises `ValueError` rather than building an engine that accepts batch 1 only.
 
 ```python
 exporter = TensorRTExporter(TensorRTConfig(fp16=True, dynamic_batch=True, max_batch_size=16, opt_batch_size=4))

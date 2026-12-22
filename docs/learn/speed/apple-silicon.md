@@ -74,7 +74,13 @@ CoreML GPU FP16 is fastest (21.64 ms). The next fastest, CoreML GPU FP32, takes 
 
 ## Configurations and Runs
 
-- **Configurations:** PyTorch with inductor in FP32 and FP16, PyTorch with TorchScript in FP16, and CoreML in FP32 and FP16 with two sets of compute units. PyTorch TorchScript is the traced model that `model.inference()` builds with `compile_backend="torchscript"`. CoreML uses the default `device="auto"`, which lets Core ML plan work on the Neural Engine, and CoreML GPU loads the same package with `device="cpu_and_gpu"`. No INT8 configuration is measured on Apple Silicon, because the Core ML export has no INT8 option.
+- **Configurations:** PyTorch with inductor in FP32 and FP16, PyTorch with TorchScript in FP16, and CoreML in FP32 and FP16 with two sets of compute units.
+
+    - PyTorch TorchScript is the traced model that `model.inference()` builds with `compile_backend="torchscript"`.
+    - CoreML uses the default `device="auto"`, which lets Core ML plan work on the Neural Engine.
+    - CoreML GPU loads the same package with `device="cpu_and_gpu"`.
+
+    No INT8 configuration is measured on Apple Silicon, because the Core ML export has no INT8 option.
 
 - **Runs:** Apple M4 Max (16-core CPU, 40-core GPU), macOS 27.2.1 (build 26B131), Python 3.13, three runs of the cookbook for all 16 models on 2026-12-08 and 2026-12-09 UTC, with `rfdetr` 1.13.0 plus the fix that loads FP16 CoreML Femto and Pico (released in 1.13.1), from a local commit that is not on `develop` and whose `src` is identical to that of commit `70fab4cc`, and the versions in the [table below](#package-versions). The result rows do not record the commit.
 

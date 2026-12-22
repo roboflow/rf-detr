@@ -29,7 +29,13 @@ detections = predictor.predict("image.jpg", threshold=0.5, tta=TTAConfig())
 | `TTAConfig(shift=2, zoom=(1.25, 1.5))` | 4     | two shifts and two zooms                                        |
 | `TTAConfig(zoom=())`                   | 1     | the plain prediction                                            |
 
-With `zoom` omitted, `shift > 1` suppresses the default zooms. An explicit `shift=1` retains the two zooms. Pass `zoom=()` with the default shift for plain prediction.
+How `shift` and `zoom` combine:
+
+- `shift > 1` with `zoom` omitted suppresses the default zooms.
+
+- `shift=1`, given explicitly, retains the two zooms.
+
+- `zoom=()` with the default shift gives plain prediction.
 
 - **Cost:** every view adds a row on a padded canvas. Larger zooms can increase canvas size and cost per row.
 
@@ -66,8 +72,16 @@ A call to `predict` takes one image or a list of images, and every image gets it
 A sweep over every released detection size, from Atto to 2XLarge, on all 5000 COCO val2017 images, with the plain prediction as the baseline.
 
 - **Accuracy:** box AP at confidence threshold 0.001, scored through `RFDETRInference.predict` and the stored predictions. The images are also split into 5 interleaved folds. The gain of a recipe over the plain prediction is paired, scored on the same images, and its error is the fold-to-fold standard error, so a gain well inside it is not a gain.
-- **Latency:** the median of 50 calls after 10 warm-up calls at threshold 0.5, in milliseconds, for two call shapes: `predict` with one image, and `predict` with a list of eight images. The benchmark passed predecoded RGB images with `include_source_image=False`. The default `True` copies each source image into the result metadata. A call covers preprocessing, the forward pass, mapping back and fusing. The eight-image time is divided by 8, so both settings are the time per image.
+
+- **Latency:** the median of 50 calls after 10 warm-up calls at threshold 0.5, in milliseconds, for two call shapes:
+
+    - `predict` with one image.
+    - `predict` with a list of eight images.
+
+    The benchmark passed predecoded RGB images with `include_source_image=False`. The default `True` copies each source image into the result metadata. A call covers preprocessing, the forward pass, mapping back and fusing. The eight-image time is divided by 8, so both settings are the time per image.
+
 - **Fusion version:** the shift sweep, ablation, cost breakdown, memory and steadiness figures measured on the RTX PRO 6000 (see [Run Details](#run-details)) come from `rfdetr` 1.13.0 development builds, before the [fusion](#turn-it-on) described above. Apart from the [fusion comparison](#fusion-comparison), they were not measured again with it. The L4 and T4 sections ([Zoom Range Across Sizes on an L4](#zoom-range-across-sizes-on-an-l4), [Zoom Range: Medium on a T4](#zoom-range-medium-on-a-t4)) ran later, on 1.13.2 development builds whose `tta.py` already fuses with the current fusion. The cookbooks install `rfdetr` 1.13.1, which still has the earlier fusion, so a rerun uses it too.
+
 - **Recipes:** the shift sweep covers all nine sizes with 1, 2, 4, 6 and 8 views. The zoom and shift + zoom recipes and the runtime switches were measured for Nano, Small and Large, and the cost breakdown and memory for Atto to 2XLarge.
 
 The [cookbook](../../cookbooks/tta-latency-accuracy/) reruns the shift sweep, the two zoom recipes and both figures on your hardware. The shift plus zoom recipes, the stage timers, memory and the runtime switches come from the extended version of the same notebook at commit `e0131796`.
@@ -171,7 +185,13 @@ The same number of views can be shifts, zoomed copies or a mix. The two tabs sho
 
 The extended run swept Medium with shift views only, so the Medium zoom cells come from the [ablation cookbook](../../cookbooks/tta-ablation-study/) run with `MODEL_SIZE = "Medium"` on the same GPU model, a second Colab instance with a later install of the branch. That run reproduces the Medium shift cells of the main run: gains +0.94, +1.43 and +1.65 in both, plain 6.8 ms in both, and shift latencies of 9.9, 12.2 and 18.3 ms against 9.8, 11.8 and 17.3 ms, up to 6 percent apart.
 
-Standard errors of the paired gains are 0.05 to 0.18 points. The recipes are `zoom=(0.85, 1.25, 1.5)` for the earlier default, `shift=2, zoom=(1.25, 1.5)` and `shift=4, zoom=(0.85, 1.15, 1.3, 1.5)` for shift + zoom.
+Standard errors of the paired gains are 0.05 to 0.18 points. The recipes are:
+
+- `zoom=(0.85, 1.25, 1.5)` for the earlier default.
+
+- `shift=2, zoom=(1.25, 1.5)` for shift + zoom.
+
+- `shift=4, zoom=(0.85, 1.15, 1.3, 1.5)` for shift + zoom.
 
 - **Zoom beats shift per view.** At the same view count zoom adds about twice the AP of shifts, +4.02 against +2.20 on Nano at four views. A plausible reason is that a zoomed view shows objects at another scale, while a shift only changes where an object falls inside a patch; this was not tested separately. It is why the default recipe is a zoom recipe.
 
@@ -307,10 +327,19 @@ RF-DETR already calls `torch.set_float32_matmul_precision("high")` on import. Co
 ## Conclusions and Suggestions
 
 - **Use TTA when the model size is fixed.** Offline labeling, evaluation, a model already at the largest size, or a case where a score that swings across the threshold is the problem. For a latency-limited service, a larger model gives more AP for the same time.
-- **Start with `TTAConfig()`.** On an L4 it added 5.19 (Nano), 4.26 (Small), 3.65 (Medium) and 2.54 (Large) points over the plain prediction (see [Zoom Range Across Sizes](#zoom-range-across-sizes-on-an-l4)). It costs more than the earlier four-view recipe on Small, Medium and Large; on Nano at one image per call the two took the same time (56.4 against 57.9 ms). For one image per call a call took 3.2 (Nano) to 8.5 (Large) times as long as the plain call on the L4, against 3.3 to 5.5 times for the old default. The earlier recipe `zoom=(0.85, 1.25, 1.5)` added 2.0 to 4.0 points on Nano, Small and Large for 3.0 to 3.9 times the latency of one plain call on the RTX PRO 6000. `TTAConfig(zoom=(1.25,))` is the cheaper step, +1.3 to +2.8 points for 2.1 to 2.3 times the latency of one plain call on the RTX PRO 6000.
+
+- **Start with `TTAConfig()`.** The measured recipes:
+
+    - `TTAConfig()`: on an L4 it added 5.19 (Nano), 4.26 (Small), 3.65 (Medium) and 2.54 (Large) points over the plain prediction (see [Zoom Range Across Sizes](#zoom-range-across-sizes-on-an-l4)). It costs more than the earlier four-view recipe on Small, Medium and Large; on Nano at one image per call the two took the same time (56.4 against 57.9 ms). For one image per call a call took 3.2 (Nano) to 8.5 (Large) times as long as the plain call on the L4, against 3.3 to 5.5 times for the old default.
+    - `zoom=(0.85, 1.25, 1.5)`, the earlier recipe: added 2.0 to 4.0 points on Nano, Small and Large for 3.0 to 3.9 times the latency of one plain call on the RTX PRO 6000.
+    - `TTAConfig(zoom=(1.25,))`: the cheaper step, +1.3 to +2.8 points for 2.1 to 2.3 times the latency of one plain call on the RTX PRO 6000.
+
 - **Measure steadiness at your threshold.** The study reports score spread for detections selected separately by each shift recipe. Measure threshold crossings on matched detections if those crossings affect your use case.
+
 - **Do not go past four views.** Four shift views give about 84 to 93 percent of the eight-view gain, and eight shift + zoom views are worse than four.
+
 - **Re-tune the threshold.** Fused scores are lower than single-view ones. Pick `threshold` with TTA on.
+
 - **Measure on your hardware.** Run the [cookbook](../../cookbooks/tta-latency-accuracy/) with your device, and compare against the next larger model before committing.
 
 ## What Is Not Established

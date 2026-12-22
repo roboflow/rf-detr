@@ -175,7 +175,11 @@ TensorRT INT8 graph is among the fastest on every GPU. FP16 graph is level with 
 
 ## Configurations and Runs
 
-- **Configurations:** PyTorch CUDA graph FP16 is `model.inference()` with fp16 and a captured CUDA graph. TensorRT FP16 and INT8 are static engines from `RFDETR.export(format="tensorrt")`, loaded by `RFDETRInference`, and *graph* replays the same engine as a CUDA graph through the `cuda_graph` runtime option. The INT8 engines are calibrated on 128 train2017 images.
+- **Configurations:**
+
+    - PyTorch CUDA graph FP16 is `model.inference()` with fp16 and a captured CUDA graph.
+    - TensorRT FP16 and INT8 are static engines from `RFDETR.export(format="tensorrt")`, loaded by `RFDETRInference`. The INT8 engines are calibrated on 128 train2017 images.
+    - TensorRT *graph* replays the same engine as a CUDA graph through the `cuda_graph` runtime option.
 
     The TensorRT INT8 engines of Atto, Femto and Pico keep the MLPs of the first six backbone blocks in FP16, and their accuracy at that placement is scored on the [Detection page](../inference/detection.md#pre-trained-checkpoints). The later change that also keeps the fused `qkv` projection of FP16 attention blocks in FP16 is not in these tables and was not scored there.
 

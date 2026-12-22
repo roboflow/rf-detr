@@ -128,7 +128,13 @@ model.export(format="onnx", quantization="int8", calibration_data="calibration_i
 
 `calibration_data` is **required** and must be representative of your deployment domain. Static quantization reads activation ranges from that data; out-of-domain or synthetic images produce a model that loads, runs, and is quietly wrong.
 
-Accepted forms are a directory of images (preprocessed exactly as `predict()` does, capped by `max_images`), a `.npy` file of shape `(N, C, H, W)` already normalized, or an equivalent array. For four-channel models, pass a normalized `(N, 4, H, W)` array or `.npy` file. Directory calibration decodes those images as RGB and cannot supply the fourth channel. A few dozen to a few hundred images from your validation split is the normal choice.
+Accepted forms are:
+
+- a directory of images (preprocessed exactly as `predict()` does, capped by `max_images`)
+- a `.npy` file of shape `(N, C, H, W)` already normalized
+- an equivalent array
+
+For four-channel models, pass a normalized `(N, 4, H, W)` array or `.npy` file. Directory calibration decodes those images as RGB and cannot supply the fourth channel. A few dozen to a few hundred images from your validation split is the normal choice.
 
 Pass `int8_keep_mlp_float=True` to also keep GELU-fed weighted projections in float. This includes the second layer of backbone MLPs and can include projections in segmentation heads. GELU outputs can have outlier channels that determine the 8-bit step for the entire tensor. The option defaults to `False` and requires `quantization="int8"` for ONNX.
 
@@ -191,7 +197,10 @@ Colab x86-64 host, AMD EPYC 7B12 with 4 physical cores (8 logical), Linux 6.6, `
 | CPU EP  | INT8      | static QDQ            | 1     | 245.9 ± 21.5   | 4.1         | 55.7          | 39.1      |
 | CPU EP  | INT8      | static QDQ, MLP float | 1     | 292.7 ± 21.6   | 3.4         | 56.1          | 60.3      |
 
-`static QDQ` is the default INT8 export and `static QDQ, MLP float` is `int8_keep_mlp_float=True`. In this run:
+- `static QDQ` is the default INT8 export.
+- `static QDQ, MLP float` is `int8_keep_mlp_float=True`.
+
+In this run:
 
 - The default INT8 export takes 73% of the fp32 time and costs 0.8 mAP. The precise placement takes 87% of it and costs 0.4 mAP, so on `RFDETRSmall` it gives back half of the accuracy loss for a 19% slower call than the default.
 - The default INT8 export runs at the speed of the [OpenVINO fp32 IR](openvino.md#measured-latency-on-an-x86-cpu) (246.8 ms) on the same host, which keeps the full accuracy.

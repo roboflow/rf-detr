@@ -67,13 +67,23 @@ print(sv.mask_to_polygons(detections.mask[0]))  # polygon outline of the first i
 print(detections.area)  # per-instance pixel area, computed from the masks
 ```
 
-Instances scoring below `threshold` are dropped before their masks are upsampled to the image size, so a higher threshold also means less mask memory and post-processing time. With per-class thresholds (a `ClassThresholds`, see [Set a confidence threshold for each class](detection.md#set-a-confidence-threshold-for-each-class)), the lowest of them sets only the mask pre-filter cut-off before upsampling; each instance is then filtered by its own class's threshold. Use `sv.MaskAnnotator` to draw filled masks, `sv.PolygonAnnotator` to draw outlines only, or `sv.BoxAnnotator` to overlay the boxes as well.
+Instances scoring below `threshold` are dropped before their masks are upsampled to the image size, so a higher threshold also means less mask memory and post-processing time. With per-class thresholds (a `ClassThresholds`, see [Set a confidence threshold for each class](detection.md#set-a-confidence-threshold-for-each-class)), the lowest of them sets only the mask pre-filter cut-off before upsampling; each instance is then filtered by its own class's threshold.
+
+Pick an annotator for what you want to draw:
+
+- `sv.MaskAnnotator` draws filled masks.
+- `sv.PolygonAnnotator` draws outlines only.
+- `sv.BoxAnnotator` overlays the boxes as well.
 
 ### Preprocessing and inference backends
 
-`predict()` resizes without antialiasing by default (`antialias=False`), which matches checkpoints trained with the default CPU augmentation backend when `rfdetr[augment]` is installed (Albumentations). Pass `antialias=True` for checkpoints trained with torchvision resizing: the Kornia/GPU augmentation backend, the CPU backend without `rfdetr[augment]`, or older RF-DETR releases. Antialiasing costs a little extra preprocessing time per image.
+`predict()` resizes without antialiasing by default (`antialias=False`), which matches checkpoints trained with the default CPU augmentation backend when `rfdetr[augment]` is installed (Albumentations). Antialiasing costs a little extra preprocessing time per image.
 
-`RFDETRInference` uses the artifact metadata's `resize_antialias` by default for exported models; pass an explicit `antialias=True` or `antialias=False` to override it. The lower-level `rfdetr.export` runtime preprocessing helpers always resize without antialiasing.
+| Case                                                                                                                                                     | Antialiasing                                                                                                           |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Checkpoints trained with torchvision resizing: the Kornia/GPU augmentation backend, the CPU backend without `rfdetr[augment]`, or older RF-DETR releases | Pass `antialias=True`.                                                                                                 |
+| `RFDETRInference` with exported models                                                                                                                   | Uses the artifact metadata's `resize_antialias` by default; pass `antialias=True` or `antialias=False` to override it. |
+| The lower-level `rfdetr.export` runtime preprocessing helpers                                                                                            | Always resize without antialiasing.                                                                                    |
 
 For repeated inference with the `rfdetr` package on CUDA, a fixed batch size, and a fixed resolution, the direct CUDA Graph backend records the TorchScript forward once and replays it.
 
@@ -107,7 +117,12 @@ detections = predictor.predict("image.jpg")
 
     `RFDETRInference(model).predict()` reads video files, video URLs, webcams, RTSP streams, and YouTube directly and can yield results lazily with `stream=True`. See [Videos and Streams](videos-and-streams.md). The example below keeps full control of decoding and display with OpenCV.
 
-This example uses OpenCV for decoding and display. Replace `<SOURCE_VIDEO_PATH>` with your video. For a webcam, pass the camera index to `cv2.VideoCapture` instead, usually `0` for the default camera. For an RTSP stream, pass its URL, for example `"rtsp://<HOST>/<PATH>"`. The rest of the loop does not change. OpenCV is not part of the core install: the `stream` extra (`pip install "rfdetr[stream]"`) brings `opencv-python-headless`, which has no window support: `cv2.imshow` raises `cv2.error` there. To see the window, install a GUI build of OpenCV (`opencv-python`) in an environment without the headless build, or replace the `cv2.imshow` and `cv2.waitKey` lines with `cv2.imwrite` or a `cv2.VideoWriter` that saves the frames.
+This example uses OpenCV for decoding and display. Replace `<SOURCE_VIDEO_PATH>` with your video. For other sources, change what you pass to `cv2.VideoCapture`:
+
+- For a webcam, pass the camera index instead, usually `0` for the default camera.
+- For an RTSP stream, pass its URL, for example `"rtsp://<HOST>/<PATH>"`.
+
+The rest of the loop does not change. OpenCV is not part of the core install: the `stream` extra (`pip install "rfdetr[stream]"`) brings `opencv-python-headless`, which has no window support: `cv2.imshow` raises `cv2.error` there. To see the window, install a GUI build of OpenCV (`opencv-python`) in an environment without the headless build, or replace the `cv2.imshow` and `cv2.waitKey` lines with `cv2.imwrite` or a `cv2.VideoWriter` that saves the frames.
 
 ```python
 import cv2

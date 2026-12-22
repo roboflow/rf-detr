@@ -57,7 +57,12 @@ What each format supports, as declared by its exporter. Parameters a format does
 | `coreml`     | `rfdetr[coreml]`     | no                         | yes            | yes          |
 | `coreai`     | `rfdetr[coreai]`     | no                         | yes            | yes          |
 
-For ExecuTorch with `backend="tensorrt"`, install `rfdetr[executorch-tensorrt]` on Linux with Python 3.11 to 3.14. For other ExecuTorch backends, install `rfdetr[executorch]`. The two extras need separate environments.
+For ExecuTorch, the extra depends on the backend:
+
+- `backend="tensorrt"`: install `rfdetr[executorch-tensorrt]` on Linux with Python 3.11 to 3.14.
+- Other ExecuTorch backends: install `rfdetr[executorch]`.
+
+The two extras need separate environments.
 
 For a format with a fixed batch, export one artifact per batch size.
 

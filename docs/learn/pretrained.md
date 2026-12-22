@@ -44,7 +44,11 @@ sv.plot_image(annotated_image)
 
 An extensionless HTTP URL is treated as an image URL.
 
-One image returns one `sv.Detections` or `sv.KeyPoints` object. An iterable of images, such as a list, tuple, or generator, returns a list of results from one batched forward pass. A BCHW tensor returns one result per image.
+What `predict()` returns depends on the input:
+
+- One image returns one `sv.Detections` or `sv.KeyPoints` object.
+- An iterable of images, such as a list, tuple, or generator, returns a list of results from one batched forward pass.
+- A BCHW tensor returns one result per image.
 
 ## Run on videos and streams
 
@@ -67,7 +71,10 @@ Video, camera, and network stream sources need `pip install "rfdetr[stream]"`. S
 
 ## Include source images
 
-`include_source_image=True` by default. For `sv.Detections`, the source image is stored in metadata. For `sv.KeyPoints`, it is stored in each object's data.
+`include_source_image=True` by default. Where the source image is stored depends on the result type:
+
+- `sv.Detections` stores it in metadata.
+- `sv.KeyPoints` stores it in each object's data.
 
 RF-DETR copies source images for result storage. It converts them to `uint8` RGB arrays. Set `include_source_image=False` to omit source images.
 

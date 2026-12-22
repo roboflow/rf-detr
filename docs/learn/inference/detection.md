@@ -8,9 +8,10 @@ RF-DETR is a real-time transformer architecture for object detection, built on a
 
 ## Pre-trained Checkpoints
 
-RF-DETR offers model sizes from Atto to 2XLarge, allowing trade-offs between accuracy, latency, and parameter count. Nano to Large are licensed under Apache 2.0, so they're commercially usable out of the box: you can ship them in closed-source, commercial products, including self-hosted deployments, without paying a license fee or open-sourcing your code.
+RF-DETR offers model sizes from Atto to 2XLarge, allowing trade-offs between accuracy, latency, and parameter count.
 
-Atto, Femto, Pico, XLarge and 2XLarge (marked with △) are provided by the [`rfdetr_plus`](https://github.com/roboflow/rf-detr_plus) extension (`pip install "rfdetr[plus]" "rfdetr_plus>=1.2.0"`) under the [Roboflow Platform Model License (PML 1.0)](https://github.com/roboflow/rf-detr_plus/blob/main/LICENSE): commercial use is included when you deploy on Roboflow, and commercial self-hosting requires the Enterprise add-on.
+- **Nano to Large** are licensed under Apache 2.0, so they're commercially usable out of the box: you can ship them in closed-source, commercial products, including self-hosted deployments, without paying a license fee or open-sourcing your code.
+- **Atto, Femto, Pico, XLarge and 2XLarge** (marked with △) are provided by the [`rfdetr_plus`](https://github.com/roboflow/rf-detr_plus) extension (`pip install "rfdetr[plus]" "rfdetr_plus>=1.2.0"`) under the [Roboflow Platform Model License (PML 1.0)](https://github.com/roboflow/rf-detr_plus/blob/main/LICENSE): commercial use is included when you deploy on Roboflow, and commercial self-hosting requires the Enterprise add-on.
 
 <!-- COPIES: the three AP columns come from the results table of docs/cookbooks/coco-accuracy.ipynb (one run, provenance in the note below); params and resolution repeat the Detection table of docs/learn/benchmarks.md. -->
 
@@ -64,9 +65,15 @@ annotated_image = sv.LabelAnnotator().annotate(annotated_image, detections, labe
 
     COCO uses sparse category IDs (1–90, with gaps) for its 80 classes. `detections.data["class_name"]` resolves names for both COCO and fine-tuned models.
 
-`predict()` resizes without antialiasing by default (`antialias=False`), which matches checkpoints trained with the default CPU augmentation backend when `rfdetr[augment]` is installed (Albumentations). Pass `antialias=True` for checkpoints trained with torchvision resizing: the Kornia/GPU augmentation backend, the CPU backend without `rfdetr[augment]`, or older RF-DETR releases. Antialiasing costs a little extra preprocessing time per image.
+`predict()` resizes without antialiasing by default (`antialias=False`), which matches checkpoints trained with the default CPU augmentation backend when `rfdetr[augment]` is installed (Albumentations). Antialiasing costs a little extra preprocessing time per image.
 
-`RFDETRInference` uses the artifact metadata's `resize_antialias` by default for exported models; pass an explicit `antialias=True` or `antialias=False` to override it. The lower-level `rfdetr.export` runtime preprocessing helpers always resize without antialiasing. On MPS with PyTorch older than 2.7, `antialias=True` resizes on the CPU because MPS has no antialiased resize kernel there.
+| Case                                                                                                                                                     | Antialiasing                                                                                                           |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Checkpoints trained with torchvision resizing: the Kornia/GPU augmentation backend, the CPU backend without `rfdetr[augment]`, or older RF-DETR releases | Pass `antialias=True`.                                                                                                 |
+| `RFDETRInference` with exported models                                                                                                                   | Uses the artifact metadata's `resize_antialias` by default; pass `antialias=True` or `antialias=False` to override it. |
+| The lower-level `rfdetr.export` runtime preprocessing helpers                                                                                            | Always resize without antialiasing.                                                                                    |
+
+On MPS with PyTorch older than 2.7, `antialias=True` resizes on the CPU because MPS has no antialiased resize kernel there.
 
 For repeated inference with the `rfdetr` package on CUDA, a fixed batch size, and a fixed resolution, the direct CUDA Graph backend records the TorchScript forward once and replays it. Capture allocates a graph-private memory pool holding the captured forward's intermediates plus the static input/output buffers; it persists for the graph's lifetime and scales with batch size, resolution and model, so this backend uses more device memory than the TorchScript backend.
 
@@ -150,7 +157,12 @@ On RF-DETR-N fine-tuned on the `deeppcb` dataset of RF100-VL, moving each test i
 
     `RFDETRInference(model).predict()` reads video files, video URLs, webcams, RTSP streams, and YouTube directly and can yield results lazily with `stream=True`. See [Videos and Streams](videos-and-streams.md). The example below keeps full control of decoding and display with OpenCV.
 
-This example uses OpenCV for decoding and display. Replace `<SOURCE_VIDEO_PATH>` with your video. For a webcam, pass the camera index to `cv2.VideoCapture` instead, usually `0` for the default camera. For an RTSP stream, pass its URL, for example `"rtsp://<HOST>/<PATH>"`. The rest of the loop does not change. OpenCV is not part of the core install: the `stream` extra (`pip install "rfdetr[stream]"`) brings `opencv-python-headless`, which has no window support: `cv2.imshow` raises `cv2.error` there. To see the window, install a GUI build of OpenCV (`opencv-python`) in an environment without the headless build, or replace the `cv2.imshow` and `cv2.waitKey` lines with `cv2.imwrite` or a `cv2.VideoWriter` that saves the frames.
+This example uses OpenCV for decoding and display. Replace `<SOURCE_VIDEO_PATH>` with your video. For other sources, change what you pass to `cv2.VideoCapture`:
+
+- For a webcam, pass the camera index instead, usually `0` for the default camera.
+- For an RTSP stream, pass its URL, for example `"rtsp://<HOST>/<PATH>"`.
+
+The rest of the loop does not change. OpenCV is not part of the core install: the `stream` extra (`pip install "rfdetr[stream]"`) brings `opencv-python-headless`, which has no window support: `cv2.imshow` raises `cv2.error` there. To see the window, install a GUI build of OpenCV (`opencv-python`) in an environment without the headless build, or replace the `cv2.imshow` and `cv2.waitKey` lines with `cv2.imwrite` or a `cv2.VideoWriter` that saves the frames.
 
 ```python
 import cv2

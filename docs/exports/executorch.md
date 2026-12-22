@@ -109,7 +109,11 @@ The `soc` parameter is required for QNN and must be a `QcomChipset` name matchin
 
 The `"tensorrt"` backend targets NVIDIA GPUs. Torch-TensorRT builds a TensorRT engine from the `torch.export` graph and stores it in the `.pte`, so there is no ONNX step. For the models we checked (detection Nano to Large, segmentation Nano and the keypoint preview model), TensorRT converts every operator, so the program runs as one TensorRT engine. It takes and returns CPU tensors, like the other backends.
 
-It needs its own extra, on Linux with Python 3.11 to 3.14. It is validated on Linux x86-64; aarch64 is untested. On aarch64 it needs glibc 2.39 or newer, because the Torch-TensorRT 2.15 wheels for that architecture are built for `manylinux_2_39`. It needs an NVIDIA Ampere or newer GPU (compute capability 8.0 or higher): TensorRT 11.4, which Torch-TensorRT 2.15 installs, builds attention with a layer that older GPUs such as the Tesla T4 reject, so `export()` refuses such a GPU before it runs the model.
+It needs its own extra, on Linux with Python 3.11 to 3.14.
+
+- It is validated on Linux x86-64; aarch64 is untested.
+- On aarch64 it needs glibc 2.39 or newer, because the Torch-TensorRT 2.15 wheels for that architecture are built for `manylinux_2_39`.
+- It needs an NVIDIA Ampere or newer GPU (compute capability 8.0 or higher): TensorRT 11.4, which Torch-TensorRT 2.15 installs, builds attention with a layer that older GPUs such as the Tesla T4 reject, so `export()` refuses such a GPU before it runs the model.
 
 The extra installs Torch-TensorRT and the ExecuTorch release it was built with, which is newer than the one `rfdetr[executorch]` pins, so the two extras cannot share an environment. Use this environment for `backend="tensorrt"`; the other backends are tested with `rfdetr[executorch]`.
 
@@ -127,7 +131,12 @@ model = RFDETRSmall()
 model.export(format="executorch", backend="tensorrt")
 ```
 
-This produces `output/rfdetr-small_tensorrt.pte`. [`RFDETRInference`](#predict-with-rfdetrinference) loads it on the current CUDA device: pass `device="auto"` or `device="cuda"`, or `device="cuda:N"` only when `N` is the current CUDA device (any other index is refused, because the delegate takes no device argument). To run on another GPU, restrict the visible GPUs with `CUDA_VISIBLE_DEVICES` before starting Python. To use the ExecuTorch runtime directly, import the TensorRT delegate first, because it ships outside the `executorch` wheel:
+This produces `output/rfdetr-small_tensorrt.pte`. [`RFDETRInference`](#predict-with-rfdetrinference) loads it on the current CUDA device. Pass one of:
+
+- `device="auto"` or `device="cuda"`.
+- `device="cuda:N"`, only when `N` is the current CUDA device (any other index is refused, because the delegate takes no device argument).
+
+To run on another GPU, restrict the visible GPUs with `CUDA_VISIBLE_DEVICES` before starting Python. To use the ExecuTorch runtime directly, import the TensorRT delegate first, because it ships outside the `executorch` wheel:
 
 ```python
 import torch_tensorrt_executorch_runtime  # registers the TensorRT delegate
@@ -179,7 +188,16 @@ This loads the `.pte` with ExecuTorch and returns the shared Supervision result 
 
 !!! warning "torch/executorch ABI compatibility"
 
-    Loading a `.pte` via `executorch.runtime` (below) requires a `torch` version whose ABI matches the `executorch` wheel you installed — `.pte` **export** itself does not need `executorch.runtime` and is unaffected. Each `executorch` release is compiled against one `torch` minor release: 1.3 against `torch` 2.12, 1.4 against 2.13, 1.5 against 2.14 and 1.6 against 2.15. `pip install "rfdetr[executorch]"` allows `executorch` 1.5 with `torch` 2.14 or 2.15, and RF-DETR validated 1.5.1 with both, so you do not need to downgrade from 2.15.
+    Loading a `.pte` via `executorch.runtime` (below) requires a `torch` version whose ABI matches the `executorch` wheel you installed — `.pte` **export** itself does not need `executorch.runtime` and is unaffected. Each `executorch` release is compiled against one `torch` minor release:
+
+    | `executorch` | `torch` it is compiled against |
+    | ------------ | ------------------------------ |
+    | 1.3          | 2.12                           |
+    | 1.4          | 2.13                           |
+    | 1.5          | 2.14                           |
+    | 1.6          | 2.15                           |
+
+    `pip install "rfdetr[executorch]"` allows `executorch` 1.5 with `torch` 2.14 or 2.15, and RF-DETR validated 1.5.1 with both, so you do not need to downgrade from 2.15.
 
     Outside those two versions, a `torch` release newer than the wheel was built for can break `executorch.runtime` with an `undefined symbol` / `dlopen` error at import time, and `executorch` 1.5 next to `torch` 2.12 imports cleanly and then fails every `execute` call with `tensor does not have a device`. In both cases install the matching `torch`, for example `pip install "torch>=2.14,<2.16"` for `executorch` 1.5.
 

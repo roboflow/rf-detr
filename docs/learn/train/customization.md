@@ -73,7 +73,10 @@ module = RFDETRModelModule(model_config, train_config)
 | `configure_optimizers`     | Builds the configured optimizer, preserves layer-wise LR decay, applies optional parameter-group kwargs, and attaches the configured LR scheduler (managed preset, import path, or callable).                                   |
 | `on_load_checkpoint`       | Auto-converts legacy `.pth` checkpoints to PTL format.                                                                                                                                                                          |
 
-`transfer_batch_to_device` also prepares the batch. With the default `TrainConfig.pack_targets=True`, it materializes `PackedTargets` into a plain per-sample dict list. With `TrainConfig.uint8_transfer=True` it also converts uint8 images to float32, normalizes them and refills the padding with zeros (the Kornia path only scales them here and normalizes later), so an `RFDETRDataModule` subclass that overrides it must call `super()`.
+`transfer_batch_to_device` also prepares the batch:
+
+- `TrainConfig.pack_targets=True` (default): it materializes `PackedTargets` into a plain per-sample dict list.
+- `TrainConfig.uint8_transfer=True`: it also converts uint8 images to float32, normalizes them and refills the padding with zeros (the Kornia path only scales them here and normalizes later), so an `RFDETRDataModule` subclass that overrides it must call `super()`.
 
 ### Accessing the underlying model
 
@@ -166,7 +169,12 @@ datamodule = RFDETRDataModule(model_config, train_config)
 | `"validate"` | `val` only                                 |
 | `"test"`     | `test` or `val`, depending on the dataset. |
 
-Plain COCO and Objects365 use `val` for testing. YOLO falls back to `val` if it cannot resolve the test split, and WebDataset does the same if the test shard index is missing. Roboflow COCO exports require `test/_annotations.coco.json`.
+What `"test"` uses depends on the dataset format:
+
+- Plain COCO and Objects365 use `val` for testing.
+- YOLO falls back to `val` if it cannot resolve the test split.
+- WebDataset falls back to `val` if the test shard index is missing.
+- Roboflow COCO exports require `test/_annotations.coco.json`.
 
 The `setup(stage)` method is lazy — each split is built at most once, even if called multiple times.
 
@@ -213,9 +221,17 @@ class MultiSourceDataModule(RFDETRDataModule):
 
 Overriding `build_train_sampler` instead of `train_dataloader` keeps the base `DataLoader` construction — `num_workers`, `pin_memory`, `persistent_workers`, `prefetch_factor`, `collate_fn`, and per-worker augmentation-stream seeding all still apply; only the batching strategy changes.
 
-A source that runs out of samples part-way through an epoch is reshuffled and reused, which is what keeps the ratio exact. By default, the largest source sets the epoch length. Pass `epoch_length="smallest"` to aim for one pass over the smallest source.
+A source that runs out of samples part-way through an epoch is reshuffled and reused, which is what keeps the ratio exact. The epoch length depends on `epoch_length`:
 
-The sampler drops the remainder by default (`drop_last=True`). Even with `drop_last=False`, rounding down to equal batch counts across DDP ranks and multiples of `batch_multiple` can leave samples unused. If the source cannot fill one batch per rank, the sampler warns and may repeat samples.
+- By default, the largest source sets the epoch length.
+- `epoch_length="smallest"` aims for one pass over the smallest source.
+
+The remainder depends on `drop_last`:
+
+- `drop_last=True` (default): the sampler drops the remainder.
+- `drop_last=False`: rounding down to equal batch counts across DDP ranks and multiples of `batch_multiple` can still leave samples unused.
+
+If the source cannot fill one batch per rank, the sampler warns and may repeat samples.
 
 !!! warning "Set `use_distributed_sampler=False` under DDP"
 

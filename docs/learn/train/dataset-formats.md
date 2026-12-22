@@ -23,9 +23,15 @@ COCO takes precedence when both formats are present. If neither format is detect
 
     Phones and many cameras store a photo's pixels in sensor order and record how the camera was held in an EXIF orientation tag. Image viewers and labeling tools show the photo turned by that tag, so that is where labels are drawn.
 
-    RF-DETR turns photos upright during training and validation and when you pass a file path or URL to `predict()`. For a PIL image, `predict()` keeps the supplied pixel order, so call `PIL.ImageOps.exif_transpose` first.
+    - RF-DETR turns photos upright during training and validation and when you pass a file path or URL to `predict()`.
+    - For a PIL image, `predict()` keeps the supplied pixel order, so call `PIL.ImageOps.exif_transpose` first.
 
-    Like that function, RF-DETR also reads the orientation from two other places: `tiff:Orientation` in the file's XMP metadata, when the EXIF block records none, and a PNG's `Raw profile type exif` text chunk, when the file has no EXIF block. OpenCV's `imread` reads only the EXIF block and shows such a file as stored, so check how your labeling tool shows one before training on it.
+    Like that function, RF-DETR also reads the orientation from two other places:
+
+    - `tiff:Orientation` in the file's XMP metadata, when the EXIF block records none.
+    - A PNG's `Raw profile type exif` text chunk, when the file has no EXIF block.
+
+    OpenCV's `imread` reads only the EXIF block and shows such a file as stored, so check how your labeling tool shows one before training on it.
 
     In a PNG, metadata stored after the pixel data counts only as an `eXIf` chunk: an XMP packet or `Raw profile type exif` chunk placed there is ignored, and an orientation found before the pixel data wins over a different one in a later `eXIf` chunk, unlike `PIL.ImageOps.exif_transpose`. Files with no orientation in any of these places are read as stored.
 
@@ -365,7 +371,8 @@ kpt_names:
     - right_eye
 ```
 
-`kpt_names` is optional. When omitted, RF-DETR creates placeholder names such as `keypoint_0`. `flip_idx` is an Ultralytics-style length-`K` permutation used to infer RF-DETR's flat `keypoint_flip_pairs` for horizontal-flip augmentation.
+- `kpt_names` is optional. When omitted, RF-DETR creates placeholder names such as `keypoint_0`.
+- `flip_idx` is an Ultralytics-style length-`K` permutation used to infer RF-DETR's flat `keypoint_flip_pairs` for horizontal-flip augmentation.
 
 Each pose label row contains a bounding box followed by keypoints:
 
@@ -379,7 +386,10 @@ For `kpt_shape: [K, 2]`, omit the visibility value:
 <class_id> <x_center> <y_center> <width> <height> <px1> <py1> ... <pxK> <pyK>
 ```
 
-All box and keypoint coordinates are normalized to `[0, 1]`. RF-DETR converts keypoints to COCO-style `(x, y, visibility)` tensors internally. For `[K, 3]`, the visibility values are preserved. For `[K, 2]`, visibility is synthesized: nonzero points are marked visible (`2`) and `(0, 0)` points are marked absent (`0`).
+All box and keypoint coordinates are normalized to `[0, 1]`. RF-DETR converts keypoints to COCO-style `(x, y, visibility)` tensors internally. Visibility depends on the `kpt_shape` dimensions:
+
+- `[K, 3]`: the visibility values are preserved.
+- `[K, 2]`: visibility is synthesized: nonzero points are marked visible (`2`) and `(0, 0)` points are marked absent (`0`).
 
 Use the YOLO schema helper when you want to configure a model explicitly:
 
@@ -427,7 +437,10 @@ This is an alternative input path, not a replacement — `coco`, `roboflow` and 
 
 ### What it does change, everywhere
 
-Building the dataset stops parsing the split's annotation file. `dataset_file="coco"` loads `instances_train2017.json` into a `pycocotools` index before the first batch; the streaming path reads a small JSON listing shards, sample count and categories, and takes each image's annotations from the shard next to its pixels.
+Building the dataset stops parsing the split's annotation file:
+
+- `dataset_file="coco"` loads `instances_train2017.json` into a `pycocotools` index before the first batch.
+- The streaming path reads a small JSON listing shards, sample count and categories, and takes each image's annotations from the shard next to its pixels.
 
 On full COCO 2017 that is a median 19.9 s and 2,810 MB of resident memory before the first batch, against 0.012 s and 0.9 MB (three cold runs per arm; the spread is under 0.13 s and RSS is identical to the tenth of a MB). Both are per process, so per rank under DDP.
 
@@ -487,7 +500,10 @@ model.train(
 
 Install the reader and the training dependencies with `pip install "rfdetr[train,data]"`; `rfdetr[data]` alone has no training loop.
 
-`num_classes` auto-detects from `train-index.json` when not set on the model, the same as the other formats — under `raw`, that is the **highest `id` in `categories`, plus one** (COCO's own ids run 1-90 with gaps for its 80 categories, so `len(categories)` undercounts it — the same `max_obj_id + 1` convention `dataset_file="coco"` uses); under `remap`, it is simply the number of categories left after grouping nodes are dropped.
+`num_classes` auto-detects from `train-index.json` when not set on the model, the same as the other formats:
+
+- `raw`: that is the **highest `id` in `categories`, plus one** (COCO's own ids run 1-90 with gaps for its 80 categories, so `len(categories)` undercounts it — the same `max_obj_id + 1` convention `dataset_file="coco"` uses).
+- `remap`: it is simply the number of categories left after grouping nodes are dropped.
 
 Class *names* are read from the same index, indexed by the same labels the loader emits, so checkpoints and `predict()` label output are unaffected. Pass `num_classes` explicitly to override auto-detection, e.g. to keep a pretrained head's width.
 
@@ -551,9 +567,14 @@ Other channel counts are not supported by the dataset loaders and are refused wh
 
 Unsigned 16-bit grayscale images in Pillow modes `I;16`, `I;16L`, and `I;16B`, including 16-bit grayscale PNGs, are reduced to 8 bits by integer division by 257 before grayscale or RGB conversion. Single-channel datasets still reject 32-bit integer (`I`) and floating-point (`F`) images.
 
-An RGB checkpoint initializes the fourth channel from the pretrained RGB filters. A four-channel checkpoint restores the saved filters and requires `num_channels=4`. Training and `predict()` normalize the fourth channel with the red mean and standard deviation.
+An RGB checkpoint initializes the fourth channel from the pretrained RGB filters. A four-channel checkpoint restores the saved filters and requires `num_channels=4`.
 
-With `freeze_encoder=True` or `backbone_lora=True`, RF-DETR freezes the patch embedding and warns that its filters will not be trained. The fourth-channel filters keep their RGB-derived or saved values. Without either option, layer-wise decay gives the patch embedding the lowest learning rate, about 2% of `lr_encoder` with the default `lr_vit_layer_decay=0.8` and `lr_component_decay=0.7`.
+Training and `predict()` normalize the fourth channel with the red mean and standard deviation.
+
+Whether those filters train depends on the encoder settings:
+
+- `freeze_encoder=True` or `backbone_lora=True`: RF-DETR freezes the patch embedding and warns that its filters will not be trained. The fourth-channel filters keep their RGB-derived or saved values.
+- Without either option, layer-wise decay gives the patch embedding the lowest learning rate, about 2% of `lr_encoder` with the default `lr_vit_layer_decay=0.8` and `lr_component_decay=0.7`.
 
 Color augmentations that need RGB input, such as `HueSaturationValue`, `ColorJitter` and `ToGray`, do not accept four-channel images. Geometric augmentations work. Pixel augmentations that accept any channel count, such as `RandomBrightnessContrast`, change the fourth channel as well. An Albumentations transform that changes the channel count now raises an error instead of silently continuing. `predict()` reads image files and PIL images for the same three channel counts, and a four-channel model refuses an image without a fourth channel there too. Video, camera and screen sources supply RGB frames only, so pass four-channel frames as arrays or tensors.
 

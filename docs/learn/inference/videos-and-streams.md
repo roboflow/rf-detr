@@ -148,17 +148,31 @@ results = predictor.predict(Path("images"), threshold=0.5)
 results = predictor.predict("images/*.jpg", threshold=0.5)
 ```
 
-Text manifests list one source per line. CSV manifests list one source per cell; when the first row has a `source` or `path` cell, that row is a header and only its column is read. Manifests can contain images, videos, and live sources. Relative paths are resolved from the manifest directory.
+Manifests can contain images, videos, and live sources. Relative paths are resolved from the manifest directory.
 
-A `.streams` file lists cameras, network streams, and local video files for concurrent reading. Each result batch follows the source order in that file. The stream stops when a source with a known frame count ends. Screen capture is not supported inside a `.streams` file.
+| Manifest   | Contents                                                                                                                 |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Text       | One source per line.                                                                                                     |
+| CSV        | One source per cell; when the first row has a `source` or `path` cell, that row is a header and only its column is read. |
+| `.streams` | Cameras, network streams, and local video files for concurrent reading.                                                  |
+
+In a `.streams` file, each result batch follows the source order in that file. The stream stops when a source with a known frame count ends. Screen capture is not supported inside a `.streams` file.
 
 ## Eager lists and lazy streams
 
-Directories, globs, manifests, and video files return a flat list by default (`stream=False`). Use `stream=True` to get the results one at a time from a generator instead of a list. Each item of the generator is a `sv.Detections` or `sv.KeyPoints` result for one image or video frame.
+Directories, globs, manifests, and video files can return their results in two ways:
+
+- `stream=False` (the default) returns a flat list.
+- `stream=True` gives the results one at a time from a generator instead of a list.
+
+Each item of the generator is a `sv.Detections` or `sv.KeyPoints` result for one image or video frame.
 
 The flat list keeps every result in memory. With the default `include_source_image=True`, each result also holds its full RGB source image, so one minute of 1080p video at 30 fps keeps about 11 GB. RF-DETR warns before a video, directory, or glob whose estimated source images exceed 1 GiB. It estimates a video from its reported frame count and frame size, and a directory or glob from its image count and the size of its first image.
 
-Use `stream=True` to keep memory use bounded. `include_source_image=False` only drops the source image from each result; the list still holds every result, including each instance mask of a segmentation model, so it shrinks the list but does not bound it. A scalar still image returns one result. With `stream=False`, a list or tuple of images forms one batch unless you pass `batch`.
+- `stream=True` keeps memory use bounded.
+- `include_source_image=False` only drops the source image from each result; the list still holds every result, including each instance mask of a segmentation model, so it shrinks the list but does not bound it.
+
+A scalar still image returns one result. With `stream=False`, a list or tuple of images forms one batch unless you pass `batch`.
 
 Live sources also run with `stream=False`. This call stores every result in memory and warns after source resolution identifies a live input. This includes live sources inside text and CSV manifests. Recorded YouTube videos are finite and do not trigger this warning. Use `stream=True` to keep memory use bounded.
 
@@ -191,11 +205,27 @@ Set `vid_stride` to capture every Nth frame for prediction. It defaults to `1`. 
 
 ## Live capture behavior
 
-Pass an integer webcam index, a numeric camera index as text, or an explicit live stream URL as the source. RF-DETR treats RTSP, RTSPS, RTMP, TCP, UDP, and SRT URLs as live streams. When the installed OpenCV cannot open the URL, for example because it lacks support for the protocol, RF-DETR raises `ValueError: Could not open the video source.` For HTTP URLs, use `.m3u8`, `.mjpg`, or `.mjpeg` to identify a live stream. An extensionless HTTP URL is treated as an image by default. Put an extensionless live HTTP URL in a `.streams` file.
+Pass an integer webcam index, a numeric camera index as text, or an explicit live stream URL as the source. RF-DETR reads the URL according to its scheme or suffix:
 
-Capture keeps the first frame. By default, it replaces pending frames with the latest frame. This policy can skip frames when prediction is slower than capture. Set `stream_buffer=True` to queue up to 30 pending frames per source.
+| URL                                         | How it is read                                                                |
+| ------------------------------------------- | ----------------------------------------------------------------------------- |
+| RTSP, RTSPS, RTMP, TCP, UDP, and SRT        | Live stream.                                                                  |
+| HTTP URL with `.m3u8`, `.mjpg`, or `.mjpeg` | Live stream.                                                                  |
+| Extensionless HTTP URL                      | An image by default. Put an extensionless live HTTP URL in a `.streams` file. |
 
-If a read of a stream of unknown length fails, RF-DETR reopens it after a short delay and raises an error after the third consecutive failed reconnect; a good frame resets the count. A source with a known frame count is finite and stops at its first failed read. Finite videos in `.streams` always use the bounded buffer, even with `stream_buffer=False`, so prediction speed does not discard frames.
+When the installed OpenCV cannot open the URL, for example because it lacks support for the protocol, RF-DETR raises `ValueError: Could not open the video source.`
+
+Capture keeps the first frame. `stream_buffer` sets what happens to the frames that wait after it:
+
+- `stream_buffer=False` (the default) replaces pending frames with the latest frame. This policy can skip frames when prediction is slower than capture.
+
+- `stream_buffer=True` queues up to 30 pending frames per source.
+
+- If a read of a stream of unknown length fails, RF-DETR reopens it after a short delay and raises an error after the third consecutive failed reconnect; a good frame resets the count.
+
+- A source with a known frame count is finite and stops at its first failed read.
+
+- Finite videos in `.streams` always use the bounded buffer, even with `stream_buffer=False`, so prediction speed does not discard frames.
 
 ![When prediction is slower than capture, the default keeps only the latest pending frame and skips the ones before it, while stream_buffer=True queues up to 30 pending frames per source.](../../assets/live-buffer.svg){ loading=lazy }
 

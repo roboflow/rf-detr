@@ -90,7 +90,12 @@ RF-DETR supports training on datasets in both **COCO** and **YOLO** formats. The
     )
     ```
 
-Different models, tasks, resolutions, and GPUs have different memory requirements. On CUDA, the portable starting point is `batch_size="auto"`: the probe sizes the physical batch for the current training setup and recommends accumulation toward its configured target. CPU and MPS training require a concrete integer batch size; if hardware memory limits that physical batch, increase `grad_accum_steps` to recover a nominal effective-batch target. The product is not an optimization-equivalence guarantee: accumulation changes forward/backward microbatch cadence, and a larger physical batch can have different throughput and optimization behavior.
+Different models, tasks, resolutions, and GPUs have different memory requirements.
+
+- `batch_size="auto"`: the portable starting point on CUDA. The probe sizes the physical batch for the current training setup and recommends accumulation toward its configured target.
+- A concrete integer batch size: CPU and MPS training require it. If hardware memory limits that physical batch, increase `grad_accum_steps` to recover a nominal effective-batch target.
+
+The product is not an optimization-equivalence guarantee: accumulation changes forward/backward microbatch cadence, and a larger physical batch can have different throughput and optimization behavior.
 
 Each model class downloads its COCO-pretrained checkpoint automatically when instantiated. To get started quickly with training an object detection model, please refer to our fine-tuning Google Colab [notebook](https://colab.research.google.com/github/roboflow-ai/notebooks/blob/main/notebooks/how-to-finetune-rf-detr-on-detection-dataset.ipynb).
 
@@ -98,7 +103,10 @@ Each model class downloads its COCO-pretrained checkpoint automatically when ins
 
 The pretrained keypoint preview checkpoint predicts 17 COCO person keypoints. Fine-tuned keypoint preview models can use the keypoint schema from your own COCO or YOLO pose dataset, so the output keypoint count is not limited to 17.
 
-Use COCO keypoint JSON or Ultralytics YOLO pose labels for custom keypoint training. Roboflow COCO exports are supported when split annotations are named `train/_annotations.coco.json`, `valid/_annotations.coco.json`, and optionally `test/_annotations.coco.json`. YOLO pose datasets use the existing RF-DETR YOLO directory layout with `data.yaml`, `train/images`, `train/labels`, `valid/images`, and `valid/labels`.
+Use COCO keypoint JSON or Ultralytics YOLO pose labels for custom keypoint training:
+
+- Roboflow COCO exports are supported when split annotations are named `train/_annotations.coco.json`, `valid/_annotations.coco.json`, and optionally `test/_annotations.coco.json`.
+- YOLO pose datasets use the existing RF-DETR YOLO directory layout with `data.yaml`, `train/images`, `train/labels`, `valid/images`, and `valid/labels`.
 
 If you keep the 17 COCO person keypoints and add other classes with keypoints, give the person class the lowest category ID among classes with keypoints. RF-DETR matches these classes in order. If the keypoint counts don't match, it logs a warning and keeps the original class rows, which can assign the pretrained person weights to a box-only class.
 
@@ -200,15 +208,27 @@ During training, multiple model checkpoints are saved to the output directory:
 
 - `checkpoint_best_regular.pth` – best checkpoint using the raw model weights, written only when validation evaluates the base model (`eval_base_model=True` or EMA disabled).
 
-- `checkpoint_best_total.pth` – final checkpoint selected for inference and benchmarking. By default, validation evaluates only EMA weights, so this file uses the best EMA checkpoint. With EMA disabled, it uses the best regular checkpoint. When validation evaluates both, the higher validation score wins.
+- `checkpoint_best_total.pth` – final checkpoint selected for inference and benchmarking.
+
+    - By default, validation evaluates only EMA weights, so this file uses the best EMA checkpoint.
+    - With EMA disabled, it uses the best regular checkpoint.
+    - When validation evaluates both, the higher validation score wins.
 
     It contains model weights, the model config (so `RFDETR.from_checkpoint()` rebuilds the trained resolution and architecture), epoch/PTL metadata, and callback state when available, but no optimizer or scheduler state. When a best checkpoint is produced, `model.train()` loads these weights into the model before it returns, so `predict()`, `export()` and `evaluate()` on the same object use them, not the final epoch's.
 
 - `last_ema.pth` – final EMA weights, written at the end of training when EMA is enabled (the default). Mirrors `last.ckpt` for the EMA model.
 
-By default, the validation score is box mAP (`val/mAP_50_95`) for detection and mask mAP (`val/segm_mAP_50_95`) for segmentation. With `best_model_metric="map"` and `min_class_support > 0`, checkpoint selection and early stopping use `val/mAP_50_95_gated` for detection and `val/segm_mAP_50_95_gated` for segmentation, with corresponding `ema_` keys for EMA weights.
+By default, the validation score is:
 
-For keypoint preview models, best-checkpoint selection uses COCO keypoint AP (`val/keypoint_map_50_95`) and checkpoints persist the model keypoint schema so `RFDETR.from_checkpoint()` can reconstruct the same label/keypoint slots. `TrainConfig.best_model_metric="mar"` selects on mAR instead — detection and segmentation share the same unprefixed `val/mAR` key, while keypoint models use `val/keypoint_mAR`.
+- `val/mAP_50_95` (box mAP) for detection.
+- `val/segm_mAP_50_95` (mask mAP) for segmentation.
+
+With `best_model_metric="map"` and `min_class_support > 0`, checkpoint selection and early stopping use `val/mAP_50_95_gated` for detection and `val/segm_mAP_50_95_gated` for segmentation, with corresponding `ema_` keys for EMA weights.
+
+For keypoint preview models, best-checkpoint selection uses COCO keypoint AP (`val/keypoint_map_50_95`) and checkpoints persist the model keypoint schema so `RFDETR.from_checkpoint()` can reconstruct the same label/keypoint slots. `TrainConfig.best_model_metric="mar"` selects on mAR instead:
+
+- `val/mAR`: detection and segmentation share this unprefixed key.
+- `val/keypoint_mAR`: keypoint models use this one.
 
 The output directory also holds `training_config.json`, a record of how the run was configured: the full `TrainConfig` and `ModelConfig`, the model config class name, and the dataset's class names. It is written when training starts, so a run you interrupt with Ctrl-C still leaves one behind, and rewritten when training finishes — at which point `class_names` is the list you passed as `class_names`, or the dataset's own labels when you passed none.
 
@@ -226,11 +246,17 @@ Because the start-of-run copy is written before the first batch, the file's pres
 
 ## Load and Run Fine-Tuned Model
 
-`RFDETR.from_checkpoint("<CHECKPOINT_PATH>")` picks the model class and restores the trained resolution and architecture when the checkpoint contains `model_config`. Best-total checkpoints written by RF-DETR 1.11.0 and earlier lack that metadata; load the matching unstripped `checkpoint_best_<source>.pth` when it is still beside the file, or pass the training architecture explicitly.
+`RFDETR.from_checkpoint("<CHECKPOINT_PATH>")` picks the model class and restores the trained resolution and architecture when the checkpoint contains `model_config`.
 
-`last.ckpt` and `checkpoint_<epoch>.ckpt` files written by RF-DETR 1.11.0 and earlier hold the weights but not the model class or its settings, so `from_checkpoint` rejects them. Load `checkpoint_best_ema.pth` from the same run instead, or pass the file as `pretrain_weights=` to the variant constructor it was trained with, together with the architecture settings listed in `training_config.json`.
+Files from older releases:
 
-These files record no query layout, so with a non-default `num_queries` or `group_detr` they load only when `num_queries` × `group_detr` equals the query rows they hold, and the split you pass is taken as given; another product raises `ValueError`. That route keeps the default class names, because those files do not store the dataset's. The variant constructors below read only the weights, so pass `resolution=` explicitly if you trained at a non-default resolution.
+- Best-total checkpoints written by RF-DETR 1.11.0 and earlier lack that metadata; load the matching unstripped `checkpoint_best_<source>.pth` when it is still beside the file, or pass the training architecture explicitly.
+- `last.ckpt` and `checkpoint_<epoch>.ckpt` files written by RF-DETR 1.11.0 and earlier hold the weights but not the model class or its settings, so `from_checkpoint` rejects them.
+    - Load `checkpoint_best_ema.pth` from the same run instead, or pass the file as `pretrain_weights=` to the variant constructor it was trained with, together with the architecture settings listed in `training_config.json`.
+    - These files record no query layout, so with a non-default `num_queries` or `group_detr` they load only when `num_queries` × `group_detr` equals the query rows they hold, and the split you pass is taken as given; another product raises `ValueError`.
+    - That route keeps the default class names, because those files do not store the dataset's.
+
+The variant constructors below read only the weights, so pass `resolution=` explicitly if you trained at a non-default resolution.
 
 === "Object Detection"
 

@@ -55,7 +55,11 @@ The extra installs on Linux x86-64 and on Apple silicon macOS only. `litert-torc
     model.export(format="litert", output_dir="output")
     ```
 
-This writes one float32 file named after the model's variant, `output/<model-variant>.tflite` (for example `output/rfdetr-small.tflite`; `-backbone` is appended with `backbone_only=True`, and `output_name` overrides the stem). `shape=(H, W)` picks a custom resolution exactly as for the other formats.
+This writes one float32 file named after the model's variant, `output/<model-variant>.tflite` (for example `output/rfdetr-small.tflite`).
+
+- `backbone_only=True` appends `-backbone`.
+- `output_name` overrides the stem.
+- `shape=(H, W)` picks a custom resolution exactly as for the other formats.
 
 ## Measured Latency on a Laptop CPU
 

@@ -61,7 +61,10 @@ The separate name prevents the fixed batch of two from replacing the dynamic IR 
 
 ## OpenVINO Export with Precision
 
-OpenVINO export defaults to FP16 weight compression. Pass `openvino_precision="float32"` to keep the stored IR weights at full precision (larger file, no compression) — this controls IR *storage* precision only. The precision the device *computes* in is a runtime setting, chosen when the model is compiled (see the warning under [Runtime Options](#runtime-options)):
+- `openvino_precision="float16"`, or `None`, is the default: FP16 weight compression.
+- `openvino_precision="float32"`: pass it to keep the stored IR weights at full precision (larger file, no compression).
+
+`openvino_precision` controls IR *storage* precision only. The precision the device *computes* in is a runtime setting, chosen when the model is compiled (see the warning under [Runtime Options](#runtime-options)):
 
 ```python
 model.export(format="openvino", openvino_precision="float32")
@@ -78,7 +81,12 @@ detections = model.predict("image.jpg", threshold=0.5)
 
 This returns the shared Supervision result types. See [Predict with RFDETRInference](basics.md#predict-with-rfdetrinference) for checkpoint inputs, metadata, and batch behavior.
 
-`runtime_options` takes `cache_dir`, `inference_precision`, `config` and `num_threads` (the CPU thread count, the same key the ONNX, TFLite and LiteRT loaders read; it sets `INFERENCE_NUM_THREADS`, so giving both is an error), as described under [Runtime Options](#runtime-options) below: reuse compiled kernels across process starts, set the precision the device computes in (`"f32"` by default, except on the NPU), and pass further compile properties.
+`runtime_options` takes these keys, as described under [Runtime Options](#runtime-options) below:
+
+- `cache_dir`: reuse compiled kernels across process starts.
+- `inference_precision`: set the precision the device computes in (`"f32"` by default, except on the NPU).
+- `config`: pass further compile properties.
+- `num_threads`: the CPU thread count, the same key the ONNX, TFLite and LiteRT loaders read; it sets `INFERENCE_NUM_THREADS`, so giving both is an error.
 
 ```python
 model = RFDETRInference(
@@ -96,7 +104,10 @@ model = RFDETRInference(
 
     `RFDETRInference` therefore sets `INFERENCE_PRECISION_HINT` to `"f32"` unless told otherwise (on the NPU it sends no hint, because that plugin does not support f32; an explicit `inference_precision` is always passed through), which keeps the confident logits close to ONNX Runtime's (the CPU cookbook's `parity` check reports the actual drift). OpenVINO's own `EXECUTION_MODE_HINT=ACCURACY` is another way to ask for full precision.
 
-    Pass `runtime_options={"inference_precision": None}` to keep the device default (faster on hardware that computes natively in reduced precision, at that accuracy cost), or another hint such as `"f16"` to set it explicitly. Further compile properties, such as `{"INFERENCE_NUM_THREADS": 4}`, go in `runtime_options["config"]`. Calling `openvino.Core().compile_model(...)` yourself leaves the device default in place, so pass `{"INFERENCE_PRECISION_HINT": "f32"}` there too.
+    - `runtime_options={"inference_precision": None}`: pass it to keep the device default (faster on hardware that computes natively in reduced precision, at that accuracy cost).
+    - `"f16"`, or another hint: pass it as `inference_precision` to set it explicitly.
+
+    Further compile properties, such as `{"INFERENCE_NUM_THREADS": 4}`, go in `runtime_options["config"]`. Calling `openvino.Core().compile_model(...)` yourself leaves the device default in place, so pass `{"INFERENCE_PRECISION_HINT": "f32"}` there too.
 
 !!! tip "Construct once, and use one instance per worker thread"
 
@@ -144,11 +155,18 @@ model.export(format="openvino", quantization="int8", calibration_data="calibrati
 
 NNCF is a separate install — `pip install nncf` — rather than part of the `rfdetr[openvino]` extra, since only this mode needs it and it carries a heavyweight dependency set an FP32 or FP16 export has no use for.
 
-`calibration_data` is **required**: static quantization reads activation ranges from it, so it must be representative of your deployment domain. It accepts a directory of images (preprocessed exactly as `predict()` does, capped by `max_images`), a `.npy` file of shape `(N, C, H, W)` already normalized, or an equivalent array.
+`calibration_data` is **required**: static quantization reads activation ranges from it, so it must be representative of your deployment domain. It accepts:
+
+- a directory of images (preprocessed exactly as `predict()` does, capped by `max_images`)
+- a `.npy` file of shape `(N, C, H, W)` already normalized
+- an equivalent array
 
 !!! note "`quantization` and `openvino_precision` are different knobs"
 
-    `openvino_precision` controls how IR weights are *stored* (FP32 vs FP16 compression) and leaves arithmetic alone. `quantization="int8"` changes the arithmetic. Set them independently.
+    - `openvino_precision` controls how IR weights are *stored* (FP32 vs FP16 compression) and leaves arithmetic alone.
+    - `quantization="int8"` changes the arithmetic.
+
+    Set them independently.
 
 !!! warning "The transformer recipe matters"
 

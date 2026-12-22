@@ -248,7 +248,16 @@ RUNTIME_LOADERS: Mapping[str, str] = {
 
 **Write the runtime loader.** Use `load_export_runtime` in `src/rfdetr/export/_onnx/inference.py` as the model: validate options before importing the optional runtime, select the requested device, check the artifact's input and output interface against the metadata, and return `ExportRuntime` from `src/rfdetr/export/_runtime/adapters.py`.
 
-Supply the format key (`backend`), `metadata`, the loaded `session`, a `device_policy` description, `input_name`, and an `execute(batch)` callable returning raw outputs keyed by graph name or ordered by output index to match `metadata.outputs`. Set `device` for the returned tensors (CPU by default), and keep `borrowed_outputs=True` when the runtime reuses output buffers so the shared adapter copies them before the next call; ONNX returns owned arrays and uses `False`.
+Supply these to `ExportRuntime`:
+
+- `backend`: the format key.
+- `metadata`.
+- `session`: the loaded session.
+- `device_policy`: a description of the device policy.
+- `input_name`.
+- `execute(batch)`: a callable returning raw outputs keyed by graph name or ordered by output index to match `metadata.outputs`.
+- `device`: set it for the returned tensors (CPU by default).
+- `borrowed_outputs=True`: keep it when the runtime reuses output buffers so the shared adapter copies them before the next call; ONNX returns owned arrays and uses `False`.
 
 ### 5. Add the dependency extra
 
@@ -262,7 +271,10 @@ TensorRT and OpenVINO session loading and execution live in shared module-level 
 
 ### 7. Test it
 
-Tests parametrized from `REGISTRY` automatically cover your format. In `tests/export/core/test_registry.py`, they check the capability mirrors and the dynamic-batch guard, which verifies that fixed-batch formats explain what to do instead. In `tests/export/api/test_validation.py`, they check that an exporter handed a graph directly runs `check_dependencies` before `_convert`.
+Tests parametrized from `REGISTRY` automatically cover your format.
+
+- In `tests/export/core/test_registry.py`, they check the capability mirrors and the dynamic-batch guard, which verifies that fixed-batch formats explain what to do instead.
+- In `tests/export/api/test_validation.py`, they check that an exporter handed a graph directly runs `check_dependencies` before `_convert`.
 
 Add your format to the configuration-type list in `TestBuildConfig` in `tests/export/core/test_registry.py` and to the per-format lists in `tests/export/api/test_validation.py` (`TestExportDependencyCheck` for its missing package, `TestExportWarningLocation` if constructing it warns, and `TestExportRejectsBeforeForwardPass` for each setting it validates). Write `tests/export/myformat/test_export.py` (in a package with an `__init__.py`) for filename resolution, the backbone marker, the missing-dependency message, and numerical parity against eager PyTorch if the runtime can be installed in CI.
 
