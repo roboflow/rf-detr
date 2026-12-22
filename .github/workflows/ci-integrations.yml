@@ -186,7 +186,10 @@ jobs:
         # OpenVINO static INT8 needs NNCF, which the `openvino` extra leaves out on purpose (docs/exports/openvino.md).
         # Without it here the real quantization tests skip and the row stays green.
         # The litert row also installs the `litert-pin` group, which freezes the litert-torch stack (see pyproject.toml).
-        run: uv pip install -e ".[${{ matrix.format }}${{ matrix.extra_plus }},train,augment,cli,visual]" --group tests ${{ matrix.format == 'litert' && '--group litert-pin' || '' }} ${{ matrix.format == 'openvino' && 'nncf' || '' }}
+        run: |
+          uv pip install \
+            -e ".[${{ matrix.format }}${{ matrix.extra_plus }},train,augment,cli,visual]" \
+            --group tests ${{ matrix.format == 'litert' && '--group litert-pin' || '' }} ${{ matrix.format == 'openvino' && 'nncf' || '' }}
 
       # Guard against a silently-skipped parity test: each format's test class is gated by a
       # skipif/importorskip on its runtime's availability, so a broken/missing wheel would skip
