@@ -500,8 +500,7 @@ class Transformer(nn.Module):
         #   eager / jit.trace  -> _shape_as_tensor(src)[2:4], a private ATen op returning src's 1-D int64 dim
         #                         sizes ([2:4] = (H, W) of NCHW): the Constant it bakes into a TorchScript ONNX
         #                         graph is one TensorRT accepts as a shape-tensor source, unlike ScatterND (#1155).
-        # Predicates: is_compiling() is public from torch 2.3 (the compat helper uses the legacy Dynamo predicate
-        # on 2.2); is_exporting() is absent below 2.7, so its probe is always False there and a strict
+        # Predicates: is_exporting() is absent below torch 2.7, so its probe is always False there and a strict
         # torch.export reports is_compiling() instead, taking the stacked-0-d branch for the same values —
         # is_exporting() implies is_compiling(), not the reverse.
         if self._cuda_graph_spatial_shapes is not None:

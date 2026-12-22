@@ -706,12 +706,6 @@ class TestSafeTorchLoadSafePath:
         assert torch.allclose(result["model"]["weight"], torch.tensor([1.0, 2.0]))
 
 
-_requires_scoped_safe_globals = pytest.mark.skipif(
-    not hasattr(torch.serialization, "safe_globals"),
-    reason="Requires PyTorch's scoped checkpoint allow-list",
-)
-
-
 @pytest.mark.parametrize(
     "args",
     [
@@ -726,7 +720,6 @@ class TestSafeTorchLoadSafeGlobals:
     reject these.
     """
 
-    @_requires_scoped_safe_globals
     def test_namespace_args_load_without_trust(self, tmp_path: Path, args: object) -> None:
         """A checkpoint whose ``args`` is a namespace loads via the safe-globals retry with its fields intact."""
         ckpt_path = tmp_path / "ckpt.pth"
@@ -736,17 +729,6 @@ class TestSafeTorchLoadSafeGlobals:
 
         assert type(result["args"]) is type(args)
         assert vars(result["args"]) == vars(args)
-
-    def test_namespace_args_refused_without_scoped_allowlist(
-        self, tmp_path: Path, args: object, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Both namespace types are refused when PyTorch lacks its scoped allow-list."""
-        monkeypatch.delattr(torch.serialization, "safe_globals", raising=False)
-        ckpt_path = tmp_path / "ckpt.pth"
-        torch.save({"model": {}, "args": args}, ckpt_path)
-
-        with pytest.raises(RuntimeError, match="lacks the scoped allow-list"):
-            _safe_torch_load(ckpt_path)
 
 
 class TestSafeTorchLoadTrustGate:
@@ -760,15 +742,7 @@ class TestSafeTorchLoadTrustGate:
         """A checkpoint with an unknown Python object raises RuntimeError when trust is False or omitted."""
         with pytest.raises(RuntimeError) as exc_info:
             _safe_torch_load(pickle_checkpoint, **trust_kwargs)
-        assert "trust_checkpoint=True" in str(exc_info.value)
-
-    @_requires_scoped_safe_globals
-    def test_refusal_omits_missing_capability_hint(self, pickle_checkpoint: Path) -> None:
-        """A refusal on a runtime with scoped support omits the missing-API advice."""
-        with pytest.raises(RuntimeError) as error:
-            _safe_torch_load(pickle_checkpoint)
-
-        assert "lacks the scoped allow-list" not in str(error.value)
+        assert "RFDETRNano(trust_checkpoint=True)" in str(exc_info.value)
 
     def test_arbitrary_pickle_succeeds_with_trust(self, pickle_checkpoint: Path) -> None:
         """A checkpoint with an unknown Python object loads when trust=True."""

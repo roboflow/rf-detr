@@ -47,7 +47,7 @@ from pytorch_lightning.plugins.precision import MixedPrecision
 from rfdetr.config import RFDETRBaseConfig, TrainConfig
 from rfdetr.training.module_data import RFDETRDataModule
 from rfdetr.training.module_model import RFDETRModelModule
-from tests._markers import _requires_device_grad_scaler, _requires_torch_xla
+from tests._markers import _requires_torch_xla
 from tests.training.helpers import _fake_postprocess, _FakeCriterion, _FakeDataset, _make_param_dicts, _TinyModel
 
 _CLIP_MAX_NORM = 0.1
@@ -186,10 +186,7 @@ class TestClipBeforeOptimizerStep:
         "precision_mode",
         [
             "fp32",
-            pytest.param(
-                "fp16-mixed-gradscaler",
-                marks=_requires_device_grad_scaler,
-            ),
+            "fp16-mixed-gradscaler",
             "bf16-mixed",
         ],
     )
@@ -291,7 +288,6 @@ class _OverflowCriterion(_KeypointCriterion):
         return {key: value * float("inf") for key, value in super().__call__(outputs, targets, num_boxes).items()}
 
 
-@_requires_device_grad_scaler
 def test_overflowing_loss_skips_optimizer_step_and_backs_off_scale(tmp_path: Path, mocker: MockerFixture) -> None:
     """An overflowing (non-finite) loss makes the ``GradScaler`` skip the update, back off its scale, and keep
     parameters finite.
