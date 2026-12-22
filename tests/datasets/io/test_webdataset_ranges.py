@@ -10,10 +10,12 @@ from __future__ import annotations
 import json
 import shutil
 import tarfile
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
+from pytest_mock import MockerFixture
 
 from rfdetr.datasets.webdataset._ranges import iter_shard_range
 from rfdetr.datasets.webdataset.index import SEEK_STRIDE, ShardIndex, index_name, read_shard_index
@@ -272,6 +274,31 @@ def multi_shard(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, ShardIn
     shard_dir, packed = _pack_split(tmp_path_factory.mktemp("multi"), 400, max_shard_bytes=300 * 1024)
     assert len(packed.shards) > 2 and min(packed.samples_per_shard) > SEEK_STRIDE
     return shard_dir, packed
+
+
+@_requires_webdataset
+def test_range_reads_reuse_shard_positions(multi_shard: tuple[Path, ShardIndex], mocker: MockerFixture) -> None:
+    """Nonzero seeks in later shards use cached split positions without scanning earlier counts."""
+    from rfdetr.datasets.webdataset.load import WebDatasetDetection
+
+    shard_dir, packed = multi_shard
+    dataset = WebDatasetDetection(shard_dir, "train", transforms=None)
+    start = SEEK_STRIDE + 3
+    assert packed.seek_point(2, start)[1] > 0
+    assert packed.seek_point(1, start)[1] > 0
+    counts = mocker.MagicMock(spec=tuple)
+    counts.__getitem__.side_effect = packed.samples_per_shard.__getitem__
+    counts.__iter__.return_value = packed.samples_per_shard
+    dataset.index = replace(packed, samples_per_shard=counts)
+
+    samples = list(dataset._read_ranges(iter([(2, start, start + 1), (1, start, start + 1)])))
+
+    assert [sample["__key__"] for sample in samples] == [
+        f"{sum(packed.samples_per_shard[:2]) + start:08d}",
+        f"{packed.samples_per_shard[0] + start:08d}",
+    ]
+    counts.__getitem__.assert_not_called()
+    counts.__iter__.assert_not_called()
 
 
 @_requires_webdataset

@@ -56,6 +56,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- WebDataset training keeps worker shuffles synchronized across ranks when Lightning reloads its loaders. Rendering dataset grids no longer advances the training stream's sample order.
+
 - Checkpoints with unsupported metadata can still be loaded with explicit trust through a model constructor or `RFDETR.from_checkpoint()`. Use PyTorch 2.6.0 or newer for the fix to CVE-2025-32434. The lightweight training-resume metadata read and `strip_checkpoint()` refuse files that require full pickle.
 
 - Reject duplicate image, annotation or category IDs in loose-file COCO splits instead of silently overwriting records.

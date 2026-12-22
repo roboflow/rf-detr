@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from copy import copy
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
@@ -764,7 +765,7 @@ class RFDETRDataModule(LightningDataModule):
         """
         world_size: int = getattr(self.trainer, "world_size", 1) if self.trainer else 1
         rank: int = getattr(self.trainer, "global_rank", 0) if self.trainer else 0
-        return build_webdataset_loader(
+        loader = build_webdataset_loader(
             dataset,
             batch_size=batch_size,
             # fixed_epoch is only ever True for the training call (train_dataloader); eval loaders
@@ -781,6 +782,27 @@ class RFDETRDataModule(LightningDataModule):
             rank=rank,
             grad_accum_steps=self._effective_grad_accum_steps() if fixed_epoch else 1,
         )
+        if fixed_epoch:
+            # Reloaded workers start their counters at zero. Use the same epoch on every rank even when a
+            # callback builds a loader on one rank. Main-process and persistent workers still count iterations.
+            generator = loader.generator
+            assert generator is not None
+            generator.manual_seed((generator.initial_seed() + self._training_epoch()) % (2**64))
+        return loader
+
+    def _training_epoch(self) -> int:
+        """Return the epoch whose data Lightning is about to load."""
+        if self.trainer is None:
+            return 0
+        # The completed count can lag at startup after resume. Lightning uses processed for sampler epochs.
+        return cast(int, self.trainer.fit_loop.epoch_progress.current.processed)  # type: ignore[attr-defined]
+
+    def _train_dataloader_for_grid(self) -> DataLoader[Any]:
+        """Build a grid loader without advancing the live WebDataset stream."""
+        dataset = self._dataset_train
+        if isinstance(dataset, WebDatasetDetection):
+            return self._webdataset_loader(copy(dataset), batch_size=self._resolve_batch_size(), fixed_epoch=True)
+        return self.train_dataloader()
 
     def _effective_grad_accum_steps(self) -> int:
         """Return the accumulation count that owns optimizer stepping for this training route.
@@ -828,14 +850,10 @@ class RFDETRDataModule(LightningDataModule):
         if custom_batch_sampler is not None:
             self._check_custom_sampler_owns_ddp(custom_batch_sampler)
             self._warn_on_unaligned_batch_sampler(custom_batch_sampler)
-            # A resumed run starts its workers, which prefetch from the sampler, before
-            # RFDETRModelModule.on_train_epoch_start forwards the epoch, so the sampler needs it here already.
-            # ``current_epoch`` still names the last finished epoch at this point; the fit loop's processed count
-            # already names the epoch about to run.
+            # On resume, workers can prefetch before on_train_epoch_start forwards the epoch to the sampler.
             set_epoch = getattr(custom_batch_sampler, "set_epoch", None)
             if callable(set_epoch) and self.trainer is not None:
-                # Lightning annotates this tracker with the base class; the epoch tracker it builds has the count.
-                set_epoch(self.trainer.fit_loop.epoch_progress.current.processed)  # type: ignore[attr-defined]
+                set_epoch(self._training_epoch())
             return DataLoader(
                 dataset,
                 batch_sampler=custom_batch_sampler,
