@@ -56,7 +56,12 @@ class TestNonSquarePositionalEncodingSize:
 
     @staticmethod
     def _backbone(shape: tuple[int, int], positional_encoding_size: int | tuple[int, int]) -> DinoV2:
-        """Return a randomly initialized windowed backbone with patch size 16 and 2x2 windows."""
+        """Return a randomly initialized windowed backbone with patch size 16 and 2x2 windows.
+
+        Examples:
+            >>> TestNonSquarePositionalEncodingSize._backbone((64, 128), (4, 8)).encoder.embeddings.patch_grid_size
+            (4, 8)
+        """
         return DinoV2(
             shape=shape,
             out_feature_indexes=[2, 5],

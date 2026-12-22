@@ -23,7 +23,12 @@ Raising `num_queries` above a variant's default keeps the pretrained queries and
 
 ## Which model size should I use?
 
-Pick by the accuracy/latency trade-off in the [pre-trained checkpoints table](learn/inference/detection.md#pre-trained-checkpoints): `RFDETRAtto` through `RFDETR2XLarge`. `RFDETRSmall` is a good default. The older `RFDETRBase` is legacy — use `RFDETRSmall` instead. Nano to Large are Apache 2.0 and commercially usable out of the box; Atto, Femto, Pico, XLarge and 2XLarge need `rfdetr[plus]` (Atto, Femto and Pico need `rfdetr_plus>=1.2.0`) and use PML 1.0 (commercial use included on Roboflow; commercial self-hosting requires the Enterprise add-on). See [licensing](#can-i-use-rf-detr-in-a-commercial-product).
+Pick by the accuracy/latency trade-off in the [pre-trained checkpoints table](learn/inference/detection.md#pre-trained-checkpoints): `RFDETRAtto` through `RFDETR2XLarge`. `RFDETRSmall` is a good default. The older `RFDETRBase` is legacy — use `RFDETRSmall` instead.
+
+- Nano to Large are Apache 2.0 and commercially usable out of the box.
+- Atto, Femto, Pico, XLarge and 2XLarge need `rfdetr[plus]` (Atto, Femto and Pico need `rfdetr_plus>=1.2.0`) and use PML 1.0 (commercial use included on Roboflow; commercial self-hosting requires the Enterprise add-on).
+
+See [licensing](#can-i-use-rf-detr-in-a-commercial-product).
 
 ## Can I use RF-DETR in a commercial product?
 
@@ -86,7 +91,12 @@ Published checkpoints download from `https://repo.roboflow.com/rfdetr`. On a net
 
 ## What input resolutions are allowed?
 
-`resolution` must be a positive integer divisible by `patch_size × num_windows` for the selected variant (for example, Nano to Large detection checkpoints use a block size of 32). A non-divisible value raises `ValueError` indicating the required divisor. An integer gives a square input, and each variant ships a sensible default resolution. For a non-square input, pass a `(height, width)` pair whose sides are both divisible by the block size, such as `resolution=(384, 672)`; see [Non-square resolution](learn/train/training-parameters.md#non-square-resolution).
+`resolution` is a positive integer, or a `(height, width)` pair of positive integers, divisible by `patch_size × num_windows` for the selected variant (for example, Nano to Large detection checkpoints use a block size of 32). A non-divisible value raises `ValueError` indicating the required divisor.
+
+- An integer gives a square input, and each variant ships a sensible default resolution.
+- A `(height, width)` pair gives a non-square input. Its sides must both be divisible by the block size, such as `resolution=(384, 672)`.
+
+The Plus models (Atto, Femto, Pico, XLarge, and 2XLarge) accept only an integer for now; see [Non-square resolution](learn/train/training-parameters.md#non-square-resolution).
 
 ## Does my effective batch size have to be 16?
 
@@ -98,27 +108,61 @@ Note that the defaults no longer produce 16: `grad_accum_steps` defaults to `1` 
 
 Raise `batch_size` first, and only reach for `grad_accum_steps` when memory stops you.
 
-Both increase the nominal effective batch, but they are not equivalent in cost or necessarily in optimization behavior. If hardware memory prevents the physical batch from reaching your target, increase `grad_accum_steps` to recover the nominal optimizer-step window. Gradient accumulation splits that window across smaller forward/backward passes, changes microbatch cadence, and a small physical batch tends to leave the GPU under-occupied. On one L4 training `rfdetr-small`, `batch_size=16, grad_accum_steps=1` ran about 27% faster per epoch than `batch_size=4, grad_accum_steps=4` at the same nominal effective batch of 16, with mAP equal within run-to-run noise. That is a single GPU and a single dataset, so take the direction rather than the exact number.
+Both increase the nominal effective batch, but they are not equivalent in cost or necessarily in optimization behavior. If hardware memory prevents the physical batch from reaching your target, increase `grad_accum_steps` to recover the nominal optimizer-step window. Gradient accumulation splits that window across smaller forward/backward passes, changes microbatch cadence, and a small physical batch tends to leave the GPU under-occupied.
 
-So: use `batch_size="auto"` on CUDA when the model, task, resolution, or available memory makes manual sizing uncertain. On CPU or MPS, use a concrete integer batch size. If you set it manually, increase the physical batch conservatively and use `grad_accum_steps` only when memory requires it. Keeping `batch_size × grad_accum_steps` constant preserves only the nominal effective-batch target; it does not guarantee the same optimization trajectory, even though the nominal images-per-optimizer-update target is unchanged. See [Training Parameters](learn/train/training-parameters.md).
+On one L4 training `rfdetr-small`, `batch_size=16, grad_accum_steps=1` ran about 27% faster per epoch than `batch_size=4, grad_accum_steps=4` at the same nominal effective batch of 16, with mAP equal within run-to-run noise. That is a single GPU and a single dataset, so take the direction rather than the exact number.
+
+So:
+
+- Use `batch_size="auto"` on CUDA when the model, task, resolution, or available memory makes manual sizing uncertain.
+- On CPU or MPS, use a concrete integer batch size.
+- If you set it manually, increase the physical batch conservatively and use `grad_accum_steps` only when memory requires it.
+
+Keeping `batch_size × grad_accum_steps` constant preserves only the nominal effective-batch target; it does not guarantee the same optimization trajectory, even though the nominal images-per-optimizer-update target is unchanged. See [Training Parameters](learn/train/training-parameters.md).
 
 ## Does FP8 training work on Apple MPS, and do I need the CUDA extra?
 
-FP8 training uses NVIDIA Transformer Engine and requires supported NVIDIA CUDA hardware. It does not run on Apple MPS. The `cuda` extra adds the PyTorch extension on Linux x86-64; ordinary CUDA and MPS training only need `rfdetr[train]`. FP8 remains opt-in through `amp_dtype="fp8"`.
+FP8 training uses NVIDIA Transformer Engine and requires supported NVIDIA CUDA hardware. It does not run on Apple MPS.
+
+- The `cuda` extra adds the PyTorch extension on Linux x86-64.
+- `rfdetr[train]` is the only extra that ordinary CUDA and MPS training need.
+
+FP8 remains opt-in through `amp_dtype="fp8"`.
 
 See [Advanced FP8 setup](learn/train/advanced.md#fp8-training-on-nvidia-cuda) for installation, CUDA-major compatibility, and fixes for empty-metapackage, skipped-layer, and EMA extra-state messages.
 
 ## What export formats are supported?
 
-ONNX, TFLite (FP32/FP16/INT8), LiteRT (`.tflite` straight from PyTorch via litert-torch), TensorRT (`.trt`), ExecuTorch (XNNPACK, CoreML, QNN, TensorRT), native CoreML (`.mlpackage`), Core AI (`.aimodel`), and OpenVINO IR. Install the matching extra — `rfdetr[onnx]`, `rfdetr[tflite]`, `rfdetr[litert]`, `rfdetr[tensorrt]`, `rfdetr[executorch]` (`rfdetr[executorch-tensorrt]` for the ExecuTorch TensorRT backend), `rfdetr[coreml]`, `rfdetr[coreai]`, or `rfdetr[openvino]` — then call `model.export(format=...)`. ExecuTorch also requires a backend. For example, use `model.export(format="executorch", backend="tensorrt")` for ExecuTorch with TensorRT. `format="tensorrt"` (alias `"trt"`) exports ONNX and builds the engine in-process, so it is one call rather than a separate conversion step. Native CoreML (`format="coreml"`) is distinct from the ExecuTorch CoreML backend (`format="executorch", backend="coreml"`) — the former produces a `.mlpackage` directly, the latter a `.pte`. See [Export Model](exports/index.md).
+| Format                                                    | Extra to install                                                                         |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| ONNX                                                      | `rfdetr[onnx]`                                                                           |
+| TFLite (FP32/FP16/INT8)                                   | `rfdetr[tflite]`                                                                         |
+| LiteRT (`.tflite` straight from PyTorch via litert-torch) | `rfdetr[litert]`                                                                         |
+| TensorRT (`.trt`)                                         | `rfdetr[tensorrt]`                                                                       |
+| ExecuTorch (XNNPACK, CoreML, QNN, TensorRT)               | `rfdetr[executorch]` (`rfdetr[executorch-tensorrt]` for the ExecuTorch TensorRT backend) |
+| Native CoreML (`.mlpackage`)                              | `rfdetr[coreml]`                                                                         |
+| Core AI (`.aimodel`)                                      | `rfdetr[coreai]`                                                                         |
+| OpenVINO IR                                               | `rfdetr[openvino]`                                                                       |
+
+Install the matching extra, then call `model.export(format=...)`.
+
+- ExecuTorch also requires a backend. For example, use `model.export(format="executorch", backend="tensorrt")` for ExecuTorch with TensorRT.
+- `format="tensorrt"` (alias `"trt"`) exports ONNX and builds the engine in-process, so it is one call rather than a separate conversion step.
+- Native CoreML (`format="coreml"`) is distinct from the ExecuTorch CoreML backend (`format="executorch", backend="coreml"`) — the former produces a `.mlpackage` directly, the latter a `.pte`.
+
+See [Export Model](exports/index.md).
 
 ## Why is an inductor predictor slower after I built several models in one process?
 
 On Apple Silicon, `model.inference()` defaults to Inductor on MPS when PyTorch includes the MPS code generator. Otherwise it uses TorchScript.
 
-`model.inference(compile_backend="inductor")` uses `torch.compile`. PyTorch Dynamo stops compiling a function after `torch._dynamo.config.recompile_limit` compiled variants (also named `cache_size_limit`, default 8). Every RF-DETR size runs the same `forward`, so each inductor predictor built in one process, per size, dtype and resolution, uses one variant. With the default limit of 8, Dynamo logs `torch._dynamo hit config.recompile_limit (8)` on the ninth variant. Later predictors can run several times slower without raising an exception.
+`model.inference(compile_backend="inductor")` uses `torch.compile`. PyTorch Dynamo stops compiling a function after `torch._dynamo.config.recompile_limit` compiled variants (also named `cache_size_limit`, default 8).
 
-`RFDETR.inference()` now holds the limit at 64 (or your higher value) while it compiles and restores it afterwards. If you need more than 64 variants, set a higher limit before building predictors or build each predictor in its own process. `RFDETR.inference()` also compiles with `dynamic=False`. With the limit raised but dynamic shapes left on, Femto in fp16 failed to compile on Apple Silicon (`no 'buffer' resource location available`) after several other sizes had been built in the same process, and with `dynamic=False` the same sequence compiled.
+Every RF-DETR size runs the same `forward`, so each inductor predictor built in one process, per size, dtype and resolution, uses one variant. With the default limit of 8, Dynamo logs `torch._dynamo hit config.recompile_limit (8)` on the ninth variant. Later predictors can run several times slower without raising an exception.
+
+`RFDETR.inference()` now holds the limit at 64 (or your higher value) while it compiles and restores it afterwards. If you need more than 64 variants, set a higher limit before building predictors or build each predictor in its own process.
+
+`RFDETR.inference()` also compiles with `dynamic=False`. With the limit raised but dynamic shapes left on, Femto in fp16 failed to compile on Apple Silicon (`no 'buffer' resource location available`) after several other sizes had been built in the same process, and with `dynamic=False` the same sequence compiled.
 
 If you call `torch.compile` directly or use an older RF-DETR version, you can raise the default limit from 8 to 64 before building predictors.
 

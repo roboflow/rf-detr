@@ -15,12 +15,8 @@ import pytest
 import torch
 from pytest_mock import MockerFixture
 
-from rfdetr.models.transformer import (
-    _InterleavedSinCos,
-    _sineembed_interleaved,
-    gen_encoder_output_proposals,
-    gen_sineembed_for_position,
-)
+from rfdetr.models._transformer_ops import _InterleavedSinCos, _sineembed_interleaved
+from rfdetr.models.transformer import gen_encoder_output_proposals, gen_sineembed_for_position
 from tests._markers import _cuda_marks, _requires_cuda, _requires_onnx_and_onnxruntime
 from tests.models.transformer.helpers import record_apply_calls, single_level_two_stage_transformer
 
@@ -580,9 +576,9 @@ class TestGenSineembedForPosition:
         """CPU (and so MPS and XLA), compiled and traced graphs keep the plain ops; CUDA eager takes the write."""
         applied = record_apply_calls(monkeypatch, _InterleavedSinCos)
         if mode == "compiling":
-            monkeypatch.setattr("rfdetr.models.transformer.is_compiling", lambda: True)
+            monkeypatch.setattr("rfdetr.models._transformer_ops.is_compiling", lambda: True)
         elif mode == "tracing":
-            monkeypatch.setattr("rfdetr.models.transformer._is_tracing", lambda: True)
+            monkeypatch.setattr("rfdetr.models._transformer_ops._is_tracing", lambda: True)
 
         gen_sineembed_for_position(torch.rand(2, 8, 4, device=device), dim=16, out_dtype=torch.bfloat16)
 

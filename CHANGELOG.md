@@ -31,6 +31,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The minimum supported Python is now 3.11; `requires-python` is `>=3.11` and Python 3.10 is no longer tested. The `tomli` backport is no longer a dependency of the `tests` and `docs` groups, and `onnxruntime` is no longer capped below 1.24 for older interpreters.
 
+- `trt_metadata=True` writes `"producer": "rfdetr-tensorrt-export"` into the TensorRT description (`<engine>.json`) and replaces only a file that carries it, checked before the build and again before the swap. A description written by rfdetr 1.12 or 1.13 has no marker, so a rebuild over one raises `FileExistsError` until you rename or remove it; `RFDETRInference` still reads those files. ([#1900](https://github.com/roboflow/rf-detr/pull/1900))
+
 - `pyDeprecate>=0.12,<0.17` is now required, so that RF-DETR can be installed beside supervision releases after 0.32.3, which need `pyDeprecate>=0.14`. If another package pins `pyDeprecate` below 0.12, upgrade it together with RF-DETR. `supervision` releases before 0.30.8 do not accept `pyDeprecate` 0.12, so an installer picks 0.30.8 or later.
 
 - When Roboflow COCO and WebDataset detection or segmentation evaluation use the training label space, the loaders warn if a shared category ID has a different name. The warning leaves labels unchanged, and evaluation splits can omit or reorder categories. Roboflow COCO falls back to split-local labels when it cannot read the training annotations.
@@ -67,6 +69,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The COCO reader raises a `ValueError` when an annotation's `image_id` matches no image, instead of silently dropping the annotation. Images with no annotations are still valid.
 
 - PyTorch 2.16 compatibility: 2.16 removed the public `torch.jit.script`, `torch.jit.trace` and `torch.jit.freeze`, so `RFDETR.inference()` with the TorchScript or CUDA graph backend raised `AttributeError`. Tracing and freezing now use the implementations 2.16 keeps in `torch.jit`'s private modules; the `*_loss_jit` aliases are the plain eager functions there. OpenVINO export, whose PyTorch frontend calls the removed names itself, gets them back for the length of the conversion.
+
+- Segmentation training with CPU preprocessing (torchvision or Albumentations) now supports batches with different image sizes, including aspect-preserving resizing, per-sample multi-scale training, and size-changing augmentations. Collation aligns instance masks with the padded image canvas for matching and mask loss. COCO evaluation excludes padding from prediction and target masks, including crowd regions. Batches that already fill their shared canvas keep their existing target masks. ([#1893](https://github.com/roboflow/rf-detr/issues/1893))
 
 - WebDataset reads packed shards from local directories containing `#` or (where supported) `?` without truncating the path. Literal percent escapes in file names stay literal.
 

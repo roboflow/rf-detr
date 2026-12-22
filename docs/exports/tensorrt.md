@@ -34,7 +34,8 @@ The ONNX file is an intermediate conversion input and has no RF-DETR inference m
 
 !!! note "Dynamic batch"
 
-    Pass `dynamic_batch=True` together with `max_batch_size` to build one engine that accepts any batch from 1 to `max_batch_size`. The engine gets a single optimization profile with `min=1`, `opt=batch_size` and `max=max_batch_size`, so set `batch_size` to the batch you serve most often: other sizes in the range run, but TensorRT tunes its kernels for `opt`. Without `dynamic_batch` the engine accepts only the batch size baked into the ONNX graph.
+    - `dynamic_batch=True`: pass it together with `max_batch_size` to build one engine that accepts any batch from 1 to `max_batch_size`. The engine gets a single optimization profile with `min=1`, `opt=batch_size` and `max=max_batch_size`, so set `batch_size` to the batch you serve most often: other sizes in the range run, but TensorRT tunes its kernels for `opt`.
+    - Without `dynamic_batch` the engine accepts only the batch size baked into the ONNX graph.
 
     ```python
     model.export(format="tensorrt", dynamic_batch=True, batch_size=4, max_batch_size=16)
@@ -54,9 +55,13 @@ model = RFDETRSmall(pretrain_weights="<path/to/checkpoint.pth>")
 model.export(format="tensorrt", quantization="int8", calibration_data="path/to/images", batch_size=8)
 ```
 
-This writes `output/rfdetr-small_int8.trt` (next to the intermediate `output/rfdetr-small.onnx`). The export runs the first `max_images` (default `100`) calibration images by file name through the FP32 graph with onnxruntime on the CPU, preprocessed exactly as `predict()` does, and records each quantized tensor's largest absolute value. For detection models, the exporter can make up to two more passes over the calibration images. One measures per-channel ranges for backbone LayerNorm smoothing and the other measures mean output shifts for MLP bias correction. The exporter skips a pass if no layers meet its [placement rules](#placement-rules).
+This writes `output/rfdetr-small_int8.trt` (next to the intermediate `output/rfdetr-small.onnx`). The export runs the first `max_images` (default `100`) calibration images by file name through the FP32 graph with onnxruntime on the CPU, preprocessed exactly as `predict()` does, and records each quantized tensor's largest absolute value.
 
-Those ranges decide the engine's accuracy, so use images from the deployment domain: out-of-domain images give an engine that loads, runs and is quietly less accurate. `calibration_data` also accepts a `.npy` path or an array shaped `(N, C, H, W)`, already normalized the way `predict()` normalizes (an integer array of raw pixels is refused). `max_images` caps only a directory of images; an array or `.npy` file is used whole. Calibration runs the graph at the export's `batch_size`, so its host memory grows with the batch.
+For detection models, the exporter can make up to two more passes over the calibration images. One measures per-channel ranges for backbone LayerNorm smoothing and the other measures mean output shifts for MLP bias correction. The exporter skips a pass if no layers meet its [placement rules](#placement-rules).
+
+Those ranges decide the engine's accuracy, so use images from the deployment domain: out-of-domain images give an engine that loads, runs and is quietly less accurate.
+
+`calibration_data` also accepts a `.npy` path or an array shaped `(N, C, H, W)`, already normalized the way `predict()` normalizes (an integer array of raw pixels is refused). `max_images` caps only a directory of images; an array or `.npy` file is used whole. Calibration runs the graph at the export's `batch_size`, so its host memory grows with the batch.
 
 ### Results
 
@@ -127,24 +132,23 @@ The INT8 placement follows what was measured, not "quantize every matrix multipl
 
 ## Latency Across NVIDIA GPUs
 
-The same end-to-end measurement for the four detection sizes on four GPUs, from one run per GPU, timed with the same `RFDETRInference` calls as the [CUDA cookbook](../../cookbooks/export-cuda/), which times one size per run, set by `MODEL_SIZE`. Its Section 8 subsection *Batch 1, 4 and 8, end to end* shows how to time the `.trt` FP16 and INT8 engines, with one static engine per batch size. All ran `rfdetr` 1.12.0.dev0, PyTorch 2.15.0 with CUDA 13.2 and TensorRT 10.16.1.11, with 20 warmup and 100 timed runs per row. The cookbook now installs `rfdetr` 1.13.1 and leaves the exact TensorRT version unpinned, so timings can differ. Every row times one decoded RGB NumPy array through preprocessing, forward, postprocessing and conversion to `sv.Detections`, and passes `include_source_image=False`.
+The same end-to-end measurement for the four detection sizes on four GPUs, from one run per GPU, timed with the same `RFDETRInference` calls as the [CUDA cookbook](../../cookbooks/export-cuda/), which times one size per run, set by `MODEL_SIZE`. Its Section 8 subsection *Batch 1, 4 and 8, end to end* shows how to time the `.trt` FP16 and INT8 engines, with one static engine per batch size.
+
+All ran `rfdetr` 1.12.0.dev0, PyTorch 2.15.0 with CUDA 13.2 and TensorRT 10.16.1.11, with 20 warmup and 100 timed runs per row. The cookbook now installs `rfdetr` 1.13.1 and leaves the exact TensorRT version unpinned, so timings can differ. Every row times one decoded RGB NumPy array through preprocessing, forward, postprocessing and conversion to `sv.Detections`, and passes `include_source_image=False`.
 
 The [latency cookbook](../../cookbooks/measure-latency/) times every pretrained size on the same four GPUs, as the median of 500 images with TensorRT 11.4.0.106, at batch 1 only. Its tables are on the Speed / Latency pages for [detection](../learn/speed/nvidia-gpu.md#detection), [segmentation](../learn/speed/nvidia-gpu.md#segmentation) and [keypoints](../learn/speed/nvidia-gpu.md#keypoints). They do not time the managed engine or batch 8, and they use a different protocol and TensorRT version from the tables below, so compare numbers only within one set.
 
 Routes in the tables below:
 
 - **`inference()` graph, FP16:** `model.inference()` with fp16 and a captured CUDA graph.
-
 - **`.trt` engine, FP16:** a static engine from `RFDETR.export(format="tensorrt")`, loaded by `RFDETRInference`.
-
 - **`.trt` engine, INT8:** the same export with `quantization="int8"` and calibration images.
-
 - **Managed engine:** the TensorRT package that `inference-models` selects itself, so its precision is not set here. `no engine` means `inference-models` 0.39.8 selected none (`NoModelPackagesAvailableError`).
-
 - **`.trt` engine, FP32:** a `.trt` engine with `fp16=False`. It is only in these tables, because it is never the fastest.
 
-- **Latency only.** No accuracy was scored; the INT8 accuracy is in [Results](#results), whose latency is engine-only time and so not comparable with these tables.
+Reading the tables below:
 
+- **Latency only.** No accuracy was scored; the INT8 accuracy is in [Results](#results), whose latency is engine-only time and so not comparable with these tables.
 - Each cell is `latency (throughput)`, for example `5.12 ms (334 img/s)`: latency in ms at **batch 1**, throughput in img/s at **batch 8**. Lower latency is better, higher throughput is better, so the two numbers move in opposite directions.
 
 === "NVIDIA T4"
@@ -204,7 +208,9 @@ What the tables support:
 
 ### Instance Segmentation
 
-The same measurement for the four instance segmentation sizes (`RFDETRSeg*`) on the same four GPUs, one run per GPU with 20 warmup and 100 timed runs. The A100 here is the 40 GB part, and the RTX PRO 6000 ran PyTorch 2.14.1 with CUDA 13.0; the other GPUs ran PyTorch 2.15.0 with CUDA 13.2. Each call returns masks, so the times include decoding them on the host and are not comparable with the detection tables above. Latency only: no mask AP was scored. Cells and the INT8 speedup read as in the detection tabs above.
+The same measurement for the four instance segmentation sizes (`RFDETRSeg*`) on the same four GPUs, one run per GPU with 20 warmup and 100 timed runs. The A100 here is the 40 GB part, and the RTX PRO 6000 ran PyTorch 2.14.1 with CUDA 13.0; the other GPUs ran PyTorch 2.15.0 with CUDA 13.2.
+
+Each call returns masks, so the times include decoding them on the host and are not comparable with the detection tables above. Latency only: no mask AP was scored. Cells and the INT8 speedup read as in the detection tabs above.
 
 <!-- COPIES: none yet. If these tables are copied elsewhere, list the copy here and in the copy. -->
 
@@ -266,7 +272,7 @@ The engine must be compatible with the target GPU and TensorRT version. See [Pre
 
 `RFDETRInference` launches the engine with `execute_v2` by default, which needs no [`pycuda`](https://pypi.org/project/pycuda/). `runtime_options` takes three settings, each a `bool` that defaults to `False`:
 
-- `cuda_graph`: capture the engine's launch into a CUDA graph on the first call and replay it on later calls. Only an engine whose optimization profile fixes every input shape qualifies; an engine exported with `dynamic_batch=True` is refused when it is loaded. The launch is only one part of a call that also runs preprocessing and postprocessing, so measure the end-to-end gain on your GPU before relying on it.
+- `cuda_graph`: capture the engine's launch into a CUDA graph on the first call and replay it on later calls. Only an engine whose optimization profile 0 fixes every input shape qualifies; an engine whose profile lets an input take more than one shape, as an export with `dynamic_batch=True` and a `max_batch_size` above 1 does, is refused when it is loaded. The launch is only one part of a call that also runs preprocessing and postprocessing, so measure the end-to-end gain on your GPU before relying on it.
 - `engine_host_code_allowed`: load an engine that carries host code; see [Portable Engines](#portable-engines).
 - `verbose`: log TensorRT at VERBOSE rather than INFO.
 
@@ -297,28 +303,49 @@ if hashlib.sha256(engine_bytes).hexdigest() != description["engine"]["sha256"]:
 height, width = description["input"]["height"], description["input"]["width"]
 ```
 
-| Key              | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `schema_version` | Version of this layout, `1`. It changes when a key is removed, renamed or changes meaning. Adding a key does not change it, so a reader ignores the keys it does not know.                                                                                                                                                                                                                                                                                                                                                                                              |
-| `rfdetr_version` | The `rfdetr` version that exported the engine, or `null` when run from a source tree that is not installed.                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `variant`        | The model variant name, such as `rfdetr-nano`, or `null` when there is none.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `backbone_only`  | Whether the engine is a backbone-only export, whose outputs are feature maps.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `engine`         | The engine file this description file was written for: its `size` in bytes and `sha256`, the SHA-256 hex digest of its bytes. Compare them with the `.trt` you load, as in the example above.                                                                                                                                                                                                                                                                                                                                                                           |
-| `input`          | The input tensor: `name`, `layout` (`NCHW`), `dtype`, `height`, `width`, `channels`, `channel_order` (`"RGB"` for three channels, otherwise `null`), `normalization` and `resize`. Pixel values are divided by `normalization.scale`, then `(x - mean) / std` is applied per channel; `resize` is bilinear with half-pixel centers and no antialiasing, and its `aspect_ratio` is `"stretch"`: the whole image is resized to `height` x `width`, with no letterbox and no padding, so the boxes are normalized to the image and scale by its original width and height. |
-| `outputs`        | The output tensors in the order the engine returns them, each with `name` and `dtype`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `batch`          | `{"dynamic": false, "size": N}` for a static engine, or `{"dynamic": true, "min": 1, "opt": N, "max": M}` for one built with `dynamic_batch=True`.                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `build`          | How the engine was built: `precision` (the one actually built, which can differ from `fp16` on a lean TensorRT wheel, and is `int8` for a `quantization="int8"` engine; on TensorRT before 11 it records that the FP16 builder flag was set, so FP16 is allowed but not forced, while on TensorRT 11 and later it records an fp16 cast graph, so read `tensorrt_version` to tell which applies), `opset`, `tensorrt_version` and `gpu` (`name` and `compute_capability`, or `null` when PyTorch has no CUDA).                                                           |
-| `notes`          | The `notes` passed to `export()`: a string as it is, any other value JSON-encoded into a string (decode it once more), or `null`.                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Key              | Meaning                                                                                                                                                                                                           |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema_version` | Version of this layout, `1`. It changes when a key is removed, renamed or changes meaning. Adding a key does not change it, so a reader ignores the keys it does not know.                                        |
+| `producer`       | Always `"rfdetr-tensorrt-export"`. It marks a file an RF-DETR TensorRT export wrote, the only kind a later export with `trt_metadata=True` replaces. Descriptions written by rfdetr 1.12 and 1.13 do not have it. |
+| `rfdetr_version` | The `rfdetr` version that exported the engine, or `null` when run from a source tree that is not installed.                                                                                                       |
+| `variant`        | The model variant name, such as `rfdetr-nano`, or `null` when there is none.                                                                                                                                      |
+| `backbone_only`  | Whether the engine is a backbone-only export, whose outputs are feature maps.                                                                                                                                     |
+| `engine`         | The engine file this description file was written for: its `size` in bytes and `sha256`, the SHA-256 hex digest of its bytes. Compare them with the `.trt` you load, as in the example above.                     |
+| `input`          | The input tensor: `name`, `layout` (`NCHW`), `dtype`, `height`, `width`, `channels`, `channel_order` (`"RGB"` for three channels, otherwise `null`), `normalization` and `resize`. See the notes below the table. |
+| `outputs`        | The output tensors in the order the engine returns them, each with `name` and `dtype`.                                                                                                                            |
+| `batch`          | `{"dynamic": false, "size": N}` for a static engine, or `{"dynamic": true, "min": 1, "opt": N, "max": M}` for one built with `dynamic_batch=True`.                                                                |
+| `build`          | How the engine was built: `precision` (see the notes below the table), `opset`, `tensorrt_version` and `gpu` (`name` and `compute_capability`, or `null` when PyTorch has no CUDA).                               |
+| `notes`          | The `notes` passed to `export()`: a string as it is, any other value JSON-encoded into a string (decode it once more), or `null`.                                                                                 |
+
+For `input`:
+
+- `normalization`: pixel values are divided by `normalization.scale`, then `(x - mean) / std` is applied per channel.
+- `resize` is bilinear with half-pixel centers and no antialiasing, and its `aspect_ratio` is `"stretch"`: the whole image is resized to `height` x `width`, with no letterbox and no padding, so the boxes are normalized to the image and scale by its original width and height.
+
+`build.precision` is the one actually built, which can differ from `fp16` on a lean TensorRT wheel, and is `int8` for a `quantization="int8"` engine.
+
+- On TensorRT before 11 it records that the FP16 builder flag was set, so FP16 is allowed but not forced.
+- On TensorRT 11 and later it records an fp16 cast graph.
+
+So read `tensorrt_version` to tell which applies.
 
 All inputs and outputs are `float32`, also for an `fp16` engine. The normalization values are the ones `RFDETR.predict()` applies. The `resize` block records the convention of the export runtime and of `RFDETR.predict()` by default; a checkpoint trained with an antialiased resize may expect `antialias=True`, which is the `antialias` argument of `RFDETR.predict()`, and the file does not record that.
 
 !!! note "What the file does not say"
 
-    It does not record class names or which logit slot is the background class. How a slot maps to a class depends on the checkpoint (official COCO weights use sparse COCO category ids, fine-tuned models use contiguous ids), and `RFDETR.predict()` decides it internally. For `dets` and `labels` outputs, `dets` holds normalized `cx, cy, w, h` boxes and `labels` holds raw class logits, which `RFDETR.predict()` turns into scores with a per-class sigmoid (not a softmax) before it keeps the highest-scoring (query, class) pairs above the confidence threshold; see [`decode_detections`](https://github.com/roboflow/rf-detr/blob/develop/src/rfdetr/export/_runtime/decode.py) for how the repository turns them into detections.
+    It does not record class names or which logit slot is the background class. How a slot maps to a class depends on the checkpoint (official COCO weights use sparse COCO category ids, fine-tuned models use contiguous ids), and `RFDETR.predict()` decides it internally.
 
-With `trt_metadata=True`, `export()` checks the `.json` matching the final engine name before building. If that path is already taken by a file that an RF-DETR TensorRT export did not write, `export()` raises `FileExistsError`. Rename or remove that file or choose another `output_name`. The generated name uses the precision that will be built and includes any portability suffixes. On TensorRT releases before 11 that lack the FP16 builder flag, a non-quantized `fp16=True` export falls back to FP32, so the generated default with portability options off is `<name>_fp32.json`. An explicit `output_name` overrides the generated name, so `output_name="my-engine"` checks `my-engine.json` for a full-model export.
+    For `dets` and `labels` outputs, `dets` holds normalized `cx, cy, w, h` boxes and `labels` holds raw class logits, which `RFDETR.predict()` turns into scores with a per-class sigmoid (not a softmax) before it keeps the highest-scoring (query, class) pairs above the confidence threshold; see [`decode_detections`](https://github.com/roboflow/rf-detr/blob/develop/src/rfdetr/export/_runtime/decode.py) for how the repository turns them into detections.
 
-The file is written after the engine and replaces an older description of the same name in one step, so a reader never sees half a file. On Linux and macOS it gets the engine's permission bits and, where you are allowed to set it, the engine's group, so a service that can read the engine can read the description too. Only `RFDETR.export` (or calling the exporter on a prepared graph) writes it. `TensorRTExporter.build_engine` on an `.onnx` file has no graph to describe and warns with `TensorRTConfig(metadata=True)` that the setting has no effect there. If the file can't be written, `export()` raises `OSError` after the engine is built, and the message says so.
+### Writing and replacing the description file
+
+With `trt_metadata=True`, `export()` checks the `.json` matching the final engine name before building. It replaces that file only when the file is a JSON object whose `producer` is `"rfdetr-tensorrt-export"`. Anything else at that path (a file of your own, a directory, or a description written by rfdetr 1.12 or 1.13, which has no `producer` key) makes `export()` raise `FileExistsError` and leaves the file as it is. Rename or remove that file or choose another `output_name`.
+
+The generated name uses the precision that will be built and includes any portability suffixes. On TensorRT releases before 11 that lack the FP16 builder flag, a non-quantized `fp16=True` export falls back to FP32, so the generated default with portability options off is `<name>_fp32.json`. An explicit `output_name` overrides the generated name, so `output_name="my-engine"` checks `my-engine.json` for a full-model export.
+
+The file is written after the engine and replaces an older description of the same name that has the `producer` marker in one step, so a reader never sees half a file. The marker is checked again just before that swap, so a file of your own that appears while the engine builds is kept and `export()` raises `OSError` after the build. A file created in the instant between that last check and the swap is not detected. On Linux and macOS it gets the engine's permission bits and, where you are allowed to set it, the engine's group, so a service that can read the engine can read the description too.
+
+Only `RFDETR.export` (or calling the exporter on a prepared graph) writes it. `TensorRTExporter.build_engine` on an `.onnx` file has no graph to describe and warns with `TensorRTConfig(metadata=True)` that the setting has no effect there. If the file can't be written, `export()` raises `OSError` after the engine is built, and the message says so.
 
 The engine and its description file are still two files, replaced one after the other. A program that reads them while an export is running, or after two exports of the same name ran at the same time, can find an engine next to the description file of another build. That is what `engine` is for: compare its `sha256` with the bytes you load, as the example above does, before you trust the rest.
 
@@ -336,11 +363,26 @@ model.export(format="tensorrt", trt_hardware_compatibility="ampere_plus")
 model.export(format="tensorrt", trt_version_compatible=True)
 ```
 
-`trt_hardware_compatibility` is `"ampere_plus"` or `"same_compute_capability"`. The first targets Ampere and every newer GPU, and has to be built on one of them; the second targets GPUs with the same compute capability as the one you build on. TensorRT records the level in the engine. We only had one GPU, so we haven't tested running such an engine on a second one. NVIDIA doesn't support hardware compatibility on Jetson (JetPack) or DriveOS ([engine compatibility](https://docs.nvidia.com/deeplearning/tensorrt/latest/inference-library/engine-compatibility.html)). If your TensorRT doesn't have the level, you get a `ValueError` before the export runs the model.
+`trt_hardware_compatibility` takes one of two levels:
 
-`trt_version_compatible=True` asks for an engine that other releases of the same TensorRT major version may load. It worked between TensorRT 11.2 and 11.3, in both directions. It didn't work across major versions (10 and 11), or between TensorRT 10.13 and 10.16, so test your pair of releases before you rely on it. The build needs TensorRT's lean runtime, which is a separate package: install the lean wheel that matches your `tensorrt` wheel, for example [`tensorrt-lean-cu13-libs`](https://pypi.org/project/tensorrt-lean-cu13-libs/) next to [`tensorrt-cu13-libs`](https://pypi.org/project/tensorrt-cu13-libs/) (the version may differ by a `.post` suffix), or use the library from the TensorRT archive or system package. Without it the export raises `ImportError` naming the library, before it runs the model.
+- `"ampere_plus"` targets Ampere and every newer GPU, and has to be built on one of them.
+- `"same_compute_capability"` targets GPUs with the same compute capability as the one you build on.
 
-The options have a cost, so measure on your own model. In our FP16 tests, `ampere_plus` made the build about 3.5 times slower, the engine about 60% larger and inference about 10% slower. `same_compute_capability` cost nothing we could measure. `trt_version_compatible` added about 105 MB to an `RFDETRNano` engine on TensorRT 11 (on TensorRT 10.16 the engine was the size of a default one). The [changelog](https://github.com/roboflow/rf-detr/blob/develop/CHANGELOG.md) has the numbers.
+TensorRT records the level in the engine. We only had one GPU, so we haven't tested running such an engine on a second one. NVIDIA doesn't support hardware compatibility on Jetson (JetPack) or DriveOS ([engine compatibility](https://docs.nvidia.com/deeplearning/tensorrt/latest/inference-library/engine-compatibility.html)). If your TensorRT doesn't have the level, you get a `ValueError` before the export runs the model.
+
+`trt_version_compatible=True` asks for an engine that other releases of the same TensorRT major version may load.
+
+It worked between TensorRT 11.2 and 11.3, in both directions. It didn't work across major versions (10 and 11), or between TensorRT 10.13 and 10.16, so test your pair of releases before you rely on it.
+
+The build needs TensorRT's lean runtime, which is a separate package: install the lean wheel that matches your `tensorrt` wheel, for example [`tensorrt-lean-cu13-libs`](https://pypi.org/project/tensorrt-lean-cu13-libs/) next to [`tensorrt-cu13-libs`](https://pypi.org/project/tensorrt-cu13-libs/) (the version may differ by a `.post` suffix), or use the library from the TensorRT archive or system package. Without it the export raises `ImportError` naming the library, before it runs the model.
+
+The options have a cost, so measure on your own model.
+
+- In our FP16 tests, `ampere_plus` made the build about 3.5 times slower, the engine about 60% larger and inference about 10% slower.
+- `same_compute_capability` cost nothing we could measure.
+- `trt_version_compatible` added about 105 MB to an `RFDETRNano` engine on TensorRT 11 (on TensorRT 10.16 the engine was the size of a default one).
+
+The [changelog](https://github.com/roboflow/rf-detr/blob/develop/CHANGELOG.md) has the numbers.
 
 An engine built by TensorRT 11 with `trt_version_compatible=True` contains host code, and TensorRT only loads it if you say you trust the file. `RFDETRInference` takes `engine_host_code_allowed` in `runtime_options` for that; it is off by default:
 
@@ -361,13 +403,22 @@ A large share of an engine build goes into timing candidate kernels for each lay
 model.export(format="tensorrt", trt_timing_cache="output/rfdetr.cache")
 ```
 
-The first export creates the file (and its folder). Later exports load it and write the merged timings back. It pays off when you rebuild the same model at the same precision and batch profile, on the same GPU and TensorRT version, for example after fine-tuning: the timings depend on the layers' shapes, not on the weights. In our tests, a cache from the pretrained model saved about as much time for a model fine-tuned to 3 classes, whose class head has a different shape. A different resolution changes every layer's shape, and we haven't measured it. A cache from a matching dynamic-batch build (batch 1-8) helps too: it cut the build time by 74-76% in fp16 and 42-43% in fp32. We did not measure reusing a cache between a static and a dynamic batch profile, or across precisions.
+The first export creates the file (and its folder). Later exports load it and write the merged timings back. It pays off when you rebuild the same model at the same precision and batch profile, on the same GPU and TensorRT version, for example after fine-tuning: the timings depend on the layers' shapes, not on the weights.
 
-A cache TensorRT can't use doesn't stop the export. For a file written by another TensorRT major version, or an empty or corrupt one, TensorRT logs a serialization error, builds as if there were no cache, and the file is replaced with the new timings. A timing cache is specific to the GPU, the CUDA version and the TensorRT version, so keep one cache file per GPU and per software stack. TensorRT's API reference says a cache whose recorded CUDA device properties differ from the current environment is reported as a failure; we had one GPU and could not test that. We tested TensorRT 10.16 and 11.3 with Polygraphy 0.53.4, while the supported range is `tensorrt>=8.6.1,<11.5` and the Polygraphy version is not pinned, so behavior on other versions is untested.
+In our tests, a cache from the pretrained model saved about as much time for a model fine-tuned to 3 classes, whose class head has a different shape. A different resolution changes every layer's shape, and we haven't measured it. A cache from a matching dynamic-batch build (batch 1-8) helps too: it cut the build time by 74-76% in fp16 and 42-43% in fp32. We did not measure reusing a cache between a static and a dynamic batch profile, or across precisions.
+
+A cache TensorRT can't use doesn't stop the export. For a file written by another TensorRT major version, or an empty or corrupt one, TensorRT logs a serialization error, builds as if there were no cache, and the file is replaced with the new timings.
+
+A timing cache is specific to the GPU, the CUDA version and the TensorRT version, so keep one cache file per GPU and per software stack. TensorRT's API reference says a cache whose recorded CUDA device properties differ from the current environment is reported as a failure; we had one GPU and could not test that. We tested TensorRT 10.16 and 11.3 with Polygraphy 0.53.4, while the supported range is `tensorrt>=8.6.1,<11.5` and the Polygraphy version is not pinned, so behavior on other versions is untested.
 
 A cache that can't be written does stop the export, though: Polygraphy writes the timing cache before it returns the engine, so if that write fails (a full disk, say) the export raises and the built engine is not saved. Fix the cause and export again; the engine can simply be rebuilt.
 
-A bad path is refused before the engine is built: a directory, or a path ending in a separator, raises `ValueError`, and a location that can't be created or written raises `OSError`. `~` is expanded, and a relative path is relative to the working directory, not to `output_dir`.
+A bad path is refused before the engine is built:
+
+- A directory, or a path ending in a separator, raises `ValueError`.
+- A location that can't be created or written raises `OSError`.
+
+`~` is expanded, and a relative path is relative to the working directory, not to `output_dir`.
 
 Polygraphy keeps an empty `<file>.lock` next to the cache and locks it while it reads or writes the cache, so the folder has to be writable. We did not test two exports sharing one cache file at the same time. Without `trt_timing_cache`, no file is read or written.
 
@@ -387,9 +438,19 @@ engine_path = exporter.build_engine("output/rfdetr-medium.onnx")
 # -> "output/rfdetr-medium_fp16.trt"
 ```
 
-`TensorRTExporter.build_engine` builds the engine in-process via the TensorRT Python API (no `trtexec` subprocess) and returns the path to the generated `.trt` engine file. Precision and progress logging come from the `TensorRTConfig` the exporter is constructed with — pass `TensorRTConfig(output_name="my-engine")` to write `output/my-engine.trt` verbatim instead. `TensorRTConfig(timing_cache="output/rfdetr.cache")` reuses a timing cache here too; see [Reuse the Timing Cache](#reuse-the-timing-cache).
+`TensorRTExporter.build_engine` builds the engine in-process via the TensorRT Python API (no `trtexec` subprocess) and returns the path to the generated `.trt` engine file.
 
-An `.onnx` file exported with `dynamic_batch=True` needs `dynamic_batch=True` here as well, plus `max_batch_size`, the largest batch the engine accepts. `opt_batch_size` (default `1`) is the batch its kernels are tuned for. Without `dynamic_batch=True`, `build_engine` raises `ValueError` rather than building an engine that accepts batch 1 only.
+Precision and progress logging come from the `TensorRTConfig` the exporter is constructed with.
+
+- `TensorRTConfig(output_name="my-engine")`: pass it to write `output/my-engine.trt` verbatim instead.
+- `TensorRTConfig(timing_cache="output/rfdetr.cache")` reuses a timing cache here too; see [Reuse the Timing Cache](#reuse-the-timing-cache).
+
+An `.onnx` file exported with `dynamic_batch=True` needs these settings:
+
+- `dynamic_batch=True` here as well.
+- `max_batch_size`: the largest batch the engine accepts.
+
+`opt_batch_size` (default `1`) is the batch its kernels are tuned for. Without `dynamic_batch=True`, `build_engine` raises `ValueError` rather than building an engine that accepts batch 1 only.
 
 ```python
 exporter = TensorRTExporter(TensorRTConfig(fp16=True, dynamic_batch=True, max_batch_size=16, opt_batch_size=4))

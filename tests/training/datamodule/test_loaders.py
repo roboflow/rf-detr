@@ -670,6 +670,9 @@ class TestTrainDataloader:
         ``TestPackedTargets.test_a_sample_with_no_instances_survives_the_round_trip`` in
         ``tests/utilities/test_tensors.py`` -- that test pins the same "must not collapse into a neighbour's rows"
         invariant for ``boxes``/``labels``, but never through a real segmentation batch's ``masks`` field.
+
+        The collate seam zero-pads every mask to the batch canvas before packing (#1893), so each sample's own mask
+        must come back unchanged in the top-left of that canvas, with empty padding.
         """
         model_config = _base_model_config(segmentation_head=True)
         dm = RFDETRDataModule(model_config, _base_train_config(tmp_path, pack_targets=True))
@@ -677,23 +680,30 @@ class TestTrainDataloader:
 
         loader = dm.train_dataloader()
         # Distinct, non-transposed H/W per sample: RandomResize keeps aspect ratios, so real batches mix mask
-        # shapes; same-shape samples would round-trip even if pack_targets reused one sample's spatial shape.
+        # shapes, and each sample's content must land in its own top-left corner of the shared canvas.
         sample_a = self._raw_segmentation_sample(h=14, w=22, num_instances=1)
         sample_zero = self._raw_segmentation_sample(h=20, w=10, num_instances=0)
         sample_b = self._raw_segmentation_sample(h=18, w=16, num_instances=3)
-        _, packed = loader.collate_fn([sample_a, sample_zero, sample_b])
+        images, packed = loader.collate_fn([sample_a, sample_zero, sample_b])
+        canvas_height, canvas_width = images.tensors.shape[-2:]
 
         assert isinstance(packed, PackedTargets), "a real segmentation batch must still pack"
         rebuilt = packed.to_list(torch.device("cpu"))
         for (_, expected), actual in zip([sample_a, sample_zero, sample_b], rebuilt, strict=True):
+            num_instances, height, width = expected["masks"].shape
             assert actual["masks"].dtype == torch.bool
-            assert actual["masks"].shape == expected["masks"].shape
-            assert torch.equal(actual["masks"], expected["masks"]), "masks must round-trip bit-identically"
+            assert actual["masks"].shape == (num_instances, canvas_height, canvas_width)
+            assert torch.equal(actual["masks"][:, :height, :width], expected["masks"]), (
+                "masks must round-trip bit-identically"
+            )
+            assert not actual["masks"][:, height:, :].any() and not actual["masks"][:, :, width:].any()
             assert torch.equal(actual["boxes"], expected["boxes"])
             assert torch.equal(actual["labels"], expected["labels"])
             assert torch.equal(actual["area"], expected["area"])
             assert torch.equal(actual["iscrowd"], expected["iscrowd"])
-        assert rebuilt[1]["masks"].shape == (0, 20, 10), "the zero-instance sample must not collapse into a neighbour"
+        assert rebuilt[1]["masks"].shape == (0, canvas_height, canvas_width), (
+            "the zero-instance sample must not collapse into a neighbour"
+        )
 
 
 class TestEvalDataloaderSharding:

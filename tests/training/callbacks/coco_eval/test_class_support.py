@@ -269,7 +269,7 @@ class TestMinClassSupport:
         row = {"name": "cod", "support": 3, "ap": 0.0, "ar": 0.5, "f1": 0.1, "precision": 0.1, "recall": 0.1}
         console = Console(width=200, color_system=None)
 
-        mocker.patch("rfdetr.training.callbacks.coco_eval._get_rich_console", return_value=console)
+        mocker.patch("rfdetr.training.callbacks._coco_reporting._get_rich_console", return_value=console)
 
         with console.capture() as capture:
             cb._print_metrics_tables(_make_trainer(), "val", overall, [row])

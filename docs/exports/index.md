@@ -10,7 +10,7 @@ description: Overview of exporting RF-DETR models to ONNX, TensorRT, TFLite, Lit
     - Export to OpenVINO IR for optimized inference on CPU (x86, ARM), GPU (Intel integrated & discrete GPU) and AI accelerators (Intel NPU)
     - Export to TFLite (FP32, FP16, INT8) for mobile and edge deployment
     - Export to LiteRT (`.tflite`) straight from PyTorch with `litert-torch` — no ONNX or TensorFlow step
-    - TensorRT conversion delivers the lowest latency on NVIDIA GPUs — 2.3 ms for Nano on a T4, TensorRT FP16, model only, batch 1 (the architecture headline on the [Benchmarks page](../learn/benchmarks.md); the end-to-end numbers are a different measurement, see [Which Number Is Which](../learn/speed/index.md#which-number-is-which))
+    - TensorRT reaches 2.3 ms for Nano on a T4, TensorRT FP16, model only, batch 1 (the architecture headline on the [Benchmarks page](../learn/benchmarks.md)). End to end through `RFDETRInference` the gap to PyTorch is small: on an L4, Nano took 3.20 ms with PyTorch CUDA graph FP16 and 3.54 ms with a TensorRT FP16 engine replayed as a CUDA graph, see [Which Number Is Which](../learn/speed/index.md#which-number-is-which) and the [NVIDIA GPU tables](../learn/speed/nvidia-gpu.md#detection)
     - INT8 quantization: dynamic-range for TFLite (no calibration data), static for ONNX, OpenVINO and TensorRT (calibration data required; see [TensorRT INT8](tensorrt.md#int8))
     - Custom input resolutions supported (must be divisible by `patch_size × num_windows`, which varies by model variant)
     - Export to ExecuTorch for on-device PyTorch inference (XNNPACK, CoreML, QNN, TensorRT)
@@ -44,11 +44,16 @@ Which format is fastest depends on the hardware you deploy to. Two sets of measu
 - **Every pretrained size and configuration:** the [Speed / Latency](../learn/speed/index.md) pages for [NVIDIA GPUs](../learn/speed/nvidia-gpu.md), [Apple Silicon](../learn/speed/apple-silicon.md) and an [x86 CPU](../learn/speed/x86-cpu.md), from the latency cookbook. They list the fastest configuration of each size, including the TensorRT, ONNX Runtime, OpenVINO and CoreML routes.
 - **Export options of one model:** the benchmark section of each format guide, from the export cookbooks, with its own warm-up, run counts and package versions: [TensorRT](tensorrt.md#latency-across-nvidia-gpus), [ONNX](onnx.md#on-an-x86-cpu), [OpenVINO](openvino.md#measured-latency-on-an-x86-cpu) and [CoreML](coreml.md#measured-latency-on-apple-silicon). The TFLite, LiteRT and ExecuTorch tables are pending a rerun with a pinned thread count, so no mobile or edge CPU numbers are listed.
 
-Export cookbook numbers are end to end through `RFDETRInference` (preprocessing, forward, postprocessing). The [PyTorch baseline](#pytorch-baseline) below lists the PyTorch rows every export cookbook measures on its machine.
+Export cookbook latency numbers are end to end through `RFDETRInference` (preprocessing, forward, postprocessing), except where a table says otherwise, such as the engine-only TensorRT INT8 timings. The [PyTorch baseline](#pytorch-baseline) below lists the PyTorch rows every export cookbook measures on its machine.
 
 ### PyTorch Baseline
 
-The PyTorch rows every cookbook measures, per machine. `predict()` is the eager model; `inference()` is the snapshot it returns (TorchScript, plus a CUDA graph on CUDA and inductor on the Mac GPU). `FPS` is images per second at each batch size, `—` where that batch was not run. `mAP@50:95` is a seeded 500-image `val2017` subset, scored at batch 1 on the artifact that was timed.
+The PyTorch rows every cookbook measures, per machine:
+
+- `predict()` is the eager model.
+- `inference()` is the snapshot it returns (TorchScript, plus a CUDA graph on CUDA and inductor on the Mac GPU).
+
+`FPS` is images per second at each batch size, `—` where that batch was not run. `mAP@50:95` is a seeded 500-image `val2017` subset, scored at batch 1 on the artifact that was timed.
 
 === "NVIDIA L4"
 
@@ -80,7 +85,9 @@ The PyTorch rows every cookbook measures, per machine. `predict()` is the eager 
     | predict() eager | fp32      | 329.0 ± 18.3 | 56.5          | 3.0    | 3.3    |
     | inference() JIT | fp32      | 318.5 ± 19.8 | 56.5          | 3.1    | 3.4    |
 
-`Memory [MB]` in the cookbooks is comparable only within one cookbook: the CUDA cookbook measures device memory, the others host resident memory (RSS). The subset is chosen for run time, so these are not the full-`val2017` numbers on the [Benchmarks page](../learn/benchmarks.md); set `FULL_VAL = True` in a cookbook to score all 5000 images. For static INT8 with `FULL_VAL = True`, edit the CPU or CUDA calibration cell to set `CALIBRATION_DIR` to your own held-out images in place of the assertion and the val2017 sampling code. The unmodified cell stops because all val2017 images are used for scoring.
+`Memory [MB]` in the cookbooks is comparable only within one cookbook: the CUDA cookbook measures device memory, the others host resident memory (RSS).
+
+The subset is chosen for run time, so these are not the full-`val2017` numbers on the [Benchmarks page](../learn/benchmarks.md); set `FULL_VAL = True` in a cookbook to score all 5000 images. For static INT8 with `FULL_VAL = True`, edit the CPU or CUDA calibration cell to set `CALIBRATION_DIR` to your own held-out images in place of the assertion and the val2017 sampling code. The unmodified cell stops because all val2017 images are used for scoring.
 
 !!! note "Which latency number is this?"
 
@@ -89,7 +96,9 @@ The PyTorch rows every cookbook measures, per machine. `predict()` is the eager 
 !!! warning "fp16 pays off only where the silicon implements it"
 
     - **GPU: large win.** TensorRT fp16 engines and PyTorch `inference(dtype=torch.float16)` on CUDA are the fast routes; see the [TensorRT latency tables](tensorrt.md#latency-across-nvidia-gpus).
+
     - **CPU: no measured win.** A CPU without native fp16 kernels computes in fp32, so fp16 saves disk and bandwidth, not arithmetic (OpenVINO fp16 268.1 ms against 246.8 ms fp32 on the Colab host, at half the size). INT8 changes CPU arithmetic but not consistently: in the CPU cookbook OpenVINO INT8 was no faster than its fp32 IR, and in the Speed / Latency page CPU tables for [detection](../learn/speed/x86-cpu.md#detection), [segmentation](../learn/speed/x86-cpu.md#segmentation) and [keypoints](../learn/speed/x86-cpu.md#keypoints) it takes 0.86 to 1.09 times the OpenVINO fp32 time depending on size, while ONNX INT8 takes 0.64 to 0.80 times the ONNX fp32 time where measured. See [OpenVINO](openvino.md#measured-latency-on-an-x86-cpu) and [ONNX](onnx.md#on-an-x86-cpu). The TFLite rows are pending a rerun (they ran at the interpreter's default thread count).
+
     - **Apple: runtime-dependent.** On the M4 Max with `RFDETRSmall`, CoreML fp16 was *slower* than its fp32 default (24.0 against 11.0 and 11.7 ms) at half the size, and ExecuTorch's CoreML backend (fp16 only) was level with CoreML fp16. Core AI fp16 took 12.8 and 15.7 ms in two runs against 14.4 ms in fp32, so neither precision came out ahead. Measure per runtime. See [CoreML](coreml.md#measured-latency-on-apple-silicon) and [ExecuTorch](executorch.md#measured-latency-on-apple-silicon).
 
 ## Per-Format Guides
