@@ -1774,7 +1774,7 @@ class TestPredictMpsAntialiasFallback:
             resize_antialias.append(kwargs.get("antialias"))
             return real_resize(tensor, *args, **kwargs)
 
-        mocker.patch("rfdetr._detr.runtime._move_model_context_to_device")
+        mocker.patch("rfdetr.detr._runtime._move_model_context_to_device")
         mocker.patch("rfdetr._prediction.core._mps_lacks_antialiased_resize", return_value=mps_lacks_kernel)
         mocker.patch.object(torch.Tensor, "to", to_spy)
         mocker.patch.object(torch, "tensor", tensor_spy)

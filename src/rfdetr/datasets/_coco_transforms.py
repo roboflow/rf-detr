@@ -21,7 +21,6 @@ from collections.abc import Sequence
 from typing import Any, Dict, List, Optional, TypeAlias
 
 import torch
-import torch.utils.data
 from torchvision.transforms.v2 import ToDtype, ToImage, functional
 
 from rfdetr.datasets._aug_utils import _warn_keypoint_hflip_disabled
@@ -122,7 +121,7 @@ def draft_size_for_transforms(
 
     Two cases return ``None`` (decode at full resolution):
 
-    * Non-train splits.  :class:`~rfdetr.datasets.coco_eval.CocoEvaluator` scores predictions against the unscaled
+    * Non-train splits.  :class:`~rfdetr.evaluation.coco_eval.CocoEvaluator` scores predictions against the unscaled
       annotation file, so a reduced decode would shift ``orig_size`` and mis-scale every prediction.
     * Mask datasets.  RLE ``segmentation`` cannot be rescaled by :func:`scale_coco_annotation`.
 

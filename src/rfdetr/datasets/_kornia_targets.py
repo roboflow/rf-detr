@@ -7,25 +7,15 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import torch
 from torch import Tensor
 
 from rfdetr.datasets._aug_utils import (
-    IMAGENET_MEAN as IMAGENET_MEAN,
-)
-from rfdetr.datasets._aug_utils import (
-    IMAGENET_STD as IMAGENET_STD,
-)
-from rfdetr.datasets._aug_utils import (
     keypoint_flip_permutation,
 )
 from rfdetr.datasets._torchvision import _filter_per_instance_fields
-
-if TYPE_CHECKING:
-    # Annotation only: the module imports Kornia, an optional dependency, at import time.
-    pass
 
 __doctest_requires__ = {"keypoint_horizontal_flip_mask": ["kornia"]}
 

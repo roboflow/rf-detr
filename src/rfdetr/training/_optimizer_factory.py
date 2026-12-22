@@ -3,7 +3,7 @@
 # Copyright (c) 2025 Roboflow. All Rights Reserved.
 # Licensed under the Apache License, Version 2.0 [see LICENSE for details]
 # ------------------------------------------------------------------------
-"""Construction of optimizers and learning-rate schedulers, and checkpoint refusals, for the training module."""
+"""Construction of optimizers and learning-rate schedulers, for the training module."""
 
 from __future__ import annotations
 
@@ -21,9 +21,6 @@ from rfdetr._config_resolve import (
     _MANAGED_SCHEDULER_DEFAULTS,
 )
 from rfdetr.config import TrainConfig
-from rfdetr.models.weights import (
-    _STEM_KEY_SUFFIX,
-)
 from rfdetr.training.fused_adamw_ema import LIBDEVICE_FUNCTIONS
 
 _OptimizerFactory = Callable[..., torch.optim.Optimizer]
@@ -339,33 +336,3 @@ def _wrap_with_warmup(
         schedulers=[warmup, scheduler],
         milestones=[warmup_steps],
     )
-
-
-def _refuse_narrow_stem_checkpoint(state_dict: dict[str, Any], num_channels: int) -> None:
-    """Refuse a checkpoint whose stem is 3 channels wide when the model's stem is not.
-
-    A Lightning checkpoint written by a ``num_channels != 3`` run before the stem was widened for training holds a
-    3-channel stem, which cannot load into the widened one.
-
-    Args:
-        state_dict: Checkpoint weights.
-        num_channels: Number of input channels the model is configured with.
-
-    Raises:
-        ValueError: If the checkpoint's stem is 3 channels wide and ``num_channels`` is not 3.
-
-    Examples:
-        >>> _refuse_narrow_stem_checkpoint({}, 4)
-        >>> _refuse_narrow_stem_checkpoint({}, 3)
-    """
-    if num_channels == 3:
-        return
-    stem = next((value for key, value in state_dict.items() if key.endswith(_STEM_KEY_SUFFIX)), None)
-    if stem is not None and stem.shape[1] == 3:
-        raise ValueError(
-            f"Cannot resume this checkpoint: its input stem has 3 channels but this model is configured with "
-            f"num_channels={num_channels}. Checkpoints written by a num_channels={num_channels} run before the "
-            f"stem was widened for training are in this state. Start a fresh run with "
-            f"pretrain_weights=<this checkpoint> instead, which adapts the 3-channel stem to "
-            f"num_channels={num_channels} after loading."
-        )

@@ -5,8 +5,8 @@
 # ------------------------------------------------------------------------
 """Format-neutral ONNX graph helpers shared by the TensorRT FP16 cast and the INT8 quantizer.
 
-Both :mod:`rfdetr.export._tensorrt.exporter` and :mod:`rfdetr.export._tensorrt.quantize` import from here, and this
-module imports neither, so the two never need to import each other's privates.
+The FP16 cast (:mod:`rfdetr.export._tensorrt._fp16`) and the INT8 modules (``quantize``, ``_int8_plan``) import from
+here, and this module imports none of them, so they never need each other's privates for these helpers.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ _QUANTIZATION_OP_TYPES = frozenset({"QuantizeLinear", "DequantizeLinear", "Dynam
 def _onnx_dynamic_batch_inputs(graph: Any) -> list[str]:
     """Collect the ONNX graph inputs whose batch axis is symbolic, in graph order.
 
-    The file-level twin of :func:`~rfdetr.export._tensorrt.exporter._dynamic_batch_inputs`, which asks the same
+    The file-level twin of :func:`~rfdetr.export._tensorrt._fp16._dynamic_batch_inputs`, which asks the same
     question of an already parsed TensorRT network. Reading it from the graph is what lets a request and a graph
     that disagree be refused before an fp16 cast rewrites every weight into a second copy of the model. An axis is
     symbolic when it carries a ``dim_param`` — how ``torch.onnx.export`` marks a dynamic dimension — or nothing at

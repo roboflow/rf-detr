@@ -16,20 +16,17 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 from pydantic import ValidationError
 
-from rfdetr._detr.runtime import (
-    _export_device_scope,
-    _locked_move,
-)
 from rfdetr._prediction.core import (
     _resolve_patch_size,
     _validate_shape_dims,
 )
 from rfdetr.config import ModelConfig
+from rfdetr.detr._runtime import (
+    _export_device_scope,
+    _locked_move,
+)
 from rfdetr.inference import ModelContext
 from rfdetr.utilities.logger import get_logger
-
-if TYPE_CHECKING:
-    pass
 
 logger = get_logger()
 

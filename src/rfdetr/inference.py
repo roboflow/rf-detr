@@ -111,8 +111,8 @@ class RFDETRInference:
                 refuses a device or runtime option.
         """
         # Keep RFDETR imports local because detr imports ModelContext from this module.
-        from rfdetr._detr.runtime import _rewrite_for_mps_prediction
         from rfdetr.detr import RFDETR
+        from rfdetr.detr._runtime import _rewrite_for_mps_prediction
 
         # Format loaders compare device strings; RFDETR itself also accepts a torch.device.
         device = str(device)
@@ -319,8 +319,9 @@ class ModelContext:
             optimized runtime in ``inference_model``; their source model keeps its base weights.
         postprocess: PostProcess instance for converting raw outputs to boxes.
         device: Device the model lives on. An index-less ``torch.device("cuda")`` is replaced by the concrete
-            device (e.g. ``cuda:0``) that ``rfdetr.detr._move_model_context_to_device`` resolves on the deferred
-            first-use move, so every later caller targets that same GPU whatever its own thread selected.
+            device (e.g. ``cuda:0``) that ``rfdetr.detr._runtime._move_model_context_to_device`` resolves on the
+            deferred first-use move, so every later caller targets that same GPU whatever its own
+            thread selected.
         resolution: Input resolution in pixels: a square side length, or ``(height, width)``.
         args: Namespace of resolved training/model configuration.
         class_names: Optional list of class name strings loaded from checkpoint.
@@ -369,7 +370,7 @@ def _build_model_context(model_config: ModelConfig, *, trust_checkpoint: bool = 
     """Build a ModelContext from ModelConfig without using legacy main.py:Model.
 
     Replicates ``Model.__init__`` logic: builds the nn.Module, optionally loads pretrain weights and applies LoRA.  The
-    model is intentionally kept on CPU; :func:`_ensure_model_on_device` in ``detr.py`` performs the deferred
+    model is intentionally kept on CPU; :func:`_ensure_model_on_device` in ``detr/_runtime.py`` performs the deferred
     ``.to(device)`` on the first ``predict()`` / ``export()`` call. ``inference()`` moves only its owned snapshot.
     Keeping construction
     CPU-only prevents CUDA initialisation during ``__init__``, which would block DDP strategies (``ddp_notebook``,

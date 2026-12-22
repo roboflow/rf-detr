@@ -59,7 +59,7 @@ def onnx_output(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> str:
     path = str(tmp_path / "inference_model.onnx")
     monkeypatch.setattr("rfdetr.export.prepare.make_infer_image", lambda *_a, **_kw: _make_mock_infer_tensor())
     monkeypatch.setattr("rfdetr.export._onnx.exporter.OnnxExporter._convert", lambda *_a, **_kw: path)
-    monkeypatch.setattr("rfdetr._detr.export.deepcopy", lambda x: x)
+    monkeypatch.setattr("rfdetr.detr._export.deepcopy", lambda x: x)
     return path
 
 
@@ -215,7 +215,7 @@ def test_rfdetr_export_tensorrt_without_tensorrt_fails_before_any_model_work(
         "rfdetr.export._onnx.exporter.OnnxExporter._convert",
         lambda *_a, **_kw: pytest.fail("the ONNX export ran before the missing TensorRT was reported"),
     )
-    monkeypatch.setattr("rfdetr._detr.export.deepcopy", lambda x: x)
+    monkeypatch.setattr("rfdetr.detr._export.deepcopy", lambda x: x)
     monkeypatch.setattr("rfdetr.export._tensorrt.exporter._IS_TENSORRT_AVAILABLE", False)
 
     with pytest.raises(ImportError) as exc_info:

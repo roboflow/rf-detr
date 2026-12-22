@@ -629,7 +629,7 @@ class TestPortableEngines:
         monkeypatch.setattr(torch.cuda, "current_device", host.current_device)
         monkeypatch.setattr(torch.cuda, "get_device_capability", host.get_device_capability)
         monkeypatch.setattr(torch.cuda, "device", host.device)
-        monkeypatch.setattr("rfdetr._detr.export.deepcopy", lambda module: module)
+        monkeypatch.setattr("rfdetr.detr._export.deepcopy", lambda module: module)
         mocker.patch("rfdetr.export.prepare.prepare_export_graph", side_effect=RuntimeError("stop after the preflight"))
         model = _make_tensorrt_export_model(device="cuda:1")
 

@@ -26,9 +26,6 @@ from rfdetr.inference import ModelContext
 from rfdetr.utilities.keypoints import _is_bg_first_schema
 from rfdetr.utilities.logger import get_logger
 
-if TYPE_CHECKING:
-    pass
-
 logger = get_logger()
 
 

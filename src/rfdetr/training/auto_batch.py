@@ -160,10 +160,10 @@ def _make_synthetic_batch(
 def _is_adamw_shaped(optimizer_cfg: object) -> bool:
     """Return whether a configured optimizer allocates the same per-parameter state as ``torch.optim.AdamW``.
 
-    Deliberately broader than ``module_model._is_builtin_fused_adamw``, which answers a different question (does this
-    config select RF-DETR's managed fused-kernel path?) and must stay narrow. For a memory estimate the only thing that
-    matters is whether the real optimizer keeps ``exp_avg``/``exp_avg_sq`` per parameter, which a dotted path importing
-    ``torch.optim.AdamW`` does just as much as the built-in ``"adamw"`` short name.
+    Deliberately broader than ``_optimizer_factory._is_builtin_fused_adamw``, which answers a different question (does
+    this config select RF-DETR's managed fused-kernel path?) and must stay narrow. For a memory estimate the only
+    thing that matters is whether the real optimizer keeps ``exp_avg``/``exp_avg_sq`` per parameter, which a dotted
+    path importing ``torch.optim.AdamW`` does just as much as the built-in ``"adamw"`` short name.
 
     Args:
         optimizer_cfg: The ``TrainConfig.optimizer`` value; a callable's state layout is unknowable here, so it
@@ -900,7 +900,7 @@ class _DistributedAutoBatch(Callback):
         if stage != "fit" or config.batch_size != "auto":
             return
 
-        from rfdetr._detr.runtime import _save_dataset_grids, _save_training_config
+        from rfdetr.detr._runtime import _save_dataset_grids, _save_training_config
 
         device = trainer.strategy.root_device
         if device.type != "cuda" or not dist.is_initialized() or trainer.world_size < 2:

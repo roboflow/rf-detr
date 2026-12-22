@@ -22,7 +22,6 @@ if TYPE_CHECKING:
 
 logger = get_logger()
 
-# ModelContext and _build_model_context are eagerly imported above (runtime use in get_model).
 _VARIANT_EXPORTS = (
     "RFDETRBase",
     "RFDETRKeypointPreview",

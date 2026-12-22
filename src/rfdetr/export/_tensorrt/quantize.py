@@ -52,10 +52,10 @@ to Seg Large and Keypoint Preview on an RTX 5070 and a Tesla T4 with TensorRT 11
   is.
 * **The MLPs of the first six PE-Core-T backbone blocks stay FP16.** Atto, Femto and Pico lost 7.0 to 8.7 AP in INT8
   with the placement above, because the second MLP projection of block 3 reads a post-GELU activation whose maximum is
-  more than 50 times its typical range (:data:`_PE_FLOAT_MLP_BLOCKS`). Keeping ``fc1`` and ``fc2`` of blocks 0 to 5 in
-  FP16 and everything else as above lowered the loss to 0.2 to 0.6 AP in a CPU simulation of the plan (ONNX Runtime,
-  FP32 scales, val2017). The rule keys on the PE block names, so the DINOv2 backbones are unchanged. TensorRT accuracy
-  and speed of this placement are not yet measured.
+  more than 50 times its typical range (:data:`~rfdetr.export._tensorrt._int8_plan._PE_FLOAT_MLP_BLOCKS`). Keeping
+  ``fc1`` and ``fc2`` of blocks 0 to 5 in FP16 and everything else as above lowered the loss to 0.2 to 0.6 AP in a CPU
+  simulation of the plan (ONNX Runtime, FP32 scales, val2017). The rule keys on the PE block names, so the DINOv2
+  backbones are unchanged. TensorRT accuracy and speed of this placement are not yet measured.
 * **A detection model's backbone norms are smoothed.** A backbone ``LayerNormalization`` output is quantized per
   tensor, and its widest channels, several times wider than its median one, set the one INT8 step of every channel.
   SmoothQuant (:func:`measure_smoothing_scales`) divides each channel of the norm's scale and bias by a per-channel

@@ -1317,27 +1317,6 @@ class RFDETRModelModule(_OptimStateMixin):
                 num_channels,
             )
 
-    def _initialize_reset_optimizer_state(self) -> None:
-        """Give each resized positional embedding the state a new optimizer of the same class would give it.
-
-        :meth:`_reset_resized_pe_optimizer_state` drops the embedding's saved state. Every other ``torch.optim`` class
-        creates a missing entry on its next step, but ``torch.optim.Adagrad`` before PyTorch 2.12 creates its state only
-        when it is built and fails on a missing entry. Lightning restores optimizer state before ``on_train_start``, so
-        this runs there and builds the entry as a new Adagrad with the same settings would.
-        """
-        resized = {id(parameter) for parameter in self._resized_pe_parameters}
-        self._resized_pe_parameters = []
-        if not resized:
-            return
-        for optimizer in self.trainer.optimizers:
-            if not isinstance(optimizer, torch.optim.Adagrad):
-                continue
-            for group in optimizer.param_groups:
-                for parameter in group["params"]:
-                    if id(parameter) in resized and not optimizer.state.get(parameter):
-                        fresh = torch.optim.Adagrad([dict(group, params=[parameter])], **optimizer.defaults)
-                        optimizer.state[parameter] = fresh.state[parameter]
-
     def reinitialize_detection_head(self, num_classes: int) -> None:
         """Reinitialize the detection head for a new class count.
 

@@ -19,10 +19,21 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 import torch
 from deprecate.messaging import deprecation_warning
 
-from rfdetr._detr.checkpoint import _VARIANT_EXPORTS, load_from_checkpoint
-from rfdetr._detr.export import _ExportMixin
-from rfdetr._detr.labels import _DatasetLabelsMixin
-from rfdetr._detr.runtime import (
+from rfdetr._namespace import _namespace_from_configs
+from rfdetr._prediction.core import (
+    PredictionContext,
+    _predict_batch,
+)
+from rfdetr._prediction.types import _ImageInput, _ThresholdInput
+from rfdetr.assets.coco_classes import COCO_CLASS_NAMES
+from rfdetr.assets.model_weights import download_pretrain_weights, get_model_cache_dir
+from rfdetr.config import ModelConfig, TrainConfig
+from rfdetr.datasets._aug_utils import cycle_channel_stats
+from rfdetr.datasets.webdataset.index import index_name, read_shard_index
+from rfdetr.detr._checkpoint import _VARIANT_EXPORTS, load_from_checkpoint
+from rfdetr.detr._export import _ExportMixin
+from rfdetr.detr._labels import _DatasetLabelsMixin
+from rfdetr.detr._runtime import (
     _CUDAGraphInferenceModel,
     _default_compile_backend,
     _device_move_lock,
@@ -37,22 +48,10 @@ from rfdetr._detr.runtime import (
     _save_dataset_grids,
     _save_training_config,
 )
-from rfdetr._namespace import _namespace_from_configs
-from rfdetr._prediction.core import (
-    PredictionContext,
-    _predict_batch,
-)
-from rfdetr._prediction.types import _ImageInput, _ThresholdInput
-from rfdetr.assets.coco_classes import COCO_CLASS_NAMES
-from rfdetr.assets.model_weights import download_pretrain_weights, get_model_cache_dir
-from rfdetr.config import ModelConfig, TrainConfig
-from rfdetr.datasets._aug_utils import cycle_channel_stats
-from rfdetr.datasets.webdataset.index import index_name, read_shard_index
 from rfdetr.inference import ModelContext, RFDETRInference, _build_model_context
 from rfdetr.models.postprocess import PostProcess
 
 # The lightweight package holds the symbol set; rfdetr.platform.models would import rfdetr_plus, which imports rfdetr.
-from rfdetr.platform import _PLUS_EXPORTS as _PLUS_EXPORTS
 from rfdetr.utilities.class_names import _task_of, prediction_labels
 from rfdetr.utilities.compiler import torchscript_freeze, torchscript_trace
 from rfdetr.utilities.distributed import _is_launcher_main_process, is_main_process

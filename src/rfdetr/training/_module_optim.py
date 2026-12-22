@@ -27,6 +27,7 @@ from rfdetr._namespace import _namespace_from_configs
 from rfdetr.config import ModelConfig, TrainConfig
 from rfdetr.models.weights import (
     _PE_KEY_SUFFIX,
+    _STEM_KEY_SUFFIX,
     _recorded_pe_grid,
     interpolate_position_embeddings,
 )
@@ -41,7 +42,6 @@ from rfdetr.training._optimizer_factory import (
     _instantiate_optimizer,
     _is_builtin_fused_adamw,
     _OptimizerFactory,
-    _refuse_narrow_stem_checkpoint,
     _wrap_with_warmup,
 )
 from rfdetr.training.callbacks.best_model import BestModelCallback
@@ -64,6 +64,36 @@ if TYPE_CHECKING:
 
 
 logger = get_logger()
+
+
+def _refuse_narrow_stem_checkpoint(state_dict: dict[str, Any], num_channels: int) -> None:
+    """Refuse a checkpoint whose stem is 3 channels wide when the model's stem is not.
+
+    A Lightning checkpoint written by a ``num_channels != 3`` run before the stem was widened for training holds a
+    3-channel stem, which cannot load into the widened one.
+
+    Args:
+        state_dict: Checkpoint weights.
+        num_channels: Number of input channels the model is configured with.
+
+    Raises:
+        ValueError: If the checkpoint's stem is 3 channels wide and ``num_channels`` is not 3.
+
+    Examples:
+        >>> _refuse_narrow_stem_checkpoint({}, 4)
+        >>> _refuse_narrow_stem_checkpoint({}, 3)
+    """
+    if num_channels == 3:
+        return
+    stem = next((value for key, value in state_dict.items() if key.endswith(_STEM_KEY_SUFFIX)), None)
+    if stem is not None and stem.shape[1] == 3:
+        raise ValueError(
+            f"Cannot resume this checkpoint: its input stem has 3 channels but this model is configured with "
+            f"num_channels={num_channels}. Checkpoints written by a num_channels={num_channels} run before the "
+            f"stem was widened for training are in this state. Start a fresh run with "
+            f"pretrain_weights=<this checkpoint> instead, which adapts the 3-channel stem to "
+            f"num_channels={num_channels} after loading."
+        )
 
 
 class _OptimStateMixin(LightningModule):
@@ -940,3 +970,24 @@ class _OptimStateMixin(LightningModule):
             )
         if sources:
             logger.info("Resuming the optimizer with %s.", "; ".join(sources))
+
+    def _initialize_reset_optimizer_state(self) -> None:
+        """Give each resized positional embedding the state a new optimizer of the same class would give it.
+
+        :meth:`_reset_resized_pe_optimizer_state` drops the embedding's saved state. Every other ``torch.optim`` class
+        creates a missing entry on its next step, but ``torch.optim.Adagrad`` before PyTorch 2.12 creates its state only
+        when it is built and fails on a missing entry. Lightning restores optimizer state before ``on_train_start``, so
+        this runs there and builds the entry as a new Adagrad with the same settings would.
+        """
+        resized = {id(parameter) for parameter in self._resized_pe_parameters}
+        self._resized_pe_parameters = []
+        if not resized:
+            return
+        for optimizer in self.trainer.optimizers:
+            if not isinstance(optimizer, torch.optim.Adagrad):
+                continue
+            for group in optimizer.param_groups:
+                for parameter in group["params"]:
+                    if id(parameter) in resized and not optimizer.state.get(parameter):
+                        fresh = torch.optim.Adagrad([dict(group, params=[parameter])], **optimizer.defaults)
+                        optimizer.state[parameter] = fresh.state[parameter]

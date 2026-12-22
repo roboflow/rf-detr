@@ -27,10 +27,10 @@ import pytest
 import torch
 from pytest_mock import MockerFixture
 
-from rfdetr._detr.checkpoint import _CHECKPOINT_PLUS_MODEL_MAP_ENTRIES, _CHECKPOINT_PLUS_STEM_ENTRIES
 from rfdetr.config import PretrainWeightsCompatibilityWarning
 from rfdetr.detr import RFDETR
 from rfdetr.detr import logger as detr_logger
+from rfdetr.detr._checkpoint import _CHECKPOINT_PLUS_MODEL_MAP_ENTRIES, _CHECKPOINT_PLUS_STEM_ENTRIES
 from rfdetr.platform import _IS_RFDETR_PLUS_AVAILABLE, _PLUS_EXPORTS
 from rfdetr.training.checkpoint import convert_legacy_checkpoint
 from rfdetr.utilities.state_dict import strip_checkpoint
@@ -1694,7 +1694,7 @@ class TestPlusExportsSingleSource:
 
         assert rfdetr._PLUS_EXPORTS is _PLUS_EXPORTS
         assert platform_models._PLUS_EXPORTS is _PLUS_EXPORTS
-        assert rfdetr.detr._PLUS_EXPORTS is _PLUS_EXPORTS
+        assert rfdetr.detr._checkpoint._PLUS_EXPORTS is _PLUS_EXPORTS
 
     @pytest.mark.parametrize(
         "class_symbol",

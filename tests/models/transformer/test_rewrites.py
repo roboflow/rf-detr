@@ -3,7 +3,8 @@
 # Copyright (c) 2025 Roboflow. All Rights Reserved.
 # Licensed under the Apache License, Version 2.0 [see LICENSE for details]
 # ------------------------------------------------------------------------
-"""Eligibility gates and custom autograd functions of the eager CUDA decoder rewrites in ``models/transformer.py``.
+"""Eligibility gates and custom autograd functions of the eager CUDA decoder rewrites in ``models/transformer.py`` and
+``models/_transformer_ops.py``.
 
 Every rewrite must either reproduce the ops it replaces or step aside for the previous ops. These tests pin the cases
 where it must step aside, the autograd contract of the functions it runs instead, that the production Nano model takes
@@ -172,7 +173,8 @@ class TestLinearReLUAutograd:
         this canary fails loudly instead.
         """
         assert hasattr(torch, "_addmm_activation"), (
-            "torch._addmm_activation is gone: _LinearReLU (models/transformer.py) is built on it and must be reworked"
+            "torch._addmm_activation is gone: _LinearReLU (models/_transformer_ops.py) is built on it "
+            "and must be reworked"
         )
 
 

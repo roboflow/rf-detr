@@ -17,12 +17,12 @@ from unittest.mock import patch
 import pytest
 from pytest_mock import MockerFixture
 
-from rfdetr._detr.runtime import _save_training_config
 from rfdetr.config import RFDETRKeypointPreviewConfig
 from rfdetr.datasets.webdataset.index import ShardIndex, index_name
 from rfdetr.datasets.webdataset.load import WebDatasetDetection
 from rfdetr.detr import RFDETR
 from rfdetr.detr import logger as detr_logger
+from rfdetr.detr._runtime import _save_training_config
 from tests._markers import _requires_posix_permissions
 from tests.training.shim.helpers import (
     _DATASET_READ_ERRORS,

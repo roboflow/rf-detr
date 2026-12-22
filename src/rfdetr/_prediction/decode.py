@@ -11,7 +11,7 @@ import functools
 import io
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any, cast
 
 import numpy as np
 import torch
@@ -19,9 +19,6 @@ from PIL import Image, JpegImagePlugin
 
 from rfdetr.utilities.exif import exif_orientation, upright_image
 from rfdetr.utilities.logger import get_logger
-
-if TYPE_CHECKING:
-    pass
 
 logger = get_logger()
 

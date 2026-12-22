@@ -3,7 +3,8 @@
 # Copyright (c) 2025 Roboflow. All Rights Reserved.
 # Licensed under the Apache License, Version 2.0 [see LICENSE for details]
 # ------------------------------------------------------------------------
-"""Unit tests for :func:`rfdetr.detr._validate_shape_dims` and :func:`rfdetr.detr._resolve_patch_size`.
+"""Unit tests for :func:`rfdetr._prediction.core._validate_shape_dims` and
+:func:`rfdetr._prediction.core._resolve_patch_size`.
 
 Tests call each helper directly so each validation path has a single focused test without the export/predict scaffolding
 overhead.
