@@ -56,6 +56,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Full-step CUDA graph capture falls back to ordinary training for custom Lightning hooks, including hooks resolved dynamically. A custom callback or module step hook that prevents capture keeps the ordinary AdamW step.
+
 - Evaluation and training preserve whether the positional grid follows resolution changes. Checkpoint loading uses the same grid for equivalent patch sizes accepted by the model configuration.
 
 - Checkpoints with unsupported metadata can still be loaded with explicit trust through a model constructor or `RFDETR.from_checkpoint()`. Use PyTorch 2.6.0 or newer for the fix to CVE-2025-32434. The lightweight training-resume metadata read and `strip_checkpoint()` refuse files that require full pickle.
