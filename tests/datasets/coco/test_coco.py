@@ -1863,6 +1863,7 @@ def test_importing_rfdetr_keeps_process_pixel_limit() -> None:
     assert result.returncode == 0, result.stderr
 
 
+#: Script that checks a COCO filename in a subprocess with a non-UTF-8 locale.
 _READ_FILE_NAME_SOURCE = """
 import json
 from pathlib import Path
