@@ -237,9 +237,7 @@ Reading the tables below:
 
 What the tables support:
 
-- **At batch 8 a `.trt` engine is the fastest route on 15 of 16 cells:** INT8 on 12, FP16 on 3 (A100 Nano, Small and Medium).
-
-    - The managed engine leads only T4 Large, 99 against 98 img/s.
+- **At batch 8 a `.trt` engine is the fastest route on 15 of 16 cells:** INT8 on 12, FP16 on 3 (A100 Nano, Small and Medium). The managed engine leads only T4 Large, 99 against 98 img/s.
 
 - **At batch 1 the routes are close and no route wins everywhere.**
 
