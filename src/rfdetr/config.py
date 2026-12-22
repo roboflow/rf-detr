@@ -15,7 +15,17 @@ from pathlib import Path
 from typing import Any, ClassVar, Dict, Literal, Optional, TypeAlias
 
 import torch
-from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_serializer, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    ValidationInfo,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
 from pydantic_core import PydanticUndefined
 from torch.optim import Optimizer
 
@@ -278,6 +288,48 @@ class BaseConfig(BaseModel):
         raise ValueError(f"Unknown attribute: '{name}'.")
 
 
+#: Pydantic's lax ``int`` parsing, the conversion a ``resolution`` declared as ``int`` received up to v1.13.
+_LEGACY_RESOLUTION_ADAPTER: TypeAdapter[int] = TypeAdapter(int)
+
+
+def _coerce_legacy_resolution(value: Any) -> Any:
+    """Convert an integral ``float`` or a numeric string resolution to an ``int``, warning that this is deprecated.
+
+    Up to v1.13 ``resolution`` was declared as ``int``, so Pydantic turned ``384.0`` and ``"384"`` into ``384``. That
+    conversion is kept until v1.17.0 with a ``FutureWarning``. Any other value, including a ``bool``, a non-integral
+    ``float`` and a string that is not an integer, is returned unchanged for the strict parsing that follows.
+
+    Args:
+        value: The raw resolution supplied to the config.
+
+    Returns:
+        The side length as an ``int`` for a convertible ``float`` or string, else *value* unchanged.
+
+    Examples:
+        >>> import warnings
+        >>> with warnings.catch_warnings():
+        ...     warnings.simplefilter("ignore", FutureWarning)
+        ...     _coerce_legacy_resolution(384.0), _coerce_legacy_resolution("384")
+        (384, 384)
+        >>> _coerce_legacy_resolution(384.5), _coerce_legacy_resolution(True), _coerce_legacy_resolution((320, 448))
+        (384.5, True, (320, 448))
+    """
+    if not isinstance(value, (float, str)):
+        return value
+    try:
+        side = _LEGACY_RESOLUTION_ADAPTER.validate_python(value)
+    except ValidationError:
+        return value
+    # stacklevel=2 points into Pydantic internals; unavoidable with @field_validator in Pydantic v2.
+    warnings.warn(
+        f"resolution={value!r} is a {type(value).__name__}. Passing a float or a string resolution is deprecated since "
+        f"v1.14.0 and will raise an error in v1.17.0. Pass an int ({side}) or a (height, width) pair of ints instead.",
+        FutureWarning,
+        stacklevel=2,
+    )
+    return side
+
+
 class ModelConfig(BaseConfig):
     """Core architecture configuration for RF-DETR models.
 
@@ -304,7 +356,9 @@ class ModelConfig(BaseConfig):
         dim_feedforward: Hidden width of the decoder feed-forward layers. Defaults to ``2048``.
         resolution: Input resolution in pixels: a side length for a square input, or ``(height, width)``. Each
             side of a ``(height, width)`` pair must be divisible by ``patch_size * num_windows``. A pair with equal
-            sides is stored as a single side length. Must be provided by concrete subclass.
+            sides is stored as a single side length. A ``float`` with an integral value (``384.0``) or a numeric
+            string (``"384"``) is converted to an ``int`` with a ``FutureWarning``: this is deprecated since v1.14.0
+            and raises from v1.17.0. A ``bool`` is never a size and raises. Must be provided by concrete subclass.
         positional_encoding_size: Size (in patches) of the backbone's positional-embedding grid: a side length for
             a square grid, or ``(height, width)``. Must be provided by concrete subclass.
         num_queries: Number of object queries used during inference (and per group during
@@ -448,6 +502,7 @@ class ModelConfig(BaseConfig):
             >>> RFDETRNanoConfig._parse_resolution([320, 448])
             (320, 448)
         """
+        value = _coerce_legacy_resolution(value)
         height, width = as_pair(value)
         return height if isinstance(value, int) else (height, width)
 
@@ -476,7 +531,7 @@ class ModelConfig(BaseConfig):
 
     @model_validator(mode="after")
     def _sync_pe_with_resolution(self) -> "ModelConfig":
-        """Auto-update positional_encoding_size when resolution is explicitly provided.
+        """Keep a derived positional grid in sync when resolution is set or reassigned.
 
         When a user provides a custom ``resolution`` at construction time (e.g., ``RFDETRLarge(resolution=640)``),
         ``positional_encoding_size`` is updated proportionally, provided the class-default PE is formula-derived
@@ -511,7 +566,9 @@ class ModelConfig(BaseConfig):
         if default_pe == default_resolution // default_patch_size:
             height, width = as_pair(self.resolution)
             pe_height, pe_width = height // self.patch_size, width // self.patch_size
-            self.positional_encoding_size = pe_height if pe_height == pe_width else (pe_height, pe_width)
+            # A normal assignment would mark the derived grid as explicit and freeze it on later resolution changes.
+            grid = pe_height if pe_height == pe_width else (pe_height, pe_width)
+            object.__setattr__(self, "positional_encoding_size", grid)
 
         return self
 

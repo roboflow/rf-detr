@@ -58,11 +58,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Full-step CUDA graph capture falls back to ordinary training for custom Lightning hooks, including hooks resolved dynamically. A custom callback or module step hook that prevents capture keeps the ordinary AdamW step.
 
+- Evaluation and training preserve whether the positional grid follows resolution changes. Checkpoint loading uses the same grid for equivalent patch sizes accepted by the model configuration.
+
 - Checkpoints with unsupported metadata can still be loaded with explicit trust through a model constructor or `RFDETR.from_checkpoint()`. Use PyTorch 2.6.0 or newer for the fix to CVE-2025-32434. The lightweight training-resume metadata read and `strip_checkpoint()` refuse files that require full pickle.
 
 - Reject duplicate image, annotation or category IDs in loose-file COCO splits instead of silently overwriting records.
 
 - YOLO dataset loading now raises `ValueError` if the mapping supplying the effective `names` field declares it twice, or if that class map or one of its merge sources declares the same class key twice. Previously the last value could silently give every annotation with that ID the wrong class name. Intentional YAML merge overrides remain supported, and valid aliased keys retain PyYAML's class order.
+
+- YOLO pose metadata in `data.yaml` now raises a field-specific `ValueError` when `kpt_shape` or `flip_idx` contains a value that decodes as fractional, boolean, or non-finite. YAML float rounding happens before validation. Integer-valued floats and integer strings remain supported. ([#1906](https://github.com/roboflow/rf-detr/pull/1906))
 
 - `RFDETR.export(format="tensorrt", trt_metadata=True)` now checks the `.json` matching the final engine name and raises `FileExistsError` before building if an existing file at that path was not written by an RF-DETR TensorRT export. On TensorRT releases before 11 that lack the FP16 builder flag, a non-quantized `fp16=True` export falls back to FP32. The generated default for that fallback is `<name>_fp32.json` with portability options off. Portability options add suffixes to generated names, and an explicit `output_name` overrides the generated name.
 
@@ -79,6 +83,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On the Kornia augmentation backend, `Affine` samples both shear angles from the configured scalar or range, including when training combines shear with `translate_px`. A mapping can set the two ranges separately, and existing Kornia per-axis bounds still work. These settings follow Albumentations' angle sampling. Kornia composes the axes in sequence, so the resulting warp can differ from Albumentations' warp when both angles are nonzero.
 
 - `ColorJitter` on the Kornia (GPU) augmentation backend, used by `AUG_AGGRESSIVE`, now uses the same adjustment formulas as Albumentations when the factors and operation order match. Each backend samples its factors and operation order independently. It was built on `K.ColorJiggle`, which adds the brightness factor minus one instead of multiplying by it, scales contrast without the image mean and scales the HSV saturation channel, so `brightness=0.2` shifted every pixel by up to 0.2 rather than scaling it by 0.8 to 1.2. It now uses `K.ColorJitter`, which follows the torchvision formulas Albumentations uses.
+
+- `CocoDetection` reads its annotation file as UTF-8. It was read with the locale encoding of the host, so on a host whose locale is not UTF-8, such as a stock Windows install, an image with a non-ASCII `file_name` was not found or the file failed to load with `UnicodeDecodeError`. ([#1904](https://github.com/roboflow/rf-detr/pull/1904))
 
 ## [1.13.2] — 2026-12-11
 

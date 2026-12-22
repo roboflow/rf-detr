@@ -235,7 +235,12 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
                 The checkpoint's other ``model_config`` fields (``resolution``,
                 ``num_select``, ``dec_layers`` and the rest of the trained
                 architecture) are restored the same way: an explicit caller kwarg
-                always wins over the saved value.  ``device`` and
+                always wins over the saved value.  A ``resolution`` passed without
+                ``positional_encoding_size`` also replaces a saved grid that was
+                derived from the saved resolution (``resolution // patch_size``)
+                with the grid of the new resolution, and the saved positional
+                embeddings are resized to it at load; a pretrained-specific grid is
+                kept.  ``device`` and
                 ``pretrain_weights`` are the two exceptions — *path* itself supplies
                 the weights, and ``device`` is never restored, so the loading host's
                 own default applies unless ``device=`` is passed, letting a
@@ -699,6 +704,8 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
         # here and restored once the eval-only config copy below has captured the overridden values it needs.
         _orig_resolution = self.model_config.resolution
         _orig_pe = self.model_config.positional_encoding_size
+        resolution_fields = {"resolution", "positional_encoding_size"}
+        originally_unset = resolution_fields - self.model_config.model_fields_set
         _live_model = getattr(self, "model", None)
         _live_args = getattr(_live_model, "args", None) if _live_model is not None else None
         _orig_model_resolution = getattr(_live_model, "resolution", None) if _live_model is not None else None
@@ -715,6 +722,8 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
         finally:
             self.model_config.resolution = _orig_resolution
             self.model_config.positional_encoding_size = _orig_pe
+            # Validated assignment marks restored values as explicit, even when they were derived.
+            self.model_config.model_fields_set.difference_update(originally_unset)
             if _live_model is not None:
                 if hasattr(_live_model, "resolution"):
                     _live_model.resolution = _orig_model_resolution
@@ -1264,15 +1273,22 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
 
         Raises:
             TypeError: If a source option of :meth:`RFDETRInference.predict` is passed, or if ``threshold`` is neither a
-                number nor a sequence of numbers, such as a ``dict`` keyed by class name.
+                number nor a :class:`~rfdetr.ClassThresholds`, such as a list or a ``dict`` keyed by class name.
             ValueError: If ``shape`` cannot be unpacked as a two-element sequence,
                 if either dimension does not support the ``__index__`` protocol (e.g. ``float``) or is a ``bool``, if
                 either dimension is zero or negative, if either dimension is not divisible by ``patch_size *
-                num_windows``, if ``patch_size`` is not a positive integer, if ``threshold`` is a sequence that is not
-                one-dimensional, whose length differs from ``len(class_names)``, or that holds a NaN, or if a
-                four-channel model receives an image without a fourth channel.
+                num_windows``, if ``patch_size`` is not a positive integer, if ``threshold`` is NaN, or if a
+                four-channel model receives an image without a fourth channel. For :class:`~rfdetr.ClassThresholds`,
+                this also applies if the model has no classes, a mapping names an unknown class, or a sequence has
+                a different number of entries than ``class_names``.
 
         Examples:
+            Classes omitted from a threshold mapping use ``default``.
+
+            >>> from rfdetr import ClassThresholds
+            >>> ClassThresholds({"person": 0.35}, default=0.5).for_classes(["person", "car", "dog"])
+            [0.35, 0.5, 0.5]
+
             Skipped because this example requires pretrained weights and a local image file.
 
             >>> from rfdetr import RFDETRSmall  # doctest: +SKIP

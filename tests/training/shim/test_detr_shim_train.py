@@ -511,6 +511,10 @@ class TestResolutionKwarg:
         RFDETR.train(mock_self, resolution=new_resolution)
         assert mock_self.model_config.positional_encoding_size == expected_pe
 
+        next_resolution = new_resolution + block_size
+        mock_self.model_config.resolution = next_resolution
+        assert mock_self.model_config.positional_encoding_size == next_resolution // mock_self.model_config.patch_size
+
     @pytest.mark.usefixtures("patch_lit")
     def test_does_not_reach_get_train_config(self, tmp_path):
         """Resolution kwarg is popped before get_train_config is called."""
@@ -605,6 +609,21 @@ class TestResolutionKwarg:
         assert mock_self.model.resolution == original_resolution
         assert mock_self.model.args.resolution == original_resolution
         assert mock_self.model.args.positional_encoding_size == original_pe
+
+    def test_failed_fit_preserves_grid_provenance(
+        self, tmp_path: Path, patch_lit: tuple[MagicMock, MagicMock, MagicMock], mocker: MockerFixture
+    ) -> None:
+        """A failed fit leaves a derived grid responsive to later resolution changes."""
+        detector = _make_rfdetr_self(tmp_path)
+        detector.model_config = RFDETRSmallConfig(pretrain_weights=None, num_classes=3, device="cpu", resolution=512)
+        _, _, mock_trainer = patch_lit
+        mock_trainer.return_value.fit = mocker.Mock(side_effect=RuntimeError("fit failed"))
+
+        with pytest.raises(RuntimeError, match="fit failed"):
+            RFDETR.train(detector, resolution=640)
+
+        detector.model_config.resolution = 672
+        assert detector.model_config.positional_encoding_size == 42
 
     @pytest.mark.usefixtures("patch_lit")
     def test_keeps_new_resolution_when_failure_follows_weight_sync(self, tmp_path: Path, mocker: MockerFixture) -> None:
