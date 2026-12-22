@@ -10,6 +10,7 @@ from __future__ import annotations
 import dataclasses
 import random
 from contextlib import nullcontext
+from types import MethodType
 from typing import Any, Callable, cast
 
 import torch
@@ -18,7 +19,6 @@ from pytorch_lightning import Callback, seed_everything
 from pytorch_lightning.core.optimizer import LightningOptimizer
 from pytorch_lightning.plugins.precision import MixedPrecision, Precision
 from pytorch_lightning.strategies import SingleDeviceStrategy
-from pytorch_lightning.utilities.model_helpers import is_overridden
 from torch import Tensor
 from torch.optim import optimizer as torch_optimizer_module
 from torch.optim.lr_scheduler import ReduceLROnPlateau
@@ -54,6 +54,7 @@ from rfdetr.utilities.logger import get_logger
 
 logger = get_logger()
 
+
 _TRAIN_PROGRESS_LOSS_ALIASES: dict[str, str] = {
     "loss_ce": "loss_cls",
     "loss_bbox": "loss_box",
@@ -65,6 +66,13 @@ _TRAIN_PROGRESS_LOSS_ALIASES: dict[str, str] = {
     "loss_keypoints_visible": "kp_vis",
     "loss_keypoints_nll": "kp_nll",
 }
+
+
+def _is_native_hook(instance: object, owner: type, name: str) -> bool:
+    """Check that Lightning's live lookup resolves to the original bound hook."""
+    hook = getattr(instance, name)
+    # A wrapper can require a host call even when it preserves the native hook's metadata.
+    return isinstance(hook, MethodType) and hook.__self__ is instance and hook.__func__ is getattr(owner, name)
 
 
 class RFDETRModelModule(_OptimStateMixin):
@@ -492,16 +500,26 @@ class RFDETRModelModule(_OptimStateMixin):
             and not self.model_config.segmentation_head
             and not self.model_config.use_grouppose_keypoints
             and not self.model_config.cuda_graphs
+            # The combined optimizer enforces its own norm limit even if a subclass disables clipping.
+            and _is_native_hook(self, RFDETRModelModule, "configure_gradient_clipping")
             and not (
                 getattr(self.model_config, "full_step_cuda_graph", False)
-                and self._full_step_unsupported_reason() is None
+                # If only a step hook declined capture, preserve its ordinary AdamW fallback.
+                and self._full_step_unsupported_reason(check_step_hooks=False) is None
             )
             and str(self.trainer.precision) == "bf16-mixed"
             and _has_fused_adamw_ema_kernel()
         )
 
-    def _full_step_unsupported_reason(self) -> str | None:
-        """Check eligibility before optimizer selection, and again after Lightning restores the training state."""
+    def _full_step_unsupported_reason(self, *, check_step_hooks: bool = True) -> str | None:
+        """Check eligibility before optimizer selection and after Lightning restores training state.
+
+        Args:
+            check_step_hooks: Include Lightning callback and module step hooks in capture eligibility.
+
+        Returns:
+            The first reason the setup cannot use full-step capture, or None if eligible.
+        """
         tc, trainer = self.train_config, self.trainer
         resolution = self.model_config.resolution
         callbacks: list[Callback] = getattr(trainer, "callbacks", [])
@@ -565,12 +583,27 @@ class RFDETRModelModule(_OptimStateMixin):
             type(cb) is not RFDETREMACallback or cb._update_interval_steps != 1 for cb in ema_callbacks
         ):
             reason = "the captured EMA requires the native callback with update interval one"
-        elif any(
-            is_overridden(hook, cb, Callback)
+        elif check_step_hooks and any(
+            not _is_native_hook(cb, Callback, hook)
             for cb in callbacks
             for hook in ("on_before_backward", "on_after_backward", "on_before_zero_grad", "on_before_optimizer_step")
         ):
             reason = "a callback needs an intermediate gradient or optimizer hook"
+        elif check_step_hooks and any(
+            # Only the native hooks defer backward, zeroing and the optimizer step to the graph.
+            not _is_native_hook(self, RFDETRModelModule, hook)
+            for hook in (
+                "backward",
+                "optimizer_step",
+                "optimizer_zero_grad",
+                "on_before_backward",
+                "on_after_backward",
+                "on_before_zero_grad",
+                "on_before_optimizer_step",
+                "configure_gradient_clipping",
+            )
+        ):
+            reason = "the module overrides an intermediate gradient, clipping or optimizer hook"
         return reason
 
     def _configure_full_step_runner(self) -> None:
@@ -627,6 +660,14 @@ class RFDETRModelModule(_OptimStateMixin):
             return "the criterion or matcher has a forward hook"
         if optimizer._optimizer_step_pre_hooks or optimizer._optimizer_step_post_hooks:
             return "optimizer hooks need to run on the host for every update"
+        if any(
+            parameter._backward_hooks or parameter._post_accumulate_grad_hooks
+            for group in optimizer.param_groups
+            for parameter in group["params"]
+        ):
+            # A replay runs only the kernels recorded at capture: a hook added later never runs, an earlier one
+            # loses its host side effects.
+            return "parameter gradient hooks need to run on the host for every update"
         if getattr(torch_optimizer_module, "_global_optimizer_pre_hooks", {}) or getattr(
             torch_optimizer_module, "_global_optimizer_post_hooks", {}
         ):
@@ -644,12 +685,22 @@ class RFDETRModelModule(_OptimStateMixin):
 
         Returns:
             Why the batch needs the ordinary training path, or ``None``.
+
+        Raises:
+            ValueError: If an image has different numbers of labels and boxes.
         """
         runner = self._full_step_runner
         if runner is None:
             return None
         resolution = self.model_config.resolution
         samples, targets = batch
+        # Check before any fallback. Eager matching uses box counts while the loss normalizes by label counts.
+        for index, target in enumerate(targets):
+            label_count, box_count = len(target["labels"]), len(target["boxes"])
+            if label_count != box_count:
+                raise ValueError(
+                    f"Target {index} has {label_count} labels and {box_count} boxes. Expected one label per box."
+                )
         if samples.tensors.shape[-2:] != (resolution, resolution):
             return f"a non-native batch shape {tuple(samples.tensors.shape)}"
         if self.trainer.accumulate_grad_batches != 1:

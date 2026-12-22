@@ -214,9 +214,13 @@ class TestTorchScriptHelpers:
         module = torch.nn.Linear(3, 2).eval()
         value = torch.ones(1, 3)
 
-        frozen = torchscript_freeze(torchscript_trace(module, value))
+        traced = torchscript_trace(module, value)
+        frozen = torchscript_freeze(traced)
 
         torch.testing.assert_close(frozen(value), module(value))
+        # Freezing inlines the weights as constants, so a freezer that returned its input would keep them.
+        assert list(traced.parameters())
+        assert not list(frozen.parameters())
 
 
 class TestPublicSurface:

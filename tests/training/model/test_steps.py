@@ -237,6 +237,8 @@ class TestOnTrainBatchStart:
         module, _, _, _ = _build_module(model_config=model_config, train_config=train_config)
         _attach_trainer(module, global_step=0)
         samples, targets = _make_batch(batch_size=2, h=16, w=24)
+        # Pad the right third of every image, so the resized mask must keep content on the left, padding on the right.
+        samples.mask[:, :, 16:] = True
 
         module.on_train_batch_start((samples, targets), batch_idx=0)
 
@@ -246,6 +248,10 @@ class TestOnTrainBatchStart:
         assert tuple(samples.tensors.shape[2:]) in scales
         assert samples.mask.shape[1:] == samples.tensors.shape[2:]
         assert samples.tensors.shape[2] < samples.tensors.shape[3]
+        padded_columns = samples.mask[0, 0]
+        assert not padded_columns[0] and padded_columns[-1]
+        assert (samples.mask == padded_columns).all()
+        assert abs(int(padded_columns.sum()) - samples.mask.shape[-1] / 3) <= 1
 
 
 class TestTrainingStep:
