@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from typing import Any
 
 import numpy as np
 import pytest
@@ -50,12 +50,11 @@ class TestConfusionMatrixCallback:
     @_requires_matplotlib
     @pytest.mark.parametrize("stage_hook", ["test", "val"])
     def test_accumulates_batches_and_writes_artifacts(self, tmp_path: Path, stage_hook: str) -> None:
-        """Both test and validate hooks accumulate batches, store ConfusionMatrix, and save CSV/JSON/PNG."""
+        """Both test and validate hooks accumulate batches, store ConfusionMatrix, and save CSV/JSON and both PNGs."""
         callback = ConfusionMatrixCallback(
             output_dir=tmp_path,
             conf_threshold=0.5,
             iou_threshold=0.5,
-            normalize=True,
             print_table=False,
         )
         trainer = _make_trainer(datamodule=_make_coco_datamodule(remapped=True))
@@ -102,8 +101,13 @@ class TestConfusionMatrixCallback:
         assert (tmp_path / "confusion_matrix.csv").exists()
         assert (tmp_path / "confusion_matrix.json").exists()
         assert (tmp_path / "confusion_matrix.png").exists()
+        assert (tmp_path / "confusion_matrix.png").stat().st_size > 0
+        assert (tmp_path / "confusion_matrix_normalized.png").exists()
+        assert (tmp_path / "confusion_matrix_normalized.png").stat().st_size > 0
         payload = json.loads((tmp_path / "confusion_matrix.json").read_text(encoding="utf-8"))
-        assert payload["normalize"] is True
+        assert "normalize" not in payload
+        assert payload["matrix"] == [[1, 0, 0], [0, 0, 0], [0, 0, 0]]
+        assert payload["normalized_matrix"][0] == pytest.approx([1.0, 0.0, 0.0])
 
     def test_raw_coco_category_ids_resolve_without_label2cat(self, tmp_path: Path) -> None:
         """Datasets without label2cat map sparse COCO category IDs to class names cleanly."""
@@ -243,3 +247,48 @@ class TestConfusionMatrixCallback:
         assert int(callback.confusion_matrix.matrix[0, 0]) == 2
         assert not (tmp_path / "confusion_matrix.csv").exists()
         assert not (tmp_path / "confusion_matrix.json").exists()
+        assert not (tmp_path / "confusion_matrix.png").exists()
+        assert not (tmp_path / "confusion_matrix_normalized.png").exists()
+
+    def test_missing_matplotlib_skips_both_plots_with_single_warning(
+        self, tmp_path: Path, mocker: MockerFixture
+    ) -> None:
+        """When plot saving returns None, the callback skips the normalized plot without repeating calls."""
+        plot_spy = mocker.patch(
+            "rfdetr.training.callbacks.confusion_matrix.save_confusion_matrix_plot",
+            return_value=None,
+        )
+        callback = ConfusionMatrixCallback(
+            output_dir=tmp_path,
+            save_outputs=True,
+            print_table=False,
+            fallback_class_names=["obj"],
+        )
+        trainer = _make_trainer(is_global_zero=True)
+        pl_module = SimpleNamespace(model_config=SimpleNamespace(use_grouppose_keypoints=False, num_classes=1))
+
+        callback.setup(trainer, pl_module, stage="test")
+        callback.on_test_start(trainer, pl_module)
+        callback.on_test_epoch_start(trainer, pl_module)
+        outputs = {
+            "results": [
+                {
+                    "boxes": torch.tensor([[0.0, 0.0, 10.0, 10.0]]),
+                    "scores": torch.tensor([0.9]),
+                    "labels": torch.tensor([0]),
+                }
+            ],
+            "targets": [
+                {
+                    "boxes": torch.tensor([[0.05, 0.05, 0.1, 0.1]]),
+                    "labels": torch.tensor([0]),
+                    "orig_size": torch.tensor([100, 100]),
+                }
+            ],
+        }
+        callback.on_test_batch_end(trainer, pl_module, outputs, batch=None, batch_idx=0)
+        callback.on_test_epoch_end(trainer, pl_module)
+
+        plot_spy.assert_called_once()
+        assert (tmp_path / "confusion_matrix.csv").exists()
+        assert (tmp_path / "confusion_matrix.json").exists()

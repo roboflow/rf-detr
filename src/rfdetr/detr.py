@@ -887,7 +887,7 @@ class RFDETR:
     _train_config_class: type[TrainConfig] = TrainConfig
     #: Per-instance memo for :meth:`_memoized_coco_categories`, created on first use like ``_keypoint_schema_cache``.
     _coco_categories_cache: dict[str, list[dict[str, Any]]]
-    #: Confusion matrix computed by the most recent :meth:`evaluate` call (when ``confusion_matrix=True``).
+    #: Confusion matrix computed by the most recent :meth:`evaluate` call.
     confusion_matrix: ConfusionMatrix | None = None
 
     def __init__(self, *, trust_checkpoint: bool = False, **kwargs: Any) -> None:
@@ -1793,10 +1793,8 @@ class RFDETR:
         self,
         *,
         split: Literal["test", "val"] = "test",
-        confusion_matrix: bool = True,
         conf_threshold: float = 0.5,
         iou_threshold: float = 0.5,
-        normalize: bool = False,
         **kwargs: Any,
     ) -> dict[str, float]:
         """Evaluate the current model on a dataset split and return COCO metrics.
@@ -1807,19 +1805,19 @@ class RFDETR:
         terminal. This works both directly after :meth:`train` and on a model loaded via :meth:`from_checkpoint` — the
         weights already held in memory are evaluated; no checkpoint file is re-loaded.
 
-        By default (``confusion_matrix=True``), evaluation also builds a :class:`supervision.ConfusionMatrix`, stores it
-        on :attr:`confusion_matrix`, prints a summary table to the terminal, and writes ``confusion_matrix.png`` (when
+        Evaluation also builds a :class:`supervision.ConfusionMatrix`, stores it on :attr:`confusion_matrix`, prints a
+        summary table to the terminal, and writes ``confusion_matrix.png``, ``confusion_matrix_normalized.png`` (when
         ``matplotlib`` is installed), ``confusion_matrix.csv``, and ``confusion_matrix.json`` into ``output_dir``.
 
-        Apart from ``split``, ``confusion_matrix``, ``conf_threshold``, ``iou_threshold``, and ``normalize``, this
-        method accepts exactly the same keyword arguments as :meth:`train` (``dataset_dir``, ``device``, ``resolution``,
-        ``batch_size``, ``output_dir``, ``num_workers``, ...); they are handled identically via the shared
-        :func:`_prepare_run_config`. This parity is for convenience — the same kwargs dict used for :meth:`train` can
-        be reused here — not a guarantee every field has an effect. Training-only fields (``epochs``, ``lr``,
-        ``weight_decay``, ``ema``, ``early_stopping``, ``run``, ``project``, ``checkpoint_interval``,
-        ``tensorboard``/``wandb``/``mlflow``/``clearml``, and similar) are silently accepted and ignored: ``evaluate()``
-        runs through an eval-only trainer (``include_training_callbacks=False``) that never builds EMA, drop-path,
-        checkpointing, early-stopping, or logger callbacks, so those fields have nothing to attach to.
+        Apart from ``split``, ``conf_threshold``, and ``iou_threshold``, this method accepts exactly the same keyword
+        arguments as :meth:`train` (``dataset_dir``, ``device``, ``resolution``, ``batch_size``, ``output_dir``,
+        ``num_workers``, ...); they are handled identically via the shared :func:`_prepare_run_config`. This parity is
+        for convenience — the same kwargs dict used for :meth:`train` can be reused here — not a guarantee every field
+        has an effect. Training-only fields (``epochs``, ``lr``, ``weight_decay``, ``ema``, ``early_stopping``,
+        ``run``, ``project``, ``checkpoint_interval``, ``tensorboard``/``wandb``/``mlflow``/``clearml``, and similar)
+        are silently accepted and ignored: ``evaluate()`` runs through an eval-only trainer
+        (``include_training_callbacks=False``) that never builds EMA, drop-path, checkpointing, early-stopping, or
+        logger callbacks, so those fields have nothing to attach to.
 
         Unlike :meth:`train`, this method never adapts the detection head to the dataset: the model is evaluated exactly
         as configured. If the dataset's class count differs from the model's ``num_classes`` a :class:`UserWarning` is
@@ -1837,14 +1835,10 @@ class RFDETR:
                 no such fallback and still raises ``FileNotFoundError`` when its ``test`` split is missing;
                 COCO/Objects365 never attempt ``test`` and always evaluate ``valid/``) via ``trainer.test``;
                 ``"val"`` evaluates the ``valid/`` folder via ``trainer.validate``.
-            confusion_matrix: Whether to compute, print, and save the confusion matrix during evaluation and store it
-                on :attr:`confusion_matrix`. Defaults to ``True``.
             conf_threshold: Minimum prediction confidence threshold in ``[0.0, 1.0]`` used when building the confusion
                 matrix. Defaults to ``0.5``.
             iou_threshold: Minimum IoU overlap threshold in ``[0.0, 1.0]`` used when matching predictions to ground
                 truth for the confusion matrix. Defaults to ``0.5``.
-            normalize: Whether the confusion matrix plot and terminal table show row-normalized proportions instead of
-                raw counts. Defaults to ``False``.
             **kwargs: The same keyword arguments accepted by :meth:`train` — ``dataset_dir`` is required (here or
                 already on the config), and the rest are forwarded to :func:`_prepare_run_config` /
                 :meth:`get_train_config`.
@@ -1876,8 +1870,7 @@ class RFDETR:
 
         if split not in ("test", "val"):
             raise ValueError(f"split must be 'test' or 'val', got {split!r}.")
-        if confusion_matrix:
-            conf_threshold, iou_threshold = validate_confusion_matrix_thresholds(conf_threshold, iou_threshold)
+        conf_threshold, iou_threshold = validate_confusion_matrix_thresholds(conf_threshold, iou_threshold)
         self.confusion_matrix = None
 
         # Same kwarg handling as train() (device, resolution, deprecated knobs, auto-batch).  A `resolution`
@@ -1967,14 +1960,13 @@ class RFDETR:
             trainer_kwargs["devices"] = _devices
         trainer = build_trainer(config, self.model_config, **trainer_kwargs)
         cm_callback: ConfusionMatrixCallback | None = None
-        if confusion_matrix and isinstance(getattr(trainer, "callbacks", None), list):
+        if isinstance(getattr(trainer, "callbacks", None), list):
             fallback_names = getattr(self.model, "class_names", None)
             resolved_fallback = list(fallback_names) if isinstance(fallback_names, (list, tuple)) else None
             cm_callback = ConfusionMatrixCallback(
                 output_dir=config.output_dir,
                 conf_threshold=conf_threshold,
                 iou_threshold=iou_threshold,
-                normalize=normalize,
                 segmentation=bool(
                     eval_model_config.segmentation_head and not eval_model_config.use_grouppose_keypoints
                 ),

@@ -259,7 +259,7 @@ class TestConfusionMatrixOutputs:
     def test_save_confusion_matrix_json_writes_metadata_and_matrices(self, tmp_path: Path) -> None:
         """JSON export writes classes, thresholds, raw matrix, and normalized matrix."""
         cm = self._sample_cm()
-        json_path = save_confusion_matrix_json(cm, tmp_path / "confusion_matrix.json", normalize=True)
+        json_path = save_confusion_matrix_json(cm, tmp_path / "confusion_matrix.json")
 
         payload = json.loads(json_path.read_text(encoding="utf-8"))
         assert payload["classes"] == ["cat", "dog"]
@@ -267,7 +267,7 @@ class TestConfusionMatrixOutputs:
         assert payload["y_labels"] == ["cat", "dog", "FP"]
         assert payload["conf_threshold"] == 0.5
         assert payload["iou_threshold"] == 0.5
-        assert payload["normalize"] is True
+        assert "normalize" not in payload
         assert payload["metric_target"] == "boxes"
         assert payload["matrix"] == [[3, 1, 0], [0, 2, 2], [1, 0, 0]]
         assert payload["normalized_matrix"][0] == pytest.approx([0.75, 0.25, 0.0])

@@ -354,15 +354,12 @@ def save_confusion_matrix_csv(confusion_matrix: ConfusionMatrix, output_path: st
 def save_confusion_matrix_json(
     confusion_matrix: ConfusionMatrix,
     output_path: str | Path,
-    *,
-    normalize: bool = False,
 ) -> Path:
     """Save confusion matrix counts, normalized matrix, and metadata to a JSON file.
 
     Args:
         confusion_matrix: Computed :class:`supervision.ConfusionMatrix`.
         output_path: Destination JSON path.
-        normalize: Whether normalization was requested for display/plotting.
 
     Returns:
         Resolved output path.
@@ -376,7 +373,6 @@ def save_confusion_matrix_json(
         "y_labels": [*confusion_matrix.classes, "FP"],
         "conf_threshold": float(confusion_matrix.conf_threshold),
         "iou_threshold": float(confusion_matrix.iou_threshold),
-        "normalize": bool(normalize),
         "metric_target": str(confusion_matrix.metric_target.value),
         "matrix": [[int(cell) for cell in row] for row in confusion_matrix.matrix.tolist()],
         "normalized_matrix": [[round(float(cell), 6) for cell in row] for row in normalized.tolist()],

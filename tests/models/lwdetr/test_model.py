@@ -23,6 +23,7 @@ layer's masks alone unless ``all_layer_masks=True`` asks for the rest.
 """
 
 import builtins
+import inspect
 import json
 import math
 import warnings
@@ -188,51 +189,40 @@ class TestEvaluateConfusionMatrix:
         json_path = output_dir / "confusion_matrix.json"
         assert json_path.is_file()
         payload = json.loads(json_path.read_text(encoding="utf-8"))
-        assert payload["normalize"] is False
+        assert "normalize" not in payload
         assert payload["conf_threshold"] == pytest.approx(0.5)
         assert payload["iou_threshold"] == pytest.approx(0.5)
         assert "matrix" in payload
+        assert "normalized_matrix" in payload
         assert "classes" in payload
 
     @_requires_matplotlib
-    def test_default_evaluate_writes_png(
+    def test_default_evaluate_writes_raw_and_normalized_pngs(
         self,
         evaluation_result: SimpleNamespace,
     ) -> None:
-        """By default, ``evaluate()`` saves ``confusion_matrix.png`` when matplotlib is available."""
-        png_path = Path(evaluation_result.output_dir) / "confusion_matrix.png"
-        assert png_path.is_file()
-        assert png_path.stat().st_size > 0
+        """By default, ``evaluate()`` saves both raw and normalized confusion matrix PNGs."""
+        output_dir = Path(evaluation_result.output_dir)
+        raw_png = output_dir / "confusion_matrix.png"
+        normalized_png = output_dir / "confusion_matrix_normalized.png"
+        assert raw_png.is_file()
+        assert raw_png.stat().st_size > 0
+        assert normalized_png.is_file()
+        assert normalized_png.stat().st_size > 0
 
-    def test_confusion_matrix_disabled_skips_artifacts_and_clears_attribute(
+    def test_evaluate_signature_omits_confusion_matrix_and_normalize_parameters(self) -> None:
+        """``RFDETR.evaluate()`` always generates confusion matrices without toggle or normalize parameters."""
+        params = inspect.signature(RFDETR.evaluate).parameters
+        assert "confusion_matrix" not in params
+        assert "normalize" not in params
+
+    def test_custom_thresholds_are_recorded(
         self,
         nano_model: RFDETRNano,
         synthetic_shape_dataset_dir: Path,
         tmp_path: Path,
     ) -> None:
-        """Passing ``confusion_matrix=False`` clears ``self.confusion_matrix`` and writes no files."""
-        nano_model.evaluate(
-            dataset_dir=str(synthetic_shape_dataset_dir),
-            split="test",
-            device="cpu",
-            output_dir=str(tmp_path),
-            batch_size=4,
-            num_workers=0,
-            tensorboard=False,
-            confusion_matrix=False,
-        )
-        assert nano_model.confusion_matrix is None
-        assert not (tmp_path / "confusion_matrix.csv").exists()
-        assert not (tmp_path / "confusion_matrix.json").exists()
-        assert not (tmp_path / "confusion_matrix.png").exists()
-
-    def test_custom_thresholds_and_normalize_are_recorded(
-        self,
-        nano_model: RFDETRNano,
-        synthetic_shape_dataset_dir: Path,
-        tmp_path: Path,
-    ) -> None:
-        """Custom ``conf_threshold``, ``iou_threshold``, and ``normalize=True`` appear in JSON output."""
+        """Custom ``conf_threshold`` and ``iou_threshold`` appear in JSON output."""
         nano_model.evaluate(
             dataset_dir=str(synthetic_shape_dataset_dir),
             split="test",
@@ -243,13 +233,12 @@ class TestEvaluateConfusionMatrix:
             tensorboard=False,
             conf_threshold=0.25,
             iou_threshold=0.6,
-            normalize=True,
         )
         assert isinstance(nano_model.confusion_matrix, sv.ConfusionMatrix)
         payload = json.loads((tmp_path / "confusion_matrix.json").read_text(encoding="utf-8"))
         assert payload["conf_threshold"] == pytest.approx(0.25)
         assert payload["iou_threshold"] == pytest.approx(0.6)
-        assert payload["normalize"] is True
+        assert "normalize" not in payload
         assert (tmp_path / "confusion_matrix.csv").is_file()
 
     @pytest.mark.parametrize(
