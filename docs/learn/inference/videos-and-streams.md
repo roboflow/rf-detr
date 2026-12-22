@@ -93,7 +93,7 @@ _OBS Virtual Camera playing a highway video into RF-DETR Small on the CPU._
 
 ## Predict on an RTSP stream
 
-RTSP, RTSPS, RTMP, TCP, UDP, and SRT URLs are read as live streams. If a read fails, RF-DETR reopens the stream up to three times before it raises, so a publisher restart does not end the generator.
+RTSP, RTSPS, RTMP, TCP, UDP, and SRT URLs are read as live streams. If a read fails on a stream of unknown length, RF-DETR reopens it after a 0.1 s delay, up to three failures in a row, then raises `RuntimeError`; a good frame resets the count. Only a brief interruption is survived; a longer outage ends the generator. A source that reports a frame count is finite and stops at its first failed read without reconnecting.
 
 ```python
 from rfdetr import RFDETRInference, RFDETRSmall
@@ -154,7 +154,7 @@ Text manifests list one source per line. CSV manifests list one source per cell;
 
 Directories, globs, manifests, and video files return a flat list by default (`stream=False`). Use `stream=True` to get the results one at a time from a generator instead of a list. Each item of the generator is a `sv.Detections` or `sv.KeyPoints` result for one image or video frame.
 
-The flat list keeps every result in memory. With the default `include_source_image=True`, each result also holds its full RGB source image, so one minute of 1080p video at 30 fps keeps about 11 GB. RF-DETR warns before a video, directory, or glob whose estimated source images exceed 1 GiB. It estimates a video from its reported frame count and frame size, and a directory or glob from its image count and the size of its first image. Use `stream=True` or `include_source_image=False` to keep memory use bounded. A scalar still image returns one result. With `stream=False`, a list or tuple of images forms one batch unless you pass `batch`.
+The flat list keeps every result in memory. With the default `include_source_image=True`, each result also holds its full RGB source image, so one minute of 1080p video at 30 fps keeps about 11 GB. RF-DETR warns before a video, directory, or glob whose estimated source images exceed 1 GiB. It estimates a video from its reported frame count and frame size, and a directory or glob from its image count and the size of its first image. Use `stream=True` to keep memory use bounded. `include_source_image=False` only drops the source image from each result; the list still holds every result, including each instance mask of a segmentation model, so it shrinks the list but does not bound it. A scalar still image returns one result. With `stream=False`, a list or tuple of images forms one batch unless you pass `batch`.
 
 Live sources also run with `stream=False`. This call stores every result in memory and warns after source resolution identifies a live input. This includes live sources inside text and CSV manifests. Recorded YouTube videos are finite and do not trigger this warning. Use `stream=True` to keep memory use bounded.
 
@@ -174,7 +174,7 @@ Set `vid_stride` to capture every Nth frame for prediction. It defaults to `1`. 
 
 Pass an integer webcam index, a numeric camera index as text, or an explicit live stream URL as the source. RF-DETR treats RTSP, RTSPS, RTMP, TCP, UDP, and SRT URLs as live streams. When the installed OpenCV cannot open the URL, for example because it lacks support for the protocol, RF-DETR raises `ValueError: Could not open the video source.` For HTTP URLs, use `.m3u8`, `.mjpg`, or `.mjpeg` to identify a live stream. An extensionless HTTP URL is treated as an image by default. Put an extensionless live HTTP URL in a `.streams` file.
 
-Capture keeps the first frame. By default, it replaces pending frames with the latest frame. This policy can skip frames when prediction is slower than capture. Set `stream_buffer=True` to queue up to 30 pending frames per source. If a stream read fails, RF-DETR tries to reconnect three times, then raises an error. Finite videos in `.streams` always use the bounded buffer, even with `stream_buffer=False`, so prediction speed does not discard frames.
+Capture keeps the first frame. By default, it replaces pending frames with the latest frame. This policy can skip frames when prediction is slower than capture. Set `stream_buffer=True` to queue up to 30 pending frames per source. If a read of a stream of unknown length fails, RF-DETR reopens it after a short delay and raises an error after the third consecutive failed reconnect; a good frame resets the count. A source with a known frame count is finite and stops at its first failed read. Finite videos in `.streams` always use the bounded buffer, even with `stream_buffer=False`, so prediction speed does not discard frames.
 
 Use `screen` to capture the desktop. Add an optional monitor index, or a monitor index and crop rectangle. For example, use `screen 1 100 100 640 480`.
 

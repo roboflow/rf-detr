@@ -266,7 +266,7 @@ The engine must be compatible with the target GPU and TensorRT version. See [Pre
 
 `RFDETRInference` launches the engine with `execute_v2` by default, which needs no [`pycuda`](https://pypi.org/project/pycuda/). `runtime_options` takes three settings, each a `bool` that defaults to `False`:
 
-- `cuda_graph`: capture the engine's launch into a CUDA graph on the first call and replay it on later calls. Only an engine whose optimization profile fixes every input shape qualifies; an engine exported with `dynamic_batch=True` is refused when it is loaded. The launch is only one part of a call that also runs preprocessing and postprocessing, so measure the end-to-end gain on your GPU before relying on it.
+- `cuda_graph`: capture the engine's launch into a CUDA graph on the first call and replay it on later calls. Only an engine whose optimization profile 0 fixes every input shape qualifies; an engine whose profile lets an input take more than one shape, as an export with `dynamic_batch=True` and a `max_batch_size` above 1 does, is refused when it is loaded. The launch is only one part of a call that also runs preprocessing and postprocessing, so measure the end-to-end gain on your GPU before relying on it.
 - `engine_host_code_allowed`: load an engine that carries host code; see [Portable Engines](#portable-engines).
 - `verbose`: log TensorRT at VERBOSE rather than INFO.
 

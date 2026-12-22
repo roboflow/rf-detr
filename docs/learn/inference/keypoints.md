@@ -30,6 +30,8 @@ RF-DETR Keypoint outperforms YOLO26-pose X and YOLO11-pose X at comparable laten
 
 ## Speed on Your Hardware
 
+<a id="fastest-configuration-on-nvidia-gpus"></a><a id="fastest-configuration-on-apple-silicon"></a><a id="fastest-configuration-on-an-x86-cpu"></a>
+
 End-to-end latency of every size is on the Speed / Latency pages for [NVIDIA GPUs](../speed/nvidia-gpu.md#keypoints), [Apple Silicon](../speed/apple-silicon.md#keypoints) and an [x86 CPU](../speed/x86-cpu.md#keypoints). [How the numbers were measured](../speed/index.md). The [latency cookbook](../../../cookbooks/measure-latency/) finds the fastest configuration on your own hardware.
 
 --8<-- "docs/snippets/license-yolo-note.md"
@@ -81,7 +83,7 @@ For fine-tuning on a custom keypoint dataset, see [Keypoint preview custom datas
 
     `RFDETRInference(model).predict()` reads video files, video URLs, webcams, RTSP streams, and YouTube directly and can yield results lazily with `stream=True`. See [Videos and Streams](videos-and-streams.md). The example below keeps full control of decoding and display with OpenCV.
 
-This example uses OpenCV for decoding and display. Replace `<SOURCE_VIDEO_PATH>` with your video. For a webcam, pass the camera index to `cv2.VideoCapture` instead, usually `0` for the default camera. For an RTSP stream, pass its URL, for example `"rtsp://<HOST>/<PATH>"`. The rest of the loop does not change.
+This example uses OpenCV for decoding and display. Replace `<SOURCE_VIDEO_PATH>` with your video. For a webcam, pass the camera index to `cv2.VideoCapture` instead, usually `0` for the default camera. For an RTSP stream, pass its URL, for example `"rtsp://<HOST>/<PATH>"`. The rest of the loop does not change. OpenCV is not part of the core install: the `stream` extra (`pip install "rfdetr[stream]"`) brings `opencv-python-headless`, which has no window support: `cv2.imshow` raises `cv2.error` there. To see the window, install a GUI build of OpenCV (`opencv-python`) in an environment without the headless build, or replace the `cv2.imshow` and `cv2.waitKey` lines with `cv2.imwrite` or a `cv2.VideoWriter` that saves the frames.
 
 ```python
 import cv2
