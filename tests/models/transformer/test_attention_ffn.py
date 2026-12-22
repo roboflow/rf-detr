@@ -16,12 +16,11 @@ from pytest_mock import MockerFixture
 from torch import nn
 from torch.utils.hooks import RemovableHandle
 
+from rfdetr.models._transformer_ops import _InterleavedSinCos, _is_tracing
 from rfdetr.models.transformer import (
     TransformerDecoder,
     TransformerDecoderLayer,
     _AddInDtype,
-    _InterleavedSinCos,
-    _is_tracing,
     _LinearReLU,
     _module_call_is_plain,
 )
@@ -376,7 +375,7 @@ class TestGroupedSelfAttention:
     ) -> None:
         """``torch.compile`` and ``torch.jit.trace`` graphs keep the generic ``self_attn(...)`` call."""
         layer, tgt = cuda_layer
-        mocker.patch(f"rfdetr.models.transformer.{predicate}", return_value=True)
+        mocker.patch(f"rfdetr.models._transformer_ops.{predicate}", return_value=True)
 
         assert layer._grouped_self_attention_eligible(tgt, None, None) is False
 
@@ -728,7 +727,7 @@ class TestFfnHidden:
     ) -> None:
         """``torch.compile`` and ``torch.jit.trace`` graphs keep ``activation(linear1(tgt))``."""
         layer, tgt, fused_calls = cuda_ffn
-        mocker.patch(f"rfdetr.models.transformer.{predicate}", return_value=True)
+        mocker.patch(f"rfdetr.models._transformer_ops.{predicate}", return_value=True)
 
         out = layer._ffn_hidden(tgt)
 

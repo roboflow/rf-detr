@@ -18,7 +18,8 @@ import torch
 from pytest_mock import MockerFixture
 
 from rfdetr.config import KeypointTrainConfig, RFDETRBaseConfig, RFDETRKeypointPreviewConfig, TrainConfig
-from rfdetr.detr import RFDETR, _prepare_run_config
+from rfdetr.detr import RFDETR
+from rfdetr.detr._training import _prepare_run_config
 from rfdetr.models import build_criterion_from_config
 from rfdetr.training import auto_batch, build_trainer
 from rfdetr.training.auto_batch import AutoBatchResult
@@ -1174,8 +1175,8 @@ def test_train_auto_batch_probes_single_device(
     mocker.patch("torch.cuda.current_device", return_value=0)
     for var in ("SLURM_LOCALID", "LOCAL_RANK", "JSM_NAMESPACE_LOCAL_RANK", "OMPI_COMM_WORLD_LOCAL_RANK"):
         monkeypatch.delenv(var, raising=False)
-    mocker.patch("rfdetr.detr.is_main_process", return_value=False)
-    mocker.patch("rfdetr.detr._is_launcher_main_process", return_value=False)
+    mocker.patch("rfdetr.detr._core.is_main_process", return_value=False)
+    mocker.patch("rfdetr.detr._core._is_launcher_main_process", return_value=False)
     mocker.patch("rfdetr.training.build_trainer")
     mocker.patch("rfdetr.training.RFDETRDataModule")
     mocker.patch("rfdetr.training.RFDETRModelModule")
@@ -1231,13 +1232,13 @@ def test_train_defers_multi_gpu_probe_to_lightning(mocker: MockerFixture, tmp_pa
     detector.get_train_config.return_value = config
     mocker.patch("torch.cuda.is_available", return_value=True)
     mocker.patch("pytorch_lightning.accelerators.XLAAccelerator.is_available", return_value=False)
-    mocker.patch("rfdetr.detr._is_launcher_main_process", return_value=True)
-    mocker.patch("rfdetr.detr._save_training_config")
-    mocker.patch("rfdetr.detr.is_main_process", return_value=False)
+    mocker.patch("rfdetr.detr._core._is_launcher_main_process", return_value=True)
+    mocker.patch("rfdetr.detr._core._save_training_config")
+    mocker.patch("rfdetr.detr._core.is_main_process", return_value=False)
     mocker.patch("torch.cuda.device_count", return_value=2)
     mocker.patch("rfdetr.training.auto_batch._launcher_local_rank", return_value=0)
     mocker.patch("torch.cuda.device")
-    mocker.patch("rfdetr.detr._locked_move")
+    mocker.patch("rfdetr.detr._runtime._locked_move")
     probe = mocker.patch(
         "rfdetr.training.auto_batch.resolve_auto_batch_config",
         side_effect=AssertionError("Probe ran before Lightning setup"),
@@ -1334,11 +1335,11 @@ def test_auto_batch_sizes_spawned_multi_gpu_in_launching_process(
     detector.get_train_config.return_value = config
     mocker.patch("torch.cuda.device_count", return_value=2)
     mocker.patch("rfdetr.training.auto_batch._auto_batch_probe_device", return_value=torch.device("cuda", 0))
-    mocker.patch("rfdetr.detr._locked_move")
+    mocker.patch("rfdetr.detr._runtime._locked_move")
     mocker.patch("torch.cuda.device")
     resolve = mocker.patch("rfdetr.training.auto_batch.resolve_auto_batch_config")
     resolve.return_value = AutoBatchResult(6, 2, 12, "GPU")
-    warning = mocker.patch("rfdetr.detr.logger.warning")
+    warning = mocker.patch("rfdetr.detr._core.logger.warning")
 
     _prepare_run_config(detector)
 
@@ -1374,7 +1375,7 @@ def test_auto_batch_allows_single_device_spawn(mocker: MockerFixture, tmp_path: 
         dataset_dir=None, output_dir=str(tmp_path), batch_size="auto", devices=1, strategy="ddp_spawn"
     )
     mocker.patch("rfdetr.training.auto_batch._auto_batch_probe_device", return_value=torch.device("cuda", 0))
-    mocker.patch("rfdetr.detr._locked_move")
+    mocker.patch("rfdetr.detr._runtime._locked_move")
     mocker.patch("torch.cuda.device")
     resolve = mocker.patch("rfdetr.training.auto_batch.resolve_auto_batch_config")
     resolve.return_value = AutoBatchResult(4, 1, 4, "GPU")
@@ -1394,7 +1395,7 @@ def test_auto_batch_aligns_keypoint_schema_before_probing(mocker: MockerFixture,
     config = TrainConfig(dataset_dir=str(tmp_path), output_dir=str(tmp_path), batch_size="auto")
     detector.get_train_config.return_value = config
     mocker.patch("rfdetr.training.auto_batch._auto_batch_probe_device", return_value=torch.device("cuda", 0))
-    mocker.patch("rfdetr.detr._locked_move")
+    mocker.patch("rfdetr.detr._runtime._locked_move")
     mocker.patch("torch.cuda.device")
     resolve = mocker.patch(
         "rfdetr.training.auto_batch.resolve_auto_batch_config",
@@ -1415,7 +1416,7 @@ def test_auto_batch_restores_model_after_initial_transfer_fails(mocker: MockerFi
     detector.model = SimpleNamespace(model=torch.nn.Linear(1, 1))
     detector.get_train_config.return_value = TrainConfig(dataset_dir=None, output_dir=str(tmp_path), batch_size="auto")
     mocker.patch("rfdetr.training.auto_batch._auto_batch_probe_device", return_value=torch.device("cuda", 0))
-    move = mocker.patch("rfdetr.detr._locked_move", side_effect=[RuntimeError("transfer failed"), None])
+    move = mocker.patch("rfdetr.detr._runtime._locked_move", side_effect=[RuntimeError("transfer failed"), None])
 
     with pytest.raises(RuntimeError, match="transfer failed"):
         _prepare_run_config(detector)
