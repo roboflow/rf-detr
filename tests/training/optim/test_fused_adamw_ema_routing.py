@@ -22,7 +22,7 @@ from pytorch_lightning import strategies as lightning_strategies
 from pytorch_lightning.plugins.precision import MixedPrecision
 from torch import nn
 
-from rfdetr.training import module_model
+from rfdetr.training import _optimizer_factory as optimizer_factory_module
 from rfdetr.training.full_step_graph import FullStepGraph
 from rfdetr.training.fused_adamw_ema import LIBDEVICE_FUNCTIONS, UNSUPPORTED_ADAMW_OPTIONS, FusedAdamWEMA
 from rfdetr.training.module_model import RFDETRModelModule
@@ -93,9 +93,9 @@ class TestKernelSupportGate:
     @pytest.fixture(autouse=True)
     def _fresh_gate(self) -> Iterator[None]:
         """Drop the gate's cached verdict before and after each test."""
-        module_model._has_fused_adamw_ema_kernel.cache_clear()
+        optimizer_factory_module._has_fused_adamw_ema_kernel.cache_clear()
         yield
-        module_model._has_fused_adamw_ema_kernel.cache_clear()
+        optimizer_factory_module._has_fused_adamw_ema_kernel.cache_clear()
 
     @pytest.mark.parametrize(
         ("platform", "hip", "libdevice", "expected"),
@@ -128,16 +128,16 @@ class TestKernelSupportGate:
         self, mocker: MockerFixture, platform: str, hip: str | None, libdevice: object, expected: bool
     ) -> None:
         """Each condition alone keeps the standard optimizer, even when the others would allow the kernel."""
-        mocker.patch.object(module_model, "sys", SimpleNamespace(platform=platform))
+        mocker.patch.object(optimizer_factory_module, "sys", SimpleNamespace(platform=platform))
         mocker.patch.object(torch.version, "hip", hip)
         import_module = mocker.patch.object(
-            module_model.importlib,
+            optimizer_factory_module.importlib,
             "import_module",
             side_effect=libdevice if isinstance(libdevice, Exception) else None,
             return_value=libdevice,
         )
 
-        assert module_model._has_fused_adamw_ema_kernel() is expected
+        assert optimizer_factory_module._has_fused_adamw_ema_kernel() is expected
         # Whenever the gate imports, it asks for exactly the module the kernels' libdevice functions live in.
         assert {call.args for call in import_module.call_args_list} <= {("triton.language.extra.cuda.libdevice",)}
 
@@ -155,12 +155,12 @@ class TestKernelSupportGate:
         self, mocker: MockerFixture, error: ImportError
     ) -> None:
         """A broken dependency imported by libdevice must remain visible to the caller."""
-        mocker.patch.object(module_model, "sys", SimpleNamespace(platform="linux"))
+        mocker.patch.object(optimizer_factory_module, "sys", SimpleNamespace(platform="linux"))
         mocker.patch.object(torch.version, "hip", None)
-        mocker.patch.object(module_model.importlib, "import_module", side_effect=error)
+        mocker.patch.object(optimizer_factory_module.importlib, "import_module", side_effect=error)
 
         with pytest.raises(ImportError) as exc_info:
-            module_model._has_fused_adamw_ema_kernel()
+            optimizer_factory_module._has_fused_adamw_ema_kernel()
 
         assert str(error) in str(exc_info.value)
 
@@ -311,7 +311,7 @@ class TestFusedAdamWEMARouting:
         mocker.patch.object(type(module), "device", new_callable=PropertyMock, return_value=torch.device("cuda"))
         mocker.patch.object(FullStepGraph, "backend_available", return_value=True)
         mocker.patch.object(torch, "are_deterministic_algorithms_enabled", return_value=False)
-        mocker.patch("rfdetr.training.module_model.get_param_dict", return_value=param_dicts)
+        mocker.patch("rfdetr.training._module_optim.get_param_dict", return_value=param_dicts)
         assert "fixed resolution" in module._full_step_unsupported_reason()
         assert isinstance(module.configure_optimizers()["optimizer"], FusedAdamWEMA)
 
@@ -322,7 +322,7 @@ class TestFusedAdamWEMARouting:
     ) -> None:
         """Options that torch's fused AdamW accepts today must not start failing on the eligible route."""
         module, param_dicts = _eligible_module(tmp_path, optimizer_kwargs={option: True})
-        mocker.patch("rfdetr.training.module_model.get_param_dict", return_value=param_dicts)
+        mocker.patch("rfdetr.training._module_optim.get_param_dict", return_value=param_dicts)
 
         optimizer = module.configure_optimizers()["optimizer"]
 
@@ -336,7 +336,7 @@ class TestFusedAdamWEMARouting:
     ) -> None:
         """Only unknown arguments become the wrapped TypeError; torch's ValueError for bad values is unchanged."""
         module, param_dicts = _eligible_module(tmp_path, compiled=combined, optimizer_kwargs={"betas": (1.5, 0.9)})
-        mocker.patch("rfdetr.training.module_model.get_param_dict", return_value=param_dicts)
+        mocker.patch("rfdetr.training._module_optim.get_param_dict", return_value=param_dicts)
         assert module._use_fused_adamw_ema is combined
 
         with pytest.raises(ValueError) as exc_info:
@@ -348,7 +348,7 @@ class TestFusedAdamWEMARouting:
     def test_configure_selects_combined_optimizer(self, mocker: MockerFixture, tmp_path: Path) -> None:
         """Eligible training builds the optimizer combining clipping, AdamW, and EMA."""
         module, param_dicts = _eligible_module(tmp_path)
-        mocker.patch("rfdetr.training.module_model.get_param_dict", return_value=param_dicts)
+        mocker.patch("rfdetr.training._module_optim.get_param_dict", return_value=param_dicts)
 
         optimizer = module.configure_optimizers()["optimizer"]
 

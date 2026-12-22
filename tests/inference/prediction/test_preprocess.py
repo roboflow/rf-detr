@@ -26,6 +26,7 @@ from pytest_mock import MockerFixture
 
 from rfdetr import RFDETRInference
 from rfdetr._prediction import core, pipelines
+from rfdetr._prediction import decode as decode_module
 from rfdetr.detr import RFDETR
 from tests._exif import move_exif_after_pixels
 from tests._markers import _requires_cuda
@@ -553,7 +554,7 @@ class TestPredictUint8Conversion:
         with PIL.Image.open(image_path) as header:
             # An 8-bit-looking mode is the reason the bit depth is read from the file rather than from ``header.mode``.
             assert header.mode == pillow_mode
-        decode = mocker.patch.object(core, "decode_image")
+        decode = mocker.patch.object(decode_module, "decode_image")
 
         assert core._decode_local_image(str(image_path)) is None
         decode.assert_not_called()
@@ -564,7 +565,9 @@ class TestPredictUint8Conversion:
         """Whatever the header checks let through, a decode that is not ``uint8`` must fall back to Pillow."""
         image_path = tmp_path / "image.jpg"
         PIL.Image.new("RGB", (29, 17)).save(image_path)
-        decode = mocker.patch.object(core, "decode_image", return_value=torch.zeros(3, 17, 29, dtype=torch.float32))
+        decode = mocker.patch.object(
+            decode_module, "decode_image", return_value=torch.zeros(3, 17, 29, dtype=torch.float32)
+        )
 
         assert core._decode_local_image(str(image_path)) is None
         decode.assert_called_once()
@@ -576,8 +579,8 @@ class TestPredictUint8Conversion:
         image_path = tmp_path / "image.png"
         expected = np.full((17, 29, 3), (1, 127, 255), dtype=np.uint8)
         PIL.Image.fromarray(expected).save(image_path)
-        monkeypatch.setattr(core, "_IS_TORCHVISION_IMAGE_DECODE_AVAILABLE", False)
-        decode = mocker.patch.object(core, "decode_image")
+        monkeypatch.setattr(decode_module, "_IS_TORCHVISION_IMAGE_DECODE_AVAILABLE", False)
+        decode = mocker.patch.object(decode_module, "decode_image")
 
         detections = _DummyRFDETR().predict(str(image_path), include_source_image=True)
 
@@ -734,7 +737,7 @@ class TestPredictUint8Conversion:
         image_path = tmp_path / "image.png"
         expected = np.full((17, 29, 3), (1, 127, 255), dtype=np.uint8)
         PIL.Image.fromarray(expected).save(image_path)
-        mocker.patch.object(core, "decode_image", side_effect=error)
+        mocker.patch.object(decode_module, "decode_image", side_effect=error)
 
         detections = _DummyRFDETR().predict(str(image_path), include_source_image=True)
 
@@ -799,7 +802,7 @@ class TestPredictUint8Conversion:
         expected = np.full((17, 29, 3), (1, 127, 255), dtype=np.uint8)
         PIL.Image.fromarray(expected).save(image_path)
         model = _DummyRFDETR()
-        decode_spy = mocker.patch("rfdetr._prediction.core.decode_image", wraps=core.decode_image)
+        decode_spy = mocker.patch("rfdetr._prediction.decode.decode_image", wraps=decode_module.decode_image)
         # Pillow may read the header, but must not decode the pixels the native decoder already returned.
         mocker.patch("PIL.ImageFile.ImageFile.load", side_effect=AssertionError("Pillow decoded the pixels"))
 
@@ -1771,7 +1774,7 @@ class TestPredictMpsAntialiasFallback:
             resize_antialias.append(kwargs.get("antialias"))
             return real_resize(tensor, *args, **kwargs)
 
-        mocker.patch("rfdetr.detr._move_model_context_to_device")
+        mocker.patch("rfdetr.detr._runtime._move_model_context_to_device")
         mocker.patch("rfdetr._prediction.core._mps_lacks_antialiased_resize", return_value=mps_lacks_kernel)
         mocker.patch.object(torch.Tensor, "to", to_spy)
         mocker.patch.object(torch, "tensor", tensor_spy)
@@ -2029,12 +2032,12 @@ class TestGpuJpegDecode:
     @pytest.fixture(autouse=True)
     def _fresh_comparisons(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Start every test with no recorded GPU-versus-CPU comparison."""
-        monkeypatch.setattr(core, "_GPU_JPEG_MATCHES", {})
+        monkeypatch.setattr(decode_module, "_GPU_JPEG_MATCHES", {})
 
     @pytest.fixture
     def _decode_on_the_current_stream(self, mocker: MockerFixture) -> None:
         """Skip the hop to the decode stream, which needs CUDA, so the CPU tests reach the nvjpeg calls they mock."""
-        mocker.patch.object(core, "_decode_on_own_stream", side_effect=core._decode_with_nvjpeg)
+        mocker.patch.object(decode_module, "_decode_on_own_stream", side_effect=decode_module._decode_with_nvjpeg)
 
     @pytest.mark.parametrize("options", _GPU_JPEGS)
     def test_baseline_colour_jpeg_stays_encoded(self, tmp_path: Path, options: dict[str, Any]) -> None:
@@ -2079,7 +2082,7 @@ class TestGpuJpegDecode:
     def test_kind_recorded_as_differing_decodes_on_the_worker(self, tmp_path: Path) -> None:
         """Once the GPU gave different pixels for a subsampling on a device, files of that kind decode on the CPU."""
         path = _jpeg_file(tmp_path / "image.jpg", subsampling=2)
-        core._GPU_JPEG_MATCHES[(0, 2)] = False
+        decode_module._GPU_JPEG_MATCHES[(0, 2)] = False
 
         decoded = core._decode_local_image(str(path), _CUDA)
 
@@ -2099,12 +2102,12 @@ class TestGpuJpegDecode:
     def test_matching_gpu_pixels_are_kept(self, tmp_path: Path, mocker: MockerFixture) -> None:
         """When the first GPU decode of a kind equals the CPU decode, the GPU tensor is used and the match recorded."""
         encoded = core._decode_local_image(str(_jpeg_file(tmp_path / "image.jpg")), _CUDA)
-        on_gpu = core._decode_on_cpu(encoded.data)
-        mocker.patch.object(core, "decode_jpeg", return_value=[on_gpu])
+        on_gpu = decode_module._decode_on_cpu(encoded.data)
+        mocker.patch.object(decode_module, "decode_jpeg", return_value=[on_gpu])
 
         images = core._decode_jpegs_on_gpu([encoded], _CUDA)
 
-        assert (images[0] is on_gpu, core._GPU_JPEG_MATCHES) == (True, {(0, 2): True})
+        assert (images[0] is on_gpu, decode_module._GPU_JPEG_MATCHES) == (True, {(0, 2): True})
 
     @pytest.mark.usefixtures("_decode_on_the_current_stream")
     def test_differing_gpu_pixels_fall_back_to_the_cpu_decode(self, tmp_path: Path, mocker: MockerFixture) -> None:
@@ -2113,12 +2116,12 @@ class TestGpuJpegDecode:
         This is the guard for a GPU whose nvjpeg backend rounds differently: predictions keep today's pixels.
         """
         encoded = core._decode_local_image(str(_jpeg_file(tmp_path / "image.jpg")), _CUDA)
-        on_cpu = core._decode_on_cpu(encoded.data)
-        mocker.patch.object(core, "decode_jpeg", return_value=[on_cpu ^ 1])
+        on_cpu = decode_module._decode_on_cpu(encoded.data)
+        mocker.patch.object(decode_module, "decode_jpeg", return_value=[on_cpu ^ 1])
 
         images = core._decode_jpegs_on_gpu([encoded], _CUDA)
 
-        assert (torch.equal(images[0], on_cpu), core._GPU_JPEG_MATCHES) == (True, {(0, 2): False})
+        assert (torch.equal(images[0], on_cpu), decode_module._GPU_JPEG_MATCHES) == (True, {(0, 2): False})
 
     @pytest.mark.usefixtures("_decode_on_the_current_stream")
     def test_nvjpeg_error_decodes_the_batch_on_the_cpu(self, tmp_path: Path, mocker: MockerFixture) -> None:
@@ -2128,11 +2131,11 @@ class TestGpuJpegDecode:
         """
         first = core._decode_local_image(str(_jpeg_file(tmp_path / "0.jpg", subsampling=0)), _CUDA)
         second = core._decode_local_image(str(_jpeg_file(tmp_path / "2.jpg", subsampling=2)), _CUDA)
-        mocker.patch.object(core, "decode_jpeg", side_effect=RuntimeError("Not compiled with GPU support"))
+        mocker.patch.object(decode_module, "decode_jpeg", side_effect=RuntimeError("Not compiled with GPU support"))
 
         images = core._decode_jpegs_on_gpu([first, second], _CUDA)
 
-        assert ([image.dtype for image in images], core._GPU_JPEG_MATCHES) == (
+        assert ([image.dtype for image in images], decode_module._GPU_JPEG_MATCHES) == (
             [torch.uint8, torch.uint8],
             {(0, 0): False, (0, 2): False},
         )
@@ -2151,13 +2154,13 @@ class TestGpuJpegDecode:
             """Refuse a batched call and the bad file, decode anything else as the CPU decoder does."""
             if isinstance(data, list) or data is bad.data:
                 raise RuntimeError("Failed to decode batch")
-            return core._decode_on_cpu(data)
+            return decode_module._decode_on_cpu(data)
 
-        mocker.patch.object(core, "decode_jpeg", side_effect=nvjpeg)
+        mocker.patch.object(decode_module, "decode_jpeg", side_effect=nvjpeg)
 
         images = core._decode_jpegs_on_gpu([good, bad], _CUDA)
 
-        assert ([image.dtype for image in images], core._GPU_JPEG_MATCHES) == (
+        assert ([image.dtype for image in images], decode_module._GPU_JPEG_MATCHES) == (
             [torch.uint8, torch.uint8],
             {(0, 0): True},
         )
@@ -2206,7 +2209,7 @@ class TestGpuJpegDecode:
 
         (decoded,) = core._decode_jpegs_on_gpu([encoded], _CUDA)
 
-        torch.testing.assert_close(decoded.cpu(), core._decode_on_cpu(encoded.data), rtol=0, atol=0)
+        torch.testing.assert_close(decoded.cpu(), decode_module._decode_on_cpu(encoded.data), rtol=0, atol=0)
 
     @pytest.mark.gpu
     @_requires_cuda
@@ -2237,7 +2240,7 @@ class TestGpuJpegDecode:
             >>> TestGpuJpegDecode()._directory_inputs(root, mocker, frozenset())  # doctest: +SKIP
             [tensor(...), ...]
         """
-        mocker.patch.object(core, "_GPU_JPEG_SAMPLINGS", samplings)
+        mocker.patch.object(decode_module, "_GPU_JPEG_SAMPLINGS", samplings)
         model = _DummyRFDETR()
         model.model.device = _CUDA
         batches: list[torch.Tensor] = []

@@ -23,6 +23,7 @@ import torch
 from pytest_mock import MockerFixture
 
 from rfdetr.export._runtime import calibration
+from rfdetr.export._tensorrt import _graph as graph_module
 from rfdetr.export._tensorrt import exporter as tensorrt_export
 from rfdetr.export._tensorrt import quantize
 from tests._markers import _requires_onnx, _requires_onnxconverter_common, _requires_onnxruntime
@@ -1131,7 +1132,7 @@ class TestSmoothNorms:
         model = _norm_graph()
         original = {node.name: list(node.input) for node in model.graph.node}
         quantize._smooth_norms(model, {NORM: scale})
-        constants = quantize._constant_weights(model.graph)
+        constants = graph_module._constant_weights(model.graph)
         values = {}
         for node in model.graph.node:
             for before, after in zip(original[node.name], node.input):
@@ -1571,7 +1572,7 @@ class TestCorrectBiases:
 
         model = self._two_adds()
         quantize._correct_biases(model, {"first": np.array([0.5, -1.0])})
-        constants = quantize._constant_weights(model.graph)
+        constants = graph_module._constant_weights(model.graph)
         assert numpy_helper.to_array(constants[model.graph.node[0].input[1]]).tolist() == [0.5, 3.0]
 
     def test_another_reader_keeps_the_original_bias(self) -> None:
@@ -1580,7 +1581,7 @@ class TestCorrectBiases:
 
         model = self._two_adds()
         quantize._correct_biases(model, {"first": np.array([0.5, -1.0])})
-        constants = quantize._constant_weights(model.graph)
+        constants = graph_module._constant_weights(model.graph)
         assert numpy_helper.to_array(constants[model.graph.node[1].input[1]]).tolist() == [1.0, 2.0]
 
     @pytest.mark.parametrize(
@@ -1760,7 +1761,7 @@ def _bias_of(model: Any, add: str) -> np.ndarray:
     from onnx import numpy_helper
 
     node = next(node for node in model.graph.node if node.name == add)
-    constants = quantize._constant_weights(model.graph)
+    constants = graph_module._constant_weights(model.graph)
     return next(numpy_helper.to_array(constants[tensor]) for tensor in node.input if tensor in constants)
 
 
@@ -1853,7 +1854,7 @@ class TestBiasCorrectionInInt8Source:
         scales = quantize.measure_smoothing_scales(str(path), model, quantize.plan_int8(model), list(images[:, None]))
         original = {i.name: numpy_helper.to_array(i) for i in model.graph.initializer}[constant]
         norm = next(node for node in quantized.graph.node if node.name == name)
-        actual = numpy_helper.to_array(quantize._constant_weights(quantized.graph)[norm.input[index]])
+        actual = numpy_helper.to_array(graph_module._constant_weights(quantized.graph)[norm.input[index]])
         expected = (original.astype(np.float16).astype(np.float64) / scales[name]).astype(np.float16)
         np.testing.assert_array_equal(actual, expected)
 
@@ -1872,7 +1873,7 @@ class TestBiasCorrectionInInt8Source:
         dequantize = next(node for node in quantized.graph.node if fc1.input[1] in node.output)
         smoothed = original.astype(np.float16).astype(np.float64) * scales[name][:, None]
         expected, _ = quantize._quantized_weight(smoothed.astype(np.float16), quantize._weight_axis(fc1))
-        actual = numpy_helper.to_array(quantize._constant_weights(quantized.graph)[dequantize.input[0]])
+        actual = numpy_helper.to_array(graph_module._constant_weights(quantized.graph)[dequantize.input[0]])
         np.testing.assert_array_equal(actual, expected)
 
     def test_the_first_projection_is_corrected_on_the_smoothed_graph(self, tmp_path: Path) -> None:
