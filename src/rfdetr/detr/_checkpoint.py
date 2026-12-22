@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import torch
+from pydantic import TypeAdapter
 
 from rfdetr.config import _coerce_legacy_resolution
 from rfdetr.platform import _PLUS_EXPORTS
@@ -77,8 +78,11 @@ _CHECKPOINT_PLUS_STEM_ENTRIES: tuple[tuple[str, str], ...] = (
 )
 
 
+_PATCH_SIZE_ADAPTER: TypeAdapter[int] = TypeAdapter(int)
+
+
 def _grid_for_resolution_override(
-    saved_config: dict[str, Any], resolution: Any, patch_size: int
+    saved_config: dict[str, Any], resolution: Any, patch_size: Any
 ) -> int | tuple[int, int] | None:
     """Return the positional-embedding grid of a new ``resolution`` when the checkpoint derived its grid from its own.
 
@@ -106,14 +110,17 @@ def _grid_for_resolution_override(
     try:
         saved_height, saved_width = as_pair(saved_config["resolution"])
         saved_grid = as_pair(saved_config["positional_encoding_size"])
-        saved_patch = saved_config.get("patch_size", patch_size)
-        derived = saved_grid == (saved_height // saved_patch, saved_width // saved_patch)
+        # Match the lax integer parsing that ModelConfig applies when the model is built.
+        target_patch = _PATCH_SIZE_ADAPTER.validate_python(patch_size)
+        saved_patch = _PATCH_SIZE_ADAPTER.validate_python(saved_config.get("patch_size", target_patch))
         height, width = as_pair(resolution)
-    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+    except (KeyError, TypeError, ValueError):
         return None
-    if not derived:
+    if min(saved_patch, target_patch) < 1:
         return None
-    return height // patch_size if height == width else (height // patch_size, width // patch_size)
+    if saved_grid != (saved_height // saved_patch, saved_width // saved_patch):
+        return None
+    return height // target_patch if height == width else (height // target_patch, width // target_patch)
 
 
 def load_from_checkpoint(
@@ -477,11 +484,7 @@ def load_from_checkpoint(
         # A saved grid derived from the saved resolution follows the caller's resolution; the saved embeddings are
         # then resized to it when the constructor loads them. It stays a checkpoint-derived field, not a user one.
         patch_size = constructor_kwargs.get("patch_size", getattr(_mc_fields.get("patch_size"), "default", None))
-        derived_grid = (
-            _grid_for_resolution_override(saved_model_config, kwargs["resolution"], patch_size)
-            if type(patch_size) is int and patch_size > 0
-            else None
-        )
+        derived_grid = _grid_for_resolution_override(saved_model_config, kwargs["resolution"], patch_size)
         if derived_grid is not None:
             constructor_kwargs["positional_encoding_size"] = derived_grid
     # pretrain_weights is placed after **kwargs so it always wins even if

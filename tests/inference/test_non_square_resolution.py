@@ -245,16 +245,22 @@ class TestFromCheckpointNonSquare:
         np.testing.assert_allclose(actual.xyxy, expected.xyxy, atol=1e-4)
 
     @pytest.mark.parametrize(
-        ("resolution", "grid"),
+        ("resolution", "grid", "patch_override"),
         [
-            pytest.param((448, 320), (28, 20), id="transposed"),
-            pytest.param(384, 24, id="square"),
-            pytest.param("384", 24, id="legacy-string"),
-            pytest.param(384.0, 24, id="legacy-float"),
+            pytest.param((448, 320), (28, 20), {}, id="transposed"),
+            pytest.param((448, 320), (28, 20), {"patch_size": 16}, id="integer-patch-size"),
+            pytest.param((448, 320), (28, 20), {"patch_size": "16"}, id="string-patch-size"),
+            pytest.param(384, 24, {}, id="square"),
+            pytest.param("384", 24, {}, id="legacy-string"),
+            pytest.param(384.0, 24, {}, id="legacy-float"),
         ],
     )
-    def test_resolution_override_derives_its_grid(
-        self, tmp_path: Path, resolution: int | float | str | tuple[int, int], grid: int | tuple[int, int]
+    def test_resolution_override_derives_grid(
+        self,
+        tmp_path: Path,
+        resolution: int | float | str | tuple[int, int],
+        grid: int | tuple[int, int],
+        patch_override: dict[str, int | str],
     ) -> None:
         """A ``resolution`` passed to ``from_checkpoint`` gets its own grid, and the 20x28 table is resized to it."""
         model = _build(_RESOLUTION)
@@ -270,7 +276,7 @@ class TestFromCheckpointNonSquare:
             path,
         )
 
-        loaded = RFDETR.from_checkpoint(path, device="cpu", resolution=resolution)
+        loaded = RFDETR.from_checkpoint(path, device="cpu", resolution=resolution, **patch_override)
 
         grid_pair = (grid, grid) if isinstance(grid, int) else grid
         embeddings = loaded.model.model.backbone[0].encoder.encoder.embeddings
@@ -372,6 +378,8 @@ class TestEvaluateNonSquare:
         assert model.model_config.positional_encoding_size == (20, 28)
         assert model.model.resolution == _RESOLUTION
         assert torch.equal(model.model.model.state_dict()[_PE_KEY], pe_before)
+        model.model_config.resolution = (448, 320)
+        assert model.model_config.positional_encoding_size == (28, 20)
 
 
 class TestSquareResolutionUnchanged:

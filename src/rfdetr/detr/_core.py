@@ -704,6 +704,8 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
         # here and restored once the eval-only config copy below has captured the overridden values it needs.
         _orig_resolution = self.model_config.resolution
         _orig_pe = self.model_config.positional_encoding_size
+        resolution_fields = {"resolution", "positional_encoding_size"}
+        originally_unset = resolution_fields - self.model_config.model_fields_set
         _live_model = getattr(self, "model", None)
         _live_args = getattr(_live_model, "args", None) if _live_model is not None else None
         _orig_model_resolution = getattr(_live_model, "resolution", None) if _live_model is not None else None
@@ -720,6 +722,8 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
         finally:
             self.model_config.resolution = _orig_resolution
             self.model_config.positional_encoding_size = _orig_pe
+            # Validated assignment marks restored values as explicit, even when they were derived.
+            self.model_config.model_fields_set.difference_update(originally_unset)
             if _live_model is not None:
                 if hasattr(_live_model, "resolution"):
                     _live_model.resolution = _orig_model_resolution
