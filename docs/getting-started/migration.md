@@ -16,6 +16,12 @@ You can apply all changes in one go; working through sections one release at a t
 
 ## Unreleased
 
+### Minimum PyTorch and TorchVision versions
+
+The core requirements are now `torch>=2.5.0` and `torchvision>=0.20.0`. Upgrade any older pins before installing this release. The higher PyTorch floor provides the scoped allowlist used to load checkpoints that contain an `args` namespace.
+
+This release cannot resolve its PyTorch dependency from official PyPI wheels on Intel macOS or with an x86-64 Python interpreter on Apple silicon. PyTorch 2.2.2 was the last release with those wheels.
+
 ### Test-time augmentation fusion needs `supervision>=0.34.0`
 
 `rfdetr` now requires `supervision>=0.34.0`, up from 0.29.0. That release needs `pyDeprecate>=0.14`. If another package pins either one lower, upgrade it together with `rfdetr` when it has a release that accepts these versions. `inference` 1.10.1 and its `inference-cpu`, `inference-gpu` and `inference-core` packages require `supervision<0.31.0`, so they cannot be installed in the same environment as this release. Keep the two in separate environments, or stay on `rfdetr` 1.13.x until an `inference` release accepts `supervision` 0.34.
