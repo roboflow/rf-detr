@@ -19,6 +19,7 @@
 
 ## Getting Started
 - [Install](https://rfdetr.roboflow.com/latest/getting-started/install/): pip install rfdetr
+- [Migrate from YOLO to RF-DETR](https://rfdetr.roboflow.com/latest/getting-started/migrate-from-yolo/): replace Ultralytics YOLO11 inference and reuse YOLO labels
 - [Run Detection](https://rfdetr.roboflow.com/latest/learn/run/detection/): Run RF-DETR detection on images, video, webcam, and streams
 - [Run Segmentation](https://rfdetr.roboflow.com/latest/learn/run/segmentation/): Run RF-DETR Seg instance segmentation on images and video
 - [Run Keypoints](https://rfdetr.roboflow.com/latest/learn/run/keypoints/): Run RF-DETR Keypoint (preview) person keypoint detection on images, video, webcam, and streams

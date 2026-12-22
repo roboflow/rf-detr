@@ -37,6 +37,7 @@ nav:
   - Get Started:
       - Pretrained Models: learn/pretrained.md
       - Install: getting-started/install.md
+      - Migrate from YOLO: getting-started/migrate-from-yolo.md
       - Migration Guide: getting-started/migration.md
       - How It Works: learn/how-it-works.md
       - Brief History of CV: learn/history.md
