@@ -702,6 +702,35 @@ def crowd_regions_from_coco(coco_api: Any) -> dict[int, list[CrowdRegion]]:
     return regions
 
 
+def _load_coco_annotations(ann_file: str | Path) -> Any:
+    """Read a COCO annotation file as UTF-8 into a ``pycocotools`` index.
+
+    ``pycocotools.coco.COCO(path)`` opens the file with the locale encoding of the host. JSON is UTF-8, so on a host
+    whose locale is not, such as a stock Windows install, a non-ASCII ``file_name`` or category name is decoded to
+    the wrong characters or fails to decode at all. Reading the file here and indexing the parsed data gives the
+    same index on every host.
+
+    Args:
+        ann_file: Path to the COCO-format JSON annotation file.
+
+    Returns:
+        The ``pycocotools.coco.COCO`` index of the file.
+
+    Raises:
+        ValueError: If the root of the file is not a JSON object.
+    """
+    from pycocotools.coco import COCO
+
+    with open(ann_file, encoding="utf-8") as file:
+        dataset = json.load(file)
+    if not isinstance(dataset, dict):
+        raise ValueError(f"Expected COCO annotation root to be an object, got {type(dataset).__name__}: {ann_file}")
+    coco = COCO()
+    coco.dataset = dataset
+    coco.createIndex()
+    return coco
+
+
 class CocoDetection(torchvision.datasets.CocoDetection):  # type: ignore[misc]
     """COCO detection dataset with optional sparse-to-contiguous category ID remapping.
 
@@ -779,7 +808,10 @@ class CocoDetection(torchvision.datasets.CocoDetection):  # type: ignore[misc]
         skip_unreadable: bool = False,
     ) -> None:
         image_mode(num_channels)  # refuse a channel count image files cannot supply before reading annotations
-        super().__init__(img_folder, ann_file)
+        # torchvision hands the path to pycocotools, which opens it with the locale encoding of the host.
+        torchvision.datasets.VisionDataset.__init__(self, img_folder)
+        self.coco = _load_coco_annotations(ann_file)
+        self.ids = sorted(self.coco.imgs.keys())
         # pycocotools indexes by ID, silently keeping the last record. Only rescan large collections if an
         # index lost entries. The label mapping below can also collapse distinct keys such as 1 and "01".
         for collection, index in (
