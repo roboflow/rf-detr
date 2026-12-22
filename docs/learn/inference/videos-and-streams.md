@@ -93,7 +93,7 @@ _OBS Virtual Camera playing a highway video into RF-DETR Small on the CPU._
 
 ## Predict on an RTSP stream
 
-RTSP, RTSPS, RTMP, TCP, UDP, and SRT URLs are read as live streams. If a read fails on a stream of unknown length, RF-DETR reopens it after a 0.1 s delay, up to three failures in a row, then raises `RuntimeError`; a good frame resets the count. Only a brief interruption is survived; a longer outage ends the generator. A source that reports a frame count is finite and stops at its first failed read without reconnecting.
+RF-DETR reads RTSP, RTSPS, RTMP, TCP, UDP, and SRT URLs as live streams. If OpenCV cannot open the stream or read its first frame, RF-DETR raises `ValueError` without retrying. After the first frame, a failed read on a stream of unknown length triggers up to three reconnect attempts, each after a 0.1 s delay. If the read after the third attempt fails, RF-DETR raises `RuntimeError`. A successful read resets the count. A source that reports a positive frame count is finite and stops at its first subsequent failed read.
 
 ```python
 from rfdetr import RFDETRInference, RFDETRSmall
@@ -174,7 +174,11 @@ The flat list keeps every result in memory. With the default `include_source_ima
 
 A scalar still image returns one result. With `stream=False`, a list or tuple of images forms one batch unless you pass `batch`.
 
-Live sources also run with `stream=False`. This call stores every result in memory and warns after source resolution identifies a live input. This includes live sources inside text and CSV manifests. Recorded YouTube videos are finite and do not trigger this warning. Use `stream=True` to keep memory use bounded.
+With `stream=True`, you can process and discard each result as it arrives. RF-DETR still sorts directory entries and glob matches and reads each manifest into memory before processing its entries. Memory for these source lists grows with the number of entries.
+
+A scalar still image returns one result. With `stream=False`, a list or tuple of images forms one batch unless you pass `batch`.
+
+Live sources also run with `stream=False`. This call stores every result in memory and warns after source resolution identifies a live input. This includes live sources inside text and CSV manifests. Recorded YouTube videos are finite and do not trigger this warning. Use `stream=True` to avoid accumulating results from a live source.
 
 An empty collection of sources is quiet; an empty location is loud.
 
@@ -213,7 +217,7 @@ Pass an integer webcam index, a numeric camera index as text, or an explicit liv
 | HTTP URL with `.m3u8`, `.mjpg`, or `.mjpeg` | Live stream.                                                                  |
 | Extensionless HTTP URL                      | An image by default. Put an extensionless live HTTP URL in a `.streams` file. |
 
-When the installed OpenCV cannot open the URL, for example because it lacks support for the protocol, RF-DETR raises `ValueError: Could not open the video source.`
+If OpenCV cannot open the source, for example because it lacks support for the protocol, or cannot read its first frame, RF-DETR raises `ValueError` without retrying.
 
 Capture keeps the first frame. `stream_buffer` sets what happens to the frames that wait after it:
 

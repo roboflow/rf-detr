@@ -460,16 +460,15 @@ model.train(dataset_dir="path/to/dataset", aug_config=AUG_AGGRESSIVE)
 
 With `num_channels=4`, avoid `AUG_AGGRESSIVE` because its `ColorJitter` transform rejects four-channel images.
 
-To disable the augmentation stack, including the default horizontal flip, pass an empty dict:
+Passing `aug_config={}` skips the default augmentation preset and horizontal flip. The torchvision resize pipeline can still apply a random crop when `scale_jitter=True` (the default). To disable the preset, flip and crop together, set both options.
 
 ```python
-model.train(dataset_dir="path/to/dataset", aug_config={})
+model.train(dataset_dir="path/to/dataset", aug_config={}, scale_jitter=False)
 ```
 
-The training resize pipeline can still randomly crop images because `scale_jitter` defaults to `True`. To remove the resize → crop → resize branch, pass `scale_jitter=False`:
+To remove only the random crop and keep the default transforms, set `scale_jitter=False` on its own.
 
 ```python
-# Keep the default augmentation stack and remove the random crop from resizing
 model.train(dataset_dir="path/to/dataset", scale_jitter=False)
 ```
 
@@ -683,7 +682,7 @@ Other values, including equivalent spellings such as `devices="1"` or `devices="
 These also keep the existing PyTorch update:
 
 - Segmentation, keypoints and CUDA graphs.
-- [`full_step_cuda_graph`](#full-step-cuda-graph) (it fuses clipping, AdamW and EMA inside its own captured step).
+- [`full_step_cuda_graph=True`](#full-step-cuda-graph) when it passes the capture checks at optimizer selection: RF-DETR then chooses native AdamW, and the captured step handles clipping, AdamW and EMA. If those checks fail, for example because multi-scale training is enabled, an otherwise eligible compiled run can still use the combined Triton update.
 - Distributed strategies and custom optimizers.
 - AdamW options the kernel does not implement (`amsgrad`, `maximize`, `capturable`, `differentiable`).
 - Other precisions and non-Linux platforms.
@@ -758,7 +757,7 @@ model.train(dataset_dir="./coco", multi_scale=False, grad_accum_steps=1, devices
 Requirements:
 
 - Use a Linux NVIDIA GPU with compute capability 7.0 or higher, CUDA-enabled PyTorch and Triton.
-- Capture needs a square input: use an integer `resolution` with the default `square_resize_div_64=True`; a `(height, width)` resolution or `square_resize_div_64=False` keeps the run on the ordinary path.
+- Capture needs a square input: use an integer `resolution`, or a square pair such as `(512, 512)`, which RF-DETR converts to `512`, with the default `square_resize_div_64=True`; a non-square pair or `square_resize_div_64=False` keeps the run on the ordinary path.
 - The input grid must match the native positional embedding table.
 - Choose the built-in AdamW, a managed step or cosine LR schedule, and FP32 or native mixed precision.
 - With EMA, choose the standard callback and update every optimizer step.
