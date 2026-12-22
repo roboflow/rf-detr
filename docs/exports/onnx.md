@@ -115,7 +115,7 @@ For a fuller reference implementation (name-based matching with a documented sha
 
 ## Run in a browser with WebGPU
 
-Export RF-DETR Small once in Python, then run detection on a photo in the browser with [ONNX Runtime Web](https://onnxruntime.ai/docs/tutorials/web/ep-webgpu.html). The standard FP32 graph works without modification. Once the browser downloads the model, the image stays on the device.
+Export RF-DETR Small once in Python, then run detection on a photo in the browser with [ONNX Runtime Web](https://onnxruntime.ai/docs/tutorials/web/ep-webgpu.html). The standard FP32 graph works without modification. The example loads the model and JPEG from the same server as the page, then runs inference locally in the browser.
 
 Install `rfdetr[onnx]` and export the pretrained COCO weights. Use `verbose=False` to keep local source paths out of the graph's node descriptions.
 
@@ -136,9 +136,7 @@ Save the [cookbook photo](https://media.roboflow.com/notebooks/examples/dog.jpeg
 </title>
 <pre>Loading RF-DETR...</pre>
 <script type="module">
- import * as ort from "./node_modules/onnxruntime-web/dist/ort.webgpu.min.mjs";
-
-  // For each output pixel, find its two neighbors and the weight of the second.
+ // For each output pixel, find its two neighbors and the weight of the second.
   function samples(source, target) {
     return Array.from({ length: target }, (_, index) => {
       const position = Math.max(0, (index + 0.5) * source / target - 0.5);
@@ -170,7 +168,7 @@ Save the [cookbook photo](https://media.roboflow.com/notebooks/examples/dog.jpeg
         }
       }
     }
-    return new ort.Tensor("float32", pixels, shape);
+    return pixels;
   }
 
   function decode({ dets, labels }, { width, height }) {
@@ -197,6 +195,9 @@ Save the [cookbook photo](https://media.roboflow.com/notebooks/examples/dog.jpeg
     if (!(await navigator.gpu?.requestAdapter())) {
       throw new Error("WebGPU unavailable. Check your browser and use HTTPS or localhost.");
     }
+    const ort = await import("./node_modules/onnxruntime-web/dist/ort.webgpu.min.mjs").catch(() => {
+      throw new Error("Could not load ONNX Runtime Web. Run the npm install command from the guide, then reload.");
+    });
     const image = new Image();
     image.src = "./image.jpg";
     await image.decode();
@@ -204,7 +205,8 @@ Save the [cookbook photo](https://media.roboflow.com/notebooks/examples/dog.jpeg
       executionProviders: ["webgpu"],
     });
     try {
-      const input = preprocess(image, session.inputMetadata[0].shape);
+      const shape = session.inputMetadata[0].shape;
+      const input = new ort.Tensor("float32", preprocess(image, shape), shape);
       const detections = decode(await session.run({ input }), image);
       output.textContent = JSON.stringify(detections, null, 2);
     } finally {
@@ -226,12 +228,12 @@ python -m http.server 8000 --bind 127.0.0.1 --directory output
 Open [http://localhost:8000/](http://localhost:8000/) in a WebGPU-enabled browser. On the sample photo, look for a dog (COCO category 18). Each detection gives the category ID, confidence and `[left, top, right, bottom]` box in original image pixels. An empty list means no score exceeded 0.5.
 
 - The default Small **input** is a `[1, 3, 512, 512]` RGB float tensor. The example stretches the whole image with bilinear interpolation and no antialiasing, then applies the same channel normalization as the Python example. Resizing with `drawImage` alone can change the filter.
-- The `labels` **output** holds one logit per query and class. The decoder applies sigmoid and ranks all pairs together, keeping up to 300 above the threshold. A query can contribute multiple classes. These COCO weights use sparse category IDs, so the decoder considers all 91 slots. For custom weights, check the [background slot](#advanced-run-onnx-runtime-directly) before ranking.
+- The `labels` **output** holds one logit per query and class. The decoder applies sigmoid and ranks all pairs together, keeping up to 300 above the threshold. A query can contribute multiple classes. This decoder is for the pretrained COCO weights, which use sparse category IDs and keep all 91 slots, including category 90. If you adapt it to a checkpoint with a [background slot](#advanced-run-onnx-runtime-directly), exclude that slot before ranking and keep the original class IDs.
 - For **deployment**, use HTTPS outside localhost. With a bundler, import `onnxruntime-web/webgpu` and serve the [matching runtime assets](https://onnxruntime.ai/docs/tutorials/web/deploy.html). For video, reuse one session across frames and release it when the stream ends.
 
 ### WebGPU measurements in Chrome
 
-Each cell shows **FP32 / FP16** end-to-end latency in milliseconds. Compare the two precisions within a device. FP16 roughly halved the download and reduced latency on both Macs. FP32 had the lower median on the RTX 4070 Laptop.
+Each cell shows **FP32 / FP16** end-to-end latency in milliseconds. Compare the two precisions within a device. FP16 reduced latency on both Macs. FP32 had the lower median on the RTX 4070 Laptop.
 
 | Model     |   M3 Air |      M2 Max | RTX 4070 Laptop |
 | --------- | -------: | ----------: | --------------: |
