@@ -45,6 +45,7 @@ from rfdetr.datasets.webdataset.pack import pack_coco_to_shards
 from rfdetr.detr import RFDETR
 from rfdetr.utilities import PackedTargets, pack_targets
 from tests._markers import _requires_albumentations
+from tests.export.benchmark.test_coco import run_under_non_utf8_locale
 
 # Minimal image shared across all tests
 _IMAGE = Image.new("RGB", (100, 100))
@@ -1496,7 +1497,7 @@ def _open_hierarchy_train(tmp_path: Path, annotated_ids: List[int]) -> CocoDetec
     Examples:
         >>> import tempfile
         >>> _open_hierarchy_train(Path(tempfile.mkdtemp()), [1, 4]).cat2label  # doctest: +ELLIPSIS
-        loading annotations...{1: 0, 2: 1, 3: 2, 4: 3}
+        creating index...{1: 0, 2: 1, 3: 2, 4: 3}
     """
     ann_file = _write_roboflow_hierarchy_split(tmp_path / "train", annotated_ids)
     return CocoDetection(tmp_path / "train", ann_file, transforms=None, remap_category_ids=True)
@@ -1848,3 +1849,43 @@ def test_importing_rfdetr_keeps_process_pixel_limit() -> None:
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
 
     assert result.returncode == 0, result.stderr
+
+
+_READ_FILE_NAME_SOURCE = """
+import json
+from pathlib import Path
+
+from rfdetr.datasets.coco import CocoDetection
+
+file_name = "".join(map(chr, {code_points})) + ".jpg"
+dataset = {{
+    "images": [{{"id": 1, "file_name": file_name, "width": 32, "height": 32}}],
+    "annotations": [],
+    "categories": [{{"id": 1, "name": "object"}}],
+}}
+Path("annotations.json").write_text(json.dumps(dataset, ensure_ascii=False), encoding="utf-8")
+loaded = CocoDetection(".", "annotations.json", transforms=None).coco.imgs[1]["file_name"]
+print([ord(character) for character in loaded] == [ord(character) for character in file_name])
+"""
+
+
+class TestAnnotationsAreReadAsUtf8:
+    """The training dataset reads its annotation file as UTF-8, whatever default encoding the host has."""
+
+    @pytest.mark.parametrize(
+        "code_points",
+        [
+            pytest.param([99, 97, 102, 233], id="latin"),
+            pytest.param([21517, 21069], id="cjk"),
+        ],
+    )
+    def test_keeps_non_ascii_file_name_whatever_default_encoding(self, tmp_path: Path, code_points: list[int]) -> None:
+        """An image whose name is not ASCII keeps that name when the interpreter's default encoding is not UTF-8.
+
+        Decoded with the locale encoding instead, the name comes back as different characters on ``cp1252``, so the
+        image is not found, and the file fails to decode at all under an ASCII locale.
+        """
+        result = run_under_non_utf8_locale(_READ_FILE_NAME_SOURCE.format(code_points=code_points), tmp_path)
+
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip().splitlines()[-1] == "True"
