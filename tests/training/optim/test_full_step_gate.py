@@ -101,13 +101,18 @@ def _square_batch(side: int) -> tuple[NestedTensor, list[dict[str, torch.Tensor]
 
 @pytest.fixture
 def capture_backend(mocker: MockerFixture) -> None:
-    """Report the compiled CUDA matcher's backend as available, as on a Linux NVIDIA host with Triton.
+    """Report the compiled CUDA matcher's backend as available and deterministic algorithms as off.
+
+    That is a Linux NVIDIA host with Triton, in a fit run with ``deterministic=False``. The suite's autouse seeding
+    turns deterministic algorithms on, which alone declines capture on PyTorch before 2.9, so without this every
+    eligibility check here would fail, or pass for that reason instead of its own.
 
     Examples:
         >>> capture_backend(mocker)  # doctest: +SKIP
         # Needs pytest's mocker fixture; cannot run standalone.
     """
     mocker.patch.object(module_model.FullStepGraph, "backend_available", return_value=True)
+    mocker.patch.object(torch, "are_deterministic_algorithms_enabled", return_value=False)
 
 
 @pytest.fixture
@@ -228,6 +233,7 @@ class TestScheduledDropCallback:
 
 
 @_requires_bf16_compiled_loss
+@pytest.mark.usefixtures("capture_backend")
 class TestGlobalOptimizerHooks:
     """A step hook registered for every optimizer would run while recording but never on replay."""
 
@@ -235,16 +241,18 @@ class TestGlobalOptimizerHooks:
     def test_global_optimizer_hook_declines_capture(
         self, mocker: MockerFixture, request: pytest.FixtureRequest, tmp_path: Path, register: str
     ) -> None:
-        """A global step pre- or post-hook leaves the runner unbuilt, and is removed again after the test."""
+        """A global step pre- or post-hook leaves the runner unbuilt and is named in the warning."""
         module = _capture_eligible_module(tmp_path)
         runner_class = mocker.patch.object(module_model, "FullStepGraph")
         runner_class.backend_available.return_value = True
+        warning = mocker.patch.object(module_model.logger, "warning")
         handle = getattr(torch_optimizer_module, register)(lambda *args: None)
         request.addfinalizer(handle.remove)
 
         module._configure_full_step_runner()
 
         assert module._full_step_runner is None
+        assert warning.call_args.args[1] == "global optimizer step hooks need to run on the host for every update"
 
 
 @pytest.mark.usefixtures("capture_backend")

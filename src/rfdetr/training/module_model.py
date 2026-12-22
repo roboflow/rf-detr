@@ -963,6 +963,18 @@ class RFDETRModelModule(LightningModule):
             for hook in ("on_before_backward", "on_after_backward", "on_before_zero_grad", "on_before_optimizer_step")
         ):
             reason = "a callback needs an intermediate gradient or optimizer hook"
+        elif any(
+            # The captured update runs backward, clipping and AdamW itself, so a subclass's own hook would be skipped.
+            is_overridden(hook, self, RFDETRModelModule)
+            for hook in (
+                "on_before_backward",
+                "on_after_backward",
+                "on_before_zero_grad",
+                "on_before_optimizer_step",
+                "configure_gradient_clipping",
+            )
+        ):
+            reason = "the module overrides an intermediate gradient, clipping or optimizer hook"
         return reason
 
     def _configure_full_step_runner(self) -> None:
@@ -1019,6 +1031,14 @@ class RFDETRModelModule(LightningModule):
             return "the criterion or matcher has a forward hook"
         if optimizer._optimizer_step_pre_hooks or optimizer._optimizer_step_post_hooks:
             return "optimizer hooks need to run on the host for every update"
+        if any(
+            parameter._backward_hooks or parameter._post_accumulate_grad_hooks
+            for group in optimizer.param_groups
+            for parameter in group["params"]
+        ):
+            # A replay runs only the kernels recorded at capture: a hook added later never runs, an earlier one
+            # loses its host side effects.
+            return "parameter gradient hooks need to run on the host for every update"
         if getattr(torch_optimizer_module, "_global_optimizer_pre_hooks", {}) or getattr(
             torch_optimizer_module, "_global_optimizer_post_hooks", {}
         ):
@@ -1048,6 +1068,9 @@ class RFDETRModelModule(LightningModule):
             return f"gradient accumulation changed to {self.trainer.accumulate_grad_batches} batches"
         if any("valid" in target for target in targets):
             return "the targets carry a 'valid' padding mask"
+        if any(len(target["labels"]) != len(target["boxes"]) for target in targets):
+            # Packing would broadcast one box over several labels; leave such a target to the eager criterion.
+            return "a target has a different number of labels and boxes"
         return self._full_step_hook_reason(runner.optimizer)
 
     def optimizer_step(

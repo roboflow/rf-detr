@@ -32,6 +32,10 @@ class FullStepGraph:
     Warm-up is an ordinary training step. Recording the next step enqueues no kernels until its first replay, so
     compiling, recording, and rebuilding for a larger target buffer never add updates. Logging and schedules stay in
     Lightning; the current LR for every group is supplied as graph data. Only the current capture is retained.
+
+    The learning rate is the only setting a replay reads afresh. AdamW's other group settings (weight decay, betas, eps)
+    are copied when the runner is built, and the criterion's loss weights are fixed into each recording, so a change to
+    either during the fit is not applied to replayed updates; set them before training starts.
     """
 
     @staticmethod

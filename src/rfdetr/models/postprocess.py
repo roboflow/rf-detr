@@ -713,6 +713,11 @@ def _postprocess_eval_batch(
 
     On padded segmentation batches, the head's mask grid spans the full canvas. Crop to the grid cells whose centers
     fall inside each image before thresholding or upsampling. Boxes keep their original-size scaling.
+
+    That crop calls the postprocessor's query selection and mask decoding directly, so forward hooks and pre-hooks
+    registered on an exact :class:`PostProcess` do not run for a padded segmentation batch; they run for every other
+    batch. A :class:`PostProcess` subclass is always called through ``__call__``, without the crop, so its own
+    ``forward`` and hooks are kept.
     """
     masks = outputs.get("pred_masks")
     if (

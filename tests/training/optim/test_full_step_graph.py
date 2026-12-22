@@ -11,11 +11,13 @@ from collections.abc import Callable
 from copy import deepcopy
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 from weakref import ref as weakref_ref
 
 import pytest
 import torch
+from pytest_mock import MockerFixture
 from pytorch_lightning import Callback, Trainer
 from pytorch_lightning.plugins.precision import MixedPrecision, Precision
 from pytorch_lightning.strategies import SingleDeviceStrategy
@@ -30,15 +32,20 @@ from rfdetr.training.callbacks.drop_schedule import DropPathCallback
 from rfdetr.training.callbacks.ema import RFDETREMACallback
 from rfdetr.training.full_step_graph import FullStepGraph
 from rfdetr.training.module_model import RFDETRModelModule
+from rfdetr.utilities.imports import _IS_TRITON_INSTALLED
 from rfdetr.utilities.tensors import NestedTensor
 from tests._markers import _requires_bf16_compiled_loss, _requires_cuda, _requires_linux, _requires_native_cuda_bf16
-from tests.training.helpers import _base_model_config, _base_train_config, _build_module, _make_batch
+from tests.training.helpers import _base_train_config, _build_module, _make_batch
 
-#: Capture needs everything ``FullStepGraph.backend_available`` checks (SM 7.0+, Triton, ``torch._assert_async``);
-#: without it training intentionally falls back to the ordinary path, so a capture test cannot run.
+#: Capture needs an NVIDIA GPU of SM 7.0 or newer with Triton (Linux is ``_requires_linux``). Decided here without
+#: ``FullStepGraph.backend_available``, which each capture test asserts instead, so a regression in that check fails
+#: the capture tests rather than skipping them.
 _requires_full_step_backend = pytest.mark.skipif(
-    not torch.cuda.is_available() or not FullStepGraph.backend_available(torch.device("cuda")),
-    reason="full-step capture backend unavailable",
+    not torch.cuda.is_available()
+    or torch.version.hip is not None
+    or torch.cuda.get_device_capability()[0] < 7
+    or not _IS_TRITON_INSTALLED,
+    reason="full-step capture needs an NVIDIA GPU of SM 7.0 or newer and Triton",
 )
 
 
@@ -84,6 +91,41 @@ def _two_group_adamw(detector: _Detector) -> torch.optim.AdamW:
     return torch.optim.AdamW([{"params": [detector.queries]}, {"params": detector.out.parameters()}], fused=True)
 
 
+def _batch_with_targets(count: int) -> tuple[NestedTensor, list[dict[str, Tensor]]]:
+    """Return a one-image 8 by 8 batch whose target has ``count`` distinct boxes and labels.
+
+    Examples:
+        >>> samples, targets = _batch_with_targets(3)
+        >>> tuple(samples.tensors.shape), targets[0]["labels"].tolist(), tuple(targets[0]["boxes"].shape)
+        ((1, 3, 8, 8), [0, 1, 2], (3, 4))
+    """
+    samples = NestedTensor(torch.zeros(1, 3, 8, 8), torch.zeros(1, 8, 8, dtype=torch.bool))
+    boxes = torch.linspace(0.1, 0.9, count)[:, None].expand(count, 4).contiguous()
+    return samples, [{"labels": torch.arange(count), "boxes": boxes}]
+
+
+@pytest.fixture
+def staging_runner(mocker: MockerFixture) -> FullStepGraph:
+    """Return a two-group runner that stages batches on the CPU, with CUDA streams and graphs mocked.
+
+    The update itself is a no-op, so a call only stages the batch, picks the target capacity and copies the rates.
+
+    Examples:
+        >>> staging_runner(mocker)  # doctest: +SKIP
+        # Needs pytest's mocker fixture; cannot run standalone.
+    """
+    for name in ("CUDAGraph", "graph", "stream", "current_stream"):
+        mocker.patch(f"rfdetr.training.full_step_graph.torch.cuda.{name}")
+    runner = object.__new__(FullStepGraph)
+    runner.device = torch.device("cpu")
+    runner.optimizer = _two_group_adamw(_Detector())
+    runner.rates, runner._last_rates = torch.empty(2), ()
+    runner._stream = MagicMock()
+    runner._graph, runner._signature, runner._capacity, runner._warm, runner._metrics = None, (), 0, False, {}
+    mocker.patch.object(runner, "_compute", return_value={})
+    return runner
+
+
 @pytest.fixture
 def eligible_module(monkeypatch: pytest.MonkeyPatch) -> RFDETRModelModule:
     """Attach a single-device trainer and the native criterion so each CPU test changes one eligibility condition.
@@ -100,6 +142,7 @@ def eligible_module(monkeypatch: pytest.MonkeyPatch) -> RFDETRModelModule:
     module, *_ = _build_module(model_config=config, train_config=train_config)
     module.criterion, _ = build_criterion_from_config(config, train_config)
     module._trainer = MagicMock(
+        spec=Trainer,
         world_size=1,
         accumulate_grad_batches=1,
         strategy=SingleDeviceStrategy(device="cpu"),
@@ -177,6 +220,20 @@ class TestFullStepGraph:
                 lambda module, optimizer, target: optimizer.register_step_pre_hook(MagicMock()),
                 id="optimizer-hook",
             ),
+            pytest.param(
+                lambda module, optimizer, target: optimizer.param_groups[0]["params"][0].register_hook(MagicMock()),
+                id="gradient-hook",
+            ),
+            pytest.param(
+                lambda module, optimizer, target: optimizer.param_groups[0]["params"][
+                    0
+                ].register_post_accumulate_grad_hook(MagicMock()),
+                id="post-accumulate-grad-hook",
+            ),
+            pytest.param(
+                lambda module, optimizer, target: target.update(labels=torch.tensor([1, 2]), boxes=torch.zeros(1, 4)),
+                id="two-labels-one-box",
+            ),
         ],
     )
     def test_change_after_start_falls_back_before_optimizer_closure(
@@ -245,14 +302,62 @@ class TestFullStepGraph:
         else:
             assert reason is not None and "eager precision casts" in reason
 
-    def test_cpu_fallback(self) -> None:
-        """The public flag retains ordinary training on CPU."""
-        mc = _base_model_config(full_step_cuda_graph=True)
-        tc = _base_train_config(None, multi_scale=False)
-        module, *_ = _build_module(model_config=mc, train_config=tc)
-        module._trainer = MagicMock()
-        module._configure_full_step_runner()
-        assert module._full_step_runner is None
+    def test_cpu_fallback(self, eligible_module: RFDETRModelModule, monkeypatch: pytest.MonkeyPatch) -> None:
+        """An otherwise eligible run on a CPU device keeps ordinary training because it needs one CUDA device."""
+        monkeypatch.setattr(type(eligible_module), "device", property(lambda self: torch.device("cpu")))
+        assert eligible_module._full_step_unsupported_reason() == (
+            "one CUDA device and one batch per optimizer step are required"
+        )
+
+        eligible_module._configure_full_step_runner()
+
+        assert eligible_module._full_step_runner is None
+
+    @pytest.mark.parametrize(
+        "hook",
+        [
+            "on_before_backward",
+            "on_after_backward",
+            "on_before_zero_grad",
+            "on_before_optimizer_step",
+            "configure_gradient_clipping",
+        ],
+    )
+    def test_module_hook_override_uses_ordinary_path(self, eligible_module: RFDETRModelModule, hook: str) -> None:
+        """A module subclass with its own gradient, clipping or optimizer hook is not captured, which would skip it."""
+        eligible_module.__class__ = type("HookedModule", (RFDETRModelModule,), {hook: lambda self, *args: None})
+
+        assert eligible_module._full_step_unsupported_reason() == (
+            "the module overrides an intermediate gradient, clipping or optimizer hook"
+        )
+
+    @pytest.mark.parametrize(
+        ("platform", "capability", "triton", "available"),
+        [
+            ("linux", (7, 0), True, True),
+            ("linux", (6, 1), True, False),
+            ("linux", (8, 0), False, False),
+            ("win32", (8, 0), True, False),
+        ],
+    )
+    def test_backend_available_checks_host(
+        self,
+        mocker: MockerFixture,
+        platform: str,
+        capability: tuple[int, int],
+        triton: bool,
+        available: bool,
+    ) -> None:
+        """Capture is offered only on Linux with an SM 7.0+ GPU and a Triton that provides ``triton.language.range``."""
+        mocker.patch("rfdetr.training.full_step_graph.sys", SimpleNamespace(platform=platform))
+        mocker.patch("rfdetr.training.full_step_graph.torch.version.hip", None)
+        mocker.patch("rfdetr.training.full_step_graph.torch.cuda.get_device_capability", return_value=capability)
+        import_module = (
+            MagicMock(return_value=SimpleNamespace(range=range)) if triton else MagicMock(side_effect=ImportError)
+        )
+        mocker.patch("rfdetr.training.full_step_graph.importlib", SimpleNamespace(import_module=import_module))
+
+        assert FullStepGraph.backend_available(torch.device("cuda")) is available
 
     def test_lightning_calls_closure_once(self) -> None:
         """Each replay invokes Lightning’s closure once and owns its backward and optimizer operations."""
@@ -281,6 +386,7 @@ class TestFullStepGraph:
     )
     def test_gradients_scheduler_ema_and_shape_change(self, dtype: torch.dtype) -> None:
         """Warm-up, replay and a shape change must each consume exactly one optimizer/EMA update."""
+        assert FullStepGraph.backend_available(torch.device("cuda"))
         mixed_precision = dtype != torch.float32
         use_scaler = dtype == torch.float16
         tau = 3 if dtype == torch.bfloat16 else -1
@@ -423,6 +529,10 @@ class TestFullStepGraph:
     @_requires_full_step_backend
     def test_nano_trainer_fit_and_resume(self, tmp_path: Path, request: pytest.FixtureRequest) -> None:
         """Nano's public flag captures real Lightning updates, logs LR and validation, and resumes all counters."""
+        assert FullStepGraph.backend_available(torch.device("cuda"))
+        # Start in FP16 and resume in BF16 with the same FP32 detector inputs. A graph cache that
+        # loses the autocast dtype can otherwise return FP16 detections in the BF16 run.
+        fp16_then_bf16 = torch.cuda.get_device_capability()[0] >= 8 and torch.__version__ >= "2.5"
         previous_mode = torch.get_deterministic_debug_mode()
         request.addfinalizer(lambda: torch.set_deterministic_debug_mode(previous_mode))
         model_config = RFDETRNanoConfig(
@@ -448,6 +558,7 @@ class TestFullStepGraph:
         train_loader = DataLoader(batches, batch_size=None)
         val_loader = DataLoader(batches[:1], batch_size=None)
         progress = []
+        precisions = []
 
         class RecordUpdates(Callback):
             """Snapshot training counters before Lightning tears down the graph after fit."""
@@ -460,6 +571,7 @@ class TestFullStepGraph:
                 assert runner is not None and runner.ema is not None
                 state = next(iter(runner.optimizer.state.values()))
                 progress.append((trainer.global_step, runner._graph is not None))
+                precisions.append((trainer.precision, runner.scaler is not None))
                 assert state["step"].item() == runner.ema.n_averaged.item() == trainer.global_step
                 assert {"train/lr", "train/lr_min", "train/lr_max"} <= trainer.callback_metrics.keys()
 
@@ -467,9 +579,7 @@ class TestFullStepGraph:
         for epochs in (1, 2):
             module = RFDETRModelModule(model_config, train_config, load_encoder_weights=False)
             precision: Precision = Precision()
-            if torch.cuda.get_device_capability()[0] >= 8 and torch.__version__ >= "2.5":
-                # Start in FP16 and resume in BF16 with the same FP32 detector inputs. A graph cache that
-                # loses the autocast dtype can otherwise return FP16 detections in the BF16 run.
+            if fp16_then_bf16:
                 if epochs == 1:
                     precision = MixedPrecision(
                         "16-mixed", device="cuda", scaler=torch.cuda.amp.GradScaler(init_scale=8)
@@ -497,3 +607,46 @@ class TestFullStepGraph:
             if epochs == 1:
                 trainer.save_checkpoint(checkpoint)
         assert progress == [(1, False), (2, True), (3, True), (4, False), (5, True), (6, True)]
+        # The resumed fit must really run BF16 without the FP16 scaler, or the cache check above proves nothing.
+        expected = (
+            [("16-mixed", True)] * 3 + [("bf16-mixed", False)] * 3 if fp16_then_bf16 else [("32-true", False)] * 6
+        )
+        assert precisions == expected
+
+
+class TestFullStepStaging:
+    """A batch is copied into buffers whose target capacity only grows, together with the current learning rates."""
+
+    def test_capacity_grows_past_128_targets(self, staging_runner: FullStepGraph) -> None:
+        """An image with 129 targets doubles the slots to 256, stages every row and records the update again."""
+        staging_runner(*_batch_with_targets(3))
+        staging_runner(*_batch_with_targets(3))
+        assert staging_runner._capacity == 128 and staging_runner._graph is not None
+        samples, targets = _batch_with_targets(129)
+
+        staging_runner(samples, targets)
+
+        assert staging_runner._capacity == 256 and staging_runner._graph is None
+        assert tuple(staging_runner._targets.boxes.shape) == (1, 256, 4)
+        assert staging_runner._targets.counts.tolist() == [129]
+        assert staging_runner._targets.labels[0, :129].tolist() == list(range(129))
+        torch.testing.assert_close(staging_runner._targets.boxes[0, :129], targets[0]["boxes"])
+
+    def test_capacity_never_shrinks(self, staging_runner: FullStepGraph) -> None:
+        """After a 129-target image, a 5-target image keeps the 256 slots and stages only its own rows as real."""
+        staging_runner(*_batch_with_targets(129))
+
+        staging_runner(*_batch_with_targets(5))
+
+        assert staging_runner._capacity == 256 and staging_runner._signature[-1] == 256
+        assert staging_runner._targets.counts.tolist() == [5]
+
+    def test_rates_follow_group_learning_rates(self, staging_runner: FullStepGraph) -> None:
+        """Every step stages the learning rate each group holds at that step, also once the update is recorded."""
+        for step in (1, 2, 3):
+            for index, group in enumerate(staging_runner.optimizer.param_groups, start=1):
+                group["lr"] = 0.001 * index / step
+
+            staging_runner(*_batch_with_targets(3))
+
+            assert staging_runner.rates.tolist() == pytest.approx([0.001 / step, 0.002 / step])
