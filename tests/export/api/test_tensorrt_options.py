@@ -23,7 +23,7 @@ import pytest
 import torch
 from pytest_mock import MockerFixture
 
-from rfdetr import detr as _detr_module
+from rfdetr.detr import _core as _detr_module
 from rfdetr.export._tensorrt.exporter import TensorRTExporter, _BuiltEngine
 from tests.export.helpers import (
     _DeviceTrackingCoreModel,

@@ -84,7 +84,7 @@ class _DatasetLabelsMixin:
             >>> RFDETR._memoized_coco_categories({}, "/missing") is None
             True
         """
-        from rfdetr.detr import RFDETR  # local: detr imports this module
+        from rfdetr.detr._core import RFDETR  # local: detr imports this module
 
         if not is_valid_coco_dataset(dataset_dir):
             return None
@@ -117,7 +117,7 @@ class _DatasetLabelsMixin:
             The class names, or ``None`` for a layout neither reader understands, and whether labels are remapped. A
             YOLO layout returns ``(None, False)``: its ids are already 0-based, so nothing there can shift.
         """
-        from rfdetr.detr import RFDETR  # local: detr imports this module
+        from rfdetr.detr._core import RFDETR  # local: detr imports this module
 
         if is_valid_coco_dataset(dataset_dir):
             return RFDETR._load_classes(dataset_dir, coco_categories=coco_categories), dataset_file == "roboflow"
@@ -140,7 +140,7 @@ class _DatasetLabelsMixin:
                 caller holding one (see :meth:`_memoized_coco_categories`) skips the second parse. ``None`` reads
                 the annotation file here. Only consulted for a COCO-style layout.
         """
-        from rfdetr.detr import RFDETR  # local: detr imports this module
+        from rfdetr.detr._core import RFDETR  # local: detr imports this module
 
         if is_valid_coco_dataset(dataset_dir):
             if coco_categories is None:
@@ -190,7 +190,7 @@ class _DatasetLabelsMixin:
                 :meth:`_memoized_coco_categories`); ``None`` reads the annotation file here. Only consulted on the
                 COCO detection branch — the keypoint branch parses its own schema.
         """
-        from rfdetr.detr import RFDETR  # local: detr imports this module
+        from rfdetr.detr._core import RFDETR  # local: detr imports this module
 
         if is_valid_coco_dataset(dataset_dir):
             if use_grouppose_keypoints:
@@ -236,7 +236,7 @@ class _DatasetLabelsMixin:
         Args:
             dataset_dir: Path to the training dataset root directory.
         """
-        from rfdetr.detr import RFDETR  # local: detr imports this module
+        from rfdetr.detr._core import RFDETR  # local: detr imports this module
 
         if not hasattr(self, "_coco_categories_cache"):
             self._coco_categories_cache = {}
@@ -387,7 +387,7 @@ class _DatasetLabelsMixin:
             >>> model._align_keypoint_schema_from_dataset(TrainConfig(dataset_dir="/missing", tensorboard=False))
         """
 
-        from rfdetr.detr import RFDETR  # local: detr imports this module
+        from rfdetr.detr._core import RFDETR  # local: detr imports this module
 
         if not self.model_config.use_grouppose_keypoints:
             return

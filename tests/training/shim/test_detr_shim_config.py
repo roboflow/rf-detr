@@ -21,7 +21,7 @@ from rfdetr.config import RFDETRKeypointPreviewConfig
 from rfdetr.datasets.webdataset.index import ShardIndex, index_name
 from rfdetr.datasets.webdataset.load import WebDatasetDetection
 from rfdetr.detr import RFDETR
-from rfdetr.detr import logger as detr_logger
+from rfdetr.detr._core import logger as detr_logger
 from rfdetr.detr._runtime import _save_training_config
 from tests._markers import _requires_posix_permissions
 from tests.training.shim.helpers import (
@@ -297,7 +297,7 @@ class TestSaveTrainingConfig:
         self, tmp_path: Path, patch_lit: tuple[Any, ...], mocker: MockerFixture
     ) -> None:
         """Distributed workers must not race on the file before fit() initializes torch.distributed."""
-        mocker.patch("rfdetr.detr._is_launcher_main_process", return_value=False)
+        mocker.patch("rfdetr.detr._core._is_launcher_main_process", return_value=False)
 
         pre_fit, _ = self._run_train_capturing_pre_fit(tmp_path, patch_lit)
         assert pre_fit is None
@@ -306,7 +306,7 @@ class TestSaveTrainingConfig:
         self, tmp_path: Path, patch_lit: tuple[Any, ...], mocker: MockerFixture
     ) -> None:
         """The post-fit write guards on is_main_process() instead, so the launcher guard does not suppress it."""
-        mocker.patch("rfdetr.detr._is_launcher_main_process", return_value=False)
+        mocker.patch("rfdetr.detr._core._is_launcher_main_process", return_value=False)
 
         _, final = self._run_train_capturing_pre_fit(tmp_path, patch_lit)
         assert final is not None

@@ -213,7 +213,7 @@ def _build_shadow_optimizer(
     parameters that real training never holds. On the non-fused path (amp off, fp16, or
     ``fused_optimizer=False``) there is a second, transient divergence: the shadow optimizer steps a
     single parameter group, so ``_foreach_sqrt`` builds one whole-model-sized temporary, where real
-    training's per-layer-group parameter dicts (``get_param_dict``, ``module_model.py``) keep that
+    training's per-layer-group parameter dicts (``get_param_dict``, ``_module_optim.py``) keep that
     temporary per-group. Both make the probe stricter than the run it sizes rather than more
     permissive, and the transient one does not arise at all whenever the probe runs fused -- the
     common bf16-on-CUDA default.
@@ -228,9 +228,9 @@ def _build_shadow_optimizer(
             kwargs are AdamW-specific and would raise for a different optimizer class. Keys given here override
             ``lr``/``weight_decay``/``fused`` below: on the dotted-path config (``"torch.optim.AdamW"``)
             ``configure_optimizers`` builds the real optimizer from this dict alone, injecting no lr or
-            weight_decay of its own (``module_model.py``), so this dict is where that run's real values live.
+            weight_decay of its own (``_module_optim.py``), so this dict is where that run's real values live.
         fused: Whether to build a fused AdamW, matching ``RFDETRModelModule._use_fused_optimizer`` for the real
-            optimizer (``module_model.py``). The fused and foreach/single-tensor implementations differ in
+            optimizer (``_module_optim.py``). The fused and foreach/single-tensor implementations differ in
             step-time temporary memory, so leaving this unset (``None``, torch's own default selection) can
             make the probe's memory profile diverge from the real optimizer's -- in either direction.
 
@@ -751,7 +751,7 @@ def resolve_auto_batch_config(
     # never being eligible for the managed fused path.
     is_adamw_shaped = _is_adamw_shaped(optimizer_cfg)
     if is_adamw_shaped:
-        # Same kwargs configure_optimizers passes to the real AdamW (module_model.py); forwarding
+        # Same kwargs configure_optimizers passes to the real AdamW (_module_optim.py); forwarding
         # them here matters because some (e.g. amsgrad=True) add a third per-parameter state buffer
         # that the shadow optimizer would otherwise silently miss.
         shadow_optimizer_kwargs = getattr(train_config, "optimizer_kwargs", {})
@@ -787,7 +787,7 @@ def resolve_auto_batch_config(
     else:
         probe_autocast_dtype = None
 
-    # Mirrors RFDETRModelModule._use_fused_optimizer (module_model.py), which build_trainer's
+    # Mirrors RFDETRModelModule._use_fused_optimizer (_module_optim.py), which build_trainer's
     # real AdamW reads at construction time -- but that Lightning module doesn't exist yet at
     # probe time, so re-derive its two conditions instead of calling it directly: (1) the
     # built-in "adamw" path, which is _is_builtin_fused_adamw's own narrow question and stays on

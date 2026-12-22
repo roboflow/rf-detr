@@ -27,7 +27,7 @@ import pytest
 import torch
 from pytest_mock import MockerFixture
 
-from rfdetr import detr as _detr_module
+from rfdetr.detr import _core as _detr_module
 from rfdetr.export._backend import _switch_to_export_mode
 from rfdetr.export._onnx.exporter import OnnxConfig, OnnxExporter
 from rfdetr.export._tensorrt.exporter import _BuiltEngine

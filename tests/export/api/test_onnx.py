@@ -27,7 +27,7 @@ import torch
 from torch.jit import TracerWarning
 
 from rfdetr import RFDETRKeypointPreview, RFDETRNano, RFDETRSegNano
-from rfdetr import detr as _detr_module
+from rfdetr.detr import _core as _detr_module
 from rfdetr.export._onnx.exporter import OnnxConfig, OnnxExporter
 from rfdetr.export.prepare import ExportGraph
 from rfdetr.models.backbone.dinov2 import DinoV2

@@ -134,7 +134,7 @@ class _ExportMixin:
             >>> model = RFDETRSmall(pretrain_weights="checkpoint.pth")  # doctest: +SKIP
             >>> model.write_export_metadata("output/model.xml", format="openvino")  # doctest: +SKIP
         """
-        from rfdetr.detr import RFDETR  # local: detr imports this module
+        from rfdetr.detr._core import RFDETR  # local: detr imports this module
         from rfdetr.export._backend import _resolve_export_backend
         from rfdetr.export._runtime.metadata import metadata_from_model, write_metadata
         from rfdetr.export.base import reject_unsupported_dynamic_batch
@@ -543,7 +543,7 @@ class _ExportMixin:
             >>> model = RFDETRSmall()  # doctest: +SKIP
             >>> model.export(format="onnx", output_dir="output")  # doctest: +SKIP
         """
-        from rfdetr.detr import RFDETR  # local: detr imports this module
+        from rfdetr.detr._core import RFDETR  # local: detr imports this module
         from rfdetr.export._backend import _resolve_export_backend
         from rfdetr.export.base import reject_unsupported_dynamic_batch
         from rfdetr.export.prepare import prepare_export_graph, validate_export_shape

@@ -28,8 +28,9 @@ from supervision import Detections, KeyPoints
 
 from rfdetr import RFDETRKeypointPreview as RFDETRKeypointPreviewFromTopLevel
 from rfdetr.config import KeypointTrainConfig, RFDETRKeypointPreviewConfig, RFDETRNanoConfig
-from rfdetr.detr import RFDETR, _CUDAGraphInferenceModel, _default_compile_backend
+from rfdetr.detr import RFDETR
 from rfdetr.detr import RFDETRKeypointPreview as RFDETRKeypointPreviewFromDetr
+from rfdetr.detr._runtime import _CUDAGraphInferenceModel, _default_compile_backend
 from rfdetr.export._runtime.metadata import ExportMetadata
 from rfdetr.inference import RFDETRInference, _build_model_context
 from rfdetr.models.backbone.dinov2_with_windowed_attn import (
@@ -258,7 +259,7 @@ class TestLiveModelSource:
 
         with monkeypatch.context() as property_patch:
             property_patch.setattr("rfdetr.detr._runtime._move_model_context_to_device", fail_on_placement)
-            property_patch.setattr("rfdetr.detr._move_model_context_to_device", fail_on_placement)
+            property_patch.setattr("rfdetr.detr._core._move_model_context_to_device", fail_on_placement)
             assert facade.class_names == ["cat", "dog"]
             assert facade.runtime_info == {
                 "backend": "pytorch",
@@ -593,7 +594,7 @@ class TestFacadeContracts:
             "rfdetr.detr._runtime._move_model_context_to_device",
             side_effect=AssertionError("Unknown options must fail before placement."),
         )
-        mocker.patch("rfdetr.detr._move_model_context_to_device", new=placement)
+        mocker.patch("rfdetr.detr._core._move_model_context_to_device", new=placement)
 
         with pytest.raises(TypeError, match="unexpected keyword argument"):
             facade.predict(np.zeros((64, 64, 3), dtype=np.uint8), **{keyword: 0.9})

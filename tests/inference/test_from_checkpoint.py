@@ -29,8 +29,8 @@ from pytest_mock import MockerFixture
 
 from rfdetr.config import PretrainWeightsCompatibilityWarning
 from rfdetr.detr import RFDETR
-from rfdetr.detr import logger as detr_logger
 from rfdetr.detr._checkpoint import _CHECKPOINT_PLUS_MODEL_MAP_ENTRIES, _CHECKPOINT_PLUS_STEM_ENTRIES
+from rfdetr.detr._core import logger as detr_logger
 from rfdetr.platform import _IS_RFDETR_PLUS_AVAILABLE, _PLUS_EXPORTS
 from rfdetr.training.checkpoint import convert_legacy_checkpoint
 from rfdetr.utilities.state_dict import strip_checkpoint
@@ -92,7 +92,7 @@ def _call_from_checkpoint(ckpt: dict, path: Path, cls_patch_target: str, **kwarg
     """
     mock_instance = MagicMock()
     with (
-        patch("rfdetr.detr.torch.load", return_value=ckpt),
+        patch("rfdetr.detr._core.torch.load", return_value=ckpt),
         # pyDeprecate below 0.15 makes a deprecated_class proxy look async to mock, which would patch in an AsyncMock.
         patch(cls_patch_target, new_callable=MagicMock) as mock_cls,
     ):
@@ -234,7 +234,7 @@ class TestFromCheckpointEdgeCases:
     ) -> None:
         """Unrecognised pretrain_weights name raises a descriptive ValueError."""
         ckpt = _ns("/my/custom/finetuned.pth")
-        mocker.patch("rfdetr.detr.torch.load", return_value=ckpt)
+        mocker.patch("rfdetr.detr._core.torch.load", return_value=ckpt)
         with pytest.raises(ValueError, match="Could not infer model class"):
             RFDETR.from_checkpoint(tmp_path / "ckpt.pth")
 
@@ -243,7 +243,7 @@ class TestFromCheckpointEdgeCases:
     ) -> None:
         """ValueError fires via filename-fallback path when filename has no known model token."""
         ckpt = {"args": {"pretrain_weights": "none", "num_classes": 80}}
-        mocker.patch("rfdetr.detr.torch.load", return_value=ckpt)
+        mocker.patch("rfdetr.detr._core.torch.load", return_value=ckpt)
         with pytest.raises(ValueError, match="Could not infer model class"):
             RFDETR.from_checkpoint(tmp_path / "finetuned.pth")
 
@@ -253,7 +253,7 @@ class TestFromCheckpointEdgeCases:
     ) -> None:
         """ImportError fires via filename-fallback path when rfdetr_plus is absent."""
         ckpt = {"args": {"pretrain_weights": "none", "num_classes": 80}}
-        mocker.patch("rfdetr.detr.torch.load", return_value=ckpt)
+        mocker.patch("rfdetr.detr._core.torch.load", return_value=ckpt)
         with pytest.raises(ImportError):
             RFDETR.from_checkpoint(tmp_path / "rf-detr-xlarge-starter.pth")
 
@@ -264,7 +264,7 @@ class TestFromCheckpointEdgeCases:
         no converted ``.ckpt`` does, so files in between fell through to a bare ``KeyError: 'args'``.
         """
         ckpt = {"model": {}}
-        mocker.patch("rfdetr.detr.torch.load", return_value=ckpt)
+        mocker.patch("rfdetr.detr._core.torch.load", return_value=ckpt)
         with pytest.raises(ValueError, match="training_config.json"):
             RFDETR.from_checkpoint(tmp_path / "ckpt.pth")
 
@@ -285,7 +285,7 @@ class TestFromCheckpointEdgeCases:
     def test_lightning_ckpt_without_args_points_at_training_config(self, tmp_path: Path, mocker: MockerFixture) -> None:
         """A ``.ckpt`` from 1.11.0 or earlier records no model; the error names where its settings are (#1552)."""
         ckpt = {"state_dict": {"model.class_embed.weight": torch.zeros(4, 8)}, "pytorch-lightning_version": "2.6.6"}
-        mocker.patch("rfdetr.detr.torch.load", return_value=ckpt)
+        mocker.patch("rfdetr.detr._core.torch.load", return_value=ckpt)
         with pytest.raises(ValueError, match="training_config.json"):
             RFDETR.from_checkpoint(tmp_path / "last.ckpt")
 
@@ -293,7 +293,7 @@ class TestFromCheckpointEdgeCases:
         """from_checkpoint can be called on a concrete subclass (RFDETRSmall)."""
         mock_instance = MagicMock()
         with (
-            patch("rfdetr.detr.torch.load", return_value=_ns("rf-detr-small.pth")),
+            patch("rfdetr.detr._core.torch.load", return_value=_ns("rf-detr-small.pth")),
             patch("rfdetr.variants.RFDETRSmall") as mock_cls,
         ):
             mock_cls.return_value = mock_instance
@@ -394,7 +394,7 @@ class TestFromCheckpointEdgeCases:
         """Xlarge checkpoint without rfdetr_plus raises ImportError instead of wrong class."""
         for weights in ("rf-detr-xlarge.pth", "rf-detr-xxlarge.pth"):
             ckpt = _ns(weights)
-            mocker.patch("rfdetr.detr.torch.load", return_value=ckpt)
+            mocker.patch("rfdetr.detr._core.torch.load", return_value=ckpt)
             with pytest.raises(ImportError):
                 RFDETR.from_checkpoint(tmp_path / "ckpt.pth")
 
@@ -447,7 +447,7 @@ class TestDeprecatedClassInstantiation:
         """from_checkpoint still resolves deprecated classes without KeyError on minimal mocked checkpoints."""
         ckpt = _ns(pretrain_weights)
         with (
-            patch("rfdetr.detr.torch.load", return_value=ckpt),
+            patch("rfdetr.detr._core.torch.load", return_value=ckpt),
             patch("rfdetr.detr.RFDETR.__init__", return_value=None),
         ):
             model = RFDETR.from_checkpoint(tmp_path / "ckpt.pth")
@@ -569,7 +569,7 @@ class TestFromCheckpointModelName:
         """from_checkpoint resolves deprecated model_name values and instantiates the resolved class."""
         ckpt = _ckpt_with_model_name(model_name)
         with (
-            patch("rfdetr.detr.torch.load", return_value=ckpt),
+            patch("rfdetr.detr._core.torch.load", return_value=ckpt),
             patch("rfdetr.detr.RFDETR.__init__", return_value=None),
         ):
             model = RFDETR.from_checkpoint(tmp_path / "ckpt.pth")
@@ -604,7 +604,7 @@ class TestFromCheckpointModelName:
             "args": {"pretrain_weights": "", "num_classes": 80},
             "model_name": model_name,
         }
-        mocker.patch("rfdetr.detr.torch.load", return_value=ckpt)
+        mocker.patch("rfdetr.detr._core.torch.load", return_value=ckpt)
         with pytest.raises(ImportError, match="rfdetr_plus package"):
             RFDETR.from_checkpoint(tmp_path / "ckpt.pth")
 
@@ -1438,7 +1438,7 @@ class TestFromCheckpointPEPlusModels:
         fakes = self._install(monkeypatch, platform_models, (*self._PE_SYMBOLS, "RFDETRXLarge", "RFDETR2XLarge"))
         ckpt = {"args": {"pretrain_weights": "", "num_classes": 80}, "model_name": model_name}
 
-        mocker.patch("rfdetr.detr.torch.load", return_value=ckpt)
+        mocker.patch("rfdetr.detr._core.torch.load", return_value=ckpt)
         result = RFDETR.from_checkpoint(tmp_path / "ckpt.pth")
 
         fakes[model_name].assert_called_once()
@@ -1457,7 +1457,7 @@ class TestFromCheckpointPEPlusModels:
     ) -> None:
         fakes = self._install(monkeypatch, platform_models, (*self._PE_SYMBOLS, "RFDETRXLarge", "RFDETR2XLarge"))
 
-        mocker.patch("rfdetr.detr.torch.load", return_value=_ns(pretrain_weights))
+        mocker.patch("rfdetr.detr._core.torch.load", return_value=_ns(pretrain_weights))
         result = RFDETR.from_checkpoint(tmp_path / "ckpt.pth")
 
         assert result is fakes[expected].return_value
@@ -1518,7 +1518,7 @@ class TestFromCheckpointPEPlusModels:
         self._install(monkeypatch, platform_models, ("RFDETRXLarge", "RFDETR2XLarge"))
         ckpt = {"args": {"pretrain_weights": "rf-detr-nano.pth", "num_classes": 80}, "model_name": model_name}
 
-        mocker.patch("rfdetr.detr.torch.load", return_value=ckpt)
+        mocker.patch("rfdetr.detr._core.torch.load", return_value=ckpt)
         with pytest.raises(ImportError, match="predates it"):
             RFDETR.from_checkpoint(tmp_path / "ckpt.pth")
 
@@ -1527,7 +1527,7 @@ class TestFromCheckpointPEPlusModels:
     ) -> None:
         self._install(monkeypatch, platform_models, ("RFDETRXLarge", "RFDETR2XLarge"))
 
-        mocker.patch("rfdetr.detr.torch.load", return_value=_ns("rf-detr-femto.pth"))
+        mocker.patch("rfdetr.detr._core.torch.load", return_value=_ns("rf-detr-femto.pth"))
         with pytest.raises(ImportError, match="predates it"):
             RFDETR.from_checkpoint(tmp_path / "ckpt.pth")
 
@@ -1538,7 +1538,7 @@ class TestFromCheckpointPEPlusModels:
         self._install(monkeypatch, platform_models, ("RFDETRXLarge", "RFDETR2XLarge"))
         ckpt = {"args": {"pretrain_weights": "rf-detr-nano.pth", "num_classes": 80}, "model_name": "RFDETRAtto"}
 
-        mocker.patch("rfdetr.detr.torch.load", return_value=ckpt)
+        mocker.patch("rfdetr.detr._core.torch.load", return_value=ckpt)
         with pytest.raises(ImportError, match="predates it") as raised:
             RFDETR.from_checkpoint(tmp_path / "ckpt.pth")
 
@@ -1556,7 +1556,7 @@ class TestFromCheckpointPEPlusModels:
         monkeypatch.setattr(platform_models, "_PLUS_PE_IMPORT_ERROR", broken)
         self._install(monkeypatch, platform_models, ("RFDETRXLarge", "RFDETR2XLarge"))
 
-        mocker.patch("rfdetr.detr.torch.load", return_value=_ns("rf-detr-femto.pth"))
+        mocker.patch("rfdetr.detr._core.torch.load", return_value=_ns("rf-detr-femto.pth"))
         with pytest.raises(ImportError, match="predates it") as raised:
             RFDETR.from_checkpoint(tmp_path / "ckpt.pth")
 
@@ -1568,7 +1568,7 @@ class TestFromCheckpointPEPlusModels:
         fakes = self._install(monkeypatch, platform_models, ("RFDETRXLarge", "RFDETR2XLarge"))
         ckpt = {"args": {"pretrain_weights": "", "num_classes": 80}, "model_name": "RFDETRXLarge"}
 
-        mocker.patch("rfdetr.detr.torch.load", return_value=ckpt)
+        mocker.patch("rfdetr.detr._core.torch.load", return_value=ckpt)
         result = RFDETR.from_checkpoint(tmp_path / "ckpt.pth")
 
         assert result is fakes["RFDETRXLarge"].return_value
@@ -1586,7 +1586,7 @@ class TestFromCheckpointPEPlusModels:
     ) -> None:
         fakes = self._install(monkeypatch, platform_models, (*self._PE_SYMBOLS, "RFDETRXLarge", "RFDETR2XLarge"))
 
-        mocker.patch("rfdetr.detr.torch.load", return_value=_ns(pretrain_weights))
+        mocker.patch("rfdetr.detr._core.torch.load", return_value=_ns(pretrain_weights))
         result = RFDETR.from_checkpoint(tmp_path / "ckpt.pth")
 
         assert result is fakes[expected].return_value
@@ -1597,7 +1597,7 @@ class TestFromCheckpointPEPlusModels:
         """``rf-detr-pico-small-ft.pth`` contains "small"; with an old plus it must not resolve to RFDETRSmall."""
         self._install(monkeypatch, platform_models, ("RFDETRXLarge", "RFDETR2XLarge"))
 
-        mocker.patch("rfdetr.detr.torch.load", return_value=_ns("rf-detr-pico-small-ft.pth"))
+        mocker.patch("rfdetr.detr._core.torch.load", return_value=_ns("rf-detr-pico-small-ft.pth"))
         with pytest.raises(ImportError, match="RFDETRPico is not available"):
             RFDETR.from_checkpoint(tmp_path / "ckpt.pth")
 
@@ -1638,7 +1638,7 @@ class TestFromCheckpointPEPlusModels:
     ) -> None:
         ckpt = {"args": {"pretrain_weights": "", "num_classes": 80}, "model_name": model_name}
 
-        mocker.patch("rfdetr.detr.torch.load", return_value=ckpt)
+        mocker.patch("rfdetr.detr._core.torch.load", return_value=ckpt)
         with pytest.raises(ImportError, match="failed to import") as excinfo:
             RFDETR.from_checkpoint(tmp_path / "ckpt.pth")
 
@@ -1674,7 +1674,7 @@ class TestFromCheckpointPEPlusModels:
         monkeypatch.setattr(rfdetr.platform, "_IS_RFDETR_PLUS_AVAILABLE", False)
         ckpt = {"args": {"pretrain_weights": "", "num_classes": 80}, "model_name": model_name}
 
-        mocker.patch("rfdetr.detr.torch.load", return_value=ckpt)
+        mocker.patch("rfdetr.detr._core.torch.load", return_value=ckpt)
         with pytest.raises(ImportError, match="rfdetr_plus package"):
             RFDETR.from_checkpoint(tmp_path / "ckpt.pth")
 

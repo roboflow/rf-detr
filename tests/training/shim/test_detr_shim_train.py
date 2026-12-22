@@ -25,7 +25,7 @@ from rfdetr.config import (
     RFDETRSmallConfig,
 )
 from rfdetr.detr import RFDETR
-from rfdetr.detr import logger as detr_logger
+from rfdetr.detr._core import logger as detr_logger
 from rfdetr.models.postprocess import PostProcess
 from rfdetr.training.auto_batch import AutoBatchResult
 from tests.inference.helpers import _DummyRFDETR
@@ -433,7 +433,7 @@ class TestRFDETRTrainPTLAbsorption:
         """The grid write shares the launcher guard, so a non-zero rank renders nothing."""
         mock_self = _make_rfdetr_self(tmp_path, save_dataset_grids=True)
         _mcls, _dmcls, _mock_bt = patch_lit
-        mocker.patch("rfdetr.detr._is_launcher_main_process", return_value=False)
+        mocker.patch("rfdetr.detr._core._is_launcher_main_process", return_value=False)
 
         RFDETR.train(mock_self)
 
@@ -612,7 +612,7 @@ class TestResolutionKwarg:
         mock_self = _make_rfdetr_self(tmp_path)
         mock_self.model_config = RFDETRSmallConfig(pretrain_weights=None, num_classes=3, device="cpu")
         original_weights = mock_self.model.model
-        mocker.patch("rfdetr.detr.PostProcess", side_effect=RuntimeError("after sync"))
+        mocker.patch("rfdetr.detr._core.PostProcess", side_effect=RuntimeError("after sync"))
 
         with pytest.raises(RuntimeError, match="after sync"):
             RFDETR.train(mock_self, resolution=(512, 672))

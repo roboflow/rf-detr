@@ -115,7 +115,7 @@ class TestMetricsTablePrinting:
     def test_missing_rich_warns_once_and_skips_metric_tables(self, mocker: MockerFixture) -> None:
         """Missing Rich emits one warning and skips noisy table rendering."""
         get_console = mocker.patch("rfdetr.training.callbacks._coco_reporting._get_rich_console")
-        warning = mocker.patch("rfdetr.training.callbacks.coco_eval.logger.warning")
+        warning = mocker.patch("rfdetr.training.callbacks._coco_reporting.logger.warning")
         mocker.patch("rfdetr.training.callbacks._coco_reporting._IS_RICH_AVAILABLE", False)
         cb = COCOEvalCallback(in_notebook=False)
         trainer = _make_trainer()

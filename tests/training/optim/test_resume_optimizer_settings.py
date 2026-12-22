@@ -33,7 +33,7 @@ from torch.optim.lr_scheduler import (
 from rfdetr import RFDETRNano
 from rfdetr._namespace import _namespace_from_configs
 from rfdetr.config import TrainConfig
-from rfdetr.detr import _resolve_resumed_optimizer_settings
+from rfdetr.detr._runtime import _resolve_resumed_optimizer_settings
 from rfdetr.training.module_model import RFDETRModelModule
 from rfdetr.training.param_groups import (
     _PARAM_GROUP_SETTINGS,
