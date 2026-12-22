@@ -1172,7 +1172,9 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
             FileExistsError: If ``metadata`` is set and the description's path holds something this exporter did not
                 write, before the engine is built.
             OSError: If ``metadata`` is set and the description cannot be written; the engine has been built by then.
-            ValueError: If ``timing_cache`` is a directory or another non-regular file, before the ONNX export runs.
+            ValueError: If ``timing_cache`` is a directory or another non-regular file, before the ONNX export runs;
+                or, with ``metadata`` set, if it is the description's path, after the ONNX export and before the engine
+                is built.
             OSError: If ``timing_cache`` cannot be written, before the ONNX export runs.
         """
         # Exporter.__call__ has already run check_dependencies; this repeats its TensorRT half for a caller of _convert
@@ -1397,7 +1399,8 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
         Raises:
             ImportError: If ``polygraphy``/``tensorrt`` are not installed; and as :meth:`build_engine` documents.
             Fp16CastUnsupportedError: As :meth:`build_engine` documents.
-            ValueError: As :meth:`build_engine` documents.
+            ValueError: As :meth:`build_engine` documents, and, when *digest* is set, if ``timing_cache`` is the same
+                file as the engine's ``.json`` description.
 
         Examples:
             Needs TensorRT and a GPU, so this is documentation rather than a doctest:
@@ -1422,9 +1425,12 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
             )
 
         engine_path = self._engine_path(onnx_path, fp16_used=fp16, output_name=output_name)
-        # Only once the engine's final name is known, so a cache that is the ONNX model or the engine itself is refused
-        # before anything, the lock file included, is created.
-        timing_cache = self._prepare_timing_cache(artifacts=(onnx_path, engine_path))
+        # Only once the engine's final name is known, so a cache that is the ONNX model, the engine itself or, with a
+        # description, the engine's ``.json`` is refused before anything, the lock file included, is created.
+        artifacts = (
+            (onnx_path, engine_path, os.fspath(sidecar_path(engine_path))) if digest else (onnx_path, engine_path)
+        )
+        timing_cache = self._prepare_timing_cache(artifacts=artifacts)
         serialized = self._compile(
             onnx_path, engine_path, fp16=fp16, strategy=strategy, trt_version=trt_version, timing_cache=timing_cache
         )
@@ -1814,8 +1820,9 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
         read-merge-write. Error messages keep naming the path as it was configured.
 
         Args:
-            artifacts: Files the build reads or writes besides the cache (the ONNX model and the engine). A cache that
-                is one of them would overwrite it, or be overwritten by it, so it is refused before anything is created.
+            artifacts: Files the build reads or writes besides the cache (the ONNX model, the engine and, when a
+                description is written, the engine's ``.json``). A cache that is one of them would overwrite it, or be
+                overwritten by it, so it is refused before anything is created.
                 A ``calibration_data`` path is always compared too.
 
         Returns:

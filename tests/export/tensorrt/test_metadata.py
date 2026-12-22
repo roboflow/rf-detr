@@ -999,6 +999,31 @@ class TestExporterWritesMetadata:
         assert document["build"]["precision"] == "fp32"
         assert document["build"]["tensorrt_version"] == "10.16.1.11"
 
+    @pytest.mark.parametrize(("output_name", "cache_name"), [("model", "model.json"), (None, "m_fp32.json")])
+    def test_a_timing_cache_at_the_description_path_is_refused_before_the_engine_is_built(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, output_name: str | None, cache_name: str
+    ) -> None:
+        """A timing cache at the engine's description path is refused before the engine is built and saved.
+
+        Polygraphy saves the cache during the build, so a cache at ``<engine>.json`` that does not exist yet passes the
+        check for a foreign description, then occupies the description's path, and the description write fails once the
+        engine has already been built and saved.
+        """
+        engines = _patch_build(monkeypatch, tmp_path, has_fp16_flag=True)
+
+        def _build_and_save_the_cache(parsed: object, config: object, **kwargs: str) -> types.SimpleNamespace:
+            """Write the timing cache where Polygraphy would, then hand back a stand-in engine."""
+            Path(kwargs["save_timing_cache"]).write_bytes(b"timings")
+            return types.SimpleNamespace(serialize=lambda: b"engine")
+
+        monkeypatch.setattr(tensorrt_export, "engine_from_network", _build_and_save_the_cache)
+        config = TensorRTConfig(fp16=False, metadata=True, output_name=output_name, timing_cache=tmp_path / cache_name)
+
+        with pytest.raises(ValueError, match="trt_timing_cache .* is the same file as"):
+            TensorRTExporter(config)._convert(_graph())
+
+        assert (engines, (tmp_path / cache_name).exists()) == ([], False)
+
     def test_the_description_identifies_the_engine_the_build_wrote(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
