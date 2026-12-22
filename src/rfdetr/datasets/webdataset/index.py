@@ -201,6 +201,25 @@ def index_name(split: str) -> str:
     return f"{split}-index.json"
 
 
+def _sample_key(position: int) -> str:
+    """Return the WebDataset ``__key__`` the packer gives the sample at *position* of the whole split.
+
+    Keys number a split's samples in packing order, across shards, so a reader that seeks into a shard can check that
+    it landed on the sample the index places there.
+
+    Args:
+        position: Zero-based position of the sample in the split, in packing order.
+
+    Returns:
+        The member basename shared by the sample's image and ``.json`` sidecar.
+
+    Examples:
+        >>> _sample_key(64)
+        '00000064'
+    """
+    return f"{position:08d}"
+
+
 def _validate_samples_per_shard(samples_per_shard: tuple[int, ...], shards: tuple[str, ...], num_samples: int) -> None:
     """Reject per-shard counts that disagree with the shard list or total; an empty tuple (older packs) passes.
 
@@ -332,10 +351,10 @@ class ShardIndex:
             The reconstructed index.
 
         Raises:
-            ValueError: If the index was written by an incompatible schema version, declares an unknown category
-                policy, records per-shard sample counts that do not match its shard list or total (see
-                :func:`_validate_samples_per_shard`), or records malformed seek points (see
-                :func:`_parse_seek_points`).
+            ValueError: If *payload* is not a JSON object, the index was written by an incompatible schema version,
+                declares an unknown category policy, records per-shard sample counts that are not a list of integers
+                or do not match its shard list or total (see :func:`_validate_samples_per_shard`), or records
+                malformed seek points (see :func:`_parse_seek_points`).
 
         Examples:
             >>> payload = {
@@ -345,6 +364,11 @@ class ShardIndex:
             >>> ShardIndex.from_json(payload).split
             'val'
         """
+        if not isinstance(payload, dict):
+            raise ValueError(
+                f"A shard index must be a JSON object, not {type(payload).__name__}; "
+                "re-pack the dataset with the current packer."
+            )
         version = int(payload.get("version", 0))
         if version != INDEX_VERSION:
             raise ValueError(
@@ -358,7 +382,14 @@ class ShardIndex:
         num_samples = int(payload["num_samples"])
         if num_samples > 0 and not shards:
             raise ValueError(f"Shard index declares {num_samples} samples but lists no shards. Re-pack the split.")
-        samples_per_shard = tuple(int(count) for count in payload.get("samples_per_shard", ()))
+        raw_counts = payload.get("samples_per_shard", [])
+        # Checked before use: int() would turn 1.9 into 1 and true into 1, and leave null to raise a TypeError.
+        if not isinstance(raw_counts, list) or any(type(count) is not int for count in raw_counts):
+            raise ValueError(
+                f"Shard index samples_per_shard must be a list of integer sample counts, got {raw_counts!r}; "
+                "re-pack the split."
+            )
+        samples_per_shard = tuple(raw_counts)
         _validate_samples_per_shard(samples_per_shard, shards, num_samples)
         seek_stride, seek_offsets = _parse_seek_points(payload, shards, samples_per_shard)
         return cls(

@@ -524,6 +524,56 @@ def pad_targets_to_fixed_count(targets: Sequence[dict[str, Any]], pad_to: int) -
     return tuple(padded)
 
 
+def _pad_target_masks_to_canvas(
+    targets: Sequence[Any], images: Sequence[Tensor], canvas_size: tuple[int, int]
+) -> tuple[Any, ...]:
+    """Zero-pad each target's instance masks on the bottom and right to the batch canvas.
+
+    :func:`nested_tensor_from_tensor_list` places every image at the top-left of one ``height`` x ``width`` canvas.
+    The matcher and the mask losses sample the predicted and the target masks at the same normalized coordinates, and
+    the predicted masks cover that whole canvas, so the target masks must cover it too. Left at each image's own size,
+    they cannot be concatenated across a batch of different image sizes, and their pixels do not line up with the
+    predicted ones. If the batch needs no spatial padding, preserve custom mask grids as supplied by the caller.
+
+    Args:
+        targets: Per-image targets, as produced by the dataset. Entries that are not dicts holding a 3-D ``masks``
+            tensor are passed through.
+        images: The images before padding, paired with the targets.
+        canvas_size: Height and width of the collated batch canvas.
+
+    Returns:
+        The targets, with canvas-sized masks in a new dict wherever a resize or padding was needed.
+
+    Examples:
+        >>> import torch
+        >>> target = {"masks": torch.ones(1, 2, 3, dtype=torch.bool)}
+        >>> padded = _pad_target_masks_to_canvas([target], [torch.zeros(3, 2, 3)], (4, 3))
+        >>> padded[0]["masks"].int()[0].tolist()
+        [[1, 1, 1], [1, 1, 1], [0, 0, 0], [0, 0, 0]]
+    """
+    if all(image.shape[-2:] == canvas_size for image in images):
+        return tuple(targets)
+
+    padded = []
+    for target, image in zip(targets, images, strict=True):
+        masks = target.get("masks") if isinstance(target, dict) else None
+        if not isinstance(masks, Tensor) or masks.ndim != 3:
+            padded.append(target)
+            continue
+        content_height, content_width = image.shape[-2:]
+        content_size = (content_height, content_width)
+        if masks.shape[-2:] != content_size:
+            masks = torch.nn.functional.interpolate(masks.float().unsqueeze(1), content_size, mode="nearest")
+            masks = masks.squeeze(1).to(target["masks"].dtype)
+        if content_size == canvas_size:
+            padded.append(target if masks is target["masks"] else {**target, "masks": masks})
+            continue
+        canvas_masks = masks.new_zeros((masks.shape[0], *canvas_size))
+        canvas_masks[:, :content_height, :content_width] = masks
+        padded.append({**target, "masks": canvas_masks})
+    return tuple(padded)
+
+
 def _collate_with_block_size(
     batch: list[tuple[Any, ...]],
     block_size: int | None = None,
@@ -548,11 +598,16 @@ def _collate_with_block_size(
             the intermediate variable-length batch.
 
     Returns:
-        Tuple of ``(NestedTensor_of_images, tuple_of_targets)``, the targets padded and/or packed as configured.
+        Tuple of ``(NestedTensor_of_images, tuple_of_targets)``, the targets padded and/or packed as configured. Target
+        instance masks are zero-padded to the image canvas (see :func:`_pad_target_masks_to_canvas`).
     """
     columns = list(zip(*batch))
-    images = nested_tensor_from_tensor_list(list(columns[0]), block_size=block_size)
+    source_images = list(columns[0])
+    images = nested_tensor_from_tensor_list(source_images, block_size=block_size)
     rest = list(columns[1:])
+    if rest:
+        canvas_height, canvas_width = images.tensors.shape[-2:]
+        rest[0] = _pad_target_masks_to_canvas(rest[0], source_images, (canvas_height, canvas_width))
     if pad_targets_to is not None and rest:
         rest[0] = pad_targets_to_fixed_count(rest[0], pad_targets_to)
     if pack and len(rest) == 1 and all(isinstance(entry, dict) for entry in rest[0]):

@@ -606,6 +606,22 @@ class TestResolutionKwarg:
         assert mock_self.model.args.resolution == original_resolution
         assert mock_self.model.args.positional_encoding_size == original_pe
 
+    @pytest.mark.usefixtures("patch_lit")
+    def test_keeps_new_resolution_when_failure_follows_weight_sync(self, tmp_path: Path, mocker: MockerFixture) -> None:
+        """An error after the trained weights replace the live model leaves the metadata that matches those weights."""
+        mock_self = _make_rfdetr_self(tmp_path)
+        mock_self.model_config = RFDETRSmallConfig(pretrain_weights=None, num_classes=3, device="cpu")
+        original_weights = mock_self.model.model
+        mocker.patch("rfdetr.detr.PostProcess", side_effect=RuntimeError("after sync"))
+
+        with pytest.raises(RuntimeError, match="after sync"):
+            RFDETR.train(mock_self, resolution=(512, 672))
+
+        assert mock_self.model.model is not original_weights
+        assert mock_self.model_config.resolution == (512, 672)
+        assert mock_self.model_config.positional_encoding_size == (32, 42)
+        assert mock_self.model.resolution == (512, 672)
+
     @pytest.mark.parametrize(
         "bad_resolution",
         [

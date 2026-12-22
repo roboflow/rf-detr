@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, ClassVar, Dict, Literal, Optional, TypeAlias
 
 import torch
-from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_serializer, field_validator, model_validator
 from pydantic_core import PydanticUndefined
 from torch.optim import Optimizer
 from torch.optim.lr_scheduler import LRScheduler, ReduceLROnPlateau
@@ -760,6 +760,29 @@ class ModelConfig(BaseConfig):
             "without inspecting ``pretrain_weights``."
         ),
     )
+
+    @field_validator("patch_size", "num_windows")
+    @classmethod
+    def _require_positive_block_dimension(cls, value: int, info: ValidationInfo) -> int:
+        """Reject a patch size or window count below one, which the resolution checks divide by.
+
+        Args:
+            value: The supplied patch size or windows per side.
+            info: Pydantic's validation context, naming the field.
+
+        Returns:
+            The unchanged value.
+
+        Raises:
+            ValueError: If the value is below one.
+
+        Examples:
+            >>> RFDETRNanoConfig(num_windows=1, pretrain_weights=None).num_windows
+            1
+        """
+        if value < 1:
+            raise ValueError(f"{info.field_name} must be a positive integer, got {value}.")
+        return value
 
     @field_validator("resolution", mode="before")
     @classmethod
