@@ -177,7 +177,6 @@ class TestCombinedUpdateWithFullStepCapture:
 
         def disable_clipping(self: RFDETRModelModule, *args: Any, **kwargs: Any) -> None:
             """Leave gradients untouched."""
-
         hook = wraps(RFDETRModelModule.configure_gradient_clipping)(disable_clipping) if wrapped else disable_clipping
         module.__class__ = type("UnclippedModule", (RFDETRModelModule,), {"configure_gradient_clipping": hook})
 
