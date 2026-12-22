@@ -16,10 +16,10 @@ import numpy as np
 import pytest
 import torch
 from pytest_mock import MockerFixture
-from rfdetr.training.callbacks.confusion_matrix import ConfusionMatrixCallback
 from supervision.metrics.core import MetricTarget
 from torch.utils.data import DistributedSampler
 
+from rfdetr.training.callbacks.confusion_matrix import ConfusionMatrixCallback
 from tests._markers import _requires_matplotlib
 
 
