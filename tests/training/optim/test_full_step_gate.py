@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from functools import wraps
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -131,7 +132,7 @@ def combined_update_runtime(mocker: MockerFixture) -> None:
 @_requires_bf16_compiled_loss
 @pytest.mark.usefixtures("capture_backend", "combined_update_runtime")
 class TestCombinedUpdateWithFullStepCapture:
-    """The combined AdamW+EMA update is withheld only when full-step capture can actually run."""
+    """Full-step capture and the combined AdamW+EMA update must respect Lightning's clipping hook."""
 
     def test_eligible_setup_has_no_unsupported_reason(self, tmp_path: Path) -> None:
         """The fake CUDA trainer and Nano configs pass every check made before the optimizer exists."""
@@ -165,6 +166,25 @@ class TestCombinedUpdateWithFullStepCapture:
         optimizer = module.configure_optimizers()["optimizer"]
 
         assert isinstance(optimizer, FusedAdamWEMA)
+
+    @pytest.mark.parametrize("wrapped", [False, True])
+    def test_custom_clipping_disables_capture_and_combined_update(
+        self, mocker: MockerFixture, tmp_path: Path, wrapped: bool
+    ) -> None:
+        """A subclass disabling clipping must keep control even when it preserves the parent hook's metadata."""
+        module = _capture_eligible_module(tmp_path)
+        mocker.patch("rfdetr.training.module_model.get_param_dict", autospec=True, return_value=_param_dicts())
+
+        def disable_clipping(self: RFDETRModelModule, *args: Any, **kwargs: Any) -> None:
+            """Leave gradients untouched."""
+
+        hook = wraps(RFDETRModelModule.configure_gradient_clipping)(disable_clipping) if wrapped else disable_clipping
+        module.__class__ = type("UnclippedModule", (RFDETRModelModule,), {"configure_gradient_clipping": hook})
+
+        assert module._full_step_unsupported_reason() == (
+            "the module overrides an intermediate gradient, clipping or optimizer hook"
+        )
+        assert type(module.configure_optimizers()["optimizer"]) is torch.optim.AdamW
 
     def test_gate_builds_runner_around_the_plain_adamw(self, mocker: MockerFixture, tmp_path: Path) -> None:
         """The optimizer built for capture passes the gate at train start, which then builds the runner."""

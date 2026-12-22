@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from copy import deepcopy
+from functools import wraps
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -230,10 +231,6 @@ class TestFullStepGraph:
                 ].register_post_accumulate_grad_hook(MagicMock()),
                 id="post-accumulate-grad-hook",
             ),
-            pytest.param(
-                lambda module, optimizer, target: target.update(labels=torch.tensor([1, 2]), boxes=torch.zeros(1, 4)),
-                id="two-labels-one-box",
-            ),
         ],
     )
     def test_change_after_start_falls_back_before_optimizer_closure(
@@ -248,6 +245,28 @@ class TestFullStepGraph:
         eligible_module.on_train_batch_start((samples, targets), 0)
 
         assert eligible_module._full_step_runner is None
+
+    @pytest.mark.parametrize(
+        ("label_count", "box_count", "accumulation"),
+        [
+            pytest.param(2, 1, 1, id="two-labels-one-box"),
+            pytest.param(3, 2, 1, id="extra-label-in-compact-matching"),
+            pytest.param(3, 2, 2, id="before-accumulation-fallback"),
+        ],
+    )
+    def test_mismatched_target_counts_raise_before_update(
+        self, eligible_module: RFDETRModelModule, label_count: int, box_count: int, accumulation: int
+    ) -> None:
+        """A longer neighboring target must not hide an extra label during compact matching."""
+        eligible_module._full_step_runner = MagicMock(spec=FullStepGraph)
+        eligible_module.trainer.accumulate_grad_batches = accumulation
+        side = eligible_module.model_config.resolution
+        samples, targets = _make_batch(batch_size=2, h=side, w=side)
+        targets[0].update(labels=torch.arange(label_count), boxes=targets[0]["boxes"].repeat(box_count, 1))
+        targets[1].update(labels=torch.arange(3), boxes=targets[1]["boxes"].repeat(3, 1))
+
+        with pytest.raises(ValueError, match=rf"Target 0 has {label_count} labels and {box_count} boxes"):
+            eligible_module.on_train_batch_start((samples, targets), 0)
 
     @pytest.mark.parametrize("component", ["criterion", "matcher"])
     @pytest.mark.parametrize("pre_hook", [False, True])
@@ -316,6 +335,9 @@ class TestFullStepGraph:
     @pytest.mark.parametrize(
         "hook",
         [
+            "backward",
+            "optimizer_step",
+            "optimizer_zero_grad",
             "on_before_backward",
             "on_after_backward",
             "on_before_zero_grad",
@@ -329,6 +351,22 @@ class TestFullStepGraph:
 
         assert eligible_module._full_step_unsupported_reason() == (
             "the module overrides an intermediate gradient, clipping or optimizer hook"
+        )
+
+    def test_wrapped_callback_hook_declines_capture(self, eligible_module: RFDETRModelModule) -> None:
+        """A callback wrapping Lightning's backward hook still needs to run on each update."""
+
+        class WrappedCallback(Callback):
+            """Record a backward pass while preserving the original hook's metadata."""
+
+            @wraps(Callback.on_after_backward)
+            def on_after_backward(self, trainer: Trainer, pl_module: RFDETRModelModule) -> None:
+                self.called = True
+
+        eligible_module.trainer.callbacks = [WrappedCallback()]
+
+        assert eligible_module._full_step_unsupported_reason() == (
+            "a callback needs an intermediate gradient or optimizer hook"
         )
 
     @pytest.mark.parametrize(

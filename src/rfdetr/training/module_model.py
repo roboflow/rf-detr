@@ -24,7 +24,6 @@ from pytorch_lightning import Callback, LightningModule, seed_everything
 from pytorch_lightning.core.optimizer import LightningOptimizer
 from pytorch_lightning.plugins.precision import MixedPrecision, Precision
 from pytorch_lightning.strategies import SingleDeviceStrategy
-from pytorch_lightning.utilities.model_helpers import is_overridden
 from pytorch_lightning.utilities.types import LRSchedulerConfigType, OptimizerLRSchedulerConfig
 from torch import Tensor
 from torch.optim import optimizer as torch_optimizer_module
@@ -958,15 +957,19 @@ class RFDETRModelModule(LightningModule):
         ):
             reason = "the captured EMA requires the native callback with update interval one"
         elif any(
-            is_overridden(hook, cb, Callback)
+            # Lightning's is_overridden unwraps decorators, but a wrapper can itself require a host call.
+            inspect.getattr_static(cb, hook) is not getattr(Callback, hook)
             for cb in callbacks
             for hook in ("on_before_backward", "on_after_backward", "on_before_zero_grad", "on_before_optimizer_step")
         ):
             reason = "a callback needs an intermediate gradient or optimizer hook"
         elif any(
-            # The captured update runs backward, clipping and AdamW itself, so a subclass's own hook would be skipped.
-            is_overridden(hook, self, RFDETRModelModule)
+            # Only the native hooks defer backward, zeroing and the optimizer step to the graph.
+            inspect.getattr_static(self, hook) is not getattr(RFDETRModelModule, hook)
             for hook in (
+                "backward",
+                "optimizer_step",
+                "optimizer_zero_grad",
                 "on_before_backward",
                 "on_after_backward",
                 "on_before_zero_grad",
@@ -1056,21 +1059,28 @@ class RFDETRModelModule(LightningModule):
 
         Returns:
             Why the batch needs the ordinary training path, or ``None``.
+
+        Raises:
+            ValueError: If an image has different numbers of labels and boxes.
         """
         runner = self._full_step_runner
         if runner is None:
             return None
         resolution = self.model_config.resolution
         samples, targets = batch
+        # Check before any fallback. Eager matching uses box counts while the loss normalizes by label counts.
+        for index, target in enumerate(targets):
+            label_count, box_count = len(target["labels"]), len(target["boxes"])
+            if label_count != box_count:
+                raise ValueError(
+                    f"Target {index} has {label_count} labels and {box_count} boxes. Expected one label per box."
+                )
         if samples.tensors.shape[-2:] != (resolution, resolution):
             return f"a non-native batch shape {tuple(samples.tensors.shape)}"
         if self.trainer.accumulate_grad_batches != 1:
             return f"gradient accumulation changed to {self.trainer.accumulate_grad_batches} batches"
         if any("valid" in target for target in targets):
             return "the targets carry a 'valid' padding mask"
-        if any(len(target["labels"]) != len(target["boxes"]) for target in targets):
-            # Packing would broadcast one box over several labels; leave such a target to the eager criterion.
-            return "a target has a different number of labels and boxes"
         return self._full_step_hook_reason(runner.optimizer)
 
     def optimizer_step(
@@ -1966,6 +1976,9 @@ class RFDETRModelModule(LightningModule):
             and not self.model_config.segmentation_head
             and not self.model_config.use_grouppose_keypoints
             and not self.model_config.cuda_graphs
+            # The combined optimizer enforces its own norm limit even if a subclass disables clipping.
+            and inspect.getattr_static(self, "configure_gradient_clipping")
+            is RFDETRModelModule.configure_gradient_clipping
             and not (
                 getattr(self.model_config, "full_step_cuda_graph", False)
                 and self._full_step_unsupported_reason() is None

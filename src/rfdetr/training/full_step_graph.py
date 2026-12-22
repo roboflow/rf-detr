@@ -33,9 +33,9 @@ class FullStepGraph:
     compiling, recording, and rebuilding for a larger target buffer never add updates. Logging and schedules stay in
     Lightning; the current LR for every group is supplied as graph data. Only the current capture is retained.
 
-    The learning rate is the only setting a replay reads afresh. AdamW's other group settings (weight decay, betas, eps)
-    are copied when the runner is built, and the criterion's loss weights are fixed into each recording, so a change to
-    either during the fit is not applied to replayed updates; set them before training starts.
+    Each replay reads the current learning rate. The runner copies AdamW's other group settings (weight decay, betas,
+    eps) at construction. Each recording uses the criterion's loss weights at recording time. Changing those weights
+    leaves an existing graph unchanged but affects the next recording, including after target capacity grows.
     """
 
     @staticmethod
