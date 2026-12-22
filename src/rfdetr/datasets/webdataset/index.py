@@ -351,10 +351,10 @@ class ShardIndex:
             The reconstructed index.
 
         Raises:
-            ValueError: If the index was written by an incompatible schema version, declares an unknown category
-                policy, records per-shard sample counts that are not a list of integers or do not match its shard
-                list or total (see :func:`_validate_samples_per_shard`), or records malformed seek points (see
-                :func:`_parse_seek_points`).
+            ValueError: If *payload* is not a JSON object, the index was written by an incompatible schema version,
+                declares an unknown category policy, records per-shard sample counts that are not a list of integers
+                or do not match its shard list or total (see :func:`_validate_samples_per_shard`), or records
+                malformed seek points (see :func:`_parse_seek_points`).
 
         Examples:
             >>> payload = {
@@ -364,6 +364,11 @@ class ShardIndex:
             >>> ShardIndex.from_json(payload).split
             'val'
         """
+        if not isinstance(payload, dict):
+            raise ValueError(
+                f"A shard index must be a JSON object, not {type(payload).__name__}; "
+                "re-pack the dataset with the current packer."
+            )
         version = int(payload.get("version", 0))
         if version != INDEX_VERSION:
             raise ValueError(

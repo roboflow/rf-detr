@@ -49,7 +49,12 @@ from rfdetr.datasets.webdataset.load import (
     build_webdataset_loader,
     plan_samples_per_worker,
 )
-from rfdetr.datasets.webdataset.pack import _pack_generation, pack_coco_to_shards, tar_member_bytes
+from rfdetr.datasets.webdataset.pack import (
+    _pack_generation,
+    _published_shard_names,
+    pack_coco_to_shards,
+    tar_member_bytes,
+)
 from rfdetr.utilities.imports import _IS_MATPLOTLIB_INSTALLED, _IS_PYTORCH_LIGHTNING_INSTALLED
 from rfdetr.utilities.tensors import make_collate_fn
 from tests._markers import _requires_webdataset
@@ -579,6 +584,33 @@ class TestPackCocoToShardsFailures:
         log = capsys.readouterr().err
         assert "Cannot read the previous shard index" in log
         assert index_name("train") in log
+
+    @pytest.mark.parametrize("content", ["null", "[]", '"train"'])
+    def test_repack_over_an_index_that_is_not_an_object_warns(self, tmp_path: Path, capsys: Any, content: str) -> None:
+        """A previous index holding valid JSON that is not an object takes the same warning path as broken JSON."""
+        image_dir, annotations = _build_coco_split(tmp_path, count=2)
+        shard_dir = tmp_path / "shards"
+        pack_coco_to_shards(image_dir, annotations, shard_dir)
+        (shard_dir / index_name("train")).write_text(content, encoding="utf-8")
+        capsys.readouterr()
+
+        pack_coco_to_shards(image_dir, annotations, shard_dir)
+
+        log = capsys.readouterr().err
+        assert "Cannot read the previous shard index" in log
+        assert "must be a JSON object" in log
+
+    def test_published_shard_names_warns_when_the_index_file_cannot_be_opened(
+        self, tmp_path: Path, capsys: Any, mocker: MockerFixture
+    ) -> None:
+        """A previous index the operating system refuses to open is reported like one that cannot be parsed."""
+        mocker.patch.object(pack, "read_shard_index", side_effect=PermissionError("denied"))
+
+        assert _published_shard_names(tmp_path, "train") == set()
+
+        log = capsys.readouterr().err
+        assert "Cannot read the previous shard index" in log
+        assert "denied" in log
 
 
 class TestShardIndex:

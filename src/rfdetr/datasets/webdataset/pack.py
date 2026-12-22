@@ -176,7 +176,7 @@ def _published_shard_names(destination: Path, split: str) -> set[str]:
         return set(read_shard_index(destination, split).shards)
     except WebDatasetSplitUnavailableError:
         return set()
-    except (ValueError, KeyError) as error:
+    except (OSError, ValueError, KeyError) as error:
         logger.warning(
             "Cannot read the previous shard index %s (%s); any shards only it names are left on disk.",
             destination / index_name(split),
