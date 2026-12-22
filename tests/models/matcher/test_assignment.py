@@ -358,7 +358,8 @@ class TestPaddedTargetCount:
         [[(rows, cols)]] = _assignment._assign_padded([cost_matrix], [5], group_width=6, group_detr=1)
 
         assert sorted(cols.tolist()) == [0, 1, 2, 3, 4]
-        assert len(set(rows.tolist())) == 5
+        assert len(set(rows.tolist())) == len(rows) == 5
+        assert 0 <= rows.min() and rows.max() < cost_matrix.shape[0]
         assert cost_matrix[rows, cols].sum().item() == cost_matrix.numpy()[expected_rows, expected_cols].sum()
 
 

@@ -1170,10 +1170,9 @@ def _check_captured_assignment_offsets(problems: int, queries: int, capacity: in
     The Triton kernel of the captured training step (``rfdetr.models._captured_assignment_triton``) runs one program
     per ``(image, group)`` problem and forms its offsets as 32-bit integers: the program index times
     ``queries * capacity`` into the costs, times ``block`` into the potentials and match buffers, and times
-    ``queries`` into the output, plus an offset per lane inside the program. Lanes past the real width form an address
-    too, masked from the load. An offset above ``2**31 - 1`` wraps to a negative value and reads outside the tensor,
-    so a batch that would form one is refused before the launch. The check lives here, not in the kernel module,
-    because that module imports Triton, which a CPU-only install lacks.
+    ``queries`` into the output, plus an offset per lane inside the program. An overflowing offset can send an active
+    lane outside the tensor. The check conservatively bounds all offsets, including those computed by masked lanes
+    that never read the cost. It lives here because the kernel module imports Triton, which a CPU-only install lacks.
 
     Args:
         problems: Number of independently solved problems, the batch size times the number of query groups.
@@ -1194,8 +1193,9 @@ def _check_captured_assignment_offsets(problems: int, queries: int, capacity: in
         ValueError: Captured Hungarian assignment would form memory offset 2148532223, above ...
     """
     last_problem = problems - 1
-    # Both lane orientations are computed before one is selected, so bound both.
-    lane_cost_offset = max((block - 1) * capacity + queries - 1, (queries - 1) * capacity + block - 1)
+    # The search runs over the shorter dimension, but both cost expressions use the full lane range.
+    last_row = min(queries, capacity) - 1
+    lane_cost_offset = max((block - 1) * capacity + last_row, last_row * capacity + block - 1)
     largest_offset = max(
         last_problem * queries * capacity + lane_cost_offset,
         last_problem * block + block - 1,
@@ -1206,5 +1206,5 @@ def _check_captured_assignment_offsets(problems: int, queries: int, capacity: in
         raise ValueError(
             f"Captured Hungarian assignment would form memory offset {largest_offset}, above the kernel's 32-bit "
             f"limit {offset_limit}, for {problems} problems of {queries} queries and {capacity} target slots. "
-            "Use a smaller batch or fewer targets per image, or train with cuda_graphs=False."
+            "Use a smaller batch or fewer targets per image, or train with full_step_cuda_graph=False."
         )

@@ -155,6 +155,7 @@ class TestCapturedAssignmentOffsets:
         ("problems", "queries", "capacity", "block"),
         [
             pytest.param(2048, 1024, 1024, 1024, id="cost-offset"),
+            pytest.param(4096, 1024, 512, 1024, id="capacity-limits-search-row"),
             pytest.param(2**29, 3, 1, 4, id="buffer-offset"),
         ],
     )
@@ -166,13 +167,13 @@ class TestCapturedAssignmentOffsets:
         ("problems", "queries", "capacity", "block"),
         [
             pytest.param(2049, 1024, 1024, 1024, id="cost-offset"),
+            pytest.param(4096, 512, 1024, 1024, id="masked-transposed-lane"),
             pytest.param(2**29 + 1, 3, 1, 4, id="buffer-offset"),
         ],
     )
     def test_rejects_offset_past_int32_max(self, problems: int, queries: int, capacity: int, block: int) -> None:
-        """One problem more pushes an offset past 2**31 - 1: the cost offset for square problems, and the potentials
-        offset for 3 x 1 problems, whose cost offset stays below the limit."""
-        with pytest.raises(ValueError, match="32-bit"):
+        """Reject overflow in a cost, a masked lane or a scratch buffer and explain how to disable capture."""
+        with pytest.raises(ValueError, match="32-bit.*full_step_cuda_graph=False"):
             _check_captured_assignment_offsets(problems, queries, capacity, block)
 
     @pytest.mark.parametrize("device", [pytest.param("cuda", marks=_linux_cuda)])
