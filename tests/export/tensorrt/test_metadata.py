@@ -1024,6 +1024,29 @@ class TestExporterWritesMetadata:
 
         assert (engines, (tmp_path / cache_name).exists()) == ([], False)
 
+    @_requires_symlink_privilege
+    def test_timing_cache_under_directory_alias_is_refused_before_build(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """A missing description and cache can share a directory even when their resolved paths differ."""
+        output = tmp_path / "out"
+        output.mkdir()
+        alias = tmp_path / "cache"
+        alias.symlink_to(output, target_is_directory=True)
+        engines = _patch_build(monkeypatch, output, has_fp16_flag=True)
+        build = MagicMock(return_value=types.SimpleNamespace(serialize=lambda: b"engine"))
+        monkeypatch.setattr(tensorrt_export, "engine_from_network", build)
+        config = TensorRTConfig(fp16=False, metadata=True, output_name="model", timing_cache=alias / "model.json")
+
+        # A bind mount preserves both absolute names while stat sees the same directory.
+        monkeypatch.setattr(os.path, "realpath", os.path.abspath)
+        with pytest.raises(ValueError, match="trt_timing_cache .* is the same file as"):
+            TensorRTExporter(config)._convert(_graph())
+
+        build.assert_not_called()
+        assert engines == []
+        assert not (output / "model.json").exists()
+
     def test_the_description_identifies_the_engine_the_build_wrote(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:

@@ -1305,6 +1305,8 @@ class TestTTAConfigValidation:
             -float("inf"),
             1.0,
             0.5,
+            math.nextafter(0.75, -math.inf),
+            math.nextafter(2.0, math.inf),
             2.25,
             2.5,
             -1.0,

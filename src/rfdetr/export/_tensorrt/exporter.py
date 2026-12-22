@@ -704,8 +704,8 @@ def fp16_source_graph(onnx_path: str, *, dynamic_batch: bool | None = None) -> I
 def _is_same_file(first: str, second: str) -> bool:
     """Tell whether two paths name one file, whether or not either of them exists yet.
 
-    Two existing files are compared by identity, so a hard or symbolic link to the other counts. Otherwise each path is
-    compared by where it resolves, which is where it would be created.
+    Compare existing files by identity. For missing files, compare resolved names and parent directories so that two
+    mounts of the same directory count as one destination.
 
     Args:
         first: One path.
@@ -723,8 +723,15 @@ def _is_same_file(first: str, second: str) -> bool:
     try:
         return os.path.samefile(first, second)
     except OSError:
-        # At least one of them does not exist yet.
-        return os.path.normcase(os.path.realpath(first)) == os.path.normcase(os.path.realpath(second))
+        first_dir, first_name = os.path.split(os.path.realpath(first))
+        second_dir, second_name = os.path.split(os.path.realpath(second))
+        if os.path.normcase(first_name) != os.path.normcase(second_name):
+            return False
+        try:
+            return os.path.samefile(first_dir, second_dir)
+        except OSError:
+            # The cache directory itself may still need to be created.
+            return os.path.normcase(first_dir) == os.path.normcase(second_dir)
 
 
 @dataclass(frozen=True, slots=True)
