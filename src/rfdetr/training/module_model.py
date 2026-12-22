@@ -45,6 +45,7 @@ from rfdetr.models._defaults import MODEL_DEFAULTS
 from rfdetr.models.criterion import SetCriterion
 from rfdetr.models.lwdetr import build_criterion_from_config, build_model_from_config
 from rfdetr.models.matcher import HungarianMatcher
+from rfdetr.models.postprocess import _postprocess_eval_batch
 from rfdetr.models.weights import (
     _PE_KEY_SUFFIX,
     _STEM_KEY_SUFFIX,
@@ -1746,7 +1747,7 @@ class RFDETRModelModule(LightningModule):
             batch_idx: Batch index within the validation epoch.
 
         Returns:
-            Dict with ``results`` (postprocessed predictions) and ``targets``.
+            Dict with postprocessed ``results``, ``targets`` and optional segmentation ``mask_geometry``.
         """
         samples, targets = batch
         if self._inductor_cudagraphs:
@@ -1762,8 +1763,11 @@ class RFDETRModelModule(LightningModule):
             self._log_val_loss_metrics(loss, loss_dict, batch_size=len(targets))
 
         orig_sizes = torch.stack([t["orig_size"] for t in targets])
-        results = self.postprocess(outputs, orig_sizes)
-        return {"results": results, "targets": targets}
+        results, mask_geometry = _postprocess_eval_batch(self.postprocess, outputs, orig_sizes, samples)
+        batch_result = {"results": results, "targets": targets}
+        if mask_geometry is not None:
+            batch_result["mask_geometry"] = mask_geometry
+        return batch_result
 
     @property
     def _validation_loss_is_monitored(self) -> bool:
@@ -2165,7 +2169,7 @@ class RFDETRModelModule(LightningModule):
             batch_idx: Batch index within the test epoch.
 
         Returns:
-            Dict with ``results`` (postprocessed predictions) and ``targets``.
+            Dict with postprocessed ``results``, ``targets`` and optional segmentation ``mask_geometry``.
         """
         samples, targets = batch
         compute_loss = self.train_config.compute_test_loss
@@ -2177,8 +2181,11 @@ class RFDETRModelModule(LightningModule):
             self.log("test/loss", loss, sync_dist=True, batch_size=len(targets))
 
         orig_sizes = torch.stack([t["orig_size"] for t in targets])
-        results = self.postprocess(outputs, orig_sizes)
-        return {"results": results, "targets": targets}
+        results, mask_geometry = _postprocess_eval_batch(self.postprocess, outputs, orig_sizes, samples)
+        batch_result = {"results": results, "targets": targets}
+        if mask_geometry is not None:
+            batch_result["mask_geometry"] = mask_geometry
+        return batch_result
 
     def predict_step(self, batch: tuple[Any, Any], batch_idx: int, dataloader_idx: int = 0) -> Any:
         """Run inference on a preprocessed batch and return postprocessed results.

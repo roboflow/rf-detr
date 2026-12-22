@@ -68,6 +68,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - PyTorch 2.16 compatibility: 2.16 removed the public `torch.jit.script`, `torch.jit.trace` and `torch.jit.freeze`, so `RFDETR.inference()` with the TorchScript or CUDA graph backend raised `AttributeError`. Tracing and freezing now use the implementations 2.16 keeps in `torch.jit`'s private modules; the `*_loss_jit` aliases are the plain eager functions there. OpenVINO export, whose PyTorch frontend calls the removed names itself, gets them back for the length of the conversion.
 
+- Segmentation training with CPU preprocessing (torchvision or Albumentations) now supports batches with different image sizes, including aspect-preserving resizing, per-sample multi-scale training, and size-changing augmentations. Collation aligns instance masks with the padded image canvas for matching and mask loss. COCO evaluation excludes padding from prediction and target masks, including crowd regions. Batches that already fill their shared canvas keep their existing target masks. ([#1893](https://github.com/roboflow/rf-detr/issues/1893))
+
 - WebDataset reads packed shards from local directories containing `#` or (where supported) `?` without truncating the path. Literal percent escapes in file names stay literal.
 
 - On the Kornia augmentation backend, `Affine` samples both shear angles from the configured scalar or range, including when training combines shear with `translate_px`. A mapping can set the two ranges separately, and existing Kornia per-axis bounds still work. These settings follow Albumentations' angle sampling. Kornia composes the axes in sequence, so the resulting warp can differ from Albumentations' warp when both angles are nonzero.
