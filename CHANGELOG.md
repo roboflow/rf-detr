@@ -23,13 +23,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- `torch>=2.5.0` and `torchvision>=0.20.0` are now required instead of `torch>=2.2.0` and `torchvision>=0.17.0`. Loading a checkpoint that carries an `args` namespace uses `torch.serialization.safe_globals`, which PyTorch added in 2.5. This release's dependency bounds prevent the install from selecting an older PyTorch that lacks the API. PyTorch 2.2.2 was the last release with official Intel macOS wheels, so the standard PyPI install for this RF-DETR release on macOS requires Apple silicon Python.
+
 - Warn when multiple images in a YOLO split share a nonempty label file, without changing the loaded targets.
 
 - `TTAConfig()` now runs the native-scale view and two zooms, 1.5 and 2.0 (three views), where it ran zooms 0.85, 1.25 and 1.5 (four views), and `TTAConfig.zoom` accepts scales from 0.75 to 2.0 instead of 1.5. On RF-DETR Medium, scored on 2500 COCO val2017 images on a Tesla T4, the new default added 3.75 box AP over the plain prediction against 2.72 for the old one; zooms above 1.5 run on larger canvases, so a call takes longer than the number of views suggests. Only Medium was measured. Pass `zoom=(0.85, 1.25, 1.5)` for the old recipe.
 
 - The minimum supported Python is now 3.11; `requires-python` is `>=3.11` and Python 3.10 is no longer tested. The `tomli` backport is no longer a dependency of the `tests` and `docs` groups, and `onnxruntime` is no longer capped below 1.24 for older interpreters.
-
-- `rfdetr` now requires `torch>=2.5.0` and `torchvision>=0.20.0`, up from `torch>=2.2.0` and `torchvision>=0.17.0`. PyTorch 2.5 adds `torch.serialization.safe_globals`, which checkpoint loading uses. PyTorch published no wheel above 2.2.2 for Intel macOS, so a standard PyPI install on macOS now needs an Apple silicon Python interpreter. ([#1900](https://github.com/roboflow/rf-detr/pull/1900))
 
 - `trt_metadata=True` writes `"producer": "rfdetr-tensorrt-export"` into the TensorRT description (`<engine>.json`) and replaces only a file that carries it, checked before the build and again before the swap. A description written by rfdetr 1.12 or 1.13 has no marker, so a rebuild over one raises `FileExistsError` until you rename or remove it; `RFDETRInference` still reads those files. ([#1900](https://github.com/roboflow/rf-detr/pull/1900))
 

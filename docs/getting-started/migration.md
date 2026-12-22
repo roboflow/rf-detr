@@ -16,9 +16,11 @@ You can apply all changes in one go; working through sections one release at a t
 
 ## Unreleased
 
-### PyTorch 2.5.0 and TorchVision 0.20.0 are the new minimum
+### Minimum PyTorch and TorchVision versions
 
-`rfdetr` now requires `torch>=2.5.0` and `torchvision>=0.20.0`, up from `torch>=2.2.0` and `torchvision>=0.17.0`. An environment on PyTorch 2.2 to 2.4 must upgrade both packages before it can install this release. PyTorch published no wheel above 2.2.2 for Intel macOS, so on macOS a standard PyPI install needs an Apple silicon Python interpreter; an Intel Mac stays on `rfdetr` 1.13.x.
+The core requirements are now `torch>=2.5.0` and `torchvision>=0.20.0`. Upgrade any older pins before installing this release. The higher PyTorch floor provides the scoped allowlist used to load checkpoints that contain an `args` namespace.
+
+This release cannot resolve its PyTorch dependency from official PyPI wheels on Intel macOS or with an x86-64 Python interpreter on Apple silicon. PyTorch 2.2.2 was the last release with those wheels.
 
 ### TensorRT descriptions from 1.12 and 1.13 are not replaced
 
