@@ -9,3 +9,6 @@ rfdetr~=1.7.0
 # constraint). Bounded to the latest release available as of the newest 1.7.x
 # patch (1.7.1, 2026-05-28) for reproducibility.
 transformers>=5.1.0,<=5.9.0
+# PyPI releases 1.5.x to 1.8.x call torch.jit.script at import time, which PyTorch 2.16 removed, so these wheels
+# fail on ``import rfdetr`` there.
+torch<2.16

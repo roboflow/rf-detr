@@ -2,7 +2,7 @@
 description: Train RF-DETR detection and segmentation models on custom datasets. Supports COCO and YOLO formats with one-line Python API and PyTorch Lightning.
 ---
 
-# Train an RF-DETR Model
+# Fine-tune an RF-DETR Model
 
 !!! tip "Key Takeaways"
 
@@ -11,7 +11,7 @@ description: Train RF-DETR detection and segmentation models on custom datasets.
     - Keypoint preview training supports COCO keypoint JSON and Ultralytics YOLO pose datasets
     - Fine-tune from COCO-pretrained checkpoints (Nano to 2XLarge) for fastest convergence
     - Built on PyTorch Lightning — use the high-level API or access PTL primitives directly for full control
-    - EMA weights, early stopping, and best-model checkpointing are included by default
+    - EMA weights and best-model checkpointing are included by default; early stopping is opt-in (`early_stopping=True`)
 
 You can train RF-DETR object detection and segmentation models on a custom dataset using the `rfdetr` Python package, or in the cloud using Roboflow.
 
@@ -164,7 +164,7 @@ RF-DETR provides many configuration options to customize your training run. See 
 - [Resume training](advanced.md#resume-training) from a checkpoint
 - [Early stopping](advanced.md#early-stopping) to prevent overfitting
 - [Multi-GPU training](advanced.md#multi-gpu-training) with PyTorch Lightning DDP
-- [Default and custom augmentations](augmentations.md) - Torchvision defaults plus optional Albumentations (CPU) or Kornia (GPU) configs
+- [Default and custom augmentations](augmentations.md) - Default backend selection and optional Albumentations or Kornia configs
 - [Memory optimization](advanced.md#memory-optimization) with gradient checkpointing
 
 → **[Learn more about advanced training](advanced.md)**

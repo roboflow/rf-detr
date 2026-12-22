@@ -5,7 +5,7 @@ hide:
   - navigation
 ---
 
-# Resources
+# Tutorials
 
 Use the resources below to learn how to train, build with, and deploy RF-DETR models both in the cloud and on your own hardware.
 

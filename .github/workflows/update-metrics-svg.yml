@@ -1,33 +1,16 @@
 name: Update Weekly Metrics SVG
 
-# Keeps the automation/update-weekly-metrics branch current and makes sure a pull request from it into the
-# default branch is open whenever the branch carries an unpublished SVG, so the chart never goes stale
-# because nobody noticed the branch.
-#
-# Set METRICS_PR_TOKEN to a repository-scoped credential with contents and pull-request write access.
-# Using it for both Git pushes and PR creation lets required checks run when a PR is opened or updated.
-# GITHUB_TOKEN falls back to the repository's PR creation policy and requires manual approval of PR workflows.
-#
-# The default branch is squash-merged, so a merged weekly pull request leaves its commits on the branch while
-# the default branch holds one unrelated squash commit that edits the same SVG. The sync step merges the
-# default branch back into the automation branch, preserving the latest automation SVG when the published
-# SVG is unchanged or matches a previously generated revision. Independent SVG edits need reconciliation.
+# Records the stars, the Used by count and the PyPI downloads of rfdetr in one SVG that holds its own history.
+# The SVG lives on the `repo-stats` branch: `develop` needs a reviewed pull request, so it is not committed there.
 
 on:
   schedule:
-    # PyPI Stats starts its daily update around 01:00 UTC but publishes no completion SLA.
-    # Monday 06:17 UTC leaves a buffer for Sunday data after the prior Mon–Sun week closes; the
-    # off-hour minute avoids the top-of-hour peak, when GitHub delays or drops scheduled runs.
-    # Tuesday through Thursday are retries: every run of the same calendar week resolves to the
-    # same completed Mon–Sun period, and re-recording that period refreshes its download total and fills
-    # a Used By reading that was missing, never replacing one already recorded, so a Monday lost to
-    # missing upstream data is recovered instead of skipped forever.
+    # Monday 06:17 UTC records the Mon-Sun week that just closed; Tuesday to Thursday retry it.
     - cron: "17 6 * * 1-4"
   workflow_dispatch: {}
 
 permissions:
   contents: write
-  pull-requests: write
 
 concurrency:
   group: weekly-metrics-svg
@@ -39,208 +22,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: 📥 Checkout the repository
-        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+      - name: 📥 Checkout the stats branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.repository.default_branch }}
-          token: ${{ secrets.METRICS_PR_TOKEN || secrets.GITHUB_TOKEN }}
+          ref: repo-stats
 
-      - name: 🐍 Install uv and set Python
-        uses: astral-sh/setup-uv@61cb8a9741eeb8a550a1b8544337180c0fc8476b # v7.2.0
+      - name: 📊 Record the weekly metrics
+        id: stats
+        uses: Borda/pyRepoStats@328d9266963766630275e6689ba30cb0a9961e07
         with:
-          version: "0.9.26"
-          python-version: "3.10"
-          activate-environment: true
+          package: rfdetr
+          output: weekly-metrics.svg
+          title: RF-DETR weekly growth
 
-      - name: 🔀 Sync metrics branch with the default branch
-        id: sync
-        env:
-          METRICS_BRANCH: automation/update-weekly-metrics
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      - name: 📤 Commit and push
+        if: steps.stats.outputs.changed == 'true'
         run: |
-          set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          ls_remote_status=0
-          git ls-remote --exit-code --heads origin "refs/heads/$METRICS_BRANCH" || ls_remote_status=$?
-          if [ "$ls_remote_status" -eq 2 ]; then
-            echo "No $METRICS_BRANCH branch, nothing to sync."
-            exit 0
-          elif [ "$ls_remote_status" -ne 0 ]; then
-            echo "::error::git ls-remote failed for $METRICS_BRANCH"
-            exit "$ls_remote_status"
-          fi
-          # A merge needs the common ancestor, which the shallow checkout lacks. Blobs stay on the server
-          # until the merge needs one.
-          fetch_args=(--no-tags --filter=blob:none)
-          if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
-            fetch_args+=(--unshallow)
-          fi
-          git fetch "${fetch_args[@]}" origin \
-            "+refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH" \
-            "+refs/heads/$METRICS_BRANCH:refs/remotes/origin/$METRICS_BRANCH"
-          default_ref="refs/remotes/origin/$DEFAULT_BRANCH"
-          metrics_ref="refs/remotes/origin/$METRICS_BRANCH"
-          if git merge-base --is-ancestor "$default_ref" "$metrics_ref"; then
-            echo "$METRICS_BRANCH already contains $DEFAULT_BRANCH."
-            exit 0
-          fi
-          svg_path=docs/assets/weekly-metrics.svg
-          common_base="$(git merge-base "$default_ref" "$metrics_ref")"
-          published_svg="$(git rev-parse "$default_ref:$svg_path")"
-          if [ "$published_svg" != "$(git rev-parse "$common_base:$svg_path")" ]; then
-            # A squash preserves the generated SVG blob even though it changes the commit ID.
-            metrics_commits="$(git log --first-parent --format=%H "$common_base..$metrics_ref" -- "$svg_path")"
-            published_by_automation=false
-            for commit in $metrics_commits; do
-              if [ "$published_svg" = "$(git rev-parse "$commit:$svg_path")" ]; then
-                published_by_automation=true
-                break
-              fi
-            done
-            if [ "$published_by_automation" = false ]; then
-              echo "::error::The default branch has an independent metrics SVG edit. Reconcile the checkpoints before publishing."
-              exit 1
-            fi
-          fi
-          git switch --detach --force "$metrics_ref"
-          git merge --no-commit --no-ff -X ours "$default_ref"
-          git checkout "$metrics_ref" -- "$svg_path"
-          git commit -m "Merge $DEFAULT_BRANCH into $METRICS_BRANCH"
-          # No force: a branch that moved since the fetch is rejected and fails the run.
-          git push origin HEAD:"$METRICS_BRANCH"
-          git switch --detach "$default_ref"
-
-      - name: 📚 Restore unmerged metrics history
-        id: restore
-        env:
-          METRICS_BRANCH: automation/update-weekly-metrics
-        run: |
-          set -euo pipefail
-          # Continue from the automation branch's own history whenever it exists, regardless of
-          # whether it currently has an open pull request — a pull request can go stale or be closed
-          # without the branch being deleted, and gating restoration on PR state would silently
-          # discard every checkpoint already accumulated there.
-          # An exact-ref lookup tells "branch absent" (exit 2) apart from a failed lookup, so a network
-          # or auth error fails the run instead of silently restarting from the default branch's SVG.
-          ls_remote_status=0
-          git ls-remote --exit-code --heads origin "refs/heads/$METRICS_BRANCH" || ls_remote_status=$?
-          if [ "$ls_remote_status" -eq 0 ]; then
-            git fetch --no-tags --depth=1 origin "$METRICS_BRANCH" || {
-              echo "::error::git fetch failed for $METRICS_BRANCH"
-              exit 1
-            }
-            # The commit step builds its commit on the tip restored here.
-            echo "METRICS_BASE_SHA=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_ENV"
-            # The shell truncates a redirect target before the command on its left runs, so writing
-            # straight onto the tracked path would leave an empty SVG behind whenever git show fails.
-            git show FETCH_HEAD:docs/assets/weekly-metrics.svg > docs/assets/weekly-metrics.svg.tmp || {
-              echo "::error::git show failed to restore weekly-metrics.svg from $METRICS_BRANCH"
-              exit 1
-            }
-            mv docs/assets/weekly-metrics.svg.tmp docs/assets/weekly-metrics.svg
-            # Stage the restored blob so the commit step's no-op guard compares the generator's output
-            # with the branch's SVG, not the default branch's; otherwise every retry re-pushes it.
-            git add -- docs/assets/weekly-metrics.svg
-          elif [ "$ls_remote_status" -ne 2 ]; then
-            echo "::error::git ls-remote failed for $METRICS_BRANCH"
-            exit "$ls_remote_status"
-          fi
-
-      - name: 📊 Generate weekly metrics SVG
-        id: generate
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python scripts/update_weekly_metrics.py
-
-      - name: 📤 Commit and push metrics update
-        id: push
-        env:
-          METRICS_BRANCH: automation/update-weekly-metrics
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if git diff --quiet -- docs/assets/weekly-metrics.svg; then
-            echo "No changes to commit."
-            exit 0
-          fi
-          # Build the update on the tip the restore step read the SVG from (METRICS_BASE_SHA, via GITHUB_ENV)
-          # so the push below is a plain fast-forward and never needs a force. Unset means the branch was
-          # absent at restore, and the commit then starts the branch from the default branch checkout.
-          if [ -n "${METRICS_BASE_SHA:-}" ]; then
-            generated_svg="$(mktemp)"
-            cp -- docs/assets/weekly-metrics.svg "$generated_svg"
-            git switch --detach --force "$METRICS_BASE_SHA"
-            cp -- "$generated_svg" docs/assets/weekly-metrics.svg
-          fi
-          git add -- docs/assets/weekly-metrics.svg
+          git add -- weekly-metrics.svg
           git commit -m "docs: update weekly project metrics"
-          # No force: a branch that moved since the restore, or one created meanwhile, makes git reject this
-          # push as non-fast-forward and fail the run instead of dropping a checkpoint.
-          git push origin HEAD:"$METRICS_BRANCH"
-          # The next step opens the pull request. Keep the compare link if that step fails.
-          compare_url="https://github.com/${GITHUB_REPOSITORY}/compare/${DEFAULT_BRANCH}...${METRICS_BRANCH}?expand=1"
-          echo "::notice title=Weekly metrics pushed::Pull request: $compare_url"
-          echo "Weekly metrics pushed to \`$METRICS_BRANCH\`. Pull request: $compare_url" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: 📬 Open the metrics pull request
-        if: ${{ !cancelled() && steps.sync.outcome == 'success' && steps.restore.outcome == 'success' && (steps.generate.outcome == 'failure' || steps.push.outcome == 'success') }}
-        env:
-          GH_TOKEN: ${{ secrets.METRICS_PR_TOKEN || secrets.GITHUB_TOKEN }}
-          METRICS_BRANCH: automation/update-weekly-metrics
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          GENERATION_FAILED: ${{ steps.generate.outcome == 'failure' }}
-        run: |
-          set -euo pipefail
-          # A prior checkpoint can still publish when a failed refresh leaves the restored SVG intact.
-          ls_remote_status=0
-          remote_branch="$(git ls-remote --exit-code --heads origin "refs/heads/$METRICS_BRANCH")" || ls_remote_status=$?
-          if [ "$ls_remote_status" -eq 2 ]; then
-            echo "No $METRICS_BRANCH branch, nothing to publish."
-            exit 0
-          elif [ "$ls_remote_status" -ne 0 ]; then
-            echo "::error::git ls-remote failed for $METRICS_BRANCH"
-            exit "$ls_remote_status"
-          fi
-          if [ "${GENERATION_FAILED:-false}" = true ]; then
-            if [ "${remote_branch%%[[:space:]]*}" != "${METRICS_BASE_SHA:?No restored metrics branch}" ]; then
-              echo "::error::The metrics branch moved after restore. Retry before publishing."
-              exit 1
-            fi
-            if ! git diff --quiet -- docs/assets/weekly-metrics.svg; then
-              echo "::error::The failed refresh changed the restored SVG. Retry before publishing."
-              exit 1
-            fi
-            python - <<'PY'
-          import os
-          from pathlib import Path
-          from scripts.update_weekly_metrics import load_state
-
-          load_state(Path("docs/assets/weekly-metrics.svg"), os.environ["GITHUB_REPOSITORY"], "rfdetr")
-          PY
-          fi
-          open_count="$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" \
-            -f state=open -f "head=$GITHUB_REPOSITORY_OWNER:$METRICS_BRANCH" -f "base=$DEFAULT_BRANCH" --jq length)"
-          if [ "$open_count" -gt 0 ]; then
-            echo "A pull request from $METRICS_BRANCH is already open."
-            exit 0
-          fi
-          # After syncing the three-dot diff is what a merge would publish, so a branch whose SVG already
-          # matches the default branch opens no empty pull request.
-          changed_files="$(gh api "repos/$GITHUB_REPOSITORY/compare/${DEFAULT_BRANCH}...${METRICS_BRANCH}" --jq '.files | length')"
-          if [ "$changed_files" -eq 0 ]; then
-            echo "$METRICS_BRANCH holds nothing the $DEFAULT_BRANCH branch lacks."
-            exit 0
-          fi
-          compare_url="https://github.com/${GITHUB_REPOSITORY}/compare/${DEFAULT_BRANCH}...${METRICS_BRANCH}?expand=1"
-          body="Automated refresh of docs/assets/weekly-metrics.svg, opened by ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}."
-          if pr_url="$(gh pr create --repo "$GITHUB_REPOSITORY" --base "$DEFAULT_BRANCH" --head "$METRICS_BRANCH" --title "docs: update weekly project metrics" --body "$body")"; then
-            echo "::notice title=Weekly metrics pull request::$pr_url"
-            echo "Opened $pr_url" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "::error title=Weekly metrics pull request not opened::Add a METRICS_PR_TOKEN secret or allow Actions to create pull requests. Open it by hand: $compare_url"
-            echo "Pull request not opened. Open it by hand: $compare_url" >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
+          git push

@@ -41,6 +41,8 @@ from rfdetr.datasets._aug_utils import (
     HFLIP_TRANSFORM_NAMES,
     HORIZONTAL_FLIP_ALIAS_NAMES,
     IMAGE_LEVEL_TARGET_FIELDS,
+    IMAGENET_MEAN,
+    IMAGENET_STD,
     cycle_channel_stats,
     filter_keypoint_hflip_augmentations,
 )
@@ -53,8 +55,8 @@ logger = get_logger()
 class Normalize:
     def __init__(
         self,
-        mean: tuple[float, ...] = (0.485, 0.456, 0.406),
-        std: tuple[float, ...] = (0.229, 0.224, 0.225),
+        mean: tuple[float, ...] = IMAGENET_MEAN,
+        std: tuple[float, ...] = IMAGENET_STD,
     ) -> None:
         self._mean = tuple(mean)
         self._std = tuple(std)
@@ -102,9 +104,27 @@ class Normalize:
                     cycle_channel_stats(self._mean, channels), cycle_channel_stats(self._std, channels)
                 )
             normalize = self._cycled[channels]
-        image = normalize(image)
+        return normalize(image), self.targets(image, target)
+
+    @staticmethod
+    def targets(image: Tensor, target: dict[str, Any] | None) -> dict[str, Any] | None:
+        """Normalize boxes and keypoints using the unpadded image dimensions.
+
+        Args:
+            image: Image tensor with height and width in its final two dimensions.
+            target: Annotations in pixel coordinates.
+
+        Returns:
+            A copy with boxes converted from xyxy pixels to normalized cxcywh and keypoint x/y divided by image width
+            and height, or ``None`` if no annotations were supplied.
+
+        Examples:
+            >>> boxes = {"boxes": torch.tensor([[0.0, 0.0, 4.0, 2.0]])}
+            >>> Normalize.targets(torch.zeros(1, 2, 4), boxes)["boxes"].tolist()
+            [[0.5, 0.5, 1.0, 1.0]]
+        """
         if target is None:
-            return image, None
+            return None
         target = target.copy()
         h, w = image.shape[-2:]
         if "boxes" in target:
@@ -117,7 +137,7 @@ class Normalize:
             keypoints[..., 0] = keypoints[..., 0] / w
             keypoints[..., 1] = keypoints[..., 1] / h
             target["keypoints"] = keypoints
-        return image, target
+        return target
 
 
 # Albumentations wrapper for RF-DETR
@@ -138,6 +158,7 @@ GEOMETRIC_TRANSFORMS = {
     # Crops
     "RandomCrop",
     "RandomSizedCrop",
+    "AspectRandomSizedCrop",
     "CenterCrop",
     "Crop",
     "CropNonEmptyMaskIfExists",
@@ -194,6 +215,9 @@ ALBUMENTATIONS_CONTAINERS = frozenset({"OneOf", "SomeOf", "Sequential"})
 # Config name for the conditional-cap resize transform built by _capped_longest_max_size_cls().
 _CAPPED_LONGEST_MAX_SIZE_NAME = "CappedLongestMaxSize"
 
+# Config name for the aspect-keeping crop built by _aspect_random_sized_crop_cls().
+_ASPECT_RANDOM_SIZED_CROP_NAME = "AspectRandomSizedCrop"
+
 
 @cache
 def _capped_longest_max_size_cls() -> type:
@@ -221,6 +245,48 @@ def _capped_longest_max_size_cls() -> type:
             return resolved
 
     return CappedLongestMaxSize
+
+
+@cache
+def _aspect_random_sized_crop_cls() -> type:
+    """Build a ``RandomSizedCrop`` subclass whose crop keeps its aspect ratio when it does not fit the image.
+
+    Standard ``alb.RandomSizedCrop`` samples the crop height, derives the width from ``w2h_ratio`` and then clips each
+    side to the image on its own, so a crop wider or taller than the image takes another aspect ratio and the resize to
+    ``size`` stretches it. This subclass shrinks both sides by one factor instead, as
+    :class:`rfdetr.datasets._torchvision.RandomSizedCrop` does. A crop that fits the image keeps the standard crop box
+    and random draws. Lazily defined (not at module scope) so importing this module never requires Albumentations to
+    be installed.
+
+    Returns:
+        A ``RandomSizedCrop`` subclass that keeps the crop's aspect ratio.
+    """
+
+    class AspectRandomSizedCrop(alb.RandomSizedCrop):  # type: ignore[misc]
+        """``RandomSizedCrop`` that shrinks both crop sides by one factor to fit the image."""
+
+        def get_params_dependent_on_data(self, params: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
+            image_height, image_width = params["shape"][:2]
+            crop_height = self.py_random.randint(*self.min_max_height)
+            crop_width = max(1, int(crop_height * self.w2h_ratio))
+            fit = min(1.0, image_height / crop_height, image_width / crop_width)
+            if fit < 1.0:
+                crop_height = min(image_height, max(1, round(crop_height * fit)))
+                crop_width = min(image_width, max(1, round(crop_width * fit)))
+            h_start = self.py_random.random()
+            w_start = self.py_random.random()
+            y_min = int((image_height - crop_height + 1) * h_start)
+            x_min = int((image_width - crop_width + 1) * w_start)
+            return {"crop_coords": (x_min, y_min, x_min + crop_width, y_min + crop_height)}
+
+    return AspectRandomSizedCrop
+
+
+# Config names of the RF-DETR transform classes, each built on first use by its factory.
+_CUSTOM_TRANSFORM_FACTORIES: dict[str, Callable[[], type]] = {
+    _CAPPED_LONGEST_MAX_SIZE_NAME: _capped_longest_max_size_cls,
+    _ASPECT_RANDOM_SIZED_CROP_NAME: _aspect_random_sized_crop_cls,
+}
 
 
 def _is_geometric_transform(transform: alb.BasicTransform) -> bool:
@@ -365,7 +431,8 @@ def _build_albu_transform(name: str, params: dict[str, Any]) -> alb.BasicTransfo
             raise ValueError(f"Unknown Albumentations container: {name!r}")
         return container_cls(transforms=nested_transforms, **other_params)
 
-    aug_cls = _capped_longest_max_size_cls() if name == _CAPPED_LONGEST_MAX_SIZE_NAME else getattr(alb, name, None)
+    factory = _CUSTOM_TRANSFORM_FACTORIES.get(name)
+    aug_cls = factory() if factory is not None else getattr(alb, name, None)
     if aug_cls is None:
         raise ValueError(f"Unknown Albumentations transform: {name!r}")
     return aug_cls(**_normalize_albu_params(name, params, aug_cls))
@@ -392,8 +459,9 @@ def _random_sized_crop_uses_size_param(aug_cls: type) -> bool:
 def _normalize_albu_params(name: str, params: dict[str, Any], aug_cls: type) -> dict[str, Any]:
     """Normalize transform params across Albumentations API variations.
 
-    Currently this adapts ``RandomSizedCrop`` arguments so a config using ``height``/``width`` works on Albumentations
-    2.x and a config using ``size=(height, width)`` still works on Albumentations 1.x.
+    Currently this adapts ``RandomSizedCrop`` and ``AspectRandomSizedCrop`` arguments so a config using
+    ``height``/``width`` works on Albumentations 2.x and a config using ``size=(height, width)`` still works on
+    Albumentations 1.x.
 
     Args:
         name: Albumentations transform name.
@@ -414,7 +482,7 @@ def _normalize_albu_params(name: str, params: dict[str, Any], aug_cls: type) -> 
         {'min_max_height': [384, 600], 'size': (640, 640)}
     """
     normalized_params = dict(params)
-    if name != "RandomSizedCrop":
+    if name not in {"RandomSizedCrop", _ASPECT_RANDOM_SIZED_CROP_NAME}:
         return normalized_params
 
     uses_size = _random_sized_crop_uses_size_param(aug_cls)

@@ -18,33 +18,35 @@ predictor = RFDETRInference(RFDETRSmall())
 detections = predictor.predict("image.jpg", threshold=0.5, tta=TTAConfig())
 ```
 
-`TTAConfig()` is the recommended recipe: one native-scale view and three zooms on padded canvases. Ask for another mix with explicit fields. Views add up, they do not multiply: four shifts and three zooms are seven views.
+`TTAConfig()` is the recommended recipe: one native-scale view and two zooms, 1.5 and 2.0, on padded canvases. Ask for another mix with explicit fields. Views add up, they do not multiply: four shifts and three zooms are seven views.
 
 | Config                                 | Views | What runs                                                       |
 | -------------------------------------- | ----- | --------------------------------------------------------------- |
-| `TTAConfig()`                          | 4     | the native-scale view and zooms of 0.85, 1.25 and 1.5           |
+| `TTAConfig()`                          | 3     | the native-scale view and zooms of 1.5 and 2.0                  |
+| `TTAConfig(zoom=(0.85, 1.25, 1.5))`    | 4     | the recipe that was the default through 1.13.2                  |
 | `TTAConfig(zoom=(1.25,))`              | 2     | the native-scale view and a 1.25 zoom, the cheapest zoom recipe |
 | `TTAConfig(shift=4)`                   | 4     | the image moved by 0, 4, 8 and 12 pixels of a 16-pixel patch    |
 | `TTAConfig(shift=2, zoom=(1.25, 1.5))` | 4     | two shifts and two zooms                                        |
 | `TTAConfig(zoom=())`                   | 1     | the plain prediction                                            |
 
-With `zoom` omitted, `shift > 1` suppresses the default zooms. An explicit `shift=1` retains the three zooms. Pass `zoom=()` with the default shift for plain prediction.
+With `zoom` omitted, `shift > 1` suppresses the default zooms. An explicit `shift=1` retains the two zooms. Pass `zoom=()` with the default shift for plain prediction.
 
 - **Cost:** every view adds a row on a padded canvas. Larger zooms can increase canvas size and cost per row.
 - **Batching:** on CUDA, views with the same canvas size can share a forward pass. On MPS and CPU each view is its own pass, so latency grows about linearly with the view count.
-- **Fusion:** a detection of one view matches a detection of another when both have the same class and a box IoU above 0.6. The fused box is the mean box, and the fused score is the sum of the matched scores divided by the number of views, so a view that missed the object counts as 0. A detection must score above `threshold` to start a group. Lower scores can still contribute to the group, and the fused score must also exceed `threshold`. Fused scores sit a little lower than single-view ones, so choose the threshold with TTA on. Segmentation masks keep the pixels that at least half of the matched masks cover.
+- **Fusion:** detections are visited highest score first, and each joins the group of its class whose running mean box it overlaps most, with IoU above 0.6 and no other detection of its view in it; otherwise it starts a group. The fused box is the mean box, and the fused score is the sum of the matched scores divided by the number of views, so a view that missed the object counts as 0. `threshold` applies to the fused score, and only a detection above it may start a group; the others still count in the groups they join. Fused scores sit a little lower than single-view ones, so choose the threshold with TTA on. Segmentation masks keep the pixels that at least half of the matched masks cover.
 - **Limits:** keypoint models, an `inference()` snapshot and exported runtimes refuse several views before any image is read, because they fix their resolution or batch size.
-- **Related:** the [Detection page](run/detection.md#steadier-scores-with-test-time-augmentation) shows a shift-only recipe on a fine-tuned dataset and how it changes the keep-or-drop decision.
+- **Related:** the [Detection page](inference/detection.md#steadier-scores-with-test-time-augmentation) shows a shift-only recipe on a fine-tuned dataset and how it changes the keep-or-drop decision.
 
 ## How the Views Become a Batch
 
 A call to `predict` takes one image or a list of images, and every image gets its own views. On CUDA the views of one canvas size go through the network together, so the views are rows of a batch.
 
-![CUDA grouping for the default zoom recipe on RF-DETR Small. The native-scale and 0.85 views share a 544-pixel canvas. The 1.25 and 1.5 views use 640- and 768-pixel canvases. One input produces groups of 2, 1 and 1 rows and one fused result. Eight inputs produce groups of 16, 8 and 8 rows before any splitting, and eight fused results.](../assets/tta/tta-views-batch.svg){ loading=lazy }
+![CUDA grouping for the earlier default zoom recipe of 0.85, 1.25 and 1.5 on RF-DETR Small. The native-scale and 0.85 views share a 544-pixel canvas. The 1.25 and 1.5 views use 640- and 768-pixel canvases. One input produces groups of 2, 1 and 1 rows and one fused result. Eight inputs produce groups of 16, 8 and 8 rows before any splitting, and eight fused results.](../assets/tta/tta-views-batch.svg){ loading=lazy }
 
-- **One image per call:** the default four views of RF-DETR Small form three canvas groups. The 544-pixel group has two rows. The 640- and 768-pixel groups each have one row.
+- **One image per call:** the four views of the earlier default recipe on RF-DETR Small form three canvas groups. The 544-pixel group has two rows. The 640- and 768-pixel groups each have one row.
 - **Several images per call:** each group has the number of input images times its view count. The forward pixel budget limits how many whole views of a shape can run together. Every forward still carries at least one view of every input, so that view alone can exceed the budget. Segmentation also retains mapped mask logits until fusion.
 - **Not CUDA:** on MPS and CPU each view is its own forward pass, and a batch of images is processed view by view.
+- **Why not fewer canvases:** putting the 1.25 view on the 1.5 canvas, which for one image makes two forward passes instead of three, made a call 5.4 to 16.5 percent longer on a Tesla T4 for Nano, Small, Medium and Large at 1, 2, 4 and 8 images. On an A100 it made a call 2.4 to 25.7 percent shorter where it saved a pass and 10.5 to 13.1 percent longer where it did not, and changed box AP on val2017 by -0.19 to +0.01 points, while one canvas for all four views lost 0.23 to 1.03 points there. The current grouping was kept, and neither variant was measured on the RTX PRO 6000.
 - **Why two latency settings below:** a server may send one image at a time, where the views fill the batch, or collect several images, where the batch is already full before the views are added. The tables and figures show both, always as the time per image.
 
 ## What Was Measured
@@ -53,6 +55,7 @@ A sweep over every released detection size, from Atto to 2XLarge, on all 5000 CO
 
 - **Accuracy:** box AP at confidence threshold 0.001, scored through `RFDETRInference.predict` and the stored predictions. The images are also split into 5 interleaved folds. The gain of a recipe over the plain prediction is paired, scored on the same images, and its error is the fold-to-fold standard error, so a gain well inside it is not a gain.
 - **Latency:** the median of 50 calls after 10 warm-up calls at threshold 0.5, in milliseconds, for two call shapes: `predict` with one image, and `predict` with a list of eight images. The benchmark passed predecoded RGB images with `include_source_image=False`. The default `True` copies each source image into the result metadata. A call covers preprocessing, the forward pass, mapping back and fusing. The eight-image time is divided by 8, so both settings are the time per image.
+- **Fusion version:** the AP, latency, cost breakdown, memory and steadiness figures on this page were measured on `rfdetr` 1.13.0 and its development builds, before the [fusion](#turn-it-on) described above. Apart from the [fusion comparison](#fusion-comparison), they were not measured again with it. The cookbooks install `rfdetr` 1.13.1, which still has the earlier fusion, so a rerun uses it too.
 - **Recipes:** the shift sweep covers all nine sizes with 1, 2, 4, 6 and 8 views. The zoom and shift + zoom recipes and the runtime switches were measured for Nano, Small and Large, and the cost breakdown and memory for Atto to 2XLarge.
 
 The [cookbook](../../cookbooks/tta-latency-accuracy/) reruns the shift sweep, the two zoom recipes and both figures on your hardware. The shift plus zoom recipes, the stage timers, memory and the runtime switches come from the extended version of the same notebook at commit `e0131796`.
@@ -101,7 +104,7 @@ Latency per image in milliseconds for shift views on an eager PyTorch predictor.
 
 - **One image in the call:** eight views of Atto cost 1.4 times one view, and eight views of 2XLarge cost 4.6 times. Small models have idle capacity that the extra rows fill.
 - **Eight images in the call:** the device is already busy, so the cost per image grows almost with the number of views, 3.7 times for Atto and 9.0 times for 2XLarge at eight views.
-- **Zoom costs more per view:** the canvas of a zoomed view is larger. At four views on Nano a call takes 8.6 ms with shifts and 17.1 ms with the default zooms.
+- **Zoom costs more per view:** the canvas of a zoomed view is larger. At four views on Nano a call takes 8.6 ms with shifts and 17.1 ms with the zooms of the earlier default recipe, `(0.85, 1.25, 1.5)`.
 - **Optimized snapshot:** the historical run measured `model.inference()` at 1.9 to 7.7 ms while repeating one image. Eager timing cycled through distinct images. The cookbook now uses the same image sequence for both.
 
 ![Box AP against latency per image, one curve per model size. The left panel is predict with one image with V view rows. The right panel is predict with eight images and 8 × V total view rows, with time divided by eight. Solid curves are 1, 2, 4, 6 and 8 shift views, labelled at 2 and 8. Dashed curves with square markers are the 2-view and 4-view zoom recipes, measured for Nano, Small and Large at one image per call. More views generally increase latency and AP. For one image per call, Atto is faster at 6 views than at 4 and loses 0.02 AP points from 6 to 8.](../assets/tta/tta-ap-latency.svg){ loading=lazy }
@@ -150,9 +153,106 @@ The extended run swept Medium with shift views only, so the Medium zoom cells co
 - **Zoom costs about twice as much.** Four zoom views take 17.1 ms on Nano against 8.6 ms for four shifts, because the canvas is larger. Per millisecond added, shifts buy more AP. At a similar latency zoom is still ahead by 0.05 to 0.4 points: two zoom views on Nano take 11.7 ms for +2.83, and eight shift views take 10.6 ms for +2.43.
 - **Mirrored views were tried and dropped.** One mirrored copy added 0.5 to 0.9 points, less than one shifted copy, and mirroring the shifts added 0.0 to 0.4 points over the same number of unmirrored shifts on Nano, Small and Large. The gain was too small for a public option that also splits classes with a left-right meaning (arrows, turn signs).
 - **Shift plus zoom is the best four-view recipe, by a little.** It beats the default by 0.09 to 0.35 points at the same latency. The default is the simpler one to state and explain.
-- **Zoom-out views add nothing on Medium.** The sweep of single zoom scales gave -0.59 for 0.75, +0.10 for 0.85, +1.27 for 1.1, +1.81 for 1.25 and +2.49 for 1.5, so the 0.85 view of the default costs latency and adds little, and resizing the zoom-out views with antialiasing changed AP by 0.02 or less. The gain is still rising at 1.5, the largest scale `TTAConfig` accepts, so a larger scale may do better; that was not measured.
+- **Zoom-out views add nothing on Medium.** The sweep of single zoom scales gave -0.59 for 0.75, +0.10 for 0.85, +1.27 for 1.1, +1.81 for 1.25 and +2.49 for 1.5, so the 0.85 view of the default costs latency and adds little, and resizing the zoom-out views with antialiasing changed AP by 0.02 or less. The gain was still rising at 1.5, which was then the largest scale `TTAConfig` accepted. The later [Medium sweep on a T4](#zoom-range-medium-on-a-t4) measured 1.75 and 2.0, and the gain kept rising (+3.01 and +3.24 against +2.53 at 1.5), so `ZOOM_MAX` is now 2.0.
 - **Zoom recipes passed the gate on Medium.** Each beat the same number of shift views by at least 0.3 box AP on every one of folds 1 to 4 (mean +0.83 to +1.41), and raised `RFDETRSegMedium` mask AP by 0.51 to 0.82 over four shift views.
 - **More views can lower AP.** Eight shift + zoom views are worse than four on all four sizes (3.97 against 4.28 on Nano, 2.59 against 2.73 on Medium, 1.95 against 2.05 on Large). The fused score is the mean over all views with a missed view counting as 0, so a weak view dilutes a strong one. Stop at four views for zoom recipes.
+
+## Zoom Range Across Sizes on an L4
+
+The same zoom recipes, scored on the full 5000 COCO val2017 images in 5 interleaved folds at threshold 0.001 with one shift, for RF-DETR Nano, Small, Medium and Large. Each cell is box AP in percent, with the gain over the plain prediction in AP points in brackets. The old default is the recipe that was the default through 1.13.2. Large was scored with three recipes only (a dash marks a recipe not run).
+
+| Recipe                            | Views | Nano (AP points gain) | Small (AP points gain) | Medium (AP points gain) | Large (AP points gain) |
+| --------------------------------- | ----- | --------------------- | ---------------------- | ----------------------- | ---------------------- |
+| plain                             | 1     | 48.03                 | 52.81                  | 54.67                   | 56.56                  |
+| `(0.85, 1.25, 1.5)` (old default) | 4     | 52.02 (+3.99)         | 55.91 (+3.10)          | 57.29 (+2.62)           | 58.49 (+1.94)          |
+| `(1.5,)`                          | 2     | 51.75 (+3.72)         | 55.82 (+3.01)          | 57.21 (+2.54)           | -                      |
+| `(2.0,)`                          | 2     | 52.30 (+4.27)         | 56.51 (+3.70)          | 57.82 (+3.15)           | -                      |
+| `(1.25, 1.5)`                     | 3     | 52.42 (+4.39)         | 56.29 (+3.48)          | 57.59 (+2.91)           | -                      |
+| `(1.5, 2.0)` (new default)        | 3     | **53.22 (+5.19)**     | **57.07 (+4.26)**      | **58.32 (+3.65)**       | **59.10 (+2.54)**      |
+
+- **The new default is best on every size:** it beats the old default by +1.20 (Nano), +1.16 (Small), +1.03 (Medium) and +0.61 (Large) box AP with one view fewer. The fold-to-fold standard error of each gain over plain is 0.06 to 0.18 AP points.
+- **It costs more time per call.** A larger zoom runs on a larger canvas, so one call takes 1.3 to 1.6 times as long as the old default everywhere except Nano at 1 image, where the two are equal.
+
+Median time of one `predict` call in milliseconds, 64 images, 10 warm-up and 50 timed calls, threshold 0.5:
+
+| Model  | Images per call | plain (ms) | old default (ms) | new default (ms) |
+| ------ | --------------- | ---------- | ---------------- | ---------------- |
+| Nano   | 1               | 17.7       | 57.9             | 56.4             |
+| Nano   | 8               | 30.1       | 194.7            | 259.4            |
+| Small  | 1               | 18.7       | 62.1             | 83.0             |
+| Small  | 8               | 54.0       | 362.0            | 559.3            |
+| Medium | 1               | 20.6       | 79.4             | 110.7            |
+| Medium | 8               | 75.3       | 518.8            | 766.6            |
+| Large  | 1               | 21.3       | 118.0            | 180.0            |
+| Large  | 8               | 116.1      | 865.3            | 1388.4           |
+
+Peak CUDA memory allocated during one `predict` call, from `torch.cuda.max_memory_allocated` after a warm-up call, 64-image pool, threshold 0.5. It includes the resident model weights:
+
+| Model  | Images per call | plain (MiB) | old default (MiB) | new default (MiB) |
+| ------ | --------------- | ----------- | ----------------- | ----------------- |
+| Nano   | 1               | 149         | 192               | 252               |
+| Nano   | 8               | 312         | 626               | 908               |
+| Small  | 1               | 173         | 247               | 353               |
+| Small  | 8               | 456         | 989               | 1516              |
+| Medium | 1               | 190         | 283               | 421               |
+| Medium | 8               | 550         | 1209              | 1890              |
+| Large  | 1               | 218         | 349               | 541               |
+| Large  | 8               | 752         | 1631              | 2721              |
+
+- **Memory grows with the larger canvas.** At 8 images per call the new default peaks at 3.6 times the plain call on Large (2721 against 752 MiB) and 2.9 times on Nano (908 against 312 MiB), and at 1.7 times the old default on Large (2721 against 1631 MiB). All values fit an L4's 24 GB with a wide margin.
+
+`RFDETRSegMedium` mask AP over folds 1 to 4 of the same split (1000 images each, mean of the four folds), with the gain over plain in AP points and the fold-to-fold standard error of that gain:
+
+| Recipe                            | Views | Mask AP (%) | Gain (AP points) | Fold SE (AP points) | Box AP (%) |
+| --------------------------------- | ----- | ----------- | ---------------- | ------------------- | ---------- |
+| plain                             | 1     | 46.19       | 0                | 0                   | 54.76      |
+| shift 4                           | 4     | 46.45       | +0.25            | 0.07                | 56.54      |
+| `(0.85, 1.25, 1.5)` (old default) | 4     | 47.17       | +0.97            | 0.08                | 57.70      |
+| `(1.5, 2.0)` (new default)        | 3     | 47.24       | +1.05            | 0.12                | 58.62      |
+
+- **On masks the new default is level with the old one.** It leads by 0.07 mask AP, inside the fold standard error, while its box AP leads by 0.92. The mask gain of a zoom recipe (+1.0) is much smaller than its box gain (+3.9).
+- `RFDETRSegNano` mask AP over folds 1 to 4 was 41.31 plain, 41.90 for four shifts, 43.28 for the old default and 43.77 for the new default.
+
+Hardware: NVIDIA L4 (Colab) | `rfdetr` 1.13.2 from commit `e04dc38dc` | PyTorch 2.14.1+cu130 | supervision 0.34.0 | faster-coco-eval 1.8.1 | Python not recorded | runs between 2026-12-18 17:46 and 22:57 UTC, resumed after the Colab runtime was reclaimed, so the sizes ran on different L4 instances | the Small plain latency was measured twice (18.7 and 19.4 ms at 1 image, 54.0 and 56.4 ms at 8) and the first run is shown. Large ran later, starting 2026-12-19 08:42 UTC, on another L4 from commit `c232b9a2d` (this branch merged with develop) with supervision 0.34.1 and Python 3.13.18. The memory rows and the `RFDETRSegMedium` mask rows ran on L4 instances starting 2026-12-19 18:28 and 20:21 UTC (the runtime hung twice earlier, the saved rows were kept and resumed), from commit `a992ac5aa`, with supervision 0.34.1 and Python 3.13.18.
+
+## Zoom Range: Medium on a T4
+
+The first release limited zoom to 1.5, where the gain was still rising. This run raised the limit to 2.0 in the worker only and scored zoom recipes on RF-DETR Medium, on 2500 seeded COCO val2017 images in 5 interleaved folds at threshold 0.001 with one shift. The gain is over the plain prediction on the same images, with the fold-to-fold standard error. The run time is the whole scoring loop at 8 images per call, not the latency of one call.
+
+| Recipe                     | Views | Box AP (%) | Gain (AP points) | Fold SE (AP points) | Run time (s) |
+| -------------------------- | ----- | ---------- | ---------------- | ------------------- | ------------ |
+| plain                      | 1     | 54.17      | 0                | 0                   | 108          |
+| `(0.85, 1.25, 1.5)`        | 4     | 56.88      | +2.72            | 0.15                | 683          |
+| `(1.5,)`                   | 2     | 56.69      | +2.53            | 0.06                | 399          |
+| `(1.75,)`                  | 2     | 57.18      | +3.01            | 0.18                | 525          |
+| `(2.0,)`                   | 2     | 57.40      | +3.24            | 0.22                | 671          |
+| `(1.25, 1.5)`              | 3     | 57.16      | +2.99            | 0.16                | 589          |
+| `(1.5, 1.75)`              | 3     | 57.81      | +3.65            | 0.18                | 785          |
+| `(1.25, 1.5, 1.75)`        | 4     | 57.85      | +3.68            | 0.20                | 953          |
+| `(1.5, 2.0)` (new default) | 3     | 57.92      | +3.75            | 0.07                | 920          |
+
+- **Larger zooms pay:** a single zoom gains +2.53 at 1.5, +3.01 at 1.75 and +3.24 at 2.0, with the same sign on every fold.
+- **0.85 adds cost, not AP:** `(1.25, 1.5)` with three views beats the four-view recipe that was the default.
+- **Cost:** larger zooms run on larger canvases, so the new default takes longer than the old four-view recipe (920 s against 683 s for the scoring loop).
+- **Only Medium was measured**, with box AP; mask AP for zoom scales above 1.5 was not.
+
+Hardware: Tesla T4 (Colab) | `rfdetr` 1.13.2 from commit `c8b83a4c6` | PyTorch 2.14.1+cu130 | supervision 0.34.0 | run started 2026-12-18 14:19 UTC.
+
+## Fusion Comparison
+
+The earlier fusion of `rfdetr` 1.13.0 and the current one were run on the same model, recipes and images, changing only the fusion step. The earlier one reproduced the Nano cells of the ablation table above.
+
+| Views | Recipe            | Nano box AP, 1.13.0 | Nano box AP, current | Seg Nano mask AP, 1.13.0 | Seg Nano mask AP, current |
+| ----- | ----------------- | ------------------- | -------------------- | ------------------------ | ------------------------- |
+| 2     | zoom `(1.25,)`    | 50.85               | 50.86                | 44.17                    | 44.20                     |
+| 4     | shift             | 50.22               | 50.23                | 42.93                    | 42.90                     |
+| 4     | zoom, the default | 52.04               | 52.02                | 44.48                    | 44.50                     |
+
+AP in points at confidence threshold 0.001: box AP on 5000 COCO val2017 images, mask AP on 1000 of them. The plain prediction, which fuses nothing, scores 48.02 box AP on Nano and 42.54 mask AP on Seg Nano.
+
+- **Box AP:** Nano differs by at most 0.02 points. The fold-to-fold standard error of that difference is 0.02 points or less.
+- **Mask AP:** Seg Nano differs by at most 0.04 points. No standard error was computed for it.
+- **AP50:** box AP50 of Nano is 0.02 to 0.09 points lower with the current fusion, with no standard error computed.
 
 ## Should You Use a Larger Model Instead?
 
@@ -167,7 +267,7 @@ RF-DETR already calls `torch.set_float32_matmul_precision("high")` on import. Co
 ## Conclusions and Suggestions
 
 - **Use TTA when the model size is fixed.** Offline labeling, evaluation, a model already at the largest size, or a case where a score that swings across the threshold is the problem. For a latency-limited service, a larger model gives more AP for the same time.
-- **Start with `TTAConfig()`.** It adds 2.0 to 4.0 points on Nano, Small and Large for 3 to 4 times the latency of one plain call. `TTAConfig(zoom=(1.25,))` is the cheaper step, +1.3 to +2.8 points for 2.1 to 2.3 times the latency.
+- **Start with `TTAConfig()`.** On an L4 it added 5.19 (Nano), 4.26 (Small), 3.65 (Medium) and 2.54 (Large) points over the plain prediction (see [Zoom Range Across Sizes](#zoom-range-across-sizes-on-an-l4)). The earlier four-view recipe `zoom=(0.85, 1.25, 1.5)` added 2.0 to 4.0 points on Nano, Small and Large for 3 to 4 times the latency of one plain call. `TTAConfig(zoom=(1.25,))` is the cheaper step, +1.3 to +2.8 points for 2.1 to 2.3 times the latency.
 - **Measure steadiness at your threshold.** The study reports score spread for detections selected separately by each shift recipe. Measure threshold crossings on matched detections if those crossings affect your use case.
 - **Do not go past four views.** Four shift views give about 84 to 93 percent of the eight-view gain, and eight shift + zoom views are worse than four.
 - **Re-tune the threshold.** Fused scores are lower than single-view ones. Pick `threshold` with TTA on.
@@ -176,8 +276,9 @@ RF-DETR already calls `torch.set_float32_matmul_precision("high")` on import. Co
 ## What Is Not Established
 
 - Behavior on a CPU, where views are not batched, and on a GPU other than the RTX PRO 6000.
-- Zoom and shift + zoom recipes for XLarge and 2XLarge, and mask AP for segmentation sizes other than Medium.
-- Zoom scales above 1.5, and whether the default zooms are the best choice for Medium.
+- Latency with the current fusion, and its AP outside the [fusion comparison](#fusion-comparison), which covers three recipes of 2 and 4 views on Nano and Seg Nano. The other figures come from an earlier fusion, which matched each detection against the highest-scoring member of a group.
+- Zoom and shift + zoom recipes for XLarge and 2XLarge, and mask AP for segmentation sizes other than Nano and Medium.
+- The default recipe `(1.5, 2.0)` for Atto, Femto, Pico, XLarge and 2XLarge, mask AP for zoom scales above 1.5 on segmentation sizes other than Nano and Medium, and scales above 2.0.
 - A comparison with the sequential shift implementation that `develop` had before batching, and a padded zero-offset control that separates the effect of the larger canvas from the effect of the shift.
 - Accuracy on fine-tuned datasets. All AP numbers are the pretrained COCO checkpoints on COCO val2017.
 
@@ -186,3 +287,9 @@ RF-DETR already calls `torch.set_float32_matmul_precision("high")` on import. Co
 Hardware: NVIDIA RTX PRO 6000 Blackwell Server Edition (Colab) | `rfdetr` 1.13.0.dev0 at commit `e0131796` | `rfdetr_plus` 1.3.0 | PyTorch 2.14.1+cu130 | supervision 0.32.1 | faster-coco-eval 1.8.1 | Python 3.13.16 | run started 2026-11-24 23:05 UTC | box AP on 5000 COCO val2017 images at threshold 0.001 in 5 folds, latency at threshold 0.5, median of 50 timed calls after 10 warm-up calls, eager PyTorch FP32 path with `RFDETRInference` on the live model.
 
 Medium zoom cells of the ablation table: NVIDIA RTX PRO 6000 Blackwell Server Edition (Colab) | `rfdetr` 1.13.0.dev0 from the `feat/tta-followup` branch, commit not recorded | PyTorch 2.14.1+cu130 | supervision 0.32.2 | faster-coco-eval 1.8.1 | Python 3.13.16 | run started 2026-11-25 21:43 UTC | same protocol as above; the mask AP run on `RFDETRSegMedium` used folds 1 to 4.
+
+Canvas comparison on the T4: Tesla T4 (Colab) | `rfdetr` 1.13.0, commit not recorded | PyTorch 2.14.1+cu130 | supervision 0.32.3 | faster-coco-eval 1.8.1 | Python 3.13.16 | run started 2026-12-04 23:40 UTC | latency only, at threshold 0.5 on 64 COCO val2017 images, median over 3 rounds of the median of 50 timed calls after 10 warm-up calls, eager PyTorch FP32 path with `RFDETRInference` on the live model; the notebook of this comparison is not part of the repository.
+
+Canvas comparison on the A100: NVIDIA A100-SXM4-80GB (Colab) | `rfdetr` 1.13.0, commit not recorded | PyTorch 2.14.1+cu130 | supervision 0.32.3 | faster-coco-eval 1.8.1 | Python 3.13.16 | run started 2026-12-04 16:49 UTC | box AP on 5000 COCO val2017 images at threshold 0.001, latency protocol and notebook status as in the T4 line above.
+
+Fusion comparison: NVIDIA RTX PRO 6000 Blackwell Server Edition (Colab) | `rfdetr` with the current fusion at commit `d173997a`, which reports 1.13.0 | `supervision` `develop` at commit `7983e3be`, which reports 0.32.3 | PyTorch 2.14.1+cu130 | faster-coco-eval 1.8.1 | Python 3.13.16 | run started 2026-12-07 10:08 UTC | threshold 0.001, 5000 box images, 1000 mask images, eager PyTorch FP32 path with `RFDETRInference` on the live model; the notebook of this comparison is not part of the repository.

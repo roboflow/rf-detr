@@ -5,14 +5,11 @@
 # ------------------------------------------------------------------------
 """MkDocs hooks for exposing package metadata to documentation templates."""
 
-import sys
+import tomllib
 from pathlib import Path
 from typing import Any
 
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli
+from packaging.requirements import Requirement
 
 
 def _load_pyproject(pyproject_path: Path) -> dict[str, Any]:
@@ -29,8 +26,7 @@ def _load_pyproject(pyproject_path: Path) -> dict[str, Any]:
 
     Raises:
         FileNotFoundError: If the pyproject file does not exist.
-        tomllib.TOMLDecodeError: If the pyproject file is invalid TOML on Python 3.11+.
-        tomli.TOMLDecodeError: If the pyproject file is invalid TOML on Python 3.10.
+        tomllib.TOMLDecodeError: If the pyproject file is invalid TOML.
 
     Example:
         >>> data = _load_pyproject(Path("pyproject.toml"))
@@ -38,43 +34,13 @@ def _load_pyproject(pyproject_path: Path) -> dict[str, Any]:
         True
     """
     with pyproject_path.open("rb") as pyproject_file:
-        if sys.version_info >= (3, 11):
-            return tomllib.load(pyproject_file)
-        return tomli.load(pyproject_file)
-
-
-def _read_project_version(pyproject_path: Path) -> str:
-    """Read the package version from pyproject project metadata.
-
-    Validates that the version exists and is a string before exposing it to the
-    documentation templates.
-
-    Args:
-        pyproject_path: Path to the repository's pyproject file.
-
-    Returns:
-        Package version from the ``[project]`` table.
-
-    Raises:
-        RuntimeError: If ``[project].version`` is missing or not a string.
-
-    Example:
-        >>> _read_project_version(Path("pyproject.toml"))
-        '1.6.0'
-    """
-    pyproject = _load_pyproject(pyproject_path)
-    version = pyproject.get("project", {}).get("version")
-    if not isinstance(version, str):
-        msg = f"Missing string [project].version in {pyproject_path}"
-        raise RuntimeError(msg)
-    return version
+        return tomllib.load(pyproject_file)
 
 
 def on_config(config: dict[str, Any]) -> dict[str, Any]:
-    """Expose the package version to MkDocs templates.
+    """Expose the package version and runtime requirements to MkDocs templates.
 
-    Adds ``config.extra.software_version`` so schema.org JSON-LD can stay in
-    sync with the package metadata in ``pyproject.toml``.
+    Read from the content checkout so each documentation version describes its own package.
 
     Args:
         config: MkDocs configuration object.
@@ -88,10 +54,23 @@ def on_config(config: dict[str, Any]) -> dict[str, Any]:
     Example:
         >>> cfg = {"extra": {}}
         >>> updated = on_config(cfg)
-        >>> updated["extra"]["software_version"]
-        '1.6.0'
+        >>> isinstance(updated["extra"]["software_version"], str)
+        True
     """
     pyproject_path = Path(__file__).resolve().parents[2] / "pyproject.toml"
+    project = _load_pyproject(pyproject_path).get("project", {})
+    version = project.get("version")
+    if not isinstance(version, str):
+        msg = f"Missing string [project].version in {pyproject_path}"
+        raise RuntimeError(msg)
+
+    requirements = [f"Python {project['requires-python']}"]
+    requirements.extend(
+        str(requirement)
+        for requirement in map(Requirement, project["dependencies"])
+        if requirement.name.lower() in {"torch", "torchvision"}
+    )
     extra = config.setdefault("extra", {})
-    extra["software_version"] = _read_project_version(pyproject_path)
+    extra["software_version"] = version
+    extra["software_requirements"] = ", ".join(requirements)
     return config

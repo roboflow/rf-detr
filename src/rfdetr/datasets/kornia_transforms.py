@@ -55,7 +55,16 @@ from torch import Tensor
 from torchvision.transforms.v2 import functional
 
 from rfdetr.config import AugmentationBackend
-from rfdetr.datasets._aug_utils import filter_keypoint_hflip_augmentations, keypoint_flip_permutation
+from rfdetr.datasets._aug_utils import (
+    IMAGENET_MEAN as IMAGENET_MEAN,
+)
+from rfdetr.datasets._aug_utils import (
+    IMAGENET_STD as IMAGENET_STD,
+)
+from rfdetr.datasets._aug_utils import (
+    filter_keypoint_hflip_augmentations,
+    keypoint_flip_permutation,
+)
 from rfdetr.datasets._torchvision import _filter_per_instance_fields
 from rfdetr.utilities.logger import get_logger
 
@@ -66,11 +75,6 @@ if TYPE_CHECKING:
 logger = get_logger()
 
 __doctest_requires__ = {"build_kornia_pipeline": ["kornia"], "keypoint_horizontal_flip_mask": ["kornia"]}
-
-#: ImageNet channel-wise mean (RGB order).
-IMAGENET_MEAN = (0.485, 0.456, 0.406)
-#: ImageNet channel-wise standard deviation (RGB order).
-IMAGENET_STD = (0.229, 0.224, 0.225)
 
 #: Albumentations' own default ``blur_limit`` for ``A.Blur``, which is a range rather than a single kernel size
 #: (``A.Blur(blur_limit=7).blur_limit`` normalises to this same pair). A configured pair equal to it is the library
@@ -703,9 +707,49 @@ def _make_affine(params: dict[str, Any]) -> Any:
         degrees=params.get("rotate", (0.0, 0.0)),
         translate=translate,
         scale=scale,
-        shear=params.get("shear"),
+        shear=_albumentations_affine_shear(params.get("shear")),
         p=params.get("p", 0.5),
     )
+
+
+def _albumentations_affine_shear(value: Any) -> Any:
+    """Translate shared Affine shear settings and preserve native Kornia inputs.
+
+    Albumentations reads a scalar ``v`` as ``(v, v)``, sorts a pair, and samples each shear axis independently from
+    that range. A per-axis mapping sets ``x`` and ``y`` separately, with a missing axis set to
+    :data:`_ALBUMENTATIONS_AFFINE_MISSING_AXIS`. Kornia reads a scalar or pair as an x-only shear.
+
+    Args:
+        value: The configured ``shear``, or ``None`` for no shear.
+
+    Returns:
+        Four shear bounds in degrees for shared settings. Native bounds and ``None`` pass through to Kornia unchanged.
+
+    Raises:
+        ValueError: If *value* is a mapping with neither an ``x`` nor a ``y`` key, which Albumentations also rejects.
+
+    Examples:
+        >>> _albumentations_affine_shear((-5, 5))
+        (-5.0, 5.0, -5.0, 5.0)
+        >>> _albumentations_affine_shear({"x": (-5, 5), "y": 0})
+        (-5.0, 5.0, 0.0, 0.0)
+    """
+    # Legacy Kornia configurations can supply four flat bounds or two per-axis rows.
+    if isinstance(value, (list, tuple)) and (
+        len(value) == 4 or (len(value) == 2 and isinstance(value[0], (list, tuple, np.ndarray, Tensor)))
+    ):
+        return value
+    if isinstance(value, dict):
+        if "x" not in value and "y" not in value:
+            raise ValueError(f'Affine shear mapping must contain key "x" or key "y"; got {value!r}.')
+        missing = _ALBUMENTATIONS_AFFINE_MISSING_AXIS
+        x_range = _as_range(value.get("x", missing))
+        y_range = _as_range(value.get("y", missing))
+    elif isinstance(value, (numbers.Real, list, tuple)):
+        x_range = y_range = _as_range(value)
+    else:
+        return value
+    return (*sorted(x_range), *sorted(y_range))
 
 
 #: Albumentations ``ShiftScaleRotate`` options with no ``K.RandomAffine`` equivalent.
@@ -798,14 +842,16 @@ def _make_shift_scale_rotate(params: dict[str, Any]) -> Any:
 
 
 def _make_color_jitter(params: dict[str, Any]) -> Any:
-    """Build a ``K.ColorJiggle`` from aug_config ``ColorJitter`` params.
+    """Build a ``K.ColorJitter`` from aug_config ``ColorJitter`` params.
 
-    Note: Kornia >=0.7 uses ``ColorJiggle``; the ``ColorJitter`` alias was
-    added in later versions.  We use ``ColorJiggle`` for broad compatibility.
+    Albumentations' ``ColorJitter`` follows torchvision: brightness scales the image, contrast blends it with its
+    grayscale mean, and saturation blends it with its grayscale copy. ``K.ColorJitter`` (available since Kornia 0.7)
+    uses the same formulas. ``K.ColorJiggle`` does not: it shifts brightness additively, scales contrast without the
+    mean, and scales the HSV saturation channel, so the same factors give a different image.
     """
-    from kornia.augmentation import ColorJiggle
+    from kornia.augmentation import ColorJitter
 
-    return ColorJiggle(
+    return ColorJitter(
         brightness=params.get("brightness", 0.0),
         contrast=params.get("contrast", 0.0),
         saturation=params.get("saturation", 0.0),
@@ -1267,7 +1313,7 @@ def split_aug_config_for_gpu(
 
 def build_kornia_pipeline(
     aug_config: dict[str, dict[str, Any]],
-    resolution: int,
+    resolution: int | tuple[int, int],
     with_masks: bool = False,
     include_keypoints: bool = False,
     with_keypoints: bool = False,
@@ -1374,7 +1420,7 @@ def build_kornia_pipeline(
                     _pixel_translation_bounds(params["translate_px"]),
                     degrees=params.get("rotate") if params.get("rotate") is not None else (0.0, 0.0),
                     scale=scale,
-                    shear=params.get("shear"),
+                    shear=_albumentations_affine_shear(params.get("shear")),
                     p=params.get("p", 0.5),
                     padding_mode=_pixel_affine_padding_mode(params),
                 )
@@ -1394,7 +1440,12 @@ def build_kornia_pipeline(
 class KorniaPreResize:
     """Apply a Kornia augmentation prefix to one image and its annotations before resizing."""
 
-    def __init__(self, config: dict[str, dict[str, Any]], resolution: int, keypoint_flip_pairs: list[int] | None):
+    def __init__(
+        self,
+        config: dict[str, dict[str, Any]],
+        resolution: int | tuple[int, int],
+        keypoint_flip_pairs: list[int] | None,
+    ):
         self.keypoint_flip_pairs = keypoint_flip_pairs
         self.with_keypoints = keypoint_flip_pairs is not None
         self.pipeline = build_kornia_pipeline(

@@ -38,7 +38,7 @@ from rfdetr.training.checkpoint import _weights_only_loadable
 from rfdetr.utilities.io import _safe_torch_load
 from rfdetr.utilities.logger import get_logger
 from rfdetr.utilities.package import get_version
-from rfdetr.utilities.state_dict import _make_fit_loop_state, strip_checkpoint
+from rfdetr.utilities.state_dict import _make_fit_loop_state, _write_stripped_checkpoint
 
 logger = get_logger()
 
@@ -874,7 +874,12 @@ class BestModelCallback(ModelCheckpoint):
             shutil.copy2(best_path, total_path)
             # Record the winning source in the payload so anyone reloading
             # checkpoint_best_total.pth can tell EMA from regular weights.
-            strip_checkpoint(total_path, extra_metadata={"best_total_source": "ema" if chose_ema else "regular"})
+            # Callback state may include trusted objects written by the training workflow.
+            _write_stripped_checkpoint(
+                total_path,
+                _safe_torch_load(total_path, trust=True),
+                {"best_total_source": "ema" if chose_ema else "regular"},
+            )
             promoted = True
             logger.info(
                 "Best total checkpoint saved from %s (regular=%.4f, ema=%.4f)",

@@ -44,6 +44,8 @@ RF-DETR supports several installation methods. Choose the option which best fits
         pip install https://github.com/roboflow/rf-detr/archive/refs/heads/develop.zip
         ```
 
+This release requires PyTorch 2.5.0 or newer and TorchVision 0.20.0 or newer. On macOS, the standard PyPI install for this release needs an Apple silicon Python interpreter because PyTorch stopped publishing Intel macOS wheels after 2.2.2.
+
 ## Dev Environment
 
 If you plan to contribute to RF-DETR or modify the codebase locally, set up a local development environment using the steps below.
@@ -57,8 +59,8 @@ If you plan to contribute to RF-DETR or modify the codebase locally, set up a lo
         git clone --depth 1 -b develop https://github.com/roboflow/rf-detr.git
         cd rf-detr
 
-        # Set up a Python virtual environment with a specific Python version (e.g., 3.10)
-        python3.10 -m venv venv
+        # Set up a Python virtual environment with a specific Python version (e.g., 3.11)
+        python3.11 -m venv venv
 
         # Activate the virtual environment
         source venv/bin/activate
@@ -115,11 +117,11 @@ RF-DETR provides several optional extras for additional functionality:
 | `openvino`            | `pip install "rfdetr[openvino]"`                        | OpenVINO export                                                                                                                                                                                                                                                     |
 | `coreai`              | `pip install "rfdetr[coreai]"`                          | Core AI export (.aimodel); Python 3.11 to 3.14 on macOS arm64 or Linux x86-64; running the file needs the Core AI runtime of iOS, iPadOS or macOS 27                                                                                                                |
 | `tensorrt-bench`      | `pip install "rfdetr[tensorrt-bench]"`                  | `pycuda` for async TensorRT benchmarking; builds from source and needs the CUDA toolkit headers                                                                                                                                                                     |
-| `xla`                 | `pip install "rfdetr[xla]"`                             | PyTorch/XLA backend for TPU training (a real TPU also needs `torch_xla[tpu]`); Linux x86-64, Python 3.10 to 3.13; pins `torch` 2.9, so it cannot share an environment with `executorch` or `executorch-tensorrt`                                                    |
+| `xla`                 | `pip install "rfdetr[xla]"`                             | PyTorch/XLA backend for TPU training (a real TPU also needs `torch_xla[tpu]`); Linux x86-64, Python 3.11 to 3.13; pins `torch` 2.9, so it cannot share an environment with `executorch` or `executorch-tensorrt`                                                    |
 
 ## Additional Notes
 
-- Ensure you have Python 3.10 or higher installed.
+- Ensure you have Python 3.11 or higher installed.
 - For development, it is recommended to use a virtual environment to avoid conflicts with other packages.
 - **Augmentation extras:**
     - Training uses torchvision-native default augmentations with `pip install "rfdetr[train]"`.
@@ -135,4 +137,4 @@ If you encounter any issues during installation, here are some common solutions:
 
 - **Permission Issues**: Use `pip install --user rfdetr` to install the package for your user only.
 - **Dependency Conflicts**: Use a virtual environment to isolate the installation.
-- **Python Version**: Ensure you are using Python 3.10 or higher.
+- **Python Version**: Ensure you are using Python 3.11 or higher.

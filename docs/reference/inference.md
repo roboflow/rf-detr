@@ -4,7 +4,7 @@ description: RF-DETR inference API reference for RFDETRInference, prediction, cl
 
 # Inference API Reference
 
-For a narrative guide with runnable examples, see [Inference](../learn/inference.md).
+For a narrative guide with runnable examples, see [Inference](../learn/inference/index.md).
 
 ::: rfdetr.inference.RFDETRInference
     options:

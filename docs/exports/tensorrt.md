@@ -14,6 +14,7 @@ If you want lower latency on NVIDIA GPUs, you can convert the exported ONNX mode
 
 - Install the TensorRT extra: `pip install rfdetr[tensorrt]` (provides `tensorrt`, `polygraphy`, `onnx`, `onnxconverter-common` and `onnxruntime-gpu`; `onnx` and `onnxconverter-common` cast the ONNX graph to FP16 on TensorRT 11+, and onnxruntime calibrates [INT8](#int8) engines; no `trtexec` binary needed)
 - A CUDA GPU (by default the engine is built for the local GPU architecture)
+- An existing ONNX file only for the [Python API conversion](#advanced-convert-an-existing-onnx-file-with-the-python-api); `format="tensorrt"` writes the ONNX file itself
 
 ## Export Directly to TensorRT
 
@@ -61,7 +62,7 @@ Those ranges decide the engine's accuracy, so use images from the deployment dom
 
 The numbers come from [Section 8.1 of the CUDA cookbook](../../cookbooks/export-cuda/#81-benchmark-for-the-docs-tables), run on a NVIDIA T4 (Colab) with TensorRT 11.4.0.106. The three tabs hold every model.
 
-<!-- COPIES: these tables come from Section 8.1 of docs/cookbooks/export-cuda.ipynb. Any range quoted from it elsewhere (INT8 summary text, docs/exports/index.md) must match it. Update them together. -->
+<!-- COPIES: these tables come from Section 8.1 of docs/cookbooks/export-cuda.ipynb. Any range quoted from it elsewhere (INT8 summary text) must match it. Update them together. -->
 
 - **AP** is scored at batch 1 on all 5000 `val2017` images, decoded the way `predict()` decodes. Detection uses box AP, segmentation mask AP, Keypoint Preview keypoint AP. Δ is INT8 minus FP16 in AP points.
 - **Latency** is GPU time per image at batch 1 with a CUDA graph (CUDA events, median of 15 rounds of 200 executions, FP16 and INT8 interleaved). It is engine-only time, not the end-to-end time of the [latency section](#latency-across-nvidia-gpus) below. Speedup is FP16 ÷ INT8.
@@ -128,14 +129,23 @@ The INT8 placement follows what was measured, not "quantize every matrix multipl
 
 The same end-to-end measurement for the four detection sizes on four GPUs, from one run per GPU, timed with the same `RFDETRInference` calls as the [CUDA cookbook](../../cookbooks/export-cuda/), which times one size per run, set by `MODEL_SIZE`. Its Section 8 subsection *Batch 1, 4 and 8, end to end* shows how to time the `.trt` FP16 and INT8 engines, with one static engine per batch size. All ran `rfdetr` 1.12.0.dev0, PyTorch 2.15.0 with CUDA 13.2 and TensorRT 10.16.1.11, with 20 warmup and 100 timed runs per row. The cookbook now installs `rfdetr` 1.13.1 and leaves the exact TensorRT version unpinned, so timings can differ. Every row times one decoded RGB NumPy array through preprocessing, forward, postprocessing and conversion to `sv.Detections`, and passes `include_source_image=False`.
 
-The [latency cookbook](../../cookbooks/measure-latency/) times every pretrained size on the same four GPUs, as the median of 500 images with TensorRT 11.4.0.106, at batch 1 only. Its tables are on the Run pages for [detection](../learn/run/detection.md#fastest-configuration-on-nvidia-gpus), [segmentation](../learn/run/segmentation.md#fastest-configuration-on-nvidia-gpus) and [keypoints](../learn/run/keypoints.md#fastest-configuration-on-nvidia-gpus). They do not time the managed engine or batch 8, and they use a different protocol and TensorRT version from the tables below, so compare numbers only within one set.
+The [latency cookbook](../../cookbooks/measure-latency/) times every pretrained size on the same four GPUs, as the median of 500 images with TensorRT 11.4.0.106, at batch 1 only. Its tables are on the Speed / Latency pages for [detection](../learn/speed/nvidia-gpu.md#detection), [segmentation](../learn/speed/nvidia-gpu.md#segmentation) and [keypoints](../learn/speed/nvidia-gpu.md#keypoints). They do not time the managed engine or batch 8, and they use a different protocol and TensorRT version from the tables below, so compare numbers only within one set.
 
---8<-- "docs/snippets/latency-routes.md"
+Routes in the tables below:
+
+- **`inference()` graph, FP16:** `model.inference()` with fp16 and a captured CUDA graph.
+
+- **`.trt` engine, FP16:** a static engine from `RFDETR.export(format="tensorrt")`, loaded by `RFDETRInference`.
+
+- **`.trt` engine, INT8:** the same export with `quantization="int8"` and calibration images.
+
+- **Managed engine:** the TensorRT package that `inference-models` selects itself, so its precision is not set here. `no engine` means `inference-models` 0.39.8 selected none (`NoModelPackagesAvailableError`).
+
+- **`.trt` engine, FP32:** a `.trt` engine with `fp16=False`. It is only in these tables, because it is never the fastest.
 
 - **Latency only.** No accuracy was scored; the INT8 accuracy is in [Results](#results), whose latency is engine-only time and so not comparable with these tables.
-- Each cell is `latency (throughput)`, for example `5.12 ms (334 img/s)`: latency in ms at **batch 1**, throughput in img/s at **batch 8**. Lower latency is better, higher throughput is better, so the two numbers move in opposite directions.
 
-<!-- COPIES: the four GPU tabs are mirrored by docs/exports/index.md, "Fastest route across NVIDIA GPUs" (the fastest of the graph, FP16, INT8 and managed routes per cell, ms at batch 1, img/s at batch 8; FP32 is never the fastest) and the "NVIDIA L4" row of "Measured Performance by Hardware" (Small, .trt INT8). Update all of them together. -->
+- Each cell is `latency (throughput)`, for example `5.12 ms (334 img/s)`: latency in ms at **batch 1**, throughput in img/s at **batch 8**. Lower latency is better, higher throughput is better, so the two numbers move in opposite directions.
 
 === "NVIDIA T4"
 
@@ -241,7 +251,7 @@ The same measurement for the four instance segmentation sizes (`RFDETRSeg*`) on 
 - **Static INT8 does not speed up segmentation end to end.** At **batch 1** the INT8 engine is within 12% of the FP16 one and slower on 12 of 16 cells. Only Seg Small and Seg Medium get INT8 attention; Seg Nano and Seg Large keep it FP16 (see [Placement rules](#placement-rules)). So use the FP16 engine.
 - **The FP32 `.trt` engine is 1.9× to 4.6× slower than FP16** at **batch 1** and 2.2× to 4.7× at **batch 8**.
 - **At batch 8 a `.trt` engine is the fastest route on every GPU and size.** FP16 leads on 13 of 16 rows; INT8 is ahead by at most 4% on T4 Small, RTX PRO 6000 Small and RTX PRO 6000 Large.
-- **The managed `inference-models` engine is the slowest route.** On the T4 and L4 it is about 2× to 4× the `.trt` engine at **batch 1**.
+- **The managed `inference-models` engine is far behind the FP16 `.trt` engine.** On the T4 and L4 it takes about 2× to 4× the FP16 `.trt` time at **batch 1**.
 
 ## Predict with RFDETRInference
 
@@ -256,7 +266,7 @@ The engine must be compatible with the target GPU and TensorRT version. See [Pre
 
 `RFDETRInference` launches the engine with `execute_v2` by default, which needs no [`pycuda`](https://pypi.org/project/pycuda/). `runtime_options` takes three settings, each a `bool` that defaults to `False`:
 
-- `cuda_graph`: capture the engine's launch into a CUDA graph on the first call and replay it on later calls. Only an engine whose optimization profile fixes every input shape qualifies; an engine exported with `dynamic_batch=True` is refused when it is loaded. Through `RFDETRInference` on an L4 it cut the end-to-end batch-1 time of a static FP16 `RFDETRSmall` engine from 5.04 to 4.98 ms, because the launch is a small part of a call dominated by preprocessing and postprocessing.
+- `cuda_graph`: capture the engine's launch into a CUDA graph on the first call and replay it on later calls. Only an engine whose optimization profile fixes every input shape qualifies; an engine exported with `dynamic_batch=True` is refused when it is loaded. The launch is only one part of a call that also runs preprocessing and postprocessing, so measure the end-to-end gain on your GPU before relying on it.
 - `engine_host_code_allowed`: load an engine that carries host code; see [Portable Engines](#portable-engines).
 - `verbose`: log TensorRT at VERBOSE rather than INFO.
 
@@ -306,7 +316,9 @@ All inputs and outputs are `float32`, also for an `fp16` engine. The normalizati
 
     It does not record class names or which logit slot is the background class. How a slot maps to a class depends on the checkpoint (official COCO weights use sparse COCO category ids, fine-tuned models use contiguous ids), and `RFDETR.predict()` decides it internally. For `dets` and `labels` outputs, `dets` holds normalized `cx, cy, w, h` boxes and `labels` holds raw class logits, which `RFDETR.predict()` turns into scores with a per-class sigmoid (not a softmax) before it keeps the highest-scoring (query, class) pairs above the confidence threshold; see [`decode_detections`](https://github.com/roboflow/rf-detr/blob/develop/src/rfdetr/export/_runtime/decode.py) for how the repository turns them into detections.
 
-The file is written after the engine and replaces an older description of the same name in one step, so a reader never sees half a file; if a `.json` of that name that an RF-DETR export did not write is already there, `export()` raises `FileExistsError` before building the engine, and you rename or remove that file or pick another `output_name`. On Linux and macOS it gets the engine's permission bits and, where you are allowed to set it, the engine's group, so a service that can read the engine can read the description too. Only `RFDETR.export` (or calling the exporter on a prepared graph) writes it; `TensorRTExporter.build_engine` on an `.onnx` file has no graph to describe and does not, and with `TensorRTConfig(metadata=True)` it warns that the setting has no effect there. If the file can't be written, `export()` raises `OSError` after the engine is built, and the message says so.
+With `trt_metadata=True`, `export()` checks the `.json` matching the final engine name before building. If that path is already taken by a file that an RF-DETR TensorRT export did not write, `export()` raises `FileExistsError`. Rename or remove that file or choose another `output_name`. The generated name uses the precision that will be built and includes any portability suffixes. On TensorRT releases before 11 that lack the FP16 builder flag, a non-quantized `fp16=True` export falls back to FP32, so the generated default with portability options off is `<name>_fp32.json`. An explicit `output_name` overrides the generated name, so `output_name="my-engine"` checks `my-engine.json` for a full-model export.
+
+The file is written after the engine and replaces an older description of the same name in one step, so a reader never sees half a file. On Linux and macOS it gets the engine's permission bits and, where you are allowed to set it, the engine's group, so a service that can read the engine can read the description too. Only `RFDETR.export` (or calling the exporter on a prepared graph) writes it. `TensorRTExporter.build_engine` on an `.onnx` file has no graph to describe and warns with `TensorRTConfig(metadata=True)` that the setting has no effect there. If the file can't be written, `export()` raises `OSError` after the engine is built, and the message says so.
 
 The engine and its description file are still two files, replaced one after the other. A program that reads them while an export is running, or after two exports of the same name ran at the same time, can find an engine next to the description file of another build. That is what `engine` is for: compare its `sha256` with the bytes you load, as the example above does, before you trust the rest.
 
@@ -371,8 +383,8 @@ Use this only to convert an **already-exported** `.onnx` file without re-running
 from rfdetr.export._tensorrt.exporter import TensorRTConfig, TensorRTExporter
 
 exporter = TensorRTExporter(TensorRTConfig(fp16=True))
-engine_path = exporter.build_engine("output/inference_model.onnx")
-# -> "output/inference_model_fp16.trt"
+engine_path = exporter.build_engine("output/rfdetr-medium.onnx")
+# -> "output/rfdetr-medium_fp16.trt"
 ```
 
 `TensorRTExporter.build_engine` builds the engine in-process via the TensorRT Python API (no `trtexec` subprocess) and returns the path to the generated `.trt` engine file. Precision and progress logging come from the `TensorRTConfig` the exporter is constructed with — pass `TensorRTConfig(output_name="my-engine")` to write `output/my-engine.trt` verbatim instead. `TensorRTConfig(timing_cache="output/rfdetr.cache")` reuses a timing cache here too; see [Reuse the Timing Cache](#reuse-the-timing-cache).
@@ -381,7 +393,7 @@ An `.onnx` file exported with `dynamic_batch=True` needs `dynamic_batch=True` he
 
 ```python
 exporter = TensorRTExporter(TensorRTConfig(fp16=True, dynamic_batch=True, max_batch_size=16, opt_batch_size=4))
-engine_path = exporter.build_engine("output/inference_model.onnx")
+engine_path = exporter.build_engine("output/rfdetr-medium.onnx")
 ```
 
 The portability options work here too, as `TensorRTConfig(hardware_compatibility="ampere_plus")` and `TensorRTConfig(version_compatible=True)`; see [Portable Engines](#portable-engines).

@@ -29,6 +29,7 @@ from pytest_mock import MockerFixture
 from torch import nn
 
 from rfdetr.models.transformer import Transformer
+from rfdetr.utilities.compiler import torchscript_trace
 from tests._markers import _requires_onnx, _requires_onnx_and_onnxruntime
 
 if TYPE_CHECKING:
@@ -47,7 +48,7 @@ assert hasattr(torch, "_shape_as_tensor"), (
     "Transformer.forward() for the new PyTorch API."
 )
 
-# dynamo kwarg was added in PyTorch 2.1; our minimum is >=2.2.0, so it is always present.
+# dynamo kwarg was added in PyTorch 2.1; our minimum is >=2.5.0, so it is always present.
 # Check via inspect so that a future signature removal surfaces here rather than as a
 # confusing TypeError inside torch.onnx.export.
 _DYNAMO_KWARG: dict[str, bool] = (
@@ -489,5 +490,5 @@ def test_spatial_shapes_compile_guard_is_false_under_torchscript_trace() -> None
             return x + 1
 
     probe = _Probe().eval()
-    torch.jit.trace(probe, (torch.randn(1, 3, 4, 4),), check_trace=False)
+    torchscript_trace(probe, (torch.randn(1, 3, 4, 4),), check_trace=False)
     assert seen and not any(seen), "torch.compiler.is_compiling() was true during torch.jit.trace"

@@ -18,10 +18,9 @@ views and ``zoom`` scaled views.
 
 from __future__ import annotations
 
-import copy
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -32,16 +31,30 @@ from torchvision.transforms.functional import resize
 if TYPE_CHECKING:
     from supervision import Detections
 
-# Two detections of different passes are the same object when they share a class and overlap by more than this.
+# A detection joins a group of its class when it overlaps the group's running mean box with IoU above this
+# (see ``fuse_views``).
 _SAME_OBJECT_IOU = 0.6
 
-# Range of ``TTAConfig.zoom``. The cookbook measured scales from 0.85 to 1.5; the lower bound leaves some room below.
-ZOOM_MIN = 0.75
-ZOOM_MAX = 1.5
+# TODO: remove this workaround once ``supervision`` ends the effect of ``class_id`` on the fused dtype. What: drop the
+#  cast of the ids to this dtype and back, the range check, this constant and the ``Raises`` section of ``fuse_views``,
+#  pass the opt-in argument ``Detections.fuse`` gains in ``supervision`` 0.35 (planned, name not final), raise the
+#  ``supervision`` floor in ``pyproject.toml`` to that release and drop ``test_class_id_beyond_int16_is_rejected``.
+#  Without the opt-in, wait for ``supervision`` 0.37.0, where the effect ends by default. Check the released
+#  ``Detections.fuse`` first: ``int64`` ids must give ``float32`` boxes and scores for ``float32`` views.
+#: Dtype of the class ids while ``fuse_views`` fuses, and the range of ids it accepts (see ``fuse_views``).
+_FUSION_CLASS_ID_DTYPE = np.int16
 
-# The zoom views of ``TTAConfig()``: the plain image plus these three scales, four views. On COCO val2017 this recipe
-# added 2.0 to 4.0 box AP on Nano, Small and Large, at 3 to 4 times the latency of one plain call.
-DEFAULT_ZOOM = (0.85, 1.25, 1.5)
+# Range of ``TTAConfig.zoom``. The ablation measured scales from 0.75 to 2.0 on Medium; the lower bound leaves some
+# room below. Box AP was still rising at 1.5, the earlier upper bound, so the bound is 2.0.
+ZOOM_MIN = 0.75
+ZOOM_MAX = 2.0
+
+# The zoom views of ``TTAConfig()``: the plain image plus these two scales, three views. On 2500 COCO val2017 images
+# RF-DETR Medium gained 3.75 box AP over the plain prediction with them, against 2.72 for the earlier recipe
+# (0.85, 1.25, 1.5) and 3.68 for (1.25, 1.5, 1.75). On an L4 it also beat that recipe on Nano, Small, Medium and Large.
+# Larger zooms run on larger canvases, so a call takes 1.3 to 1.6 times as long as the four-view recipe it replaces,
+# except Nano at one image, where the two are equal.
+DEFAULT_ZOOM = (1.5, 2.0)
 
 
 def validate_shift(shift: object, patch_size: int) -> int:
@@ -92,7 +105,7 @@ class TTAConfig:
     """The test-time augmentation views of one ``RFDETRInference.predict`` call.
 
     Passing ``tta`` at all is the opt-in; ``tta=None`` is the plain prediction. ``TTAConfig()`` is the recommended
-    recipe, the native-scale view plus three zoomed copies (``DEFAULT_ZOOM``), four views. With no explicit zoom
+    recipe, the native-scale view plus two zoomed copies (``DEFAULT_ZOOM``), three views. With no explicit zoom
     scales, ``shift > 1`` suppresses the default zooms, so ``TTAConfig(shift=4)`` is four views.
     ``TTAConfig(zoom=())`` with the default shift runs one plain prediction. Every view
     costs one forward pass over a canvas at least as large as the image, so the cost grows with the number of views
@@ -110,7 +123,7 @@ class TTAConfig:
 
     Examples:
         >>> TTAConfig()
-        TTAConfig(shift=1, zoom=(0.85, 1.25, 1.5))
+        TTAConfig(shift=1, zoom=(1.5, 2.0))
         >>> TTAConfig(shift=4)
         TTAConfig(shift=4, zoom=())
         >>> TTAConfig(shift=2, zoom=[1.25])
@@ -158,7 +171,7 @@ def view_count(config: TTAConfig) -> int:
 
     Examples:
         >>> view_count(TTAConfig())
-        4
+        3
         >>> view_count(TTAConfig(zoom=()))
         1
         >>> view_count(TTAConfig(shift=4))
@@ -364,139 +377,70 @@ def map_to_image(
     return mapped
 
 
-def _group_score(confidence: np.ndarray[Any, Any], members: list[int], num_passes: int) -> float:
-    """Return a group's fused score: the sum of its members' scores over the number of passes.
+def fuse_views(
+    passes: list[Detections], can_seed: np.ndarray[Any, Any] | None = None, *, with_groups: bool = True
+) -> tuple[Detections, list[list[int]]]:
+    """Fuse the detections of several views of the same image with Weighted Box Fusion.
 
-    A pass with no member in the group adds 0, so the score is the mean over all passes.
+    Detections of different views that share a class and overlap the group's running mean box with IoU above 0.6 become
+    one detection, which takes at most one detection per view. Its score is the sum of its members' scores divided by
+    the number of views, so a view that missed the object counts as a score of 0. Its box is the mean box, and its class
+    and ``data`` fields come from its highest-scoring member. Masks are not fused here: :func:`vote_masks` fuses them
+    from the mask logits, for the groups the caller keeps.
 
-    Args:
-        confidence: Float64 scores of every detection, in merged order.
-        members: The group's rows.
-        num_passes: Number of passes.
-
-    Returns:
-        The fused score.
-
-    Examples:
-        >>> _group_score(np.array([0.9, 0.2, 0.7]), [0, 1], num_passes=2)
-        0.55
-    """
-    return float(confidence[members].sum() / num_passes)
-
-
-def group_passes(passes: list[Detections], can_seed: np.ndarray[Any, Any] | None = None) -> list[list[int]]:
-    """Group the detections of several shifted passes over the same image that are the same object.
-
-    Rows are numbered as in ``Detections.merge(passes)``: the rows of every pass, one pass after another. Detections are
-    visited highest score first, ties in row order. Each unused detection that may seed starts a group, which then takes
-    at most one unused detection from every other pass: its highest-scoring one of the same class with box IoU above
-    0.6, the lower row on a tie.
-
-    A group never scores more than its seed, because every member scored at most the seed's score when the seed was
-    visited. A caller that keeps only groups scoring above a per-class threshold can therefore let only the rows above
-    their class's threshold seed: each such row of a class is visited before every row of that class it leaves out, and
-    a group takes only rows of its seed's class, so every group that can be kept comes out the same.
+    Detections are visited highest score first. One that may not seed joins a group as above, or is left out, so a
+    caller that keeps only groups scoring above a per-class threshold lets only the rows above their class's threshold
+    seed: no group scores more than its seed, and the many low-score rows start none.
 
     Args:
-        passes: One ``Detections`` per pass, each with ``confidence`` and ``class_id``.
+        passes: One ``Detections`` per view, at least one, each with ``confidence`` and ``class_id``.
         can_seed: Per merged row, whether it may start a group. ``None`` lets every row start one.
+        with_groups: Whether to list the rows behind each detection. A caller that reads no groups passes ``False``,
+            which saves the time of building the lists and returns an empty list.
 
     Returns:
-        Each group's rows, its seed first and then its other members in pass order. Groups are sorted by fused score
-        (the sum of the members' scores divided by the number of passes), highest first, ties in seed order.
+        The fused detections and their groups. There is one detection per group, sorted by fused score, highest first;
+        boxes and scores keep the dtypes of the first view. Each group lists the rows behind the detection at the same
+        position, the highest-scoring member first, numbered as in ``Detections.merge(passes)``; a row left out is in no
+        group. When every view is empty, so are the detections, which keep the ``data`` keys and dtypes the views
+        share, and there is no group. Class ids keep the dtype of the first view.
+
+    Raises:
+        ValueError: If a class id does not fit ``int16``, the dtype the ids take while the views are fused.
 
     Examples:
         >>> import supervision as sv
         >>> a = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], np.float32), confidence=np.array([0.9], np.float32),
         ...                   class_id=np.array([0]))
         >>> b = sv.Detections(xyxy=np.array([[1, 1, 11, 11], [50, 50, 60, 60]], np.float32),
-        ...                   confidence=np.array([0.2, 0.6], np.float32), class_id=np.array([0, 0]))
-        >>> group_passes([a, b])
-        [[0, 1], [2]]
-        >>> group_passes([a, b], can_seed=np.array([True, False, False]))
+        ...                   confidence=np.array([0.5, 0.6], np.float32), class_id=np.array([0, 0]))
+        >>> fused, groups = fuse_views([a, b])
+        >>> fused.xyxy.tolist()[0], [round(float(c), 2) for c in fused.confidence], groups
+        ([0.5, 0.5, 10.5, 10.5], [0.7, 0.3], [[0, 1], [2]])
+        >>> fuse_views([a, b], can_seed=np.array([True, False, False]))[1]
         [[0, 1]]
-    """
-    from supervision import box_iou_batch
-
-    source = np.repeat(np.arange(len(passes)), [len(p) for p in passes])
-    xyxy = np.concatenate([p.xyxy for p in passes])
-    confidence = np.concatenate([np.asarray(p.confidence, dtype=np.float64) for p in passes])
-    class_id = np.concatenate([np.asarray(p.class_id) for p in passes])
-    seeds = np.ones(len(source), dtype=bool) if can_seed is None else np.asarray(can_seed, dtype=bool)
-    used = np.zeros(len(source), dtype=bool)
-    groups: list[list[int]] = []
-    scores: list[float] = []
-    for i in np.argsort(-confidence, kind="stable"):
-        if used[i] or not seeds[i]:
-            continue
-        used[i] = True
-        members = [int(i)]
-        # One seed's IoU row at a time: every pass keeps hundreds of low-score rows, too many for a full IoU matrix.
-        candidates = np.flatnonzero(~used & (class_id == class_id[i]) & (source != source[i]))
-        candidates = candidates[box_iou_batch(xyxy[i : i + 1], xyxy[candidates])[0] > _SAME_OBJECT_IOU]
-        if candidates.size:
-            # The highest score, not the highest IoU: DETR often puts a near-copy of a box on a low-score query. Sorted
-            # by pass, then score, highest first, then row, the first candidate of each pass is the one it contributes.
-            candidates = candidates[np.lexsort((candidates, -confidence[candidates], source[candidates]))]
-            _, first = np.unique(source[candidates], return_index=True)
-            picked = candidates[first]
-            used[picked] = True
-            members.extend(int(j) for j in picked)
-        groups.append(members)
-        scores.append(_group_score(confidence, members, len(passes)))
-    return [groups[r] for r in np.argsort(-np.array(scores), kind="stable")]
-
-
-def fuse_passes(passes: list[Detections], groups: list[list[int]] | None = None) -> Detections:
-    """Average the detections of several shifted passes over the same image.
-
-    Each group of matching detections from :func:`group_passes` becomes one detection. Its score is the sum of its
-    members' scores divided by the number of passes, so a pass that missed the object counts as a score of 0 and a pass
-    that scored it low still counts at its own score. Its box is the mean box, and its class and other ``data`` fields
-    come from its seed, its highest-scoring detection. Masks are not fused here: :func:`vote_masks` fuses them from
-    the mask logits, for the groups the caller keeps.
-
-    Args:
-        passes: One ``Detections`` per pass, with the same ``data`` keys.
-        groups: Groups of merged rows from :func:`group_passes`, seed first. ``None`` groups every detection.
-
-    Returns:
-        One detection per group, in the order of ``groups``: by default sorted by score, highest first. When every pass
-        is empty, a copy of the first pass, which keeps the passes' ``data`` keys and dtypes.
-
-    Examples:
-        >>> import supervision as sv
-        >>> a = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], np.float32), confidence=np.array([0.9], np.float32),
-        ...                   class_id=np.array([0]))
-        >>> b = sv.Detections(xyxy=np.array([[1, 1, 11, 11]], np.float32), confidence=np.array([0.5], np.float32),
-        ...                   class_id=np.array([0]))
-        >>> fused = fuse_passes([a, b])
-        >>> fused.xyxy.tolist(), [round(float(c), 2) for c in fused.confidence]
-        ([[0.5, 0.5, 10.5, 10.5]], [0.7])
     """
     from supervision import Detections
 
-    if passes and all(len(detections) == 0 for detections in passes):
-        # Detections.merge of empty inputs returns Detections.empty(), which drops the passes' data keys and dtypes.
-        return copy.deepcopy(passes[0])
-    groups = group_passes(passes) if groups is None else groups
-    merged = Detections.merge(passes)
-    confidence = np.asarray(merged.confidence, dtype=np.float64)
-    seeds = [members[0] for members in groups]
-    boxes = [merged.xyxy[members].mean(axis=0) for members in groups]
-    return Detections(
-        xyxy=np.array(boxes, dtype=merged.xyxy.dtype).reshape(-1, 4),
-        confidence=np.array(
-            [_group_score(confidence, members, len(passes)) for members in groups],
-            dtype=np.asarray(merged.confidence).dtype,
-        ),
-        class_id=np.asarray(merged.class_id)[seeds],
-        data={
-            key: value[seeds] if isinstance(value, np.ndarray) else [value[i] for i in seeds]
-            for key, value in merged.data.items()
-        },
-        metadata=dict(merged.metadata),
+    # Until supervision 0.37.0, class ids wider than int16 widen the fused float32 boxes and scores to float64, with a
+    # warning; the per-class thresholds are float32, so the scores compared against them must stay float32. Narrowing
+    # the ids avoids both, and later releases ignore the dtype of the ids. See the TODO at ``_FUSION_CLASS_ID_DTYPE``
+    # for when this goes.
+    limits = np.iinfo(_FUSION_CLASS_ID_DTYPE)
+    for detections in passes:
+        ids = np.asarray(detections.class_id)
+        if ids.size and (ids.min() < limits.min or ids.max() > limits.max):
+            raise ValueError(f"class_id must be within [{limits.min}, {limits.max}] to be fused, got {ids}")
+    views = [
+        replace(detections, class_id=np.asarray(detections.class_id).astype(_FUSION_CLASS_ID_DTYPE))
+        for detections in passes
+    ]
+    result = Detections.fuse(
+        *views, threshold=_SAME_OBJECT_IOU, box_weights="uniform", can_seed=can_seed, return_groups=with_groups
     )
+    fused, groups = result if isinstance(result, tuple) else (result, [])
+    fused.class_id = np.asarray(fused.class_id).astype(np.asarray(passes[0].class_id).dtype)
+    return fused, groups
 
 
 def vote_masks(
