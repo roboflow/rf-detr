@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-18T20:15:32">
+  <meta property="article:modified_time" content="2026-12-22T13:57:31">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-18T20:15:32",
+    "dateModified": "2026-12-22T13:57:31",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3568,7 +3568,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>If both are set, <code>RF_HOME</code> wins, and both take precedence over <code>XDG_CACHE_HOME</code> and the legacy directory. This only affects where <strong>bare-filename</strong> weights are cached; an explicit path in <code>pretrain_weights=</code> is always honored as given.</p>
 <p>Published checkpoints download from <code>https://repo.roboflow.com/rfdetr</code>. On a network that only allows listed hosts, allow <code>repo.roboflow.com</code>, or copy the files into the cache directory ahead of time: a cached file whose MD5 matches is never downloaded again.</p>
 <h2 id="what-input-resolutions-are-allowed">What input resolutions are allowed?<a class="headerlink" href="#what-input-resolutions-are-allowed" title="Permanent link">&para;</a></h2>
-<p><code>resolution</code> must be a positive integer divisible by <code>patch_size × num_windows</code> for the selected variant (for example, Nano to Large detection checkpoints use a block size of 32). A non-divisible value raises <code>ValueError</code> indicating the required divisor. An integer gives a square input, and each variant ships a sensible default resolution. For a non-square input, pass a <code>(height, width)</code> pair whose sides are both divisible by the block size, such as <code>resolution=(384, 672)</code>; see <a href="../learn/train/training-parameters/#non-square-resolution">Non-square resolution</a>.</p>
+<p><code>resolution</code> is a positive integer, or a <code>(height, width)</code> pair of positive integers, divisible by <code>patch_size × num_windows</code> for the selected variant (for example, Nano to Large detection checkpoints use a block size of 32). A non-divisible value raises <code>ValueError</code> indicating the required divisor. An integer gives a square input, and each variant ships a sensible default resolution. For a non-square input, pass a <code>(height, width)</code> pair whose sides are both divisible by the block size, such as <code>resolution=(384, 672)</code>. The Plus models (Atto, Femto, Pico, XLarge, and 2XLarge) accept only an integer for now; see <a href="../learn/train/training-parameters/#non-square-resolution">Non-square resolution</a>.</p>
 <h2 id="does-my-effective-batch-size-have-to-be-16">Does my effective batch size have to be 16?<a class="headerlink" href="#does-my-effective-batch-size-have-to-be-16" title="Permanent link">&para;</a></h2>
 <p>No. 16 is a reasonable nominal target, not a requirement. The nominal effective batch is <code>batch_size × grad_accum_steps × num_gpus</code>.</p>
 <p>Note that the defaults no longer produce 16: <code>grad_accum_steps</code> defaults to <code>1</code> (it was <code>4</code> in earlier versions), so <code>batch_size=4</code> alone gives a nominal effective batch of 4. If you were relying on the old defaults and want the previous behavior, set <code>grad_accum_steps=4</code> explicitly.</p>
@@ -3616,7 +3616,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 18, 2026 20:15:32 UTC">2026-12-18 20:15:32</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 13:57:31 UTC">2026-12-22 13:57:31</span>
   </span>
 
     

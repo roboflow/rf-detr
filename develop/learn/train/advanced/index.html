@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-21T17:30:13">
+  <meta property="article:modified_time" content="2026-12-22T13:57:31">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-21T17:30:13",
+    "dateModified": "2026-12-22T13:57:31",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4822,7 +4822,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-26-3"><a id="__codelineno-26-3" name="__codelineno-26-3" href="#__codelineno-26-3"></a><span class="n">model</span> <span class="o">=</span> <span class="n">RFDETRSmall</span><span class="p">(</span><span class="n">full_step_cuda_graph</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </span><span id="__span-26-4"><a id="__codelineno-26-4" name="__codelineno-26-4" href="#__codelineno-26-4"></a><span class="n">model</span><span class="o">.</span><span class="n">train</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"./coco"</span><span class="p">,</span> <span class="n">multi_scale</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">grad_accum_steps</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">devices</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
 </span></code></pre></div>
-<p>Use a Linux NVIDIA GPU with compute capability 7.0 or higher, CUDA-enabled PyTorch and Triton. The input grid must match the native positional embedding table. Choose the built-in AdamW, a managed step or cosine LR schedule, and FP32 or native mixed precision. With EMA, choose the standard callback and update every optimizer step. Detection runs with gradient accumulation, distributed strategies, scheduled dropout or drop path, training-set AP, criterion or matcher forward hooks, custom gradient callbacks, or <code>pad_targets_to</code> follow the ordinary training path. BF16 capture requires PyTorch 2.5 or newer to preserve eager rounding in the Hungarian costs. Deterministic algorithms require PyTorch 2.9 or newer for capture. A crop or custom loader that supplies a different spatial grid switches the remainder of the fit to ordinary training before that batch is processed. The first batch for a new batch size or target capacity is an ordinary warm-up update. The next batch records and replays its graph. The target buffer grows for unusually crowded images and retains every annotation. Capture storage is released when the fit ends. A CUDA error during graph recording requires restarting the process.</p>
+<p>Use a Linux NVIDIA GPU with compute capability 7.0 or higher, CUDA-enabled PyTorch and Triton. Capture needs a square input: use an integer <code>resolution</code> with the default <code>square_resize_div_64=True</code>; a <code>(height, width)</code> resolution or <code>square_resize_div_64=False</code> keeps the run on the ordinary path. The input grid must match the native positional embedding table. Choose the built-in AdamW, a managed step or cosine LR schedule, and FP32 or native mixed precision. With EMA, choose the standard callback and update every optimizer step. Detection runs with gradient accumulation, distributed strategies, scheduled dropout or drop path, training-set AP, criterion or matcher forward hooks, custom gradient callbacks, or <code>pad_targets_to</code> follow the ordinary training path. BF16 capture requires PyTorch 2.5 or newer to preserve eager rounding in the Hungarian costs. Deterministic algorithms require PyTorch 2.9 or newer for capture. A crop or custom loader that supplies a different spatial grid, a gradient-accumulation schedule that raises accumulation, a criterion, matcher or optimizer hook registered after training starts, or targets that carry a <code>valid</code> padding mask switch the remainder of the fit to ordinary training before that batch is processed. The first batch for a new batch size or target capacity is an ordinary warm-up update. The next batch records and replays its graph. The target buffer grows for unusually crowded images and retains every annotation. Capture storage is released when the fit ends. A CUDA error during graph recording requires restarting the process. Non-finite matching costs are replaced as in ordinary training, but without the warning ordinary training logs.</p>
 <p>Keep <code>multi_scale=False</code> as in the example: it defaults to <code>"per-batch"</code>, which never captures. <code>cuda_graphs=True</code>, <code>gradient_checkpointing=True</code>, <code>fused_optimizer=False</code>, gradient clipping by value and optimizer step hooks (on the optimizer or global) also keep a run on the ordinary path. When capture is declined at the start of training, a warning that begins with <code>Full-step CUDA capture disabled:</code> gives the reason.</p>
 <h2 id="memory-optimization">Memory Optimization<a class="headerlink" href="#memory-optimization" title="Permanent link">&para;</a></h2>
 <h3 id="gradient-checkpointing">Gradient Checkpointing<a class="headerlink" href="#gradient-checkpointing" title="Permanent link">&para;</a></h3>
@@ -4960,7 +4960,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 21, 2026 17:30:13 UTC">2026-12-21 17:30:13</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 13:57:31 UTC">2026-12-22 13:57:31</span>
   </span>
 
     
