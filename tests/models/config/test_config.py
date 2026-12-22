@@ -1104,6 +1104,13 @@ class TestNonSquareResolution:
         with pytest.raises(ValidationError, match=message):
             RFDETRNanoConfig(resolution=resolution, pretrain_weights=None)
 
+    @pytest.mark.parametrize("field", ["patch_size", "num_windows"])
+    @pytest.mark.parametrize("resolution", [384, (384, 672)])
+    def test_zero_block_dimension_is_rejected(self, field: str, resolution: int | tuple[int, int]) -> None:
+        """A zero patch size or window count raises a validation error naming it, not ``ZeroDivisionError``."""
+        with pytest.raises(ValidationError, match=f"{field} must be a positive integer"):
+            RFDETRNanoConfig(resolution=resolution, pretrain_weights=None, **{field: 0})
+
     def test_resolution_with_three_sides_is_rejected(self) -> None:
         """A resolution is one side length or exactly two."""
         with pytest.raises(ValidationError):

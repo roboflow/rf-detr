@@ -86,7 +86,7 @@ Published checkpoints download from `https://repo.roboflow.com/rfdetr`. On a net
 
 ## What input resolutions are allowed?
 
-`resolution` must be a positive integer divisible by `patch_size × num_windows` for the selected variant (for example, Nano to Large detection checkpoints use a block size of 32). A non-divisible value raises `ValueError` indicating the required divisor. An integer gives a square input, and each variant ships a sensible default resolution. For a non-square input, pass a `(height, width)` pair whose sides are both divisible by the block size, such as `resolution=(384, 672)`; see [Non-square resolution](learn/train/training-parameters.md#non-square-resolution).
+`resolution` is a positive integer, or a `(height, width)` pair of positive integers, divisible by `patch_size × num_windows` for the selected variant (for example, Nano to Large detection checkpoints use a block size of 32). A non-divisible value raises `ValueError` indicating the required divisor. An integer gives a square input, and each variant ships a sensible default resolution. For a non-square input, pass a `(height, width)` pair whose sides are both divisible by the block size, such as `resolution=(384, 672)`. The Plus models (Atto, Femto, Pico, XLarge, and 2XLarge) accept only an integer for now; see [Non-square resolution](learn/train/training-parameters.md#non-square-resolution).
 
 ## Does my effective batch size have to be 16?
 

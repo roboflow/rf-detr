@@ -31,6 +31,7 @@ from rfdetr.datasets.webdataset.index import (
     CategoryIdPolicy,
     ShardIndex,
     WebDatasetSplitUnavailableError,
+    _sample_key,
     _shard_name,
     _validate_split_name,
     index_name,
@@ -175,7 +176,7 @@ def _published_shard_names(destination: Path, split: str) -> set[str]:
         return set(read_shard_index(destination, split).shards)
     except WebDatasetSplitUnavailableError:
         return set()
-    except (ValueError, KeyError) as error:
+    except (OSError, ValueError, KeyError) as error:
         logger.warning(
             "Cannot read the previous shard index %s (%s); any shards only it names are left on disk.",
             destination / index_name(split),
@@ -321,7 +322,7 @@ def pack_coco_to_shards(
                 shard_bytes = 0
                 shard_samples = 0
 
-            key = f"{position:08d}"
+            key = _sample_key(position)
             if shard_samples % SEEK_STRIDE == 0:
                 # The writer's own position, so the seek point is exactly where this sample's header bytes went.
                 shard_seek_offsets[-1].append(tar.offset)

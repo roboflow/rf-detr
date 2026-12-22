@@ -57,7 +57,7 @@ To run the same fine-tuned checkpoint locally, load it with `RFDETRInference`:
 ```python
 from rfdetr import RFDETRInference
 
-predictor = RFDETRInference("<path/to/checkpoint.pth>")
+predictor = RFDETRInference("<path/to/checkpoint_best_total.pth>")
 detections = predictor.predict("https://media.roboflow.com/dog.jpeg", threshold=0.5)
 ```
 

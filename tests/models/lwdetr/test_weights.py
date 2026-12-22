@@ -1833,6 +1833,16 @@ class TestRecordedPeGrid:
             pytest.param({}, None, id="no-metadata"),
             pytest.param({"model_config": {"positional_encoding_size": 4}}, None, id="contradicts-token-count"),
             pytest.param({"model_config": {"positional_encoding_size": "(2, 6)"}}, None, id="not-a-size"),
+            pytest.param(
+                {"model_config": {"positional_encoding_size": 4}, "args": {"positional_encoding_size": (2, 6)}},
+                (2, 6),
+                id="args-after-contradicting-model-config",
+            ),
+            pytest.param(
+                {"model_config": {"positional_encoding_size": "(2, 6)"}, "args": {"positional_encoding_size": (2, 6)}},
+                (2, 6),
+                id="args-after-unreadable-model-config",
+            ),
         ],
     )
     def test_reads_the_grid_the_weights_agree_with(
@@ -1847,15 +1857,20 @@ class TestLoadPretrainWeightsNonSquareGrid(_PatchWeightsIO):
 
     @staticmethod
     def _load(monkeypatch, resolution: tuple[int, int], grid: tuple[int, int], **metadata: Any) -> torch.Tensor:
-        """Load a checkpoint whose position embeddings lie on ``grid`` into a Nano config at ``resolution``."""
+        """Load a checkpoint whose position embeddings lie on ``grid`` into a Nano config at ``resolution``.
+
+        Returns the position embeddings handed to the model's ``load_state_dict``.
+        """
         state = _pe_state(grid)
         state["class_embed.bias"] = torch.zeros(91)
         _serve_checkpoint(monkeypatch, {"model": state, **metadata})
         model_config = RFDETRNanoConfig(pretrain_weights="/fake/weights.pth", device="cpu", resolution=resolution)
+        nn_model = _fake_nn_model()
 
-        load_pretrain_weights(_fake_nn_model(), model_config)
+        load_pretrain_weights(nn_model, model_config)
 
-        return state[_PE_KEY]
+        nn_model.load_state_dict.assert_called_once()
+        return nn_model.load_state_dict.call_args.args[0][_PE_KEY]
 
     def test_square_checkpoint_loads_into_a_non_square_model(self, monkeypatch) -> None:
         """A 24x24 checkpoint is resized to the 20x28 grid of a 320x448 model."""
@@ -1875,14 +1890,14 @@ class TestLoadPretrainWeightsNonSquareGrid(_PatchWeightsIO):
 
     def test_warns_when_only_the_token_count_matches(self, monkeypatch) -> None:
         """Reading an unrecorded grid as square is reported when the model's grid has the same token count."""
-        with pytest.warns(UserWarning, match="24x24 source grid.*18x32 target grid.*Pass source_pe_size"):
+        with pytest.warns(UserWarning, match="24x24 source grid.*18x32 target grid.*records its grid"):
             self._load(monkeypatch, (288, 512), (24, 24))
 
     def test_warns_when_assuming_the_transposed_target_grid(self, monkeypatch) -> None:
         """An unrecorded 20x28 checkpoint is assumed to have the target's 28x20 grid."""
         original = _pe_state((20, 28))[_PE_KEY]
 
-        with pytest.warns(UserWarning, match="28x20 source grid.*28x20 target grid.*Pass source_pe_size"):
+        with pytest.warns(UserWarning, match="28x20 source grid.*28x20 target grid.*records its grid"):
             loaded = self._load(monkeypatch, (448, 320), (20, 28))
 
         assert torch.equal(loaded, original)
@@ -1891,7 +1906,7 @@ class TestLoadPretrainWeightsNonSquareGrid(_PatchWeightsIO):
         """An unrecorded 16x36 checkpoint is read as 24x24 before resizing to a 20x28 grid."""
         original = _pe_state((16, 36))[_PE_KEY]
 
-        with pytest.warns(UserWarning, match="24x24 source grid.*20x28 target grid.*Pass source_pe_size"):
+        with pytest.warns(UserWarning, match="24x24 source grid.*20x28 target grid.*records its grid"):
             loaded = self._load(monkeypatch, (320, 448), (16, 36))
 
         torch.testing.assert_close(loaded, _resized(original, (24, 24), (20, 28)))

@@ -9,15 +9,27 @@
 # ------------------------------------------------------------------------
 """Post-processing module for converting model outputs to COCO API format."""
 
+from collections.abc import Callable
+from typing import NamedTuple
+
 import torch
 import torch.nn.functional as F  # noqa: N812
 from torch import nn
 
 from rfdetr.utilities import box_ops
+from rfdetr.utilities.tensors import NestedTensor, _bilinear_grid_sample
 
 # Number of masks upsampled per interpolation call. Bounds peak memory when many masks are
 # resized to full image resolution (e.g. K=300 at 1080p would otherwise allocate gigabytes).
 _MASK_CHUNK = 32
+
+
+class _EvalMaskGeometry(NamedTuple):
+    """Keep content bounds and the optional native output grid tied to the input canvas."""
+
+    canvas_size: tuple[int, int]
+    content_sizes: list[tuple[int, int]]
+    native_grid: tuple[int, int] | None
 
 
 class PostProcess(nn.Module):
@@ -271,6 +283,7 @@ class PostProcess(nn.Module):
         upsample_masks_to_image_size: bool = True,
         *,
         score_threshold: float | None = None,
+        mask_geometry: _EvalMaskGeometry | None = None,
     ) -> list[dict[str, torch.Tensor]]:
         """Attach segmentation masks for selected detections.
 
@@ -295,6 +308,7 @@ class PostProcess(nn.Module):
                 below it are dropped before the gather, so no mask the caller discards is ever gathered, resized or
                 thresholded. Applies to both ``upsample_masks_to_image_size`` branches. ``None`` (the default) keeps
                 every selected detection.
+            mask_geometry: Content extents for segmentation evaluation of a spatially padded batch.
 
         Returns:
             One result dict per image containing scores, labels, boxes, query indices, and boolean masks —
@@ -317,7 +331,21 @@ class PostProcess(nn.Module):
             res_i = {"scores": scores_i, "labels": labels_i, "boxes": boxes_i, "query_indices": k_idx}
             # `index_select` picks whole mask planes without materialising the [K, Hm, Wm] int64
             # index tensor a `gather` needs (84 MiB at K=300, 192x192 masks).
-            masks_i = out_masks[i].index_select(0, k_idx)  # [K, Hm, Wm]
+            head_masks = out_masks[i]
+            content_scale = None
+            if mask_geometry is not None:
+                canvas_height, canvas_width = mask_geometry.canvas_size
+                content_height, content_width = mask_geometry.content_sizes[i]
+                head_height, head_width = head_masks.shape[-2:]
+                extent_y = content_height * head_height
+                extent_x = content_width * head_width
+                # Keep cells centered inside content, or the first overlapping cell at very coarse resolution.
+                rows = max(1, (extent_y + (canvas_height - 1) // 2) // canvas_height)
+                cols = max(1, (extent_x + (canvas_width - 1) // 2) // canvas_width)
+                head_masks = head_masks[:, :rows, :cols]
+                if extent_y != rows * canvas_height or extent_x != cols * canvas_width:
+                    content_scale = (extent_y / (rows * canvas_height), extent_x / (cols * canvas_width))
+            masks_i = head_masks.index_select(0, k_idx)  # [K, Hm, Wm]
             if not upsample_masks_to_image_size:
                 res_i["masks"] = (masks_i > 0.0).unsqueeze(1)  # [K,1,Hm,Wm] bool, native resolution
                 results.append(res_i)
@@ -333,6 +361,23 @@ class PostProcess(nn.Module):
             )
             if masks_i.shape[0] == 0:
                 masks_i = masks_i.new_empty((0, 1, int(h), int(w)), dtype=torch.bool)
+            elif content_scale is not None:
+                # Use exact image extents before thresholding, and clamp to retained cells so padding cannot bleed in.
+                grid_dtype = torch.float64 if masks_i.dtype == torch.float64 else torch.float32
+                grid_y = (torch.arange(h, device=masks_i.device, dtype=grid_dtype) + 0.5) * (
+                    2 * content_scale[0] / h
+                ) - 1
+                grid_x = (torch.arange(w, device=masks_i.device, dtype=grid_dtype) + 0.5) * (
+                    2 * content_scale[1] / w
+                ) - 1
+                pixel_y, pixel_x = torch.meshgrid(grid_y, grid_x, indexing="ij")
+                grid = torch.stack((pixel_x, pixel_y), dim=-1).unsqueeze(0)
+                masks_resized = masks_i.new_empty((masks_i.shape[0], 1, int(h), int(w)), dtype=torch.bool)
+                for start in range(0, masks_i.shape[0], _MASK_CHUNK):
+                    chunk = masks_i[start : start + _MASK_CHUNK].to(grid_dtype).unsqueeze(0)
+                    sampled = _bilinear_grid_sample(chunk, grid, padding_mode="border")
+                    masks_resized[start : start + _MASK_CHUNK, 0] = sampled[0] > 0
+                masks_i = masks_resized
             elif not use_preallocated:
                 chunks = [
                     F.interpolate(
@@ -656,3 +701,45 @@ class PostProcess(nn.Module):
             {"scores": score, "labels": label, "boxes": box, "query_indices": query}
             for score, label, box, query in zip(scores, labels, boxes, query_indices)
         ]
+
+
+def _postprocess_eval_batch(
+    postprocess: Callable[[dict[str, torch.Tensor], torch.Tensor], list[dict[str, torch.Tensor]]],
+    outputs: dict[str, torch.Tensor],
+    orig_sizes: torch.Tensor,
+    samples: NestedTensor | torch.Tensor,
+) -> tuple[list[dict[str, torch.Tensor]], _EvalMaskGeometry | None]:
+    """Postprocess evaluation predictions in the unpadded image frame and return target crop sizes.
+
+    On padded segmentation batches, the head's mask grid spans the full canvas. Crop to the grid cells whose centers
+    fall inside each image before thresholding or upsampling. Boxes keep their original-size scaling.
+    """
+    masks = outputs.get("pred_masks")
+    if (
+        masks is None
+        or type(postprocess) is not PostProcess
+        or not isinstance(samples, NestedTensor)
+        or samples.mask is None
+        or samples.no_padding
+    ):
+        return postprocess(outputs, orig_sizes), None
+
+    padding = samples.mask
+    canvas_height, canvas_width = padding.shape[-2:]
+    # The collator puts rectangular content in the top-left corner. Read both extents in one host transfer.
+    sizes = [
+        (height, width)
+        for height, width in torch.stack(((~padding[:, :, 0]).sum(1), (~padding[:, 0, :]).sum(1)), dim=1).tolist()
+    ]
+    if all(size == (canvas_height, canvas_width) for size in sizes):
+        return postprocess(outputs, orig_sizes), None
+
+    upsample = postprocess.upsample_masks_to_image_size
+    mask_height, mask_width = masks.shape[-2:]
+    native_grid = None if upsample else (mask_height, mask_width)
+    geometry = _EvalMaskGeometry((canvas_height, canvas_width), sizes, native_grid)
+    scores, labels, boxes, queries = postprocess.select_queries(outputs, orig_sizes)
+    results = postprocess._postprocess_masks(
+        masks, scores, labels, boxes, queries, orig_sizes, upsample, mask_geometry=geometry
+    )
+    return results, geometry

@@ -301,8 +301,8 @@ _PYPROJECT_TEXT = Path(__file__).resolve().parents[2].joinpath("pyproject.toml")
 
 #: Probed packages that no pyproject extra declares: users or CI install them by hand, or (``huggingface_hub`` and
 #: ``safetensors``) they arrive through ``peft`` in the ``train`` and ``lora`` extras and gate the DINOv2 hub weight
-#: tests.
-_UNDECLARED_PACKAGES = frozenset({"pytorch_optimizer", "huggingface_hub", "safetensors"})
+#: tests. ``triton`` comes with the CUDA PyTorch wheels, so the capture tests gate on it undeclared.
+_UNDECLARED_PACKAGES = frozenset({"pytorch_optimizer", "huggingface_hub", "safetensors", "triton"})
 
 
 #: Probed import names whose distribution is spelled differently, so pyproject.toml declares the distribution.

@@ -338,7 +338,8 @@ def _trace_for_prediction(module: torch.nn.Module, example_input: torch.Tensor) 
         >>> traced(torch.ones(1, 3, 2, 2)).shape
         torch.Size([1, 3, 2, 2])
     """
-    return torchscript_trace(module, example_input)
+    # Tracing a module, not a plain function, gives a ScriptModule.
+    return cast("torch.jit.ScriptModule", torchscript_trace(module, example_input))
 
 
 #: Compiled variants per function that an inductor predictor build allows Dynamo to keep. Dynamo's default of 8 is
@@ -536,7 +537,10 @@ def _ensure_model_on_device(method: Callable[Concatenate[Any, _P], _R]) -> Calla
 
 
 def _restore_resolution_on_failure(method: _TrainMethod) -> _TrainMethod:
-    """Restore the detector's resolution metadata if training raises.
+    """Restore the detector's resolution metadata if training raises before the trained weights are adopted.
+
+    Once the trained weights replace ``self.model.model`` they lie on the new positional grid, so a later error keeps
+    the new resolution metadata that matches them.
 
     Args:
         method: Training method whose resolution changes are guarded.
@@ -554,10 +558,14 @@ def _restore_resolution_on_failure(method: _TrainMethod) -> _TrainMethod:
         model_resolution = getattr(model, "resolution", missing)
         args_resolution = getattr(model_args, "resolution", missing)
         args_pe = getattr(model_args, "positional_encoding_size", missing)
+        weights = getattr(model, "model", missing)
 
         try:
             method(self, **kwargs)
         except BaseException:
+            if model is not None and getattr(model, "model", missing) is not weights:
+                # The trained weights already replaced the live model: they lie on the new grid, so keep its metadata.
+                raise
             if model_config is not None and resolution is not missing:
                 model_config.resolution = resolution
             if model_config is not None and positional_encoding_size is not missing:

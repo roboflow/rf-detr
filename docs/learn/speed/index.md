@@ -4,7 +4,7 @@ description: How the RF-DETR latency tables were measured. End-to-end batch-1 ti
 
 # RF-DETR Speed / Latency
 
-How fast RF-DETR runs on real hardware, for every pretrained detection, segmentation and keypoint size. The tables come from the [latency cookbook](../../../cookbooks/measure-latency/), one run per NVIDIA GPU and CPU host and three runs on Apple Silicon. Pick your hardware for the tables; this page states what is timed, how the tables mark ties, which number answers which question and what the numbers do not say about accuracy.
+How fast RF-DETR runs on real hardware, for every pretrained detection, segmentation and keypoint size. The tables come from the [latency cookbook](../../cookbooks/measure-latency/): one run per NVIDIA GPU with a second run of Atto, Femto and Pico, two sessions on the CPU host (Atto, Femto and Pico timed apart from the other sizes) and three runs on Apple Silicon. Pick your hardware for the tables; this page states what is timed, how the tables mark ties, which number answers which question and what the numbers do not say about accuracy.
 
 ## NVIDIA GPUs
 
@@ -20,9 +20,9 @@ A Colab AMD EPYC 7B12 host, with PyTorch TorchScript, ONNX Runtime and OpenVINO.
 
 ## Reading the Tables
 
-- **Cells:** each cell is the median latency in milliseconds, with the 95th percentile of the same calls in brackets. Lower is better.
+- **Cells:** each cell is the median latency in milliseconds, with the 95th percentile of the same calls in brackets. Lower is better. On Apple Silicon each cell is the median of the three run medians, with the median of the three 95th percentiles.
 - **Bold:** the fastest median of each row and every median within 5% of it. On Apple Silicon, a configuration must stay within 5% of the fastest in each of the three runs.
-- **Ties:** several bold cells in a row are tied. A gap under 5% to the fastest configuration counts as noise, so these numbers cannot say which of the tied configurations is faster. Choose among them by accuracy and tooling. Each NVIDIA GPU and the CPU host were measured once, so their own run-to-run spread is not known. On the M4 Max it is often wider than 5%, see [Apple Silicon](apple-silicon.md#configurations-and-runs).
+- **Ties:** several bold cells in a row are tied. A gap under 5% to the fastest configuration counts as noise, so these numbers cannot say which of the tied configurations is faster. Choose among them by accuracy and tooling. Each NVIDIA GPU and each CPU session was measured once, so their own run-to-run spread is not known. On the M4 Max it is often wider than 5%, see [Apple Silicon](apple-silicon.md#configurations-and-runs).
 
 ## What Is Timed
 
@@ -34,7 +34,7 @@ The Apple Silicon and NVIDIA runs each used 500 distinct COCO val2017 images. Th
 
 RF-DETR latency appears in several places, and they are different measurements. Check hardware, precision, batch size and scope before you compare milliseconds across them.
 
-- **These pages:** end-to-end `RFDETRInference.predict` calls at batch 1 for every pretrained size, as the median of 500 images (200 on the CPU), with preprocessing and postprocessing included.
+- **These pages:** end-to-end `RFDETRInference.predict` calls at batch 1 for every pretrained size, as the median of 500 images (200 on the CPU), with preprocessing and postprocessing included. On Apple Silicon, the median of the three run medians.
 - **[Benchmarks page](../benchmarks.md):** the architecture headline, measured by SAB on an NVIDIA T4 with TensorRT 10.4 and CUDA 12.4 in FP16 at batch 1, with a 200 ms buffer between forward passes. It compares architectures and is a different harness from these pages.
 - **Export format pages:** per-format benchmarks from the export cookbooks, with their own warm-up, run counts and package versions, for example the [TensorRT](../../exports/tensorrt.md#latency-across-nvidia-gpus), [CoreML](../../exports/coreml.md#measured-latency-on-apple-silicon), [ONNX](../../exports/onnx.md#on-an-x86-cpu) and [OpenVINO](../../exports/openvino.md#measured-latency-on-an-x86-cpu) pages. Their value is the ratios within one machine.
 - **TensorRT INT8 results:** the INT8 figures in the [Results section of the TensorRT page](../../exports/tensorrt.md#results) are engine-only GPU time, a different scope again.
@@ -50,4 +50,4 @@ On the CPU, ONNX INT8 is among the fastest configurations for 10 of the 16 model
 
 ## Reproducing a Number
 
-The cookbook writes RF-DETR, RF-DETR Plus, PyTorch and selected runtime package versions into every result row. The cookbook installs the extras for its hardware: `plus,coreml`, `plus,tensorrt` or `plus,onnx,openvino` (CPU runs add `nncf` and `psutil`). To reproduce a number, pin the packages in the Package Versions table of the hardware page in a fresh environment and skip the notebook's upgrade cell after installing them. Use a distinct results path for each repetition so a matching row from an earlier run cannot skip timing.
+The cookbook writes RF-DETR, RF-DETR Plus, PyTorch and selected runtime package versions into every result row. The cookbook installs the extras for its hardware, plus `pandas`: `plus,coreml`, `plus,tensorrt` or `plus,onnx,openvino`. The CPU run also installs `nncf`, `psutil` and `rfdetr_plus[onnx]>=1.3,<2`. The tables include the Plus models Atto, Femto, Pico, XLarge and 2XLarge, which the notebook times only after you set `ACCEPT_PLATFORM_MODEL_LICENSE = True`, accepting the [PML 1.0](https://github.com/roboflow/rf-detr_plus/blob/main/LICENSE) terms. To reproduce a number, pin the packages in the Package Versions table of the hardware page in a fresh environment and skip the notebook's upgrade cell after installing them. Use a distinct results path for each repetition so a matching row from an earlier run cannot skip timing.

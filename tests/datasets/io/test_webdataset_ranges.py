@@ -139,6 +139,10 @@ def _valid_payload() -> dict[str, Any]:
         pytest.param({"samples_per_shard": [135]}, id="counts-for-fewer-shards"),
         pytest.param({"samples_per_shard": [135, 0]}, id="empty-shard"),
         pytest.param({"samples_per_shard": [130, 6]}, id="counts-disagree-with-total"),
+        pytest.param({"samples_per_shard": [130.5, 5]}, id="fractional-count"),
+        pytest.param({"samples_per_shard": [134, True]}, id="bool-count"),
+        pytest.param({"samples_per_shard": [130, None]}, id="null-count"),
+        pytest.param({"samples_per_shard": "130,5"}, id="counts-not-a-list"),
     ],
 )
 def test_malformed_index_metadata_is_rejected(changes: dict[str, Any]) -> None:
@@ -149,6 +153,14 @@ def test_malformed_index_metadata_is_rejected(changes: dict[str, Any]) -> None:
             del payload[key]
         else:
             payload[key] = value
+    with pytest.raises(ValueError, match="re-pack the split"):
+        ShardIndex.from_json(payload)
+
+
+def test_null_sample_counts_are_rejected() -> None:
+    """A ``samples_per_shard`` of JSON ``null`` raises ValueError, not the TypeError of iterating ``None``."""
+    payload = _valid_payload()
+    payload["samples_per_shard"] = None
     with pytest.raises(ValueError, match="re-pack the split"):
         ShardIndex.from_json(payload)
 
@@ -175,12 +187,22 @@ def test_range_matches_packed_samples(
     """Keys, image bytes and sidecars match the source, read across seek points or from the shard start."""
     shard, packed = single_shard
     seek_point = (0, 0) if from_shard_start else packed.seek_point(0, start)
-    samples = list(iter_shard_range(shard, "file:shard.tar", start, stop, seek_point))
+    seek_key = f"{seek_point[0]:08d}"
+    samples = list(iter_shard_range(shard, "file:shard.tar", start, stop, seek_point, seek_key=seek_key))
     assert [sample["__key__"] for sample in samples] == [f"{position:08d}" for position in range(start, stop)]
     for position, sample in zip(range(start, stop), samples):
         assert sample["__url__"] == "file:shard.tar"
         assert sample["jpg"] == _image_bytes(position)
         assert json.loads(sample["json"])["image_id"] == 1000 + position
+
+
+@_requires_webdataset
+def test_seek_point_on_another_sample_raises(single_shard: tuple[Path, ShardIndex]) -> None:
+    """A block-aligned seek point on sample 64's header, recorded as sample 70, raises instead of shifting the range."""
+    shard, _ = single_shard
+    seek_point = (70, _header_offset(shard, f"{64:08d}.jpg"))
+    with pytest.raises(tarfile.ReadError, match="holds sample '00000064', not '00000070'"):
+        list(iter_shard_range(shard, "url", 74, 80, seek_point, seek_key=f"{70:08d}"))
 
 
 @_requires_webdataset
