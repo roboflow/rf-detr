@@ -62,7 +62,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - YOLO dataset loading now raises `ValueError` if the mapping supplying the effective `names` field declares it twice, or if that class map or one of its merge sources declares the same class key twice. Previously the last value could silently give every annotation with that ID the wrong class name. Intentional YAML merge overrides remain supported, and valid aliased keys retain PyYAML's class order.
 
-- YOLO pose metadata in `data.yaml` now rejects fractional, boolean, and non-finite values in `kpt_shape` and `flip_idx` with a field-specific `ValueError`, instead of silently truncating or accepting invalid values or raising `OverflowError`. Integer-valued floats and integer strings remain supported. ([#1906](https://github.com/roboflow/rf-detr/pull/1906))
+- YOLO pose metadata in `data.yaml` now raises a field-specific `ValueError` when `kpt_shape` or `flip_idx` contains a value that decodes as fractional, boolean, or non-finite. YAML float rounding happens before validation. Integer-valued floats and integer strings remain supported. ([#1906](https://github.com/roboflow/rf-detr/pull/1906))
 
 - `RFDETR.export(format="tensorrt", trt_metadata=True)` now checks the `.json` matching the final engine name and raises `FileExistsError` before building if an existing file at that path was not written by an RF-DETR TensorRT export. On TensorRT releases before 11 that lack the FP16 builder flag, a non-quantized `fp16=True` export falls back to FP32. The generated default for that fallback is `<name>_fp32.json` with portability options off. Portability options add suffixes to generated names, and an explicit `output_name` overrides the generated name.
 

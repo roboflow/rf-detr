@@ -352,8 +352,11 @@ def test_infer_yolo_keypoint_schema_preserves_integer_valued_metadata(
     schema = infer_yolo_keypoint_schema(data_file)
 
     assert schema.num_keypoints_per_class == [2]
+    assert type(schema.num_keypoints_per_class[0]) is int
     assert schema.keypoint_dim == 3
+    assert type(schema.keypoint_dim) is int
     assert schema.flip_idx == [1, 0]
+    assert all(type(index) is int for index in schema.flip_idx)
     assert schema.keypoint_flip_pairs == [0, 1]
 
 
