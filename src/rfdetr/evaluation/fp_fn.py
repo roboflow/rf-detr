@@ -29,10 +29,9 @@ _EMPTY_SCORES = np.zeros((0,), dtype=np.float32)
 class ImageFPFNResult:
     """Per-image detection matching split into TP, FP, matched GT, and FN arrays.
 
-    All box arrays have shape ``(N, 4)`` in absolute ``xyxy`` pixel coordinates. Crowd ground-truth
-    annotations (``iscrowd=1``) are excluded from both matched GT and FN arrays; unmatched
-    predictions overlapping a same-class crowd region at or above ``iou_threshold`` are ignored
-    rather than counted as false positives.
+    All box arrays have shape ``(N, 4)`` in absolute ``xyxy`` pixel coordinates. Crowd ground-truth annotations
+    (``iscrowd=1``) are excluded from both matched GT and FN arrays; unmatched predictions overlapping a same-class
+    crowd region at or above ``iou_threshold`` are ignored rather than counted as false positives.
     """
 
     tp_boxes: NDArray[np.float32]
