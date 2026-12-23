@@ -3236,6 +3236,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
+<p>TensorRT export rejects a timing cache that aliases the ONNX intermediate, engine, or enabled JSON description before writing the ONNX intermediate or cache lock, including case-only filename aliases on case-insensitive storage. (<a href="https://github.com/roboflow/rf-detr/pull/1918">#1918</a>)</p>
+</li>
+<li>
 <p>WebDataset training keeps worker shuffles synchronized across ranks when Lightning reloads its loaders. Rendering dataset grids no longer advances the training stream's sample order.</p>
 </li>
 <li>
