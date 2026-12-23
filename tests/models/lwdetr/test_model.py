@@ -164,6 +164,63 @@ class TestEvaluateNoSideEffects:
         assert not list(Path(evaluation_result.output_dir).rglob("metrics.csv"))
 
 
+class TestEvaluateFPFNOutputs:
+    """``evaluate()`` saves side-by-side FP/FN comparison images under ``<output_dir>/<split>/``."""
+
+    def test_creates_split_fp_and_fn_directories_with_comparisons(self, evaluation_result: SimpleNamespace) -> None:
+        """Default evaluation creates ``test/false_positive`` and ``test/false_negative`` and saves error comparisons."""
+        fp_dir = Path(evaluation_result.output_dir) / "test" / "false_positive"
+        fn_dir = Path(evaluation_result.output_dir) / "test" / "false_negative"
+        assert fp_dir.is_dir()
+        assert fn_dir.is_dir()
+        saved_images = list(fp_dir.glob("*.png")) + list(fn_dir.glob("*.png"))
+        assert len(saved_images) >= 1
+
+    def test_val_split_writes_under_val_subdirectory(
+        self, nano_model: RFDETRNano, synthetic_shape_dataset_dir: Path, tmp_path: Path
+    ) -> None:
+        """Evaluating the ``val`` split writes FP/FN folders under ``<output_dir>/val/``."""
+        out_dir = tmp_path / "eval_val_fp_fn"
+        nano_model.evaluate(
+            dataset_dir=str(synthetic_shape_dataset_dir),
+            split="val",
+            device="cpu",
+            output_dir=str(out_dir),
+            batch_size=4,
+            num_workers=0,
+            tensorboard=False,
+        )
+        assert (out_dir / "val" / "false_positive").is_dir()
+        assert (out_dir / "val" / "false_negative").is_dir()
+        assert not (out_dir / "test").exists()
+
+    def test_save_fp_fn_false_skips_output(
+        self, nano_model: RFDETRNano, synthetic_shape_dataset_dir: Path, tmp_path: Path
+    ) -> None:
+        """Passing ``save_fp_fn=False`` skips generating ``false_positive/`` and ``false_negative/`` outputs."""
+        out_dir = tmp_path / "eval_no_fp_fn"
+        nano_model.evaluate(
+            dataset_dir=str(synthetic_shape_dataset_dir),
+            split="test",
+            save_fp_fn=False,
+            device="cpu",
+            output_dir=str(out_dir),
+            batch_size=4,
+            num_workers=0,
+            tensorboard=False,
+        )
+        assert not (out_dir / "test" / "false_positive").exists()
+        assert not (out_dir / "test" / "false_negative").exists()
+
+    @pytest.mark.parametrize("bad_kwargs", [{"conf_threshold": 1.5}, {"iou_threshold": -0.1}])
+    def test_invalid_fp_fn_thresholds_raise_value_error(
+        self, nano_model: RFDETRNano, tmp_path: Path, bad_kwargs: dict[str, float]
+    ) -> None:
+        """Out-of-range ``conf_threshold`` or ``iou_threshold`` raises ``ValueError``."""
+        with pytest.raises(ValueError):
+            nano_model.evaluate(dataset_dir=str(tmp_path), split="test", **bad_kwargs)
+
+
 def _mock_trainer() -> Any:
     """Return a MagicMock standing in for the PTL ``Trainer`` returned by ``build_trainer``.
 

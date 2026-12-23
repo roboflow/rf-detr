@@ -114,6 +114,15 @@ This page documents the training primitives that power RF-DETR. For a narrative 
       members:
         - __init__
 
+### FPFNVisualizationCallback
+
+::: rfdetr.training.callbacks.fp_fn.FPFNVisualizationCallback
+    options:
+      show_source: false
+      show_bases: false
+      members:
+        - __init__
+
 ### GPUMemoryTQDMProgressBar
 
 ::: rfdetr.training.callbacks.gpu_memory_progress_bar.GPUMemoryTQDMProgressBar
