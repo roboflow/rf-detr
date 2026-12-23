@@ -60,6 +60,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Reject duplicate image, annotation or category IDs in loose-file COCO splits instead of silently overwriting records.
 
+- Keep keypoints aligned with boxes after rectangular Albumentations sized crops, including at the top and left edges.
+
 - YOLO dataset loading now raises `ValueError` if the mapping supplying the effective `names` field declares it twice, or if that class map or one of its merge sources declares the same class key twice. Previously the last value could silently give every annotation with that ID the wrong class name. Intentional YAML merge overrides remain supported, and valid aliased keys retain PyYAML's class order.
 
 - `RFDETR.export(format="tensorrt", trt_metadata=True)` now checks the `.json` matching the final engine name and raises `FileExistsError` before building if an existing file at that path was not written by an RF-DETR TensorRT export. On TensorRT releases before 11 that lack the FP16 builder flag, a non-quantized `fp16=True` export falls back to FP32. The generated default for that fallback is `<name>_fp32.json` with portability options off. Portability options add suffixes to generated names, and an explicit `output_name` overrides the generated name.

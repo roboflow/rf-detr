@@ -5,11 +5,12 @@
 # ------------------------------------------------------------------------
 """Optional Albumentations augmentation presets for RF-DETR training.
 
-RF-DETR's training augmentation uses torchvision-native transforms unless Albumentations is installed: with the
-default ``augmentation_backend="cpu"``, an installed Albumentations is preferred and the default ``AUG_CONFIG`` is
-applied when ``aug_config`` is ``None``. ``aug_config={}`` and ``augmentation_backend="torchvision"`` keep the
-torchvision pipeline. Passing the presets in this module as ``aug_config`` uses the optional Albumentations
-integration; install it with ``pip install 'rfdetr[augment]'``.
+The default ``augmentation_backend="cpu"`` prefers Albumentations, then Kornia when it is installed and CUDA is
+available, then torchvision. When Albumentations is selected, ``aug_config=None`` uses the default ``AUG_CONFIG``.
+Set ``augmentation_backend="torchvision"`` to pin the default pipeline for ``aug_config=None`` or ``{}``.
+An empty ``aug_config`` disables configured transforms and default flips while keeping the training resize.
+A non-empty config on the CPU path uses Albumentations. Install the optional backends with
+``pip install 'rfdetr[augment]'``.
 
 Import a preset and pass it as ``aug_config`` to your training call:
 

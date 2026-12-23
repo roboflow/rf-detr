@@ -864,11 +864,10 @@ def make_coco_transforms_square_div_64(
     Fixed-scale training and evaluation use the configured side length or ``(height, width)`` without rounding.
     Multi-scale training samples sizes in multiples of ``patch_size * num_windows`` (64 pixels by default) or uses
     the largest candidate when ``skip_random_resize=True``. Training also supports optional random cropping.
-    Non-empty custom ``aug_config`` values use the optional Albumentations path.
-
-    When *gpu_postprocess* is ``True``, both CPU augmentation and the ``Normalize`` step are
-    omitted from the ``"train"`` pipeline. The ``RFDETRDataModule`` then applies augmentation and normalization on the
-    device in ``on_after_batch_transfer`` instead.
+    With ``gpu_postprocess=False``, non-empty training ``aug_config`` values use Albumentations.
+    With ``gpu_postprocess=True``, torchvision handles resizing and the CPU pipeline runs the configured geometry
+    that must precede resizing. The Kornia training pipeline applies the remaining augmentation and normalization
+    on the device in ``on_after_batch_transfer``.
 
     Args:
         image_set: Dataset split identifier. Expected values are "train", "val",
@@ -887,10 +886,10 @@ def make_coco_transforms_square_div_64(
             determining valid resolutions (typically related to the model's patch embedding or stride).
         num_windows: Number of windows used by ``compute_multi_scale_scales`` to
             derive the list of candidate resolutions.
-        aug_config: ``None`` for default torchvision augmentation, ``{}`` to drop the horizontal flip (the training
-            resize still follows ``multi_scale`` and ``scale_jitter``), or a non-empty
-            Albumentations augmentation config dictionary.  On the ``None`` default, ``RandomHorizontalFlip`` is
-            further gated by ``keypoint_flip_pairs`` (see below).
+        aug_config: ``None`` for the default augmentation of the active backend, ``{}`` to disable configured
+            transforms and default flips, or a non-empty config routed by ``gpu_postprocess``. The training
+            resize still follows ``multi_scale`` and ``scale_jitter``. The default torchvision flip also
+            depends on ``keypoint_flip_pairs`` (see below).
 
             Note:
                 ``aug_config`` has no effect on ``"val"``, ``"test"``, or ``"val_speed"``
