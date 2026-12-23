@@ -207,5 +207,9 @@ def _extract_yolo_class_names_from_data(data: dict[str, Any], data_file: Path) -
             )
         return [str(names_by_id[idx]) for idx in sorted_ids]
     if isinstance(names, list):
+        if not names:
+            raise ValueError(
+                f"Unsupported 'names' list in data file {str(data_file)!r}: expected at least one class name."
+            )
         return [str(name) for name in names]
     raise ValueError(f"Expected 'names' to be a list or dict in {str(data_file)!r}, got {type(names).__name__}.")
