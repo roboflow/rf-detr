@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import inspect
 import os
 import warnings
 from copy import deepcopy
@@ -115,14 +116,16 @@ class _ExportMixin:
             backend: ExecuTorch backend used to export the artifact.
             soc: Target Qualcomm SoC for the ExecuTorch QNN backend.
             **export_settings: Format settings forwarded to the exporter's configuration builder, such as
-                ``coreai_precision``. Use the values supplied to :meth:`export`.
+                ``coreai_precision``. Use the values supplied to :meth:`export`. A keyword :meth:`export` does not take
+                is refused.
 
         Returns:
             Adjacent digest-bound metadata path, or ``None`` when metadata is embedded in an ONNX artifact.
 
         Raises:
             FileNotFoundError: If the artifact does not exist.
-            ValueError: If the format, batch bounds, shape, patch size, backend, SoC, or format settings are invalid.
+            ValueError: If the format, batch bounds, shape, patch size, backend, SoC, or format settings are invalid,
+                or a keyword is not one :meth:`export` takes.
             NotImplementedError: If the requested settings are unsupported by the format.
             ImportError: If embedding metadata or reading the artifact's interface needs a missing optional package.
             OSError: If the artifact cannot be read or metadata cannot be written.
@@ -141,6 +144,13 @@ class _ExportMixin:
         from rfdetr.export.prepare import validate_export_shape
         from rfdetr.export.registry import resolve_exporter
 
+        # An exporter drops the keywords its format does not read, so a misspelled one would leave the default recorded.
+        unknown = sorted(set(export_settings) - set(inspect.signature(_ExportMixin.export).parameters))
+        if unknown:
+            raise ValueError(
+                f"Unknown export setting(s): {', '.join(map(repr, unknown))}. "
+                "write_export_metadata() takes only keywords that export() accepts."
+            )
         artifact = Path(artifact)
         if not artifact.exists():
             raise FileNotFoundError(artifact)
@@ -546,7 +556,7 @@ class _ExportMixin:
         from rfdetr.detr._core import RFDETR  # local: detr imports this module
         from rfdetr.export._backend import _resolve_export_backend
         from rfdetr.export.base import reject_unsupported_dynamic_batch
-        from rfdetr.export.prepare import prepare_export_graph, validate_export_shape
+        from rfdetr.export.prepare import cuda_is_missing, prepare_export_graph, validate_export_shape
         from rfdetr.export.registry import resolve_exporter
 
         # Every format builds its example batch from this, so it is checked before any exporter is imported.
@@ -634,14 +644,17 @@ class _ExportMixin:
 
         # Move the live model to CPU before deepcopying and keep it there during export. ``nn.Module.to(...)`` mutates
         # in place, so this frees GPU memory for the local export copy, ONNX tracing, TFLite conversion, and any
-        # calibration tensors. The ``finally`` block restores the live model even if export or conversion raises.
+        # calibration tensors. The ``finally`` block restores the live model even if the copy, export or conversion
+        # raises. The copy runs on, and the live model returns to, the configured device, or the CPU when that is a CUDA
+        # device this host does not have; ``prepare_export_graph`` gets the configured one, so it reports the fallback.
         # Both moves go through ``_locked_move``: they rewrite the parameters a concurrent first ``predict()`` may be
         # moving to the accelerator at the same time. The span between them is not locked — a ``predict()`` arriving
         # mid-export can move the weights back onto the accelerator, costing this staging its freed memory.
-        self.model.model = _locked_move(self.model.model, "cpu")
-        model = deepcopy(self.model.model)
-        model.to(device)
+        run_device = "cpu" if cuda_is_missing(device) else device
         try:
+            self.model.model = _locked_move(self.model.model, "cpu")
+            model = deepcopy(self.model.model)
+            model.to(run_device)
             os.makedirs(output_dir, exist_ok=True)
             from rfdetr.export._runtime.metadata import metadata_from_model
 
@@ -684,4 +697,4 @@ class _ExportMixin:
             with _export_device_scope(device):
                 return exporter(graph)
         finally:
-            self.model.model = _locked_move(self.model.model, device)
+            self.model.model = _locked_move(self.model.model, run_device)

@@ -19,7 +19,9 @@ import numpy as np
 import pytest
 import torch
 from PIL import Image
+from pytest_mock import MockerFixture
 
+from rfdetr.detr import RFDETR
 from rfdetr.export.prepare import (
     ExportGraph,
     make_infer_image,
@@ -27,7 +29,9 @@ from rfdetr.export.prepare import (
     resolve_output_names,
     validate_export_shape,
 )
+from tests._markers import _requires_onnx
 from tests._oriented_photo import upright_reference, write_oriented_photo
+from tests.export.helpers import _make_export_model, _make_tensorrt_export_model
 
 
 class _DetectorStub(torch.nn.Module):
@@ -166,6 +170,49 @@ class TestPrepareExportGraph:
         assert graph.input_tensors.device.type == "cpu"
 
 
+class _WeightedDetectorStub(_DetectorStub):
+    """``_DetectorStub`` with a weight, so that moving it to an absent device fails as a real model does.
+
+    Examples:
+        >>> [parameter.device.type for parameter in _WeightedDetectorStub().parameters()]
+        ['cpu']
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.weight = torch.nn.Parameter(torch.zeros(1))
+
+
+class TestExportDeviceHandling:
+    """Where ``RFDETR.export()`` runs, and where it leaves the live model."""
+
+    @_requires_onnx
+    @_requires_no_cuda
+    def test_cuda_configured_model_exports_on_a_host_without_cuda(self, mocker: MockerFixture, tmp_path: Path) -> None:
+        """A CUDA-configured model exports on the CPU, and its weights stay there."""
+        model = _make_export_model(core_model=_WeightedDetectorStub(), device="cuda")
+        convert = mocker.patch(
+            "rfdetr.export._onnx.exporter.OnnxExporter._convert", return_value=str(tmp_path / "model.onnx")
+        )
+
+        RFDETR.export(model, output_dir=str(tmp_path), shape=(14, 14))
+
+        convert.assert_called_once()
+        assert model.model.model.weight.device.type == "cpu"
+
+    @_requires_onnx
+    def test_failed_copy_returns_the_live_model_to_its_device(self, mocker: MockerFixture, tmp_path: Path) -> None:
+        """A copy that raises after the staging move to CPU still leaves the live model on its own device."""
+        # Not "cpu", the staging target, or the move sequence would look the same without the restore.
+        model = _make_tensorrt_export_model(device="meta")
+        mocker.patch("rfdetr.detr._export.deepcopy", side_effect=RuntimeError("copy failed"))
+
+        with pytest.raises(RuntimeError, match="copy failed"):
+            RFDETR.export(model, output_dir=str(tmp_path), shape=(14, 14))
+
+        assert model.model.model.to_calls == ["cpu", "meta"]
+
+
 class _ShapeAwareEncoderStub(torch.nn.Module):
     """Stand-in for a registered non-DINOv2 encoder that bakes its position embeddings per export shape.
 
@@ -250,7 +297,12 @@ class TestValidateExportShapeDefault:
 
     @staticmethod
     def _default_shape(resolution: int | tuple[int, int]) -> tuple[int, int]:
-        """Return the shape an export without ``shape`` gets for a patch-16, two-window model."""
+        """Return the shape an export without ``shape`` gets for a patch-16, two-window model.
+
+        Examples:
+            >>> TestValidateExportShapeDefault._default_shape(64)
+            (64, 64)
+        """
         return validate_export_shape(
             None,
             None,
