@@ -61,7 +61,7 @@ Most of the fastest configurations run in FP16 or INT8. What is known about thei
 
 On the CPU, ONNX INT8 is among the fastest configurations for 10 of the 16 models, but the latency runs did not measure AP. The cookbook skips static ONNX and OpenVINO INT8 for Atto, Femto and Pico because those configurations have no accuracy scores. TensorRT INT8 was timed separately on NVIDIA GPUs. Nano, Seg Nano and Seg Small are faster in another configuration.
 
-The ONNX compact export of Atto, Femto and Pico was scored with `rfdetr_plus` 1.3.0 on all 5000 val2017 images: 30.35, 37.45 and 41.45 AP, 0.32, 0.16 and 0.21 below PyTorch FP32 on the same CPU. The [ONNX page](../../exports/onnx.md) lists what stays in float, but its accuracy cost has not been scored on this CPU, so measure it on your own data before you choose it.
+The ONNX compact export of Atto, Femto and Pico was scored with `rfdetr_plus` 1.3.0 on all 5000 val2017 images: 30.35, 37.45 and 41.45 AP, 0.32, 0.16 and 0.21 below PyTorch FP32 on the same CPU. The [ONNX page](../../exports/onnx.md#compact-pe-models-on-cpu) describes this export. These scores cover COCO only, so check its accuracy on your own data before you choose it.
 
 ## Reproducing a Number
 
@@ -72,5 +72,7 @@ The cookbook writes RF-DETR, RF-DETR Plus, PyTorch and selected runtime package 
 - `plus,onnx,openvino`
 
 The CPU run also installs `nncf`, `psutil` and `rfdetr_plus[onnx]>=1.3,<2`. The tables include the Plus models Atto, Femto, Pico, XLarge and 2XLarge, which the notebook times only after you set `ACCEPT_PLATFORM_MODEL_LICENSE = True`, accepting the [PML 1.0](https://github.com/roboflow/rf-detr_plus/blob/main/LICENSE) terms.
+
+Where the Package Versions table of the hardware page names a commit, install `rfdetr` from that source commit, not from the release with the same version number. In particular, release 1.13.0 lacks the FP16 Core ML fix that the Apple Silicon runs used (released in 1.13.1), so its FP16 exports of Femto and Pico fail with `rfdetr_plus` 1.3.1. The first NVIDIA run recorded no commit, so its exact source cannot be installed again.
 
 To reproduce a number, pin the packages in the Package Versions table of the hardware page in a fresh environment and skip the notebook's upgrade cell after installing them. Use a distinct results path for each repetition so a matching row from an earlier run cannot skip timing.
