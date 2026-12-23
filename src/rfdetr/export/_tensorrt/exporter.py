@@ -278,10 +278,8 @@ def _is_same_file(first: str, second: str) -> bool:
         >>> _is_same_file("engine.cache", "model.onnx")
         False
     """
-    try:
+    with contextlib.suppress(OSError):
         return os.path.samefile(first, second)
-    except OSError:
-        pass
 
     first_path, second_path = Path(os.path.realpath(first)), Path(os.path.realpath(second))
     if first_path.name.casefold() != second_path.name.casefold():
