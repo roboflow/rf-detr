@@ -4,7 +4,7 @@ description: Compare RT-DETR and RF-DETR licensing, COCO accuracy and latency. S
 
 # Migrate from RT-DETR to RF-DETR
 
-**The license depends on how you run RT-DETR.** The [PekingU checkpoint](https://huggingface.co/PekingU/rtdetr_r50vd) and [RF-DETR Small and Large](../../faq.md#can-i-use-rf-detr-in-a-commercial-product) use Apache 2.0. You can self-host them in a closed-source commercial product without a license fee. If you use the [Ultralytics package](https://www.ultralytics.com/license), its AGPL-3.0 or Enterprise terms also apply.
+**You can stay on Apache 2.0** when you switch from the [PekingU RT-DETR checkpoint](https://huggingface.co/PekingU/rtdetr_r50vd) in Transformers to [RF-DETR Small or Large](../../faq.md#can-i-use-rf-detr-in-a-commercial-product). You can self-host either in a closed-source product without a license fee. If you use the [Ultralytics package](https://www.ultralytics.com/license), its AGPL-3.0 or Enterprise terms apply.
 
 | Model                                              | License    | COCO AP<sub>50:95</sub> ↑ | Latency ↓ |
 | -------------------------------------------------- | ---------- | ------------------------: | --------: |
@@ -12,20 +12,20 @@ description: Compare RT-DETR and RF-DETR licensing, COCO accuracy and latency. S
 | RF-DETR Small                                      | Apache 2.0 |                      53.0 |    3.5 ms |
 | RF-DETR Large                                      | Apache 2.0 |                      56.5 |    6.8 ms |
 
-The [R50 baseline from Table 12](https://arxiv.org/html/2511.09554v1#A5.T12) and [RF-DETR benchmarks](../../learn/benchmarks.md#detection) use an NVIDIA T4 with TensorRT FP16, one image at a time. Your checkpoint and Python runtime can give different results.
+Roboflow measured [RT-DETR R50](https://arxiv.org/html/2511.09554v1#A5.T12) and [RF-DETR](../../learn/benchmarks.md#detection) on an NVIDIA T4 with TensorRT FP16, one image at a time. Choose Small for the lowest latency or Large for the highest COCO accuracy in this comparison.
 
-The example uses Small for lower latency. Choose Large for higher accuracy. You can reuse your images and annotations, but you'll need to fine-tune RF-DETR for custom classes because it cannot load RT-DETR weights.
+You can reuse your images and annotations. For custom classes, fine-tune RF-DETR on your dataset. You can't load RT-DETR weights into RF-DETR.
 
 ## Run both models on one image
 
-In your existing RT-DETR environment, [install RF-DETR](../install.md) and download a test photo. Choose the example that matches your current library. For a new environment, you can run the RF-DETR code on its own.
+[Install RF-DETR](../install.md) in your RT-DETR environment and download the test photo. Pick the tab for the library you use.
 
 ```bash
 pip install rfdetr
 curl -fL https://media.roboflow.com/notebooks/examples/dog.jpeg -o dog.jpg
 ```
 
-### Before — RT-DETR
+### Before (RT-DETR)
 
 === "Transformers"
 
@@ -69,24 +69,13 @@ curl -fL https://media.roboflow.com/notebooks/examples/dog.jpeg -o dog.jpg
     print(labels)
     ```
 
-### After — RF-DETR
+--8<-- "docs/snippets/migrate-predict.md"
 
-```python
-from rfdetr import RFDETRSmall
-
-model = RFDETRSmall()
-detections = model.predict("dog.jpg", threshold=0.5)
-boxes = detections.xyxy
-scores = detections.confidence
-labels = detections.data["class_name"]
-print(labels.tolist())
-```
-
-Pass the original image to RF-DETR. Remove the RT-DETR processor and its postprocessing call. For one image you get one Supervision `Detections` object, with boxes in pixels as `[x_min, y_min, x_max, y_max]`. Scaling them again would move the boxes off the objects.
+Pass the original image to RF-DETR. If you use Transformers, remove the image processor and `post_process_object_detection()`. You get one Supervision `Detections` object per image with boxes in pixels as `[x_min, y_min, x_max, y_max]`. Keep those coordinates at the original scale.
 
 ## Update class filters
 
-Check the class names before reusing any numeric filters. For example, the Ultralytics checkpoint above uses ID 16 for dog and pretrained RF-DETR uses 18. With Transformers, read the checkpoint's `id2label` mapping. Filter RF-DETR predictions by name to make the same code work with a custom class order.
+With the Ultralytics checkpoint, you use ID 16 for `dog`. With pretrained RF-DETR, use 18. For Transformers, check `model.config.id2label`. Filter by name to keep the same code across checkpoints with different class orders.
 
 ```python
 dogs = detections[detections.data["class_name"] == "dog"]

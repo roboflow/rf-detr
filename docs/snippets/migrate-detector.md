@@ -1,4 +1,4 @@
-For custom classes, install the training dependencies and replace `traffic` with your dataset directory. Skip this step if the pretrained COCO classes cover your use case.
+Skip training if you only need COCO classes. For custom classes, install the training dependencies and replace `traffic` with your dataset directory.
 
 ```bash
 pip install "rfdetr[train]"
@@ -11,7 +11,7 @@ model = RFDETRSmall()
 model.train(dataset_dir="traffic", epochs=20, batch_size=2, output_dir="runs/traffic")
 ```
 
-To use the [best checkpoint](../../learn/train/index.md#result-checkpoints) in a new process, load it in place of `RFDETRSmall()` in the examples below.
+To run your [best checkpoint](../../learn/train/index.md#result-checkpoints) in the camera and export examples, replace `model = RFDETRSmall()` with this code.
 
 ```python
 from rfdetr import RFDETR
@@ -21,7 +21,7 @@ model = RFDETR.from_checkpoint("runs/traffic/checkpoint_best_total.pth")
 
 ## Run a camera feed
 
-Install the stream dependencies. The model's `predict()` method takes images. Wrap the model in `RFDETRInference` for a webcam, a video file or an RTSP URL.
+For a webcam, video file or RTSP stream, install the stream dependencies and wrap your model in `RFDETRInference`.
 
 ```bash
 pip install "rfdetr[stream]"
@@ -59,7 +59,7 @@ detections = predictor.predict("dog.jpg", threshold=0.5)
 print(detections.data["class_name"].tolist())
 ```
 
-Before you deploy, check the following on your target device.
+Test on your target device before deployment.
 
 1. Run the same images through native RF-DETR and ONNX. Compare class names, box locations and scores. Include an image with no target objects.
 2. Compare both detectors on a held-out split. Tune the confidence threshold for each on validation data first. Check precision and recall for the classes your application uses.

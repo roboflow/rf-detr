@@ -1,0 +1,45 @@
+---
+description: Compare Ultralytics YOLO26 and RF-DETR licensing, COCO accuracy and latency. Switch detectors in Python, reuse YOLO labels and verify an ONNX export.
+---
+
+# Migrate from YOLO26 to RF-DETR
+
+**You can self-host RF-DETR Nano and Small in a closed-source product without a license fee.** [Apache 2.0](../../faq.md#can-i-use-rf-detr-in-a-commercial-product) covers the `rfdetr` package and the Nano, Small, Medium and Large detection weights. For YOLO26, Ultralytics offers an [Enterprise license](https://www.ultralytics.com/license) if you need to keep your code private.
+
+| Model         | License                | COCO AP<sub>50:95</sub> ↑ | Latency ↓ |
+| ------------- | ---------------------- | ------------------------: | --------: |
+| YOLO26n       | AGPL-3.0 or Enterprise |                      40.3 |    1.7 ms |
+| RF-DETR Nano  | Apache 2.0             |                      48.4 |    2.3 ms |
+| RF-DETR Small | Apache 2.0             |                      53.0 |    3.5 ms |
+
+In [Roboflow's benchmarks](../../learn/benchmarks.md#detection) on an NVIDIA T4 (TensorRT FP16, batch size 1), YOLO26n had the lowest latency. RF-DETR Nano scored 8.1 AP higher and took 0.6 ms longer per image. The example uses Small for higher accuracy.
+
+You can reuse your YOLO labels and images. For custom classes, fine-tune RF-DETR on your dataset. You can't load a YOLO `best.pt` checkpoint into RF-DETR.
+
+## Run both models on one image
+
+[Install RF-DETR](../install.md) in your YOLO26 environment and download the test photo. If you use `yolo11n.pt`, follow the [YOLO11 guide](from-yolo11.md).
+
+```bash
+pip install rfdetr
+curl -fL https://media.roboflow.com/notebooks/examples/dog.jpeg -o dog.jpg
+```
+
+### Before (YOLO26)
+
+```python
+from ultralytics import YOLO
+
+model = YOLO("yolo26n.pt")
+result = model.predict("dog.jpg", conf=0.5, nms=False)[0]
+boxes = result.boxes.xyxy.cpu().numpy()
+scores = result.boxes.conf.cpu().numpy()
+labels = [result.names[i] for i in result.boxes.cls.int().tolist()]
+print(labels)
+```
+
+In [YOLO26](https://docs.ultralytics.com/models/yolo26/), you can select the end-to-end detection head with `nms=False`. With RF-DETR, you can skip [non-maximum suppression](../../learn/how-it-works.md). Drop `nms` and replace `conf` with `threshold`.
+
+--8<-- "docs/snippets/migrate-yolo.md"
+
+--8<-- "docs/snippets/migrate-detector.md"
