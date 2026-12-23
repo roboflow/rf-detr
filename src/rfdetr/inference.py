@@ -266,8 +266,9 @@ class RFDETRInference:
                 ``shift`` views and ``zoom`` views. ``None``, the default, runs the plain
                 prediction, and ``TTAConfig()`` runs the plain image and two zoomed copies. Each view runs the model
                 once more on every image, on a canvas at least as large as the image, so the cost grows with the number
-                of views and, for zoom, with the canvas area. On CUDA, views that share a canvas size share a forward
-                pass, up to a memory budget; elsewhere each view is a forward pass of its own. Only
+                of views and, for zoom, with the canvas area. On CUDA, views of the same canvas size can share a forward
+                pass under a pixel budget. If CUDA runs out of memory, prediction retries with fewer views per pass,
+                down to one. Other devices run one view per forward pass. Only
                 a predictor built from a live model or a checkpoint path accepts more than one view: a snapshot from
                 ``inference()`` and an exported runtime fix their resolution or batch size and refuse such a request
                 before any image is read. Keypoint models refuse more than one view too. A single view, such as

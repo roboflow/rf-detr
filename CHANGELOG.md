@@ -56,6 +56,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- TensorRT export rejects a timing cache that aliases the ONNX intermediate, engine, or enabled JSON description before writing the ONNX intermediate or cache lock, including case-only filename aliases on case-insensitive storage. ([#1918](https://github.com/roboflow/rf-detr/pull/1918))
+
 - With `full_step_cuda_graph=True`, training now raises `ValueError` before the compiled loss runs if the matcher would exceed its 32-bit indexing limit. Reduce the batch size or the number of targets per image, or set `full_step_cuda_graph=False`. ([#1915](https://github.com/roboflow/rf-detr/pull/1915))
 
 - Full-step CUDA graph capture falls back to ordinary training for custom Lightning hooks, including hooks resolved dynamically. A custom callback or module step hook that prevents capture keeps the ordinary AdamW step.
