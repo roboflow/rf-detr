@@ -68,6 +68,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Reject duplicate image, annotation or category IDs in loose-file COCO splits instead of silently overwriting records.
 
+- Keep keypoints aligned with boxes after rectangular Albumentations sized crops, including at the top and left edges.
+
 - YOLO dataset loading now raises `ValueError` if the mapping supplying the effective `names` field declares it twice, or if that class map or one of its merge sources declares the same class key twice. Previously the last value could silently give every annotation with that ID the wrong class name. Intentional YAML merge overrides remain supported, and valid aliased keys retain PyYAML's class order.
 
 - YOLO pose metadata in `data.yaml` now raises a field-specific `ValueError` when `kpt_shape` or `flip_idx` contains a value that decodes as fractional, boolean, or non-finite. YAML float rounding happens before validation. Integer-valued floats and integer strings remain supported. ([#1906](https://github.com/roboflow/rf-detr/pull/1906))

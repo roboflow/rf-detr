@@ -14,7 +14,7 @@ import pytest
 import torch
 from PIL import Image
 
-from rfdetr.datasets.transforms import AlbumentationsWrapper
+from rfdetr.datasets.transforms import AlbumentationsWrapper, _build_albu_transform
 from rfdetr.utilities.imports import _IS_ALBUMENTATIONS_INSTALLED
 from tests._markers import _requires_albumentations
 
@@ -231,6 +231,23 @@ class TestAlbumentationsWrapper:
         _, transformed = wrapper(Image.new("RGB", (10, 7)), target)
 
         torch.testing.assert_close(transformed["keypoints"], torch.tensor([expected]))
+
+    @pytest.mark.parametrize("transform_name", ["RandomSizedCrop", "AspectRandomSizedCrop"])
+    def test_full_image_sized_crop_scales_keypoints_with_boxes(self, transform_name: str) -> None:
+        """A crop of the whole 8x8 image resized to 16x16 doubles box and keypoint corners alike, keeping both."""
+        wrapper = AlbumentationsWrapper(
+            _build_albu_transform(transform_name, {"min_max_height": (8, 8), "size": (16, 16)})
+        )
+        target = {
+            "boxes": torch.tensor([[0.0, 0.0, 8.0, 8.0]]),
+            "labels": torch.tensor([1]),
+            "keypoints": torch.tensor([[[0.0, 0.0, 2.0], [8.0, 8.0, 2.0]]]),
+        }
+
+        _, transformed = wrapper(Image.new("RGB", (8, 8)), target)
+
+        torch.testing.assert_close(transformed["boxes"], torch.tensor([[0.0, 0.0, 16.0, 16.0]]))
+        torch.testing.assert_close(transformed["keypoints"], torch.tensor([[[0.0, 0.0, 2.0], [16.0, 16.0, 2.0]]]))
 
     @pytest.mark.parametrize("container_name", ["Sequential", "OneOf"])
     def test_flip_in_container_with_resize_preserves_alignment(self, container_name: str) -> None:

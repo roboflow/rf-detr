@@ -1303,7 +1303,12 @@ class TestExtractYoloClassNames:
 
     @pytest.fixture
     def aliased_class_data_file(self, tmp_path: Path) -> Path:
-        """Write class keys whose shared YAML alias is normalized by earlier metadata."""
+        """Write class keys whose shared YAML alias is normalized by earlier metadata.
+
+        Examples:
+            Pytest fixture functions cannot be called directly outside fixture injection.
+            >>> TestExtractYoloClassNames().aliased_class_data_file(Path("."))  # doctest: +SKIP
+        """
         _write_minimal_roboflow_yolo_dataset(tmp_path)
         data_file = tmp_path / "data.yaml"
         data_file.write_text(
