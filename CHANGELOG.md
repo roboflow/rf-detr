@@ -58,6 +58,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - TensorRT export rejects a timing cache that aliases the ONNX intermediate, engine, or enabled JSON description before writing the ONNX intermediate or cache lock, including case-only filename aliases on case-insensitive storage. ([#1918](https://github.com/roboflow/rf-detr/pull/1918))
 
+- WebDataset training keeps worker shuffles synchronized across ranks when Lightning reloads its loaders. Rendering dataset grids no longer advances the training stream's sample order.
+
 - With `full_step_cuda_graph=True`, training now raises `ValueError` before the compiled loss runs if the matcher would exceed its 32-bit indexing limit. Reduce the batch size or the number of targets per image, or set `full_step_cuda_graph=False`. ([#1915](https://github.com/roboflow/rf-detr/pull/1915))
 
 - Full-step CUDA graph capture falls back to ordinary training for custom Lightning hooks, including hooks resolved dynamically. A custom callback or module step hook that prevents capture keeps the ordinary AdamW step.
@@ -67,6 +69,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Checkpoints with unsupported metadata can still be loaded with explicit trust through a model constructor or `RFDETR.from_checkpoint()`. Use PyTorch 2.6.0 or newer for the fix to CVE-2025-32434. The lightweight training-resume metadata read and `strip_checkpoint()` refuse files that require full pickle.
 
 - Reject duplicate image, annotation or category IDs in loose-file COCO splits instead of silently overwriting records.
+
+- Keep keypoints aligned with boxes after rectangular Albumentations sized crops, including at the top and left edges.
 
 - YOLO dataset loading now raises `ValueError` if the mapping supplying the effective `names` field declares it twice, or if that class map or one of its merge sources declares the same class key twice. Previously the last value could silently give every annotation with that ID the wrong class name. Intentional YAML merge overrides remain supported, and valid aliased keys retain PyYAML's class order.
 

@@ -51,6 +51,20 @@ from rfdetr.utilities.logger import get_logger
 
 logger = get_logger()
 
+# These examples build Albumentations transforms, an optional dependency (``rfdetr[augment]``).
+__doctest_requires__ = {
+    (
+        "__getattr__",
+        "_is_geometric_transform",
+        "_build_albu_transform",
+        "AlbumentationsWrapper",
+        "AlbumentationsWrapper.__call__",
+        "AlbumentationsWrapper._apply_geometric_transform",
+        "AlbumentationsWrapper._image_from_output",
+        "AlbumentationsWrapper.from_config",
+    ): ["albumentations"]
+}
+
 
 class Normalize:
     def __init__(
@@ -199,6 +213,7 @@ _ORIGIN_KEYPOINT_TRANSFORMS = frozenset(
         "CappedLongestMaxSize",
         "RandomScale",
         "RandomSizedCrop",
+        "AspectRandomSizedCrop",
         "RandomResizedCrop",
         "RandomSizedBBoxSafeCrop",
         "CropAndPad",

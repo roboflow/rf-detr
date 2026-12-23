@@ -10,10 +10,12 @@ from __future__ import annotations
 import json
 import shutil
 import tarfile
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
+from pytest_mock import MockerFixture
 
 from rfdetr.datasets.webdataset._ranges import iter_shard_range
 from rfdetr.datasets.webdataset.index import SEEK_STRIDE, ShardIndex, index_name, read_shard_index
@@ -165,6 +167,43 @@ def test_null_sample_counts_are_rejected() -> None:
         ShardIndex.from_json(payload)
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        pytest.param("version", None, id="null-version"),
+        pytest.param("version", "1", id="string-version"),
+        pytest.param("num_samples", None, id="null-total"),
+        pytest.param("num_samples", True, id="bool-total"),
+        pytest.param("num_samples", -1, id="negative-total"),
+        pytest.param("shards", None, id="null-shards"),
+        pytest.param("shards", "x.tar", id="string-shards"),
+        pytest.param("shards", ["a.tar", 2], id="non-string-shard"),
+    ],
+)
+def test_null_or_mistyped_index_field_is_rejected(field: str, value: Any) -> None:
+    """A null or mistyped version, total or shard list raises ValueError naming a re-pack, never a TypeError."""
+    # Omit optional counts and seek points so a mismatch cannot mask an invalid field.
+    payload = {"version": 1, "split": "train", "shards": ["a.tar"], "num_samples": 1}
+    payload[field] = value
+    with pytest.raises(ValueError, match="re-pack the"):
+        ShardIndex.from_json(payload)
+
+
+@pytest.mark.parametrize(
+    ("shards", "repeated"),
+    [
+        pytest.param(["a.tar", "a.tar"], "a.tar", id="single-duplicate"),
+        pytest.param(["a.tar", "b.tar", "b.tar", "a.tar"], "b.tar", id="first-repeat-in-packing-order"),
+    ],
+)
+def test_shard_listed_twice_is_rejected(shards: list[str], repeated: str) -> None:
+    """The error names the first shard encountered twice, even if another shard repeats later."""
+    payload = {"version": 1, "split": "train", "shards": shards, "num_samples": len(shards)}
+    with pytest.raises(ValueError) as error:
+        ShardIndex.from_json(payload)
+    assert f"lists {repeated} more than once" in str(error.value)
+
+
 def test_index_without_seek_points_reads_from_shard_start(
     single_shard: tuple[Path, ShardIndex], tmp_path: Path
 ) -> None:
@@ -187,8 +226,7 @@ def test_range_matches_packed_samples(
     """Keys, image bytes and sidecars match the source, read across seek points or from the shard start."""
     shard, packed = single_shard
     seek_point = (0, 0) if from_shard_start else packed.seek_point(0, start)
-    seek_key = f"{seek_point[0]:08d}"
-    samples = list(iter_shard_range(shard, "file:shard.tar", start, stop, seek_point, seek_key=seek_key))
+    samples = list(iter_shard_range(shard, "file:shard.tar", start, stop, seek_point, first_position=0))
     assert [sample["__key__"] for sample in samples] == [f"{position:08d}" for position in range(start, stop)]
     for position, sample in zip(range(start, stop), samples):
         assert sample["__url__"] == "file:shard.tar"
@@ -202,7 +240,97 @@ def test_seek_point_on_another_sample_raises(single_shard: tuple[Path, ShardInde
     shard, _ = single_shard
     seek_point = (70, _header_offset(shard, f"{64:08d}.jpg"))
     with pytest.raises(tarfile.ReadError, match="holds sample '00000064', not '00000070'"):
-        list(iter_shard_range(shard, "url", 74, 80, seek_point, seek_key=f"{70:08d}"))
+        list(iter_shard_range(shard, "url", 74, 80, seek_point, first_position=0))
+
+
+def _copy_without_sample(shard: Path, target: Path, key: str) -> None:
+    """Copy tar *shard* to *target* without the members of sample *key*, leaving every other member in order.
+
+    Examples:
+        >>> import io, tempfile
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     with tarfile.open(Path(tmp) / "s.tar", "w") as tar:
+        ...         for name in ("0.jpg", "0.json", "1.jpg", "1.json"):
+        ...             tar.addfile(tarfile.TarInfo(name), io.BytesIO())
+        ...     _copy_without_sample(Path(tmp) / "s.tar", Path(tmp) / "t.tar", "0")
+        ...     tarfile.open(Path(tmp) / "t.tar").getnames()
+        ['1.jpg', '1.json']
+    """
+    with tarfile.open(shard) as source, tarfile.open(target, "w") as copy:
+        for member in source.getmembers():
+            if member.name.split(".")[0] != key:
+                copy.addfile(member, source.extractfile(member))
+
+
+@pytest.fixture(scope="module")
+def multi_shard(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, ShardIndex]:
+    """A split packed into several shards, each holding more than one seek stride, shared read-only by this module.
+
+    Examples:
+        A pytest fixture, injected by name, so the example is skipped.
+
+        >>> shard_dir, packed = multi_shard  # doctest: +SKIP
+    """
+    shard_dir, packed = _pack_split(tmp_path_factory.mktemp("multi"), 400, max_shard_bytes=300 * 1024)
+    assert len(packed.shards) > 2 and min(packed.samples_per_shard) > SEEK_STRIDE
+    return shard_dir, packed
+
+
+@_requires_webdataset
+def test_range_reads_reuse_shard_positions(multi_shard: tuple[Path, ShardIndex], mocker: MockerFixture) -> None:
+    """Nonzero seeks in later shards use cached split positions without scanning earlier counts."""
+    from rfdetr.datasets.webdataset.load import WebDatasetDetection
+
+    shard_dir, packed = multi_shard
+    dataset = WebDatasetDetection(shard_dir, "train", transforms=None)
+    start = SEEK_STRIDE + 3
+    assert packed.seek_point(2, start)[1] > 0
+    assert packed.seek_point(1, start)[1] > 0
+    counts = mocker.MagicMock(spec=tuple)
+    counts.__getitem__.side_effect = packed.samples_per_shard.__getitem__
+    counts.__iter__.return_value = packed.samples_per_shard
+    dataset.index = replace(packed, samples_per_shard=counts)
+
+    samples = list(dataset._read_ranges(iter([(2, start, start + 1), (1, start, start + 1)])))
+
+    assert [sample["__key__"] for sample in samples] == [
+        f"{sum(packed.samples_per_shard[:2]) + start:08d}",
+        f"{packed.samples_per_shard[0] + start:08d}",
+    ]
+    counts.__getitem__.assert_not_called()
+    counts.__iter__.assert_not_called()
+
+
+@_requires_webdataset
+@pytest.mark.parametrize("shard", [1, 2])
+@pytest.mark.parametrize("past_seek_point", [False, True])
+def test_dataset_reads_later_shard_by_split_position(
+    multi_shard: tuple[Path, ShardIndex], shard: int, past_seek_point: bool
+) -> None:
+    """A range of shard 1 or 2 yields the samples at the split positions after the earlier shards, not shard 0's."""
+    from rfdetr.datasets.webdataset.load import WebDatasetDetection
+
+    shard_dir, packed = multi_shard
+    start = SEEK_STRIDE + 3 if past_seek_point else 3
+    first_position = sum(packed.samples_per_shard[:shard])
+    dataset = WebDatasetDetection(shard_dir, "train", transforms=None)
+    samples = list(dataset._read_ranges(iter([(shard, start, start + 5)])))
+    positions = range(first_position + start, first_position + start + 5)
+    assert [sample["__key__"] for sample in samples] == [f"{position:08d}" for position in positions]
+    assert [sample["jpg"] for sample in samples] == [_image_bytes(position) for position in positions]
+
+
+@_requires_webdataset
+def test_dataset_read_across_missing_sample_raises(single_shard: tuple[Path, ShardIndex], tmp_path: Path) -> None:
+    """A shard missing sample 10 raises on a range spanning it, instead of shifting sample 20 into the range."""
+    from rfdetr.datasets.webdataset.load import WebDatasetDetection
+
+    shard, _ = single_shard
+    shutil.copyfile(shard.parent / index_name("train"), tmp_path / index_name("train"))
+    _copy_without_sample(shard, tmp_path / shard.name, f"{10:08d}")
+    dataset = WebDatasetDetection(tmp_path, "train", transforms=None)
+    with pytest.raises(tarfile.ReadError, match="holds sample '00000011', not '00000010'"):
+        list(dataset._read_ranges(iter([(0, 0, 20)])))
 
 
 @_requires_webdataset
