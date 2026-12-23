@@ -18,6 +18,7 @@ import json
 import random
 from collections.abc import Callable, Iterator
 from functools import partial
+from itertools import accumulate
 from math import gcd
 from pathlib import Path, PurePath
 from typing import Any
@@ -44,7 +45,6 @@ from rfdetr.datasets.webdataset._ranges import iter_shard_range
 from rfdetr.datasets.webdataset.index import (
     IMAGE_EXTENSIONS,
     WebDatasetSplitUnavailableError,
-    _sample_key,
     category_names_by_label,
     read_shard_index,
     resolve_within,
@@ -220,6 +220,7 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
         # Set once a sample's boxes fit its quarter-turned photo only as stored; later samples are then not checked.
         self._warned_stored_frame_labels = False
         self.index = read_shard_index(self._shard_dir, split)
+        self._shard_starts = tuple(accumulate(self.index.samples_per_shard, initial=0))
         self._label_categories = self.index.categories
         self.cat2label = self.index.cat2label() if cat2label is None else dict(cat2label)
         self.label2cat = None if self.cat2label is None else {label: cat_id for cat_id, label in self.cat2label.items()}
@@ -279,6 +280,10 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
             rank: This process's rank.
             world_size: Total ranks sharing the split.
         """
+        # A rank-zero grid can iterate the dataset before the trainer attaches, with world size one.
+        # Start the distributed plan from the same seed on every rank, including with zero workers.
+        if self._world_size != world_size:
+            self._epoch_counter = -1
         self._rank = rank
         self._world_size = world_size
 
@@ -391,16 +396,20 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
     def _read_ranges(self, ranges: Iterator[tuple[int, int, int]]) -> Iterator[dict[str, Any]]:
         """Read the raw samples in this worker's spans, opening one local archive at a time.
 
-        A read that seeks past the start of a shard checks that the sample at the seek point carries the key the packer
-        gave that position of the split, so a seek point that disagrees with its shard raises :class:`tarfile.ReadError`
-        instead of repeating some samples and skipping others.
+        Every sample read is checked against the key the packer gave its position in the split, so a seek point or a
+        missing sample that disagrees with the index raises :class:`tarfile.ReadError` instead of repeating some samples
+        and skipping others.
         """
-        counts = self.index.samples_per_shard
         for shard, start, stop in ranges:
             path = resolve_within(self._shard_dir, self.index.shards[shard])
-            ordinal, offset = self.index.seek_point(shard, start)
-            seek_key = _sample_key(sum(counts[:shard]) + ordinal) if offset else None
-            yield from iter_shard_range(path, _shard_url(path), start, stop, (ordinal, offset), seek_key=seek_key)
+            yield from iter_shard_range(
+                path,
+                _shard_url(path),
+                start,
+                stop,
+                self.index.seek_point(shard, start),
+                first_position=self._shard_starts[shard],
+            )
 
     def __iter__(self) -> Iterator[tuple[Any, Any]]:
         """Iterate this worker's share of the split.
@@ -715,14 +724,15 @@ def build_webdataset_loader(
             _seed_streaming_worker, rank=resolved_rank, workers=max(1, num_workers), initialize=worker_init_fn
         ),
         # All ranks draw the same worker base seed even when their global RNG states differ.
-        "generator": torch.Generator().manual_seed(dataset._seed),
+        "generator": torch.Generator().manual_seed(dataset._seed % (2**64)),
     }
     if num_workers > 0:
         loader_kwargs["persistent_workers"] = persistent_workers
         if prefetch_factor is not None:
             loader_kwargs["prefetch_factor"] = prefetch_factor
+    loader = DataLoader(dataset, **loader_kwargs)
     dataset._loader_fixed_epoch = fixed_epoch
-    return DataLoader(dataset, **loader_kwargs)
+    return loader
 
 
 def build_webdataset(image_set: str, args: Any, resolution: int | tuple[int, int]) -> WebDatasetDetection:

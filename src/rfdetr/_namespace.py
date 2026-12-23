@@ -118,7 +118,7 @@ def _namespace_from_configs(
 
     This function is used by multiple modules as the transitional namespace
     bridge: :func:`rfdetr.models.build_model_from_config`, :func:`rfdetr.models.build_criterion_from_config`, and
-    :func:`rfdetr.detr._build_model_context` all call it directly to build a legacy namespace from configs.
+    :func:`rfdetr.inference._build_model_context` all call it directly to build a legacy namespace from configs.
 
     Args:
         model_config: Architecture configuration.

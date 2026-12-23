@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from functools import wraps
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -14,12 +15,14 @@ from unittest.mock import MagicMock
 import pytest
 import torch
 from pytest_mock import MockerFixture
+from pytorch_lightning import Callback, Trainer
 from pytorch_lightning.plugins.precision import MixedPrecision
 from pytorch_lightning.strategies import SingleDeviceStrategy
 from torch import nn
 from torch.optim import optimizer as torch_optimizer_module
 
 from rfdetr.config import MultiScale, RFDETRNanoConfig
+from rfdetr.models._captured_detection import PackedDetectionLoss, PackedTargets
 from rfdetr.models.lwdetr import build_criterion_from_config
 from rfdetr.training import module_model
 from rfdetr.training.callbacks.drop_schedule import DropPathCallback
@@ -29,6 +32,28 @@ from rfdetr.training.module_model import RFDETRModelModule
 from rfdetr.utilities.tensors import NestedTensor
 from tests._markers import _requires_bf16_compiled_loss
 from tests.training.helpers import _base_train_config, _build_module
+
+
+class _DynamicOptimizerCallback(Callback):
+    """Supply an optimizer hook through the same lookup Lightning uses to invoke it."""
+
+    def __getattribute__(self, name: str) -> object:
+        """Return the custom bound method for the optimizer hook."""
+        if name == "on_before_optimizer_step":
+            return self.record_step
+        return super().__getattribute__(name)
+
+    def record_step(self, trainer: Trainer, pl_module: RFDETRModelModule, optimizer: torch.optim.Optimizer) -> None:
+        """Record the call that the captured step would skip."""
+        self.called = True
+
+
+class _CustomBackwardModule(RFDETRModelModule):
+    """Override backward while retaining the ordinary backward update."""
+
+    def backward(self, loss: torch.Tensor, *args: Any, **kwargs: Any) -> None:
+        """Delegate to Lightning's ordinary backward."""
+        super().backward(loss, *args, **kwargs)
 
 
 def _capture_eligible_module(tmp_path: Path | None) -> RFDETRModelModule:
@@ -101,13 +126,18 @@ def _square_batch(side: int) -> tuple[NestedTensor, list[dict[str, torch.Tensor]
 
 @pytest.fixture
 def capture_backend(mocker: MockerFixture) -> None:
-    """Report the compiled CUDA matcher's backend as available, as on a Linux NVIDIA host with Triton.
+    """Report the compiled CUDA matcher's backend as available and deterministic algorithms as off.
+
+    That is a Linux NVIDIA host with Triton, in a fit run with ``deterministic=False``. The suite's autouse seeding
+    turns deterministic algorithms on, which alone declines capture on PyTorch before 2.9, so without this every
+    eligibility check here would fail, or pass for that reason instead of its own.
 
     Examples:
         >>> capture_backend(mocker)  # doctest: +SKIP
         # Needs pytest's mocker fixture; cannot run standalone.
     """
     mocker.patch.object(module_model.FullStepGraph, "backend_available", return_value=True)
+    mocker.patch.object(torch, "are_deterministic_algorithms_enabled", return_value=False)
 
 
 @pytest.fixture
@@ -126,7 +156,7 @@ def combined_update_runtime(mocker: MockerFixture) -> None:
 @_requires_bf16_compiled_loss
 @pytest.mark.usefixtures("capture_backend", "combined_update_runtime")
 class TestCombinedUpdateWithFullStepCapture:
-    """The combined AdamW+EMA update is withheld only when full-step capture can actually run."""
+    """Full-step capture and the combined AdamW+EMA update must respect Lightning's clipping hook."""
 
     def test_eligible_setup_has_no_unsupported_reason(self, tmp_path: Path) -> None:
         """The fake CUDA trainer and Nano configs pass every check made before the optimizer exists."""
@@ -145,7 +175,7 @@ class TestCombinedUpdateWithFullStepCapture:
     def test_capture_eligible_run_builds_plain_adamw(self, mocker: MockerFixture, tmp_path: Path) -> None:
         """A run that capture will take gets plain AdamW, which the captured step updates itself."""
         module = _capture_eligible_module(tmp_path)
-        mocker.patch("rfdetr.training.module_model.get_param_dict", return_value=_param_dicts())
+        mocker.patch("rfdetr.training._module_optim.get_param_dict", return_value=_param_dicts())
 
         optimizer = module.configure_optimizers()["optimizer"]
 
@@ -155,16 +185,74 @@ class TestCombinedUpdateWithFullStepCapture:
         """Per-batch multi-scale rules capture out before the optimizer is built, so the combined update stays."""
         module = _capture_eligible_module(tmp_path)
         module.train_config.multi_scale = MultiScale.PER_BATCH
-        mocker.patch("rfdetr.training.module_model.get_param_dict", return_value=_param_dicts())
+        mocker.patch("rfdetr.training._module_optim.get_param_dict", return_value=_param_dicts())
 
         optimizer = module.configure_optimizers()["optimizer"]
 
         assert isinstance(optimizer, FusedAdamWEMA)
 
+    @pytest.mark.parametrize("wrapped", [False, True])
+    def test_custom_clipping_disables_capture_and_combined_update(
+        self, mocker: MockerFixture, tmp_path: Path, wrapped: bool
+    ) -> None:
+        """A subclass disabling clipping must keep control even when it preserves the parent hook's metadata."""
+        module = _capture_eligible_module(tmp_path)
+        mocker.patch("rfdetr.training._module_optim.get_param_dict", autospec=True, return_value=_param_dicts())
+
+        def disable_clipping(self: RFDETRModelModule, *args: Any, **kwargs: Any) -> None:
+            """Leave gradients untouched."""
+            return None
+
+        hook = wraps(RFDETRModelModule.configure_gradient_clipping)(disable_clipping) if wrapped else disable_clipping
+        module.__class__ = type("UnclippedModule", (RFDETRModelModule,), {"configure_gradient_clipping": hook})
+
+        assert module._full_step_unsupported_reason() == (
+            "the module overrides an intermediate gradient, clipping or optimizer hook"
+        )
+        assert type(module.configure_optimizers()["optimizer"]) is torch.optim.AdamW
+
+    def test_dynamically_resolved_callback_hook_declines_capture(self, tmp_path: Path) -> None:
+        """A callback supplying an optimizer hook through live lookup keeps its host-side call."""
+        module = _capture_eligible_module(tmp_path)
+        module.trainer.callbacks = [_DynamicOptimizerCallback()]
+
+        assert module._full_step_unsupported_reason() == ("a callback needs an intermediate gradient or optimizer hook")
+
+    @pytest.mark.parametrize(
+        ("module_class", "callback_class"),
+        [
+            pytest.param(_CustomBackwardModule, Callback, id="module-backward"),
+            pytest.param(RFDETRModelModule, _DynamicOptimizerCallback, id="dynamic-callback"),
+        ],
+    )
+    def test_custom_step_hook_fallback_calls_global_optimizer_hook_once(
+        self,
+        mocker: MockerFixture,
+        tmp_path: Path,
+        module_class: type[RFDETRModelModule],
+        callback_class: type[Callback],
+    ) -> None:
+        """Declining capture for a Lightning hook keeps one global optimizer hook call per update."""
+        module = _capture_eligible_module(tmp_path)
+        module.__class__ = module_class
+        module.trainer.callbacks = [callback_class()]
+        param_dicts = _param_dicts()
+        mocker.patch("rfdetr.training._module_optim.get_param_dict", autospec=True, return_value=param_dicts)
+        hook = mocker.Mock(return_value=None)
+        with torch_optimizer_module.register_optimizer_step_pre_hook(hook):
+            optimizer = module.configure_optimizers()["optimizer"]
+            parameter = param_dicts[0]["params"][0]
+            parameter.grad = torch.ones_like(parameter)
+
+            optimizer.step()
+
+        hook.assert_called_once()
+        assert type(optimizer) is torch.optim.AdamW
+
     def test_gate_builds_runner_around_the_plain_adamw(self, mocker: MockerFixture, tmp_path: Path) -> None:
         """The optimizer built for capture passes the gate at train start, which then builds the runner."""
         module = _capture_eligible_module(tmp_path)
-        mocker.patch("rfdetr.training.module_model.get_param_dict", return_value=_param_dicts())
+        mocker.patch("rfdetr.training._module_optim.get_param_dict", return_value=_param_dicts())
         module.trainer.optimizers = [module.configure_optimizers()["optimizer"]]
         runner_class = mocker.patch.object(module_model, "FullStepGraph")
         runner_class.backend_available.return_value = True
@@ -184,7 +272,7 @@ class TestCombinedUpdateWithFullStepCapture:
         which does not clip on its own.
         """
         module = _capture_eligible_module(tmp_path)
-        mocker.patch("rfdetr.training.module_model.get_param_dict", return_value=_param_dicts())
+        mocker.patch("rfdetr.training._module_optim.get_param_dict", return_value=_param_dicts())
         optimizer = module.configure_optimizers()["optimizer"]
         parameter = optimizer.param_groups[0]["params"][0]
         parameter.grad = torch.full_like(parameter, 10.0)
@@ -228,6 +316,7 @@ class TestScheduledDropCallback:
 
 
 @_requires_bf16_compiled_loss
+@pytest.mark.usefixtures("capture_backend")
 class TestGlobalOptimizerHooks:
     """A step hook registered for every optimizer would run while recording but never on replay."""
 
@@ -235,16 +324,18 @@ class TestGlobalOptimizerHooks:
     def test_global_optimizer_hook_declines_capture(
         self, mocker: MockerFixture, request: pytest.FixtureRequest, tmp_path: Path, register: str
     ) -> None:
-        """A global step pre- or post-hook leaves the runner unbuilt, and is removed again after the test."""
+        """A global step pre- or post-hook leaves the runner unbuilt and is named in the warning."""
         module = _capture_eligible_module(tmp_path)
         runner_class = mocker.patch.object(module_model, "FullStepGraph")
         runner_class.backend_available.return_value = True
+        warning = mocker.patch.object(module_model.logger, "warning")
         handle = getattr(torch_optimizer_module, register)(lambda *args: None)
         request.addfinalizer(handle.remove)
 
         module._configure_full_step_runner()
 
         assert module._full_step_runner is None
+        assert warning.call_args.args[1] == "global optimizer step hooks need to run on the host for every update"
 
 
 @pytest.mark.usefixtures("capture_backend")
@@ -296,6 +387,36 @@ class TestRunnerRelease:
         module.setup("fit")
 
         assert module._full_step_runner is None
+
+
+class TestCapturedAssignmentShape:
+    """Every supervised exit must fit the matcher before the compiled loss runs."""
+
+    @pytest.mark.parametrize("exit_name", ["final", "auxiliary", "encoder"])
+    def test_refuses_unsupported_exit_before_compiled_loss(self, mocker: MockerFixture, exit_name: str) -> None:
+        """A shape outside the assignment index range raises an actionable host error."""
+        criterion = _capture_eligible_module(None).criterion
+        criterion.group_detr = 1
+        runner = object.__new__(FullStepGraph)
+        runner.optimizer = mocker.Mock(spec=torch.optim.Optimizer)
+        runner._packed_loss = PackedDetectionLoss(criterion)
+        runner._images = torch.empty(0)
+        runner._mask = torch.empty(0, dtype=torch.bool)
+        runner._targets = PackedTargets(
+            torch.empty((2049, 1024, 4), device="meta"),
+            torch.empty((2049, 1024), dtype=torch.long, device="meta"),
+            torch.empty(2049, dtype=torch.long, device="meta"),
+        )
+        ordinary = {"pred_logits": torch.empty((2049, 16, 1), device="meta")}
+        oversized = {"pred_logits": torch.empty((2049, 1024, 1), device="meta")}
+        exits = {"final": oversized, "auxiliary": {"aux_outputs": [oversized]}, "encoder": {"enc_outputs": oversized}}
+        runner._forward = mocker.Mock(return_value={**ordinary, **exits[exit_name]})
+        runner._loss = mocker.Mock(side_effect=AssertionError("Unsupported shape reached the compiled loss"))
+
+        with pytest.raises(ValueError, match="32-bit.*full_step_cuda_graph=False"):
+            runner._compute()
+
+        runner._loss.assert_not_called()
 
 
 class TestFailedRecording:

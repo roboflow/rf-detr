@@ -23,6 +23,7 @@ import numpy as np
 import pytest
 import torch
 
+from rfdetr.export._tensorrt import _fp16 as fp16_module
 from rfdetr.export._tensorrt import exporter as tensorrt_export
 from rfdetr.export._tensorrt import inference as tensorrt_inference
 from rfdetr.export._tensorrt.exporter import _IS_FP16_CASTER_AVAILABLE, TensorRTConfig, TensorRTExporter
@@ -966,7 +967,7 @@ class TestBuildEngineDynamicBatch:
         _patch_polygraphy_build_capture(monkeypatch, _FakeNetwork(_FakeNetworkInput("input", (-1, 3, 384, 384))))
         monkeypatch.setitem(sys.modules, "tensorrt", _fake_tensorrt("11.2.1.2", has_fp16_flag=False))
         monkeypatch.setattr(
-            tensorrt_export, "_cast_onnx_to_fp16", lambda path, **_: str(tmp_path / "model.fp16-abcd1234.onnx")
+            fp16_module, "_cast_onnx_to_fp16", lambda path, **_: str(tmp_path / "model.fp16-abcd1234.onnx")
         )
 
         with pytest.raises(ValueError) as refusal:
@@ -1077,7 +1078,7 @@ class TestBuildEngineDynamicBatch:
         monkeypatch.setitem(sys.modules, "tensorrt", _fake_tensorrt("11.2.1.2", has_fp16_flag=False))
         monkeypatch.setattr(tensorrt_export, "_IS_TENSORRT_AVAILABLE", True)
         monkeypatch.setattr(tensorrt_export, "_IS_POLYGRAPHY_AVAILABLE", True)
-        monkeypatch.setattr(tensorrt_export, "_cast_onnx_to_fp16", lambda path, **_: str(cast_path))
+        monkeypatch.setattr(fp16_module, "_cast_onnx_to_fp16", lambda path, **_: str(cast_path))
         monkeypatch.setattr(tensorrt_export, "network_from_onnx_path", _network_from_onnx_path)
         monkeypatch.setattr(tensorrt_export, "Profile", _FakeProfile)
         monkeypatch.setattr(tensorrt_export, "CreateConfig", _create_config)
@@ -1099,7 +1100,7 @@ def fp16_cast_graph(tmp_path: Path) -> "onnx.GraphProto":
     """Graph of a tiny float32 model after a real round-trip through ``_cast_onnx_to_fp16``."""
     source = tmp_path / "tiny.onnx"
     onnx.save(_float32_model_with_cast(), source)
-    return onnx.load(tensorrt_export._cast_onnx_to_fp16(str(source))).graph
+    return onnx.load(fp16_module._cast_onnx_to_fp16(str(source))).graph
 
 
 class TestTensorRTMajor:
@@ -1141,7 +1142,7 @@ class TestBuildEngineWeaklyTyped:
         """No graph rewriting on a weakly typed build — the float32 ONNX is handed over untouched."""
         build_args = _patch_polygraphy_build_capture(monkeypatch)
         monkeypatch.setitem(sys.modules, "tensorrt", _fake_tensorrt("10.16.1.11", has_fp16_flag=True))
-        monkeypatch.setattr(tensorrt_export, "_cast_onnx_to_fp16", _unexpected_cast)
+        monkeypatch.setattr(fp16_module, "_cast_onnx_to_fp16", _unexpected_cast)
 
         TensorRTExporter(TensorRTConfig(fp16=True)).build_engine("model.onnx")
 
@@ -1154,7 +1155,7 @@ class TestBuildEngineWeaklyTyped:
         filename."""
         config_kwargs = _patch_polygraphy_chain(monkeypatch)
         monkeypatch.setitem(sys.modules, "tensorrt", _fake_tensorrt("10.16.1.11", has_fp16_flag=True))
-        monkeypatch.setattr(tensorrt_export, "_cast_onnx_to_fp16", _unexpected_cast)
+        monkeypatch.setattr(fp16_module, "_cast_onnx_to_fp16", _unexpected_cast)
 
         result = TensorRTExporter(TensorRTConfig(fp16=False)).build_engine("/tmp/model.onnx")
 
@@ -1175,7 +1176,7 @@ class TestBuildEngineLeanWheelFallback:
         """
         config_kwargs = _patch_polygraphy_chain(monkeypatch)
         monkeypatch.setitem(sys.modules, "tensorrt", _fake_tensorrt(version, has_fp16_flag=False))
-        monkeypatch.setattr(tensorrt_export, "_cast_onnx_to_fp16", _unexpected_cast)
+        monkeypatch.setattr(fp16_module, "_cast_onnx_to_fp16", _unexpected_cast)
 
         result = TensorRTExporter(TensorRTConfig(fp16=True)).build_engine("/tmp/model.onnx")
 
@@ -1191,7 +1192,7 @@ class TestBuildEngineLeanWheelFallback:
         """
         _patch_polygraphy_chain(monkeypatch)
         monkeypatch.setitem(sys.modules, "tensorrt", _fake_tensorrt_without_builder_flag("10.16.1.11"))
-        monkeypatch.setattr(tensorrt_export, "_cast_onnx_to_fp16", _unexpected_cast)
+        monkeypatch.setattr(fp16_module, "_cast_onnx_to_fp16", _unexpected_cast)
 
         assert TensorRTExporter(TensorRTConfig(fp16=True)).build_engine("/tmp/model.onnx") == "/tmp/model_fp32.trt"
 
@@ -1212,7 +1213,7 @@ class TestBuildEngineStrongTyping:
         cast_path = tmp_path / "model.fp16-abcd1234.onnx"
         build_args = _patch_polygraphy_build_capture(monkeypatch)
         monkeypatch.setitem(sys.modules, "tensorrt", _fake_tensorrt("11.2.1.2", has_fp16_flag=has_fp16_flag))
-        monkeypatch.setattr(tensorrt_export, "_cast_onnx_to_fp16", lambda path, **_: str(cast_path))
+        monkeypatch.setattr(fp16_module, "_cast_onnx_to_fp16", lambda path, **_: str(cast_path))
 
         TensorRTExporter(TensorRTConfig(fp16=True)).build_engine(str(tmp_path / "model.onnx"))
 
@@ -1229,7 +1230,7 @@ class TestBuildEngineStrongTyping:
         """
         config_kwargs = _patch_polygraphy_chain(monkeypatch)
         monkeypatch.setitem(sys.modules, "tensorrt", _fake_tensorrt("11.2.1.2", has_fp16_flag=has_fp16_flag))
-        monkeypatch.setattr(tensorrt_export, "_cast_onnx_to_fp16", lambda path, **_: str(tmp_path / "model.fp16.onnx"))
+        monkeypatch.setattr(fp16_module, "_cast_onnx_to_fp16", lambda path, **_: str(tmp_path / "model.fp16.onnx"))
 
         result = TensorRTExporter(TensorRTConfig(fp16=True)).build_engine(str(tmp_path / "model.onnx"))
 
@@ -1240,7 +1241,7 @@ class TestBuildEngineStrongTyping:
         """An explicit ``fp16=False`` must take the plain FP32 path with no graph rewriting."""
         _patch_polygraphy_chain(monkeypatch)
         monkeypatch.setitem(sys.modules, "tensorrt", _fake_tensorrt("11.2.1.2", has_fp16_flag=False))
-        monkeypatch.setattr(tensorrt_export, "_cast_onnx_to_fp16", _unexpected_cast)
+        monkeypatch.setattr(fp16_module, "_cast_onnx_to_fp16", _unexpected_cast)
 
         assert TensorRTExporter(TensorRTConfig(fp16=False)).build_engine("/tmp/model.onnx") == "/tmp/model_fp32.trt"
 
@@ -1252,7 +1253,7 @@ class TestBuildEngineStrongTyping:
         """
         build_args = _patch_polygraphy_build_capture(monkeypatch)
         monkeypatch.setitem(sys.modules, "tensorrt", _fake_tensorrt("11.2.1.2", has_fp16_flag=False))
-        monkeypatch.setattr(tensorrt_export, "_IS_FP16_CASTER_AVAILABLE", False)
+        monkeypatch.setattr(fp16_module, "_IS_FP16_CASTER_AVAILABLE", False)
 
         with pytest.raises(ImportError, match="tensorrt<11"):
             TensorRTExporter(TensorRTConfig(fp16=True)).build_engine("/tmp/model.onnx")
@@ -1297,7 +1298,7 @@ class TestBuildEngineCastArtifactCleanup:
 
         monkeypatch.setattr(tensorrt_export, "save_file", _save_file)
         monkeypatch.setitem(sys.modules, "tensorrt", _fake_tensorrt("11.2.1.2", has_fp16_flag=False))
-        monkeypatch.setattr(tensorrt_export, "_cast_onnx_to_fp16", lambda path, **_: str(cast_path))
+        monkeypatch.setattr(fp16_module, "_cast_onnx_to_fp16", lambda path, **_: str(cast_path))
         return cast_path
 
     def test_cast_graph_is_removed_after_a_successful_build(
@@ -1380,7 +1381,7 @@ class TestCastOnnxToFp16:
         source = tmp_path / "dynamic.onnx"
         onnx.save(_float32_model_with_dynamic_batch(), source)
 
-        cast_model = onnx.load(tensorrt_export._cast_onnx_to_fp16(str(source)))
+        cast_model = onnx.load(fp16_module._cast_onnx_to_fp16(str(source)))
 
         input_dim = cast_model.graph.input[0].type.tensor_type.shape.dim[0]
         assert input_dim.dim_param == "batch"
@@ -1397,7 +1398,7 @@ class TestCastOnnxToFp16:
         onnx.save(_float32_model_with_dynamic_batch(), source)
 
         with pytest.raises(ValueError, match="dynamic batch axis"):
-            tensorrt_export._cast_onnx_to_fp16(str(source), dynamic_batch=False)
+            fp16_module._cast_onnx_to_fp16(str(source), dynamic_batch=False)
 
         assert list(tmp_path.glob("*.fp16-*.onnx")) == []
 
@@ -1406,16 +1407,16 @@ class TestCastOnnxToFp16:
         source = tmp_path / "dynamic.onnx"
         onnx.save(_float32_model_with_dynamic_batch(), source)
 
-        cast_path = tensorrt_export._cast_onnx_to_fp16(str(source), dynamic_batch=True)
+        cast_path = fp16_module._cast_onnx_to_fp16(str(source), dynamic_batch=True)
 
         assert Path(cast_path).is_file()
 
     def test_raises_without_caster(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The ImportError must name both remedies: install the extra, or pin an older TensorRT."""
-        monkeypatch.setattr(tensorrt_export, "_IS_FP16_CASTER_AVAILABLE", False)
+        monkeypatch.setattr(fp16_module, "_IS_FP16_CASTER_AVAILABLE", False)
 
         with pytest.raises(ImportError, match=r"rfdetr\[tensorrt\]"):
-            tensorrt_export._cast_onnx_to_fp16("/tmp/model.onnx")
+            fp16_module._cast_onnx_to_fp16("/tmp/model.onnx")
 
     def test_does_not_claim_a_preexisting_file(self, tmp_path: Path) -> None:
         """``build_engine`` deletes what this returns, so it must never claim a file it did not create.
@@ -1430,7 +1431,7 @@ class TestCastOnnxToFp16:
         (tmp_path / "tiny.fp16.onnx").write_bytes(b"not ours")
         before = set(tmp_path.iterdir())
 
-        cast_path = Path(tensorrt_export._cast_onnx_to_fp16(str(source)))
+        cast_path = Path(fp16_module._cast_onnx_to_fp16(str(source)))
 
         assert cast_path not in before
 
@@ -1439,8 +1440,8 @@ class TestCastOnnxToFp16:
         source = tmp_path / "tiny.onnx"
         onnx.save(_float32_model_with_cast(), source)
 
-        first = tensorrt_export._cast_onnx_to_fp16(str(source))
-        second = tensorrt_export._cast_onnx_to_fp16(str(source))
+        first = fp16_module._cast_onnx_to_fp16(str(source))
+        second = fp16_module._cast_onnx_to_fp16(str(source))
 
         assert first != second
 
@@ -1449,7 +1450,7 @@ class TestCastOnnxToFp16:
         source = tmp_path / "tiny.onnx"
         onnx.save(_float32_model_with_cast(), source)
 
-        cast_path = tensorrt_export._cast_onnx_to_fp16(str(source))
+        cast_path = fp16_module._cast_onnx_to_fp16(str(source))
 
         assert Path(cast_path).parent == tmp_path
 
@@ -1459,7 +1460,7 @@ def fp16_cast_graph_with_topk(tmp_path: Path) -> "onnx.GraphProto":
     """Graph of a tiny float32 ``TopK`` model after a real round-trip through ``_cast_onnx_to_fp16``."""
     source = tmp_path / "tiny_topk.onnx"
     onnx.save(_float32_model_with_topk(), source)
-    return onnx.load(tensorrt_export._cast_onnx_to_fp16(str(source))).graph
+    return onnx.load(fp16_module._cast_onnx_to_fp16(str(source))).graph
 
 
 @_requires_fp16_caster
@@ -1520,7 +1521,7 @@ class TestCastOnnxToFp16GraphShapes:
         source = tmp_path / "tiny.onnx"
         onnx.save(build_model(), source)
 
-        cast_path = tensorrt_export._cast_onnx_to_fp16(str(source))
+        cast_path = fp16_module._cast_onnx_to_fp16(str(source))
 
         onnx.checker.check_model(onnx.load(cast_path), full_check=True)
 
@@ -1651,7 +1652,7 @@ def _run_benchmark_build(
     monkeypatch.setattr(tensorrt_inference, "trt", trt_module)
     if cast_path is not None:
         cast_path.write_bytes(b"cast-graph")
-        monkeypatch.setattr(tensorrt_export, "_cast_onnx_to_fp16", lambda path, **_: str(cast_path))
+        monkeypatch.setattr(fp16_module, "_cast_onnx_to_fp16", lambda path, **_: str(cast_path))
     return tensorrt_inference.TRTInference.build_engine(
         types.SimpleNamespace(logger="trt-logger"), str(source), str(tmp_path / "model.trt")
     )
@@ -1677,7 +1678,7 @@ class TestBenchmarkBuildEngine:
         """TensorRT < 11 takes precision from the builder flag, with no graph rewriting: the caller's ONNX is
         untouched."""
         trt_module = _fake_benchmark_tensorrt("10.16.1.11", has_fp16_flag=True)
-        monkeypatch.setattr(tensorrt_export, "_cast_onnx_to_fp16", _unexpected_cast)
+        monkeypatch.setattr(fp16_module, "_cast_onnx_to_fp16", _unexpected_cast)
 
         _run_benchmark_build(monkeypatch, tmp_path, trt_module, None)
 
@@ -1687,7 +1688,7 @@ class TestBenchmarkBuildEngine:
     def test_a_lean_wheel_falls_back_without_the_flag(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         """A weakly typed wheel with no FP16 flag has no FP16 route, so it benchmarks FP32 instead."""
         trt_module = _fake_benchmark_tensorrt("10.16.1.11", has_fp16_flag=False)
-        monkeypatch.setattr(tensorrt_export, "_cast_onnx_to_fp16", _unexpected_cast)
+        monkeypatch.setattr(fp16_module, "_cast_onnx_to_fp16", _unexpected_cast)
 
         _run_benchmark_build(monkeypatch, tmp_path, trt_module, None)
 

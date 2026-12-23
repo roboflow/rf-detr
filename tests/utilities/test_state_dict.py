@@ -23,6 +23,7 @@ from types import SimpleNamespace
 
 import pytest
 import torch
+from pytest_mock import MockerFixture
 from pytorch_lightning import LightningModule, Trainer
 
 from rfdetr.config import RFDETRNanoConfig
@@ -577,7 +578,7 @@ class TestStripCheckpoint:
         strip_checkpoint(ckpt_path)
         assert stat.S_IMODE(ckpt_path.stat().st_mode) == mode
 
-    def test_cleanup_failure_does_not_mask_save_error(self, tmp_path: Path, mocker) -> None:
+    def test_cleanup_failure_does_not_mask_save_error(self, tmp_path: Path, mocker: MockerFixture) -> None:
         """A temp file that cannot be removed after a failed save must not hide the save's own error."""
         ckpt_path = self._make_minimal_ckpt(tmp_path)
         mocker.patch("torch.save", side_effect=RuntimeError("save failed"))
@@ -614,7 +615,9 @@ class TestStripCheckpoint:
         assert set(stripped.keys()) == expected
         assert stripped.get("model_name") == extra.get("model_name")
 
-    def test_refuses_unlisted_metadata_without_overwriting_checkpoint(self, tmp_path: Path, mocker) -> None:
+    def test_refuses_unlisted_metadata_without_overwriting_checkpoint(
+        self, tmp_path: Path, mocker: MockerFixture
+    ) -> None:
         """Stripping a checkpoint with unsupported metadata refuses it before writing."""
         checkpoint = self._make_minimal_ckpt(tmp_path, extra={"extra": _ArbitraryObject()})
         original = checkpoint.read_bytes()
@@ -706,12 +709,6 @@ class TestSafeTorchLoadSafePath:
         assert torch.allclose(result["model"]["weight"], torch.tensor([1.0, 2.0]))
 
 
-_requires_scoped_safe_globals = pytest.mark.skipif(
-    not hasattr(torch.serialization, "safe_globals"),
-    reason="Requires PyTorch's scoped checkpoint allow-list",
-)
-
-
 @pytest.mark.parametrize(
     "args",
     [
@@ -726,7 +723,6 @@ class TestSafeTorchLoadSafeGlobals:
     reject these.
     """
 
-    @_requires_scoped_safe_globals
     def test_namespace_args_load_without_trust(self, tmp_path: Path, args: object) -> None:
         """A checkpoint whose ``args`` is a namespace loads via the safe-globals retry with its fields intact."""
         ckpt_path = tmp_path / "ckpt.pth"
@@ -736,17 +732,6 @@ class TestSafeTorchLoadSafeGlobals:
 
         assert type(result["args"]) is type(args)
         assert vars(result["args"]) == vars(args)
-
-    def test_namespace_args_refused_without_scoped_allowlist(
-        self, tmp_path: Path, args: object, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Both namespace types are refused when PyTorch lacks its scoped allow-list."""
-        monkeypatch.delattr(torch.serialization, "safe_globals", raising=False)
-        ckpt_path = tmp_path / "ckpt.pth"
-        torch.save({"model": {}, "args": args}, ckpt_path)
-
-        with pytest.raises(RuntimeError, match="lacks the scoped allow-list"):
-            _safe_torch_load(ckpt_path)
 
 
 class TestSafeTorchLoadTrustGate:
@@ -760,15 +745,7 @@ class TestSafeTorchLoadTrustGate:
         """A checkpoint with an unknown Python object raises RuntimeError when trust is False or omitted."""
         with pytest.raises(RuntimeError) as exc_info:
             _safe_torch_load(pickle_checkpoint, **trust_kwargs)
-        assert "trust_checkpoint=True" in str(exc_info.value)
-
-    @_requires_scoped_safe_globals
-    def test_refusal_omits_missing_capability_hint(self, pickle_checkpoint: Path) -> None:
-        """A refusal on a runtime with scoped support omits the missing-API advice."""
-        with pytest.raises(RuntimeError) as error:
-            _safe_torch_load(pickle_checkpoint)
-
-        assert "lacks the scoped allow-list" not in str(error.value)
+        assert "RFDETRNano(trust_checkpoint=True)" in str(exc_info.value)
 
     def test_arbitrary_pickle_succeeds_with_trust(self, pickle_checkpoint: Path) -> None:
         """A checkpoint with an unknown Python object loads when trust=True."""

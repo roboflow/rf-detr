@@ -91,13 +91,31 @@ class YoloKeypointSchema:
 KeypointSchema = CocoKeypointSchema | YoloKeypointSchema
 
 
+def _parse_yolo_integer(value: Any) -> int:
+    """Normalize integer-valued YOLO metadata without truncating fractional numbers.
+
+    Args:
+        value: Raw value from the YOLO data YAML.
+
+    Returns:
+        The normalized integer.
+
+    Raises:
+        ValueError: If the value is boolean, fractional, or non-finite.
+        TypeError: If the value cannot be converted to an integer.
+    """
+    if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()):
+        raise ValueError(f"Expected an integer value, got {value!r}.")
+    return int(value)
+
+
 def _validate_yolo_kpt_shape(raw_kpt_shape: Any, data_file: Path) -> tuple[int, int]:
     """Validate and normalize a YOLO pose ``kpt_shape`` entry."""
     if not isinstance(raw_kpt_shape, (list, tuple)) or len(raw_kpt_shape) != 2:
         raise ValueError(f"YOLO pose data file {str(data_file)!r} must define kpt_shape as [num_keypoints, 2_or_3].")
     try:
-        num_keypoints = int(raw_kpt_shape[0])
-        keypoint_dim = int(raw_kpt_shape[1])
+        num_keypoints = _parse_yolo_integer(raw_kpt_shape[0])
+        keypoint_dim = _parse_yolo_integer(raw_kpt_shape[1])
     except (TypeError, ValueError) as exc:
         raise ValueError(
             f"YOLO pose data file {str(data_file)!r} has invalid kpt_shape={raw_kpt_shape!r}; expected integer values."
@@ -141,7 +159,7 @@ def _extract_yolo_flip_idx(data: dict[str, Any], num_keypoints: int) -> list[int
     if not isinstance(raw_flip_idx, list) or len(raw_flip_idx) != num_keypoints:
         raise ValueError(f"YOLO pose flip_idx must contain {num_keypoints} integer indexes.")
     try:
-        flip_idx = [int(idx) for idx in raw_flip_idx]
+        flip_idx = [_parse_yolo_integer(idx) for idx in raw_flip_idx]
     except (TypeError, ValueError) as exc:
         raise ValueError("YOLO pose flip_idx must contain integer indexes.") from exc
     if sorted(flip_idx) != list(range(num_keypoints)):
