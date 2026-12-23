@@ -12,13 +12,17 @@ description: Compare Ultralytics YOLO26 and RF-DETR licensing, COCO accuracy and
 | RF-DETR Nano  | Apache 2.0             |                      48.4 |    2.3 ms |
 | RF-DETR Small | Apache 2.0             |                      53.0 |    3.5 ms |
 
-In [Roboflow's benchmarks](../../learn/benchmarks.md#detection) on an NVIDIA T4 (TensorRT FP16, batch size 1), YOLO26n had the lowest latency. RF-DETR Nano scored 8.1 AP higher and took 0.6 ms longer per image. The example uses Small for higher accuracy.
+[![COCO AP50:95 versus latency for RF-DETR and YOLO26 on an NVIDIA T4. Circles mark Apache 2.0 weights, triangles mark Plus weights and squares mark the other detector.](../../assets/migration/yolo26.svg)](../../assets/migration/yolo26.svg)
+
+YOLO26n ran faster than RF-DETR Nano. At the same latency as YOLO26m, RF-DETR Medium scored higher on COCO. [See all detection results](../../learn/benchmarks.md#detection).
+
+--8<-- "docs/snippets/migration-chart-license.md"
 
 You can reuse your YOLO labels and images. For custom classes, fine-tune RF-DETR on your dataset. You can't load a YOLO `best.pt` checkpoint into RF-DETR.
 
 ## Run both models on one image
 
-[Install RF-DETR](../install.md) in your YOLO26 environment and download the test photo. If you use `yolo11n.pt`, follow the [YOLO11 guide](from-yolo11.md).
+[Install RF-DETR](../install.md) in your YOLO26 environment and download the test photo.
 
 ```bash
 pip install rfdetr

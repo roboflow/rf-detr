@@ -12,7 +12,11 @@ description: Compare RT-DETR and RF-DETR licensing, COCO accuracy and latency. S
 | RF-DETR Small                                      | Apache 2.0 |                      53.0 |    3.5 ms |
 | RF-DETR Large                                      | Apache 2.0 |                      56.5 |    6.8 ms |
 
-Roboflow measured [RT-DETR R50](https://arxiv.org/html/2511.09554v1#A5.T12) and [RF-DETR](../../learn/benchmarks.md#detection) on an NVIDIA T4 with TensorRT FP16, one image at a time. Choose Small for the lowest latency or Large for the highest COCO accuracy in this comparison.
+[![COCO AP50:95 versus latency for RF-DETR and RT-DETR on an NVIDIA T4. Circles mark Apache 2.0 weights, triangles mark Plus weights and squares mark the other detector.](../../assets/migration/rt-detr.svg)](../../assets/migration/rt-detr.svg)
+
+Try RF-DETR Small for lower latency. RF-DETR Large scored higher on COCO than RT-DETR R50 and R101 and ran faster than both. [See RT-DETR results](../../learn/benchmarks.md#yolov8-and-rt-detr-detection-baselines) and [RF-DETR results](../../learn/benchmarks.md#detection).
+
+--8<-- "docs/snippets/migration-chart-license.md"
 
 You can reuse your images and annotations. For custom classes, fine-tune RF-DETR on your dataset. You can't load RT-DETR weights into RF-DETR.
 

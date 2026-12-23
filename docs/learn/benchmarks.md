@@ -20,9 +20,9 @@ This page reports RF-DETR benchmark results for object detection, instance segme
 
 Accuracy is reported using standard COCO metrics computed with pycocotools. For object detection, we report COCO AP50 and COCO AP50:95, and the same metrics are also reported for RF100-VL. COCO results are evaluated on the validation split, following common practice in detector benchmarking.
 
-Every model on this page — including third-party models — is re-evaluated in-house with pycocotools in [roboflow/sab](https://github.com/roboflow/single_artifact_benchmarking) under this same protocol, scored over the full 5,000-image `val2017` split, so all rows are directly comparable; numbers may therefore differ from vendor-reported figures.
+We use pycocotools in [roboflow/sab](https://github.com/roboflow/single_artifact_benchmarking) to score our models and third-party baselines on all 5,000 images in COCO `val2017`. Our results can differ from vendor benchmarks.
 
-The sole exception is rows marked †, which are quoted from the original authors' paper and were not run through SAB; these are flagged in the table footnote and should be read as author-reported rather than independently reproduced. RF100-VL results are averaged across all 100 datasets to reflect performance under diverse real-world data distributions.
+We quote rows marked † from the original authors. The separate [YOLOv8 and RT-DETR table](#yolov8-and-rt-detr-detection-baselines) uses results from the RF-DETR paper. RF100-VL results are averaged across all 100 datasets to reflect performance under diverse real-world data distributions.
 
 Latency is measured as single-image inference latency rather than sustained throughput. All latency numbers are obtained on an NVIDIA T4 GPU using TensorRT 10.4 and CUDA 12.4 with FP16 inference and batch size 1. To reduce variance caused by GPU power throttling and thermal effects, a 200 ms buffer is inserted between consecutive forward passes. This procedure improves reproducibility of latency measurements but is not intended to measure maximum throughput.
 
@@ -104,6 +104,21 @@ The diagram pools people and dogs into one curve with an area of about 0.69. COC
 > † Reported by the SAM 3 authors ([arXiv:2511.16719](https://arxiv.org/abs/2511.16719), Table 36), **not** measured by us in SAB. The value is SAM 3 fine-tuned on the full RF100-VL training set — the same fully-supervised setting as the RF100VL columns above, and distinct from the 15.2 zero-shot / 36.5 10-shot numbers in the paper's main table.
 >
 > SAM 3's paper independently reports LW-DETR-m at 59.8 on this benchmark, matching our own measurement, which confirms the protocols align. Dashes mark results SAM 3 does not report under this protocol. Parameter count is the paper's stated ~850 M (~450 M vision + ~300 M text encoders + ~100 M detector/tracker).
+
+### YOLOv8 and RT-DETR detection baselines
+
+For the [YOLOv8](../getting-started/migration/from-yolov8.md) and [RT-DETR](../getting-started/migration/from-rt-detr.md) comparisons, we use the COCO detection results from the RF-DETR paper ([Table 2](https://arxiv.org/html/2511.09554v1#S4.T2) and [Table 12](https://arxiv.org/html/2511.09554v1#A5.T12)). The authors timed one image per forward pass on an NVIDIA T4 with TensorRT FP16. The charts use the current RF-DETR checkpoints from the [detection table](#detection).
+
+| Model   | Size | COCO AP<sub>50:95</sub> | Latency (ms) |
+| ------- | ---- | ----------------------: | -----------: |
+| YOLOv8  | N    |                    35.2 |          2.1 |
+| YOLOv8  | S    |                    42.4 |          2.9 |
+| YOLOv8  | M    |                    47.3 |          5.4 |
+| YOLOv8  | L    |                    49.5 |          8.0 |
+| YOLOv8  | X    |                    50.5 |         11.3 |
+| RT-DETR | R18  |                    49.0 |          4.4 |
+| RT-DETR | R50  |                    55.0 |          8.5 |
+| RT-DETR | R101 |                    56.1 |         12.0 |
 
 ## Segmentation
 

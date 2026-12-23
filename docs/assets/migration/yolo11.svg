@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="864" height="440" viewBox="0 0 864 440" role="img" aria-labelledby="title description">
+<title id="title">RF-DETR vs YOLO11 on COCO</title>
+<desc id="description">COCO AP50:95 versus single-image latency on a T4, TensorRT FP16. Higher and further left is better. RF-DETR (latency in ms, AP): A (1.0, 30.5), F (1.4, 37.8), P (1.7, 41.6), N (2.3, 48.4), S (3.5, 53.0), M (4.4, 54.7), L (6.8, 56.5), XL (11.5, 58.6), 2XL (17.2, 60.1). YOLO11 (latency in ms, AP): N (2.5, 37.4), S (3.2, 44.4), M (5.1, 48.6), L (6.5, 49.9), X (10.5, 50.9).</desc>
+<rect x="1" y="1" width="862" height="438" rx="18" fill="white" stroke="#e8d2ff" stroke-width="2"/>
+<g font-family="Arial, DejaVu Sans, sans-serif">
+<path d="M40 34h34" fill="none" stroke="#8315f9" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="57.0" cy="34.0" r="6" fill="#8315f9" stroke="white" stroke-width="1.6"/>
+<text x="85.0" y="40.0" text-anchor="start" font-size="18" font-weight="600" fill="#1d1d1f">RF-DETR (Apache 2.0)</text>
+<path d="M342 34h34" fill="none" stroke="#8315f9" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M359.0 27.0l7 12h-14z" fill="white" stroke="#8315f9" stroke-width="2.8" stroke-linejoin="round"/>
+<text x="387.0" y="40.0" text-anchor="start" font-size="18" font-weight="600" fill="#1d1d1f">RF-DETR Plus (PML 1.0)</text>
+<path d="M676 34h34" fill="none" stroke="#d97706" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="687.6" y="28.6" width="10.8" height="10.8" rx="1.5" fill="#d97706" stroke="white" stroke-width="1.5"/>
+<text x="721.0" y="40.0" text-anchor="start" font-size="18" font-weight="600" fill="#1d1d1f">YOLO11</text>
+<path d="M100.0 72V364" fill="none" stroke="#e8d2ff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="100.0" y="388.0" text-anchor="middle" font-size="16" font-weight="400" fill="#1d1d1f">1</text>
+<path d="M200.1 72V364" fill="none" stroke="#e8d2ff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="200.1" y="388.0" text-anchor="middle" font-size="16" font-weight="400" fill="#1d1d1f">1.5</text>
+<path d="M271.2 72V364" fill="none" stroke="#e8d2ff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="271.2" y="388.0" text-anchor="middle" font-size="16" font-weight="400" fill="#1d1d1f">2</text>
+<path d="M371.4 72V364" fill="none" stroke="#e8d2ff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="371.4" y="388.0" text-anchor="middle" font-size="16" font-weight="400" fill="#1d1d1f">3</text>
+<path d="M442.4 72V364" fill="none" stroke="#e8d2ff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="442.4" y="388.0" text-anchor="middle" font-size="16" font-weight="400" fill="#1d1d1f">4</text>
+<path d="M542.6 72V364" fill="none" stroke="#e8d2ff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="542.6" y="388.0" text-anchor="middle" font-size="16" font-weight="400" fill="#1d1d1f">6</text>
+<path d="M613.6 72V364" fill="none" stroke="#e8d2ff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="613.6" y="388.0" text-anchor="middle" font-size="16" font-weight="400" fill="#1d1d1f">8</text>
+<path d="M713.8 72V364" fill="none" stroke="#e8d2ff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="713.8" y="388.0" text-anchor="middle" font-size="16" font-weight="400" fill="#1d1d1f">12</text>
+<path d="M784.8 72V364" fill="none" stroke="#e8d2ff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="784.8" y="388.0" text-anchor="middle" font-size="16" font-weight="400" fill="#1d1d1f">16</text>
+<path d="M81 350.0H834" fill="none" stroke="#e8d2ff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="66.0" y="355.0" text-anchor="end" font-size="16" font-weight="400" fill="#1d1d1f">30</text>
+<path d="M81 308.2H834" fill="none" stroke="#e8d2ff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="66.0" y="313.2" text-anchor="end" font-size="16" font-weight="400" fill="#1d1d1f">35</text>
+<path d="M81 266.5H834" fill="none" stroke="#e8d2ff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="66.0" y="271.5" text-anchor="end" font-size="16" font-weight="400" fill="#1d1d1f">40</text>
+<path d="M81 224.8H834" fill="none" stroke="#e8d2ff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="66.0" y="229.8" text-anchor="end" font-size="16" font-weight="400" fill="#1d1d1f">45</text>
+<path d="M81 183.0H834" fill="none" stroke="#e8d2ff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="66.0" y="188.0" text-anchor="end" font-size="16" font-weight="400" fill="#1d1d1f">50</text>
+<path d="M81 141.2H834" fill="none" stroke="#e8d2ff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="66.0" y="146.2" text-anchor="end" font-size="16" font-weight="400" fill="#1d1d1f">55</text>
+<path d="M81 99.5H834" fill="none" stroke="#e8d2ff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="66.0" y="104.5" text-anchor="end" font-size="16" font-weight="400" fill="#1d1d1f">60</text>
+<text x="0.0" y="0.0" text-anchor="middle" font-size="18" font-weight="600" fill="#1d1d1f" transform="translate(28 218) rotate(-90)">COCO AP50:95</text>
+<text x="455.0" y="420.0" text-anchor="middle" font-size="17" font-weight="600" fill="#1d1d1f">Latency per image (ms, log scale)  ·  NVIDIA T4, TensorRT FP16</text>
+<path d="M326.3 288.2 L387.3 229.8 L502.4 194.7 L562.3 183.8 L680.8 175.5" fill="none" stroke="#d97706" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M100.0 345.8 L183.1 284.9 L231.1 253.1 L305.7 196.4 L409.4 158.0 L466.0 143.8 L573.5 128.7 L703.3 111.2 L802.7 98.7" fill="none" stroke="#8315f9" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="320.9" y="282.8" width="10.8" height="10.8" rx="1.5" fill="#d97706" stroke="white" stroke-width="1.5"/>
+<text x="335.3" y="314.2" text-anchor="middle" font-size="18" font-weight="700" fill="#d97706" stroke="white" stroke-width="4" paint-order="stroke">N</text>
+<rect x="381.9" y="224.4" width="10.8" height="10.8" rx="1.5" fill="#d97706" stroke="white" stroke-width="1.5"/>
+<text x="396.3" y="255.8" text-anchor="middle" font-size="18" font-weight="700" fill="#d97706" stroke="white" stroke-width="4" paint-order="stroke">S</text>
+<rect x="497.0" y="189.3" width="10.8" height="10.8" rx="1.5" fill="#d97706" stroke="white" stroke-width="1.5"/>
+<text x="502.4" y="220.7" text-anchor="middle" font-size="18" font-weight="700" fill="#d97706" stroke="white" stroke-width="4" paint-order="stroke">M</text>
+<rect x="556.9" y="178.4" width="10.8" height="10.8" rx="1.5" fill="#d97706" stroke="white" stroke-width="1.5"/>
+<text x="562.3" y="209.8" text-anchor="middle" font-size="18" font-weight="700" fill="#d97706" stroke="white" stroke-width="4" paint-order="stroke">L</text>
+<rect x="675.4" y="170.1" width="10.8" height="10.8" rx="1.5" fill="#d97706" stroke="white" stroke-width="1.5"/>
+<text x="680.8" y="201.5" text-anchor="middle" font-size="18" font-weight="700" fill="#d97706" stroke="white" stroke-width="4" paint-order="stroke">X</text>
+<path d="M100.0 338.8l7 12h-14z" fill="white" stroke="#8315f9" stroke-width="2.8" stroke-linejoin="round"/>
+<text x="100.0" y="326.8" text-anchor="middle" font-size="18" font-weight="700" fill="#8315f9" stroke="white" stroke-width="4" paint-order="stroke">A</text>
+<path d="M183.1 277.9l7 12h-14z" fill="white" stroke="#8315f9" stroke-width="2.8" stroke-linejoin="round"/>
+<text x="173.1" y="270.9" text-anchor="middle" font-size="18" font-weight="700" fill="#8315f9" stroke="white" stroke-width="4" paint-order="stroke">F</text>
+<path d="M231.1 246.1l7 12h-14z" fill="white" stroke="#8315f9" stroke-width="2.8" stroke-linejoin="round"/>
+<text x="221.1" y="239.1" text-anchor="middle" font-size="18" font-weight="700" fill="#8315f9" stroke="white" stroke-width="4" paint-order="stroke">P</text>
+<circle cx="305.7" cy="196.4" r="6" fill="#8315f9" stroke="white" stroke-width="1.6"/>
+<text x="295.7" y="182.4" text-anchor="middle" font-size="18" font-weight="700" fill="#8315f9" stroke="white" stroke-width="4" paint-order="stroke">N</text>
+<circle cx="409.4" cy="158.0" r="6" fill="#8315f9" stroke="white" stroke-width="1.6"/>
+<text x="399.4" y="144.0" text-anchor="middle" font-size="18" font-weight="700" fill="#8315f9" stroke="white" stroke-width="4" paint-order="stroke">S</text>
+<circle cx="466.0" cy="143.8" r="6" fill="#8315f9" stroke="white" stroke-width="1.6"/>
+<text x="466.0" y="129.8" text-anchor="middle" font-size="18" font-weight="700" fill="#8315f9" stroke="white" stroke-width="4" paint-order="stroke">M</text>
+<circle cx="573.5" cy="128.7" r="6" fill="#8315f9" stroke="white" stroke-width="1.6"/>
+<text x="573.5" y="114.7" text-anchor="middle" font-size="18" font-weight="700" fill="#8315f9" stroke="white" stroke-width="4" paint-order="stroke">L</text>
+<path d="M703.3 104.2l7 12h-14z" fill="white" stroke="#8315f9" stroke-width="2.8" stroke-linejoin="round"/>
+<text x="703.3" y="97.2" text-anchor="middle" font-size="18" font-weight="700" fill="#8315f9" stroke="white" stroke-width="4" paint-order="stroke">XL</text>
+<path d="M802.7 91.7l7 12h-14z" fill="white" stroke="#8315f9" stroke-width="2.8" stroke-linejoin="round"/>
+<text x="802.7" y="84.7" text-anchor="middle" font-size="18" font-weight="700" fill="#8315f9" stroke="white" stroke-width="4" paint-order="stroke">2XL</text>
+</g>
+</svg>

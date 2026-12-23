@@ -4,7 +4,7 @@ description: Per-version migration guide for RF-DETR. Covers breaking changes an
 
 # Upgrading RF-DETR { #migration-guide }
 
-To switch detectors, follow the guide for [YOLO11](migration/from-yolo11.md), [YOLO26](migration/from-yolo26.md) or [RT-DETR](migration/from-rt-detr.md).
+To switch detectors, follow the guide for [YOLOv8](migration/from-yolov8.md), [YOLO11](migration/from-yolo11.md), [YOLO26](migration/from-yolo26.md) or [RT-DETR](migration/from-rt-detr.md).
 
 To upgrade an existing RF-DETR project, read each section between your current version and your target version. Each section covers the changes between two consecutive releases.
 

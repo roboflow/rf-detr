@@ -59,6 +59,12 @@ All three charts use the same canvas width and panel size. The pages stretch the
 - `docs/index.md` sets `width="840"` and a `height` matching the canvas ratio (460 for a 1096-high canvas, 442 for 1052). Update both when the canvas changes.
 - Keep the alt text in `README.md`, `docs/index.md` and `docs/learn/benchmarks.md` true to the chart, for example the values it quotes.
 
+## Migration charts
+
+For each detector guide, `migration/*.svg` compares one family with all nine RF-DETR sizes on COCO AP50:95. Use the Detection table for RF-DETR, YOLO11 and YOLO26 and the YOLOv8 and RT-DETR detection baselines table for the other two families. Update the matching chart and its description when you change a row.
+
+The single-panel charts share a log latency axis so readers can distinguish the fastest models. In the 864 × 440 viewBox, use `x = 100 + 247 × ln(latency_ms)` and `y = 350 - 8.35 × (AP - 30)`. Circles mark Apache 2.0 weights and triangles mark Plus weights on the purple line. Use squares for the other detector and offset the size labels so they stay legible where the lines converge.
+
 ## Diagram style
 
 Every diagram SVG in `docs/` uses an opaque rounded card for readability on light and dark themes. The logo (`roboflow-logo.svg`) is a circle on a transparent canvas. Light diagrams use a white card with a `#E8D2FF` border; the dark `how-it-works` diagrams use a `#1A1224` card.
