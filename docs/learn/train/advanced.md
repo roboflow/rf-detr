@@ -770,11 +770,11 @@ Detection runs with any of these follow the ordinary training path:
 - distributed strategies;
 - scheduled dropout or drop path;
 - training-set AP;
-- criterion or matcher forward hooks;
+- forward or backward hooks on the detector, criterion or matcher;
 - custom gradient callbacks;
 - `pad_targets_to`.
 
-A crop or custom loader that supplies a different spatial grid, a gradient-accumulation schedule that raises accumulation, a criterion, matcher or optimizer hook registered after training starts, or targets that carry a `valid` padding mask switch the remainder of the fit to ordinary training before that batch is processed. The first batch for a new batch size or target capacity is an ordinary warm-up update. The next batch records and replays its graph.
+A crop or custom loader that supplies a different spatial grid, a gradient-accumulation schedule that raises accumulation, a hook registered on the detector, criterion, matcher, a trained parameter or the optimizer after training starts, a gradient callback or an optimizer parameter group added after training starts, or targets that carry a `valid` padding mask switch the remainder of the fit to ordinary training before that batch is processed. The first batch for a new batch size or target capacity is an ordinary warm-up update. The next batch records and replays its graph.
 
 The target buffer grows for unusually crowded images and retains every annotation. Capture storage is released when the fit ends. A CUDA error during graph recording requires restarting the process. Each replay reads the current learning rate. Weight decay, betas and eps are copied once when capture is set up, and loss weights are read when a graph is recorded, so changing them later does not alter an existing graph. Non-finite matching costs are replaced as in ordinary training, but without the warning ordinary training logs.
 

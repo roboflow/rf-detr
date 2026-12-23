@@ -358,6 +358,7 @@ class TestOffGridFallback:
         """A batch at the model resolution keeps replaying the captured step."""
         module = _capture_eligible_module(tmp_path)
         runner = MagicMock(optimizer=torch.optim.AdamW([nn.Parameter(torch.zeros(1))]))
+        runner.optimizer_groups_changed.return_value = False
         module._full_step_runner = runner
 
         module.on_train_batch_start(_square_batch(module.model_config.resolution), 0)

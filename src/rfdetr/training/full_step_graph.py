@@ -92,6 +92,7 @@ class FullStepGraph:
         self.ema_tau = ema_tau
         self.device = next(model.parameters()).device
         self.params = [parameter for group in optimizer.param_groups for parameter in group["params"]]
+        self._group_layout = self._parameter_layout(optimizer)
         self.rates = torch.empty(len(optimizer.param_groups), device=self.device)
         self._last_rates: tuple[float, ...] = ()
         self._groups = []
@@ -141,6 +142,22 @@ class FullStepGraph:
         self._warm = False
         self._found_inf = torch.zeros((), device=self.device)
         self._metrics: dict[str, Tensor] = {}
+
+    @staticmethod
+    def _parameter_layout(optimizer: torch.optim.Optimizer) -> list[list[int]]:
+        """List the identities of the parameters in each group.
+
+        Examples:
+            >>> parameter = nn.Parameter(torch.zeros(1))
+            >>> layout = FullStepGraph._parameter_layout(torch.optim.AdamW([parameter]))
+            >>> layout == [[id(parameter)]]
+            True
+        """
+        return [[id(parameter) for parameter in group["params"]] for group in optimizer.param_groups]
+
+    def optimizer_groups_changed(self) -> bool:
+        """Report whether the optimizer now groups other parameters than the update this runner captures."""
+        return self._parameter_layout(self.optimizer) != self._group_layout
 
     @torch.no_grad()
     def _update_ema(self) -> None:
@@ -215,8 +232,15 @@ class FullStepGraph:
         return {name: loss.detach() for name, loss in losses.items()}
 
     def __call__(self, samples: NestedTensor, targets: list[dict[str, Tensor]]) -> dict[str, Tensor]:
-        """Stage this batch, update the model exactly once, and return caller-owned loss metrics."""
+        """Stage this batch, update the model exactly once, and return caller-owned loss metrics.
+
+        Raises:
+            ValueError: If the batch does not have exactly one target per image.
+        """
         images, mask = samples.decompose()
+        if len(targets) != len(images):
+            # Copying a single target into buffers staged for several images would repeat it for each of them.
+            raise ValueError(f"Received {len(targets)} targets for {len(images)} images. Expected one per image.")
         if mask is None:
             mask = torch.zeros_like(images[:, 0], dtype=torch.bool)
         needed = max(len(target["labels"]) for target in targets)

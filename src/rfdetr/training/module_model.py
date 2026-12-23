@@ -29,6 +29,7 @@ from rfdetr._config_resolve import (
 from rfdetr.config import ModelConfig, MultiScale, TrainConfig
 from rfdetr.datasets.coco import compute_multi_scale_scales
 from rfdetr.models._defaults import MODEL_DEFAULTS
+from rfdetr.models._transformer_ops import _GLOBAL_MODULE_HOOK_ATTRS
 from rfdetr.models.criterion import SetCriterion
 from rfdetr.models.lwdetr import build_criterion_from_config, build_model_from_config
 from rfdetr.models.matcher import HungarianMatcher
@@ -51,6 +52,7 @@ from rfdetr.training.cuda_graph_step import CudaGraphTrainingRunner
 from rfdetr.training.full_step_graph import FullStepGraph
 from rfdetr.training.fused_adamw_ema import UNSUPPORTED_ADAMW_OPTIONS
 from rfdetr.utilities.logger import get_logger
+from rfdetr.utilities.shapes import as_pair
 
 logger = get_logger()
 
@@ -554,7 +556,7 @@ class RFDETRModelModule(_OptimStateMixin):
             reason = "use fixed resolution without model-only graphs, scheduled drop path, or target padding"
         elif not isinstance(resolution, int):
             reason = "full-step CUDA capture requires a square resolution"
-        elif self.model_config.positional_encoding_size != resolution // self.model_config.patch_size:
+        elif as_pair(self.model_config.positional_encoding_size) != (resolution // self.model_config.patch_size,) * 2:
             reason = "full-step compilation requires a native-resolution positional embedding table"
         elif tc.compute_train_metrics:
             reason = "computing training-set AP requires live model outputs"
@@ -583,13 +585,30 @@ class RFDETRModelModule(_OptimStateMixin):
             type(cb) is not RFDETREMACallback or cb._update_interval_steps != 1 for cb in ema_callbacks
         ):
             reason = "the captured EMA requires the native callback with update interval one"
-        elif check_step_hooks and any(
-            not _is_native_hook(cb, Callback, hook)
-            for cb in callbacks
+        elif check_step_hooks:
+            reason = self._full_step_override_reason()
+        return reason
+
+    def _full_step_override_reason(self) -> str | None:
+        """Name a Lightning hook override that a captured update would skip, or return ``None``.
+
+        Checked with the rest of the setup and again before every captured batch, because a callback can be added, or a
+        hook replaced, after training has started.
+
+        Returns:
+            Why the update needs the ordinary training path, or ``None``.
+        """
+        if any(
+            not _is_native_hook(callback, Callback, hook)
+            for callback in getattr(self.trainer, "callbacks", [])
             for hook in ("on_before_backward", "on_after_backward", "on_before_zero_grad", "on_before_optimizer_step")
         ):
-            reason = "a callback needs an intermediate gradient or optimizer hook"
-        elif check_step_hooks and any(
+            return "a callback needs an intermediate gradient or optimizer hook"
+        if not _is_native_hook(self, RFDETRModelModule, "training_step"):
+            # A replay has already updated the weights from the native losses, and the backward that follows is a no-op,
+            # so whatever an override adds to the returned loss would never reach them.
+            return "the module overrides training_step, whose returned loss a captured update does not differentiate"
+        if any(
             # Only the native hooks defer backward, zeroing and the optimizer step to the graph.
             not _is_native_hook(self, RFDETRModelModule, hook)
             for hook in (
@@ -603,8 +622,8 @@ class RFDETRModelModule(_OptimStateMixin):
                 "configure_gradient_clipping",
             )
         ):
-            reason = "the module overrides an intermediate gradient, clipping or optimizer hook"
-        return reason
+            return "the module overrides an intermediate gradient, clipping or optimizer hook"
+        return None
 
     def _configure_full_step_runner(self) -> None:
         """Enable full-step replay only when Lightning's configured lifecycle can be preserved."""
@@ -654,10 +673,12 @@ class RFDETRModelModule(_OptimStateMixin):
         Returns:
             Why the batch needs the ordinary training path, or ``None``.
         """
-        if any(
-            module._forward_hooks or module._forward_pre_hooks for module in (self.criterion, self.criterion.matcher)
+        if any(getattr(torch.nn.modules.module, name, None) for name in _GLOBAL_MODULE_HOOK_ATTRS) or any(
+            module._forward_hooks or module._forward_pre_hooks or module._backward_hooks or module._backward_pre_hooks
+            for module in (*self.model.modules(), *self.criterion.modules())
         ):
-            return "the criterion or matcher has a forward hook"
+            # A replay calls no module at all, neither the detector's nor the criterion's and its matcher's.
+            return "the detector, criterion or matcher has a forward or backward hook"
         if optimizer._optimizer_step_pre_hooks or optimizer._optimizer_step_post_hooks:
             return "optimizer hooks need to run on the host for every update"
         if any(
@@ -678,7 +699,8 @@ class RFDETRModelModule(_OptimStateMixin):
         """Name why this batch cannot replay the captured update, or return ``None``.
 
         Training can change after the runner is built: an augmentation or loader can change the grid, a callback can
-        raise gradient accumulation or register a hook, and a custom collator can pad targets with a ``valid`` mask.
+        raise gradient accumulation, register a hook or unfreeze parameters into a new optimizer group, another callback
+        can be added, and a custom collator can pad targets with a ``valid`` mask.
 
         Args:
             batch: Tuple of (NestedTensor samples, list of target dicts) on the training device.
@@ -707,7 +729,10 @@ class RFDETRModelModule(_OptimStateMixin):
             return f"gradient accumulation changed to {self.trainer.accumulate_grad_batches} batches"
         if any("valid" in target for target in targets):
             return "the targets carry a 'valid' padding mask"
-        return self._full_step_hook_reason(runner.optimizer)
+        reason = self._full_step_override_reason() or self._full_step_hook_reason(runner.optimizer)
+        if reason is None and runner.optimizer_groups_changed():
+            reason = "the optimizer's parameter groups changed"
+        return reason
 
     def optimizer_step(
         self,
