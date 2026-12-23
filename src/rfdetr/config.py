@@ -282,10 +282,39 @@ class BaseConfig(BaseModel):
         return values
 
     def __setattr__(self, name: str, value: Any) -> None:
-        if name.startswith("_") or name in type(self).model_fields:
+        """Validate and store a field, leaving the config unchanged when the value is rejected.
+
+        Pydantic stores the value before the ``mode="after"`` model validators run, so without the rollback a value
+        they reject would stay in the config.
+
+        Args:
+            name: Field or private attribute to assign.
+            value: Value to validate and store.
+
+        Raises:
+            ValueError: If *name* is not a field, or a validator rejects *value*.
+
+        Examples:
+            >>> config = RFDETRNanoConfig()
+            >>> try:
+            ...     config.resolution = (100, 384)
+            ... except ValueError:
+            ...     config.resolution
+            384
+        """
+        if name.startswith("_"):
             super().__setattr__(name, value)
             return
-        raise ValueError(f"Unknown attribute: '{name}'.")
+        if name not in type(self).model_fields:
+            raise ValueError(f"Unknown attribute: '{name}'.")
+        values, fields_set = dict(self.__dict__), set(self.model_fields_set)
+        try:
+            super().__setattr__(name, value)
+        except BaseException:
+            object.__setattr__(self, "__dict__", values)
+            # An assignment only adds names; the live set is kept because callers hold and edit it.
+            self.model_fields_set.intersection_update(fields_set)
+            raise
 
 
 #: Pydantic's lax ``int`` parsing, the conversion a ``resolution`` declared as ``int`` received up to v1.13.
@@ -358,9 +387,14 @@ class ModelConfig(BaseConfig):
             side of a ``(height, width)`` pair must be divisible by ``patch_size * num_windows``. A pair with equal
             sides is stored as a single side length. A ``float`` with an integral value (``384.0``) or a numeric
             string (``"384"``) is converted to an ``int`` with a ``FutureWarning``: this is deprecated since v1.14.0
-            and raises from v1.17.0. A ``bool`` is never a size and raises. Must be provided by concrete subclass.
+            and raises from v1.17.0. A ``bool`` is never a size and raises. Assigned on the config of a built model,
+            it applies to the next ``train()`` or ``evaluate()``; the live weights keep the grid they were built on,
+            and ``predict()`` its default shape, until ``train()`` replaces them. Must be provided by concrete
+            subclass.
         positional_encoding_size: Size (in patches) of the backbone's positional-embedding grid: a side length for
-            a square grid, or ``(height, width)``. Must be provided by concrete subclass.
+            a square grid, or ``(height, width)``. One passed explicitly, or restored from a checkpoint that did not
+            derive it from its resolution, stays when ``resolution`` is assigned later. Must be provided by concrete
+            subclass.
         num_queries: Number of object queries used during inference (and per group during
             training). Defaults to ``300``.
         num_classes: Number of output classes (background-free). Defaults to ``90`` (COCO).

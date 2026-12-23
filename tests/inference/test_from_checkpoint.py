@@ -1750,3 +1750,63 @@ class TestPlatformModelsPEExports:
 
         with pytest.raises(ImportError, match="plus"):
             getattr(platform_models, symbol)
+
+
+# ---------------------------------------------------------------------------
+# positional grid after the load
+# ---------------------------------------------------------------------------
+
+
+class TestFromCheckpointGridAfterLoad:
+    """After ``from_checkpoint``, the config keeps a custom positional grid and re-derives a derived one."""
+
+    @staticmethod
+    def _save(path: Path, **config: int) -> None:
+        """Write a training-style checkpoint of a one-class 64x64 Nano model built with ``config``.
+
+        Examples:
+            >>> import tempfile
+            >>> with tempfile.TemporaryDirectory() as directory:
+            ...     path = Path(directory) / "checkpoint.pth"
+            ...     TestFromCheckpointGridAfterLoad._save(path, positional_encoding_size=5)
+            ...     saved = torch.load(path, weights_only=True)
+            >>> saved["model_config"]["resolution"], saved["model_config"]["positional_encoding_size"]
+            (64, 5)
+        """
+        model = RFDETRNano(pretrain_weights=None, device="cpu", num_classes=1, resolution=64, **config)
+        torch.save(
+            {
+                "model": model.model.model.state_dict(),
+                "args": {"class_names": ["object"]},
+                "model_name": "RFDETRNano",
+                "model_config": model.model_config.model_dump(),
+            },
+            path,
+        )
+
+    @pytest.mark.parametrize(
+        "overrides", [pytest.param({}, id="saved-resolution"), pytest.param({"resolution": 96}, id="new-resolution")]
+    )
+    @pytest.mark.parametrize(("field", "value"), [("num_select", 100), ("resolution", 128)])
+    def test_custom_grid_survives_a_later_assignment(
+        self, tmp_path: Path, overrides: dict[str, int], field: str, value: int
+    ) -> None:
+        """A 5x5 grid saved at 64 px, where the derived grid is 4x4, still describes the live weights afterwards."""
+        path = tmp_path / "checkpoint.pth"
+        self._save(path, positional_encoding_size=5)
+        loaded = RFDETR.from_checkpoint(path, device="cpu", **overrides)
+
+        setattr(loaded.model_config, field, value)
+
+        assert loaded.model_config.positional_encoding_size == 5
+        assert loaded.model.model.backbone[0].encoder.encoder.embeddings.patch_grid_size == (5, 5)
+
+    def test_derived_grid_follows_a_later_resolution(self, tmp_path: Path) -> None:
+        """A 4x4 grid saved at 64 px was derived from it, so a resolution assigned later gets its own grid."""
+        path = tmp_path / "checkpoint.pth"
+        self._save(path)
+        loaded = RFDETR.from_checkpoint(path, device="cpu")
+
+        loaded.model_config.resolution = 128
+
+        assert loaded.model_config.positional_encoding_size == 8

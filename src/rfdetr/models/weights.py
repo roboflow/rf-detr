@@ -352,6 +352,34 @@ def _recorded_pe_grid(checkpoint: Mapping[str, Any], state: Mapping[str, Any]) -
     return None
 
 
+def _live_pe_grid(model: torch.nn.Module) -> tuple[int, int] | None:
+    """Return the positional-embedding grid the weights of a built model lie on.
+
+    The windowed DINOv2 embeddings record their grid when they are built and when an export replaces the table. A
+    model's config cannot tell it: the config describes the next model to build and may have changed since.
+
+    Args:
+        model: The built model.
+
+    Returns:
+        The ``(height, width)`` grid, or ``None`` when no module records one, as in the non-windowed encoder, whose
+        grid is always square.
+
+    Examples:
+        >>> model = torch.nn.Sequential(torch.nn.Identity())
+        >>> _live_pe_grid(model) is None
+        True
+        >>> model[0].patch_grid_size = (2, 6)
+        >>> _live_pe_grid(model)
+        (2, 6)
+    """
+    for module in model.modules():
+        grid = getattr(module, "patch_grid_size", None)
+        if grid is not None:
+            return as_pair(grid)
+    return None
+
+
 def interpolate_position_embeddings(
     checkpoint_state: dict[str, Any],
     pe_size: int | tuple[int, int],

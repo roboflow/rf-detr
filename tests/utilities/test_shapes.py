@@ -46,6 +46,9 @@ class TestAsPair:
             pytest.param((320, False), id="false-item"),
             pytest.param((320, None), id="none-item"),
             pytest.param(True, id="bool"),
+            pytest.param(torch.tensor(True), id="torch-bool"),
+            pytest.param(torch.tensor([True]), id="torch-one-element-bool"),
+            pytest.param((torch.tensor(True), 448), id="torch-bool-item"),
         ],
     )
     def test_rejects_sides_that_are_not_integers(self, value: Any) -> None:

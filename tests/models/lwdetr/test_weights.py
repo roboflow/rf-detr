@@ -1724,6 +1724,7 @@ class TestPartialLoadWiring(_PatchWeightsIO):
         assert any("partially" in m for m in captured) is expect_warning, f"Unexpected warnings: {captured}"
 
 
+#: State-dict key of the backbone's position-embedding table in a detection model.
 _PE_KEY = "backbone.0.encoder.encoder.embeddings.position_embeddings"
 
 
@@ -1755,7 +1756,7 @@ def _resized(position_embeddings: torch.Tensor, source: tuple[int, int], target:
 class TestInterpolatePositionEmbeddingsGrids:
     """``interpolate_position_embeddings`` works on ``(height, width)`` grids, not on token counts."""
 
-    @pytest.mark.parametrize("target", [(6, 10), (10, 6)])
+    @pytest.mark.parametrize("target", [pytest.param((6, 10), id="landscape"), pytest.param((10, 6), id="portrait")])
     def test_square_source_is_resized_to_a_non_square_target(self, target: tuple[int, int]) -> None:
         """A square checkpoint grid is resized to the target's height and width, in that order."""
         state = _pe_state((4, 4))
@@ -1785,7 +1786,9 @@ class TestInterpolatePositionEmbeddingsGrids:
         assert not torch.equal(state[_PE_KEY], original)
         torch.testing.assert_close(state[_PE_KEY], _resized(original, (2, 6), (6, 2)))
 
-    @pytest.mark.parametrize("source_pe_size", [(2, 6), None])
+    @pytest.mark.parametrize(
+        "source_pe_size", [pytest.param((2, 6), id="given-grid"), pytest.param(None, id="assumed-grid")]
+    )
     def test_matching_non_square_grid_is_left_untouched(self, source_pe_size: tuple[int, int] | None) -> None:
         """A source on the target grid is not resampled, whether its grid is given or assumed from the count."""
         state = _pe_state((2, 6))
@@ -1860,6 +1863,13 @@ class TestLoadPretrainWeightsNonSquareGrid(_PatchWeightsIO):
         """Load a checkpoint whose position embeddings lie on ``grid`` into a Nano config at ``resolution``.
 
         Returns the position embeddings handed to the model's ``load_state_dict``.
+
+        Examples:
+            >>> cls = TestLoadPretrainWeightsNonSquareGrid
+            >>> with pytest.MonkeyPatch.context() as patch:
+            ...     cls._patch_io.__wrapped__(cls(), patch)
+            ...     cls._load(patch, (320, 448), (20, 28)).shape
+            torch.Size([1, 561, 8])
         """
         state = _pe_state(grid)
         state["class_embed.bias"] = torch.zeros(91)

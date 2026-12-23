@@ -480,12 +480,18 @@ def load_from_checkpoint(
         # Derive the grid and build the model from the same side length, emitting the legacy warning only once.
         kwargs["resolution"] = _coerce_legacy_resolution(kwargs["resolution"])
     constructor_kwargs.update(kwargs)
-    if isinstance(saved_model_config, dict) and "resolution" in kwargs and "positional_encoding_size" not in kwargs:
-        # A saved grid derived from the saved resolution follows the caller's resolution; the saved embeddings are
-        # then resized to it when the constructor loads them. It stays a checkpoint-derived field, not a user one.
+    if isinstance(saved_model_config, dict) and "positional_encoding_size" not in kwargs:
         patch_size = constructor_kwargs.get("patch_size", getattr(_mc_fields.get("patch_size"), "default", None))
-        derived_grid = _grid_for_resolution_override(saved_model_config, kwargs["resolution"], patch_size)
-        if derived_grid is not None:
+        derived_grid = _grid_for_resolution_override(
+            saved_model_config, constructor_kwargs.get("resolution"), patch_size
+        )
+        if derived_grid is None:
+            # A custom grid belongs to the saved weights, not to a resolution. Left marked as set, like one passed to
+            # the constructor, it is not re-derived when a config field is assigned later.
+            checkpoint_config_keys.discard("positional_encoding_size")
+        elif "resolution" in kwargs:
+            # A saved grid derived from the saved resolution follows the caller's resolution; the saved embeddings are
+            # then resized to it when the constructor loads them. It stays a checkpoint-derived field, not a user one.
             constructor_kwargs["positional_encoding_size"] = derived_grid
     # pretrain_weights is placed after **kwargs so it always wins even if
     # a caller accidentally passes pretrain_weights inside kwargs.

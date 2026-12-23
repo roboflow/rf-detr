@@ -10,17 +10,22 @@ from __future__ import annotations
 import operator
 from typing import Any
 
+import torch
+
 __all__ = ["as_pair"]
 
 
 def _as_int(side: Any) -> int | None:
-    """Return *side* as an ``int`` when it is an integer (``operator.index``) and not a ``bool``, else ``None``.
+    """Return *side* as an ``int`` when it is an integer (``operator.index``) and not a boolean, else ``None``.
 
     Examples:
         >>> _as_int(448), _as_int(448.0), _as_int(True), _as_int("448")
         (448, None, None, None)
+        >>> _as_int(torch.tensor(448)), _as_int(torch.tensor(True))
+        (448, None)
     """
-    if isinstance(side, bool):
+    # ``operator.index`` reads a one-element boolean tensor as 0 or 1; a NumPy boolean raises there.
+    if isinstance(side, bool) or (isinstance(side, torch.Tensor) and side.dtype == torch.bool):
         return None
     try:
         return operator.index(side)
@@ -31,8 +36,8 @@ def _as_int(side: Any) -> int | None:
 def as_pair(value: int | tuple[int, int] | list[int]) -> tuple[int, int]:
     """Normalize a size to an explicit ``(height, width)`` pair.
 
-    Integers are read with ``operator.index``, so NumPy and PyTorch integer scalars are accepted; a ``bool``, a
-    ``float`` (integral or not) and a string are not.
+    Integers are read with ``operator.index``, so NumPy and PyTorch integer scalars are accepted; a boolean (Python,
+    NumPy or PyTorch), a ``float`` (integral or not) and a string are not.
 
     Args:
         value: A positive side length for a square, or two positive side lengths in ``(height, width)`` order

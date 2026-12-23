@@ -1128,6 +1128,40 @@ class TestNonSquareResolution:
             RFDETRNanoConfig(resolution=resolution, pretrain_weights=None)
 
 
+class TestRejectedAssignment:
+    """An assignment that a validator rejects leaves the config as it was."""
+
+    @pytest.mark.parametrize(
+        ("overrides", "field", "value"),
+        [
+            pytest.param({}, "resolution", (100, 384), id="indivisible-pair"),
+            pytest.param({"resolution": (320, 448)}, "num_windows", 3, id="window-count-that-breaks-the-pair"),
+            pytest.param({"resolution": 320}, "resolution", (0, 384), id="zero-height"),
+        ],
+    )
+    def test_model_config_is_unchanged(self, overrides: dict[str, Any], field: str, value: Any) -> None:
+        """The resolution, the grid and the record of which fields were set all stay as they were."""
+        config = RFDETRNanoConfig(pretrain_weights=None, **overrides)
+        values, fields_set = config.model_dump(), set(config.model_fields_set)
+
+        with pytest.raises(ValidationError):
+            setattr(config, field, value)
+
+        assert config.model_dump() == values
+        assert config.model_fields_set == fields_set
+
+    def test_train_config_is_unchanged(self, tmp_path: Path) -> None:
+        """A training config whose fields contradict each other after an assignment keeps the old value too."""
+        config = TrainConfig(dataset_dir=str(tmp_path), output_dir=str(tmp_path), amp_dtype="fp8", batch_size=4)
+        fields_set = set(config.model_fields_set)
+
+        with pytest.raises(ValidationError, match="FP8 training requires an explicit integer batch_size"):
+            config.batch_size = "auto"
+
+        assert config.batch_size == 4
+        assert config.model_fields_set == fields_set
+
+
 class TestDetectDevice:
     """Tests for _detect_device() covering PyTorch accelerator detection paths."""
 
