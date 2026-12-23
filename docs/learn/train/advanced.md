@@ -34,9 +34,13 @@ The `cuda` extra installs `transformer-engine[pytorch]>=2.19,<3` on Linux x86-64
 
 !!! warning "Match the CUDA core library to your environment"
 
-    Successful package resolution does not validate CUDA toolkit, driver, or PyTorch ABI compatibility. Our historical dependency-resolution check selected `transformer-engine-cu13` for Transformer Engine 2.18.0; do not treat that old lock outcome as a promise for every environment, and do not assume a CUDA 12 PyTorch build selects CUDA 12 in that older resolver path. The tested Transformer Engine 2.19 PyTorch installer derives its core CUDA major from `torch.version.cuda`, but you must still verify the resolved package, toolkit, driver, cuDNN, and ABI together. Adding a second core library alone does not establish compatibility with the PyTorch extension.
+    Successful package resolution does not validate CUDA toolkit, driver, or PyTorch ABI compatibility. Our historical dependency-resolution check selected `transformer-engine-cu13` for Transformer Engine 2.18.0; do not treat that old lock outcome as a promise for every environment, and do not assume a CUDA 12 PyTorch build selects CUDA 12 in that older resolver path.
 
-The Transformer Engine-aware FP8 graph path was tested with Transformer Engine 2.19.0 and uses the current named-argument API of [`make_graphed_callables`](https://docs.nvidia.com/deeplearning/transformer-engine/api/pytorch.html#transformer_engine.pytorch.make_graphed_callables). Install it through RF-DETR's existing `cuda` extra; the tested 2.19 PyTorch installer derives its core CUDA major from `torch.version.cuda`, so this guide adds no separate core wheel or CUDA-version override. The PyTorch extension is compiled against the active CUDA toolkit, cuDNN, driver, and C++ ABI; a wheel resolving successfully does not prove that those components match. Follow [NVIDIA's Transformer Engine prerequisites](https://docs.nvidia.com/deeplearning/transformer-engine/installation.html), use the same environment as RF-DETR, and restart the kernel after installing compiled dependencies.
+    The tested Transformer Engine 2.19 PyTorch installer derives its core CUDA major from `torch.version.cuda`, but you must still verify the resolved package, toolkit, driver, cuDNN, and ABI together. Adding a second core library alone does not establish compatibility with the PyTorch extension.
+
+The Transformer Engine-aware FP8 graph path was tested with Transformer Engine 2.19.0 and uses the current named-argument API of [`make_graphed_callables`](https://docs.nvidia.com/deeplearning/transformer-engine/api/pytorch.html#transformer_engine.pytorch.make_graphed_callables). Install it through RF-DETR's existing `cuda` extra; the tested 2.19 PyTorch installer derives its core CUDA major from `torch.version.cuda`, so this guide adds no separate core wheel or CUDA-version override.
+
+The PyTorch extension is compiled against the active CUDA toolkit, cuDNN, driver, and C++ ABI; a wheel resolving successfully does not prove that those components match. Follow [NVIDIA's Transformer Engine prerequisites](https://docs.nvidia.com/deeplearning/transformer-engine/installation.html), use the same environment as RF-DETR, and restart the kernel after installing compiled dependencies.
 
 ### Verify and enable FP8
 
@@ -110,15 +114,37 @@ The training loop will automatically load:
 
     With `num_channels != 3`, resuming a checkpoint that still has a 3-channel stem raises `ValueError`, even if the original run specified another channel count. Start a fresh run with `pretrain_weights` set to the checkpoint path to adapt the stem. The optimizer, scheduler and epoch count start over. See the 1.12 → 1.13 upgrade guide.
 
-The optimizer's moments and the schedule's progress carry over. Its learning rates and weight decay follow the order defaults, then the checkpoint, then what you pass: an `lr`, `lr_encoder`, `lr_vit_layer_decay`, `lr_component_decay` or `weight_decay` you set to a new value replaces the checkpoint's, and one you leave out keeps the value the checkpoint records. Only the parameter groups a setting you pass feeds change; the others keep the learning rate and weight decay their saved optimizer holds, even where the recorded settings say otherwise. A group a setting you pass feeds is rebuilt from all the settings that feed it, so one you leave out (the decoder's rate is `lr * lr_component_decay`, for one) comes from the checkpoint's recorded settings there. A new `lr` becomes the base the schedule scales: a schedule without an absolute floor that had decayed to 40% of the old `lr` continues at 40% of the new one, and the floor of a `CosineAnnealingLR`, alone or after the warmup ramp (`eta_min`), or of a `ReduceLROnPlateau` (`min_lr`) stays where the checkpoint's scheduler has it, while the base moves. For a supported scheduler composition, a group saved at a base of zero, or at its cosine's `eta_min`, restarts at its configured base, wherever the schedule stands. Scheduler and optimizer keyword arguments you change on resume are overridden by the restored state. A scheduler that sets its own learning rates from `lr_scheduler_kwargs`, such as `OneCycleLR` or `CyclicLR`, ignores `lr` as it does in a fresh run, and a `ReduceLROnPlateau` checkpoint written by an earlier release restarts at a changed learning rate instead of keeping its reductions. A change that merges or splits parameter groups, such as `weight_decay` to or from `0`, does not fit the saved optimizer state, and loading the checkpoint fails. Resuming logs which values came from the checkpoint and which you set.
+The optimizer's moments and the schedule's progress carry over, except that the optimizer state of positional embeddings resized to a different grid is reset. Its learning rates and weight decay follow the order defaults, then the checkpoint, then what you pass: an `lr`, `lr_encoder`, `lr_vit_layer_decay`, `lr_component_decay` or `weight_decay` you set to a new value replaces the checkpoint's, and one you leave out keeps the value the checkpoint records.
 
-An explicitly supplied optimizer setting wins even when it equals the default. Every key supplied in a complete Python or JSON mapping is explicit; remove optimizer keys you want to inherit from the checkpoint. The CLI tracks the keys supplied in arguments or configuration files before adding defaults. A cosine wrapped in a single-member `ChainedScheduler` keeps its absolute floor too. Changing learning rates for a multi-member chain with an active nonzero cosine floor is unsupported and raises before changing optimizer or scheduler state; resuming that chain with unchanged learning rates or only a weight-decay override remains supported.
+Only the parameter groups a setting you pass feeds change; the others keep the learning rate and weight decay their saved optimizer holds, even where the recorded settings say otherwise. A group a setting you pass feeds is rebuilt from all the settings that feed it, so one you leave out (the decoder's rate is `lr * lr_component_decay`, for one) comes from the checkpoint's recorded settings there.
 
-Resuming rewrites `training_config.json` in `output_dir` with the resumed run's own configuration — once when the run starts and again when it finishes — so a previous run's copy in that directory is replaced as soon as the resumed run begins. Both this file and the checkpoints the resumed run writes record the settings above, but a setting you leave out is recorded as the checkpoint states it, which differs from what the optimizer trains with when the checkpoint recorded stale settings; with a `resume` that names no checkpoint file, such as `"last"`, or one that cannot be read ahead of training, only the checkpoints do. A `last.ckpt` written before rfdetr 1.11.1 does not record the settings it was trained with: resumed without any of them passed, it keeps its saved values while the files record the defaults; with one passed, that one applies and the ones you leave out take their defaults in the parameter groups it feeds, with a warning naming them.
+A new `lr` becomes the base the schedule scales: a schedule without an absolute floor that had decayed to 40% of the old `lr` continues at 40% of the new one, and the floor of a `CosineAnnealingLR`, alone or after the warmup ramp (`eta_min`), or of a `ReduceLROnPlateau` (`min_lr`) stays where the checkpoint's scheduler has it, while the base moves. For a supported scheduler composition, a group saved at a base of zero, or at its cosine's `eta_min`, restarts at its configured base, wherever the schedule stands.
+
+Scheduler and optimizer keyword arguments you change on resume are overridden by the restored state. A scheduler that sets its own learning rates from `lr_scheduler_kwargs`, such as `OneCycleLR` or `CyclicLR`, ignores `lr` as it does in a fresh run, and a `ReduceLROnPlateau` checkpoint written by an earlier release restarts at a changed learning rate instead of keeping its reductions.
+
+A change that merges or splits parameter groups, such as `weight_decay` to or from `0`, does not fit the saved optimizer state, and loading the checkpoint fails. Resuming logs which values came from the checkpoint and which you set.
+
+An explicitly supplied optimizer setting wins even when it equals the default. Every key supplied in a complete Python or JSON mapping is explicit; remove optimizer keys you want to inherit from the checkpoint. The CLI tracks the keys supplied in arguments or configuration files before adding defaults.
+
+A cosine wrapped in a single-member `ChainedScheduler` keeps its absolute floor too. Changing learning rates for a multi-member chain with an active nonzero cosine floor is unsupported and raises before changing optimizer or scheduler state; resuming that chain with unchanged learning rates or only a weight-decay override remains supported.
+
+Resuming rewrites `training_config.json` in `output_dir` with the resumed run's own configuration — once when the run starts and again when it finishes — so a previous run's copy in that directory is replaced as soon as the resumed run begins.
+
+Both this file and the checkpoints the resumed run writes record the settings above, but a setting you leave out is recorded as the checkpoint states it, which differs from what the optimizer trains with when the checkpoint recorded stale settings; with a `resume` that names no checkpoint file, such as `"last"`, or one that cannot be read ahead of training, only the checkpoints do.
+
+A `last.ckpt` written before rfdetr 1.11.1 does not record the settings it was trained with: resumed without any of them passed, it keeps its saved values while the files record the defaults; with one passed, that one applies and the ones you leave out take their defaults in the parameter groups it feeds, with a warning naming them.
 
 !!! warning "Lightweight checkpoints resume without optimizer/scheduler state"
 
-    The above applies to the trainer's own full checkpoints (`last.ckpt`, `checkpoint_<epoch>.ckpt`). The best-model tracker can also write lighter `.pth` files — `checkpoint_best_regular.pth`, `checkpoint_best_ema.pth`, `checkpoint_best_total.pth`, `last_ema.pth` — that intentionally omit optimizer/scheduler state to stay small. By default, only EMA weights are validated, so `checkpoint_best_total.pth` uses the best EMA checkpoint. The regular checkpoint is written only when `eval_base_model=True` or EMA is disabled. The two scores are compared only when both models are validated. New files with matching configured callbacks can restore callback state (EMA and early stopping). Best-score tracking additionally requires `output_dir` to be the exact directory where the checkpoint was written. Files created before callback-state persistence (or with an empty callback section) restart callback state. The optimizer and LR scheduler always start cold. A lightweight checkpoint is recognized by these four file names only: under one of them it must pass the restricted metadata read before training starts or writes a configuration. A renamed copy is resumed like a full trainer checkpoint: no warning about the cold optimizer is logged, `training_config.json` is rewritten first, and the PyTorch Lightning checkpoint load inside training decides whether the file can be read. Use a lightweight file with supported metadata under its original name, or pass the corresponding full trainer checkpoint when you need optimizer and scheduler continuity.
+    The above applies to the trainer's own full checkpoints (`last.ckpt`, `checkpoint_<epoch>.ckpt`). The best-model tracker can also write lighter `.pth` files — `checkpoint_best_regular.pth`, `checkpoint_best_ema.pth`, `checkpoint_best_total.pth`, `last_ema.pth` — that intentionally omit optimizer/scheduler state to stay small.
+
+    By default, only EMA weights are validated, so `checkpoint_best_total.pth` uses the best EMA checkpoint. The regular checkpoint is written only when `eval_base_model=True` or EMA is disabled. The two scores are compared only when both models are validated.
+
+    New files with matching configured callbacks can restore callback state (EMA and early stopping). Best-score tracking additionally requires `output_dir` to be the exact directory where the checkpoint was written. Files created before callback-state persistence (or with an empty callback section) restart callback state.
+
+    The optimizer and LR scheduler always start cold. A lightweight checkpoint is recognized by these four file names only: under one of them it must pass the restricted metadata read before training starts or writes a configuration.
+
+    A renamed copy is resumed like a full trainer checkpoint: no warning about the cold optimizer is logged, `training_config.json` is rewritten first, and the PyTorch Lightning checkpoint load inside training decides whether the file can be read. Use a lightweight file with supported metadata under its original name, or pass the corresponding full trainer checkpoint when you need optimizer and scheduler continuity.
 
 === "Object Detection"
 
@@ -165,7 +191,16 @@ Resuming rewrites `training_config.json` in `output_dir` with the resumed run's 
 
 ## Early Stopping
 
-Early stopping monitors the validation task metric selected by `best_model_metric` and halts training if improvements remain below a threshold for a set number of epochs. With the default `best_model_metric="map"`, detection models use box mAP, segmentation models use mask mAP, and keypoint models use COCO keypoint AP. With `best_model_metric="mar"`, detection and segmentation models use box mAR and keypoint models use keypoint mAR; mAR for detection and segmentation is evaluated using the configured `eval_max_dets` limit, while keypoint mAR uses fixed COCO `maxDets=20`.
+Early stopping monitors the validation task metric selected by `best_model_metric` and halts training if improvements remain below a threshold for a set number of epochs.
+
+The monitored metric depends on the model:
+
+| Setting                             | Detection | Segmentation | Keypoint         |
+| ----------------------------------- | --------- | ------------ | ---------------- |
+| `best_model_metric="map"` (default) | box mAP   | mask mAP     | COCO keypoint AP |
+| `best_model_metric="mar"`           | box mAR   | box mAR      | keypoint mAR     |
+
+mAR for detection and segmentation is evaluated using the configured `eval_max_dets` limit, while keypoint mAR uses fixed COCO `maxDets=20`.
 
 ### Basic Usage
 
@@ -373,7 +408,12 @@ For fine-grained control over strategy, sync batch norm, precision, and other di
 
 ## Custom Augmentations
 
-By default, `augmentation_backend="cpu"` prefers Albumentations. If Albumentations is missing, RF-DETR uses Kornia when installed with CUDA available and torchvision otherwise. When Albumentations is selected and `aug_config` is omitted, RF-DETR uses `AUG_CONFIG`. Pass `augmentation_backend="torchvision"` and omit `aug_config` to pin torchvision.
+The `augmentation_backend` setting selects the pipeline:
+
+- `augmentation_backend="cpu"` (default): prefers Albumentations. If Albumentations is missing, RF-DETR uses Kornia when installed with CUDA available and torchvision otherwise. When Albumentations is selected and `aug_config` is omitted, RF-DETR uses `AUG_CONFIG`.
+- `augmentation_backend="torchvision"`: pass it and omit `aug_config` to pin torchvision.
+
+The two optional backends are:
 
 - **CPU:** [Albumentations](https://albumentations.ai/) integration, with access to over 70 image transformations optimized for object detection.
 - **GPU (`augmentation_backend="kornia"` or `"auto"` with CUDA and Kornia installed):** [Kornia](https://kornia.readthedocs.io/) integration, applying augmentations on-batch on the GPU instead of per-sample on CPU workers.
@@ -420,16 +460,15 @@ model.train(dataset_dir="path/to/dataset", aug_config=AUG_AGGRESSIVE)
 
 With `num_channels=4`, avoid `AUG_AGGRESSIVE` because its `ColorJitter` transform rejects four-channel images.
 
-To disable the augmentation stack, including the default horizontal flip, pass an empty dict:
+Passing `aug_config={}` skips the default augmentation preset and horizontal flip. The torchvision resize pipeline can still apply a random crop when `scale_jitter=True` (the default). To disable the preset, flip and crop together, set both options.
 
 ```python
-model.train(dataset_dir="path/to/dataset", aug_config={})
+model.train(dataset_dir="path/to/dataset", aug_config={}, scale_jitter=False)
 ```
 
-The training resize pipeline can still randomly crop images because `scale_jitter` defaults to `True`. To remove the resize → crop → resize branch, pass `scale_jitter=False`:
+To remove only the random crop and keep the default transforms, set `scale_jitter=False` on its own.
 
 ```python
-# Keep the default augmentation stack and remove the random crop from resizing
 model.train(dataset_dir="path/to/dataset", scale_jitter=False)
 ```
 
@@ -556,14 +595,34 @@ model = RFDETRNano(cuda_graphs=True)
 model.train(dataset_dir="path/to/dataset")
 ```
 
-An INFO line at train start confirms replay is enabled, and each captured input shape logs its own INFO line; without one of these the run is eager (and the reason was logged as a warning). The first batch at each input signature runs CUDA graph warm-up and capture. Later batches with the same batch size, resolution, dtype, device, and autocast mode replay the captured forward and backward. BF16 capture can cache one graph per signature, so multi-scale training retains one graph and memory pool per resolution. Graph pools are private CUDA allocations; compare peak memory and the largest usable batch size as well as step time on your own workload.
+An INFO line at train start confirms replay is enabled, and each captured input shape logs its own INFO line; without one of these the run is eager (and the reason was logged as a warning). The first batch at each input signature runs CUDA graph warm-up and capture. Later batches with the same batch size, resolution, dtype, device, and autocast mode replay the captured forward and backward. BF16 capture can cache one graph per signature, so multi-scale training retains one graph and memory pool per resolution.
+
+Graph pools are private CUDA allocations; compare peak memory and the largest usable batch size as well as step time on your own workload.
 
 There are two capture routes:
 
 - **BF16/eager route:** `cuda_graphs=True` with `compile=False` supports single-GPU detection with BF16 (`amp_dtype="bf16"` or `"auto"` resolving to BF16; on pre-Ampere GPUs such as the T4, `"auto"` resolves to FP16, so those runs stay eager). Segmentation, keypoints, distributed training, gradient checkpointing, CPU, MPS, FP16, FP32, and unsupported trainer combinations remain eager and log a warning. BF16 graph replay supports gradient accumulation; the runner preserves gradients already accumulated by earlier microbatches.
-- **FP8/Transformer Engine route:** with a tested-compatible Transformer Engine release (2.19.0 was tested), use `cuda_graphs=True`, `compile=False`, and `amp_dtype="fp8"`. This route calls Transformer Engine's native `make_graphed_callables` with the active Lightning FP8 recipe, disables quantized-parameter caching, and clones returned parameter gradients. It is intentionally limited to single-GPU detection, `grad_accum_steps=1`, no gradient checkpointing, `multi_scale=False` and `square_resize_div_64=True`. The last setting keeps the external image boundary on a fixed square shape; aspect-preserving batches with `square_resize_div_64=False` stay eager. It captures one fixed batch/resolution signature; a later shape change raises. Unsupported shape/accumulation combinations stay eager with a warning; an incompatible Transformer Engine version or precision-plugin misconfiguration stops training with an error instead.
 
-`cuda_graphs=True` may be combined with `compile=True` (see [Combining CUDA graphs with compilation](#combining-cuda-graphs-with-compilation)), but that is the Inductor route. Ordinary FP8 with `compile=False` still uses Lightning's normal Transformer Engine plugin. When all three flags — `cuda_graphs=True`, `compile=True`, and `amp_dtype="fp8"` — are selected, RF-DETR warns and keeps the run compile-only; it does not wrap the compiled module in the Transformer Engine graph helper. FP8 with `compile=True` but `cuda_graphs=False` uses ordinary compiled FP8 training without this graph-routing warning. A capture failure stops training with the original exception attached: an invalidated capture can leave CUDA state unsafe for further operations. Restart the process before retrying with graphs disabled; catching the exception and continuing in the same process is not a supported fallback.
+- **FP8/Transformer Engine route:** with a tested-compatible Transformer Engine release (2.19.0 was tested), use `cuda_graphs=True`, `compile=False`, and `amp_dtype="fp8"`. This route calls Transformer Engine's native `make_graphed_callables` with the active Lightning FP8 recipe, disables quantized-parameter caching, and clones returned parameter gradients. It is intentionally limited to:
+
+    - single-GPU detection;
+    - `grad_accum_steps=1`;
+    - no gradient checkpointing;
+    - `multi_scale=False`;
+    - `square_resize_div_64=True`, which keeps the external image boundary on a fixed square shape; aspect-preserving batches with `square_resize_div_64=False` stay eager.
+
+    It captures one fixed batch/resolution signature; a later shape change raises. Unsupported shape/accumulation combinations stay eager with a warning; an incompatible Transformer Engine version or precision-plugin misconfiguration stops training with an error instead.
+
+`cuda_graphs=True` may be combined with `compile=True` (see [Combining CUDA graphs with compilation](#combining-cuda-graphs-with-compilation)), but that is the Inductor route. Ordinary FP8 with `compile=False` still uses Lightning's normal Transformer Engine plugin.
+
+FP8 with compilation behaves as follows:
+
+- `cuda_graphs=True` with `compile=True` and `amp_dtype="fp8"` (all three flags selected): RF-DETR warns and keeps the run compile-only; it does not wrap the compiled module in the Transformer Engine graph helper.
+- `cuda_graphs=False` with FP8 and `compile=True`: ordinary compiled FP8 training without this graph-routing warning.
+
+!!! warning "A capture failure stops training"
+
+    A capture failure stops training with the original exception attached: an invalidated capture can leave CUDA state unsafe for further operations. Restart the process before retrying with graphs disabled; catching the exception and continuing in the same process is not a supported fallback.
 
 Use the Transformer Engine-aware route explicitly. `TrainConfig.multi_scale` defaults to `"per-batch"`, so it must be explicitly set to `False` (or `"off"`) here (along with `square_resize_div_64=True`) — otherwise the run silently falls back to eager mode, with only a log warning as the signal:
 
@@ -581,11 +640,17 @@ model.train(
 )
 ```
 
-CUDA graphs and `compile=True` remove different costs, and they can be enabled together. The two measurements immediately below compare CUDA graphs with eager training; the matrix in [Combining CUDA graphs with compilation](#combining-cuda-graphs-with-compilation) compares all four combinations on one GPU. Compare steady-state throughput, startup time, and peak memory with identical data, batch size, precision, and resolutions before choosing. Compilation keeps positional-embedding interpolation eager to avoid PyTorch's symbolic antialiased-bicubic backward failure; its interpolation math and gradients are unchanged. This is a compatibility mitigation, not an upstream compiler fix.
+CUDA graphs and `compile=True` remove different costs, and they can be enabled together. The two measurements immediately below compare CUDA graphs with eager training; the matrix in [Combining CUDA graphs with compilation](#combining-cuda-graphs-with-compilation) compares all four combinations on one GPU. Compare steady-state throughput, startup time, and peak memory with identical data, batch size, precision, and resolutions before choosing.
 
-As one BF16 reference point, RF-DETR Nano on an NVIDIA L4 with BF16, batch 4, deterministic synthetic detection batches, and a fixed 8-resolution multi-scale set (`expanded_scales=False`) reduced the median Lightning training batch from 149.8 ms to 101.7 ms across five runs — a 32.4% median reduction in the five paired per-run measurements. Peak allocated memory increased from 2,395 MiB to 3,466 MiB, and peak reserved memory increased from 2,754 MiB to 14,550 MiB for those 8 captured graph pools. `TrainConfig`'s own default is `expanded_scales=True`, which resolves to 11 multi-scale resolutions for this model and was not benchmarked; expect proportionally more graph pools and higher peak reserved memory under that default. The speed and memory cost depend on the model, shapes, batch size, GPU, and PyTorch version; this option is not a good fit when memory already limits the batch size.
+Compilation keeps positional-embedding interpolation eager to avoid PyTorch's symbolic antialiased-bicubic backward failure; its interpolation math and gradients are unchanged. This is a compatibility mitigation, not an upstream compiler fix.
 
-For the Transformer Engine route, a synthetic RF-DETR Nano run at 384 px and batch 4 on an RTX PRO 6000 Blackwell used 20 warm-up and 50 measured steps: eager averaged 78.075 ms per step versus 40.066 ms with Transformer Engine-aware graphs (about 1.95x throughput), with one graph capture serving 70 calls. This is a single fixed-shape experiment, not COCO parity or accuracy evidence, and does not establish a large-batch gain. Repeat numerical-parity and performance checks on your target GPU before treating it as a production baseline.
+As one BF16 reference point, RF-DETR Nano on an NVIDIA L4 with BF16, batch 4, deterministic synthetic detection batches, and a fixed 8-resolution multi-scale set (`expanded_scales=False`) reduced the median Lightning training batch from 149.8 ms to 101.7 ms across five runs — a 32.4% median reduction in the five paired per-run measurements.
+
+Peak allocated memory increased from 2,395 MiB to 3,466 MiB, and peak reserved memory increased from 2,754 MiB to 14,550 MiB for those 8 captured graph pools. `TrainConfig`'s own default is `expanded_scales=True`, which resolves to 11 multi-scale resolutions for this model and was not benchmarked; expect proportionally more graph pools and higher peak reserved memory under that default. The speed and memory cost depend on the model, shapes, batch size, GPU, and PyTorch version; this option is not a good fit when memory already limits the batch size.
+
+For the Transformer Engine route, a synthetic RF-DETR Nano run at 384 px and batch 4 on an RTX PRO 6000 Blackwell used 20 warm-up and 50 measured steps: eager averaged 78.075 ms per step versus 40.066 ms with Transformer Engine-aware graphs (about 1.95x throughput), with one graph capture serving 70 calls.
+
+This is a single fixed-shape experiment, not COCO parity or accuracy evidence, and does not establish a large-batch gain. Repeat numerical-parity and performance checks on your target GPU before treating it as a production baseline.
 
 !!! note "FP8 CUDA-graph capture/replay tests are CI-blind today"
 
@@ -600,17 +665,50 @@ A second reference point, on real data, shows the other end of the range. RF-DET
 - Rule of thumb from the two measurements above: at batch 4 with a mid-range GPU (L4) graphs gave 32%; at batch 64 on a high-end GPU they gave 0% and compilation gave 17%. Prefer graphs when the effective batch per step is in the single digits or the progress bar shows the GPU far from saturated; prefer compilation for large batches. In between, run 200 steps of each with identical settings and compare the steady-state it/s — startup and capture time distort the first epoch.
 - For large batches, combining the two buys nothing over `compile=True` alone; for small batches it stacks. The section below has the numbers.
 
-**Fastest measured starting point:** for single-GPU RF-DETR Nano detection with BF16 and batch 4, `compile=True` plus `cuda_graphs=True`, with `multi_scale=False`, was fastest among the configurations measured below: 116.0 img/s on an RTX PRO 6000 Blackwell, 1.47× eager and 1.20× `compile=True` alone. This result used synthetic fixed-shape batches and training steps only. At batch 64, graphs added only 1% over compilation, within run-to-run noise; use `compile=True` alone as the simpler starting point there. Treat these as hardware- and workload-specific measurements, not a universal optimum. The combined route requires single-GPU detection without gradient accumulation; its fallbacks and memory costs are listed below.
+**Fastest measured starting point:** for single-GPU RF-DETR Nano detection with BF16 and batch 4, `compile=True` plus `cuda_graphs=True`, with `multi_scale=False`, was fastest among the configurations measured below: 116.0 img/s on an RTX PRO 6000 Blackwell, 1.47× eager and 1.20× `compile=True` alone.
+
+This result used synthetic fixed-shape batches and training steps only. At batch 64, graphs added only 1% over compilation, within run-to-run noise; use `compile=True` alone as the simpler starting point there. Treat these as hardware- and workload-specific measurements, not a universal optimum. The combined route requires single-GPU detection without gradient accumulation; its fallbacks and memory costs are listed below.
 
 ### Combined AdamW and EMA update
 
-The default single-GPU compiled BF16 detection path combines global-norm gradient clipping, AdamW, and EMA into one multi-tensor Triton update. There is no new option to enable: it is selected when `compile=True`, `fused_optimizer=True`, `use_ema=True`, `ema_update_interval=1`, and the built-in `optimizer="adamw"` are used on one NVIDIA CUDA device with the default `devices=1`, `num_nodes=1`, and `strategy="auto"`; other values, including equivalent spellings such as `devices="1"` or `devices="auto"`, keep the existing PyTorch update. Segmentation, keypoints, CUDA graphs, [`full_step_cuda_graph`](#full-step-cuda-graph) (it fuses clipping, AdamW and EMA inside its own captured step), distributed strategies, custom optimizers, AdamW options the kernel does not implement (`amsgrad`, `maximize`, `capturable`, `differentiable`), other precisions, non-Linux platforms, and Triton releases without the required CUDA libdevice interface keep the existing PyTorch update. A step whose tensor layout the kernels do not support (for example a non-contiguous parameter or gradient) is applied by PyTorch's non-fused AdamW after the same gradient clipping, and the EMA callback averages it. The update rule is unchanged, but that step does not use the fused implementation, so its result can differ from the fused route by float32 rounding.
+The default single-GPU compiled BF16 detection path combines global-norm gradient clipping, AdamW, and EMA into one multi-tensor Triton update. There is no new option to enable: it is selected when all of these hold:
 
-On an NVIDIA L4, a public `RFDETRNano.train()` run over COCO128 with BF16, the default batch 4, and 384 px inputs improved the median settled training epoch from 3.593 s to 3.135 s across five independent pairs (12.66%, range 11.55-16.86%). The comparison baseline was deliberately stronger than the current standard path: it explicitly used `clip_grad_norm_(foreach=True)`, `AdamW(fused=True)`, a single `torch._foreach_lerp_` EMA operation in place of the callback's two foreach operations, and a host-side EMA counter that avoided the callback's per-step CUDA scalar read. Per-process medians use epochs 2–4, excluding compilation, the first post-compile warm-up epoch, and final validation. Those epochs include image loading, augmentation, Lightning, forward, criterion, backward, clipping, the optimizer, and EMA. Peak allocated CUDA memory changed from 1,852.89 MiB to 1,853.03 MiB. The paired reduction for the complete six-epoch call with populated per-arm compile caches had a 5.56% median (range 3.33-10.99%); one-time setup and final validation dilute the recurring-epoch saving. Convergence and final accuracy of a full training run were not compared with the standard update, and larger models and other GPUs were not measured.
+- `compile=True`, `fused_optimizer=True`, `use_ema=True` and `ema_update_interval=1`.
+- The built-in `optimizer="adamw"` is used.
+- Training runs on one NVIDIA CUDA device with the default `devices=1`, `num_nodes=1`, and `strategy="auto"`.
+
+Other values, including equivalent spellings such as `devices="1"` or `devices="auto"`, keep the existing PyTorch update.
+
+These also keep the existing PyTorch update:
+
+- Segmentation, keypoints and CUDA graphs.
+- [`full_step_cuda_graph=True`](#full-step-cuda-graph) when it passes the capture checks at optimizer selection: RF-DETR then chooses native AdamW, and the captured step handles clipping, AdamW and EMA. If those checks fail, for example because multi-scale training is enabled, an otherwise eligible compiled run can still use the combined Triton update.
+- Distributed strategies and custom optimizers.
+- AdamW options the kernel does not implement (`amsgrad`, `maximize`, `capturable`, `differentiable`).
+- Other precisions and non-Linux platforms.
+- Triton releases without the required CUDA libdevice interface.
+
+A step whose tensor layout the kernels do not support (for example a non-contiguous parameter or gradient) is applied by PyTorch's non-fused AdamW after the same gradient clipping, and the EMA callback averages it. The update rule is unchanged, but that step does not use the fused implementation, so its result can differ from the fused route by float32 rounding.
+
+On an NVIDIA L4, a public `RFDETRNano.train()` run over COCO128 with BF16, the default batch 4, and 384 px inputs improved the median settled training epoch from 3.593 s to 3.135 s across five independent pairs (12.66%, range 11.55-16.86%).
+
+The comparison baseline was deliberately stronger than the current standard path: it explicitly used `clip_grad_norm_(foreach=True)`, `AdamW(fused=True)`, a single `torch._foreach_lerp_` EMA operation in place of the callback's two foreach operations, and a host-side EMA counter that avoided the callback's per-step CUDA scalar read.
+
+Per-process medians use epochs 2–4, excluding compilation, the first post-compile warm-up epoch, and final validation. Those epochs include image loading, augmentation, Lightning, forward, criterion, backward, clipping, the optimizer, and EMA.
+
+Peak allocated CUDA memory changed from 1,852.89 MiB to 1,853.03 MiB. The paired reduction for the complete six-epoch call with populated per-arm compile caches had a 5.56% median (range 3.33-10.99%); one-time setup and final validation dilute the recurring-epoch saving. Convergence and final accuracy of a full training run were not compared with the standard update, and larger models and other GPUs were not measured.
 
 ### Matcher compilation
 
-On CUDA, `compile=True` also compiles the matcher's L1 box cost separately from the model. The compiled helper uses dynamic shapes and bypasses the eager target-chunking loop so Inductor can fuse the coordinate reduction. Both compact and full-cartesian matching use it for equal-dtype inputs; mixed-dtype inputs retain the eager helper's autocast/error behavior. Under BF16/FP16 AMP the fused compiled L1 cost serves the decoder (and auxiliary) layers; encoder-stage matching stays on the eager `torch.cdist` path because its predicted boxes are emitted in the reduced precision while targets stay float32. Target packing and Hungarian assignment stay eager, except under [`full_step_cuda_graph`](#full-step-cuda-graph), which runs a device-side Hungarian assignment inside the captured step. The losses stay eager too, except for fixed-resolution detection training (`multi_scale=False` with the default `square_resize_div_64=True` and `cuda_graphs=False`), where `compile=True` compiles the model for the fixed training batch shape (a validation batch of another shape, such as a partial final batch or a different `eval_batch_size`, recompiles once) and batches the default IA-BCE classification, box, GIoU and cardinality losses across the final, auxiliary and encoder outputs into one lazily compiled function. Matcher CUDA graphs stay disabled independently of the model's graph setting. A startup message confirms that L1 compilation is enabled; kernels compile on first use. `compile=False` retains the memory-bounded eager helper. Measure steady-state throughput and peak memory on your own workload. The matcher's L1 compilation alone carries no end-to-end speedup claim; across six independent RF-DETR Nano training processes (BF16, batch 4, 384 px, a single NVIDIA L4, EMA and validation off), the fixed-resolution route shortened the median settled epoch by 14.4%, with every paired reduction between 11.3% and 20.7%. Segmentation and keypoint models keep the dynamic model compile and the eager per-layer losses. Other detection models, precisions, batch sizes, multi-GPU (DDP) and EMA-on runs were not measured.
+On CUDA, `compile=True` also compiles the matcher's L1 box cost separately from the model. The compiled helper uses dynamic shapes and bypasses the eager target-chunking loop so Inductor can fuse the coordinate reduction. Both compact and full-cartesian matching use it for equal-dtype inputs; mixed-dtype inputs retain the eager helper's autocast/error behavior.
+
+Under BF16/FP16 AMP the fused compiled L1 cost serves the decoder (and auxiliary) layers; encoder-stage matching stays on the eager `torch.cdist` path because its predicted boxes are emitted in the reduced precision while targets stay float32. Target packing and Hungarian assignment stay eager, except under [`full_step_cuda_graph`](#full-step-cuda-graph), which runs a device-side Hungarian assignment inside the captured step.
+
+The losses stay eager too, except for fixed-resolution detection training (`multi_scale=False` with the default `square_resize_div_64=True` and `cuda_graphs=False`), where `compile=True` compiles the model for the fixed training batch shape (a validation batch of another shape, such as a partial final batch or a different `eval_batch_size`, recompiles once) and batches the default IA-BCE classification, box, GIoU and cardinality losses across the final, auxiliary and encoder outputs into one lazily compiled function.
+
+Matcher CUDA graphs stay disabled independently of the model's graph setting. A startup message confirms that L1 compilation is enabled; kernels compile on first use. `compile=False` retains the memory-bounded eager helper. Measure steady-state throughput and peak memory on your own workload.
+
+The matcher's L1 compilation alone carries no end-to-end speedup claim; across six independent RF-DETR Nano training processes (BF16, batch 4, 384 px, a single NVIDIA L4, EMA and validation off), the fixed-resolution route shortened the median settled epoch by 14.4%, with every paired reduction between 11.3% and 20.7%. Segmentation and keypoint models keep the dynamic model compile and the eager per-layer losses. Other detection models, precisions, batch sizes, multi-GPU (DDP) and EMA-on runs were not measured.
 
 Non-empty custom `aug_config` values keep model compilation dynamic because transforms can change image shape after resize. They also keep the batched loss graph disabled.
 
@@ -656,9 +754,39 @@ model = RFDETRSmall(full_step_cuda_graph=True)
 model.train(dataset_dir="./coco", multi_scale=False, grad_accum_steps=1, devices=1)
 ```
 
-Use a Linux NVIDIA GPU with compute capability 7.0 or higher, CUDA-enabled PyTorch and Triton. Capture needs a square input: use an integer `resolution` with the default `square_resize_div_64=True`; a `(height, width)` resolution or `square_resize_div_64=False` keeps the run on the ordinary path. The input grid must match the native positional embedding table. Choose the built-in AdamW, a managed step or cosine LR schedule, and FP32 or native mixed precision. With EMA, choose the standard callback and update every optimizer step. Detection runs with gradient accumulation, distributed strategies, scheduled dropout or drop path, training-set AP, criterion or matcher forward hooks, custom gradient callbacks, or `pad_targets_to` follow the ordinary training path. BF16 capture requires PyTorch 2.5 or newer to preserve eager rounding in the Hungarian costs. Deterministic algorithms require PyTorch 2.9 or newer for capture. A crop or custom loader that supplies a different spatial grid, a gradient-accumulation schedule that raises accumulation, a criterion, matcher or optimizer hook registered after training starts, or targets that carry a `valid` padding mask switch the remainder of the fit to ordinary training before that batch is processed. The first batch for a new batch size or target capacity is an ordinary warm-up update. The next batch records and replays its graph. The target buffer grows for unusually crowded images and retains every annotation. Capture storage is released when the fit ends. A CUDA error during graph recording requires restarting the process. Non-finite matching costs are replaced as in ordinary training, but without the warning ordinary training logs.
+Requirements:
 
-Keep `multi_scale=False` as in the example: it defaults to `"per-batch"`, which never captures. `cuda_graphs=True`, `gradient_checkpointing=True`, `fused_optimizer=False`, gradient clipping by value and optimizer step hooks (on the optimizer or global) also keep a run on the ordinary path. When capture is declined at the start of training, a warning that begins with `Full-step CUDA capture disabled:` gives the reason.
+- Use a Linux NVIDIA GPU with compute capability 7.0 or higher, CUDA-enabled PyTorch and Triton.
+- Capture needs a square input: use an integer `resolution`, or a square pair such as `(512, 512)`, which RF-DETR converts to `512`, with the default `square_resize_div_64=True`; a non-square pair or `square_resize_div_64=False` keeps the run on the ordinary path.
+- The input grid must match the native positional embedding table.
+- Choose the built-in AdamW, a managed step or cosine LR schedule, and FP32 or native mixed precision.
+- With EMA, choose the standard callback and update every optimizer step.
+- BF16 capture requires PyTorch 2.5 or newer to preserve eager rounding in the Hungarian costs.
+- Deterministic algorithms require PyTorch 2.9 or newer for capture.
+
+Detection runs with any of these follow the ordinary training path:
+
+- gradient accumulation;
+- distributed strategies;
+- scheduled dropout or drop path;
+- training-set AP;
+- criterion or matcher forward hooks;
+- custom gradient callbacks;
+- `pad_targets_to`.
+
+A crop or custom loader that supplies a different spatial grid, a gradient-accumulation schedule that raises accumulation, a criterion, matcher or optimizer hook registered after training starts, or targets that carry a `valid` padding mask switch the remainder of the fit to ordinary training before that batch is processed. The first batch for a new batch size or target capacity is an ordinary warm-up update. The next batch records and replays its graph.
+
+The target buffer grows for unusually crowded images and retains every annotation. Capture storage is released when the fit ends. A CUDA error during graph recording requires restarting the process. Each replay reads the current learning rate. Weight decay, betas and eps are copied once when capture is set up, and loss weights are read when a graph is recorded, so changing them later does not alter an existing graph. Non-finite matching costs are replaced as in ordinary training, but without the warning ordinary training logs.
+
+Keep `multi_scale=False` as in the example: it defaults to `"per-batch"`, which never captures. These also keep a run on the ordinary path:
+
+- `cuda_graphs=True`
+- `gradient_checkpointing=True`
+- `fused_optimizer=False`
+- gradient clipping by value
+- optimizer step hooks (on the optimizer or global)
+
+When capture is declined at the start of training, a warning that begins with `Full-step CUDA capture disabled:` gives the reason.
 
 ## Memory Optimization
 

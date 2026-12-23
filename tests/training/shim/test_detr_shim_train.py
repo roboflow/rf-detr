@@ -25,7 +25,7 @@ from rfdetr.config import (
     RFDETRSmallConfig,
 )
 from rfdetr.detr import RFDETR
-from rfdetr.detr import logger as detr_logger
+from rfdetr.detr._core import logger as detr_logger
 from rfdetr.models.postprocess import PostProcess
 from rfdetr.training.auto_batch import AutoBatchResult
 from tests.inference.helpers import _DummyRFDETR
@@ -433,7 +433,7 @@ class TestRFDETRTrainPTLAbsorption:
         """The grid write shares the launcher guard, so a non-zero rank renders nothing."""
         mock_self = _make_rfdetr_self(tmp_path, save_dataset_grids=True)
         _mcls, _dmcls, _mock_bt = patch_lit
-        mocker.patch("rfdetr.detr._is_launcher_main_process", return_value=False)
+        mocker.patch("rfdetr.detr._core._is_launcher_main_process", return_value=False)
 
         RFDETR.train(mock_self)
 
@@ -510,6 +510,10 @@ class TestResolutionKwarg:
         expected_pe = new_resolution // mock_self.model_config.patch_size
         RFDETR.train(mock_self, resolution=new_resolution)
         assert mock_self.model_config.positional_encoding_size == expected_pe
+
+        next_resolution = new_resolution + block_size
+        mock_self.model_config.resolution = next_resolution
+        assert mock_self.model_config.positional_encoding_size == next_resolution // mock_self.model_config.patch_size
 
     @pytest.mark.usefixtures("patch_lit")
     def test_does_not_reach_get_train_config(self, tmp_path):
@@ -606,13 +610,28 @@ class TestResolutionKwarg:
         assert mock_self.model.args.resolution == original_resolution
         assert mock_self.model.args.positional_encoding_size == original_pe
 
+    def test_failed_fit_preserves_grid_provenance(
+        self, tmp_path: Path, patch_lit: tuple[MagicMock, MagicMock, MagicMock], mocker: MockerFixture
+    ) -> None:
+        """A failed fit leaves a derived grid responsive to later resolution changes."""
+        detector = _make_rfdetr_self(tmp_path)
+        detector.model_config = RFDETRSmallConfig(pretrain_weights=None, num_classes=3, device="cpu", resolution=512)
+        _, _, mock_trainer = patch_lit
+        mock_trainer.return_value.fit = mocker.Mock(side_effect=RuntimeError("fit failed"))
+
+        with pytest.raises(RuntimeError, match="fit failed"):
+            RFDETR.train(detector, resolution=640)
+
+        detector.model_config.resolution = 672
+        assert detector.model_config.positional_encoding_size == 42
+
     @pytest.mark.usefixtures("patch_lit")
     def test_keeps_new_resolution_when_failure_follows_weight_sync(self, tmp_path: Path, mocker: MockerFixture) -> None:
         """An error after the trained weights replace the live model leaves the metadata that matches those weights."""
         mock_self = _make_rfdetr_self(tmp_path)
         mock_self.model_config = RFDETRSmallConfig(pretrain_weights=None, num_classes=3, device="cpu")
         original_weights = mock_self.model.model
-        mocker.patch("rfdetr.detr.PostProcess", side_effect=RuntimeError("after sync"))
+        mocker.patch("rfdetr.detr._core.PostProcess", side_effect=RuntimeError("after sync"))
 
         with pytest.raises(RuntimeError, match="after sync"):
             RFDETR.train(mock_self, resolution=(512, 672))

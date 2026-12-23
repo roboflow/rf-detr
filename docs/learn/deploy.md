@@ -17,13 +17,18 @@ Deploying to Roboflow allows you to create multi-step computer vision applicatio
 
 Install the Roboflow SDK with `pip install "rfdetr[train]"` before deploying your model.
 
+Use `from_checkpoint()` to restore the saved model configuration, including a rectangular training resolution such as `(384, 672)` in `(height, width)` order.
+
+- If an older checkpoint has `args` but lacks `model_config`, pass the original settings to `from_checkpoint()`, including `resolution=(384, 672)` for this example.
+- If it lacks both, use the original model class and training settings, for example `RFDETRSmall(pretrain_weights="<path/to/checkpoint>", resolution=(384, 672))`. This restores the weights only. For deployment with the original class names, use a best checkpoint from the same run that includes them.
+
 === "Object Detection"
 
     ```python
     from rfdetr import RFDETRSmall
 
-    x = RFDETRSmall(pretrain_weights="<path/to/checkpoint_best_total.pth>")
-    x.deploy_to_roboflow(
+    model = RFDETRSmall.from_checkpoint("<path/to/checkpoint_best_total.pth>")
+    model.deploy_to_roboflow(
         workspace="<your-workspace>",
         project_id="<your-project-id>",
         api_key="<YOUR_API_KEY>",
@@ -35,8 +40,8 @@ Install the Roboflow SDK with `pip install "rfdetr[train]"` before deploying you
     ```python
     from rfdetr import RFDETRSegSmall
 
-    x = RFDETRSegSmall(pretrain_weights="<path/to/checkpoint_best_total.pth>")
-    x.deploy_to_roboflow(
+    model = RFDETRSegSmall.from_checkpoint("<path/to/checkpoint_best_total.pth>")
+    model.deploy_to_roboflow(
         workspace="<your-workspace>",
         project_id="<your-project-id>",
         api_key="<YOUR_API_KEY>",

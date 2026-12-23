@@ -11,6 +11,10 @@ This page documents the training primitives that power RF-DETR. For a narrative 
 ::: rfdetr.training.module_model.RFDETRModelModule
     options:
       show_source: false
+      show_bases: false
+      inherited_members:
+        - configure_optimizers
+        - on_load_checkpoint
       members:
         - __init__
         - on_fit_start
@@ -106,6 +110,7 @@ This page documents the training primitives that power RF-DETR. For a narrative 
 ::: rfdetr.training.callbacks.coco_eval.COCOEvalCallback
     options:
       show_source: false
+      show_bases: false
       members:
         - __init__
 

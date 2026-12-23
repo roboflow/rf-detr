@@ -68,14 +68,6 @@ _requires_native_cuda_bf16 = pytest.mark.skipif(
     reason="Requires native CUDA BF16",
 )
 
-#: The device-agnostic ``torch.amp.GradScaler`` API was added in torch 2.3.
-_HAS_DEVICE_AGNOSTIC_GRAD_SCALER = hasattr(torch.amp, "GradScaler")
-
-#: Skip a test node that needs ``torch.amp.GradScaler(device, ...)`` (torch 2.3+).
-_requires_device_grad_scaler = pytest.mark.skipif(
-    not _HAS_DEVICE_AGNOSTIC_GRAD_SCALER, reason="torch.amp.GradScaler(device, ...) needs torch>=2.3"
-)
-
 #: Skip a test node when no Apple MPS device is present. MPS runs on the macOS CPU CI runners, so no ``gpu`` marker.
 _requires_mps = pytest.mark.skipif(not torch.backends.mps.is_available(), reason="MPS not available")
 

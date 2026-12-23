@@ -1167,9 +1167,8 @@ class TestBestModelCallback:
         assert "optimizer_states" in data, "strip_checkpoint must preserve 'optimizer_states'"
         assert "lr_schedulers" in data, "strip_checkpoint must preserve 'lr_schedulers'"
 
-    def test_promoted_checkpoint_preserves_trusted_callback_state(self, tmp_path: Path, monkeypatch) -> None:
+    def test_promoted_checkpoint_preserves_trusted_callback_state(self, tmp_path: Path) -> None:
         """Promotion preserves callback state from a checkpoint written by the active trainer."""
-        monkeypatch.delattr(torch.serialization, "safe_globals", raising=False)
         callback = MagicMock(spec=Callback)
         callback.state_key = "custom"
         callback.state_dict.return_value = {"path": Path("metadata")}

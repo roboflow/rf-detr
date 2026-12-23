@@ -42,7 +42,7 @@ from rfdetr import RFDETR, RFDETRLarge, RFDETRNano
 from rfdetr.config import RFDETRNanoConfig, TrainConfig
 from rfdetr.datasets._aug_utils import cycle_channel_stats
 from rfdetr.datasets.kornia_transforms import IMAGENET_MEAN, IMAGENET_STD
-from rfdetr.detr import _device_move_lock
+from rfdetr.detr._runtime import _device_move_lock
 from rfdetr.models.heads.segmentation import SegmentationHead
 from rfdetr.models.lwdetr import LWDETR, build_model_from_config
 from rfdetr.utilities.tensors import NestedTensor

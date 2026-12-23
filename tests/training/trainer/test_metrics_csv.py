@@ -76,7 +76,7 @@ def _run_fit(
             return_value=(fake_criterion, MagicMock(side_effect=_fake_postprocess)),
         ),
         patch("rfdetr.training.module_data.build_dataset", return_value=_FakeDataset(length=20)),
-        patch("rfdetr.training.module_model.get_param_dict", side_effect=lambda args, model: _make_param_dicts(model)),
+        patch("rfdetr.training._module_optim.get_param_dict", side_effect=lambda args, model: _make_param_dicts(model)),
     ):
         module = RFDETRModelModule(mc, tc)
         datamodule = RFDETRDataModule(mc, tc)
