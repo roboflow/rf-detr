@@ -4,6 +4,12 @@ All notable changes to RF-DETR are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Added migration guides for YOLOv8, YOLO11, YOLO26 and RT-DETR. Each guide compares licensing, charts COCO accuracy against latency and shows how to switch to RF-DETR in Python. ([#1919](https://github.com/roboflow/rf-detr/pull/1919))
+
 ## [1.14.0] — 2026-12-23
 
 ### Added
