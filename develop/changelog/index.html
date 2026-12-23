@@ -3254,6 +3254,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>Reject duplicate image, annotation or category IDs in loose-file COCO splits instead of silently overwriting records.</p>
 </li>
 <li>
+<p>Keep keypoints aligned with boxes after rectangular Albumentations sized crops, including at the top and left edges.</p>
+</li>
+<li>
 <p>YOLO dataset loading now raises <code>ValueError</code> if the mapping supplying the effective <code>names</code> field declares it twice, or if that class map or one of its merge sources declares the same class key twice. Previously the last value could silently give every annotation with that ID the wrong class name. Intentional YAML merge overrides remain supported, and valid aliased keys retain PyYAML's class order.</p>
 </li>
 <li>
