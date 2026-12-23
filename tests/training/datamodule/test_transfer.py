@@ -18,8 +18,9 @@ from PIL import Image
 from torchvision.transforms.v2 import functional
 
 from rfdetr.config import AugmentationBackend
+from rfdetr.datasets._coco_transforms import _PrepareImageForTransfer
 from rfdetr.datasets.aug_configs import AUG_CONFIG
-from rfdetr.datasets.coco import _PrepareImageForTransfer, make_coco_transforms, make_coco_transforms_square_div_64
+from rfdetr.datasets.coco import make_coco_transforms, make_coco_transforms_square_div_64
 from rfdetr.datasets.kornia_transforms import IMAGENET_MEAN, IMAGENET_STD, build_kornia_pipeline, collate_boxes
 from rfdetr.datasets.transforms import Normalize
 from rfdetr.training.module_data import GradAccumAlignedDataset, RFDETRDataModule, _collate_transfer_images

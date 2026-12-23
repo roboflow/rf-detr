@@ -3,3 +3,6 @@ description: RFDETR base class API reference covering common train, predict, exp
 ---
 
 :::rfdetr.detr.RFDETR
+    options:
+      inherited_members: true
+      show_bases: false

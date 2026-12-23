@@ -33,6 +33,8 @@ try:
 except ImportError:  # pragma: no cover - exercised in unit tests via monkeypatch
     _MultiProcessingLauncher = None  # type: ignore[assignment,misc]
 
+from rfdetr.config import ModelConfig
+from rfdetr.models.weights import _recorded_pe_grid, interpolate_position_embeddings
 from rfdetr.training.callbacks.ema import RFDETREMACallback
 from rfdetr.training.checkpoint import _weights_only_loadable
 from rfdetr.utilities.io import _safe_torch_load
@@ -80,11 +82,15 @@ class BestModelCallback(ModelCheckpoint):
     At the end of training the overall winner (regular vs EMA, strict ``>`` for EMA) is copied to
     ``checkpoint_best_total.pth`` and optimizer/scheduler state is stripped, keeping the keys
     :func:`rfdetr.utilities.state_dict.strip_checkpoint` keeps. Unlike that function, which reads the file with
-    restricted deserialization, the callback reads the copy with full unpickling (``trust=True``): this run wrote it,
-    and its callback state may hold objects a restricted read refuses.  The stripped payload records
+    restricted deserialization, the callback reads the copy with full unpickling (``trust=True``): the RF-DETR training
+    workflow wrote it, and its callback state may hold objects a restricted read refuses. That is not always the
+    active run: on resume, the regular best path comes from the resumed callback state, and a best checkpoint already
+    in the output directory is kept until the run beats its score, so the promoted file can come from the earlier run.
+    Resume only from checkpoints and output directories you trust.  The stripped payload records
     ``best_total_source`` (``"ema"`` or ``"regular"``) so the winning source is recoverable after reload.  Every rank
     then loads those weights into the module, so the model ``RFDETR.train()`` leaves for ``predict()`` and ``export()``
-    is the selected one, not the final epoch's.
+    is the selected one, not the final epoch's. When a run resumed at another resolution promotes a file of the
+    earlier run, its positional embeddings are first resized to the module's grid.
 
     When EMA tracking is enabled (``monitor_ema`` set), EMA-named checkpoints are always left on disk for clarity:
     ``checkpoint_best_ema.pth`` (backfilled with the final EMA weights if the EMA metric never improved) and
@@ -741,31 +747,45 @@ class BestModelCallback(ModelCheckpoint):
         if getattr(trainer, "fast_dev_run"):
             return
         total_path = self._output_dir / "checkpoint_best_total.pth"
-        promoted, chose_ema = (
-            self._promote_best_total(trainer, pl_module, total_path) if trainer.is_global_zero else (False, False)
-        )
-        # All ranks must agree whether to restore and enter the collective test, including when a node has no
-        # shared access to rank zero's output directory.
-        trainer.strategy.barrier()
-        promoted, chose_ema = trainer.strategy.broadcast((promoted, chose_ema), src=0)
-        if promoted:
-            weights = _safe_torch_load(total_path, trust=True)["model"] if trainer.is_global_zero else None
-            if trainer.world_size > 1:
-                # XLA requires equal tensor shapes on every rank. Send the size before the serialized state so
-                # ranks without the checkpoint can allocate the same payload for the second collective.
-                buffer = io.BytesIO()
-                if trainer.is_global_zero:
+        promoted: bool | None = False
+        chose_ema = False
+        weights = None
+        payload = None
+        preparation_error = None
+        # Finish all rank-zero work before announcing success. None signals failure in the same fixed-size
+        # decision broadcast, so peers never wait for a payload that rank zero could not prepare.
+        if trainer.is_global_zero:
+            try:
+                promoted, chose_ema = self._promote_best_total(trainer, pl_module, total_path)
+                if promoted:
+                    weights = self._read_best_total_weights(total_path, pl_module)
+                if promoted and trainer.world_size > 1:
                     assert weights is not None
                     weights = {
                         key: value for key, value in weights.items() if not RFDETREMACallback._is_extra_state_key(key)
                     }
+                    buffer = io.BytesIO()
                     torch.save(weights, buffer)
-                payload_size = trainer.strategy.broadcast(torch.tensor([len(buffer.getbuffer())]), src=0)
-                payload = (
-                    torch.frombuffer(bytearray(buffer.getvalue()), dtype=torch.uint8)
-                    if trainer.is_global_zero
-                    else torch.empty(int(payload_size.item()), dtype=torch.uint8)
-                )
+                    payload = torch.frombuffer(bytearray(buffer.getvalue()), dtype=torch.uint8)
+            except Exception as error:
+                if trainer.world_size == 1:
+                    raise
+                preparation_error = error
+                promoted = None
+        trainer.strategy.barrier()
+        promoted, chose_ema = trainer.strategy.broadcast((promoted, chose_ema), src=0)
+        if promoted is None:
+            if preparation_error is not None:
+                raise preparation_error
+            raise RuntimeError("Failed to prepare the best checkpoint on rank zero.")
+        if promoted:
+            if trainer.world_size > 1:
+                # XLA requires equal tensor shapes on every rank. Send the size before the serialized state so
+                # ranks without the checkpoint can allocate the same payload for the second collective.
+                size = 0 if payload is None else payload.numel()
+                payload_size = trainer.strategy.broadcast(torch.tensor([size]), src=0)
+                if payload is None:
+                    payload = torch.empty(int(payload_size.item()), dtype=torch.uint8)
                 payload = trainer.strategy.broadcast(payload, src=0)
                 weights = torch.load(io.BytesIO(payload.numpy().tobytes()), map_location="cpu", weights_only=True)
             assert weights is not None
@@ -894,6 +914,34 @@ class BestModelCallback(ModelCheckpoint):
         if self._monitor_ema is not None and ema_state_dict is not None:
             self._write_ema_checkpoint(trainer, pl_module, ema_state_dict, self._output_dir / "last_ema.pth")
         return promoted, chose_ema
+
+    @staticmethod
+    def _read_best_total_weights(total_path: Path, pl_module: LightningModule) -> dict[str, Any]:
+        """Read the promoted weights, with the positional embeddings resized to the module's grid; main process only.
+
+        A resumed run keeps the best checkpoints of the run it resumes until it beats their score. When it resumes at
+        another resolution, those files lie on the earlier positional-embedding grid: a different token count fails
+        to load, and a transposed grid with the same token count would load with the wrong layout. The grid the file
+        records in ``model_config`` is resized to ``pl_module.model_config.positional_encoding_size``; an unchanged
+        grid is left as it is.
+
+        Args:
+            total_path: The stripped ``checkpoint_best_total.pth``.
+            pl_module: The module the weights are loaded into. Without a ``ModelConfig`` the weights are not resized.
+
+        Returns:
+            The checkpoint's model state.
+        """
+        checkpoint = _safe_torch_load(total_path, trust=True)
+        weights: dict[str, Any] = checkpoint["model"]
+        model_config = getattr(pl_module, "model_config", None)
+        if isinstance(model_config, ModelConfig):
+            interpolate_position_embeddings(
+                weights,
+                model_config.positional_encoding_size,
+                source_pe_size=_recorded_pe_grid(checkpoint, weights),
+            )
+        return weights
 
     @staticmethod
     def _load_best_total_weights(pl_module: LightningModule, weights: dict[str, Any], chose_ema: bool) -> None:

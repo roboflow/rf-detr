@@ -3,7 +3,8 @@
 # Copyright (c) 2025 Roboflow. All Rights Reserved.
 # Licensed under the Apache License, Version 2.0 [see LICENSE for details]
 # ------------------------------------------------------------------------
-"""Eligibility gates and custom autograd functions of the eager CUDA decoder rewrites in ``models/transformer.py``.
+"""Eligibility gates and custom autograd functions of the eager CUDA decoder rewrites in ``models/transformer.py`` and
+``models/_transformer_ops.py``.
 
 Every rewrite must either reproduce the ops it replaces or step aside for the previous ops. These tests pin the cases
 where it must step aside, the autograd contract of the functions it runs instead, that the production Nano model takes
@@ -25,6 +26,7 @@ from torch import nn
 
 from rfdetr._namespace import _namespace_from_configs
 from rfdetr.config import RFDETRNanoConfig, TrainConfig
+from rfdetr.models._transformer_ops import _InterleavedSinCos
 from rfdetr.models.lwdetr import build_criterion_from_config, build_model, build_model_from_config
 from rfdetr.models.transformer import (
     TransformerDecoder,
@@ -32,7 +34,6 @@ from rfdetr.models.transformer import (
     _AddInDtype,
     _CastThenExpand,
     _eager_cuda,
-    _InterleavedSinCos,
     _LinearReLU,
     _module_call_is_plain,
     gen_sineembed_for_position,
@@ -42,6 +43,7 @@ from rfdetr.utilities.tensors import NestedTensor
 from tests._markers import _requires_cuda
 from tests.models.transformer.helpers import (
     EAGER_CUDA,
+    EAGER_CUDA_OPS,
     decoder_layer,
     gate_open,
     record_apply_calls,
@@ -91,6 +93,7 @@ def eager_cuda_gate_open(monkeypatch: pytest.MonkeyPatch) -> None:
         >>> eager_cuda_gate_open  # doctest: +SKIP
     """
     monkeypatch.setattr(EAGER_CUDA, gate_open)
+    monkeypatch.setattr(EAGER_CUDA_OPS, gate_open)
 
 
 def _linear_relu_inputs(dtype: torch.dtype) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
@@ -170,7 +173,8 @@ class TestLinearReLUAutograd:
         this canary fails loudly instead.
         """
         assert hasattr(torch, "_addmm_activation"), (
-            "torch._addmm_activation is gone: _LinearReLU (models/transformer.py) is built on it and must be reworked"
+            "torch._addmm_activation is gone: _LinearReLU (models/_transformer_ops.py) is built on it "
+            "and must be reworked"
         )
 
 
@@ -229,7 +233,7 @@ class TestEagerCuda:
         Inductor fuses the plain ops itself and the exporters expect no custom autograd function, so both modes must
         reach the previous ops through the one shared gate.
         """
-        monkeypatch.setattr(f"rfdetr.models.transformer.{mode}", lambda: True)
+        monkeypatch.setattr(f"rfdetr.models._transformer_ops.{mode}", lambda: True)
 
         assert _eager_cuda(Mock(spec=torch.Tensor, is_cuda=True)) is False
 
@@ -238,7 +242,7 @@ class TestEagerCuda:
 
         The rewrites' speed and bitwise parity were measured on NVIDIA CUDA only.
         """
-        monkeypatch.setattr("rfdetr.models.transformer._IS_HIP", True)
+        monkeypatch.setattr("rfdetr.models._transformer_ops._IS_HIP", True)
 
         assert _eager_cuda(Mock(spec=torch.Tensor, is_cuda=True)) is False
 

@@ -20,6 +20,8 @@ import triton
 import triton.language as tl
 from torch import Tensor
 
+from rfdetr.models.matcher import _check_captured_assignment_offsets
+
 
 @triton.jit
 def _assignment_kernel(
@@ -209,9 +211,13 @@ def batched_assignment(costs: Tensor, counts: Tensor, groups: int) -> Tensor:
 
     Returns:
         Dense int64 assignments on the cost device.
+
+    Raises:
+        ValueError: If the batch would make the kernel form a memory offset above ``2**31 - 1``.
     """
     batch_groups, queries, capacity = costs.shape
-    block = triton.next_power_of_2(max(queries, capacity))
+    # Shapes only: nothing is read from the device, so the check is safe during CUDA graph capture.
+    block = _check_captured_assignment_offsets(batch_groups, queries, capacity)
     row_potentials = torch.zeros((batch_groups, block), dtype=torch.float64, device=costs.device)
     column_potentials = torch.zeros_like(row_potentials)
     column_for_row = torch.full((batch_groups, block), -1, dtype=torch.int32, device=costs.device)
