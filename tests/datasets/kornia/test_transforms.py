@@ -11,6 +11,7 @@ All tests in this module are CPU-compatible — Kornia operates on CPU tensors i
 
 from typing import Any
 
+import numpy as np
 import pytest
 import torch
 
@@ -1032,3 +1033,61 @@ class TestColorJitterMatchesAlbumentations:
         gpu = kornia_transforms._make_color_jitter({**params, "p": 1.0})(image)
 
         torch.testing.assert_close(gpu[0], torch.from_numpy(cpu).permute(2, 0, 1), rtol=1e-4, atol=1e-5)
+
+
+@_requires_kornia
+class TestRandomBrightnessContrastMatchesAlbumentations:
+    """``RandomBrightnessContrast`` limits are deltas around 0 on the Kornia backend, as on the Albumentations one."""
+
+    @_requires_albumentations
+    @pytest.mark.parametrize(
+        "limits",
+        [
+            pytest.param({"brightness_limit": (0.1, 0.1)}, id="brighter"),
+            pytest.param({"brightness_limit": (-0.1, -0.1)}, id="darker"),
+            pytest.param({"contrast_limit": (0.1, 0.1)}, id="more-contrast"),
+            pytest.param({"contrast_limit": (-0.1, -0.1)}, id="less-contrast"),
+        ],
+    )
+    def test_fixed_limit_matches_albumentations(self, limits: dict[str, tuple[float, float]]) -> None:
+        """A fixed limit gives the Albumentations image instead of a nearly black one."""
+        import albumentations
+
+        params = {"brightness_limit": (0.0, 0.0), "contrast_limit": (0.0, 0.0)}
+        params.update(limits)
+        generator = torch.Generator().manual_seed(0)
+        image = torch.rand(1, 3, 16, 16, generator=generator) * 0.6 + 0.2
+
+        cpu = albumentations.RandomBrightnessContrast(p=1.0, **params)(image=image[0].permute(1, 2, 0).numpy())["image"]
+        gpu = kornia_transforms._make_random_brightness_contrast({**params, "p": 1.0})(image)
+
+        torch.testing.assert_close(gpu[0], torch.from_numpy(cpu).permute(2, 0, 1), rtol=1e-4, atol=1e-5)
+
+    @pytest.mark.parametrize("factor", ["brightness_factor", "contrast_factor"])
+    @pytest.mark.parametrize(
+        ("limit", "lower", "upper"),
+        [
+            pytest.param((0.1, 0.3), 1.1, 1.3, id="tuple"),
+            pytest.param([0.1, 0.3], 1.1, 1.3, id="list"),
+            pytest.param(np.array([0.1, 0.3]), 1.1, 1.3, id="array"),
+            pytest.param((-1, 1), 0.0, 2.0, id="full-range"),
+            pytest.param(0.2, 0.8, 1.2, id="scalar"),
+            pytest.param(np.float32(0.2), 0.8, 1.2, id="numpy-scalar"),
+        ],
+    )
+    def test_limit_samples_factors_around_one(self, factor: str, limit: Any, lower: float, upper: float) -> None:
+        """Each accepted form of a limit samples Kornia factors from the whole interval ``1 + limit``."""
+        config = {"RandomBrightnessContrast": {"brightness_limit": limit, "contrast_limit": limit, "p": 1.0}}
+        transform: Any = _only_child(build_kornia_pipeline(config, 32), "ColorJiggle")
+
+        torch.manual_seed(0)
+        sampled = transform.forward_parameters(torch.Size([256, 3, 8, 8]))[factor]
+
+        edge_tolerance = 0.05 * (upper - lower)
+        assert lower - 1e-4 <= float(sampled.min()) <= lower + edge_tolerance
+        assert upper - edge_tolerance <= float(sampled.max()) <= upper + 1e-4
+
+    def test_brightness_limit_above_one_is_rejected(self) -> None:
+        """A brightness pair above 1, which Kornia cannot sample, is refused instead of read as another range."""
+        with pytest.raises(ValueError, match="brightness out of bounds"):
+            kornia_transforms._make_random_brightness_contrast({"brightness_limit": (0.0, 1.5), "p": 1.0})

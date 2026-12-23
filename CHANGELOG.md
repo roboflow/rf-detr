@@ -94,6 +94,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `CocoDetection` reads its annotation file as UTF-8. It was read with the locale encoding of the host, so on a host whose locale is not UTF-8, such as a stock Windows install, an image with a non-ASCII `file_name` was not found or the file failed to load with `UnicodeDecodeError`. ([#1904](https://github.com/roboflow/rf-detr/pull/1904))
 
+- `RandomBrightnessContrast` on the Kornia (GPU) augmentation backend now reads a `(min, max)` pair for `brightness_limit` or `contrast_limit` as deltas around 0, as Albumentations does. The pair was passed on as Kornia's factor range, which is centred on 1, so `brightness_limit=(0.1, 0.3)` turned images almost black instead of adding 0.1 to 0.3 to every pixel (on a 0 to 1 scale), and `(-0.2, 0.2)` raised a `ValueError`. Scalar limits, which the presets use, are unchanged. If you passed Kornia factors such as `(0.8, 1.2)` to get around this, change them to deltas such as `(-0.2, 0.2)`: brightness factors above 1 now raise a `ValueError`, while contrast factors and lower brightness factors are accepted and give images that are far too bright.
+
 ## [1.13.2] — 2026-12-11
 
 ### Changed

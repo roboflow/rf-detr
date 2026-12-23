@@ -885,13 +885,43 @@ def _make_to_gray(params: dict[str, Any]) -> Any:
     return RandomGrayscale(p=params.get("p", 0.5))
 
 
+def _limit_as_factor(value: Any) -> Any:
+    """Convert a brightness or contrast limit to the factor ``K.ColorJiggle`` expects.
+
+    Albumentations limits are deltas around 0, while a Kornia pair is the factor range itself, centred on 1. A scalar
+    needs no conversion, because each library expands it around its own centre.
+
+    Args:
+        value: A scalar, or a ``(min, max)`` pair of deltas.
+
+    Returns:
+        The scalar unchanged, or the pair shifted by 1.
+
+    Raises:
+        ValueError: If a sequence does not hold one or two elements.
+
+    Examples:
+        >>> _limit_as_factor((-0.5, 0.25))
+        (0.5, 1.25)
+        >>> _limit_as_factor(0.2)
+        0.2
+    """
+    if np.ndim(value) == 0:
+        return value
+    low, high = _as_range(tuple(value))
+    return (1.0 + low, 1.0 + high)
+
+
 def _make_random_brightness_contrast(params: dict[str, Any]) -> Any:
-    """Build a ``K.ColorJiggle`` from ``RandomBrightnessContrast`` params."""
+    """Build a ``K.ColorJiggle`` from ``RandomBrightnessContrast`` params.
+
+    Kornia raises ``ValueError`` for a pair that reaches below ``-1``, or above ``1`` for brightness.
+    """
     from kornia.augmentation import ColorJiggle
 
     return ColorJiggle(
-        brightness=params.get("brightness_limit", 0.2),
-        contrast=params.get("contrast_limit", 0.2),
+        brightness=_limit_as_factor(params.get("brightness_limit", 0.2)),
+        contrast=_limit_as_factor(params.get("contrast_limit", 0.2)),
         p=params.get("p", 0.5),
     )
 
