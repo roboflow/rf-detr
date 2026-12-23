@@ -1,0 +1,187 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="430" viewBox="0 0 900 430" role="img" aria-labelledby="title desc">
+  <title id="title">A 3 by 3 convolution kernel finds a vertical edge</title>
+  <desc id="desc">Animated example. A 6 by 6 image is dark on its left half and bright on its right half. A 3 by 3 kernel with weights minus 1, 0 and 1 in every row slides over all 16 positions. At each position it multiplies the nine pixels by the nine weights and adds them up. The output map is 0 where the window sees a flat area and 27 in the two columns whose window straddles the edge, so the edge appears as a bright vertical stripe.</desc>
+  <style>
+    text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1D1D1F; font-size: 13px; }
+    .title { font-size: 20px; font-weight: 700; fill: #4A176F; }
+    .sub { font-size: 13.5px; fill: #6F6C79; }
+    .b { font-weight: 700; }
+    .c { text-anchor: middle; }
+    .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+
+  </style>
+  <style id="anim">
+    .a { animation-duration: 20s; animation-iteration-count: infinite; animation-timing-function: linear; }
+    .k0 { animation-name: k0; } .k1 { animation-name: k1; } .k2 { animation-name: k2; } .k3 { animation-name: k3; } .k4 { animation-name: k4; } .k5 { animation-name: k5; } .k6 { animation-name: k6; } .k7 { animation-name: k7; } .k8 { animation-name: k8; } .k9 { animation-name: k9; } .k10 { animation-name: k10; } .k11 { animation-name: k11; } .k12 { animation-name: k12; } .k13 { animation-name: k13; } .k14 { animation-name: k14; } .k15 { animation-name: k15; } .k16 { animation-name: k16; } .k17 { animation-name: k17; } .k18 { animation-name: k18; } .k19 { animation-name: k19; } .k20 { animation-name: k20; } .k21 { animation-name: k21; } .k22 { animation-name: k22; } .k23 { animation-name: k23; } .k24 { animation-name: k24; } .k25 { animation-name: k25; } .k26 { animation-name: k26; } .k27 { animation-name: k27; } .k28 { animation-name: k28; } .k29 { animation-name: k29; } .k30 { animation-name: k30; } .k31 { animation-name: k31; } .k32 { animation-name: k32; }
+        @keyframes k0 { 0%,3.00%{opacity:0} 3.05%,7.80%{opacity:1} 7.85%,100%{opacity:0} }
+    @keyframes k1 { 0%,6.60%{opacity:0} 7.80%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k2 { 0%,7.80%{opacity:0} 7.85%,12.60%{opacity:1} 12.65%,100%{opacity:0} }
+    @keyframes k3 { 0%,11.40%{opacity:0} 12.60%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k4 { 0%,12.60%{opacity:0} 12.65%,17.40%{opacity:1} 17.45%,100%{opacity:0} }
+    @keyframes k5 { 0%,16.20%{opacity:0} 17.40%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k6 { 0%,17.40%{opacity:0} 17.45%,22.20%{opacity:1} 22.25%,100%{opacity:0} }
+    @keyframes k7 { 0%,21.00%{opacity:0} 22.20%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k8 { 0%,22.20%{opacity:0} 22.25%,27.00%{opacity:1} 27.05%,100%{opacity:0} }
+    @keyframes k9 { 0%,25.80%{opacity:0} 27.00%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k10 { 0%,27.00%{opacity:0} 27.05%,31.80%{opacity:1} 31.85%,100%{opacity:0} }
+    @keyframes k11 { 0%,30.60%{opacity:0} 31.80%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k12 { 0%,31.80%{opacity:0} 31.85%,36.60%{opacity:1} 36.65%,100%{opacity:0} }
+    @keyframes k13 { 0%,35.40%{opacity:0} 36.60%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k14 { 0%,36.60%{opacity:0} 36.65%,41.40%{opacity:1} 41.45%,100%{opacity:0} }
+    @keyframes k15 { 0%,40.20%{opacity:0} 41.40%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k16 { 0%,41.40%{opacity:0} 41.45%,46.20%{opacity:1} 46.25%,100%{opacity:0} }
+    @keyframes k17 { 0%,45.00%{opacity:0} 46.20%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k18 { 0%,46.20%{opacity:0} 46.25%,51.00%{opacity:1} 51.05%,100%{opacity:0} }
+    @keyframes k19 { 0%,49.80%{opacity:0} 51.00%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k20 { 0%,51.00%{opacity:0} 51.05%,55.80%{opacity:1} 55.85%,100%{opacity:0} }
+    @keyframes k21 { 0%,54.60%{opacity:0} 55.80%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k22 { 0%,55.80%{opacity:0} 55.85%,60.60%{opacity:1} 60.65%,100%{opacity:0} }
+    @keyframes k23 { 0%,59.40%{opacity:0} 60.60%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k24 { 0%,60.60%{opacity:0} 60.65%,65.40%{opacity:1} 65.45%,100%{opacity:0} }
+    @keyframes k25 { 0%,64.20%{opacity:0} 65.40%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k26 { 0%,65.40%{opacity:0} 65.45%,70.20%{opacity:1} 70.25%,100%{opacity:0} }
+    @keyframes k27 { 0%,69.00%{opacity:0} 70.20%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k28 { 0%,70.20%{opacity:0} 70.25%,75.00%{opacity:1} 75.05%,100%{opacity:0} }
+    @keyframes k29 { 0%,73.80%{opacity:0} 75.00%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k30 { 0%,75.00%{opacity:0} 75.05%,95.00%{opacity:1} 95.05%,100%{opacity:0} }
+    @keyframes k31 { 0%,78.60%{opacity:0} 79.80%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @keyframes k32 { 0%,79.80%{opacity:0} 81.00%{opacity:1} 95.00%{opacity:1} 99%,100%{opacity:0} }
+    @media (prefers-reduced-motion: reduce) { .a { animation: none !important; } .hide-static { display: none; } }
+  </style>
+  <rect x="1" y="1" width="898" height="428" rx="16" fill="#FFFFFF" stroke="#E8D2FF" stroke-width="2"/>
+<defs><marker id="ah" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#4A176F"/></marker></defs>
+<text class="title" x="28" y="38" style="" >Convolution: one small filter, slid over the whole image</text>
+<text class="sub" x="28" y="60" style="" >The same nine weights are reused at every position, so a pattern is found wherever it appears</text>
+<text class="b c" x="162" y="98" style="fill:#4A176F;font-size:13.5px;" >Image (pixel values)</text>
+<text class="b c" x="391.0" y="134" style="fill:#4A176F;font-size:13.5px;" >Kernel</text>
+<text class="sub c" x="391.0" y="150" style="font-size:12px;" >(weights)</text>
+<text class="b c" x="636" y="136" style="fill:#4A176F;font-size:13.5px;" >Output (edge map)</text>
+<rect x="48" y="112" width="38" height="38" fill="#1D1D1F" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="67.0" y="136.0" style="fill:#FFFFFF;font-size:13px;" >0</text>
+<rect x="86" y="112" width="38" height="38" fill="#1D1D1F" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="105.0" y="136.0" style="fill:#FFFFFF;font-size:13px;" >0</text>
+<rect x="124" y="112" width="38" height="38" fill="#1D1D1F" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="143.0" y="136.0" style="fill:#FFFFFF;font-size:13px;" >0</text>
+<rect x="162" y="112" width="38" height="38" fill="#F3EEFF" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="181.0" y="136.0" style="fill:#1D1D1F;font-size:13px;" >9</text>
+<rect x="200" y="112" width="38" height="38" fill="#F3EEFF" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="219.0" y="136.0" style="fill:#1D1D1F;font-size:13px;" >9</text>
+<rect x="238" y="112" width="38" height="38" fill="#F3EEFF" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="257.0" y="136.0" style="fill:#1D1D1F;font-size:13px;" >9</text>
+<rect x="48" y="150" width="38" height="38" fill="#1D1D1F" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="67.0" y="174.0" style="fill:#FFFFFF;font-size:13px;" >0</text>
+<rect x="86" y="150" width="38" height="38" fill="#1D1D1F" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="105.0" y="174.0" style="fill:#FFFFFF;font-size:13px;" >0</text>
+<rect x="124" y="150" width="38" height="38" fill="#1D1D1F" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="143.0" y="174.0" style="fill:#FFFFFF;font-size:13px;" >0</text>
+<rect x="162" y="150" width="38" height="38" fill="#F3EEFF" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="181.0" y="174.0" style="fill:#1D1D1F;font-size:13px;" >9</text>
+<rect x="200" y="150" width="38" height="38" fill="#F3EEFF" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="219.0" y="174.0" style="fill:#1D1D1F;font-size:13px;" >9</text>
+<rect x="238" y="150" width="38" height="38" fill="#F3EEFF" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="257.0" y="174.0" style="fill:#1D1D1F;font-size:13px;" >9</text>
+<rect x="48" y="188" width="38" height="38" fill="#1D1D1F" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="67.0" y="212.0" style="fill:#FFFFFF;font-size:13px;" >0</text>
+<rect x="86" y="188" width="38" height="38" fill="#1D1D1F" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="105.0" y="212.0" style="fill:#FFFFFF;font-size:13px;" >0</text>
+<rect x="124" y="188" width="38" height="38" fill="#1D1D1F" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="143.0" y="212.0" style="fill:#FFFFFF;font-size:13px;" >0</text>
+<rect x="162" y="188" width="38" height="38" fill="#F3EEFF" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="181.0" y="212.0" style="fill:#1D1D1F;font-size:13px;" >9</text>
+<rect x="200" y="188" width="38" height="38" fill="#F3EEFF" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="219.0" y="212.0" style="fill:#1D1D1F;font-size:13px;" >9</text>
+<rect x="238" y="188" width="38" height="38" fill="#F3EEFF" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="257.0" y="212.0" style="fill:#1D1D1F;font-size:13px;" >9</text>
+<rect x="48" y="226" width="38" height="38" fill="#1D1D1F" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="67.0" y="250.0" style="fill:#FFFFFF;font-size:13px;" >0</text>
+<rect x="86" y="226" width="38" height="38" fill="#1D1D1F" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="105.0" y="250.0" style="fill:#FFFFFF;font-size:13px;" >0</text>
+<rect x="124" y="226" width="38" height="38" fill="#1D1D1F" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="143.0" y="250.0" style="fill:#FFFFFF;font-size:13px;" >0</text>
+<rect x="162" y="226" width="38" height="38" fill="#F3EEFF" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="181.0" y="250.0" style="fill:#1D1D1F;font-size:13px;" >9</text>
+<rect x="200" y="226" width="38" height="38" fill="#F3EEFF" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="219.0" y="250.0" style="fill:#1D1D1F;font-size:13px;" >9</text>
+<rect x="238" y="226" width="38" height="38" fill="#F3EEFF" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="257.0" y="250.0" style="fill:#1D1D1F;font-size:13px;" >9</text>
+<rect x="48" y="264" width="38" height="38" fill="#1D1D1F" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="67.0" y="288.0" style="fill:#FFFFFF;font-size:13px;" >0</text>
+<rect x="86" y="264" width="38" height="38" fill="#1D1D1F" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="105.0" y="288.0" style="fill:#FFFFFF;font-size:13px;" >0</text>
+<rect x="124" y="264" width="38" height="38" fill="#1D1D1F" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="143.0" y="288.0" style="fill:#FFFFFF;font-size:13px;" >0</text>
+<rect x="162" y="264" width="38" height="38" fill="#F3EEFF" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="181.0" y="288.0" style="fill:#1D1D1F;font-size:13px;" >9</text>
+<rect x="200" y="264" width="38" height="38" fill="#F3EEFF" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="219.0" y="288.0" style="fill:#1D1D1F;font-size:13px;" >9</text>
+<rect x="238" y="264" width="38" height="38" fill="#F3EEFF" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="257.0" y="288.0" style="fill:#1D1D1F;font-size:13px;" >9</text>
+<rect x="48" y="302" width="38" height="38" fill="#1D1D1F" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="67.0" y="326.0" style="fill:#FFFFFF;font-size:13px;" >0</text>
+<rect x="86" y="302" width="38" height="38" fill="#1D1D1F" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="105.0" y="326.0" style="fill:#FFFFFF;font-size:13px;" >0</text>
+<rect x="124" y="302" width="38" height="38" fill="#1D1D1F" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="143.0" y="326.0" style="fill:#FFFFFF;font-size:13px;" >0</text>
+<rect x="162" y="302" width="38" height="38" fill="#F3EEFF" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="181.0" y="326.0" style="fill:#1D1D1F;font-size:13px;" >9</text>
+<rect x="200" y="302" width="38" height="38" fill="#F3EEFF" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="219.0" y="326.0" style="fill:#1D1D1F;font-size:13px;" >9</text>
+<rect x="238" y="302" width="38" height="38" fill="#F3EEFF" stroke="#FFFFFF" stroke-width="2"/>
+<text class="c" x="257.0" y="326.0" style="fill:#1D1D1F;font-size:13px;" >9</text>
+<rect x="340" y="168" width="34" height="34" fill="#FFFFFF" stroke="#8315F9" stroke-width="1.8"/>
+<text class="c b" x="357.0" y="190.0" style="fill:#8315F9;font-size:14px;" >-1</text>
+<rect x="374" y="168" width="34" height="34" fill="#FFFFFF" stroke="#8315F9" stroke-width="1.8"/>
+<text class="c b" x="391.0" y="190.0" style="fill:#8315F9;font-size:14px;" >0</text>
+<rect x="408" y="168" width="34" height="34" fill="#FFFFFF" stroke="#8315F9" stroke-width="1.8"/>
+<text class="c b" x="425.0" y="190.0" style="fill:#8315F9;font-size:14px;" >1</text>
+<rect x="340" y="202" width="34" height="34" fill="#FFFFFF" stroke="#8315F9" stroke-width="1.8"/>
+<text class="c b" x="357.0" y="224.0" style="fill:#8315F9;font-size:14px;" >-1</text>
+<rect x="374" y="202" width="34" height="34" fill="#FFFFFF" stroke="#8315F9" stroke-width="1.8"/>
+<text class="c b" x="391.0" y="224.0" style="fill:#8315F9;font-size:14px;" >0</text>
+<rect x="408" y="202" width="34" height="34" fill="#FFFFFF" stroke="#8315F9" stroke-width="1.8"/>
+<text class="c b" x="425.0" y="224.0" style="fill:#8315F9;font-size:14px;" >1</text>
+<rect x="340" y="236" width="34" height="34" fill="#FFFFFF" stroke="#8315F9" stroke-width="1.8"/>
+<text class="c b" x="357.0" y="258.0" style="fill:#8315F9;font-size:14px;" >-1</text>
+<rect x="374" y="236" width="34" height="34" fill="#FFFFFF" stroke="#8315F9" stroke-width="1.8"/>
+<text class="c b" x="391.0" y="258.0" style="fill:#8315F9;font-size:14px;" >0</text>
+<rect x="408" y="236" width="34" height="34" fill="#FFFFFF" stroke="#8315F9" stroke-width="1.8"/>
+<text class="c b" x="425.0" y="258.0" style="fill:#8315F9;font-size:14px;" >1</text>
+<text class="sub c" x="391.0" y="296" style="font-size:12.5px;" >multiply each pixel by its weight,</text>
+<text class="sub c" x="391.0" y="314" style="font-size:12.5px;" >then add the nine products</text>
+<path d="M288 226 H328" stroke="#4A176F" stroke-width="2" fill="none" marker-end="url(#ah)"/>
+<path d="M454 219.0 H546" stroke="#4A176F" stroke-width="2" fill="none" marker-end="url(#ah)"/>
+<rect class="a k0" style="opacity:0" x="47" y="111" width="116" height="116" rx="3" fill="#8315F9" fill-opacity="0.12" stroke="#8315F9" stroke-width="3"/>
+<g class="a k1"><rect x="560" y="150" width="38" height="38" fill="#F3EEFF" stroke="#FFFFFF" stroke-width="2"/><text class="c b" x="579.0" y="174.0" style="fill:#1D1D1F;font-size:13px;" >0</text></g>
+<rect class="a k2" style="opacity:0" x="85" y="111" width="116" height="116" rx="3" fill="#8315F9" fill-opacity="0.12" stroke="#8315F9" stroke-width="3"/>
+<g class="a k3"><rect x="598" y="150" width="38" height="38" fill="#8315F9" stroke="#FFFFFF" stroke-width="2"/><text class="c b" x="617.0" y="174.0" style="fill:#FFFFFF;font-size:13px;" >27</text></g>
+<rect class="a k4" style="opacity:0" x="123" y="111" width="116" height="116" rx="3" fill="#8315F9" fill-opacity="0.12" stroke="#8315F9" stroke-width="3"/>
+<g class="a k5"><rect x="636" y="150" width="38" height="38" fill="#8315F9" stroke="#FFFFFF" stroke-width="2"/><text class="c b" x="655.0" y="174.0" style="fill:#FFFFFF;font-size:13px;" >27</text></g>
+<rect class="a k6" style="opacity:0" x="161" y="111" width="116" height="116" rx="3" fill="#8315F9" fill-opacity="0.12" stroke="#8315F9" stroke-width="3"/>
+<g class="a k7"><rect x="674" y="150" width="38" height="38" fill="#F3EEFF" stroke="#FFFFFF" stroke-width="2"/><text class="c b" x="693.0" y="174.0" style="fill:#1D1D1F;font-size:13px;" >0</text></g>
+<rect class="a k8" style="opacity:0" x="47" y="149" width="116" height="116" rx="3" fill="#8315F9" fill-opacity="0.12" stroke="#8315F9" stroke-width="3"/>
+<g class="a k9"><rect x="560" y="188" width="38" height="38" fill="#F3EEFF" stroke="#FFFFFF" stroke-width="2"/><text class="c b" x="579.0" y="212.0" style="fill:#1D1D1F;font-size:13px;" >0</text></g>
+<rect class="a k10" style="opacity:0" x="85" y="149" width="116" height="116" rx="3" fill="#8315F9" fill-opacity="0.12" stroke="#8315F9" stroke-width="3"/>
+<g class="a k11"><rect x="598" y="188" width="38" height="38" fill="#8315F9" stroke="#FFFFFF" stroke-width="2"/><text class="c b" x="617.0" y="212.0" style="fill:#FFFFFF;font-size:13px;" >27</text></g>
+<rect class="a k12" style="opacity:0" x="123" y="149" width="116" height="116" rx="3" fill="#8315F9" fill-opacity="0.12" stroke="#8315F9" stroke-width="3"/>
+<g class="a k13"><rect x="636" y="188" width="38" height="38" fill="#8315F9" stroke="#FFFFFF" stroke-width="2"/><text class="c b" x="655.0" y="212.0" style="fill:#FFFFFF;font-size:13px;" >27</text></g>
+<rect class="a k14" style="opacity:0" x="161" y="149" width="116" height="116" rx="3" fill="#8315F9" fill-opacity="0.12" stroke="#8315F9" stroke-width="3"/>
+<g class="a k15"><rect x="674" y="188" width="38" height="38" fill="#F3EEFF" stroke="#FFFFFF" stroke-width="2"/><text class="c b" x="693.0" y="212.0" style="fill:#1D1D1F;font-size:13px;" >0</text></g>
+<rect class="a k16" style="opacity:0" x="47" y="187" width="116" height="116" rx="3" fill="#8315F9" fill-opacity="0.12" stroke="#8315F9" stroke-width="3"/>
+<g class="a k17"><rect x="560" y="226" width="38" height="38" fill="#F3EEFF" stroke="#FFFFFF" stroke-width="2"/><text class="c b" x="579.0" y="250.0" style="fill:#1D1D1F;font-size:13px;" >0</text></g>
+<rect class="a k18" style="opacity:0" x="85" y="187" width="116" height="116" rx="3" fill="#8315F9" fill-opacity="0.12" stroke="#8315F9" stroke-width="3"/>
+<g class="a k19"><rect x="598" y="226" width="38" height="38" fill="#8315F9" stroke="#FFFFFF" stroke-width="2"/><text class="c b" x="617.0" y="250.0" style="fill:#FFFFFF;font-size:13px;" >27</text></g>
+<rect class="a k20" style="opacity:0" x="123" y="187" width="116" height="116" rx="3" fill="#8315F9" fill-opacity="0.12" stroke="#8315F9" stroke-width="3"/>
+<g class="a k21"><rect x="636" y="226" width="38" height="38" fill="#8315F9" stroke="#FFFFFF" stroke-width="2"/><text class="c b" x="655.0" y="250.0" style="fill:#FFFFFF;font-size:13px;" >27</text></g>
+<rect class="a k22" style="opacity:0" x="161" y="187" width="116" height="116" rx="3" fill="#8315F9" fill-opacity="0.12" stroke="#8315F9" stroke-width="3"/>
+<g class="a k23"><rect x="674" y="226" width="38" height="38" fill="#F3EEFF" stroke="#FFFFFF" stroke-width="2"/><text class="c b" x="693.0" y="250.0" style="fill:#1D1D1F;font-size:13px;" >0</text></g>
+<rect class="a k24" style="opacity:0" x="47" y="225" width="116" height="116" rx="3" fill="#8315F9" fill-opacity="0.12" stroke="#8315F9" stroke-width="3"/>
+<g class="a k25"><rect x="560" y="264" width="38" height="38" fill="#F3EEFF" stroke="#FFFFFF" stroke-width="2"/><text class="c b" x="579.0" y="288.0" style="fill:#1D1D1F;font-size:13px;" >0</text></g>
+<rect class="a k26" style="opacity:0" x="85" y="225" width="116" height="116" rx="3" fill="#8315F9" fill-opacity="0.12" stroke="#8315F9" stroke-width="3"/>
+<g class="a k27"><rect x="598" y="264" width="38" height="38" fill="#8315F9" stroke="#FFFFFF" stroke-width="2"/><text class="c b" x="617.0" y="288.0" style="fill:#FFFFFF;font-size:13px;" >27</text></g>
+<rect class="a k28" style="opacity:0" x="123" y="225" width="116" height="116" rx="3" fill="#8315F9" fill-opacity="0.12" stroke="#8315F9" stroke-width="3"/>
+<g class="a k29"><rect x="636" y="264" width="38" height="38" fill="#8315F9" stroke="#FFFFFF" stroke-width="2"/><text class="c b" x="655.0" y="288.0" style="fill:#FFFFFF;font-size:13px;" >27</text></g>
+<rect class="a k30" style="opacity:1" x="161" y="225" width="116" height="116" rx="3" fill="#8315F9" fill-opacity="0.12" stroke="#8315F9" stroke-width="3"/>
+<g class="a k31"><rect x="674" y="264" width="38" height="38" fill="#F3EEFF" stroke="#FFFFFF" stroke-width="2"/><text class="c b" x="693.0" y="288.0" style="fill:#1D1D1F;font-size:13px;" >0</text></g>
+<rect x="560" y="150" width="152" height="152" fill="none" stroke="#4A176F" stroke-width="1.5"/>
+<g class="a k32"><rect x="28" y="372" width="844" height="42" rx="10" fill="#F3EEFF"/><text class="c" x="450" y="398" style="fill:#4A176F;font-size:13.5px;font-weight:700;" >Flat areas give 0. The two columns whose window straddles the dark/bright border give 3 × (9 − 0) = 27: an edge.</text></g>
+</svg>
