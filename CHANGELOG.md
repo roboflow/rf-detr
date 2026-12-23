@@ -43,7 +43,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The COCO accuracy cookbook now uses the CPU brand and OS version when matching saved CPU and MPS results for reuse. It skips saved rows that identify the CPU brand as unknown. ([#1901](https://github.com/roboflow/rf-detr/pull/1901))
 
-- When Roboflow COCO and WebDataset detection or segmentation evaluation use the training label space, the loaders warn if a shared category ID has a different name. The warning leaves labels unchanged, and evaluation splits can omit or reorder categories. Roboflow COCO falls back to split-local labels when it cannot read the training annotations. ([#1877](https://github.com/roboflow/rf-detr/pull/1877))
+- When Roboflow COCO and WebDataset detection or segmentation evaluation use the training label space, the loaders warn if a shared category ID has a different name. The warning leaves labels unchanged, and evaluation splits can omit or reorder categories. Roboflow COCO falls back to split-local labels when it cannot read the training annotations. Automatic format detection still needs `train/_annotations.coco.json` to exist for a COCO dataset. ([#1877](https://github.com/roboflow/rf-detr/pull/1877))
 
 - `[train]` requires `torch-hungarian>=0.2.0,<0.5.0` instead of `>=0.1.0,<0.2.0`. The matcher takes index pairs straight from the solver and skips the solver's input checks, which repeat the matcher's own finite-cost check. The matcher rounds the padded target count only on Linux with NVIDIA compute capability 8.0 or newer and Triton installed. ([#1798](https://github.com/roboflow/rf-detr/pull/1798), [#1870](https://github.com/roboflow/rf-detr/pull/1870), [#1896](https://github.com/roboflow/rf-detr/pull/1896))
 
@@ -56,6 +56,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
     - A detection joins the group whose running mean box it overlaps most, instead of being matched against the group's highest-scoring detection only, so some fused boxes and scores differ from 1.13.0. With 8 views of RF-DETR Nano on 12 COCO images, of the 52 detections 1.13.0 kept at threshold 0.5, 51 have a counterpart in the new result, and of 103 at 0.25, 89 do (same class, IoU above 0.9, score within 0.02). On COCO val2017 with three recipes of 2 and 4 views, box AP of RF-DETR Nano (5000 images) differs from the 1.13.0 fusion by at most 0.02 points and mask AP of Seg Nano (1000 images) by at most 0.04; AP at 8 views was not measured. ([#1804](https://github.com/roboflow/rf-detr/pull/1804))
     - Fusing 8 views of those images on a CPU took about 0.8 ms per image at threshold 0.5 instead of 0.6 ms, and 2.3 ms instead of 1.3 ms at 0.25. ([#1804](https://github.com/roboflow/rf-detr/pull/1804))
     - Only a detection above `threshold` may start a group, so the result at one threshold need not equal the filtered result of a lower one. ([#1804](https://github.com/roboflow/rf-detr/pull/1804))
+
+- Multi-view test-time augmentation fuses class ids as 16-bit integers, so a class id outside `[-32768, 32767]` raises `ValueError`; predict such a model with `tta=None`.
+
+### Deprecated
+
+- An integral `float` or a numeric string `resolution`, such as `384.0` or `"384"`, is deprecated since v1.14.0: it is still converted to `int`, now with a `FutureWarning`, and raises from v1.17.0. A `bool`, a non-integral `float` and a non-numeric string raise `ValidationError`. ([#1913](https://github.com/roboflow/rf-detr/pull/1913))
 
 ### Fixed
 

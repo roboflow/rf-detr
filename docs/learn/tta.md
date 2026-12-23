@@ -20,6 +20,8 @@ detections = predictor.predict("image.jpg", threshold=0.5, tta=TTAConfig())
 
 `TTAConfig()` is the recommended recipe: one native-scale view and two zooms, 1.5 and 2.0, on padded canvases. Ask for another mix with explicit fields. Views add up, they do not multiply: four shifts and three zooms are seven views.
 
+Multi-view test-time augmentation fuses class ids as 16-bit integers, so a class id outside `[-32768, 32767]` raises `ValueError`. Predict a model with such class ids with `tta=None`.
+
 | Config                                 | Views | What runs                                                       |
 | -------------------------------------- | ----- | --------------------------------------------------------------- |
 | `TTAConfig()`                          | 3     | the native-scale view and zooms of 1.5 and 2.0                  |

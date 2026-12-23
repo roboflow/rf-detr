@@ -48,10 +48,24 @@ tta = TTAConfig()
 tta = TTAConfig(zoom=(0.85, 1.25, 1.5))
 ```
 
-Test-time augmentation, `RFDETRInference.predict(..., tta=TTAConfig(...))`, now fuses the views with `supervision`'s Weighted Box Fusion. Prediction without `tta` does not use it.
+Test-time augmentation, `RFDETRInference.predict(..., tta=TTAConfig(...))`, now fuses the views with `supervision`'s Weighted Box Fusion. Prediction without `tta` does not use it. Multi-view test-time augmentation fuses class ids as 16-bit integers, so a class id outside `[-32768, 32767]` raises `ValueError`. Predict a model with such class ids with `tta=None`.
 
 - A detection joins the group of its class whose running mean box it overlaps most, instead of being matched against the group's highest-scoring detection only, so some fused boxes and scores differ from 1.13.0. If you tuned `threshold` with `tta` on, check it again.
 - Only a detection above `threshold` may start a group, so the result at one threshold need no longer equal the filtered result of a lower one.
+
+### Deprecated: `float` and string `resolution`
+
+An integral `float` or a numeric string `resolution`, such as `384.0` or `"384"`, is deprecated since v1.14.0: it is still converted to `int`, now with a `FutureWarning`, and raises from v1.17.0. A `bool`, a non-integral `float` and a non-numeric string raise `ValidationError`. Pass an `int` for a square input, or a `(height, width)` pair of `int`s.
+
+```python
+from rfdetr import RFDETRSmall
+
+# Before (1.13)
+model = RFDETRSmall(resolution="512")
+
+# After (1.14)
+model = RFDETRSmall(resolution=512)
+```
 
 ### Training needs `torch-hungarian>=0.2.0,<0.5.0`
 
