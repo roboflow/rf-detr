@@ -292,10 +292,11 @@ print(metrics["test/mAP_50_95"])
 ```
 
 - `split="test"` evaluates the `test/` folder on Roboflow-exported (`dataset_file="roboflow"`, the default) and YOLO (`dataset_file="yolo"`) datasets.
-    - YOLO-format datasets — plain YOLO plus Roboflow exports detected as YOLO — are not required to declare a `test` split; when it can't be resolved, `split="test"` falls back to the `valid/` folder instead and logs a warning — the returned metric keys are still prefixed `test/*`, so double-check the logs before treating `test/mAP_50_95` as held-out-test performance.
+    - YOLO-format datasets — plain YOLO plus Roboflow exports detected as YOLO — are not required to declare a `test` split; when the test image directory is missing, `split="test"` falls back to the validation split instead and logs a warning — the returned metric keys are still prefixed `test/*`, so double-check the logs before treating `test/mAP_50_95` as held-out-test performance.
+    - A YOLO `test` path that `data.yaml` declares inside the dataset root but that cannot be resolved raises `ValueError` instead of falling back, and so does a test directory with no images or no labels directory.
     - A Roboflow export detected as COCO format has to ship `test/_annotations.coco.json`; without it `split="test"` raises `FileNotFoundError` rather than falling back.
-    - For COCO and Objects365 there is no dedicated test split at all, so `split="test"` silently evaluates the `valid/` folder instead.
-    - `split="val"` always evaluates `valid/` directly.
+    - For COCO (`dataset_file="coco"`) and Objects365 there is no scorable test split, so `split="test"` silently evaluates the validation split instead: `val2017` for COCO, the `minival5k` annotations for Objects365.
+    - `split="val"` always evaluates the validation split: `valid/` (or `val/` in a YOLO layout), and `val2017` for COCO.
 - The detection head is never adapted to the dataset — the model is evaluated exactly as configured. If the dataset's class count differs from the model's `num_classes`, a warning is emitted and evaluation proceeds unchanged.
 - Evaluation writes no checkpoints or logs to `output_dir`.
 - `evaluate()` accepts the same keyword arguments as `train()` for convenience, but training-only fields (`epochs`, `lr`, `ema`, `early_stopping`, logger flags, etc.) have no effect — evaluation runs through an eval-only trainer that never builds those callbacks.

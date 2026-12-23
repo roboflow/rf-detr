@@ -422,7 +422,9 @@ class _OptimStateMixin(LightningModule):
         other names can be loaded from ``pytorch-optimizer``.
 
         Returns:
-            PTL optimizer config dict with optimizer and step-interval scheduler.
+            PTL optimizer config dict with the optimizer and the learning-rate scheduler. The managed ``"step"`` and
+            ``"cosine"`` schedulers step every optimizer step, another scheduler steps at ``lr_scheduler_interval``,
+            and ``ReduceLROnPlateau`` steps every epoch on ``lr_scheduler_monitor``.
         """
         tc = self.train_config
         ns = _namespace_from_configs(self.model_config, tc)
@@ -707,9 +709,11 @@ class _OptimStateMixin(LightningModule):
         PTL calls this hook before applying ``checkpoint["state_dict"]`` to the module.  Five normalisation steps are
         applied in order:
 
-        1. **Raw legacy format** — a ``*.pth`` file loaded directly by
-           ``Trainer`` (e.g. via ``ckpt_path=``).  Recognised by the presence of ``"model"`` without ``"state_dict"``.
-           The state dict is rewritten in-place with the ``"model."`` prefix so PTL can apply it normally.
+        1. **Raw legacy format** — a checkpoint dict with ``"model"`` and no ``"state_dict"``.  The state dict is
+           rewritten in-place with the ``"model."`` prefix so PTL can apply it normally.  This does not make a
+           pre-Lightning ``*.pth`` file resumable: with ``ckpt_path=``, Lightning raises ``KeyError`` before this hook
+           on a file without ``"pytorch-lightning_version"``, and ``fit`` also needs ``"optimizer_states"`` and
+           ``"lr_schedulers"``.  Pass such a file as ``pretrain_weights`` instead.
 
         2. **Positional-embedding interpolation** — when the checkpoint was
            saved at a different image resolution than the current model, the DINOv2 ``position_embeddings`` tensor shape

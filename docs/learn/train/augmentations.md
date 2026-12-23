@@ -58,7 +58,7 @@ model.train(
 )
 ```
 
-Pass `aug_config={}` to disable the augmentation stack, including the default horizontal flip (50% probability). Resizing and normalization still run.
+Pass `aug_config={}` to disable the augmentation stack, including the default horizontal flip (50% probability). Resizing and normalization still run, and resizing uses torchvision even with `augmentation_backend="albumentations"`.
 
 The resize → crop → resize branch runs independently of `aug_config`. Set `scale_jitter=False` to remove this random crop. Geometric transforms in `aug_config` can still clip boxes near image borders.
 
@@ -109,8 +109,8 @@ aug_config = {
 
 A container has `p` at two levels:
 
-- Each child's `p` controls its relative selection weight when the container fires.
-- The container-level `p` controls whether the whole container is applied; RF-DETR defaults an omitted value to `1.0` for backward compatibility, while explicit values follow standard Albumentations semantics.
+- A child's `p` depends on the container. In `OneOf` it is the child's relative selection weight. In `Sequential` it is the probability that the child applies. `SomeOf` picks `n` children uniformly, and each picked child then applies with its own `p`.
+- The container-level `p` controls whether the whole container is applied; for `OneOf` and `Sequential`, RF-DETR defaults an omitted value to `1.0` for backward compatibility (`SomeOf` already defaults to `1.0`), while explicit values follow standard Albumentations semantics.
 
 `model.train()` requires a dictionary for `aug_config`. To repeat a transform in order, put the list under `Sequential` as its `transforms` value. Only the lower-level `AlbumentationsWrapper.from_config()` accepts a top-level list.
 
