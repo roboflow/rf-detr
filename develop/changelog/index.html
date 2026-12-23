@@ -3236,6 +3236,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
+<p>With <code>full_step_cuda_graph=True</code>, training now raises <code>ValueError</code> before the compiled loss runs if the matcher would exceed its 32-bit indexing limit. Reduce the batch size or the number of targets per image, or set <code>full_step_cuda_graph=False</code>. (<a href="https://github.com/roboflow/rf-detr/pull/1915">#1915</a>)</p>
+</li>
+<li>
 <p>Full-step CUDA graph capture falls back to ordinary training for custom Lightning hooks, including hooks resolved dynamically. A custom callback or module step hook that prevents capture keeps the ordinary AdamW step.</p>
 </li>
 <li>
