@@ -810,16 +810,18 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
         if _devices is not None:
             trainer_kwargs["devices"] = _devices
         trainer = build_trainer(config, self.model_config, **trainer_kwargs)
-        if save_fp_fn and isinstance(getattr(trainer, "callbacks", None), list):
+        trainer_callbacks = getattr(trainer, "callbacks", None)
+        if save_fp_fn and isinstance(trainer_callbacks, list):
             from rfdetr.training.callbacks.fp_fn import FPFNVisualizationCallback
 
             raw_model_names = getattr(self.model, "class_names", None)
+            config_class_names = getattr(config, "class_names", None)
             fallback_names = (
                 list(raw_model_names)
                 if isinstance(raw_model_names, (list, tuple))
-                else (list(config.class_names) if isinstance(getattr(config, "class_names", None), list) else None)
+                else (list(config_class_names) if isinstance(config_class_names, list) else None)
             )
-            trainer.callbacks.append(
+            trainer_callbacks.append(
                 FPFNVisualizationCallback(
                     output_dir=config.output_dir,
                     split=split,

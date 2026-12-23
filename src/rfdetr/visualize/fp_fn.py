@@ -126,10 +126,10 @@ def _draw_panel_header(
     item_gap = max(8, round(10 * scale_factor))
 
     title_bbox = drawer.textbbox((0, 0), title, font=font)
-    title_width = title_bbox[2] - title_bbox[0]
-    title_height = title_bbox[3] - title_bbox[1]
+    title_width = round(title_bbox[2] - title_bbox[0])
+    title_height = round(title_bbox[3] - title_bbox[1])
     title_x = panel_left + margin_x
-    title_y = max(2, (header_height - title_height) // 2 - title_bbox[1])
+    title_y = max(2, (header_height - title_height) // 2 - round(title_bbox[1]))
     drawer.text((title_x, title_y), title, fill=_HEADER_TEXT, font=font)
 
     if not legend_items:
@@ -139,9 +139,9 @@ def _draw_panel_header(
     total_legend_width = 0
     for idx, (color, label) in enumerate(legend_items):
         label_bbox = drawer.textbbox((0, 0), label, font=font)
-        label_width = label_bbox[2] - label_bbox[0]
-        label_height = label_bbox[3] - label_bbox[1]
-        measured_items.append((color, label, label_width, label_height, label_bbox[1]))
+        label_width = round(label_bbox[2] - label_bbox[0])
+        label_height = round(label_bbox[3] - label_bbox[1])
+        measured_items.append((color, label, label_width, label_height, round(label_bbox[1])))
         total_legend_width += swatch_size + swatch_gap + label_width
         if idx > 0:
             total_legend_width += item_gap
@@ -297,12 +297,8 @@ def render_fp_fn_comparison(
         left_legend = [(_NORMAL_COLOR, "Matched"), (_FN_COLOR, "FN")]
         right_legend = [(_NORMAL_COLOR, "Pred")]
 
-    left_panel = _draw_box_groups(
-        rgb_image.copy(), left_groups, text_scale=text_scale, text_padding=text_padding
-    )
-    right_panel = _draw_box_groups(
-        rgb_image.copy(), right_groups, text_scale=text_scale, text_padding=text_padding
-    )
+    left_panel = _draw_box_groups(rgb_image.copy(), left_groups, text_scale=text_scale, text_padding=text_padding)
+    right_panel = _draw_box_groups(rgb_image.copy(), right_groups, text_scale=text_scale, text_padding=text_padding)
 
     header_height = max(_HEADER_MIN_HEIGHT, round(30 * scale_factor))
     total_width = width * 2 + _DIVIDER_WIDTH

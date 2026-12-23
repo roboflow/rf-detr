@@ -168,7 +168,7 @@ class TestEvaluateFPFNOutputs:
     """``evaluate()`` saves side-by-side FP/FN comparison images under ``<output_dir>/<split>/``."""
 
     def test_creates_split_fp_and_fn_directories_with_comparisons(self, evaluation_result: SimpleNamespace) -> None:
-        """Default evaluation creates ``test/false_positive`` and ``test/false_negative`` and saves error comparisons."""
+        """Default evaluation creates ``test/false_positive`` and ``test/false_negative`` with error comparisons."""
         fp_dir = Path(evaluation_result.output_dir) / "test" / "false_positive"
         fn_dir = Path(evaluation_result.output_dir) / "test" / "false_negative"
         assert fp_dir.is_dir()

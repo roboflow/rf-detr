@@ -220,9 +220,7 @@ class FPFNVisualizationCallback(Callback):
                             if cat_id in coco.cats
                         }
                     else:
-                        self._cat_id_to_name = {
-                            int(cat_id): str(info["name"]) for cat_id, info in coco.cats.items()
-                        }
+                        self._cat_id_to_name = {int(cat_id): str(info["name"]) for cat_id, info in coco.cats.items()}
                     if self._cat_id_to_name:
                         return
             dataset_names = getattr(datamodule, "class_names", None)
@@ -370,9 +368,7 @@ class FPFNVisualizationCallback(Callback):
                         )
                 masks = resize_masks_nearest(target_masks.bool(), mask_size)
                 if regions:
-                    crowd_masks = convert_coco_poly_to_mask(
-                        [region.segmentation for region in regions], height, width
-                    )
+                    crowd_masks = convert_coco_poly_to_mask([region.segmentation for region in regions], height, width)
                     if rows is not None and cols is not None:
                         crowd_masks = resize_masks_nearest(crowd_masks.bool(), (content_height, content_width))
                         crowd_masks = crowd_masks.index_select(-2, rows).index_select(-1, cols)
@@ -470,9 +466,7 @@ class FPFNVisualizationCallback(Callback):
             filtered_targets = [item for item, real in zip(raw_targets, keep, strict=True) if real]
             if mask_geometry is not None:
                 mask_geometry = mask_geometry._replace(
-                    content_sizes=[
-                        size for size, real in zip(mask_geometry.content_sizes, keep, strict=True) if real
-                    ]
+                    content_sizes=[size for size, real in zip(mask_geometry.content_sizes, keep, strict=True) if real]
                 )
             sample_tensors: list[Tensor | None] = (
                 [batch_tensors[idx] for idx, real in enumerate(keep) if real]
