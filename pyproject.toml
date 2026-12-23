@@ -178,7 +178,7 @@ executorch = [
     # "tensor does not have a device". Move both ranges together.
     # 1.6 pins torch==2.15.0 exactly; it stayed out while Python 3.10 (no cp310 wheel) was supported. The floor is
     # now 3.11, so revisit it separately.
-    "executorch>=1.5,<1.6",
+    "executorch>=1.5,<1.7",
     "torch>=2.14,<2.16",
 ]
 executorch-tensorrt = [
