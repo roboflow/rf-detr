@@ -4,17 +4,23 @@ description: Compare RT-DETR and RF-DETR licensing, COCO accuracy and latency. S
 
 # Migrate from RT-DETR to RF-DETR
 
-**You can stay on Apache 2.0** when you switch from the [PekingU RT-DETR checkpoint](https://huggingface.co/PekingU/rtdetr_r50vd) in Transformers to [RF-DETR Small or Large](../../faq.md#can-i-use-rf-detr-in-a-commercial-product). You can self-host either in a closed-source product without a license fee. If you use the [Ultralytics package](https://www.ultralytics.com/license), its AGPL-3.0 or Enterprise terms apply.
+**You can self-host RF-DETR Nano through Large in a closed-source product without a license fee.** [RF-DETR](../../faq.md#can-i-use-rf-detr-in-a-commercial-product), the [original RT-DETR models](https://github.com/lyuwenyu/RT-DETR) and the [PekingU checkpoint](https://huggingface.co/PekingU/rtdetr_r50vd) in Transformers use Apache 2.0. If you use the [Ultralytics package](https://www.ultralytics.com/license), its AGPL-3.0 or Enterprise terms apply.
 
-| Model                                              | License    | COCO AP<sub>50:95</sub> ↑ | Latency ↓ |
-| -------------------------------------------------- | ---------- | ------------------------: | --------: |
-| [RT-DETR R50](https://github.com/lyuwenyu/RT-DETR) | Apache 2.0 |                      55.0 |    8.5 ms |
-| RF-DETR Small                                      | Apache 2.0 |                      53.0 |    3.5 ms |
-| RF-DETR Large                                      | Apache 2.0 |                      56.5 |    6.8 ms |
+| Model          | License    | COCO AP<sub>50:95</sub> ↑ | Latency ↓ |
+| -------------- | ---------- | ------------------------: | --------: |
+| RF-DETR Nano   | Apache 2.0 |                      48.4 |    2.3 ms |
+| RF-DETR Small  | Apache 2.0 |                      53.0 |    3.5 ms |
+| RF-DETR Medium | Apache 2.0 |                      54.7 |    4.4 ms |
+| RT-DETR R18    | Apache 2.0 |                      49.0 |    4.4 ms |
+| RF-DETR Large  | Apache 2.0 |                      56.5 |    6.8 ms |
+| RT-DETR R50    | Apache 2.0 |                      55.0 |    8.5 ms |
+| RT-DETR R101   | Apache 2.0 |                      56.1 |   12.0 ms |
+
+> RF-DETR results come from [SAB](../../learn/benchmarks.md#detection). RT-DETR results come from the [RF-DETR paper](../../learn/benchmarks.md#yolov8-and-rt-detr-detection-baselines). NVIDIA T4, TensorRT 10.4 FP16, CUDA 12.4, batch size 1. The `rfdetr` and `torch` versions and UTC run dates were not recorded.
 
 [![COCO AP50:95 versus latency for RF-DETR and RT-DETR on an NVIDIA T4. Circles show RF-DETR Nano, Small, Medium and Large under Apache 2.0. Squares show the comparison models.](../../assets/migration/rt-detr.svg)](../../assets/migration/rt-detr.svg)
 
-Try RF-DETR Small for lower latency. RF-DETR Large scored higher on COCO than RT-DETR R50 and R101 and ran faster than both. [See RT-DETR results](../../learn/benchmarks.md#yolov8-and-rt-detr-detection-baselines) and [RF-DETR results](../../learn/benchmarks.md#detection).
+Try RF-DETR Small for lower latency. RF-DETR Large scored higher on COCO than RT-DETR R50 and R101 and ran faster than both.
 
 You can reuse your images and annotations. For custom classes, fine-tune RF-DETR on your dataset. You can't load RT-DETR weights into RF-DETR.
 

@@ -104,7 +104,7 @@ The diagram pools people and dogs into one curve with an area of about 0.69. COC
 
 ### YOLOv8 and RT-DETR detection baselines
 
-For the [YOLOv8](../getting-started/migration/from-yolov8.md) and [RT-DETR](../getting-started/migration/from-rt-detr.md) comparisons, we use the COCO detection results from the RF-DETR paper ([Table 2](https://arxiv.org/html/2511.09554v1#S4.T2) and [Table 12](https://arxiv.org/html/2511.09554v1#A5.T12)). The authors timed one image per forward pass on an NVIDIA T4 with TensorRT FP16. The charts use the current RF-DETR checkpoints from the [detection table](#detection).
+For the [YOLOv8](../getting-started/migration/from-yolov8.md) and [RT-DETR](../getting-started/migration/from-rt-detr.md) comparisons, we use COCO AP and latency from the RF-DETR paper ([Table 2](https://arxiv.org/html/2511.09554v1#S4.T2) and [Table 12](https://arxiv.org/html/2511.09554v1#A5.T12)). The charts use the current RF-DETR checkpoints from the [detection table](#detection).
 
 | Model   | Size | COCO AP<sub>50:95</sub> | Latency (ms) |
 | ------- | ---- | ----------------------: | -----------: |
@@ -116,6 +116,8 @@ For the [YOLOv8](../getting-started/migration/from-yolov8.md) and [RT-DETR](../g
 | RT-DETR | R18  |                    49.0 |          4.4 |
 | RT-DETR | R50  |                    55.0 |          8.5 |
 | RT-DETR | R101 |                    56.1 |         12.0 |
+
+> The paper’s authors used an NVIDIA T4 with TensorRT 10.4 FP16, CUDA 12.4 and batch size 1. The `torch` version and UTC run dates were not recorded.
 
 ## Segmentation
 
