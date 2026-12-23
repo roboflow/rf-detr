@@ -1375,13 +1375,15 @@ class RFDETRModelModule(_OptimStateMixin):
             dataloader_idx: Index of the predict dataloader.
 
         Returns:
-            Postprocessed detection results from ``PostProcess``.
+            Postprocessed detection results from ``PostProcess``. In a padded segmentation batch the built-in
+            postprocessor takes each image's masks from its own part of the canvas, as validation and test do.
         """
         samples, targets = batch
         with torch.no_grad():
             outputs = self.model(samples)
         orig_sizes = torch.stack([t["orig_size"] for t in targets])
-        return self.postprocess(outputs, orig_sizes)
+        results, _ = _postprocess_eval_batch(self.postprocess, outputs, orig_sizes, samples)
+        return results
 
     def _warn_if_stem_frozen(self) -> None:
         """Warn when the patch embedding of a multi-channel model is frozen, so its stem filters are not trained.

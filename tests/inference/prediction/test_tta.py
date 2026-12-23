@@ -425,10 +425,11 @@ class TestFuseViews:
             fuse_views([_detections([[0, 0, 10, 10]], [0.9], [40000])])
 
     def test_views_are_left_unchanged(self) -> None:
-        """Fusing converts copies, so the boxes and scores of the caller's views keep their dtype."""
+        """Fusing converts copies, so the boxes, scores and class ids of the caller's views keep their dtype."""
         views = [_detections([[0, 0, 10, 10]], [0.9], [0]), _detections([[1, 1, 11, 11]], [0.5], [0])]
         fuse_views(views)
         assert {array.dtype for view in views for array in (view.xyxy, view.confidence)} == {np.dtype(np.float32)}
+        assert {view.class_id.dtype for view in views} == {np.dtype(np.int64)}
 
 
 class TestVoteMasks:

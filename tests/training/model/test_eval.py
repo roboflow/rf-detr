@@ -21,10 +21,11 @@ from torch import Tensor
 
 from rfdetr.models.criterion import SetCriterion
 from rfdetr.models.matcher import HungarianMatcher
+from rfdetr.models.postprocess import PostProcess
 from rfdetr.training.callbacks.best_model import RFDETREarlyStopping
 from rfdetr.training.module_data import RFDETRDataModule
 from rfdetr.training.module_model import RFDETRModelModule
-from rfdetr.utilities.tensors import NestedTensor
+from rfdetr.utilities.tensors import NestedTensor, make_collate_fn
 from tests.models.lwdetr.test_model import _BATCH, _CLASSES, _IMAGE, _QUERIES, _build_seg_lwdetr
 from tests.training.helpers import (
     _base_model_config,
@@ -505,6 +506,49 @@ class TestPredictStep:
 
         # Should not raise with default dataloader_idx.
         module.predict_step(_make_batch(), batch_idx=0)
+
+    @pytest.mark.parametrize(
+        ("upsample", "mask_size"),
+        [pytest.param(True, 8, id="image-size"), pytest.param(False, 4, id="mask-head-size")],
+    )
+    def test_masks_of_a_padded_batch_stay_on_their_image(self, build_module, upsample, mask_size):
+        """The narrower image of a padded batch gets its mask from its own part of the canvas, not the whole canvas."""
+        module, fake_model, _, _ = build_module()
+        module.postprocess = PostProcess(num_select=1, upsample_masks_to_image_size=upsample)
+        narrow_target, wide_target = {"orig_size": torch.tensor([8, 8])}, {"orig_size": torch.tensor([8, 16])}
+        batch = make_collate_fn()([(torch.zeros(3, 8, 8), narrow_target), (torch.zeros(3, 8, 16), wide_target)])
+        logits = torch.full((2, 1, 4, 8), -10.0)
+        # Mask-head columns 2 and 3 cover the right half of the narrow image; on the whole canvas they sit left of it.
+        logits[0, :, :, 2:4] = 10.0
+        fake_model.return_value = {
+            "pred_logits": torch.zeros(2, 1, 1),
+            "pred_boxes": torch.full((2, 1, 4), 0.5),
+            "pred_masks": logits,
+        }
+
+        results = module.predict_step(batch, batch_idx=0)
+
+        expected = torch.zeros(1, 1, mask_size, mask_size, dtype=torch.bool)
+        expected[..., mask_size // 2 :] = True
+        torch.testing.assert_close(results[0]["masks"], expected)
+
+    def test_masks_of_an_unpadded_batch_are_unchanged(self, build_module):
+        """Images of one size leave no padding, so the step returns exactly what the postprocessor call returns."""
+        module, fake_model, _, _ = build_module()
+        module.postprocess = PostProcess(num_select=1)
+        targets = [{"orig_size": torch.tensor([8, 8])}, {"orig_size": torch.tensor([16, 16])}]
+        batch = make_collate_fn()([(torch.zeros(3, 8, 8), target) for target in targets])
+        raw = {
+            "pred_logits": torch.zeros(2, 1, 1),
+            "pred_boxes": torch.full((2, 1, 4), 0.5),
+            "pred_masks": torch.linspace(-1.0, 1.0, 32).reshape(2, 1, 4, 4),
+        }
+        fake_model.return_value = raw
+
+        results = module.predict_step(batch, batch_idx=0)
+
+        expected = module.postprocess(raw, torch.tensor([[8, 8], [16, 16]]))
+        torch.testing.assert_close([row["masks"] for row in results], [row["masks"] for row in expected])
 
 
 _MASK_LOSS_WEIGHTS = {"loss_mask_ce": 1.0, "loss_mask_dice": 1.0}
