@@ -213,7 +213,7 @@ APIs described here may have changed or been removed, so use the <a href="https:
         "name": "What is the difference between RF-DETR detection and segmentation models?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Detection models output bounding boxes. Segmentation models additionally output instance masks. Both share the same backbone and training API; segmentation adds a mask head and requires COCO-format segmentation annotations."
+          "text": "Detection models output bounding boxes. Segmentation models additionally output instance masks. Both share the same backbone and training API; segmentation adds a mask head and requires instance mask annotations: polygons in COCO JSON or YOLO format."
         }
       },
       {
@@ -229,7 +229,7 @@ APIs described here may have changed or been removed, so use the <a href="https:
         "name": "How do I fine-tune RF-DETR on a custom dataset?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Instantiate a model and call model.train(...) with your dataset directory in COCO JSON or YOLO format. Example: model = RFDETRLarge(); model.train(dataset_dir='./dataset', epochs=50, batch_size=4). The model downloads pretrained weights automatically and resumes from the best checkpoint."
+          "text": "Instantiate a model and call model.train(...) with your dataset directory in COCO JSON or YOLO format. Example: model = RFDETRLarge(); model.train(dataset_dir='./dataset', epochs=50, batch_size=4). The model downloads pretrained weights automatically. To resume an interrupted run, pass resume='output/last.ckpt'."
         }
       },
       {
