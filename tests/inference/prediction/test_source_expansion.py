@@ -318,6 +318,16 @@ class TestManifestEdgeCases:
         with pytest.raises(FileNotFoundError, match="No supported images or videos"):
             RFDETRInference(_DummyRFDETR()).predict(manifest)
 
+    def test_glob_entry_in_directory_with_glob_characters(self, tmp_path: Path) -> None:
+        """A glob entry matches inside a manifest directory whose own name holds glob characters such as brackets."""
+        directory = tmp_path / "photos [2024]"
+        directory.mkdir()
+        Image.new("RGB", (32, 24), (10, 20, 30)).save(directory / "a.png")
+        manifest = directory / "sources.txt"
+        manifest.write_text("*.png\n")
+
+        assert _source_pixels(RFDETRInference(_DummyRFDETR()).predict(manifest)) == [[10, 20, 30]]
+
 
 class TestOptionalSources:
     """Optional adapters preserve RGB frames and close their resources."""

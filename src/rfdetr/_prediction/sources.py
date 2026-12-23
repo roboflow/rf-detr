@@ -160,8 +160,8 @@ def _classify_source(
             image becomes a live stream instead of an image.
 
     Returns:
-        The source to use from here on and its category. Local paths come back as ``str`` of the resolved path; URLs,
-        camera indexes and screen commands come back unchanged.
+        The source to use from here on and its category. Local paths come back as ``str`` of the resolved path, with
+        ``relative_to`` escaped in a glob pattern; URLs, camera indexes and screen commands come back unchanged.
 
     Raises:
         ValueError: If the source is empty or whitespace, which would otherwise name the working directory, or if a
@@ -184,8 +184,11 @@ def _classify_source(
         return source, _SourceKind.IMAGE
 
     path = Path(source)
+    pattern = str(path)
     if relative_to is not None and not url.scheme and not path.is_absolute():
         path = relative_to / path
+        # Only the entry can be a pattern: the manifest directory is matched literally, even with brackets in its name.
+        pattern = str(Path(glob.escape(str(relative_to))) / pattern)
     suffix = path.suffix.lower()
     if path.is_dir():
         return str(path), _SourceKind.DIRECTORY
@@ -198,8 +201,8 @@ def _classify_source(
             and suffix not in _image_suffixes() | _VIDEO_SUFFIXES | _MANIFEST_SUFFIXES
         ):
             return source, _SourceKind.SCREEN
-        if glob.has_magic(str(path)):
-            return str(path), _SourceKind.GLOB
+        if glob.has_magic(source):
+            return pattern, _SourceKind.GLOB
     if suffix in _MANIFEST_SUFFIXES:
         return str(path), _SourceKind.STREAMS if suffix == ".streams" else _SourceKind.MANIFEST
     if suffix in _VIDEO_SUFFIXES:
