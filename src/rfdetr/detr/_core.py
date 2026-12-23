@@ -62,6 +62,8 @@ from rfdetr.utilities.logger import get_logger
 from rfdetr.utilities.shapes import as_pair
 
 if TYPE_CHECKING:
+    from supervision import ConfusionMatrix
+
     from rfdetr._prediction.types import _PredictionOutput
 
 try:
@@ -107,6 +109,8 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
     _train_config_class: type[TrainConfig] = TrainConfig
     #: Per-instance memo for :meth:`_memoized_coco_categories`, created on first use like ``_keypoint_schema_cache``.
     _coco_categories_cache: dict[str, list[dict[str, Any]]]
+    #: Confusion matrix computed by the most recent :meth:`evaluate` call.
+    confusion_matrix: ConfusionMatrix | None = None
 
     def __init__(self, *, trust_checkpoint: bool = False, **kwargs: Any) -> None:
         """Initialize with ModelConfig fields as keyword arguments.
@@ -151,6 +155,7 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
         self._optimized_dtype: torch.dtype | None = None
         self._optimized_inplace = False
         self._has_been_trained = False
+        self.confusion_matrix = None
 
     def maybe_download_pretrain_weights(self) -> None:
         """Download pre-trained weights if they are not already downloaded.
@@ -634,7 +639,14 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
         if is_main_process():
             _save_training_config(config, self.model_config, self.model.class_names)
 
-    def evaluate(self, *, split: Literal["test", "val"] = "test", **kwargs: Any) -> dict[str, float]:
+    def evaluate(
+        self,
+        *,
+        split: Literal["test", "val"] = "test",
+        conf_threshold: float = 0.5,
+        iou_threshold: float = 0.5,
+        **kwargs: Any,
+    ) -> dict[str, float]:
         """Evaluate the current model on a dataset split and return COCO metrics.
 
         Runs a single evaluation pass over the requested split via the PyTorch Lightning stack and returns the COCO
@@ -643,14 +655,20 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
         terminal. This works both directly after :meth:`train` and on a model loaded via :meth:`from_checkpoint` — the
         weights already held in memory are evaluated; no checkpoint file is re-loaded.
 
-        Apart from ``split``, this method accepts exactly the same keyword arguments as :meth:`train` (``dataset_dir``,
-        ``device``, ``resolution``, ``batch_size``, ``output_dir``, ``num_workers``, ...); they are handled identically
-        via the shared :func:`_prepare_run_config`. This parity is for convenience — the same kwargs dict used for
-        :meth:`train` can be reused here — not a guarantee every field has an effect. Training-only fields (``epochs``,
-        ``lr``, ``weight_decay``, ``ema``, ``early_stopping``, ``run``, ``project``, ``checkpoint_interval``,
-        ``tensorboard``/``wandb``/``mlflow``/``clearml``, and similar) are silently accepted and ignored: ``evaluate()``
-        runs through an eval-only trainer (``include_training_callbacks=False``) that never builds EMA, drop-path,
-        checkpointing, early-stopping, or logger callbacks, so those fields have nothing to attach to.
+        Evaluation also builds a :class:`supervision.ConfusionMatrix`, stores it on :attr:`confusion_matrix`, prints a
+        summary table to the terminal, and writes ``confusion_matrix_<split>.png``,
+        ``confusion_matrix_<split>_normalized.png`` (when ``matplotlib`` is installed), and
+        ``confusion_matrix_<split>.json`` into ``output_dir``.
+
+        Apart from ``split``, ``conf_threshold``, and ``iou_threshold``, this method accepts exactly the same keyword
+        arguments as :meth:`train` (``dataset_dir``, ``device``, ``resolution``, ``batch_size``, ``output_dir``,
+        ``num_workers``, ...); they are handled identically via the shared :func:`_prepare_run_config`. This parity is
+        for convenience — the same kwargs dict used for :meth:`train` can be reused here — not a guarantee every field
+        has an effect. Training-only fields (``epochs``, ``lr``, ``weight_decay``, ``ema``, ``early_stopping``,
+        ``run``, ``project``, ``checkpoint_interval``, ``tensorboard``/``wandb``/``mlflow``/``clearml``, and similar)
+        are silently accepted and ignored: ``evaluate()`` runs through an eval-only trainer
+        (``include_training_callbacks=False``) that never builds EMA, drop-path, checkpointing, early-stopping, or
+        logger callbacks, so those fields have nothing to attach to.
 
         Unlike :meth:`train`, this method never adapts the detection head to the dataset: the model is evaluated exactly
         as configured. If the dataset's class count differs from the model's ``num_classes`` a :class:`UserWarning` is
@@ -668,6 +686,10 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
                 no such fallback and still raises ``FileNotFoundError`` when its ``test`` split is missing;
                 COCO/Objects365 never attempt ``test`` and always evaluate ``valid/``) via ``trainer.test``;
                 ``"val"`` evaluates the ``valid/`` folder via ``trainer.validate``.
+            conf_threshold: Minimum prediction confidence threshold in ``[0.0, 1.0]`` used when building the confusion
+                matrix. Defaults to ``0.5``.
+            iou_threshold: Minimum IoU overlap threshold in ``[0.0, 1.0]`` used when matching predictions to ground
+                truth for the confusion matrix. Defaults to ``0.5``.
             **kwargs: The same keyword arguments accepted by :meth:`train` — ``dataset_dir`` is required (here or
                 already on the config), and the rest are forwarded to :func:`_prepare_run_config` /
                 :meth:`get_train_config`.
@@ -680,13 +702,15 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
         Raises:
             ImportError: If training dependencies are not installed. Install with
                 ``pip install "rfdetr[train,loggers]"``.
-            ValueError: If ``split`` is not ``"test"`` or ``"val"``.
+            ValueError: If ``split`` is not ``"test"`` or ``"val"``, or if ``conf_threshold`` / ``iou_threshold`` is
+                not in ``[0.0, 1.0]``.
         """
+        from rfdetr.evaluation.confusion_matrix import validate_confusion_matrix_thresholds
         from rfdetr.models.weights import _recorded_pe_grid, interpolate_position_embeddings
 
         # Training extras (pytorch_lightning et al.) are optional; mirror train()'s import guard.
         try:
-            from rfdetr.training import RFDETRDataModule, RFDETRModelModule, build_trainer
+            from rfdetr.training import ConfusionMatrixCallback, RFDETRDataModule, RFDETRModelModule, build_trainer
         except ModuleNotFoundError as exc:
             if exc.name and exc.name.startswith("rfdetr."):
                 raise
@@ -697,6 +721,8 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
 
         if split not in ("test", "val"):
             raise ValueError(f"split must be 'test' or 'val', got {split!r}.")
+        conf_threshold, iou_threshold = validate_confusion_matrix_thresholds(conf_threshold, iou_threshold)
+        self.confusion_matrix = None
 
         # Same kwarg handling as train() (device, resolution, deprecated knobs, auto-batch).  A `resolution`
         # override mutates `model_config`/`model.args` in place inside `_prepare_run_config` — intentional and
@@ -788,6 +814,22 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
         if _devices is not None:
             trainer_kwargs["devices"] = _devices
         trainer = build_trainer(config, self.model_config, **trainer_kwargs)
+        cm_callback: ConfusionMatrixCallback | None = None
+        trainer_callbacks = getattr(trainer, "callbacks", None)
+        if isinstance(trainer_callbacks, list):
+            fallback_names = getattr(self.model, "class_names", None)
+            resolved_fallback = list(fallback_names) if isinstance(fallback_names, (list, tuple)) else None
+            cm_callback = ConfusionMatrixCallback(
+                output_dir=config.output_dir,
+                conf_threshold=conf_threshold,
+                iou_threshold=iou_threshold,
+                segmentation=bool(
+                    eval_model_config.segmentation_head and not eval_model_config.use_grouppose_keypoints
+                ),
+                fallback_class_names=resolved_fallback,
+                num_classes=eval_model_config.num_classes,
+            )
+            trainer_callbacks.append(cm_callback)
 
         # The eval trainer intentionally has no logger; the metric callback still logs with
         # ``logger=True``, so PTL emits one "no logger configured" warning per metric.  Suppress
@@ -798,6 +840,9 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
                 results = trainer.test(module, datamodule)
             else:
                 results = trainer.validate(module, datamodule)
+
+        if cm_callback is not None:
+            self.confusion_matrix = cm_callback.confusion_matrix
 
         return {key: float(value) for key, value in results[0].items()} if results else {}
 
