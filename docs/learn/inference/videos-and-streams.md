@@ -167,16 +167,16 @@ Directories, globs, manifests, and video files can return their results in two w
 
 Each item of the generator is a `sv.Detections` or `sv.KeyPoints` result for one image or video frame.
 
-The flat list keeps every result in memory. With the default `include_source_image=True`, each result also holds its full RGB source image, so one minute of 1080p video at 30 fps keeps about 11 GB. RF-DETR warns before a video, directory, or glob whose estimated source images exceed 1 GiB. It estimates a video from its reported frame count and frame size, and a directory or glob from its image count and the size of its first image.
+The flat list keeps every result in memory. With the default `include_source_image=True`, each result also holds its source image at full size, in the [model's channel layout](index.md#source-images-in-results), so one minute of 1080p RGB video at 30 fps keeps about 11 GB. A keypoint result with no detections holds no source image. RF-DETR warns before a video, directory, or glob whose estimated source images exceed 1 GiB. It estimates a video from its reported frame count and frame size, and a directory or glob from its image count and the size of its first image.
 
-- `stream=True` keeps memory use bounded.
+- `stream=True` does not collect results, so result memory does not grow with the length of the source.
 - `include_source_image=False` only drops the source image from each result; the list still holds every result, including each instance mask of a segmentation model, so it shrinks the list but does not bound it.
 
 A scalar still image returns one result. With `stream=False`, a list or tuple of images forms one batch unless you pass `batch`.
 
 With `stream=True`, you can process and discard each result as it arrives. RF-DETR still sorts directory entries and glob matches and reads each manifest into memory before processing its entries. Memory for these source lists grows with the number of entries.
 
-A scalar still image returns one result. With `stream=False`, a list or tuple of images forms one batch unless you pass `batch`.
+An iterable other than a list or tuple, such as a generator, is also read into a list before the first prediction, even with `stream=True`. Its items stay in memory, and an infinite generator never yields a result. To predict on an unbounded producer, call `predict()` once per item or batch.
 
 Live sources also run with `stream=False`. This call stores every result in memory and warns after source resolution identifies a live input. This includes live sources inside text and CSV manifests. Recorded YouTube videos are finite and do not trigger this warning. Use `stream=True` to avoid accumulating results from a live source.
 
@@ -215,6 +215,7 @@ Pass an integer webcam index, a numeric camera index as text, or an explicit liv
 | ------------------------------------------- | ----------------------------------------------------------------------------- |
 | RTSP, RTSPS, RTMP, TCP, UDP, and SRT        | Live stream.                                                                  |
 | HTTP URL with `.m3u8`, `.mjpg`, or `.mjpeg` | Live stream.                                                                  |
+| HTTP URL with a video suffix such as `.mp4` | Video: frames are read in order and it never reconnects.                      |
 | Extensionless HTTP URL                      | An image by default. Put an extensionless live HTTP URL in a `.streams` file. |
 
 If OpenCV cannot open the source, for example because it lacks support for the protocol, or cannot read its first frame, RF-DETR raises `ValueError` without retrying.
@@ -225,9 +226,11 @@ Capture keeps the first frame. `stream_buffer` sets what happens to the frames t
 
 - `stream_buffer=True` queues up to 30 pending frames per source.
 
-- If a read of a stream of unknown length fails, RF-DETR reopens it after a short delay and raises an error after the third consecutive failed reconnect; a good frame resets the count.
+- If a read of a live capture of unknown length fails, RF-DETR reopens it after a short delay and raises an error after the third consecutive failed reconnect; a good frame resets the count.
 
-- A source with a known frame count is finite and stops at its first failed read.
+- A live capture that reports a positive frame count, including a network URL, is treated as finite: it queues frames as with `stream_buffer=True`, even if you pass `False`, and stops at its first failed read.
+
+- Video files and HTTP video URLs passed directly, or listed in a text or CSV manifest, are not live captures. They stop at their first failed read and never reconnect, whatever frame count they report, and `stream_buffer` has no effect on them.
 
 - Finite videos in `.streams` always use the bounded buffer, even with `stream_buffer=False`, so prediction speed does not discard frames.
 
@@ -235,7 +238,7 @@ Capture keeps the first frame. `stream_buffer` sets what happens to the frames t
 
 Use `screen` to capture the desktop. Add an optional monitor index, or a monitor index and crop rectangle. For example, use `screen 1 100 100 640 480`.
 
-The generator closes its capture at the end, on error, or when you call `close()`. If an OpenCV backend blocks while it reads, capture cleanup waits for that read to return. Network read timeouts depend on backend support. When a finite network stream stops, RF-DETR logs a warning because OpenCV cannot distinguish EOF from a read failure.
+The generator closes its capture at the end, on error, or when you call `close()`. If an OpenCV backend blocks while it reads a live capture, cleanup waits up to 5 seconds. If the read has still not returned, cleanup returns and the background thread releases the capture when the read does. Network read timeouts depend on backend support. When a finite network stream stops, RF-DETR logs a warning because OpenCV cannot distinguish EOF from a read failure.
 
 OpenCV converts captured video frames from BGR to RGB before prediction.
 

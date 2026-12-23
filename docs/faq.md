@@ -94,7 +94,7 @@ Published checkpoints download from `https://repo.roboflow.com/rfdetr`. On a net
 `resolution` is a positive integer, or a `(height, width)` pair of positive integers, divisible by `patch_size × num_windows` for the selected variant (for example, Nano to Large detection checkpoints use a block size of 32). A non-divisible value raises `ValueError` indicating the required divisor.
 
 - An integer gives a square input, and each variant ships a sensible default resolution.
-- A `(height, width)` pair gives a non-square input. Its sides must both be divisible by the block size, such as `resolution=(384, 672)`.
+- A `(height, width)` pair with unequal sides gives a non-square input, such as `resolution=(384, 672)`. Both sides must be divisible by the block size. A pair with equal sides is stored as an integer: `resolution=(384, 384)` becomes `384`.
 
 The Plus models (Atto, Femto, Pico, XLarge, and 2XLarge) accept only an integer for now; see [Non-square resolution](learn/train/training-parameters.md#non-square-resolution).
 

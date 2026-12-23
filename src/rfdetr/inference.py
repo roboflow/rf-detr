@@ -278,9 +278,11 @@ class RFDETRInference:
             A generator with stream enabled, otherwise a scalar image result or a list.
 
         Raises:
-            TypeError: If ``threshold`` is neither a number nor a sequence of numbers.
-            ValueError: If shape, batch, stride, buffer, capture, or runtime limits are violated, or if a ``threshold``
-                sequence is not one-dimensional, differs in length from ``class_names`` or holds a NaN.
+            TypeError: If ``threshold`` is neither a number nor a :class:`~rfdetr.ClassThresholds`, such as a list or
+                a ``dict``.
+            ValueError: If shape, batch, stride, buffer, capture, or runtime limits are violated, if ``threshold`` is
+                NaN, or if a ``ClassThresholds`` does not fit the model: the model has no classes, a mapping names an
+                unknown class, or a sequence has a different number of entries than ``class_names``.
             FileNotFoundError: If a local file is missing or a directory/glob contains no supported media.
             ImportError: If a source needs the optional ``rfdetr[stream]`` dependencies and they are not installed.
 

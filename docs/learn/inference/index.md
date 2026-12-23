@@ -80,16 +80,18 @@ On MPS, the predictor also samples the decoder's deformable attention with PyTor
 
 On CUDA, `inference()` captures the predictor's forward pass into a CUDA graph by default and replays it on every call, which removes most of the kernel-launch cost that bounds small batches. The capture runs before `inference()` returns. It synchronizes the device and empties the process-wide CUDA caches, so build predictors before any serving threads start. If a capture fails, restart the process before trying another backend; `compile_backend="torchscript"` skips the capture.
 
-For more CUDA throughput, export a TensorRT engine and load it with `RFDETRInference`. An engine exported with `dynamic_batch=True` and a `max_batch_size` runs a directory or glob in batches of up to eight without a `batch` argument, and so does any other export with a dynamic batch axis. ONNX Runtime with the CUDA execution provider (`onnxruntime-gpu`) also prepares its batches on the GPU and keeps them there.
+For more CUDA throughput, export a TensorRT engine and load it with `RFDETRInference`. An engine exported with `dynamic_batch=True` and a `max_batch_size` runs a directory or glob in batches of up to eight without a `batch` argument, and so does any other export with a dynamic batch axis. ONNX Runtime with the CUDA execution provider (`onnxruntime-gpu`) can also prepare its batches on the GPU and keep them there. That needs PyTorch to see the GPU, a named or fixed input batch axis, every output leading with that same axis, and fixed sizes on all other output axes. Otherwise the batch is prepared and passed through host memory.
 
-With `include_source_image=False`, a directory, glob, manifest or batched list predicted on a CUDA device decodes its baseline color JPEG files on the GPU, one nvjpeg call per batch, instead of on CPU threads. The first file of each kind is checked against the CPU decoder, and a GPU that gives different pixels sends those files back to the CPU, so the model sees the same input either way. Not every GPU matches: a NVIDIA T4 differed for every kind and so keeps decoding on the CPU.
+With `include_source_image=False`, a three-channel model on a CUDA device can decode local baseline color JPEG files (4:4:4, 4:2:2 or 4:2:0 chroma) on the GPU, one nvjpeg call per batch, instead of on CPU threads. This applies to a directory, a glob, or a list passed with `batch` or `stream=True`. A manifest, or a list that names a manifest, video or live source, decodes on the CPU, as does a single image or image list passed without `batch` or `stream=True`.
+
+The first file of each chroma subsampling on each CUDA device in a process is also decoded on the CPU and compared. If the pixels differ, or nvjpeg fails on every file of a batch, that kind decodes on the CPU for the rest of the process. If they match, later files of that kind are not compared, so identical pixels are checked on one file, not guaranteed for every file. Not every GPU matches: a NVIDIA T4 differed for every kind and so keeps decoding on the CPU.
 
 Other files go to the CPU decoder:
 
-- Grayscale, CMYK, progressive and PNG files always decode on the CPU.
+- Grayscale, CMYK, RGB-coded Adobe, progressive and PNG files, and JPEG files with any other chroma subsampling, always decode on the CPU.
 - Pillow also decodes JPEGs with an EXIF orientation other than 1 on the CPU and turns them upright before prediction.
 
-![Decoder choice on a CUDA device with include_source_image=False: baseline color JPEG files go to nvjpeg on the GPU once the first file of their kind matches the CPU decoder, otherwise to the CPU. All other files are decoded on the CPU.](../../assets/gpu-jpeg-decode.svg){ loading=lazy }
+![Decoder choice for a directory, glob or batched list on a CUDA device with include_source_image=False: baseline color JPEG files go to nvjpeg on the GPU if the first file of their kind matches the CPU decoder, otherwise to the CPU. All other files are decoded on the CPU.](../../assets/gpu-jpeg-decode.svg){ loading=lazy }
 
 For the borrowed live-model behavior, construct `RFDETRInference(model)` directly. That facade reads the model's current state on every prediction, so it observes later training or optimization changes; configure the model's device and omit `device`, `metadata`, and `runtime_options` for this source. This mode does not promise safety when training mutates the model concurrently with prediction.
 
@@ -126,7 +128,7 @@ A list or tuple of images returns one result per image. By default it runs as on
 
 !!! warning "Untrusted URLs"
 
-    HTTP(S) URL strings are downloaded with `requests` using a 30-second connect and read timeout, which does not bound the total download time. Redirects are followed, and the whole response body is read into memory with no size limit or host restriction. Pass only URLs you trust; for untrusted URLs, download and validate the image yourself and pass the decoded image instead.
+    An HTTP(S) URL read as an image is downloaded with `requests` using a 30-second connect and read timeout, which does not bound the total download time. Redirects are followed, and the whole response body is read into memory with no size limit or host restriction. A URL with a video suffix such as `.mp4`, a `.m3u8`, `.mjpg` or `.mjpeg` URL, and a YouTube page are [videos or streams](videos-and-streams.md): OpenCV opens them, so the `requests` timeout does not apply. Pass only URLs you trust; for untrusted image URLs, download and validate the image yourself and pass the decoded image instead.
 
 ### EXIF orientation
 
@@ -170,7 +172,7 @@ With `include_source_image=True` (the default), predictions retain a writable `u
 - `(H, W, 3)` for RGB source images
 - `(H, W, 4)` in RGBA order for a four-channel model's source images
 
-`source_image` is stored in `Detections.metadata`; `KeyPoints` stores it per object in `data`. Convert grayscale to RGB explicitly before passing it to annotation code that expects three-channel color:
+`source_image` is stored in `Detections.metadata`; `KeyPoints` stores it per object in `data`, so a keypoint result with no detections holds no source image. Convert grayscale to RGB explicitly before passing it to annotation code that expects three-channel color:
 
 ```python
 import numpy as np
