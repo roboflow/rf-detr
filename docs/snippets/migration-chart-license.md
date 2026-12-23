@@ -1,1 +1,0 @@
-The triangles mark [RF-DETR Plus](../../faq.md#can-i-use-rf-detr-in-a-commercial-product) weights. Under PML 1.0, you can use them commercially on Roboflow. Commercial self-hosting requires the Enterprise add-on.

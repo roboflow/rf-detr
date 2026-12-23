@@ -4,7 +4,7 @@ description: Compare Ultralytics YOLO26 and RF-DETR licensing, COCO accuracy and
 
 # Migrate from YOLO26 to RF-DETR
 
-**You can self-host RF-DETR Nano and Small in a closed-source product without a license fee.** [Apache 2.0](../../faq.md#can-i-use-rf-detr-in-a-commercial-product) covers the `rfdetr` package and the Nano, Small, Medium and Large detection weights. For YOLO26, Ultralytics offers an [Enterprise license](https://www.ultralytics.com/license) if you need to keep your code private.
+**You can self-host RF-DETR Nano through Large in a closed-source product without a license fee.** [Apache 2.0](../../faq.md#can-i-use-rf-detr-in-a-commercial-product) covers the `rfdetr` package and all four RF-DETR models in the chart. For YOLO26, Ultralytics offers an [Enterprise license](https://www.ultralytics.com/license) if you need to keep your code private.
 
 | Model         | License                | COCO AP<sub>50:95</sub> ↑ | Latency ↓ |
 | ------------- | ---------------------- | ------------------------: | --------: |
@@ -12,11 +12,9 @@ description: Compare Ultralytics YOLO26 and RF-DETR licensing, COCO accuracy and
 | RF-DETR Nano  | Apache 2.0             |                      48.4 |    2.3 ms |
 | RF-DETR Small | Apache 2.0             |                      53.0 |    3.5 ms |
 
-[![COCO AP50:95 versus latency for RF-DETR and YOLO26 on an NVIDIA T4. Circles mark Apache 2.0 weights, triangles mark Plus weights and squares mark the other detector.](../../assets/migration/yolo26.svg)](../../assets/migration/yolo26.svg)
+[![COCO AP50:95 versus latency for RF-DETR and YOLO26 on an NVIDIA T4. Circles show RF-DETR Nano, Small, Medium and Large under Apache 2.0. Squares show the comparison models.](../../assets/migration/yolo26.svg)](../../assets/migration/yolo26.svg)
 
 YOLO26n ran faster than RF-DETR Nano. At the same latency as YOLO26m, RF-DETR Medium scored higher on COCO. [See all detection results](../../learn/benchmarks.md#detection).
-
---8<-- "docs/snippets/migration-chart-license.md"
 
 You can reuse your YOLO labels and images. For custom classes, fine-tune RF-DETR on your dataset. You can't load a YOLO `best.pt` checkpoint into RF-DETR.
 
