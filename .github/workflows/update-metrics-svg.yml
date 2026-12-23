@@ -29,7 +29,7 @@ jobs:
 
       - name: 📊 Record the weekly metrics
         id: stats
-        uses: Borda/pyRepoStats@328d9266963766630275e6689ba30cb0a9961e07
+        uses: Borda/pyRepoStats@e5f61ac24da1ed32936e10bc1e6995e3bfbed432
         with:
           package: rfdetr
           output: weekly-metrics.svg
