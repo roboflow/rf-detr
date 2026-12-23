@@ -7,16 +7,18 @@ description: Per-version migration guide for RF-DETR. Covers breaking changes an
 Read each section between your current version and your target — every section covers only the delta between two adjacent releases.
 
 ```
-1.4.x  →  1.5 →  1.6  →  1.7  →  1.8  →  1.9  →  1.10  →  1.11  →  1.12  →  1.13
+1.4.x  →  1.5 →  1.6  →  1.7  →  1.8  →  1.9  →  1.10  →  1.11  →  1.12  →  1.13  →  1.14
 ```
 
 You can apply all changes in one go; working through sections one release at a time and verifying between each step is optional but makes failures easier to isolate. Deprecated APIs and configuration fields emit the warning type stated in their entry until the version marked for removal. See the [Changelog](../changelog.md) for the full list of changes in each release.
 
 ---
 
-## Unreleased
+## Upgrade 1.13 → 1.14
 
-### Minimum PyTorch and TorchVision versions
+### Minimum Python, PyTorch and TorchVision versions
+
+Use Python 3.11 or newer. If your environment uses Python 3.10, create a new one with a supported interpreter before upgrading.
 
 The core requirements are now `torch>=2.5.0` and `torchvision>=0.20.0`. Upgrade any older pins before installing this release. The higher PyTorch floor provides the scoped allowlist used to load checkpoints that contain an `args` namespace.
 
@@ -30,23 +32,44 @@ With `trt_metadata=True`, a TensorRT export replaces `<engine>.json` only when i
 
 `rfdetr` now requires `supervision>=0.34.0`, up from 0.29.0. That release needs `pyDeprecate>=0.14`. If another package pins either one lower, upgrade it together with `rfdetr` when it has a release that accepts these versions.
 
-`inference` 1.10.1 and its `inference-cpu`, `inference-gpu` and `inference-core` packages require `supervision<0.31.0`, so they cannot be installed in the same environment as this release. Keep the two in separate environments, or stay on `rfdetr` 1.13.x until an `inference` release accepts `supervision` 0.34.
+Roboflow `inference` 1.10.1 and its `inference-cpu`, `inference-gpu` and `inference-core` packages require `supervision<0.31.0`, so they cannot be installed in the same environment as this release. Keep the two in separate environments, or stay on `rfdetr` 1.13.x until an `inference` release accepts `supervision` 0.34.
 
-Test-time augmentation, `RFDETRInference.predict(..., tta=TTAConfig(...))`, now fuses the views with `supervision`'s Weighted Box Fusion. Prediction without `tta` does not use it.
+### Three default views for test-time augmentation
+
+`TTAConfig()` now runs the native view and zooms of 1.5 and 2.0. The larger canvas raises peak memory even with one fewer view. On an NVIDIA L4 with eight images per call, RF-DETR Small peaked at 1516 MiB with the new default and 989 MiB with the previous one. To keep the four views from 1.13, specify the zooms explicitly.
+
+```python
+from rfdetr import TTAConfig
+
+# Before (1.13)
+tta = TTAConfig()
+
+# After (1.14)
+tta = TTAConfig(zoom=(0.85, 1.25, 1.5))
+```
+
+Test-time augmentation, `RFDETRInference.predict(..., tta=TTAConfig(...))`, now fuses the views with `supervision`'s Weighted Box Fusion. Prediction without `tta` does not use it. Multi-view test-time augmentation fuses class ids as 16-bit integers, so a class id outside `[-32768, 32767]` raises `ValueError`. Predict a model with such class ids with `tta=None`.
 
 - A detection joins the group of its class whose running mean box it overlaps most, instead of being matched against the group's highest-scoring detection only, so some fused boxes and scores differ from 1.13.0. If you tuned `threshold` with `tta` on, check it again.
 - Only a detection above `threshold` may start a group, so the result at one threshold need no longer equal the filtered result of a lower one.
 
+### Deprecated: `float` and string `resolution`
+
+An integral `float` or a numeric string `resolution`, such as `384.0` or `"384"`, is deprecated since v1.14.0: it is still converted to `int`, now with a `FutureWarning`, and raises from v1.17.0. A `bool`, a non-integral `float` and a non-numeric string raise `ValidationError`. Pass an `int` for a square input, or a `(height, width)` pair of `int`s.
+
+```python
+from rfdetr import RFDETRSmall
+
+# Before (1.13)
+model = RFDETRSmall(resolution="512")
+
+# After (1.14)
+model = RFDETRSmall(resolution=512)
+```
+
 ### Training needs `torch-hungarian>=0.2.0,<0.5.0`
 
 `rfdetr[train]` now requires `torch-hungarian>=0.2.0,<0.5.0`, up from `>=0.1.0,<0.2.0`. The matcher takes index pairs straight from the solver and skips the solver's input checks, while retaining its own finite-cost checks and fallback sanitization. Custom code calling the solver directly with `validate="off"` must keep costs finite: on its CUDA kernel, NaN or infinite costs yield unspecified indices instead of raising an error.
-
-`torch-hungarian` and `torch-linear-assignment` install the same `torch_linear_assignment` package. If both are installed, remove both and reinstall:
-
-```bash
-pip uninstall -y torch-linear-assignment torch-hungarian
-pip install "rfdetr[train]"
-```
 
 On supported NVIDIA GPUs the first epoch compiles one solver kernel per padded target count. A 0.2.0 compile takes longer than a 0.1.0 one, so rounding the padded count up to a multiple of 8 lets nearby counts share a kernel. See the [changelog](../changelog.md) for the measured compile times.
 
@@ -499,21 +522,23 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
 
 ### Deprecated
 
-!!! info "Deprecated: `ModelConfig.amp`, removal in v1.14"
+!!! info "Deprecated: `ModelConfig.amp`, still accepted in 1.14"
 
     `TrainConfig.amp_dtype` is now the sole authority for enabling and choosing mixed precision; it accepts `None` to disable autocast entirely, which `ModelConfig.amp=False` used to do alone. An explicit (non-default) `amp_dtype` always wins over the deprecated `amp` flag; `amp` is only consulted when `amp_dtype` is left at its default `"auto"` and `amp=False`.
 
     ```python
-    # Before (still works, now deprecated)
-    ModelConfig(amp=False)
+    from rfdetr.config import RFDETRSmallConfig, TrainConfig
 
-    # After
+    # Before (1.10)
+    RFDETRSmallConfig(amp=False)
+
+    # After (1.11)
     TrainConfig(dataset_dir="dataset", amp_dtype=None)
     ```
 
-!!! info "Deprecated: `TrainConfig.fp16_eval`, removal in v1.14"
+!!! info "Deprecated: `TrainConfig.fp16_eval`, still accepted in 1.14"
 
-    Has had no runtime consumer since the PyTorch Lightning migration — evaluation precision now follows `amp_dtype`. Setting it emits a `FutureWarning`; drop it from configs.
+    Evaluation precision follows `amp_dtype`. The `fp16_eval` flag has no effect, and setting it to `True` emits a `FutureWarning`. Drop it from configs.
 
 ### Removed
 
