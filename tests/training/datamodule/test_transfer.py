@@ -15,6 +15,7 @@ import pytest
 import torch
 import torch.utils.data
 from PIL import Image
+from pytest_mock import MockerFixture
 from torchvision.transforms.v2 import functional
 
 from rfdetr.config import AugmentationBackend
@@ -1158,8 +1159,17 @@ class TestUint8Transfer:
 
     @pytest.mark.parametrize("channels", [1, 3, 4])
     @pytest.mark.parametrize("device", ["cpu", _CUDA_DEVICE])
-    def test_uint8_transfer_matches_normalized_batch(self, channels: int, device: str) -> None:
+    def test_uint8_transfer_matches_normalized_batch(self, channels: int, device: str, mocker: MockerFixture) -> None:
         """The training transform emits bytes; transfer restores pixels, padding and each image's own targets."""
+        moved_dtypes: list[torch.dtype] = []
+        move = NestedTensor.to
+
+        def recording_move(nested: NestedTensor, *args: Any, **kwargs: Any) -> NestedTensor:
+            """Record the dtype of the pixels *nested* holds when it is moved, then move it with ``NestedTensor.to``."""
+            moved_dtypes.append(nested.tensors.dtype)
+            return move(nested, *args, **kwargs)
+
+        mocker.patch.object(NestedTensor, "to", autospec=True, side_effect=recording_move)
         dm = RFDETRDataModule(_base_model_config(num_channels=channels), _base_train_config(uint8_transfer=True))
         pipeline = make_coco_transforms("train", 16, scale_jitter=False, aug_config={}, uint8_transfer=True)
         target = {"boxes": torch.tensor([[2.0, 4.0, 11.0, 13.0]]), "keypoints": torch.tensor([[[5.0, 9.0, 2.0]]])}
@@ -1179,6 +1189,8 @@ class TestUint8Transfer:
         output, transferred = dm.transfer_batch_to_device((samples, [labels, small_labels]), torch.device(device), 0)
 
         assert samples.tensors.dtype == torch.uint8
+        # The batch reaches the device as one byte per pixel, not the four bytes of float32.
+        assert moved_dtypes == [torch.uint8]
         assert output.tensors.dtype == torch.float32
         assert output.tensors.device.type == device
         torch.testing.assert_close(output.tensors.cpu(), reference.tensors, rtol=0, atol=1e-6)

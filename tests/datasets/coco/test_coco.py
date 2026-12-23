@@ -1281,6 +1281,44 @@ class TestCocoRecordIds:
         with pytest.raises(ValueError, match="Duplicate ID 1 in COCO annotations.*train"):
             build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
 
+    @pytest.mark.parametrize("collection", ["categories", "annotations"])
+    def test_val_rejects_duplicate_train_record_before_invalid_image_id(self, tmp_path: Path, collection: str) -> None:
+        """An unhashable train image ID cannot hide duplicate category or annotation IDs from validation."""
+        train_file = _write_roboflow_hierarchy_split(tmp_path / "train", [0, 1])
+        data = json.loads(train_file.read_text(encoding="utf-8"))
+        duplicate = dict(data[collection][0])
+        data[collection].append(duplicate)
+        data["images"].insert(0, {"id": []})
+        train_file.write_text(json.dumps(data), encoding="utf-8")
+        _write_roboflow_hierarchy_split(tmp_path / "valid", [1])
+
+        with pytest.raises(ValueError, match=rf"Duplicate ID {duplicate['id']} in COCO {collection}.*train"):
+            build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
+
+    @pytest.mark.parametrize("collection", ["categories", "annotations"])
+    def test_val_rejects_duplicate_train_image_with_invalid_record_id(self, tmp_path: Path, collection: str) -> None:
+        """An unhashable category or annotation ID cannot hide duplicate training images from validation."""
+        train_file = _write_roboflow_hierarchy_split(tmp_path / "train", [0, 1])
+        data = json.loads(train_file.read_text(encoding="utf-8"))
+        data[collection][0]["id"] = []
+        data["images"].append(dict(data["images"][0]))
+        train_file.write_text(json.dumps(data), encoding="utf-8")
+        _write_roboflow_hierarchy_split(tmp_path / "valid", [1])
+
+        with pytest.raises(ValueError, match="Duplicate ID 1 in COCO images.*train"):
+            build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
+
+    def test_val_rejects_duplicate_train_image_id(self, tmp_path: Path) -> None:
+        """A train file listing one image twice, which the train reader rejects, cannot define validation labels."""
+        train_file = _write_roboflow_hierarchy_split(tmp_path / "train", [0, 1])
+        data = json.loads(train_file.read_text(encoding="utf-8"))
+        data["images"].append(dict(data["images"][0]))
+        train_file.write_text(json.dumps(data), encoding="utf-8")
+        _write_roboflow_hierarchy_split(tmp_path / "valid", [1])
+
+        with pytest.raises(ValueError, match="Duplicate ID 1 in COCO images.*train"):
+            build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
+
     def test_val_rejects_orphan_train_annotation_preserving_group(self, tmp_path: Path) -> None:
         """A train annotation of no image cannot make standalone validation keep the root and shift every label."""
         train_file = _write_roboflow_hierarchy_split(tmp_path / "train", [0, 1])
