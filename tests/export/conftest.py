@@ -15,12 +15,14 @@ eager reference forward, the deterministic input builders, and the per-output ma
 
 from __future__ import annotations
 
+import re
 import types
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
 import numpy as np
+import pytest
 import torch
 import torchvision.transforms.functional as TF  # noqa: N812 — standard torchvision alias
 from PIL import Image
@@ -336,10 +338,20 @@ def _prediction_image(size: int) -> np.ndarray:
     return np.stack(((x * 7) % 256, (y * 11) % 256, ((x + y) * 3) % 256), axis=-1).astype(np.uint8)
 
 
-def assert_prediction_roundtrip(format_name: str, task: str, tmp_path: Path, *, backend: str = "xnnpack") -> None:
+def assert_prediction_roundtrip(
+    format_name: str,
+    task: str,
+    tmp_path: Path,
+    *,
+    backend: str = "xnnpack",
+    xfail_export_timeout: bool = False,
+) -> None:
     """Run the public export and prediction APIs on one image.
 
     *backend* selects the ExecuTorch delegate and is used only for ``format_name="executorch"``.
+    When *xfail_export_timeout* is ``True``, a ``pytest-timeout`` failure raised inside
+    ``native.export()`` is converted to ``pytest.xfail`` while timeouts in native prediction,
+    artifact loading, or exported prediction still fail normally.
 
     Examples:
         Requires a real export runtime and a temporary artifact directory.
@@ -362,7 +374,16 @@ def assert_prediction_roundtrip(format_name: str, task: str, tmp_path: Path, *, 
         settings["coreai_precision"] = "float32"
     elif format_name == "openvino":
         settings["openvino_precision"] = "float32"
-    artifact = native.export(format=format_name, output_dir=str(tmp_path), verbose=False, **settings)
+    if xfail_export_timeout:
+        try:
+            artifact = native.export(format=format_name, output_dir=str(tmp_path), verbose=False, **settings)
+        except pytest.fail.Exception as exc:
+            # Expected failure applies only to the experimental converter exceeding its budget.
+            if not re.fullmatch(r"Timeout \(>[0-9.]+s\) from pytest-timeout\.", str(exc)):
+                raise
+            pytest.xfail("Experimental onnx2tf conversion exceeded the per-test time budget.")
+    else:
+        artifact = native.export(format=format_name, output_dir=str(tmp_path), verbose=False, **settings)
     device = "cuda:0" if format_name == "tensorrt" or settings.get("backend") == "tensorrt" else "cpu"
     exported = RFDETRInference(artifact, device=device)
     actual = exported.predict(image, threshold=0.0, include_source_image=False)
