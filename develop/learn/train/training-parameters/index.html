@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-22T21:40:21">
+  <meta property="article:modified_time" content="2026-12-23T10:01:17">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-22T21:40:21",
+    "dateModified": "2026-12-23T10:01:17",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4180,16 +4180,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>
 </span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="n">model</span> <span class="o">=</span> <span class="n">RFDETRSmall</span><span class="p">(</span><span class="n">resolution</span><span class="o">=</span><span class="p">(</span><span class="mi">384</span><span class="p">,</span> <span class="mi">672</span><span class="p">))</span>  <span class="c1"># height 384, width 672</span>
 </span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>
-</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="n">model</span><span class="o">.</span><span class="n">train</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"path/to/dataset"</span><span class="p">,</span> <span class="n">epochs</span><span class="o">=</span><span class="mi">20</span><span class="p">)</span>
-</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="n">detections</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="s2">"frame.jpg"</span><span class="p">)</span>
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="n">model</span><span class="o">.</span><span class="n">train</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"path/to/dataset"</span><span class="p">,</span> <span class="n">epochs</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span> <span class="n">augmentation_backend</span><span class="o">=</span><span class="s2">"torchvision"</span><span class="p">)</span>
+</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="n">detections</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="s2">"frame.jpg"</span><span class="p">,</span> <span class="n">antialias</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>  <span class="c1"># Match torchvision's training resize</span>
 </span></code></pre></div>
 <ul>
 <li>The pair is <code>(height, width)</code>, the order of an image tensor's last two dimensions. <code>(384, 672)</code> and <code>(672, 384)</code> are different models.</li>
-<li>Pretrained weights load into a non-square model: the backbone's positional embeddings are interpolated from the checkpoint's grid to the model's <code>(height / patch_size, width / patch_size)</code> grid, as they are for a custom square resolution. This holds for square checkpoints, such as the published weights, and for checkpoints that record their grid in <code>model_config.positional_encoding_size</code>, as RF-DETR training checkpoints do. A non-square checkpoint that records no grid cannot be told from a square or transposed one with the same number of tokens: a square token count is read as a square grid, another count is loaded unchanged when it equals the model's token count, and otherwise its interpolation is skipped. A warning names each such case.</li>
+<li>Pretrained weights load into a non-square model: the backbone's positional embeddings are interpolated from the checkpoint's grid to the model's <code>(height / patch_size, width / patch_size)</code> grid, as they are for a custom square resolution. This holds for square checkpoints, such as the published weights, and for checkpoints that record their grid in <code>model_config.positional_encoding_size</code>, as RF-DETR training checkpoints do. A non-square checkpoint that records no grid cannot be told from a square or transposed one with the same number of tokens: a square token count is read as a square grid, another count is loaded unchanged when it equals the model's token count, and otherwise its interpolation is skipped. A skipped interpolation and a source grid inferred for a non-square model each log a warning. A square token count read for a square model does not.</li>
 <li><code>predict()</code>, <code>inference()</code>, <code>export()</code> and <code>evaluate()</code> default to the model's <code>(height, width)</code>. <code>train(resolution=(height, width))</code> and <code>evaluate(resolution=(height, width))</code> accept a pair as well.</li>
 <li>How images are resized depends on <code>square_resize_div_64</code>:<ul>
 <li><code>square_resize_div_64=True</code> (default): validation images, and training images with <code>multi_scale=False</code>, are resized to exactly <code>(height, width)</code> without keeping their aspect ratio, as they are resized to a square for an integer resolution. Under the default <code>multi_scale="per-batch"</code>, training images are resized to the largest multi-scale <code>(height, width)</code> and each batch then to one of the scales below. Pick a pair close to the aspect ratio of your images. The scale-jitter crop is taken at the pair's aspect ratio, so it adds no stretch of its own.</li>
 <li><code>square_resize_div_64=False</code>: the pipeline keeps each image's aspect ratio and treats the pair as its shorter side: <code>(384, 672)</code> resizes and crops training and validation images exactly as <code>384</code> does, and the model still builds its positional embeddings for 384x672.</li>
+<li>When training without segmentation masks, the COCO loader can decode large JPEGs at reduced resolution. It uses the longest side across the requested scales to set the minimum decode size. With <code>multi_scale=False</code> and the default <code>scale_jitter=True</code>, the minimum requested size is 672 pixels for <code>(384, 672)</code> and 600 pixels for <code>384</code> to accommodate the crop branch. The decoded pixels can therefore differ even when the resize targets match.</li>
 </ul>
 </li>
 <li>Multi-scale training steps the shorter side by <code>patch_size * num_windows</code> and scales the longer side with it, rounded to a multiple of <code>patch_size * num_windows</code>. The default <code>multi_scale="per-batch"</code> resizes each collated batch to one of these <code>(height, width)</code> scales whatever <code>square_resize_div_64</code> is, as it resizes a batch to a square for an integer resolution; with <code>square_resize_div_64=False</code> only the per-image resize and crop before collation follow the shorter side.</li>
@@ -4240,7 +4241,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <td><code>cuda_graphs</code></td>
 <td><code>bool</code></td>
 <td><code>False</code></td>
-<td><strong>Constructor-only parameter.</strong> Capture and replay the detection training forward on one CUDA GPU with BF16 precision, or with <code>amp_dtype="fp8"</code> through Transformer Engine. Each input shape pays a first-use capture cost and retains graph memory. Unsupported configurations use eager training with a warning. Combined with <code>compile=True</code>, replay is delegated to Inductor CUDA graph trees (single-GPU detection, no gradient accumulation); capture errors stop training and require a process restart before retrying eagerly. See <a href="../advanced/#cuda-graph-training">Advanced Training</a>.</td>
+<td><strong>Constructor-only parameter.</strong> Capture and replay the detection training forward on one CUDA GPU with BF16 precision, or with <code>amp_dtype="fp8"</code> through Transformer Engine. Each input shape pays a first-use capture cost and retains graph memory. Unsupported configurations use eager training with a warning. Combined with <code>compile=True</code>, replay is delegated to Inductor CUDA graph trees (single-GPU detection, no gradient accumulation) and an unsupported configuration stays compile-only; if the <code>Trainer</code> itself resolves gradient accumulation or several devices, training raises <code>RuntimeError</code>; capture errors stop training and require a process restart before retrying eagerly. See <a href="../advanced/#cuda-graph-training">Advanced Training</a>.</td>
 </tr>
 <tr>
 <td><code>full_step_cuda_graph</code></td>
@@ -4854,7 +4855,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <td><code>fp16_eval</code></td>
 <td><code>bool</code></td>
 <td><code>False</code></td>
-<td><strong>Deprecated, no effect.</strong> Evaluation precision follows <code>amp_dtype</code>; set <code>amp_dtype="fp16"</code> instead. Removed in v1.14.</td>
+<td><strong>Deprecated, no effect.</strong> Evaluation precision follows <code>amp_dtype</code>. Set <code>amp_dtype="fp16"</code> instead.</td>
 </tr>
 <tr>
 <td><code>compute_val_loss</code></td>
@@ -5303,7 +5304,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <td><code>fp16_eval</code></td>
 <td>bool</td>
 <td>False</td>
-<td><strong>Deprecated, no effect.</strong> Evaluation precision follows <code>amp_dtype</code>; set <code>amp_dtype="fp16"</code> instead.</td>
+<td><strong>Deprecated, no effect.</strong> Evaluation precision follows <code>amp_dtype</code>. Set <code>amp_dtype="fp16"</code> instead.</td>
 </tr>
 <tr>
 <td><code>pin_memory</code></td>
@@ -5369,7 +5370,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 21:40:21 UTC">2026-12-22 21:40:21</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 23, 2026 10:01:17 UTC">2026-12-23 10:01:17</span>
   </span>
 
     

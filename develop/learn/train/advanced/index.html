@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-22T18:04:18">
+  <meta property="article:modified_time" content="2026-12-23T10:01:17">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-22T18:04:18",
+    "dateModified": "2026-12-23T10:01:17",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4281,7 +4281,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p class="admonition-title">Resuming older checkpoints with a 3-channel input stem</p>
 <p>With <code>num_channels != 3</code>, resuming a checkpoint that still has a 3-channel stem raises <code>ValueError</code>, even if the original run specified another channel count. Start a fresh run with <code>pretrain_weights</code> set to the checkpoint path to adapt the stem. The optimizer, scheduler and epoch count start over. See the 1.12 → 1.13 upgrade guide.</p>
 </div>
-<p>The optimizer's moments and the schedule's progress carry over. Its learning rates and weight decay follow the order defaults, then the checkpoint, then what you pass: an <code>lr</code>, <code>lr_encoder</code>, <code>lr_vit_layer_decay</code>, <code>lr_component_decay</code> or <code>weight_decay</code> you set to a new value replaces the checkpoint's, and one you leave out keeps the value the checkpoint records.</p>
+<p>The optimizer's moments and the schedule's progress carry over, except that the optimizer state of positional embeddings resized to a different grid is reset. Its learning rates and weight decay follow the order defaults, then the checkpoint, then what you pass: an <code>lr</code>, <code>lr_encoder</code>, <code>lr_vit_layer_decay</code>, <code>lr_component_decay</code> or <code>weight_decay</code> you set to a new value replaces the checkpoint's, and one you leave out keeps the value the checkpoint records.</p>
 <p>Only the parameter groups a setting you pass feeds change; the others keep the learning rate and weight decay their saved optimizer holds, even where the recorded settings say otherwise. A group a setting you pass feeds is rebuilt from all the settings that feed it, so one you leave out (the decoder's rate is <code>lr * lr_component_decay</code>, for one) comes from the checkpoint's recorded settings there.</p>
 <p>A new <code>lr</code> becomes the base the schedule scales: a schedule without an absolute floor that had decayed to 40% of the old <code>lr</code> continues at 40% of the new one, and the floor of a <code>CosineAnnealingLR</code>, alone or after the warmup ramp (<code>eta_min</code>), or of a <code>ReduceLROnPlateau</code> (<code>min_lr</code>) stays where the checkpoint's scheduler has it, while the base moves. For a supported scheduler composition, a group saved at a base of zero, or at its cosine's <code>eta_min</code>, restarts at its configured base, wherever the schedule stands.</p>
 <p>Scheduler and optimizer keyword arguments you change on resume are overridden by the restored state. A scheduler that sets its own learning rates from <code>lr_scheduler_kwargs</code>, such as <code>OneCycleLR</code> or <code>CyclicLR</code>, ignores <code>lr</code> as it does in a fresh run, and a <code>ReduceLROnPlateau</code> checkpoint written by an earlier release restarts at a changed learning rate instead of keeping its reductions.</p>
@@ -4628,12 +4628,11 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-18-3"><a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a><span class="n">model</span><span class="o">.</span><span class="n">train</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"path/to/dataset"</span><span class="p">,</span> <span class="n">aug_config</span><span class="o">=</span><span class="n">AUG_AGGRESSIVE</span><span class="p">)</span>
 </span></code></pre></div>
 <p>With <code>num_channels=4</code>, avoid <code>AUG_AGGRESSIVE</code> because its <code>ColorJitter</code> transform rejects four-channel images.</p>
-<p>To disable the augmentation stack, including the default horizontal flip, pass an empty dict:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-19-1"><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a><span class="n">model</span><span class="o">.</span><span class="n">train</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"path/to/dataset"</span><span class="p">,</span> <span class="n">aug_config</span><span class="o">=</span><span class="p">{})</span>
+<p>Passing <code>aug_config={}</code> skips the default augmentation preset and horizontal flip. The torchvision resize pipeline can still apply a random crop when <code>scale_jitter=True</code> (the default). To disable the preset, flip and crop together, set both options.</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-19-1"><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a><span class="n">model</span><span class="o">.</span><span class="n">train</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"path/to/dataset"</span><span class="p">,</span> <span class="n">aug_config</span><span class="o">=</span><span class="p">{},</span> <span class="n">scale_jitter</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 </span></code></pre></div>
-<p>The training resize pipeline can still randomly crop images because <code>scale_jitter</code> defaults to <code>True</code>. To remove the resize → crop → resize branch, pass <code>scale_jitter=False</code>:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-20-1"><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a><span class="c1"># Keep the default augmentation stack and remove the random crop from resizing</span>
-</span><span id="__span-20-2"><a id="__codelineno-20-2" name="__codelineno-20-2" href="#__codelineno-20-2"></a><span class="n">model</span><span class="o">.</span><span class="n">train</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"path/to/dataset"</span><span class="p">,</span> <span class="n">scale_jitter</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<p>To remove only the random crop and keep the default transforms, set <code>scale_jitter=False</code> on its own.</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-20-1"><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a><span class="n">model</span><span class="o">.</span><span class="n">train</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"path/to/dataset"</span><span class="p">,</span> <span class="n">scale_jitter</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 </span></code></pre></div>
 <p>Geometric transforms in <code>aug_config</code> can still clip boxes near image borders.</p>
 <hr />
@@ -4838,7 +4837,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>These also keep the existing PyTorch update:</p>
 <ul>
 <li>Segmentation, keypoints and CUDA graphs.</li>
-<li><a href="#full-step-cuda-graph"><code>full_step_cuda_graph</code></a> (it fuses clipping, AdamW and EMA inside its own captured step).</li>
+<li><a href="#full-step-cuda-graph"><code>full_step_cuda_graph=True</code></a> when it passes the capture checks at optimizer selection: RF-DETR then chooses native AdamW, and the captured step handles clipping, AdamW and EMA. If those checks fail, for example because multi-scale training is enabled, an otherwise eligible compiled run can still use the combined Triton update.</li>
 <li>Distributed strategies and custom optimizers.</li>
 <li>AdamW options the kernel does not implement (<code>amsgrad</code>, <code>maximize</code>, <code>capturable</code>, <code>differentiable</code>).</li>
 <li>Other precisions and non-Linux platforms.</li>
@@ -4918,7 +4917,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>Requirements:</p>
 <ul>
 <li>Use a Linux NVIDIA GPU with compute capability 7.0 or higher, CUDA-enabled PyTorch and Triton.</li>
-<li>Capture needs a square input: use an integer <code>resolution</code> with the default <code>square_resize_div_64=True</code>; a <code>(height, width)</code> resolution or <code>square_resize_div_64=False</code> keeps the run on the ordinary path.</li>
+<li>Capture needs a square input: use an integer <code>resolution</code>, or a square pair such as <code>(512, 512)</code>, which RF-DETR converts to <code>512</code>, with the default <code>square_resize_div_64=True</code>; a non-square pair or <code>square_resize_div_64=False</code> keeps the run on the ordinary path.</li>
 <li>The input grid must match the native positional embedding table.</li>
 <li>Choose the built-in AdamW, a managed step or cosine LR schedule, and FP32 or native mixed precision.</li>
 <li>With EMA, choose the standard callback and update every optimizer step.</li>
@@ -4936,7 +4935,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li><code>pad_targets_to</code>.</li>
 </ul>
 <p>A crop or custom loader that supplies a different spatial grid, a gradient-accumulation schedule that raises accumulation, a criterion, matcher or optimizer hook registered after training starts, or targets that carry a <code>valid</code> padding mask switch the remainder of the fit to ordinary training before that batch is processed. The first batch for a new batch size or target capacity is an ordinary warm-up update. The next batch records and replays its graph.</p>
-<p>The target buffer grows for unusually crowded images and retains every annotation. Capture storage is released when the fit ends. A CUDA error during graph recording requires restarting the process. Non-finite matching costs are replaced as in ordinary training, but without the warning ordinary training logs.</p>
+<p>The target buffer grows for unusually crowded images and retains every annotation. Capture storage is released when the fit ends. A CUDA error during graph recording requires restarting the process. Each replay reads the current learning rate. Weight decay, betas and eps are copied once when capture is set up, and loss weights are read when a graph is recorded, so changing them later does not alter an existing graph. Non-finite matching costs are replaced as in ordinary training, but without the warning ordinary training logs.</p>
 <p>Keep <code>multi_scale=False</code> as in the example: it defaults to <code>"per-batch"</code>, which never captures. These also keep a run on the ordinary path:</p>
 <ul>
 <li><code>cuda_graphs=True</code></li>
@@ -5082,7 +5081,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 18:04:18 UTC">2026-12-22 18:04:18</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 23, 2026 10:01:17 UTC">2026-12-23 10:01:17</span>
   </span>
 
     
