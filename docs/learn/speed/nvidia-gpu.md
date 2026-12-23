@@ -12,7 +12,7 @@ The configuration with the lowest end-to-end latency for each size on four NVIDI
 
 <!-- COPIES: every number comes from the results of docs/cookbooks/measure-latency.ipynb (HARDWARE = "cuda", one run per GPU, provenance in docs/learn/speed/nvidia-gpu.md). -->
 
-> △ Requires the `rfdetr_plus` extension, under the Platform Model License (PML 1.0): commercial use is included when you deploy on Roboflow, and commercial self-hosting requires the Enterprise add-on. See [detection model licensing and installation](../inference/detection.md#pre-trained-checkpoints).
+> △ Requires the `rfdetr_plus` extension, under the [Roboflow Platform Model License (PML 1.0)](https://github.com/roboflow/rf-detr_plus/blob/main/LICENSE): commercial use is included when you deploy on Roboflow, and commercial self-hosting requires the Enterprise add-on. See [detection model licensing and installation](../inference/detection.md#pre-trained-checkpoints).
 
 === "NVIDIA T4"
 

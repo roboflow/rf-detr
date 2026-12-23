@@ -114,7 +114,7 @@ Each TFLite artifact normally has an inference metadata sidecar named `<artifact
 
     RF-DETR converts through `onnx2tf`'s SavedModel route, which renames every output: the `dets` / `labels` / `masks` / `keypoints` names visible in the `.onnx` file arrive as `StatefulPartitionedCall:0`, `StatefulPartitionedCall:1`, … in the `.tflite` file, and the signature def exposes them as `output_0`, `output_1`, … Only the *input* keeps a readable name (`serving_default_input:0`). Match outputs by rank and last dimension instead — boxes are the rank-3 tensor with last dim `4`, logits the other rank-3 tensor — and treat the name check as a best-effort first attempt.
 
-    The last dimension cannot separate the two on a three-class model: the logits have one slot per class plus one, so their last dim is also `4`, and the output order is not guaranteed. Read the mapping from the `outputs` field of the metadata sidecar, which `RFDETRInference` uses.
+    The last dimension cannot separate the two on a three-class model: the logits have one slot per class plus one, so their last dim is also `4`, and the output order is not guaranteed. `RFDETRInference` takes the mapping from the `outputs` field of the metadata sidecar, not from shapes. If the export could not write a sidecar, inspect the graph and supply the metadata through `metadata=`.
 
     Segmentation masks and keypoints are both rank-4, so neither the name nor the rank tells them apart. The TFLite `_run_inference` reference helper takes `rank4_output` to resolve this:
 

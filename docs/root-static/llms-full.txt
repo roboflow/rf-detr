@@ -32,7 +32,7 @@ For uv projects:
 uv add rfdetr
 ```
 
-The core package runs prediction. Training, export and logging need extras:
+Training, export and logging need extras:
 
 ```bash
 pip install "rfdetr[train,loggers]"   # model.train() and its loggers
@@ -337,7 +337,7 @@ RF-DETR supports COCO JSON and YOLO-format datasets. Roboflow datasets export di
 Yes. RF-DETR-N runs at 2.3 ms per frame on a T4 GPU (TensorRT FP16, batch 1), and RF-DETR-L at 6.8 ms — both well within real-time thresholds. ONNX and TFLite exports are available for edge deployment.
 
 **What is the difference between RF-DETR detection and segmentation models?**
-Detection models output bounding boxes. Segmentation models additionally output instance masks. Both share the same backbone and training API; segmentation adds a mask head and requires instance mask annotations: polygons in COCO JSON or YOLO format.
+Detection models output bounding boxes. Segmentation models additionally output instance masks. Both share the same backbone and training API; segmentation adds a mask head and requires instance mask annotations in COCO JSON or YOLO format.
 
 **Is RF-DETR open source, and can I use it commercially?**
 Yes. The rfdetr package (all training/inference code), Nano through Large detection, every segmentation size (Nano through 2XLarge) and Keypoint (Preview) are released under the Apache 2.0 license, so they're commercially usable out of the box: you can ship them in closed-source, commercial products, including self-hosted deployments, without paying a license fee or open-sourcing your code. RF-DETR Atto, Femto, Pico, XLarge and 2XLarge detection models ship in the rfdetr[plus] package under the Roboflow Platform Model License (PML 1.0), and RF-DETR NAS models use the same license: commercial use is included when you deploy on Roboflow, and commercial self-hosting requires the Enterprise add-on.
