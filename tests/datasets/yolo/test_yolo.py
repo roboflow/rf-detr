@@ -1301,6 +1301,14 @@ class TestExtractYoloClassNames:
         with pytest.raises(ValueError, match=expected_error):
             _extract_yolo_class_names(str(data_file))
 
+    def test_empty_class_names_list_raises(self, tmp_path: Path) -> None:
+        """An empty list cannot describe a dataset class space."""
+        data_file = tmp_path / "data.yaml"
+        data_file.write_text("names: []\n", encoding="utf-8")
+
+        with pytest.raises(ValueError, match=r"names.*data\.yaml.*at least one class"):
+            _extract_yolo_class_names(str(data_file))
+
     @pytest.fixture
     def aliased_class_data_file(self, tmp_path: Path) -> Path:
         """Write class keys whose shared YAML alias is normalized by earlier metadata.
@@ -1534,6 +1542,39 @@ class TestYoloClassNamesEntryPoints:
         )
 
         with pytest.raises(ValueError, match=r"Duplicate .*0.*names.*data\.yaml"):
+            RFDETR._load_classes(str(tmp_path))
+
+    @pytest.mark.parametrize(
+        "include_masks, include_keypoints",
+        [
+            pytest.param(False, False, id="detection"),
+            pytest.param(True, False, id="segmentation"),
+            pytest.param(False, True, id="pose"),
+        ],
+    )
+    def test_empty_class_names_list_rejected_by_dataset(
+        self, tmp_path: Path, include_masks: bool, include_keypoints: bool
+    ) -> None:
+        """Even a background-only split must declare at least one dataset class."""
+        _write_minimal_roboflow_yolo_dataset(tmp_path)
+        data_file = _write_yolo_names_data_file(tmp_path, [])
+        (tmp_path / "train" / "labels" / "sample.txt").write_text("", encoding="utf-8")
+
+        with pytest.raises(ValueError, match=r"names.*data\.yaml.*at least one class"):
+            YoloDetection(
+                str(tmp_path / "train" / "images"),
+                str(tmp_path / "train" / "labels"),
+                str(data_file),
+                include_masks=include_masks,
+                include_keypoints=include_keypoints,
+            )
+
+    def test_empty_class_names_list_rejected_by_facade(self, tmp_path: Path) -> None:
+        """Class discovery must not return a zero-class label space."""
+        _write_minimal_roboflow_yolo_dataset(tmp_path)
+        _write_yolo_names_data_file(tmp_path, [])
+
+        with pytest.raises(ValueError, match=r"names.*data\.yaml.*at least one class"):
             RFDETR._load_classes(str(tmp_path))
 
     @pytest.mark.parametrize("names", _VALID_NUMERIC_NAMES_CASES)
