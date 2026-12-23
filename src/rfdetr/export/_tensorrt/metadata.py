@@ -27,6 +27,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import stat
 import sys
 from pathlib import Path
@@ -54,8 +55,9 @@ METADATA_SCHEMA_VERSION: Final[int] = 1
 #: FP32 at the boundary and only the layers in between change precision.
 _IO_DTYPE: Final[str] = "float32"
 
-#: Largest file :func:`is_engine_description` reads. A description is a few kilobytes; a bigger file with the same name
-#: is not loaded into memory just to learn that it is not one.
+#: Largest file :func:`_read_json_object` reads whatever it holds. A description is a few kilobytes unless its ``notes``
+#: are long; a bigger file with the same name is not loaded into memory just to learn that it is not one, so it is read
+#: only when it begins as this exporter writes a description (:data:`_DESCRIPTION_START`).
 _MAX_DESCRIPTION_BYTES: Final[int] = 1 << 20
 
 #: Key of the marker every description :func:`build_engine_metadata` produces carries, and its one value. A file is
@@ -64,6 +66,29 @@ _MAX_DESCRIPTION_BYTES: Final[int] = 1 << 20
 #: Descriptions written by rfdetr 1.12 and 1.13 have no marker, so they are not replaced either.
 _PRODUCER_KEY: Final[str] = "producer"
 _PRODUCER: Final[str] = "rfdetr-tensorrt-export"
+
+#: How a description with the marker begins: :func:`build_engine_metadata` puts ``schema_version`` and the marker first,
+#: and :func:`write_engine_metadata` keeps that order.
+_DESCRIPTION_START: Final[re.Pattern[bytes]] = re.compile(
+    rf'\{{\s*"schema_version":\s*\d+,\s*"{_PRODUCER_KEY}":\s*"{_PRODUCER}"'.encode()
+)
+
+#: The keys of a description written by rfdetr 1.12 or 1.13, which has no marker. Other tools version their JSON too, so
+#: a file without the marker counts as a description only with exactly these keys.
+_UNMARKED_DESCRIPTION_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        "schema_version",
+        "rfdetr_version",
+        "variant",
+        "backbone_only",
+        "engine",
+        "input",
+        "outputs",
+        "batch",
+        "build",
+        "notes",
+    }
+)
 
 
 def sidecar_path(engine_path: str | os.PathLike[str]) -> Path:
@@ -86,15 +111,17 @@ def _read_json_object(path: str | os.PathLike[str]) -> dict[str, Any] | None:
     """Read *path* as a JSON object, answering ``None`` rather than raising whatever sits there.
 
     The checks that call this run on an export, one of them after a build that can take minutes, so nothing at *path*
-    may crash or block them: only a regular file of at most 1 MiB is opened, which also keeps a named pipe from blocking
-    the read.
+    may crash or block them: only a regular file is opened, which keeps a named pipe from blocking the read, and a file
+    over 1 MiB is read whole only if it begins like a description with the marker. That one has to be read, since an
+    export writes ``notes`` of any size and must recognize the result.
 
     Args:
         path: The file to read.
 
     Returns:
-        The parsed object, or ``None`` for a file that cannot be read, is not a regular file, is larger than 1 MiB, is
-        not UTF-8 JSON, holds JSON nested too deeply to parse, or holds JSON that is not an object.
+        The parsed object, or ``None`` for a file that cannot be read, is not a regular file, is larger than 1 MiB
+        without beginning like a description with the marker, is not UTF-8 JSON, holds JSON nested too deeply to parse,
+        or holds JSON that is not an object.
 
     Examples:
         >>> import tempfile
@@ -106,14 +133,14 @@ def _read_json_object(path: str | os.PathLike[str]) -> dict[str, Any] | None:
         ({'schema_version': 1}, None, None)
     """
     try:
-        status = os.stat(path)
-        if not stat.S_ISREG(status.st_mode) or status.st_size > _MAX_DESCRIPTION_BYTES:
+        if not stat.S_ISREG(os.stat(path).st_mode):
             return None
         with open(path, "rb") as stream:
-            # Bounded again: the file may have grown since the ``stat``.
             content = stream.read(_MAX_DESCRIPTION_BYTES + 1)
-        if len(content) > _MAX_DESCRIPTION_BYTES:
-            return None
+            if len(content) > _MAX_DESCRIPTION_BYTES:
+                if not _DESCRIPTION_START.match(content):
+                    return None
+                content += stream.read()
         document = json.loads(content.decode("utf-8"))
     # ``UnicodeDecodeError`` is a ``ValueError``; ``RecursionError`` is what ``json`` raises on deeply nested arrays.
     except (OSError, ValueError, RecursionError):
@@ -122,32 +149,35 @@ def _read_json_object(path: str | os.PathLike[str]) -> dict[str, Any] | None:
 
 
 def is_engine_description(path: str | os.PathLike[str]) -> bool:
-    """Whether *path* looks like an engine description: a file holding a JSON object with ``schema_version``.
+    """Whether *path* looks like an engine description, with the ``producer`` marker or from before it.
 
     Used before a warning or an error claims that a ``.json`` beside an engine describes an earlier engine, so a
-    directory or an unrelated JSON file with the same name is never mistaken for one.
+    directory or an unrelated JSON file with the same name is never mistaken for one. Other tools version their JSON
+    too, so ``schema_version`` alone does not count: a file without the marker needs exactly the keys rfdetr 1.12 and
+    1.13 wrote.
 
     It runs after a build that can take minutes, on a default export too, so whatever sits at *path* is answered rather
-    than raised: only a regular file of at most 1 MiB is opened, which also keeps a named pipe from blocking the export.
+    than raised (see :func:`_read_json_object`).
 
     Args:
         path: The file to look at.
 
     Returns:
-        ``True`` for a description, ``False`` for anything else: a file that cannot be read, is not a regular file, is
-        larger than 1 MiB, or holds JSON nested too deeply to parse.
+        ``True`` for a description, ``False`` for anything else.
 
     Examples:
         >>> import tempfile
         >>> with tempfile.TemporaryDirectory() as folder:
         ...     description, other = Path(folder, "a.json"), Path(folder, "b.json")
-        ...     _ = description.write_text('{"schema_version": 1}')
-        ...     _ = other.write_text('{"name": "not ours"}')
+        ...     _ = description.write_text('{"schema_version": 1, "producer": "rfdetr-tensorrt-export"}')
+        ...     _ = other.write_text('{"schema_version": 1, "services": ["detector"]}')
         ...     is_engine_description(description), is_engine_description(other), is_engine_description(folder)
         (True, False, False)
     """
     document = _read_json_object(path)
-    return document is not None and "schema_version" in document
+    return document is not None and (
+        document.get(_PRODUCER_KEY) == _PRODUCER or document.keys() == _UNMARKED_DESCRIPTION_KEYS
+    )
 
 
 def is_rfdetr_description(path: str | os.PathLike[str]) -> bool:
@@ -156,8 +186,8 @@ def is_rfdetr_description(path: str | os.PathLike[str]) -> bool:
     Stricter than :func:`is_engine_description`, which only has to keep a warning from naming a file that is not a
     description: here the answer decides whether a file is overwritten, and ``.json`` is a generic extension, so no set
     of plain keys proves ownership. A file passes only when it holds a JSON object whose ``"producer"`` is
-    ``"rfdetr-tensorrt-export"``, the marker every description this exporter writes carries. A description written by
-    rfdetr 1.12 or 1.13 has no marker and does not pass.
+    ``"rfdetr-tensorrt-export"``, the marker every description this exporter writes carries; one over 1 MiB must also
+    begin as the export wrote it. A description written by rfdetr 1.12 or 1.13 has no marker and does not pass.
 
     Args:
         path: The file to look at.

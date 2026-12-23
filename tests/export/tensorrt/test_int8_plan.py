@@ -851,6 +851,15 @@ class TestPlanInt8:
             quantize.plan_int8(model)
         assert "output projection" in str(exc_info.value)
 
+    @pytest.mark.parametrize("cause", ["second reader", "unnamed projection"])
+    def test_fusable_attention_with_unidentified_output_projection_is_refused(self, cause: str) -> None:
+        """A block that fits INT8 attention is refused when its output projection, which must join it, is unknown."""
+        model = _attention_and_mlp(BACKBONE, sequence=8, head_size=16, second_reader=cause == "second reader")
+        if cause == "unnamed projection":
+            next(node for node in model.graph.node if node.name.endswith("o/MatMul")).name = ""
+        with pytest.raises(ValueError, match="output projection .* could not be identified"):
+            quantize.plan_int8(model)
+
     def test_fusable_attention_with_a_projection_outside_the_regions_stays_float(self) -> None:
         """A fusable attention with its output projection outside the regions stays float whole."""
         model = _attention_and_mlp(BACKBONE, sequence=8, head_size=16)

@@ -45,6 +45,7 @@ from numpy.typing import NDArray
 from rfdetr.export._naming import resolve_export_stem
 from rfdetr.export._onnx.exporter import OnnxConfig, OnnxExporter
 from rfdetr.export._runtime.calibration_checks import calibration_array_problem, check_calibration_data
+from rfdetr.export._runtime.metadata import _sidecar_path
 from rfdetr.export._tensorrt._fp16 import _IS_FP16_CASTER_AVAILABLE
 from rfdetr.export._tensorrt._fp16 import (
     Fp16CastUnsupportedError as Fp16CastUnsupportedError,
@@ -313,6 +314,31 @@ def _is_same_file(first: str, second: str) -> bool:
         first_probe.parent.mkdir(parents=True, exist_ok=True)
         first_probe.touch(exist_ok=False)
         return (Path(probe) / second_tail).exists()
+
+
+def _files_of_export(onnx_path: str, engine_path: str, *, description: bool) -> tuple[str, ...]:
+    """List the files that belong to one export, none of which can hold its timing cache.
+
+    Besides the model, the engine and the engine's description, these are the inference metadata files
+    ``<artifact>.rfdetr.json`` of both artifacts. They are listed whatever the settings: an export writes the engine's,
+    or deletes both when it has no inference metadata to write, and ``RFDETRInference`` reads what is there as the
+    metadata of the artifact beside it.
+
+    Args:
+        onnx_path: The ONNX file the engine is built from.
+        engine_path: The engine's path.
+        description: Whether the export writes the engine's ``.json`` description.
+
+    Returns:
+        The paths, whether or not the files exist.
+
+    Examples:
+        >>> [Path(path).name for path in _files_of_export("m.onnx", "m_fp16.trt", description=True)]
+        ['m.onnx', 'm_fp16.trt', 'm.onnx.rfdetr.json', 'm_fp16.trt.rfdetr.json', 'm_fp16.json']
+    """
+    inference_metadata = (os.fspath(_sidecar_path(Path(artifact))) for artifact in (onnx_path, engine_path))
+    descriptions = (os.fspath(sidecar_path(engine_path)),) if description else ()
+    return (onnx_path, engine_path, *inference_metadata, *descriptions)
 
 
 @dataclass(frozen=True, slots=True)
@@ -786,10 +812,9 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
             )
             fp16, _, _ = self._resolve_precision()
             engine_path = self._engine_path(onnx_output, fp16_used=fp16, output_name=output_name)
-            artifacts: tuple[str, ...] = (onnx_output, engine_path)
-            if self.config.metadata:
-                artifacts = (*artifacts, os.fspath(sidecar_path(engine_path)))
-            self._prepare_timing_cache(artifacts=artifacts)
+            self._prepare_timing_cache(
+                artifacts=_files_of_export(onnx_output, engine_path, description=self.config.metadata)
+            )
         onnx_path = onnx_exporter(graph)
         # A backbone-only export already carries the "-backbone" marker in the ONNX stem; reuse that stem so a
         # custom output_name does not silently produce an engine indistinguishable from a full-model one.
@@ -944,11 +969,11 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
             ValueError: If the graph's batch axis disagrees with ``dynamic_batch``: a dynamic batch axis without
                 ``dynamic_batch`` (the engine would accept batch 1 only), or ``dynamic_batch`` on a graph that has
                 none; or if ``hardware_compatibility`` names a level the installed TensorRT does not have; or if
-                ``timing_cache`` names a directory or another non-regular file, or the same file as *onnx_path* or
-                the engine being written. For ``quantization="int8"``, also if the graph is already quantized or FP16,
-                has a dynamic batch axis, an input that is not a static image or is also an initializer, cannot be
-                lifted to opset 19, has no backbone or decoder layer to quantize, or holds attention INT8 cannot be
-                placed around; or if the
+                ``timing_cache`` names a directory or another non-regular file, or the same file as *onnx_path*,
+                the engine being written or the ``.rfdetr.json`` inference metadata of either. For
+                ``quantization="int8"``, also if the graph is already quantized or FP16, has a dynamic batch axis, an
+                input that is not a static image or is also an initializer, cannot be lifted to opset 19, has no
+                backbone or decoder layer to quantize, or holds attention INT8 cannot be placed around; or if the
                 calibration data is missing, unusable, holds a NaN or infinite value, or gives a range that does not
                 fit FP16.
             NotImplementedError: If ``quantization="int8"`` is asked of a graph whose outputs are not a detection,
@@ -1024,12 +1049,11 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
             )
 
         engine_path = self._engine_path(onnx_path, fp16_used=fp16, output_name=output_name)
-        # Only once the engine's final name is known, so a cache that is the ONNX model, the engine itself or, with a
-        # description, the engine's ``.json`` is refused before anything, the lock file included, is created.
-        artifacts = (
-            (onnx_path, engine_path, os.fspath(sidecar_path(engine_path))) if digest else (onnx_path, engine_path)
+        # Only once the engine's final name is known, so a cache that is one of the export's own files is refused before
+        # anything, the lock file included, is created.
+        timing_cache = self._prepare_timing_cache(
+            artifacts=_files_of_export(onnx_path, engine_path, description=digest)
         )
-        timing_cache = self._prepare_timing_cache(artifacts=artifacts)
         serialized = self._compile(
             onnx_path, engine_path, fp16=fp16, strategy=strategy, trt_version=trt_version, timing_cache=timing_cache
         )
@@ -1419,10 +1443,9 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
         read-merge-write. Error messages keep naming the path as it was configured.
 
         Args:
-            artifacts: Files the build reads or writes besides the cache (the ONNX model, the engine and, when a
-                description is written, the engine's ``.json``). A cache that is one of them would overwrite it, or be
-                overwritten by it, so it is refused before anything is created.
-                A ``calibration_data`` path is always compared too.
+            artifacts: The export's files besides the cache (:func:`_files_of_export`). A cache that is one of them
+                would overwrite it, or be overwritten by it, so it is refused before anything is created. A
+                ``calibration_data`` path is always compared too.
 
         Returns:
             The resolved cache path the build loads, saves and locks, or ``None`` when no cache is configured.
@@ -1459,8 +1482,8 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
         clash = next((artifact for artifact in artifacts if _is_same_file(resolved, artifact)), None)
         if clash is not None:
             raise ValueError(
-                f"trt_timing_cache {path!r} is the same file as {clash!r}, which this build also reads or writes. Pass "
-                "a separate file for the timing cache."
+                f"trt_timing_cache {path!r} is the same file as {clash!r}, which the export uses for something else. "
+                "Pass a separate file for the timing cache."
             )
         try:
             os.makedirs(os.path.dirname(resolved), exist_ok=True)

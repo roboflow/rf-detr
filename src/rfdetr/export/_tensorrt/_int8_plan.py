@@ -761,7 +761,10 @@ def _refuse_mixed_precision_attention(
 
 
 def plan_int8(model: Any) -> Int8Plan:
-    """Decide which nodes of an FP32 RF-DETR graph get INT8 Q/DQ (see the module docstring for the rules).
+    """Decide which nodes of an FP32 RF-DETR graph get INT8 Q/DQ.
+
+    The placement rules, and the measurements behind them, are in the docstring of
+    :mod:`rfdetr.export._tensorrt.quantize`.
 
     Args:
         model: The FP32 ``ModelProto`` the engine is built from.
@@ -770,7 +773,7 @@ def plan_int8(model: Any) -> Int8Plan:
         The plan, in graph order.
 
     Raises:
-        ValueError: If the graph has nothing to quantize, which means it is not an RF-DETR model export; if an FP16
+        ValueError: If the graph has nothing to quantize, which means it is not an RF-DETR model export; if an
             attention block's output projection cannot be identified; if an attention block would mix INT8 and FP16
             with the layers feeding its q, k and v (see :func:`_refuse_mixed_precision_attention`); or if a top-level
             ``Softmax`` feeds a multiply of two activations without being a recognised attention block.
@@ -799,18 +802,19 @@ def plan_int8(model: Any) -> Int8Plan:
     while True:
         fused_blocks = []
         for block in pending:
+            if block.output_projection is None:
+                # An output projection must share its attention's precision, which an unknown one cannot be given.
+                # TensorRT 11 can compute an FP16 attention with an INT8 output projection incorrectly.
+                raise ValueError(
+                    f"Cannot place INT8 safely: the output projection of the attention at {block.scores.name!r} "
+                    "could not be identified. INT8 TensorRT export applies to RF-DETR model exports only (detection, "
+                    "segmentation or keypoint)."
+                )
             in_region = block.scores.name.startswith(_INT8_ATTENTION_REGION)
             unnamed = {block.scores.name, block.context.name} & duplicated
             if block.int8 and in_region and not unnamed and (block.projections | block.reaching) <= weighted:
                 fused_blocks.append(block)
                 continue
-            if block.output_projection is None:
-                # TensorRT 11 can compute an FP16 attention with an INT8 output projection incorrectly.
-                raise ValueError(
-                    f"Cannot place INT8 safely: the output projection of the FP16 attention at {block.scores.name!r} "
-                    "could not be identified. INT8 TensorRT export applies to RF-DETR model exports only (detection, "
-                    "segmentation or keypoint)."
-                )
             weighted -= block.projections
             float_blocks.append(block)
         if len(fused_blocks) == len(pending):
