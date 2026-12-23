@@ -1771,7 +1771,7 @@ def _bias_of(model: Any, add: str) -> np.ndarray:
 @pytest.mark.integration
 @pytest.mark.e2e_onnx
 class TestBiasCorrectionInInt8Source:
-    """A detector's INT8 graph carries the corrected biases; a segmentation or keypoint model's keeps its own."""
+    """The INT8 graph of every task carries smoothed backbone norms and corrected backbone MLP biases."""
 
     def test_detector_bias_loses_the_measured_shift(self, tmp_path: Path) -> None:
         """A detector's INT8 graph carries the bias minus the measured shift, in FP16."""
@@ -1790,23 +1790,34 @@ class TestBiasCorrectionInInt8Source:
         np.testing.assert_array_equal(_bias_of(quantized, MLP_ADD2), expected)
 
     @pytest.mark.parametrize(
-        ("outputs", "smoothed"), [(("dets", "labels"), True), (("dets", "labels", "masks"), False)]
+        "outputs", [("dets", "labels"), ("dets", "labels", "masks"), ("dets", "labels", "keypoints")]
     )
-    def test_only_a_detector_norm_reads_a_smoothed_scale(
-        self, tmp_path: Path, outputs: tuple[str, ...], smoothed: bool
+    def test_the_backbone_norm_of_every_task_reads_a_smoothed_scale(
+        self, tmp_path: Path, outputs: tuple[str, ...]
     ) -> None:
-        """Only a detection model's norm is smoothed; segmentation keeps its own scale."""
+        """The backbone norm of a detection, segmentation or keypoint model is smoothed."""
         quantized, _, _ = _int8_source(tmp_path, outputs=outputs, norm=True)
         norm = next(node for node in quantized.graph.node if node.op_type == "LayerNormalization")
-        assert (norm.input[1] != "gamma") == smoothed
+        assert norm.input[1] != "gamma"
+
+    @pytest.mark.parametrize(
+        "outputs", [("dets", "labels"), ("dets", "labels", "masks"), ("dets", "labels", "keypoints")]
+    )
+    def test_the_backbone_mlp_bias_of_every_task_is_corrected(self, tmp_path: Path, outputs: tuple[str, ...]) -> None:
+        """The second backbone MLP bias of a detection, segmentation or keypoint model is moved by the INT8 shift."""
+        import onnx
+
+        quantized, path, _ = _int8_source(tmp_path, outputs=outputs)
+        original = _bias_of(onnx.load(path), MLP_ADD2).astype(np.float16)
+        assert not np.array_equal(_bias_of(quantized, MLP_ADD2), original)
 
     @pytest.mark.parametrize(
         ("outputs", "norm", "verbose"),
         [
             pytest.param(("dets", "labels"), True, [True, False, False], id="detection"),
             pytest.param(("dets", "labels"), False, [True, True, False], id="detection-without-a-norm"),
-            pytest.param(("dets", "labels", "masks"), True, [True], id="segmentation"),
-            pytest.param(("dets", "labels", "keypoints"), True, [True], id="keypoints"),
+            pytest.param(("dets", "labels", "masks"), True, [True, False, False], id="segmentation"),
+            pytest.param(("dets", "labels", "keypoints"), True, [True, False, False], id="keypoints"),
         ],
     )
     def test_only_the_first_pass_reports_the_calibration_images(
@@ -1819,25 +1830,13 @@ class TestBiasCorrectionInInt8Source:
     ) -> None:
         """Only the first pass that reads the calibration images logs their per-sample range warnings.
 
-        A detection export reads the images three times, so each warning about an unnormalized sample would otherwise be
-        logged three times; a model whose images are read once keeps its warnings. With no norm to smooth, the smoothing
-        pass reads no image, so the calibration pass is the first to read them and keeps the warnings.
+        An export reads the images three times, so each warning about an unnormalized sample would otherwise be logged
+        three times. With no norm to smooth, the smoothing pass reads no image, so the calibration pass is the first to
+        read them and keeps the warnings.
         """
         reads = mocker.patch.object(calibration, "calibration_batches", wraps=calibration.calibration_batches)
         _int8_source(tmp_path, outputs=outputs, norm=norm)
         assert [call.kwargs.get("verbose", True) for call in reads.call_args_list] == verbose
-
-    @pytest.mark.parametrize(
-        ("outputs", "passes"),
-        [(("dets", "labels"), 3), (("dets", "labels", "masks"), 1), (("dets", "labels", "keypoints"), 1)],
-    )
-    def test_a_detector_reads_the_calibration_images_once_per_step(
-        self, mocker: MockerFixture, tmp_path: Path, outputs: tuple[str, ...], passes: int
-    ) -> None:
-        """A detector reads the calibration images three times, other models once."""
-        reads = mocker.patch.object(calibration, "calibration_batches", wraps=calibration.calibration_batches)
-        _int8_source(tmp_path, outputs=outputs, norm=True)
-        assert reads.call_count == passes
 
     @pytest.mark.parametrize(("index", "constant"), [(1, "gamma"), (2, "beta")])
     def test_the_fp16_norm_carries_the_scales_the_ranges_were_calibrated_with(
@@ -1910,12 +1909,3 @@ class TestBiasCorrectionInInt8Source:
         quantize._smooth_norms(model, quantize.measure_smoothing_scales(str(path), model, plan, batches))
         smoothed = quantize.calibrate_ranges(str(path), model, ["rows"], batches)["rows"]
         assert step == float(quantize._activation_step(smoothed))
-
-    @pytest.mark.parametrize("head", ["masks", "keypoints"])
-    def test_segmentation_and_keypoint_biases_are_kept(self, tmp_path: Path, head: str) -> None:
-        """Segmentation and keypoint models keep their original biases."""
-        import onnx
-
-        quantized, path, _ = _int8_source(tmp_path, outputs=("dets", "labels", head), seed=6)
-        original = _bias_of(onnx.load(path), MLP_ADD2).astype(np.float16)
-        np.testing.assert_array_equal(_bias_of(quantized, MLP_ADD2), original)

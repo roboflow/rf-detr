@@ -15,13 +15,13 @@ import hashlib
 import json
 import os
 import types
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
 import torch
+from pytest_mock import MockerFixture
 
 from rfdetr.export._tensorrt import exporter as tensorrt_export
 from rfdetr.export._tensorrt import inference as tensorrt_inference
@@ -572,9 +572,9 @@ class TestTensorRTEndToEnd:
             assert diff < 1e-4, f"TRTInference {name} differs from polygraphy on the same engine: {diff}"
 
     def test_public_prediction_waits_for_non_default_input_stream(
-        self, trt_dynamic_engine: tuple[torch.nn.Module, int, Path], monkeypatch: pytest.MonkeyPatch
+        self, trt_dynamic_engine: tuple[torch.nn.Module, int, Path], mocker: MockerFixture
     ) -> None:
-        """A stream-free TensorRT launch reads normalized input only after its torch stream finishes."""
+        """The engine is launched on the caller's stream, so it reads its input only after the work queued there."""
         from supervision import Detections
 
         from rfdetr import RFDETRInference
@@ -596,22 +596,7 @@ class TestTensorRTEndToEnd:
             model.predict(warm_image, threshold=0.0, include_source_image=False)
         release = torch.cuda.Stream(device="cuda:0")
         gate = torch.cuda.Event()
-        run_sync = tensorrt_inference._run_tensorrt_sync
-        engine_input_ready: list[bool] = []
-
-        def monitored_run(
-            self: tensorrt_inference._TensorRTSession, blob: Mapping[str, torch.Tensor]
-        ) -> dict[str, torch.Tensor]:
-            """Record whether input preparation finished before TensorRT executes.
-
-            Examples:
-                Requires a live CUDA TensorRT engine.
-                >>> monitored_run({})  # doctest: +SKIP
-            """
-            engine_input_ready.append(producer.query())
-            return run_sync(self, blob)
-
-        monkeypatch.setattr(tensorrt_inference, "_run_tensorrt_sync", monitored_run)
+        launch = mocker.spy(tensorrt_inference, "_launch_tensorrt")
         with torch.cuda.stream(release):
             torch.cuda._sleep(1_000_000_000)
             gate.record()
@@ -620,7 +605,7 @@ class TestTensorRTEndToEnd:
             assert not producer.query(), "The producer stream must still be waiting before prediction."
             actual = model.predict(image, threshold=0.0, include_source_image=False)
 
-        assert engine_input_ready == [True]
+        assert [call.args[1] for call in launch.call_args_list] == [producer.cuda_stream]
 
         assert isinstance(actual, Detections)
         assert actual.confidence is not None and actual.class_id is not None

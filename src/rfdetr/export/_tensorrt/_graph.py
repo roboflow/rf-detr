@@ -5,8 +5,8 @@
 # ------------------------------------------------------------------------
 """Graph helpers shared by the TensorRT engine builder, FP16 cast and INT8 quantizer.
 
-The FP16 cast (:mod:`rfdetr.export._tensorrt._fp16`) and the INT8 modules (``quantize``, ``_int8_plan``) import from
-here, and this module imports none of them, so they never need each other's privates for these helpers.
+The FP16 cast (:mod:`rfdetr.export._tensorrt._fp16`) and the INT8 modules (``quantize``, ``_int8_plan``, ``fuse``)
+import from here, and this module imports none of them, so they never need each other's privates for these helpers.
 """
 
 from __future__ import annotations

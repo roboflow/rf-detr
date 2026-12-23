@@ -23,6 +23,12 @@ from rfdetr.utilities.tensors import NestedTensor, _bilinear_grid_sample
 # resized to full image resolution (e.g. K=300 at 1080p would otherwise allocate gigabytes).
 _MASK_CHUNK = 32
 
+#: Masks per image that a CUDA prediction resizes before it knows how many pass the threshold. At a threshold of 0.5 a
+#: COCO val2017 image keeps 4 on average.
+_LEADING_MASKS = 8
+#: Pixels those masks may have together (128 MiB in float32), so that a large image with few detections resizes fewer.
+_LEADING_MASK_PIXELS = 2**25
+
 
 class _EvalMaskGeometry(NamedTuple):
     """Keep content bounds and the optional native output grid tied to the input canvas."""
@@ -30,6 +36,56 @@ class _EvalMaskGeometry(NamedTuple):
     canvas_size: tuple[int, int]
     content_sizes: list[tuple[int, int]]
     native_grid: tuple[int, int] | None
+
+
+def _upsample_masks(masks: torch.Tensor, height: int, width: int) -> torch.Tensor:
+    """Resize mask logits to an image's size, a chunk at a time, and threshold them at 0.
+
+    Args:
+        masks: Mask logits with shape ``(K, Hm, Wm)``.
+        height: Image height.
+        width: Image width.
+
+    Returns:
+        Boolean masks with shape ``(K, 1, height, width)``.
+
+    Examples:
+        >>> _upsample_masks(torch.tensor([[[1.0, -1.0]]]), 1, 4).tolist()
+        [[[[True, True, False, False]]]]
+    """
+    if masks.shape[0] == 0:
+        return masks.new_empty((0, 1, height, width), dtype=torch.bool)
+    # The list-plus-cat path keeps every bool chunk live and then copies all of them again into the
+    # concatenated result. Preallocation avoids that duplicate output allocation for CPU and larger
+    # CUDA selections. For CUDA selections of at most four chunks, the old path's partial-output peak
+    # is lower than the flat full-output allocation; keep it there to avoid the known low-K regression.
+    # Backends without a verified `out=` implementation use the established path until CI covers it.
+    use_preallocated = masks.device.type in {"cpu", "cuda"} and not (
+        masks.device.type == "cuda" and masks.shape[0] <= 4 * _MASK_CHUNK
+    )
+    if not use_preallocated:
+        chunks = [
+            F.interpolate(
+                masks[start : start + _MASK_CHUNK].unsqueeze(1),
+                size=(height, width),
+                mode="bilinear",
+                align_corners=False,
+            )
+            > 0.0
+            for start in range(0, masks.shape[0], _MASK_CHUNK)
+        ]
+        return torch.cat(chunks, dim=0)
+    resized = masks.new_empty((masks.shape[0], 1, height, width), dtype=torch.bool)
+    for start in range(0, masks.shape[0], _MASK_CHUNK):
+        interpolated = F.interpolate(
+            masks[start : start + _MASK_CHUNK].unsqueeze(1),
+            size=(height, width),
+            mode="bilinear",
+            align_corners=False,
+        )
+        torch.gt(interpolated, 0.0, out=resized[start : start + _MASK_CHUNK])
+        del interpolated
+    return resized
 
 
 class PostProcess(nn.Module):
@@ -80,7 +136,8 @@ class PostProcess(nn.Module):
             each row comes from (one query can give several rows, one per class). Segmentation outputs also contain
             ``masks``. Keypoint outputs also contain ``keypoints`` and ``keypoint_precision_cholesky``. With
             ``score_threshold`` set, segmentation dictionaries, and box-only dictionaries computed on the CPU, hold
-            only the detections above it — fewer rows, never different ones.
+            only the detections above it — fewer rows, never different ones. Those of a segmentation model on CUDA
+            hold their masks on the device and every other tensor on the CPU.
         """
         out_logits, out_bbox = outputs["pred_logits"], outputs["pred_boxes"]
         out_masks = outputs.get("pred_masks")
@@ -96,9 +153,15 @@ class PostProcess(nn.Module):
             return self._postprocess_boxes_above_threshold(out_logits, out_bbox, target_sizes, score_threshold)
 
         scores, labels, topk_boxes = self._select_topk(out_logits)
-        boxes = self._gather_and_scale_boxes(out_bbox, topk_boxes, target_sizes)
+        # The sizes may be on the host, which saves the mask path from waiting for the device to read them.
+        device_sizes = target_sizes.to(out_bbox.device, non_blocking=out_bbox.is_cuda)
+        boxes = self._gather_and_scale_boxes(out_bbox, topk_boxes, device_sizes)
 
         if out_masks is not None:
+            if score_threshold is not None and out_masks.is_cuda and self.upsample_masks_to_image_size:
+                return self._postprocess_cuda_masks_above_threshold(
+                    out_masks, scores, labels, boxes, topk_boxes, target_sizes, score_threshold
+                )
             return self._postprocess_masks(
                 out_masks,
                 scores,
@@ -110,7 +173,7 @@ class PostProcess(nn.Module):
                 score_threshold=score_threshold,
             )
         if out_keypoints is not None:
-            return self._postprocess_keypoints(out_keypoints, scores, labels, boxes, topk_boxes, target_sizes)
+            return self._postprocess_keypoints(out_keypoints, scores, labels, boxes, topk_boxes, device_sizes)
         return self._postprocess_boxes(scores, labels, boxes, topk_boxes)
 
     @torch.no_grad()
@@ -351,17 +414,7 @@ class PostProcess(nn.Module):
                 results.append(res_i)
                 continue
             h, w = target_sizes_list[i]
-            # The list-plus-cat path keeps every bool chunk live and then copies all of them again into the
-            # concatenated result. Preallocation avoids that duplicate output allocation for CPU and larger
-            # CUDA selections. For CUDA selections of at most four chunks, the old path's partial-output peak
-            # is lower than the flat full-output allocation; keep it there to avoid the known low-K regression.
-            # Backends without a verified `out=` implementation use the established path until CI covers it.
-            use_preallocated = masks_i.device.type in {"cpu", "cuda"} and not (
-                masks_i.device.type == "cuda" and masks_i.shape[0] <= 4 * _MASK_CHUNK
-            )
-            if masks_i.shape[0] == 0:
-                masks_i = masks_i.new_empty((0, 1, int(h), int(w)), dtype=torch.bool)
-            elif content_scale is not None:
+            if content_scale is not None and masks_i.shape[0]:
                 # Use exact image extents before thresholding, and clamp to retained cells so padding cannot bleed in.
                 grid_dtype = torch.float64 if masks_i.dtype == torch.float64 else torch.float32
                 grid_y = (torch.arange(h, device=masks_i.device, dtype=grid_dtype) + 0.5) * (
@@ -378,32 +431,73 @@ class PostProcess(nn.Module):
                     sampled = _bilinear_grid_sample(chunk, grid, padding_mode="border")
                     masks_resized[start : start + _MASK_CHUNK, 0] = sampled[0] > 0
                 masks_i = masks_resized
-            elif not use_preallocated:
-                chunks = [
-                    F.interpolate(
-                        masks_i[start : start + _MASK_CHUNK].unsqueeze(1),
-                        size=(int(h), int(w)),
-                        mode="bilinear",
-                        align_corners=False,
-                    )
-                    > 0.0
-                    for start in range(0, masks_i.shape[0], _MASK_CHUNK)
-                ]
-                masks_i = torch.cat(chunks, dim=0)
             else:
-                masks_resized = masks_i.new_empty((masks_i.shape[0], 1, int(h), int(w)), dtype=torch.bool)
-                for start in range(0, masks_i.shape[0], _MASK_CHUNK):
-                    interpolated = F.interpolate(
-                        masks_i[start : start + _MASK_CHUNK].unsqueeze(1),
-                        size=(int(h), int(w)),
-                        mode="bilinear",
-                        align_corners=False,
-                    )
-                    torch.gt(interpolated, 0.0, out=masks_resized[start : start + _MASK_CHUNK])
-                    del interpolated
-                masks_i = masks_resized  # [K,1,H,W] bool
+                masks_i = _upsample_masks(masks_i, int(h), int(w))
             res_i["masks"] = masks_i
             results.append(res_i)
+        return results
+
+    @staticmethod
+    def _postprocess_cuda_masks_above_threshold(
+        out_masks: torch.Tensor,
+        scores: torch.Tensor,
+        labels: torch.Tensor,
+        boxes: torch.Tensor,
+        topk_boxes: torch.Tensor,
+        target_sizes: torch.Tensor,
+        score_threshold: float,
+    ) -> list[dict[str, torch.Tensor]]:
+        """Return what :meth:`_postprocess_masks` returns with a threshold, with one wait for the device per batch.
+
+        The host has to wait to learn which rows pass the threshold. The rows are sorted by score, so the masks it will
+        most likely keep are resized before that wait, and the wait itself is the copy of all rows, which leaves the
+        caller nothing more to wait for but the masks.
+
+        Args:
+            out_masks: Raw mask logits with shape ``(B, Q, Hm, Wm)``.
+            scores: Selected object scores with shape ``(B, K)``, in descending order.
+            labels: Selected class labels with shape ``(B, K)``.
+            boxes: Selected absolute boxes with shape ``(B, K, 4)``.
+            topk_boxes: Selected query indices with shape ``(B, K)``.
+            target_sizes: Per-image ``(height, width)`` tensor. On another device than the CPU, reading it is a second
+                wait.
+            score_threshold: Rows scoring at or below it are dropped.
+
+        Returns:
+            One result dict per image. The masks are on the device, every other tensor is on the CPU.
+        """
+        sizes = target_sizes.tolist()
+        leading_masks = []
+        for masks_i, k_idx, (h, w) in zip(out_masks, topk_boxes, sizes):
+            num_leading = min(_LEADING_MASKS, _LEADING_MASK_PIXELS // max(1, int(h) * int(w)))
+            leading_masks.append(_upsample_masks(masks_i.index_select(0, k_idx[:num_leading]), int(h), int(w)))
+        # Wide enough for the scores and boxes to come back exactly; class ids and query indices stay below 2**24.
+        dtype = torch.promote_types(torch.promote_types(torch.float32, scores.dtype), boxes.dtype)
+        rows = torch.cat(
+            [boxes.to(dtype), torch.stack([scores.to(dtype), labels.to(dtype), topk_boxes.to(dtype)], dim=-1)], dim=-1
+        ).cpu()
+        results = []
+        for i, rows_i in enumerate(rows):
+            scores_i = rows_i[:, 4].to(scores.dtype)
+            kept = (scores_i > score_threshold).nonzero(as_tuple=True)[0]
+            rows_i, k_idx = rows_i[kept], rows_i[kept, 6].to(topk_boxes.dtype)
+            num_kept = len(kept)
+            # A NaN score sorts first and passes no threshold, so the kept rows need not be the leading ones.
+            if num_kept <= len(leading_masks[i]) and torch.equal(kept, torch.arange(num_kept)):
+                masks_i = leading_masks[i][:num_kept]
+            else:
+                h, w = sizes[i]
+                device_idx = k_idx.to(out_masks.device, non_blocking=out_masks.is_cuda)
+                masks_i = _upsample_masks(out_masks[i].index_select(0, device_idx), int(h), int(w))
+            results.append(
+                {
+                    "scores": scores_i[kept],
+                    "labels": rows_i[:, 5].to(labels.dtype),
+                    "boxes": rows_i[:, :4].to(boxes.dtype),
+                    "query_indices": k_idx,
+                    "masks": masks_i,
+                }
+            )
         return results
 
     def _postprocess_keypoints(
@@ -534,7 +628,7 @@ class PostProcess(nn.Module):
 
         Returns:
             Updated object scores, keypoint outputs, and precision outputs. The
-            score tensor is cloned only when uncertainty fusion is applied.
+            input scores are returned as they are unless uncertainty fusion is applied.
 
         Raises:
             ValueError: If the padded keypoint dimension of ``keypoints_i`` is
@@ -546,104 +640,64 @@ class PostProcess(nn.Module):
                 f"keypoints_i padded slot dimension ({total_padded_keypoint_slots}) must equal "
                 f"num_keypoint_classes ({num_keypoint_classes}) * max_num_keypoints ({max_num_keypoints})."
             )
-        reshaped = keypoints_i.view(
+        # Each class is decoded for every row, and `torch.where` keeps the rows of that class. Selecting a class's rows
+        # with a boolean mask instead would make the host wait for the device once per selection, because the size of
+        # the result depends on the labels, while decoding a few hundred spare rows costs an accelerator nothing.
+        keypoints_by_class = keypoints_i.view(
             keypoints_i.shape[0], num_keypoint_classes, max_num_keypoints, keypoints_i.shape[-1]
         )
-        valid_class_mask = labels_i < num_keypoint_classes
-        if not valid_class_mask.any():
-            return scores_i, output_keypoints, output_keypoint_precision
-
-        valid_indices = valid_class_mask.nonzero(as_tuple=True)[0]
-        selected_labels = labels_i[valid_indices]
-        selected_keypoints = reshaped[valid_indices, selected_labels]
-        if self.trace_alpha > 0 and selected_keypoints.shape[-1] >= 7:
-            scores_i = self._apply_keypoint_trace_fusion(scores_i, valid_indices, selected_labels, selected_keypoints)
-
         img_h, img_w = target_size
-        has_precision = selected_keypoints.shape[-1] >= 7
-        # Iterate over the (small) set of keypoint classes rather than per detection.
-        # Avoids `num_select` GPU->CPU stream syncs from `.item()`; loop bound is
-        # `num_keypoint_classes` (typically 1-20) instead of `num_select` (up to 300).
-        # Read the static schema before checking a device mask: zero-keypoint classes
-        # need no work, and evaluating `class_mask.any()` would synchronize CUDA. A
-        # one-class schema also needs no per-class check: the global valid-class guard
-        # above guarantees the selected group is non-empty.
-        for class_idx in range(num_keypoint_classes):
-            num_active_keypoints = self.num_keypoints_per_class[class_idx]
+        has_precision = keypoints_i.shape[-1] >= 7
+        fuses_trace = self.trace_alpha > 0 and has_precision
+        # A class without keypoints keeps a log trace of 0.
+        log_mean_traces = keypoints_i.new_zeros(keypoints_i.shape[0])
+        for class_idx, num_active_keypoints in enumerate(self.num_keypoints_per_class):
             if num_active_keypoints <= 0:
                 continue
-
-            class_mask = selected_labels == class_idx
-            if num_keypoint_classes > 1 and not class_mask.any():
-                continue
-            out_idx = valid_indices[class_mask]
-            active_keypoints = selected_keypoints[class_mask, :num_active_keypoints]
-            output_keypoints[out_idx, :num_active_keypoints, 0] = active_keypoints[..., 0] * img_w
-            output_keypoints[out_idx, :num_active_keypoints, 1] = active_keypoints[..., 1] * img_h
-            output_keypoints[out_idx, :num_active_keypoints, 2] = active_keypoints[..., 2].sigmoid()
+            is_class = labels_i == class_idx
+            active_keypoints = keypoints_by_class[:, class_idx, :num_active_keypoints]
+            decoded = torch.stack(
+                [
+                    active_keypoints[..., 0] * img_w,
+                    active_keypoints[..., 1] * img_h,
+                    active_keypoints[..., 2].sigmoid(),
+                ],
+                dim=-1,
+            )
+            active_slots = output_keypoints[:, :num_active_keypoints]
+            active_slots.copy_(torch.where(is_class[:, None, None], decoded, active_slots))
             if has_precision:
-                output_keypoint_precision[out_idx, :num_active_keypoints] = active_keypoints[..., 4:7]
+                active_slots = output_keypoint_precision[:, :num_active_keypoints]
+                active_slots.copy_(torch.where(is_class[:, None, None], active_keypoints[..., 4:7], active_slots))
+            if fuses_trace:
+                # The helper promotes half inputs, and `torch.where` would promote its result with them.
+                class_traces = self._keypoint_log_mean_trace(active_keypoints).to(log_mean_traces.dtype)
+                log_mean_traces = torch.where(is_class, class_traces, log_mean_traces)
 
+        if fuses_trace:
+            fused_scores = self._fuse_scores_with_trace(scores_i, log_mean_traces)
+            scores_i = torch.where(labels_i < num_keypoint_classes, fused_scores, scores_i)
         return scores_i, output_keypoints, output_keypoint_precision
 
-    def _apply_keypoint_trace_fusion(
-        self,
-        scores_i: torch.Tensor,
-        valid_indices: torch.Tensor,
-        selected_labels: torch.Tensor,
-        selected_keypoints: torch.Tensor,
-    ) -> torch.Tensor:
+    def _fuse_scores_with_trace(self, scores_i: torch.Tensor, log_mean_traces: torch.Tensor) -> torch.Tensor:
         """Fuse object scores with keypoint localization uncertainty.
 
         Args:
-            scores_i: Object scores for one image before keypoint uncertainty
-                fusion.
-            valid_indices: Detection indices whose predicted class has a
-                keypoint schema slot.
-            selected_labels: Class labels corresponding to ``valid_indices``.
-            selected_keypoints: Class-selected keypoint predictions for those
-                detections.
+            scores_i: Object scores for one image before keypoint uncertainty fusion.
+            log_mean_traces: Log of each detection's findability-weighted mean expected squared localization error, as
+                implied by the predicted precision-Cholesky parameters.
 
         Returns:
-            A score tensor where valid keypoint detections are multiplied by
-            ``exp(-trace_alpha * log_mean_trace)`` and then normalized to
-            ``[0, 1)``. The trace is the findability-weighted mean expected
-            squared localization error implied by the predicted
-            precision-Cholesky parameters.
+            The scores multiplied by ``exp(-trace_alpha * log_mean_trace)`` and then normalized to ``[0, 1)``.
         """
-        num_keypoint_classes = len(self.num_keypoints_per_class)
-        log_mean_traces = selected_keypoints.new_zeros(selected_labels.shape[0])
-        # Iterate over the small set of classes rather than per detection — the
-        # per-detection loop required `.item()` on every iteration (GPU->CPU
-        # stream sync) and a final `torch.stack` over a Python list. Grouping by
-        # class lets us call `_keypoint_log_mean_trace` once on a batched tensor
-        # whose `num_active_keypoints` is constant within the class.
-        # As above, skip zero-keypoint classes from static schema metadata and avoid
-        # checking the only class of a one-class schema through a Python condition.
-        for class_idx in range(num_keypoint_classes):
-            num_active_keypoints = self.num_keypoints_per_class[class_idx]
-            if num_active_keypoints <= 0:
-                # Defaults to 0.0 from `new_zeros` above — matches the legacy
-                # per-detection branch that appended a 0 tensor.
-                continue
-
-            class_mask = selected_labels == class_idx
-            if num_keypoint_classes > 1 and not class_mask.any():
-                continue
-            active_keypoints = selected_keypoints[class_mask, :num_active_keypoints]
-            # The helper promotes half inputs; vector indexed assignment requires the destination dtype.
-            log_mean_traces[class_mask] = self._keypoint_log_mean_trace(active_keypoints).to(log_mean_traces.dtype)
-
-        scores_i = scores_i.clone()
-        log_fused_scores = torch.log(scores_i[valid_indices]) - self.trace_alpha * log_mean_traces
+        log_fused_scores = torch.log(scores_i) - self.trace_alpha * log_mean_traces
         normalized_scores = torch.sigmoid(log_fused_scores)
         # Keep the public contract strictly below 1.0 even when the log-fused score saturates.
         max_score = torch.nextafter(
             torch.ones_like(normalized_scores),
             torch.zeros_like(normalized_scores),
         )
-        scores_i[valid_indices] = torch.minimum(normalized_scores, max_score)
-        return scores_i
+        return torch.minimum(normalized_scores, max_score).to(scores_i.dtype)
 
     @staticmethod
     def _keypoint_log_mean_trace(active_keypoints: torch.Tensor) -> torch.Tensor:

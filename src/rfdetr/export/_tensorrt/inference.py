@@ -172,7 +172,8 @@ def _load_tensorrt_session(
     Args:
         engine_path: Path to a ``.trt`` engine.
         device: CUDA device to load and run the engine on.
-        sync_mode: Run with ``execute_v2`` instead of launching on a CUDA stream.
+        sync_mode: Create no CUDA stream for the session: the caller runs it with ``execute_v2`` or launches it on a
+            stream of its own.
         verbose: Log TensorRT at VERBOSE rather than INFO.
         cuda_graph: Capture the engine's launch into a CUDA graph on the first call and replay it afterwards.
         engine_host_code_allowed: Let TensorRT deserialize an engine that carries host code.
@@ -633,8 +634,7 @@ def _run_tensorrt_async(session: _TensorRTSession, blob: Mapping[str, Tensor]) -
             if not session.context.set_tensor_address(name, int(session.bindings_addr[name])):
                 raise RuntimeError(f"TensorRT refused the tensor address for input {name!r}.")
         _launch_tensorrt(session, session.stream.handle)
-        # Drain the stream before reading the produced shapes: execute_async_v3 only enqueues the work, so until it
-        # completes the context still reports the previous call's batch and _collect_outputs would trim to that.
+        # The outputs are views of the engine's own buffers, so hand them out only once the run has filled them.
         session.stream.synchronize()
         return _collect_tensorrt_outputs(session)
 
@@ -651,6 +651,50 @@ def _launch_tensorrt(session: _TensorRTSession, stream_handle: int) -> None:
     """
     if not session.context.execute_async_v3(stream_handle=stream_handle):
         raise RuntimeError("TensorRT execute_async_v3 reported a launch failure.")
+
+
+def _run_tensorrt_on_current_stream(
+    session: _TensorRTSession, blob: Mapping[str, Tensor], outputs_copied: torch.cuda.Event
+) -> dict[str, Tensor]:
+    """Queue one run on the caller's current CUDA stream and return copies of the outputs, without waiting for either.
+
+    Only an engine with a dynamic batch is waited for, before its outputs are trimmed to the batch it produced. The
+    engine runs after the work already queued there, such as the kernels that prepare its input. The caller
+    serializes calls; each may come from another thread and use another stream.
+
+    Args:
+        session: A session loaded without ``cuda_graph=True``.
+        blob: One tensor per engine input, already on this engine's device.
+        outputs_copied: The event of this session that marks the end of the last call's output copies. Every call waits
+            for it before its launch and records it again after its own copies.
+
+    Returns:
+        One new tensor per engine output, trimmed to the batch the engine produces. Their values are complete once the
+        current stream has run.
+
+    Raises:
+        ValueError: If an input is refused before launch (see :func:`_bind_tensorrt_inputs`).
+        RuntimeError: If TensorRT refuses an input address or the launch.
+    """
+    with torch.cuda.device(session.engine_device):
+        stream = torch.cuda.current_stream(session.engine_device)
+        _bind_tensorrt_inputs(session, blob)
+        for name in session.input_names:
+            if not session.context.set_tensor_address(name, int(session.bindings_addr[name])):
+                raise RuntimeError(f"TensorRT refused the tensor address for input {name!r}.")
+        # Calls share the engine's output and scratch memory, and the last one may still be queued on another stream.
+        stream.wait_event(outputs_copied)
+        _launch_tensorrt(session, stream.cuda_stream)
+        try:
+            for tensor in blob.values():
+                # The caller may drop an input allocated on another stream before the engine has read it.
+                tensor.record_stream(stream)
+            if any(session.bindings[name].dynamic for name in session.output_names):
+                # On TensorRT 11.3 the context reported the previous call's batch until the run had finished.
+                stream.synchronize()
+            return {name: output.clone() for name, output in _collect_tensorrt_outputs(session).items()}
+        finally:
+            outputs_copied.record(stream)
 
 
 def _static_tensorrt_input(session: _TensorRTSession, name: str, like: Tensor) -> Tensor:
@@ -1209,7 +1253,8 @@ _TENSORRT_RUNTIME_OPTIONS = ("cuda_graph", "engine_host_code_allowed", "verbose"
 def load_export_runtime(path: Path, metadata: ExportMetadata, device: str, options: Mapping[str, Any]) -> ExportRuntime:
     """Load a TensorRT engine while preserving device tensors through execution.
 
-    The engine runs with ``execute_v2`` by default, which needs no pycuda stream. ``cuda_graph=True`` captures the
+    By default the engine runs on the caller's current CUDA stream, and a call returns without waiting for it unless
+    the engine has a dynamic batch (see :func:`_run_tensorrt_on_current_stream`). ``cuda_graph=True`` captures the
     launch into a CUDA graph on its own stream instead; :func:`_load_tensorrt_session` refuses it for an engine whose
     optimization profile lets an input shape vary.
 
@@ -1258,14 +1303,15 @@ def load_export_runtime(path: Path, metadata: ExportMetadata, device: str, optio
     _check_output_interface("TensorRT", metadata, session.output_names)
     input_dtype = torch.from_numpy(np.empty(0, dtype=binding.dtype)).dtype
 
+    # A graph replay runs on its own stream and waits for it, so its outputs need no event.
+    outputs_copied = None if cuda_graph else torch.cuda.Event()  # type: ignore[no-untyped-call]
+
     def execute(batch: torch.Tensor) -> dict[str, Tensor]:
         """Feed the engine a contiguous tensor on its own CUDA device."""
-        tensor = batch.to(device=session.engine_device, dtype=input_dtype).contiguous()
-        # execute_v2 has no stream argument; wait for torch's input work before it reads the pointer. A graph
-        # replay needs no host wait: _run_tensorrt_graph orders its stream after the caller's with an event.
-        if not cuda_graph and session.engine_device.type == "cuda":
-            torch.cuda.current_stream(session.engine_device).synchronize()
-        return _run_tensorrt_session(session, {session.input_names[0]: tensor})
+        blob = {input_name: batch.to(device=session.engine_device, dtype=input_dtype).contiguous()}
+        if outputs_copied is None:
+            return _run_tensorrt_session(session, blob)
+        return _run_tensorrt_on_current_stream(session, blob, outputs_copied)
 
     return ExportRuntime(
         "tensorrt",
@@ -1274,4 +1320,6 @@ def load_export_runtime(path: Path, metadata: ExportMetadata, device: str, optio
         device_policy=str(session.engine_device),
         execute=execute,
         device=session.engine_device,
+        # Only the graph path hands out the engine's own buffers.
+        borrowed_outputs=cuda_graph,
     )

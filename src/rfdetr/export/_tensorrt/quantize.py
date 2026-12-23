@@ -56,13 +56,13 @@ to Seg Large and Keypoint Preview on an RTX 5070 and a Tesla T4 with TensorRT 11
   ``fc1`` and ``fc2`` of blocks 0 to 5 in FP16 and everything else as above lowered the loss to 0.2 to 0.6 AP in a CPU
   simulation of the plan (ONNX Runtime, FP32 scales, val2017). The rule keys on the PE block names, so the DINOv2
   backbones are unchanged. TensorRT accuracy and speed of this placement are not yet measured.
-* **A detection model's backbone norms are smoothed.** A backbone ``LayerNormalization`` output is quantized per
+* **The backbone norms are smoothed.** A backbone ``LayerNormalization`` output is quantized per
   tensor, and its widest channels, several times wider than its median one, set the one INT8 step of every channel.
   SmoothQuant (:func:`measure_smoothing_scales`) divides each channel of the norm's scale and bias by a per-channel
   factor and multiplies the matching rows of the projections that read the norm by it, moving range from the
   activation into the weights, which are quantized per output channel. Every output is unchanged but for rounding, and
   no op is added.
-* **A detection model's backbone MLPs get their bias corrected.** Rounding an activation to INT8 shifts its mean per
+* **The backbone MLPs get their bias corrected.** Rounding an activation to INT8 shifts its mean per
   channel, most of all for the one-sided GELU output an MLP's second projection reads, and each projection passes that
   shift on to its output channels. :func:`measure_mlp_bias_shifts` measures the shift on the calibration images
   (``E[Q(x) Q(W)] - E[x W]`` per output channel, with the engine's scales and per-channel INT8 weights, up to one FP16
@@ -72,7 +72,7 @@ to Seg Large and Keypoint Preview on an RTX 5070 and a Tesla T4 with TensorRT 11
   Together the two lowered the box AP lost on COCO val2017 for Nano to Large on every calibration set measured (RTX
   5070, TensorRT 11.4). On Nano, correcting the attention and decoder layers' biases too, correcting each layer for
   the drift of the layers before it, and fitting a gain per channel measured no better. The segmentation and keypoint
-  models share the backbone but were not measured with either, so their norms and biases are left alone.
+  models share the backbone and gain from both too (RTX 5070, TensorRT 11.4).
 
 Activation ranges come from calibration images run through the FP32 graph on onnxruntime's CPU provider: the absolute
 maximum of each quantized tensor, which measured better than percentile, MSE and entropy clipping on this model.
@@ -114,6 +114,7 @@ from rfdetr.export._tensorrt._int8_plan import (
 from rfdetr.export._tensorrt._int8_plan import (
     plan_int8 as plan_int8,
 )
+from rfdetr.export._tensorrt.fuse import fuse_kernels
 from rfdetr.utilities.logger import get_logger
 
 logger = get_logger()
@@ -125,10 +126,6 @@ INT8 = "int8"
 #: model's keypoints. The heads that produce them sit outside the quantized regions and stay FP16. Any other set (a
 #: backbone-only export, a graph with both outputs) is refused.
 _INT8_OUTPUT_NAMES = (("dets", "labels"), ("dets", "labels", "masks"), ("dets", "labels", "keypoints"))
-
-#: A detection model's graph outputs: only these models get their backbone norms smoothed and their backbone MLP biases
-#: corrected, as the segmentation and keypoint models were not measured with either.
-_DETECTION_OUTPUT_NAMES = _INT8_OUTPUT_NAMES[0]
 
 #: SmoothQuant's migration strength: the share of each LayerNorm output channel's range moved into the weights that read
 #: it (0.5 balances the two). Measured on Nano at 0.5 and 0.75, which gave the same AP; 0.5 is what the bias correction
@@ -1246,11 +1243,12 @@ def int8_source_graph(
 ) -> Iterator[str]:
     """Provide an INT8-quantized FP16 copy of *onnx_path* to build from, deleting it when the block exits.
 
-    A detection model's calibration images are read three times: for SmoothQuant's per-channel scales of the backbone
+    The calibration images are read three times: for SmoothQuant's per-channel scales of the backbone
     norms (:func:`measure_smoothing_scales`), applied to the FP32 graph before the ranges are calibrated and to the
     FP16 copy before the Q/DQ nodes are inserted, for the activation ranges, and for the mean shift INT8 adds to the
-    backbone MLP layers, which is subtracted from their biases (:func:`measure_mlp_bias_shifts`). The other models'
-    images are read once, for the ranges.
+    backbone MLP layers, which is subtracted from their biases (:func:`measure_mlp_bias_shifts`). The
+    quantized graph is last rewritten into one that TensorRT runs in fewer kernels
+    (:func:`~rfdetr.export._tensorrt.fuse.fuse_kernels`).
 
     Args:
         onnx_path: The FP32 ``.onnx`` export.
@@ -1324,14 +1322,11 @@ def int8_source_graph(
             )
         )
 
-    detection = tuple(output.name for output in source.graph.output) == _DETECTION_OUTPUT_NAMES
-    scales: dict[str, NDArray[np.float64]] = {}
-    if detection:
-        # Before calibration, so that the ranges are those of the smoothed norms.
-        with images() as batches:
-            scales = measure_smoothing_scales(onnx_path, source, plan, batches)
-        _smooth_norms(source, scales)
-        logger.info(f"Smoothed {len(scales)} backbone LayerNorm output(s) for INT8")
+    # Before calibration, so that the ranges are those of the smoothed norms.
+    with images() as batches:
+        scales = measure_smoothing_scales(onnx_path, source, plan, batches)
+    _smooth_norms(source, scales)
+    logger.info(f"Smoothed {len(scales)} backbone LayerNorm output(s) for INT8")
     # The first pass unless the smoothing pass read the images: with no norm to smooth it returns before reading any.
     with images(verbose=not scales) as batches:
         by_tensor = calibrate_ranges(onnx_path, source, tensors, batches)
@@ -1344,12 +1339,10 @@ def int8_source_graph(
             "are finite."
         )
     ranges = {key: by_tensor[_input_tensor(source.graph, *key)] for key in keys}
-    shifts: dict[str, NDArray[np.float64]] = {}
-    if detection:
-        # Measured at the steps just calibrated, on the smoothed graph.
-        with images(verbose=False) as batches:
-            shifts = measure_mlp_bias_shifts(onnx_path, source, plan, ranges, batches)
-        logger.info(f"Corrected the bias of {len(shifts)} backbone MLP layer(s) for the mean shift of INT8")
+    # Measured at the steps just calibrated, on the smoothed graph.
+    with images(verbose=False) as batches:
+        shifts = measure_mlp_bias_shifts(onnx_path, source, plan, ranges, batches)
+    logger.info(f"Corrected the bias of {len(shifts)} backbone MLP layer(s) for the mean shift of INT8")
     del source
 
     with fp16_graph(onnx_path, dynamic_batch=dynamic_batch) as fp16_path:
@@ -1370,6 +1363,8 @@ def int8_source_graph(
     _smooth_norms(model, scales)
     _correct_biases(model, shifts)
     insert_qdq(model, plan, ranges)
+    rewritten = sum(fuse_kernels(model).values())
+    logger.info(f"Rewrote {rewritten} part(s) of the INT8 graph to run in fewer TensorRT kernels")
     stem = os.path.basename(os.path.splitext(onnx_path)[0])
     handle, int8_path = tempfile.mkstemp(prefix=f"{stem}.int8-", suffix=".onnx", dir=os.path.dirname(onnx_path) or ".")
     os.close(handle)

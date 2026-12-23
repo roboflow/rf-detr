@@ -57,7 +57,7 @@ model.export(format="tensorrt", quantization="int8", calibration_data="path/to/i
 
 This writes `output/rfdetr-small_int8.trt` (next to the intermediate `output/rfdetr-small.onnx`). The export runs the first `max_images` (default `100`) calibration images by file name through the FP32 graph with onnxruntime on the CPU, preprocessed exactly as `predict()` does, and records each quantized tensor's largest absolute value.
 
-For detection models, the exporter can make up to two more passes over the calibration images. One measures per-channel ranges for backbone LayerNorm smoothing and the other measures mean output shifts for MLP bias correction. The exporter skips a pass if no layers meet its [placement rules](#placement-rules).
+The exporter can make up to two more passes over the calibration images. One measures per-channel ranges for backbone LayerNorm smoothing and the other measures mean output shifts for MLP bias correction. The exporter skips a pass if no layers meet its [placement rules](#placement-rules).
 
 Those ranges decide the engine's accuracy, so use images from the deployment domain: out-of-domain images give an engine that loads, runs and is quietly less accurate.
 
@@ -65,15 +65,38 @@ Those ranges decide the engine's accuracy, so use images from the deployment dom
 
 ### Results
 
-The numbers come from [Section 8.1 of the CUDA cookbook](../../cookbooks/export-cuda/#81-benchmark-for-the-docs-tables), run on a NVIDIA T4 (Colab) with TensorRT 11.4.0.106. The three tabs hold every model.
+The numbers come from [Section 8.1 of the CUDA cookbook](../../cookbooks/export-cuda/#81-benchmark-for-the-docs-tables), run on two GPUs with TensorRT 11.4.0.106: an NVIDIA RTX 5070 with the current export, and a NVIDIA T4 (Colab) with an older one. Each holds every model.
 
 <!-- COPIES: these tables come from Section 8.1 of docs/cookbooks/export-cuda.ipynb. Any range quoted from it elsewhere (INT8 summary text) must match it. Update them together. -->
 
 - **AP** is scored at batch 1 on all 5000 `val2017` images, decoded the way `predict()` decodes. Detection uses box AP, segmentation mask AP, Keypoint Preview keypoint AP. Δ is INT8 minus FP16 in AP points.
 - **Latency** is GPU time per image at batch 1 with a CUDA graph (CUDA events, median of 15 rounds of 200 executions, FP16 and INT8 interleaved). It is engine-only time, not the end-to-end time of the [latency section](#latency-across-nvidia-gpus) below. Speedup is FP16 ÷ INT8.
-- **Not the Benchmarks page:** the T4 FP16 figures here (Nano 3.65 ms, Medium 6.96, Large 10.80) are about 1.6× the model-only T4 figures of the [Benchmarks page](../learn/benchmarks.md) (2.3, 4.4, 6.8 ms). That page uses TensorRT 10.4 and a 200 ms pause between forward passes; these runs use TensorRT 11.4 and back-to-back executions on a Colab T4. Which of the two differences causes the gap was not isolated, so compare within a page.
-- **API:** these tables do **not** go through `RFDETRInference`. Latency calls the raw TensorRT engine (`execute_async_v3`, replayed as a CUDA graph) from Section 8.1 of the cookbook, so it excludes preprocessing, postprocessing and `RFDETRInference` overhead. The run predates the current `RFDETRInference` and was not repeated through it. Treat the speedup ratios and AP deltas as the finding, and the absolute milliseconds as engine-only figures for that machine. See [Latency Across NVIDIA GPUs](#latency-across-nvidia-gpus) for end-to-end FP16 and INT8 measurements with `RFDETRInference`.
+- **Not the Benchmarks page:** the T4 FP16 figures below (Nano 3.65 ms, Medium 6.96, Large 10.80) are about 1.6× the model-only T4 figures of the [Benchmarks page](../learn/benchmarks.md) (2.3, 4.4, 6.8 ms). That page uses TensorRT 10.4 and a 200 ms pause between forward passes; these runs use TensorRT 11.4 and back-to-back executions on a Colab T4. Which of the two differences causes the gap was not isolated, so compare within a page.
+- **API:** these tables do **not** go through `RFDETRInference`. Latency calls the raw TensorRT engine (`execute_async_v3`, replayed as a CUDA graph) from Section 8.1 of the cookbook, so it excludes preprocessing, postprocessing and `RFDETRInference` overhead. The T4 run predates the current `RFDETRInference` and was not repeated through it. Treat the speedup ratios and AP deltas as the finding, and the absolute milliseconds as engine-only figures for each machine. See [Latency Across NVIDIA GPUs](#latency-across-nvidia-gpus) for end-to-end FP16 and INT8 measurements with `RFDETRInference`.
 - **Size** is the engine file at batch 1. INT8 engines are calibrated on the first 128 `train2017` images by file name.
+- **Older export on the T4:** its INT8 columns predate two changes: the [graph rewrite](#placement-rules) that lets TensorRT run the engine in fewer kernels, and the smoothing and bias correction of the segmentation and keypoint models. They were not measured again on the T4, so use the RTX 5070 table for what the current export gives. The end-to-end rows [below](#latency-across-nvidia-gpus) are older too: they also predate running the engine on the caller's CUDA stream.
+
+#### NVIDIA RTX 5070, current export
+
+| Model            | AP, FP16         | AP, INT8 | Δ AP  | FP16 [ms] | INT8 [ms] | Speedup | Size [MB], FP16 → INT8 |
+| ---------------- | ---------------- | -------- | ----- | --------- | --------- | ------- | ---------------------- |
+| Detection Nano   | 48.03 (box)      | 47.53    | −0.49 | 0.883     | 0.597     | 1.48×   | 62 → 38                |
+| Detection Small  | 52.84 (box)      | 52.28    | −0.56 | 1.377     | 0.951     | 1.45×   | 66 → 41                |
+| Detection Medium | 54.65 (box)      | 53.98    | −0.67 | 1.580     | 1.150     | 1.37×   | 71 → 44                |
+| Detection Large  | 56.54 (box)      | 56.27    | −0.27 | 2.003     | 1.634     | 1.23×   | 68 → 49                |
+| Seg Nano         | 40.08 (mask)     | 39.76    | −0.32 | 1.228     | 1.094     | 1.12×   | 69 → 51                |
+| Seg Small        | 42.94 (mask)     | 42.28    | −0.66 | 1.576     | 1.214     | 1.30×   | 69 → 46                |
+| Seg Medium       | 44.94 (mask)     | 44.17    | −0.78 | 1.917     | 1.521     | 1.26×   | 72 → 49                |
+| Seg Large        | 46.44 (mask)     | 46.20    | −0.24 | 2.367     | 2.016     | 1.17×   | 73 → 55                |
+| Keypoint Preview | 71.78 (keypoint) | 71.38    | −0.40 | 3.199     | 2.536     | 1.26×   | 81 → 62                |
+
+NVIDIA GeForce RTX 5070, TensorRT 11.4.0.106, 5000 scored images, calibration train2017 (128 images), 15 rounds of 200 executions, rfdetr 1.13.2 (development source with this export), torch 2.14.0+cu130, 2026-12-22 UTC.
+
+- INT8 is faster than FP16 for every model (1.12× to 1.48×), loses at most 0.78 AP points, and the engine is 0.62× to 0.77× the FP16 size.
+- The gain is largest for detection Nano, Small and Medium (1.37× to 1.48×), where the patch embedding and the backbone attention both run in INT8.
+- A plain call (no CUDA graph) gives speedups within 0.02× of these.
+
+#### NVIDIA T4, older export
 
 === "Detection"
 
@@ -99,7 +122,7 @@ The numbers come from [Section 8.1 of the CUDA cookbook](../../cookbooks/export-
     | ------- | ----------------- | ----------------- | ----- | --------- | --------- | ------- | ---------------------- |
     | Preview | 71.72             | 71.11             | −0.61 | 15.303    | 13.921    | 1.10×   | 81 → 60                |
 
-What the table supports:
+What the T4 tables support:
 
 - INT8 is faster than FP16 for every model (1.08× to 1.25× at batch 1), loses at most 0.97 AP points, and the engine is 0.61× to 0.74× the FP16 size.
 - The gain is largest for detection Nano, Small and Medium (1.17× to 1.25×), where the backbone attention runs in INT8. Segmentation gains 1.08× to 1.10×; the cause of the weaker segmentation gain was not measured.
@@ -114,16 +137,17 @@ The INT8 placement follows what was measured, not "quantize every matrix multipl
 - **FP16:** the projector, the two-stage proposal head, the detection heads, the mask head and the keypoint heads (quantizing them cost accuracy or speed and bought nothing), plus the attention blocks below.
 - **The patch embedding is a matrix multiply.** TensorRT cannot run the 3-channel patch convolution in INT8 without padding its input to 32 channels and storing the zeros in the engine, growing it with the batch. So every convolution whose input channels are not a multiple of 32 stays FP16, and the export rewrites the patch embedding as a matrix multiply, which has nothing to pad. The detection models' 768-value patches are a multiple of 32 and run INT8. The segmentation and keypoint models' 432-value patches are not, so their matrix multiply stays FP16 (as INT8 it was no faster and less accurate). Other patch sizes that are not a multiple of 32, such as 14 pixels (588 values), take the same FP16 path and were not measured.
 - **The first six MLPs of Atto, Femto and Pico stay FP16.** In the PE-Core-T backbone the input of the second MLP projection in block 3 has a range 52 to 55 times its typical 99.9th percentile, and blocks 2 and 4 reach 13 to 16 times. One INT8 step per tensor is set by those outliers, so quantizing these MLPs cost 7.0 to 8.7 AP in an earlier development build, and neither smoothing nor the bias correction below recovered it. The export keeps the two projections of blocks 0 to 5 in FP16 by node name; the other backbones are unaffected.
-- **Eligible detection backbone norms are smoothed ([SmoothQuant](https://arxiv.org/abs/2211.10438)).** Smoothing requires at least one projection that reads the LayerNorm output to run in INT8. One INT8 step per LayerNorm output is set by its widest channels. The export divides each channel of the norm's scale and bias by a factor measured on the calibration images and multiplies the matching rows of the projections that read it. The outputs are the same and the engine has no extra layer.
-- **Detection backbone MLP biases are corrected only when both projections run in INT8.** Rounding a layer's input to INT8 shifts the mean of its output, most of all for the one-sided GELU output the second MLP projection reads. The export measures that shift per output channel and subtracts it from the bias. On an RTX 5070 (a measurement not repeated on the table above) the two steps cut the box AP lost at batch 1 from 0.66, 0.71, 0.94 and 0.60 points to 0.50, 0.47, 0.66 and 0.32 (Nano to Large), at the same latency and size. Keep any new op off the GELU → second-projection path: on TensorRT 11.4 even a no-op subtraction there changed the fusion and cost more AP than the whole INT8 plan.
+- **Eligible backbone norms are smoothed ([SmoothQuant](https://arxiv.org/abs/2211.10438)).** Smoothing requires at least one projection that reads the LayerNorm output to run in INT8. One INT8 step per LayerNorm output is set by its widest channels. The export divides each channel of the norm's scale and bias by a factor measured on the calibration images and multiplies the matching rows of the projections that read it. The outputs are the same and the engine has no extra layer.
+- **Backbone MLP biases are corrected only when both projections run in INT8.** Rounding a layer's input to INT8 shifts the mean of its output, most of all for the one-sided GELU output the second MLP projection reads. The export measures that shift per output channel and subtracts it from the bias. On an RTX 5070 (a measurement not repeated on the table above) the two steps cut the box AP the detection models lost at batch 1 from 0.66, 0.71, 0.94 and 0.60 points to 0.50, 0.47, 0.66 and 0.32 (Nano to Large), at the same latency and size. Keep any new op off the GELU → second-projection path: on TensorRT 11.4 even a no-op subtraction there changed the fusion and cost more AP than the whole INT8 plan.
+- **The quantized graph is rewritten to run in fewer kernels.** Most kernels of a small engine take about as long as launching one, so after quantization the export rewrites the graph into the same function with fewer layout changes and fewer, wider matrix multiplies: patches are cut straight into window order, LayerScale factors move into the weights before them, the projector runs on channels-last tokens, and projections that read the same INT8 input become one. The layers that run in INT8 and their activation ranges do not change, and the results differ only by rounding. A part of the graph that does not have the expected structure is left as it is. FP16 engines are not rewritten.
 - **Attention is all INT8 or all FP16.** INT8 attention requires a backbone block with head size 16, 32 or 64 and at most 325 tokens. The block stays FP16 if the INT8 plan excludes any required projection or any layer feeding its queries, keys or values. The exporter fuses the INT8 projections and attention matrix multiplies in the windowed blocks of detection Nano (145 tokens), Small (257) and Medium (325), and Seg Small (257) and Seg Medium (325). Detection Large (485), Seg Large (442), Keypoint Preview (577) and Seg Nano (677) keep attention in FP16: INT8 was no faster or less accurate at 442 to 485 tokens and much slower above the fused kernel's 512. Windows of 326 to 484 tokens that are not listed were not measured and stay FP16, as do global blocks and the decoder self-attention. A windowed block has `(resolution / patch_size / num_windows)² + 1` tokens, so a higher export resolution can move a model's attention to FP16; the export logs how many backbone attention blocks stay FP16. In an FP16 block every projection stays FP16, including the fused `qkv` projection of Atto, Femto and Pico. Export raises `ValueError` if a later rule removes a layer required for INT8 attention, an INT8 layer still feeds FP16 attention through an unrecognized path, or the exporter cannot identify an FP16 block's output projection. To build an FP16 engine, omit both `quantization` and `calibration_data`.
 
 ### Requirements and limits
 
-- Detection, segmentation and keypoint models. The smoothing and bias correction apply to detection models only. `RFDETRSegXLarge`, `RFDETRSeg2XLarge` and the `rfdetr_plus` detection models are accepted but were not measured. `backbone_only=True` is refused with `ValueError`.
+- Detection, segmentation and keypoint models. `RFDETRSegXLarge`, `RFDETRSeg2XLarge` and the `rfdetr_plus` detection models are accepted but were not measured. `backbone_only=True` is refused with `ValueError`.
 - A static batch (`dynamic_batch=True` is refused), `fp16=True`, and TensorRT 10 or newer. The batch is fixed when you build the engine.
-- All tables above were measured on TensorRT 11.4. The detection placement without the patch-embedding matrix multiply was also checked on 10.16 and 11.3; the segmentation and keypoint models only on 11.4, and other releases from 10 on are accepted but untested. The `rfdetr[tensorrt]` extra installs only releases below 11.5 (`tensorrt>=8.6.1,<11.5`), so an environment that pins TensorRT 11.5 or newer cannot install it.
-- Only a NVIDIA T4 (sm_75) was measured for engine-only speed (the end-to-end INT8 rows of [Latency Across NVIDIA GPUs](#latency-across-nvidia-gpus) also cover the L4, A100 and RTX PRO 6000), and only without `trt_hardware_compatibility`, `trt_version_compatible` or a shared `trt_timing_cache`. Those settings are accepted with `quantization="int8"`, but a portable engine may not get the fused INT8 attention kernel the speedup relies on.
+- All tables above were measured on TensorRT 11.4. The detection placement without the patch-embedding matrix multiply, smoothing, bias correction and graph rewrite was also checked on 10.16 and 11.3; the segmentation and keypoint models only on 11.4, and other releases from 10 on are accepted but untested. The `rfdetr[tensorrt]` extra installs only releases below 11.5 (`tensorrt>=8.6.1,<11.5`), so an environment that pins TensorRT 11.5 or newer cannot install it.
+- Only a NVIDIA T4 (sm_75) and an RTX 5070 (sm_120) were measured for engine-only speed (the end-to-end INT8 rows of [Latency Across NVIDIA GPUs](#latency-across-nvidia-gpus) also cover the L4, A100 and RTX PRO 6000), and only without `trt_hardware_compatibility`, `trt_version_compatible` or a shared `trt_timing_cache`. Those settings are accepted with `quantization="int8"`, but a portable engine may not get the fused INT8 attention kernel the speedup relies on.
 - The fused INT8 attention kernel is listed by NVIDIA for sm_75 to sm_90, sm_120 and sm_121. On other GPUs (for example sm_100, B200) attention would run unfused, so measure before deploying.
 
 !!! note "Who consumes the `.trt` engine?"
@@ -270,7 +294,7 @@ detections = predictor.predict("image.jpg", threshold=0.5)
 
 The engine must be compatible with the target GPU and TensorRT version. See [Predict with RFDETRInference](basics.md#predict-with-rfdetrinference) for checkpoint inputs, metadata, and batch behavior.
 
-`RFDETRInference` launches the engine with `execute_v2` by default, which needs no [`pycuda`](https://pypi.org/project/pycuda/). `runtime_options` takes three settings, each a `bool` that defaults to `False`:
+`RFDETRInference` queues the engine on the caller's current CUDA stream by default and needs no [`pycuda`](https://pypi.org/project/pycuda/). `runtime_options` takes three settings, each a `bool` that defaults to `False`:
 
 - `cuda_graph`: capture the engine's launch into a CUDA graph on the first call and replay it on later calls. Only an engine whose optimization profile 0 fixes every input shape qualifies; an engine whose profile lets an input take more than one shape, as an export with `dynamic_batch=True` and a `max_batch_size` above 1 does, is refused when it is loaded. The launch is only one part of a call that also runs preprocessing and postprocessing, so measure the end-to-end gain on your GPU before relying on it.
 - `engine_host_code_allowed`: load an engine that carries host code; see [Portable Engines](#portable-engines).

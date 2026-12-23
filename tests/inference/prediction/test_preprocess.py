@@ -13,6 +13,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import numpy as np
 import PIL.Image
@@ -80,9 +81,9 @@ class TestPredictImagePinning:
     """``predict()`` should pin CPU-resident image tensors before an accelerator transfer.
 
     A pageable-memory ``.to(device)`` copy onto CUDA is meaningfully slower than a pinned-memory one because the CUDA
-    driver has to pin the source buffer itself first. But ``Tensor.pin_memory()`` only accepts CPU tensors: a caller who
+    driver has to pin the source buffer itself first. But ``_pinned_copy`` only accepts CPU tensors: a caller who
     already placed the input tensor on the model's own accelerator (a legitimate use of the tensor-input path, e.g. to
-    skip a host round-trip) must never have that tensor routed through ``pin_memory()``, and a CPU-only target device
+    skip a host round-trip) must never have that tensor routed through ``_pinned_copy``, and a CPU-only target device
     gets no benefit from pinning at all.
     """
 
@@ -124,7 +125,7 @@ class TestPredictImagePinning:
                 (index for index, source_tensor in enumerate(source_tensors) if self is source_tensor),
                 None,
             )
-            assert source_index is not None, "pin_memory() must be called on an original input tensor"
+            assert source_index is not None, "only an original input tensor may be pinned"
             pinned_inputs.append(self)
             return pinned_tensors[source_index]
 
@@ -165,7 +166,7 @@ class TestPredictImagePinning:
 
         model_module = model.model.model
         assert model_module is not None
-        mocker.patch.object(torch.Tensor, "pin_memory", pin_spy)
+        mocker.patch.object(core, "_pinned_copy", pin_spy)
         mocker.patch.object(torch.Tensor, "to", to_spy)
         mocker.patch.object(torch, "tensor", tensor_spy)
         with model_module.register_forward_pre_hook(_record_model_inputs(model_inputs)):
@@ -239,7 +240,7 @@ class TestPredictImagePinning:
             return real_to(self, *args, **kwargs)
 
         mocker.patch.object(torch, "tensor", tensor_spy)
-        mocker.patch.object(torch.Tensor, "pin_memory", pin_spy)
+        mocker.patch.object(core, "_pinned_copy", pin_spy)
         mocker.patch.object(torch.Tensor, "to", to_spy)
         model.predict(np.full((17, 29, 3), 127, dtype=np.uint8))
 
@@ -248,7 +249,7 @@ class TestPredictImagePinning:
 
     @pytest.mark.gpu
     def test_already_cuda_tensor_input_is_not_pinned(self, mocker: MockerFixture) -> None:
-        """A tensor the caller already placed on the accelerator must never be routed through pin_memory().
+        """A tensor the caller already placed on the accelerator must never be routed through _pinned_copy().
 
         The batch's source sizes are still built on the CPU and pinned before they cross to CUDA, so the spy records
         every receiver and pins it for real instead of refusing every call.
@@ -256,7 +257,7 @@ class TestPredictImagePinning:
         model = _DummyRFDETR()
         model.model.device = torch.device("cuda", 0)
         tensor = torch.rand(3, 48, 64, device="cuda")
-        real_pin = torch.Tensor.pin_memory
+        real_pin = core._pinned_copy
         pinned_on_cuda: list[bool] = []
 
         def pin_spy(self: torch.Tensor, *args: object, **kwargs: object) -> torch.Tensor:
@@ -269,9 +270,9 @@ class TestPredictImagePinning:
             pinned_on_cuda.append(self.is_cuda)
             return real_pin(self, *args, **kwargs)
 
-        mocker.patch.object(torch.Tensor, "pin_memory", pin_spy)
+        mocker.patch.object(core, "_pinned_copy", pin_spy)
 
-        model.predict(tensor)  # must not raise: pin_memory() on a CUDA tensor would itself raise RuntimeError
+        model.predict(tensor)  # must not raise: pinning a CUDA tensor would itself raise RuntimeError
 
         assert not any(pinned_on_cuda)
 
@@ -280,7 +281,7 @@ class TestPredictImagePinning:
         model = _DummyRFDETR()  # _DummyModel defaults to a CPU device
         tensor = torch.rand(3, 48, 64)
         pin_spy = mocker.patch.object(
-            torch.Tensor, "pin_memory", side_effect=AssertionError("pin_memory() must not be called for a CPU target")
+            core, "_pinned_copy", side_effect=AssertionError("_pinned_copy() must not be called for a CPU target")
         )
 
         model.predict(tensor)
@@ -318,6 +319,105 @@ class TestPredictImagePinning:
 
         assert captured, "expected predict() to move the image tensor with .to()"
         assert not any(captured), "CUDA tensor -> CPU-model transfer must not set non_blocking=True"
+
+
+#: A 6 x 5 RGB image whose every byte differs.
+_DISTINCT_HWC = np.arange(6 * 5 * 3, dtype=np.uint8).reshape(6, 5, 3)
+
+#: Tensors whose elements fill their memory without gaps, so a plain copy can keep their strides.
+_DENSE_IMAGES = [
+    pytest.param(torch.from_numpy(_DISTINCT_HWC).permute(2, 0, 1), id="permuted-uint8"),
+    pytest.param(torch.from_numpy(_DISTINCT_HWC[:, :, 0].copy())[None], id="grayscale-uint8"),
+    pytest.param(torch.linspace(0, 1, 90).reshape(3, 6, 5), id="contiguous-float"),
+    pytest.param(torch.linspace(0, 1, 90).reshape(3, 6, 5).requires_grad_(), id="requires-grad"),
+    pytest.param(torch.tensor([[17, 29]]), id="target-sizes"),
+]
+
+#: Tensors with gaps between their elements or several indices per element, with the strides of a copy without either.
+_SPARSE_IMAGES = [
+    pytest.param(torch.from_numpy(_DISTINCT_HWC[::2, ::2]).permute(2, 0, 1), (1, 9, 3), id="stepped"),
+    pytest.param(torch.from_numpy(_DISTINCT_HWC[1:4, 1:3]).permute(2, 0, 1), (1, 6, 3), id="cropped"),
+    pytest.param(torch.arange(5, dtype=torch.uint8).expand(3, 6, 5), (30, 5, 1), id="overlapping"),
+]
+
+#: Tensors whose dtype NumPy does not have.
+_BFLOAT16_IMAGES = [
+    pytest.param(torch.linspace(0, 1, 90, dtype=torch.bfloat16).reshape(3, 6, 5), id="contiguous-bfloat16"),
+    pytest.param(torch.ones(5, dtype=torch.bfloat16).expand(3, 6, 5), id="overlapping-bfloat16"),
+]
+
+
+class TestPinnedCopy:
+    """``_pinned_copy`` fills a new pinned buffer itself; only a dtype NumPy lacks goes to ``Tensor.pin_memory()``."""
+
+    @pytest.fixture
+    def pin_memory(self, mocker: MockerFixture) -> Mock:
+        """Let ``torch.empty_like`` ignore ``pin_memory``, which needs CUDA, and stand in for ``Tensor.pin_memory``."""
+        empty_like = torch.empty_like
+        mocker.patch.object(torch, "empty_like", side_effect=lambda tensor, pin_memory: empty_like(tensor))
+        pin_memory = mocker.Mock()
+        # A plain function binds to the tensor it is called on, which a mock does not.
+        mocker.patch.object(torch.Tensor, "pin_memory", lambda tensor: pin_memory(tensor))
+        return pin_memory
+
+    @pytest.mark.parametrize("image", _DENSE_IMAGES)
+    def test_dense_image_is_copied_with_its_strides(self, pin_memory: Mock, image: torch.Tensor) -> None:
+        """A gap-free image is copied into a new buffer of the same strides, without torch's threaded copy."""
+        copied = core._pinned_copy(image)
+
+        assert copied.equal(image) and copied.stride() == image.stride() and copied.data_ptr() != image.data_ptr()
+        pin_memory.assert_not_called()
+
+    @pytest.mark.parametrize(("image", "stride"), _SPARSE_IMAGES)
+    def test_crop_is_copied_without_its_gaps(
+        self, pin_memory: Mock, image: torch.Tensor, stride: tuple[int, int, int]
+    ) -> None:
+        """A crop, or a view that repeats elements, is copied the same way into a buffer that has room for no more."""
+        copied = core._pinned_copy(image)
+
+        assert copied.equal(image) and copied.stride() == stride
+        pin_memory.assert_not_called()
+
+    @pytest.mark.parametrize("image", _BFLOAT16_IMAGES)
+    def test_dtype_numpy_lacks_uses_pin_memory(self, pin_memory: Mock, image: torch.Tensor) -> None:
+        """A bfloat16 tensor is pinned by torch, from a contiguous tensor."""
+        assert core._pinned_copy(image) is pin_memory.return_value
+        assert [call.args[0].equal(image) and call.args[0].is_contiguous() for call in pin_memory.call_args_list] == [
+            True
+        ]
+
+    def test_pinned_image_is_used_as_is(self, pin_memory: Mock, mocker: MockerFixture) -> None:
+        """An image already in pinned memory crosses to CUDA from there, without a copy."""
+        mocker.patch.object(torch.Tensor, "is_pinned", return_value=True)
+        image = torch.zeros(3, 6, 5)
+
+        assert core._pinned_copy(image) is image
+        pin_memory.assert_not_called()
+
+    @pytest.mark.gpu
+    @_requires_cuda
+    @pytest.mark.parametrize("image", [*_DENSE_IMAGES, *(case.values[0] for case in _SPARSE_IMAGES), *_BFLOAT16_IMAGES])
+    def test_every_layout_is_pinned_with_its_values(self, image: torch.Tensor) -> None:
+        """On a CUDA host the result is pinned memory holding the image's values, whatever its layout."""
+        copied = core._pinned_copy(image)
+
+        assert copied.is_pinned()
+        assert copied.equal(image)
+
+    @pytest.mark.gpu
+    @_requires_cuda
+    def test_upload_still_queued_keeps_its_buffer(self) -> None:
+        """A second image pinned while the first is still waiting to be uploaded does not overwrite it.
+
+        A long kernel holds back the stream, and the first pinned buffer is released before its upload has run: the
+        allocator must not hand that memory to the second image.
+        """
+        first, second = (torch.full((3, 64, 64), value, dtype=torch.uint8) for value in (1, 2))
+        torch.cuda._sleep(1 << 28)
+        uploaded = core._pinned_copy(first).to("cuda", non_blocking=True)
+        core._pinned_copy(second).to("cuda", non_blocking=True)
+
+        assert uploaded.cpu().equal(first)
 
 
 class TestPredictUint8Conversion:
@@ -1043,7 +1143,7 @@ class TestPredictUint8Conversion:
             return chw_view
 
         def pin_memory_spy(self: torch.Tensor) -> torch.Tensor:
-            """Return a distinct CPU buffer, simulating ``pin_memory()`` without CUDA hardware.
+            """Return a distinct CPU buffer, simulating ``_pinned_copy`` without CUDA hardware.
 
             Examples:
                 This test-local closure requires its enclosing capture list.
@@ -1087,7 +1187,7 @@ class TestPredictUint8Conversion:
             return constructed
 
         mocker.patch("rfdetr._prediction.core._uint8_image_to_chw_view", converter_spy)
-        mocker.patch.object(torch.Tensor, "pin_memory", pin_memory_spy)
+        mocker.patch.object(core, "_pinned_copy", pin_memory_spy)
         mocker.patch.object(torch.Tensor, "to", to_spy)
         mocker.patch.object(torch, "tensor", tensor_spy)
 

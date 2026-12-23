@@ -118,9 +118,9 @@ _STRONG_TYPING_MAJOR = 11
 _INT8_MIN_TENSORRT_MAJOR = 10
 
 #: The oldest TensorRT release the whole INT8 export was measured on. The detection placement was also measured on
-#: 10.16 and 11.3, but the norm smoothing and MLP bias correction every detection export applies, and the segmentation
-#: and keypoint models, only on 11.4, so an INT8 build on any release before ``(11, 4)`` is warned about rather than
-#: refused.
+#: 10.16 and 11.3, but the norm smoothing, MLP bias correction and kernel-saving graph rewrite every export applies, and
+#: the segmentation and keypoint models, only on 11.4, so an INT8 build on any release before ``(11, 4)`` is warned
+#: about rather than refused.
 _INT8_OLDEST_MEASURED_TENSORRT = (11, 4)
 
 #: The newest measured TensorRT major: an INT8 build on a major above 11 is warned about rather than refused.
@@ -613,10 +613,10 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
         """Warn when an INT8 build leaves the TensorRT releases and settings its accuracy and speed were measured with.
 
         Those are TensorRT 11.4, with neither ``version_compatible`` nor ``hardware_compatibility``; a later 11.x
-        release is not warned about. The detection placement was also measured on 10.16 and 11.3, but the norm smoothing
-        and MLP bias correction, and the segmentation and keypoint models, only on 11.4. Outside them the engine still
-        builds and runs, and the failures the measurements turned up built cleanly too, so the request is honoured with
-        a warning rather than refused.
+        release is not warned about. The detection placement was also measured on 10.16 and 11.3, but the norm
+        smoothing, MLP bias correction and graph rewrite, and the segmentation and keypoint models, only on 11.4. The
+        failures the measurements turned up built cleanly too, so a build outside them is honoured with a warning rather
+        than refused.
         """
         try:
             import tensorrt as trt_module
@@ -641,7 +641,7 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
         if reasons:
             logger.warning(
                 "TensorRT quantization='int8' was measured on TensorRT 11.4 (on 10.16 and 11.3 only the detection "
-                "placement, without the norm smoothing and MLP bias correction) and without "
+                "placement, without the norm smoothing, MLP bias correction and graph rewrite) and without "
                 f"trt_version_compatible or trt_hardware_compatibility; this build uses {' and '.join(reasons)}. The "
                 "engine may build and still lose accuracy or speed: compare its COCO AP and latency with the FP16 "
                 "engine before relying on it."

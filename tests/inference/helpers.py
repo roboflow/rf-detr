@@ -91,6 +91,19 @@ def _scripted_capture(script: list[tuple[bool, Any] | BaseException]) -> MagicMo
     return capture
 
 
+class _LogitsOnly(torch.nn.Module):
+    """Return the input batch as the model's only output, in the output dictionary of a real model.
+
+    Examples:
+        >>> _LogitsOnly()(torch.ones(1, 2))
+        {'pred_logits': tensor([[1., 1.]])}
+    """
+
+    def forward(self, batch: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Wrap *batch* in an output dictionary."""
+        return {"pred_logits": batch}
+
+
 class _DummyModel:
     """Minimal model stub that returns deterministic postprocessed results.
 
@@ -145,7 +158,7 @@ class _DummyModel:
         """
         self.device = torch.device(device)
         self.resolution = 28
-        self.model = torch.nn.Identity().to(self.device)
+        self.model = _LogitsOnly().to(self.device)
         self.class_names = class_names
         self._labels = labels if labels is not None else [1]
         self._include_keypoints = include_keypoints

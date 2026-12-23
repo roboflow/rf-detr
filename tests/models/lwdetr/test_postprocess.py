@@ -10,6 +10,7 @@ import weakref
 import pytest
 import torch
 import torch.nn.functional as F  # noqa: N812
+from pytest_mock import MockerFixture
 
 from rfdetr.models import postprocess
 from rfdetr.models.postprocess import PostProcess
@@ -654,6 +655,107 @@ class TestPostProcessMasks:
         with_threshold = post_process(outputs, target_sizes, score_threshold=0.9)[0]
 
         torch.testing.assert_close(with_threshold, baseline, rtol=0.0, atol=0.0, equal_nan=True)
+
+
+def _ranked_mask_outputs(kept_per_image: list[int], num_queries: int = 150) -> dict[str, torch.Tensor]:
+    """Return CUDA segmentation outputs in which ``kept_per_image[i]`` queries of image ``i`` score above 0.5.
+
+    One more query of each image scores exactly 0.5.
+
+    Args:
+        kept_per_image: Number of queries scoring above 0.5 in each image.
+        num_queries: Number of queries.
+
+    Examples:
+        >>> outputs = _ranked_mask_outputs([2])  # doctest: +SKIP
+        >>> # needs a CUDA device
+    """
+    generator = torch.Generator().manual_seed(0)
+    logits = -1.0 - torch.rand(len(kept_per_image), num_queries, 1, generator=generator)
+    for image_logits, kept in zip(logits, kept_per_image):
+        order = torch.randperm(num_queries, generator=generator)
+        image_logits[order[:kept]] *= -1
+        image_logits[order[kept]] = 0.0
+    return {
+        "pred_logits": logits.cuda(),
+        "pred_boxes": torch.rand(len(kept_per_image), num_queries, 4, generator=generator).cuda(),
+        "pred_masks": torch.randn(len(kept_per_image), num_queries, 12, 12, generator=generator).cuda(),
+    }
+
+
+@pytest.mark.gpu
+@_requires_cuda
+class TestMasksAboveThresholdOnCuda:
+    """With a threshold, CUDA masks are resized before the host knows how many are kept, with the same result."""
+
+    @pytest.mark.parametrize("kept_per_image", [[0], [3], [8], [9], [140], [2, 0, 20]])
+    @pytest.mark.parametrize("sizes_on", ["cpu", "cuda"])
+    def test_matches_filtering_every_row(self, kept_per_image: list[int], sizes_on: str) -> None:
+        """Few, many or no kept masks, in images of different sizes, equal the rows filtered from the full result."""
+        outputs = _ranked_mask_outputs(kept_per_image)
+        target_sizes = torch.tensor([[40, 60], [31, 17], [64, 64]][: len(kept_per_image)], device=sizes_on)
+        postprocess_masks = PostProcess(num_select=145)
+
+        results = postprocess_masks(outputs, target_sizes, score_threshold=0.5)
+
+        full_results = postprocess_masks(outputs, target_sizes.cuda())
+        assert [len(result["scores"]) for result in results] == kept_per_image
+        for result, full in zip(results, full_results):
+            keep = full["scores"] > 0.5
+            for key, value in full.items():
+                torch.testing.assert_close(result[key].cpu(), value[keep].cpu(), rtol=0.0, atol=0.0)
+
+    @pytest.mark.parametrize(("dtype", "broken_queries"), [(torch.float64, 0), (torch.float32, 2)])
+    def test_float64_and_nan_scores_match_filtering_every_row(self, dtype: torch.dtype, broken_queries: int) -> None:
+        """Float64 scores keep every bit, and NaN scores, which sort first, do not shift the masks of the kept rows."""
+        outputs = _ranked_mask_outputs([4])
+        outputs["pred_logits"] = outputs["pred_logits"].to(dtype)
+        below = (outputs["pred_logits"][0, :, 0] < 0).nonzero(as_tuple=True)[0]
+        outputs["pred_logits"][0, below[:broken_queries]] = float("nan")
+        target_sizes = torch.tensor([[40, 60]])
+        postprocess_masks = PostProcess(num_select=145)
+
+        result = postprocess_masks(outputs, target_sizes, score_threshold=0.5)[0]
+
+        full = postprocess_masks(outputs, target_sizes)[0]
+        keep = full["scores"] > 0.5
+        assert len(result["scores"]) == 4
+        for key, value in full.items():
+            torch.testing.assert_close(result[key].cpu(), value[keep].cpu(), rtol=0.0, atol=0.0)
+
+    @pytest.mark.parametrize("score_threshold", [0.0, 0.5])
+    def test_no_selected_row_gives_empty_masks(self, score_threshold: float) -> None:
+        """With ``num_select=0`` there is no mask to resize, and each image gets an empty one of its own size."""
+        outputs = _ranked_mask_outputs([3])
+
+        result = PostProcess(num_select=0)(outputs, torch.tensor([[40, 60]]), score_threshold=score_threshold)[0]
+
+        assert (result["masks"].shape, result["masks"].dtype) == ((0, 1, 40, 60), torch.bool)
+
+    def test_large_image_resizes_no_mask_it_does_not_keep(self, mocker: MockerFixture) -> None:
+        """A 48 megapixel image, whose masks take 183 MiB each in float32, resizes only the one mask that is kept."""
+        outputs = _ranked_mask_outputs([1])
+        interpolate = mocker.spy(torch.nn.functional, "interpolate")
+
+        result = PostProcess(num_select=100)(outputs, torch.tensor([[6000, 8000]]), score_threshold=0.5)[0]
+
+        assert [call.args[0].shape[0] for call in interpolate.call_args_list] == [1]
+        assert result["masks"].shape == (1, 1, 6000, 8000)
+
+    @pytest.mark.parametrize("kept_per_image", [[3, 5], [20, 9]])
+    def test_waits_for_the_device_once(self, kept_per_image: list[int]) -> None:
+        """Two images with few or many masks each cost one wait: the copy of all their rows to the host."""
+        outputs = _ranked_mask_outputs(kept_per_image)
+        target_sizes = torch.tensor([[40, 60], [31, 17]])
+        postprocess_masks = PostProcess(num_select=100)
+        torch.cuda.set_sync_debug_mode("warn")
+        try:
+            with pytest.warns(UserWarning, match="synchronizing CUDA operation") as waits:
+                postprocess_masks(outputs, target_sizes, score_threshold=0.5)
+        finally:
+            torch.cuda.set_sync_debug_mode("default")
+
+        assert len(waits) == 1
 
 
 class TestPostProcessBoxScoreThreshold:

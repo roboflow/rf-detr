@@ -1411,8 +1411,9 @@ class TestNanoInt8Plan:
         quantized = nano_int8
         onnx.checker.check_model(quantized, full_check=True)
         ops = Counter(node.op_type for node in quantized.graph.node)
-        # One DequantizeLinear per planned weight (74 layers and the patch embedding), plus one per activation.
-        assert ops["DequantizeLinear"] == 75 + ops["QuantizeLinear"]
+        # One DequantizeLinear per planned weight (74 layers and the patch embedding), plus one per activation, less the
+        # three weights merged into another one (offsets with attention weights in 2 layers, and their 2 values).
+        assert ops["DequantizeLinear"] == 75 - 3 + ops["QuantizeLinear"]
         assert [
             n.name
             for n in quantized.graph.node
@@ -1430,10 +1431,13 @@ class TestNanoInt8Plan:
     @_requires_onnx_and_onnxruntime
     @_requires_onnxconverter_common
     def test_int8_source_graph_reads_corrected_mlp_biases(self, nano_int8: Any) -> None:
-        """The Nano INT8 source graph has 24 MLP biases replaced by corrected ones."""
+        """The Nano INT8 source graph reads the corrected bias of all 12 fc1 layers.
+
+        Those of the 12 fc2 layers are corrected too, and then multiplied by the LayerScale folded into them, so they go
+        by another name (``test_int8_fuse.py`` covers the fold).
+        """
         adds = [node for node in nano_int8.graph.node if node.op_type == "Add"]
-        # Both projections of the 12 backbone MLPs (``test_every_backbone_mlp_projection_has_its_bias_corrected``).
-        assert sum(any(re.search(r"_int8_corrected(_\d+)?$", name) for name in node.input) for node in adds) == 24
+        assert sum(any(re.search(r"_int8_corrected(_\d+)?$", name) for name in node.input) for node in adds) == 12
 
     def test_every_backbone_norm_a_quantized_projection_reads_is_smoothed(self, nano_onnx: Path) -> None:
         """Nano's 12 norm2 and 9 windowed norm1 backbone norms are smoothable."""
@@ -1620,10 +1624,11 @@ class TestSegmentationAndKeypointInt8Plan:
 
     @_requires_onnx_and_onnxruntime
     @_requires_onnxconverter_common
-    @pytest.mark.parametrize("kind", ["segmentation", "keypoint"])
+    @pytest.mark.parametrize(("kind", "merged"), [("segmentation", 7), ("keypoint", 14)])
     def test_int8_source_graph_builds_from_the_real_export(
         self,
         kind: str,
+        merged: int,
         exports: dict[str, Path],
         plans: dict[str, quantize.Int8Plan],
         quantized_graphs: dict[str, Any],
@@ -1634,9 +1639,10 @@ class TestSegmentationAndKeypointInt8Plan:
         opsets = {entry.domain: entry.version for entry in quantized.opset_import}
         assert (opsets[""], [o.name for o in quantized.graph.output]) == (19, [o.name for o in model.graph.output])
         # One DequantizeLinear per weight of each planned layer, plus one per quantized activation tensor (each of which
-        # has one QuantizeLinear).
+        # has one QuantizeLinear), less the weights merged into another one: per deformable attention (4, and 8 for
+        # keypoints) the offsets with the attention weights, and per 4 layers 3 of the value projections.
         ops = Counter(node.op_type for node in quantized.graph.node)
-        assert ops["DequantizeLinear"] == len(plans[kind].weighted) + ops["QuantizeLinear"]
+        assert ops["DequantizeLinear"] == len(plans[kind].weighted) - merged + ops["QuantizeLinear"]
 
     @pytest.mark.parametrize(
         "kind", ["segmentation", "segmentation-small", "segmentation-medium", "segmentation-large", "keypoint"]
@@ -1671,7 +1677,7 @@ class TestSegmentationAndKeypointInt8Plan:
         # Preview and lowered their AP), but they are still a MatMul, so TensorRT has no 3-channel image to pad.
         graph = quantized_graphs[kind].graph
         producers = {output: node for node in graph.node for output in node.output}
-        matmuls = [node for node in graph.node if node.name.endswith("patch_embeddings/projection/MatMul")]
+        matmuls = [node for node in graph.node if "patch_embeddings/projection/MatMul" in node.name]
         assert len(matmuls) == 1, "the patch embedding is not a single MatMul"
         matmul = matmuls[0]
         weight = {init.name: init for init in graph.initializer}.get(matmul.input[1])
