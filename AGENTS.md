@@ -82,7 +82,7 @@ See `pyproject.toml` for complete dependency specifications:
 
 **Important version constraints:**
 
-- PyTorch: >=2.5.0, \<3.0.0
+- PyTorch: >=2.5.0 (no upper bound is declared)
 
 ## Testing
 
@@ -241,9 +241,9 @@ uv run twine check --strict dist/*
 
 **Augmentations:**
 
-- **Training** uses torchvision-native transforms **unless Albumentations is installed** — `augmentation_backend="cpu"` (the default) then auto-selects Albumentations and injects the default `AUG_CONFIG`, even when `aug_config=None`. Identical training code therefore resolves differently across environments; pass `augmentation_backend="torchvision"` to pin the default torchvision pipeline when `aug_config` is `None` or empty. This backend selection only reaches the dataset builders: `_route_transforms` chooses Albumentations only for `image_set == "train"`, so validation always stays on torchvision, and prediction (`src/rfdetr/_prediction/core.py`) and export (`src/rfdetr/export/prepare.py`) call torchvision preprocessing directly — do not change inference/export behavior based on the training backend.
+- **Training** uses torchvision-native transforms **unless Albumentations is installed, or CUDA and Kornia are both available** — `augmentation_backend="cpu"` (the default) picks Albumentations first and then injects the default `AUG_CONFIG`, even when `aug_config=None`; without Albumentations it picks Kornia on CUDA, else torchvision. Identical training code therefore resolves differently across environments; pass `augmentation_backend="torchvision"` to pin the default torchvision pipeline when `aug_config` is `None` or empty. This backend selection only reaches the dataset builders: `_route_transforms` chooses Albumentations only for `image_set == "train"`, so validation always stays on torchvision, and prediction (`src/rfdetr/_prediction/core.py`) and export (`src/rfdetr/export/prepare.py`) call torchvision preprocessing directly — do not change inference/export behavior based on the training backend.
 - Custom non-empty `aug_config` values on the CPU path use Albumentations and require `rfdetr[augment]`.
-- `augmentation_backend="auto"` resolves to Kornia when CUDA and Kornia are available, falling back to CPU otherwise; `augmentation_backend="gpu"` pins Kornia and requires `rfdetr[augment]`.
+- `augmentation_backend="auto"` resolves to Kornia when CUDA and Kornia are available, else Albumentations when installed, else torchvision; `augmentation_backend="gpu"` pins Kornia and requires `rfdetr[augment]`.
 
 **Model Architecture:**
 
