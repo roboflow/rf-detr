@@ -515,9 +515,7 @@ def compute_batch_confusion_matrix(
                 pred_mask_size = (int(pred_masks_cpu.shape[-2]), int(pred_masks_cpu.shape[-1]))
                 pred_masks_np = pred_masks_cpu.bool().numpy()
                 if prepared.gt_masks is not None and len(prepared.gt_labels) > 0:
-                    gt_masks_np = resize_masks_nearest(
-                        prepared.gt_masks.detach().cpu().bool(), pred_mask_size
-                    ).numpy()
+                    gt_masks_np = resize_masks_nearest(prepared.gt_masks.detach().cpu().bool(), pred_mask_size).numpy()
 
             crowd_xyxy, crowd_labels, crowd_masks_np, crowd_has_mask = _prepare_crowd_arrays(prepared, pred_mask_size)
             total_matrix += _evaluate_image_with_crowd(
