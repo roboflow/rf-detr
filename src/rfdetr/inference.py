@@ -264,9 +264,11 @@ class RFDETRInference:
             stream_buffer: Queue live frames instead of keeping the latest frame.
             tta: Test-time augmentation views to fuse, a :class:`~rfdetr._prediction.tta.TTAConfig` with sub-patch
                 ``shift`` views and ``zoom`` views. ``None``, the default, runs the plain
-                prediction, and ``TTAConfig()`` runs the plain image and two zoomed copies. Each view is one more
-                forward pass, on a canvas at least as large as the image, so the cost grows with the number of views
-                and, for zoom, with the canvas area; the views are batched on CUDA and run one at a time elsewhere. Only
+                prediction, and ``TTAConfig()`` runs the plain image and two zoomed copies. Each view runs the model
+                once more on every image, on a canvas at least as large as the image, so the cost grows with the number
+                of views and, for zoom, with the canvas area. On CUDA, views of the same canvas size can share a forward
+                pass under a pixel budget. If CUDA runs out of memory, prediction retries with fewer views per pass,
+                down to one. Other devices run one view per forward pass. Only
                 a predictor built from a live model or a checkpoint path accepts more than one view: a snapshot from
                 ``inference()`` and an exported runtime fix their resolution or batch size and refuse such a request
                 before any image is read. Keypoint models refuse more than one view too. A single view, such as

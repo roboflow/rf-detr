@@ -999,6 +999,117 @@ class TestExporterWritesMetadata:
         assert document["build"]["precision"] == "fp32"
         assert document["build"]["tensorrt_version"] == "10.16.1.11"
 
+    @pytest.mark.parametrize(
+        ("output_name", "engine_stem", "onnx_name"),
+        [
+            pytest.param("model", "model", "model.onnx", id="custom-name"),
+            pytest.param(None, "inference_model_fp32", "inference_model.onnx", id="default-name"),
+        ],
+    )
+    def test_timing_cache_collision_preserves_onnx_and_creates_no_lock(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, output_name: str | None, engine_stem: str, onnx_name: str
+    ) -> None:
+        """A cache that would occupy the description leaves the existing ONNX file untouched and creates no lock."""
+        engines = _patch_build(monkeypatch, tmp_path, has_fp16_flag=True)
+        onnx_path = tmp_path / onnx_name
+        onnx_path.write_bytes(b"existing ONNX")
+        onnx_export = MagicMock(return_value=str(onnx_path))
+        monkeypatch.setattr("rfdetr.export._onnx.exporter.OnnxExporter._convert", onnx_export)
+        cache = tmp_path / f"{engine_stem}.json"
+        config = TensorRTConfig(
+            fp16=False, metadata=True, output_dir=str(tmp_path), output_name=output_name, timing_cache=cache
+        )
+
+        with pytest.raises(ValueError, match="trt_timing_cache .* is the same file as"):
+            TensorRTExporter(config)._convert(_graph())
+
+        onnx_export.assert_not_called()
+        assert onnx_path.read_bytes() == b"existing ONNX"
+        assert engines == []
+        assert not cache.exists()
+        assert not cache.with_suffix(".json.lock").exists()
+
+    @pytest.mark.parametrize(
+        ("output_dir_name", "cache_dir_name"),
+        [
+            pytest.param("", "", id="existing-directory"),
+            pytest.param("Build", "build", id="missing-case-variant-directory"),
+        ],
+    )
+    def test_timing_cache_case_alias_is_refused_on_case_insensitive_volume(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, output_dir_name: str, cache_dir_name: str
+    ) -> None:
+        """Case-only spellings of a missing description are refused on a case-insensitive volume."""
+        probe = tmp_path / "case-probe"
+        probe.touch()
+        if not (tmp_path / "CASE-PROBE").exists():
+            pytest.skip("test directory is case sensitive")
+        engines = _patch_build(monkeypatch, tmp_path, has_fp16_flag=True)
+        output_dir = tmp_path / output_dir_name
+        onnx_export = MagicMock(return_value=str(output_dir / "model.onnx"))
+        monkeypatch.setattr("rfdetr.export._onnx.exporter.OnnxExporter._convert", onnx_export)
+        cache = tmp_path / cache_dir_name / "MODEL.json"
+        config = TensorRTConfig(
+            fp16=False, metadata=True, output_dir=str(output_dir), output_name="model", timing_cache=cache
+        )
+
+        with pytest.raises(ValueError, match="trt_timing_cache .* is the same file as"):
+            TensorRTExporter(config)._convert(_graph())
+
+        onnx_export.assert_not_called()
+        assert engines == []
+        assert sorted(path.name for path in tmp_path.iterdir()) == ["case-probe"]
+
+    def test_timing_cache_case_variant_is_allowed_on_case_sensitive_volume(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """Distinct case-only filenames can hold a cache and a description on case-sensitive storage."""
+        probe = tmp_path / "case-probe"
+        probe.touch()
+        if (tmp_path / "CASE-PROBE").exists():
+            pytest.skip("test directory is case insensitive")
+        _patch_build(monkeypatch, tmp_path, has_fp16_flag=True)
+        cache = tmp_path / "MODEL.json"
+        config = TensorRTConfig(
+            fp16=False, metadata=True, output_dir=str(tmp_path), output_name="model", timing_cache=cache
+        )
+
+        def build_engine(parsed: object, config: object, *, save_timing_cache: str) -> types.SimpleNamespace:
+            """Save the timing cache as Polygraphy does and return a fake engine."""
+            Path(save_timing_cache).write_bytes(b"timings")
+            return types.SimpleNamespace(serialize=lambda: b"engine")
+
+        monkeypatch.setattr(tensorrt_export, "engine_from_network", build_engine)
+        engine = Path(TensorRTExporter(config)._convert(_graph()))
+
+        assert engine.is_file()
+        assert cache.read_bytes() == b"timings"
+        assert is_rfdetr_description(tmp_path / "model.json")
+        assert cache.with_suffix(".json.lock").is_file()
+
+    @_requires_symlink_privilege
+    def test_timing_cache_under_directory_alias_is_refused_before_build(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """A missing description and cache can share a directory even when their resolved paths differ."""
+        output = tmp_path / "out"
+        output.mkdir()
+        alias = tmp_path / "cache"
+        alias.symlink_to(output, target_is_directory=True)
+        engines = _patch_build(monkeypatch, output, has_fp16_flag=True)
+        build = MagicMock(return_value=types.SimpleNamespace(serialize=lambda: b"engine"))
+        monkeypatch.setattr(tensorrt_export, "engine_from_network", build)
+        config = TensorRTConfig(fp16=False, metadata=True, output_name="model", timing_cache=alias / "model.json")
+
+        # A bind mount preserves both absolute names while stat sees the same directory.
+        monkeypatch.setattr(os.path, "realpath", os.path.abspath)
+        with pytest.raises(ValueError, match="trt_timing_cache .* is the same file as"):
+            TensorRTExporter(config)._convert(_graph())
+
+        build.assert_not_called()
+        assert engines == []
+        assert not (output / "model.json").exists()
+
     def test_the_description_identifies_the_engine_the_build_wrote(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
