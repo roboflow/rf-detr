@@ -24,7 +24,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F  # noqa: N812
 from torch import Tensor
-from torchvision.ops import box_iou
+from torchvision.ops import box_area, box_iou
 
 from rfdetr.utilities import all_gather
 
@@ -113,8 +113,40 @@ def resize_masks_nearest(masks: Tensor, size: tuple[int, int]) -> Tensor:
     return F.interpolate(masks.float().unsqueeze(1), size=size, mode="nearest").squeeze(1).bool()
 
 
-def _compute_mask_iou(pred_masks: Tensor, gt_masks: Tensor) -> Tensor:
+def _crowd_box_overlap(pred_boxes: Tensor, crowd_boxes: Tensor) -> Tensor:
+    """Compute the share of each predicted box that lies inside each crowd box.
+
+    COCO scores a crowd region this way instead of by IoU: the region covers many objects, so a detection of one of
+    them can lie fully inside it and still have an IoU close to 0.
+
+    Args:
+        pred_boxes: Float tensor of shape [N, 4] in absolute xyxy coordinates.
+        crowd_boxes: Float tensor of shape [C, 4] in absolute xyxy coordinates.
+
+    Returns:
+        Tensor of shape [N, C] with intersection over predicted area; 0 for a predicted box without area.
+
+    Examples:
+        >>> import torch
+        >>> crowd = torch.tensor([[0.0, 0.0, 100.0, 100.0]])
+        >>> _crowd_box_overlap(torch.tensor([[10.0, 10.0, 20.0, 20.0], [90.0, 0.0, 110.0, 10.0]]), crowd).tolist()
+        [[1.0], [0.5]]
+    """
+    # float32 at least, as box_iou does: a float16 area overflows above 65504 square pixels.
+    if pred_boxes.dtype != torch.float64:
+        pred_boxes = pred_boxes.float()
+    top_left = torch.maximum(pred_boxes[:, None, :2], crowd_boxes[None, :, :2])
+    bottom_right = torch.minimum(pred_boxes[:, None, 2:], crowd_boxes[None, :, 2:])
+    inter = (bottom_right - top_left).clamp(min=0).prod(dim=-1)  # [N, C]
+    area = box_area(pred_boxes)[:, None]  # [N, 1]
+    return torch.where(area > 0, inter / area, torch.zeros_like(inter))
+
+
+def _compute_mask_iou(pred_masks: Tensor, gt_masks: Tensor, gt_crowd: Tensor | None = None) -> Tensor:
     """Compute pairwise boolean-mask IoU between N predictions and M ground truths.
+
+    A crowd ground truth is scored by the share of the prediction inside it instead, as in COCO (see
+    ``_crowd_box_overlap()``).
 
     Both predictions and ground truths are converted to float32 ``_MASK_IOU_CHUNK`` rows at a time.
     Reshaping a noncontiguous mask can require a copy, bounded here to a single chunk.
@@ -127,9 +159,10 @@ def _compute_mask_iou(pred_masks: Tensor, gt_masks: Tensor) -> Tensor:
     Args:
         pred_masks: Boolean mask tensor of shape [N, H, W].
         gt_masks: Boolean mask tensor of shape [M, H, W].
+        gt_crowd: Bool tensor of shape [M], True for crowd instances. ``None`` means there are none.
 
     Returns:
-        IoU tensor of shape [N, M].
+        Overlap tensor of shape [N, M]: IoU, or intersection over prediction area for a crowd column.
     """
     n = pred_masks.shape[0]
     m = gt_masks.shape[0]
@@ -166,7 +199,10 @@ def _compute_mask_iou(pred_masks: Tensor, gt_masks: Tensor) -> Tensor:
             if inter_blocks
             else torch.zeros((pred_chunk.shape[0], 0), dtype=pred_chunk.dtype, device=pred_chunk.device)
         )  # [c, M]
-        union = pred_area[pstart : pstart + _MASK_IOU_CHUNK] + gt_area.t() - inter  # [c, M]
+        pred_chunk_area = pred_area[pstart : pstart + _MASK_IOU_CHUNK]  # [c, 1]
+        union = pred_chunk_area + gt_area.t() - inter  # [c, M]
+        if gt_crowd is not None:
+            union = torch.where(gt_crowd, pred_chunk_area, union)
         iou_rows.append(torch.where(union > 0, inter / union, torch.zeros_like(inter)))
     if not iou_rows:
         return torch.zeros((n, m), dtype=pred_area.dtype, device=pred_area.device)
@@ -178,17 +214,18 @@ def _match_sorted_iou_matrix(
     gt_crowd_np: np.ndarray[Any, np.dtype[np.bool_]],
     iou_threshold: float,
 ) -> _MatchResult:
-    """Apply COCO greedy matching to score-ordered NumPy IoUs for one class.
+    """Apply COCO greedy matching to score-ordered NumPy overlaps for one class.
 
     Dispatches on whether the class has any crowd GT. Both loops below are per-detection Python
     loops whose cost is dominated by the number of NumPy calls each iteration makes, so the common
     crowd-free case gets its own loop rather than paying for masks that can only be no-ops.
 
     Args:
-        iou_matrix_sorted: Pairwise IoUs whose rows are in descending detection-score order. Must not
-            be modified here: the bbox caller derives it from the one ``box_iou`` matrix shared by
-            every class of an image, so masking rows in place instead of copying them would leak one
-            class's matching state into the classes matched after it.
+        iou_matrix_sorted: Pairwise overlaps whose rows are in descending detection-score order: IoU, or the
+            share of the detection inside the region for a crowd column. Must not be modified here: the
+            bbox caller derives it from the one overlap matrix shared by every class of an image, so
+            masking rows in place instead of copying them would leak one class's matching state into the
+            classes matched after it.
         gt_crowd_np: Boolean crowd mask aligned to IoU columns.
         iou_threshold: Minimum IoU to count as a positive match.
 
@@ -266,8 +303,8 @@ def _match_rows_with_crowd(
     is what makes it the reference ``_match_rows_without_crowd()`` is differentially tested against.
 
     Args:
-        iou_matrix_sorted: Pairwise IoUs whose rows are in descending detection-score order. Read
-            only, for the reason given on ``_match_sorted_iou_matrix()``.
+        iou_matrix_sorted: Pairwise overlaps whose rows are in descending detection-score order, as
+            described on ``_match_sorted_iou_matrix()``. Read only, for the reason given there.
         gt_crowd_np: Boolean crowd mask aligned to IoU columns.
         iou_threshold: Minimum IoU to count as a positive match.
 
@@ -394,7 +431,7 @@ def _match_single_class_segm(
     pred_scores_sorted = pred_scores[sort_idx]
     pred_sorted = pred_masks[sort_idx]
 
-    iou_matrix = _compute_mask_iou(pred_sorted, gt_masks)  # [N, M]
+    iou_matrix = _compute_mask_iou(pred_sorted, gt_masks, gt_crowd)  # [N, M]
 
     # The greedy matching below is inherently sequential (each GT can only be claimed
     # once, so iteration i depends on the outcome of i-1) — it cannot be vectorized away.
@@ -521,9 +558,10 @@ def build_matching_data(
 ) -> dict[int, dict[str, Any]]:
     """Build compact per-class matching data from a batch of predictions and targets.
 
-    Implements greedy highest-score-first matching compatible with the COCO algorithm. The returned dict can be passed
-    directly to ``merge_matching_data()`` and ultimately consumed by ``sweep_confidence_thresholds()`` after conversion
-    to list form.
+    Implements greedy highest-score-first matching compatible with the COCO algorithm. A detection that matches no
+    regular ground truth is ignored when at least *iou_threshold* of its own area lies inside a crowd region of its
+    class. The returned dict can be passed directly to ``merge_matching_data()`` and ultimately consumed by
+    ``sweep_confidence_thresholds()`` after conversion to list form.
 
     Detections are ranked in the dtype of ``preds["scores"]``, so a ``float64`` input keeps the full precision that
     separates near-tied scores, and detections that really are tied keep their input order. Both ``iou_type`` paths
@@ -622,9 +660,10 @@ def build_matching_data(
         if iou_type == "bbox" and pred_count and gt_count:
             # One image-wide GPU IoU operation and one matrix transfer replace the
             # class-local launches/transfers. Host slicing below retains class isolation.
-            bbox_iou_matrix_np = np.asarray(
-                box_iou(pred_boxes, gt_boxes).detach().float().cpu().numpy(), dtype=np.float32
-            )
+            bbox_iou_matrix = box_iou(pred_boxes, gt_boxes)
+            if any(gt_crowd_ids):
+                bbox_iou_matrix = torch.where(gt_crowd, _crowd_box_overlap(pred_boxes, gt_boxes), bbox_iou_matrix)
+            bbox_iou_matrix_np = np.asarray(bbox_iou_matrix.detach().float().cpu().numpy(), dtype=np.float32)
 
         for class_id in all_class_ids:
             entry = acc.setdefault(

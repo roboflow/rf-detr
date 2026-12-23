@@ -56,6 +56,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- `val/F1`, `val/precision` and `val/recall` ignore detections on COCO crowd regions (`iscrowd=1`) as pycocotools and `val/mAP` do. The F1 sweep compared a detection with a crowd region by IoU, so a detection fully inside a large region still counted as a false positive; it now uses the share of the detection inside the region, for boxes and masks. Only COCO data with crowd labels gets different numbers, and F1 on it is not directly comparable before and after.
+
 - TensorRT export rejects a timing cache that aliases the ONNX intermediate, engine, or enabled JSON description before writing the ONNX intermediate or cache lock, including case-only filename aliases on case-insensitive storage. ([#1918](https://github.com/roboflow/rf-detr/pull/1918))
 
 - WebDataset training keeps worker shuffles synchronized across ranks when Lightning reloads its loaders. Rendering dataset grids no longer advances the training stream's sample order.
