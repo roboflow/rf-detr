@@ -422,7 +422,7 @@ class ModelConfig(BaseConfig):
     bbox_reparam: bool = True
     lite_refpoint_refine: bool = True
     layer_norm: bool = True
-    # Deprecated: use TrainConfig.amp_dtype=None instead (see _resolve_amp_dtype). Removal in v1.14.
+    # Deprecated: use TrainConfig.amp_dtype=None instead (see _resolve_amp_dtype). Still accepted.
     amp: bool = True
     num_channels: int = Field(default=3, ge=1)
     num_classes: int = 90
