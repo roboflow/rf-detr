@@ -77,7 +77,7 @@ On MPS with PyTorch older than 2.7, `antialias=True` resizes on the CPU because 
 
 For repeated inference with the `rfdetr` package on CUDA, a fixed batch size, and a fixed resolution, the direct CUDA Graph backend records the TorchScript forward once and replays it. Capture allocates a graph-private memory pool holding the captured forward's intermediates plus the static input/output buffers; it persists for the graph's lifetime and scales with batch size, resolution and model, so this backend uses more device memory than the TorchScript backend.
 
-The [NVIDIA GPU tables](../speed/nvidia-gpu.md#detection) report its end-to-end latency at batch size 1 for every size; they do not measure memory, and replay/clone memory cost grows with masks and batch size. Outputs are cloned before they leave the graph, so predictions returned by an earlier call are not overwritten by the next one. It is the default on CUDA; pass `compile_backend="torchscript"` to trace without capturing:
+The [NVIDIA GPU tables](../speed/nvidia-gpu.md#detection) report its end-to-end latency at batch size 1 for every size; they do not measure memory, and replay/clone memory cost grows with masks and batch size. Outputs are cloned before they leave the graph, so predictions returned by an earlier call are not overwritten by the next one. To trace without capturing, pass `compile_backend="torchscript"`. The example below selects CUDA Graphs, the default on CUDA:
 
 ```python
 predictor = model.inference(compile_backend="cudagraph", batch_size=1, dtype="float16")
@@ -162,7 +162,7 @@ This example uses OpenCV for decoding and display. Replace `<SOURCE_VIDEO_PATH>`
 - For a webcam, pass the camera index instead, usually `0` for the default camera.
 - For an RTSP stream, pass its URL, for example `"rtsp://<HOST>/<PATH>"`.
 
-The rest of the loop does not change. OpenCV is not part of the core install: the `stream` extra (`pip install "rfdetr[stream]"`) brings `opencv-python-headless`, which has no window support: `cv2.imshow` raises `cv2.error` there. To see the window, install a GUI build of OpenCV (`opencv-python`) in an environment without the headless build, or replace the `cv2.imshow` and `cv2.waitKey` lines with `cv2.imwrite` or a `cv2.VideoWriter` that saves the frames.
+The rest of the loop does not change. OpenCV is not part of the core install: the `stream` extra (`pip install "rfdetr[stream]"`) brings `opencv-python-headless`, which has no window support: `cv2.imshow` raises `cv2.error` there. To see the window, install a GUI build of OpenCV (`opencv-python`) in an environment without the headless build, or replace `cv2.imshow` and the entire `cv2.waitKey` block with `cv2.imwrite` or a `cv2.VideoWriter` that saves the frames. In that case keep `video_capture.release()` and remove `cv2.destroyAllWindows()`.
 
 ```python
 import cv2

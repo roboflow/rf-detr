@@ -368,7 +368,7 @@ class ModelConfig(BaseConfig):
             convergence acceleration. ``num_queries * group_detr`` predictions are produced in
             training mode; ``num_queries`` in eval mode. ``num_queries`` must be divisible by
             ``group_detr``. Defaults to ``13``.
-        amp: Deprecated, removal in v1.14: use ``TrainConfig.amp_dtype=None`` instead. Enable
+        amp: Deprecated, still accepted: use ``TrainConfig.amp_dtype=None`` instead. Enable
             automatic mixed precision (bfloat16/float16). Defaults to ``True``. An explicit
             ``TrainConfig.amp_dtype`` always overrides this field; it is only consulted when
             ``amp_dtype`` is left at its default and this field is set to ``False``.
@@ -422,7 +422,7 @@ class ModelConfig(BaseConfig):
     bbox_reparam: bool = True
     lite_refpoint_refine: bool = True
     layer_norm: bool = True
-    # Deprecated: use TrainConfig.amp_dtype=None instead (see _resolve_amp_dtype). Removal in v1.14.
+    # Deprecated: use TrainConfig.amp_dtype=None instead (see _resolve_amp_dtype). Still accepted.
     amp: bool = True
     num_channels: int = Field(default=3, ge=1)
     num_classes: int = 90
@@ -1330,7 +1330,7 @@ class TrainConfig(BaseConfig):
     # Single-machine DDP users should leave this at 1 (the default).
     num_nodes: int = 1
     # Deprecated: no runtime consumer since the PTL migration — eval precision follows amp_dtype
-    # (see _warn_deprecated_fp16_eval). Removal in v1.14.
+    # (see _warn_deprecated_fp16_eval). Still accepted so existing configs keep loading.
     fp16_eval: bool = False
     lr_scheduler: str | Callable[..., SchedulerType] = "step"
     lr_scheduler_kwargs: dict[str, Any] = Field(default_factory=dict)
