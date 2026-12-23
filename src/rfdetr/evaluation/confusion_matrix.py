@@ -13,15 +13,16 @@ import math
 import numbers
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 import torch
 from numpy.typing import NDArray
-from supervision import ConfusionMatrix, Detections
+from supervision import ConfusionMatrix, Detections, box_iou_batch, mask_iou_batch
 from supervision.metrics.core import MetricTarget
 from torch import Tensor
 
+from rfdetr.datasets.coco import CrowdRegion, convert_coco_poly_to_mask
 from rfdetr.evaluation.matching import resize_masks_nearest
 from rfdetr.utilities.box_ops import box_cxcywh_to_xyxy
 from rfdetr.utilities.console import _IS_RICH_AVAILABLE, _get_rich_console
@@ -100,7 +101,7 @@ def resolve_confusion_matrix_classes(
 
 
 def normalize_confusion_matrix(
-    matrix: NDArray[np.int32] | NDArray[np.int64] | NDArray[np.floating],
+    matrix: NDArray[np.int32] | NDArray[np.int64] | NDArray[np.floating[Any]],
 ) -> NDArray[np.float64]:
     """Row-normalize a confusion matrix so each populated row sums to ``1.0``.
 
@@ -118,7 +119,9 @@ def normalize_confusion_matrix(
     """
     array = np.asarray(matrix, dtype=np.float64)
     row_sums = array.sum(axis=1, keepdims=True)
-    return np.divide(array, row_sums, out=np.zeros_like(array), where=row_sums > 0)
+    out = np.zeros_like(array)
+    np.divide(array, row_sums, out=out, where=row_sums > 0)
+    return out
 
 
 def _map_label_indices(
@@ -139,37 +142,99 @@ def _map_label_indices(
     return np.asarray(mapped, dtype=np.int64), np.asarray(keep, dtype=np.bool_)
 
 
+class _PreparedTargets(NamedTuple):
+    """Extracted non-crowd and crowd ground-truth data for one image."""
+
+    gt_xyxy: NDArray[np.float32]
+    gt_labels: NDArray[np.int64]
+    gt_masks: Tensor | None
+    target_crowd_xyxy: NDArray[np.float32]
+    target_crowd_labels: NDArray[np.int64]
+    target_crowd_masks: Tensor | None
+    kept_crowds: list[tuple[int, CrowdRegion]]
+    orig_size: tuple[int, int] | None
+
+
+def _extract_target_subset(
+    boxes_tensor: Tensor,
+    labels_tensor: Tensor,
+    masks_tensor: Tensor | None,
+    subset_mask: Tensor,
+    id_to_index: Mapping[int, int],
+    scale: Tensor | None,
+) -> tuple[NDArray[np.float32], NDArray[np.int64], Tensor | None]:
+    """Slice a target subset (non-crowd or crowd), map class IDs, and convert boxes to ``xyxy``."""
+    sub_boxes = boxes_tensor[subset_mask]
+    sub_labels = labels_tensor[subset_mask]
+    sub_masks = masks_tensor[subset_mask.to(masks_tensor.device)] if masks_tensor is not None else None
+
+    mapped_labels, keep_mask = _map_label_indices(sub_labels, id_to_index)
+    if not keep_mask.all():
+        keep_tensor = torch.as_tensor(keep_mask, dtype=torch.bool)
+        sub_boxes = sub_boxes[keep_tensor]
+        if sub_masks is not None:
+            sub_masks = sub_masks[keep_tensor.to(sub_masks.device)]
+
+    if sub_boxes.numel() == 0 or scale is None:
+        return np.zeros((0, 4), dtype=np.float32), np.zeros((0,), dtype=np.int64), sub_masks
+
+    xyxy = (box_cxcywh_to_xyxy(sub_boxes) * scale).numpy().astype(np.float32, copy=False)
+    return xyxy, mapped_labels, sub_masks
+
+
 def _prepare_target_xyxy_and_labels(
     target: Mapping[str, Tensor],
     id_to_index: Mapping[int, int],
-) -> tuple[NDArray[np.float32], NDArray[np.int64], Tensor | None]:
-    """Extract non-crowd target boxes in absolute ``xyxy`` pixels, mapped class IDs, and optional masks."""
+    image_crowds: Sequence[CrowdRegion] = (),
+) -> _PreparedTargets:
+    """Extract non-crowd and crowd target boxes in absolute ``xyxy`` pixels, mapped class IDs, and masks."""
     boxes_tensor = target["boxes"].detach().cpu().to(torch.float32)
     labels_tensor = target["labels"].detach().cpu().to(torch.int64)
     masks_tensor = target.get("masks")
 
+    orig_size_hw: tuple[int, int] | None = None
+    scale: Tensor | None = None
+    if "orig_size" in target:
+        orig_size = target["orig_size"].detach().cpu().to(torch.float32).reshape(-1)
+        height, width = float(orig_size[0].item()), float(orig_size[1].item())
+        orig_size_hw = (round(height), round(width))
+        scale = torch.tensor([width, height, width, height], dtype=torch.float32)
+
     if "iscrowd" in target:
-        non_crowd = target["iscrowd"].detach().cpu() == 0
-        boxes_tensor = boxes_tensor[non_crowd]
-        labels_tensor = labels_tensor[non_crowd]
-        if masks_tensor is not None:
-            masks_tensor = masks_tensor[non_crowd.to(masks_tensor.device)]
+        crowd_mask = target["iscrowd"].detach().cpu().bool()
+        non_crowd_mask = ~crowd_mask
+    else:
+        non_crowd_mask = torch.ones(labels_tensor.shape[0], dtype=torch.bool)
+        crowd_mask = torch.zeros(labels_tensor.shape[0], dtype=torch.bool)
 
-    mapped_labels, keep_mask = _map_label_indices(labels_tensor, id_to_index)
-    if not keep_mask.all():
-        keep_tensor = torch.as_tensor(keep_mask, dtype=torch.bool)
-        boxes_tensor = boxes_tensor[keep_tensor]
-        if masks_tensor is not None:
-            masks_tensor = masks_tensor[keep_tensor.to(masks_tensor.device)]
+    gt_xyxy, gt_labels, gt_masks = _extract_target_subset(
+        boxes_tensor, labels_tensor, masks_tensor, non_crowd_mask, id_to_index, scale
+    )
+    if crowd_mask.any():
+        target_crowd_xyxy, target_crowd_labels, target_crowd_masks = _extract_target_subset(
+            boxes_tensor, labels_tensor, masks_tensor, crowd_mask, id_to_index, scale
+        )
+    else:
+        target_crowd_xyxy = np.zeros((0, 4), dtype=np.float32)
+        target_crowd_labels = np.zeros((0,), dtype=np.int64)
+        target_crowd_masks = None
 
-    if boxes_tensor.numel() == 0:
-        return np.zeros((0, 4), dtype=np.float32), np.zeros((0,), dtype=np.int64), masks_tensor
+    kept_crowds: list[tuple[int, CrowdRegion]] = []
+    for region in image_crowds:
+        mapped_index = id_to_index.get(int(region.label))
+        if mapped_index is not None:
+            kept_crowds.append((mapped_index, region))
 
-    orig_size = target["orig_size"].detach().cpu().to(torch.float32).reshape(-1)
-    height, width = float(orig_size[0].item()), float(orig_size[1].item())
-    scale = torch.tensor([width, height, width, height], dtype=torch.float32)
-    xyxy = (box_cxcywh_to_xyxy(boxes_tensor) * scale).numpy().astype(np.float32, copy=False)
-    return xyxy, mapped_labels, masks_tensor
+    return _PreparedTargets(
+        gt_xyxy=gt_xyxy,
+        gt_labels=gt_labels,
+        gt_masks=gt_masks,
+        target_crowd_xyxy=target_crowd_xyxy,
+        target_crowd_labels=target_crowd_labels,
+        target_crowd_masks=target_crowd_masks,
+        kept_crowds=kept_crowds,
+        orig_size=orig_size_hw,
+    )
 
 
 def _prepare_pred_xyxy_labels_scores(
@@ -212,6 +277,166 @@ def _prepare_pred_xyxy_labels_scores(
     return xyxy, mapped_labels, scores_np, masks_tensor
 
 
+def _is_prediction_ignored_by_crowd(
+    pred_box: NDArray[np.float32],
+    pred_label: int,
+    crowd_xyxy: NDArray[np.float32],
+    crowd_labels: NDArray[np.int64],
+    iou_threshold: float,
+    *,
+    pred_mask: NDArray[np.bool_] | None = None,
+    crowd_masks: NDArray[np.bool_] | None = None,
+    crowd_has_mask: NDArray[np.bool_] | None = None,
+) -> bool:
+    """Return whether an unmatched prediction overlaps a same-class crowd region above ``iou_threshold``."""
+    same_class = crowd_labels == pred_label
+    if not same_class.any():
+        return False
+
+    if pred_mask is not None and crowd_masks is not None and crowd_has_mask is not None:
+        mask_indices = same_class & crowd_has_mask
+        if mask_indices.any():
+            pred_area = float(pred_mask.sum())
+            if pred_area > 0.0:
+                inter_pixels = np.logical_and(crowd_masks[mask_indices], pred_mask[None, ...]).sum(axis=(1, 2))
+                if np.any(inter_pixels / pred_area > iou_threshold):
+                    return True
+        box_indices = same_class & ~crowd_has_mask
+    else:
+        box_indices = same_class
+
+    if not box_indices.any():
+        return False
+
+    px0, py0, px1, py1 = float(pred_box[0]), float(pred_box[1]), float(pred_box[2]), float(pred_box[3])
+    pred_area = max(0.0, px1 - px0) * max(0.0, py1 - py0)
+    if pred_area <= 0.0:
+        return False
+
+    matching_crowds = crowd_xyxy[box_indices]
+    inter_x1 = np.maximum(px0, matching_crowds[:, 0])
+    inter_y1 = np.maximum(py0, matching_crowds[:, 1])
+    inter_x2 = np.minimum(px1, matching_crowds[:, 2])
+    inter_y2 = np.minimum(py1, matching_crowds[:, 3])
+    inter_area = np.maximum(0.0, inter_x2 - inter_x1) * np.maximum(0.0, inter_y2 - inter_y1)
+    return bool(np.any(inter_area / pred_area > iou_threshold))
+
+
+def _evaluate_image_with_crowd(
+    pred_xyxy: NDArray[np.float32],
+    pred_labels: NDArray[np.int64],
+    gt_xyxy: NDArray[np.float32],
+    gt_labels: NDArray[np.int64],
+    crowd_xyxy: NDArray[np.float32],
+    crowd_labels: NDArray[np.int64],
+    num_classes: int,
+    iou_threshold: float,
+    *,
+    pred_masks: NDArray[np.bool_] | None = None,
+    gt_masks: NDArray[np.bool_] | None = None,
+    crowd_masks: NDArray[np.bool_] | None = None,
+    crowd_has_mask: NDArray[np.bool_] | None = None,
+) -> NDArray[np.int32]:
+    """Match predictions against non-crowd GTs first, then ignore unmatched FPs inside same-class crowds."""
+    result = np.zeros((num_classes + 1, num_classes + 1), dtype=np.int32)
+    matched_gt_indices: set[int] = set()
+    matched_det_indices: set[int] = set()
+
+    if len(gt_labels) > 0:
+        if pred_masks is not None and gt_masks is not None:
+            iou_matrix = np.asarray(mask_iou_batch(gt_masks, pred_masks), dtype=np.float32)
+        else:
+            iou_matrix = np.asarray(box_iou_batch(gt_xyxy, pred_xyxy), dtype=np.float32)
+
+        gt_indices, det_indices = np.nonzero(iou_matrix > iou_threshold)
+        if gt_indices.size > 0:
+            ious = iou_matrix[gt_indices, det_indices]
+            class_matches = gt_labels[gt_indices] == pred_labels[det_indices]
+            sort_indices = np.lexsort((-ious, ~class_matches))
+            for sort_idx in sort_indices:
+                gt_idx = int(gt_indices[sort_idx])
+                det_idx = int(det_indices[sort_idx])
+                if gt_idx not in matched_gt_indices and det_idx not in matched_det_indices:
+                    result[int(gt_labels[gt_idx]), int(pred_labels[det_idx])] += 1
+                    matched_gt_indices.add(gt_idx)
+                    matched_det_indices.add(det_idx)
+
+        for gt_idx, gt_label in enumerate(gt_labels):
+            if gt_idx not in matched_gt_indices:
+                result[int(gt_label), num_classes] += 1
+
+    for det_idx, pred_label in enumerate(pred_labels):
+        if det_idx in matched_det_indices:
+            continue
+        pred_mask = pred_masks[det_idx] if pred_masks is not None else None
+        if _is_prediction_ignored_by_crowd(
+            pred_xyxy[det_idx],
+            int(pred_label),
+            crowd_xyxy,
+            crowd_labels,
+            iou_threshold,
+            pred_mask=pred_mask,
+            crowd_masks=crowd_masks,
+            crowd_has_mask=crowd_has_mask,
+        ):
+            continue
+        result[num_classes, int(pred_label)] += 1
+
+    return result
+
+
+def _prepare_crowd_arrays(
+    prepared: _PreparedTargets,
+    pred_mask_size: tuple[int, int] | None,
+) -> tuple[NDArray[np.float32], NDArray[np.int64], NDArray[np.bool_] | None, NDArray[np.bool_] | None]:
+    """Combine target ``iscrowd=1`` rows and COCO ``CrowdRegion``s, decoding crowd masks only when needed."""
+    xyxy_parts: list[NDArray[np.float32]] = []
+    label_parts: list[NDArray[np.int64]] = []
+    mask_parts: list[NDArray[np.bool_]] = []
+    has_mask_parts: list[NDArray[np.bool_]] = []
+
+    if len(prepared.target_crowd_labels) > 0:
+        xyxy_parts.append(prepared.target_crowd_xyxy)
+        label_parts.append(prepared.target_crowd_labels)
+        if pred_mask_size is not None:
+            if prepared.target_crowd_masks is not None:
+                resized = resize_masks_nearest(prepared.target_crowd_masks.detach().cpu().bool(), pred_mask_size)
+                mask_parts.append(resized.numpy())
+                has_mask_parts.append(np.ones(len(prepared.target_crowd_labels), dtype=np.bool_))
+            else:
+                mask_parts.append(np.zeros((len(prepared.target_crowd_labels), *pred_mask_size), dtype=np.bool_))
+                has_mask_parts.append(np.zeros(len(prepared.target_crowd_labels), dtype=np.bool_))
+
+    if prepared.kept_crowds:
+        xyxy_parts.append(np.asarray([region.box for _, region in prepared.kept_crowds], dtype=np.float32))
+        label_parts.append(np.asarray([label_idx for label_idx, _ in prepared.kept_crowds], dtype=np.int64))
+        if pred_mask_size is not None:
+            extra_masks = np.zeros((len(prepared.kept_crowds), *pred_mask_size), dtype=np.bool_)
+            extra_has_mask = np.zeros(len(prepared.kept_crowds), dtype=np.bool_)
+            seg_indices = [
+                idx for idx, (_, region) in enumerate(prepared.kept_crowds) if region.segmentation is not None
+            ]
+            if seg_indices and prepared.orig_size is not None:
+                orig_h, orig_w = prepared.orig_size
+                decoded = convert_coco_poly_to_mask(
+                    [prepared.kept_crowds[idx][1].segmentation for idx in seg_indices],
+                    orig_h,
+                    orig_w,
+                )
+                resized_extra = resize_masks_nearest(decoded.bool(), pred_mask_size).numpy()
+                for decoded_idx, crowd_idx in enumerate(seg_indices):
+                    extra_masks[crowd_idx] = resized_extra[decoded_idx]
+                    extra_has_mask[crowd_idx] = True
+            mask_parts.append(extra_masks)
+            has_mask_parts.append(extra_has_mask)
+
+    crowd_xyxy = np.concatenate(xyxy_parts, axis=0) if xyxy_parts else np.zeros((0, 4), dtype=np.float32)
+    crowd_labels = np.concatenate(label_parts, axis=0) if label_parts else np.zeros((0,), dtype=np.int64)
+    crowd_masks = np.concatenate(mask_parts, axis=0) if mask_parts else None
+    crowd_has_mask = np.concatenate(has_mask_parts, axis=0) if has_mask_parts else None
+    return crowd_xyxy, crowd_labels, crowd_masks, crowd_has_mask
+
+
 def compute_batch_confusion_matrix(
     preds: Sequence[Mapping[str, Tensor]],
     targets: Sequence[Mapping[str, Tensor]],
@@ -221,11 +446,14 @@ def compute_batch_confusion_matrix(
     conf_threshold: float = 0.5,
     iou_threshold: float = 0.5,
     use_masks: bool = False,
+    crowd_regions: Sequence[Sequence[CrowdRegion]] | None = None,
 ) -> NDArray[np.int32]:
     """Accumulate a confusion matrix over one batch of predictions and targets.
 
     Uses :class:`supervision.ConfusionMatrix` for greedy IoU matching (boxes or masks) and filters predictions by
-    ``conf_threshold`` and mapped ``id_to_index`` before matching.
+    ``conf_threshold`` and mapped ``id_to_index`` before matching. Unmatched predictions overlapping same-class
+    ``iscrowd=1`` regions (from ``targets`` or ``crowd_regions``) with intersection-over-prediction-area above
+    ``iou_threshold`` are ignored rather than counted as false positives, matching COCO evaluation behavior.
 
     Args:
         preds: Per-image postprocessed prediction dicts containing ``boxes`` (absolute ``xyxy``), ``scores``,
@@ -237,12 +465,14 @@ def compute_batch_confusion_matrix(
         conf_threshold: Minimum prediction confidence threshold in ``[0.0, 1.0]``.
         iou_threshold: Minimum IoU overlap threshold in ``[0.0, 1.0]``.
         use_masks: When ``True`` and both prediction and target contain masks, match by mask IoU instead of box IoU.
+        crowd_regions: Optional per-image sequences of :class:`~rfdetr.datasets.coco.CrowdRegion` annotations aligned
+            with ``targets`` (used when dataset transforms stripped ``iscrowd=1`` rows from ``targets``).
 
     Returns:
         Integer ``np.int32`` confusion matrix of shape ``(len(classes) + 1, len(classes) + 1)``.
 
     Raises:
-        ValueError: If ``preds`` and ``targets`` differ in length.
+        ValueError: If ``preds``, ``targets``, or ``crowd_regions`` differ in length.
 
     Examples:
         >>> pred = {"boxes": torch.tensor([[0.0, 0.0, 10.0, 10.0]]), "scores": torch.tensor([0.9]),
@@ -256,30 +486,68 @@ def compute_batch_confusion_matrix(
     """
     if len(preds) != len(targets):
         raise ValueError(f"preds and targets must have the same length, got {len(preds)} vs {len(targets)}.")
+    if crowd_regions is not None and len(crowd_regions) != len(targets):
+        raise ValueError(
+            f"crowd_regions and targets must have the same length, got {len(crowd_regions)} vs {len(targets)}."
+        )
 
     matrix_size = len(classes) + 1
     total_matrix = np.zeros((matrix_size, matrix_size), dtype=np.int32)
     box_pred_tensors: list[NDArray[np.float32]] = []
     box_target_tensors: list[NDArray[np.float32]] = []
+    crowd_iter: Sequence[Sequence[CrowdRegion]] = crowd_regions if crowd_regions is not None else [() for _ in targets]
 
-    for pred, target in zip(preds, targets):
+    for pred, target, image_crowds in zip(preds, targets, crowd_iter):
         pred_xyxy, pred_labels, pred_scores, pred_masks = _prepare_pred_xyxy_labels_scores(
             pred, id_to_index, conf_threshold
         )
-        gt_xyxy, gt_labels, gt_masks = _prepare_target_xyxy_and_labels(target, id_to_index)
+        prepared = _prepare_target_xyxy_and_labels(target, id_to_index, image_crowds=image_crowds)
+        has_crowd = (len(prepared.target_crowd_labels) > 0 or len(prepared.kept_crowds) > 0) and len(pred_labels) > 0
+
+        if has_crowd:
+            pred_masks_np: NDArray[np.bool_] | None = None
+            gt_masks_np: NDArray[np.bool_] | None = None
+            pred_mask_size: tuple[int, int] | None = None
+            if use_masks and pred_masks is not None:
+                pred_masks_cpu = pred_masks.detach().cpu()
+                if pred_masks_cpu.ndim == 4 and pred_masks_cpu.shape[1] == 1:
+                    pred_masks_cpu = pred_masks_cpu.squeeze(1)
+                pred_mask_size = (int(pred_masks_cpu.shape[-2]), int(pred_masks_cpu.shape[-1]))
+                pred_masks_np = pred_masks_cpu.bool().numpy()
+                if prepared.gt_masks is not None and len(prepared.gt_labels) > 0:
+                    gt_masks_np = resize_masks_nearest(
+                        prepared.gt_masks.detach().cpu().bool(), pred_mask_size
+                    ).numpy()
+
+            crowd_xyxy, crowd_labels, crowd_masks_np, crowd_has_mask = _prepare_crowd_arrays(prepared, pred_mask_size)
+            total_matrix += _evaluate_image_with_crowd(
+                pred_xyxy=pred_xyxy,
+                pred_labels=pred_labels,
+                gt_xyxy=prepared.gt_xyxy,
+                gt_labels=prepared.gt_labels,
+                crowd_xyxy=crowd_xyxy,
+                crowd_labels=crowd_labels,
+                num_classes=len(classes),
+                iou_threshold=iou_threshold,
+                pred_masks=pred_masks_np,
+                gt_masks=gt_masks_np if gt_masks_np is not None else None,
+                crowd_masks=crowd_masks_np,
+                crowd_has_mask=crowd_has_mask,
+            )
+            continue
 
         if (
             use_masks
             and pred_masks is not None
-            and gt_masks is not None
+            and prepared.gt_masks is not None
             and len(pred_labels) > 0
-            and len(gt_labels) > 0
+            and len(prepared.gt_labels) > 0
         ):
             pred_masks_cpu = pred_masks.detach().cpu()
             if pred_masks_cpu.ndim == 4 and pred_masks_cpu.shape[1] == 1:
                 pred_masks_cpu = pred_masks_cpu.squeeze(1)
             pred_mask_size = (int(pred_masks_cpu.shape[-2]), int(pred_masks_cpu.shape[-1]))
-            gt_masks_resized = resize_masks_nearest(gt_masks.detach().cpu().bool(), pred_mask_size)
+            gt_masks_resized = resize_masks_nearest(prepared.gt_masks.detach().cpu().bool(), pred_mask_size)
             pred_det = Detections(
                 xyxy=pred_xyxy,
                 class_id=pred_labels,
@@ -287,8 +555,8 @@ def compute_batch_confusion_matrix(
                 mask=pred_masks_cpu.bool().numpy(),
             )
             gt_det = Detections(
-                xyxy=gt_xyxy,
-                class_id=gt_labels,
+                xyxy=prepared.gt_xyxy,
+                class_id=prepared.gt_labels,
                 mask=gt_masks_resized.numpy(),
             )
             mask_cm = ConfusionMatrix.from_detections(
@@ -308,8 +576,8 @@ def compute_batch_confusion_matrix(
             else np.zeros((0, 6), dtype=np.float32)
         )
         gt_rows = (
-            np.column_stack([gt_xyxy, gt_labels.astype(np.float32)]).astype(np.float32, copy=False)
-            if len(gt_labels) > 0
+            np.column_stack([prepared.gt_xyxy, prepared.gt_labels.astype(np.float32)]).astype(np.float32, copy=False)
+            if len(prepared.gt_labels) > 0
             else np.zeros((0, 5), dtype=np.float32)
         )
         box_pred_tensors.append(pred_rows)
@@ -354,12 +622,15 @@ def save_confusion_matrix_csv(confusion_matrix: ConfusionMatrix, output_path: st
 def save_confusion_matrix_json(
     confusion_matrix: ConfusionMatrix,
     output_path: str | Path,
+    *,
+    split: str | None = None,
 ) -> Path:
     """Save confusion matrix counts, normalized matrix, and metadata to a JSON file.
 
     Args:
         confusion_matrix: Computed :class:`supervision.ConfusionMatrix`.
         output_path: Destination JSON path.
+        split: Optional dataset split name (e.g. ``"val"`` or ``"test"``) recorded in the JSON payload.
 
     Returns:
         Resolved output path.
@@ -367,16 +638,21 @@ def save_confusion_matrix_json(
     path = Path(output_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     normalized = normalize_confusion_matrix(confusion_matrix.matrix)
-    payload = {
-        "classes": list(confusion_matrix.classes),
-        "x_labels": [*confusion_matrix.classes, "FN"],
-        "y_labels": [*confusion_matrix.classes, "FP"],
-        "conf_threshold": float(confusion_matrix.conf_threshold),
-        "iou_threshold": float(confusion_matrix.iou_threshold),
-        "metric_target": str(confusion_matrix.metric_target.value),
-        "matrix": [[int(cell) for cell in row] for row in confusion_matrix.matrix.tolist()],
-        "normalized_matrix": [[round(float(cell), 6) for cell in row] for row in normalized.tolist()],
-    }
+    payload: dict[str, Any] = {}
+    if split is not None:
+        payload["split"] = split
+    payload.update(
+        {
+            "classes": list(confusion_matrix.classes),
+            "x_labels": [*confusion_matrix.classes, "FN"],
+            "y_labels": [*confusion_matrix.classes, "FP"],
+            "conf_threshold": float(confusion_matrix.conf_threshold),
+            "iou_threshold": float(confusion_matrix.iou_threshold),
+            "metric_target": str(confusion_matrix.metric_target.value),
+            "matrix": [[int(cell) for cell in row] for row in confusion_matrix.matrix.tolist()],
+            "normalized_matrix": [[round(float(cell), 6) for cell in row] for row in normalized.tolist()],
+        }
+    )
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
     return path
 
@@ -561,12 +837,12 @@ def render_confusion_matrix_text(
         ]
     )
     lines = [title, header, "-" * len(header)]
-    for y_label, row in zip(y_labels, formatted_rows):
+    for y_label, formatted_row in zip(y_labels, formatted_rows):
         lines.append(
             " | ".join(
                 [
                     y_label.ljust(col_widths[0]),
-                    *(cell.rjust(col_widths[index + 1]) for index, cell in enumerate(row)),
+                    *(cell.rjust(col_widths[index + 1]) for index, cell in enumerate(formatted_row)),
                 ]
             )
         )

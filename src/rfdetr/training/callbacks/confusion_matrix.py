@@ -21,15 +21,16 @@ from supervision import ConfusionMatrix
 from supervision.metrics.core import MetricTarget
 from torch.utils.data import DistributedSampler
 
+from rfdetr.datasets.coco import CrowdRegion, crowd_regions_from_coco
 from rfdetr.evaluation.confusion_matrix import (
     compute_batch_confusion_matrix,
     print_confusion_matrix_table,
     resolve_confusion_matrix_classes,
-    save_confusion_matrix_csv,
     save_confusion_matrix_json,
     save_confusion_matrix_plot,
     validate_confusion_matrix_thresholds,
 )
+from rfdetr.training.callbacks.coco_eval import _split_coco_api
 from rfdetr.utilities.distributed import is_dist_avail_and_initialized
 from rfdetr.utilities.logger import get_logger
 
@@ -42,16 +43,16 @@ class ConfusionMatrixCallback(Callback):
     Designed for :meth:`rfdetr.detr.RFDETR.evaluate` (and compatible with any PTL ``validate``/``test`` loop).
     Accumulates the ``(num_classes + 1, num_classes + 1)`` matrix incrementally per batch in ``int64``, reduces
     counts across DDP ranks at epoch end, exposes the resulting :class:`supervision.ConfusionMatrix` on
-    ``self.confusion_matrix``, optionally prints a Rich summary table, and writes ``confusion_matrix.png``,
-    ``confusion_matrix_normalized.png``, ``confusion_matrix.csv``, and ``confusion_matrix.json`` to ``output_dir``
-    on global rank zero.
+    ``self.confusion_matrix``, optionally prints a Rich summary table, and writes ``confusion_matrix_<split>.png``,
+    ``confusion_matrix_<split>_normalized.png`` (when ``matplotlib`` is installed), and
+    ``confusion_matrix_<split>.json`` to ``output_dir`` on global rank zero.
 
     Args:
         output_dir: Directory where confusion matrix outputs are written when ``save_outputs=True``.
         conf_threshold: Minimum prediction confidence threshold in ``[0.0, 1.0]``.
         iou_threshold: Minimum IoU overlap threshold in ``[0.0, 1.0]``.
         segmentation: When ``True`` and masks are present, match using mask IoU instead of box IoU.
-        save_outputs: Whether to save PNG/CSV/JSON files into ``output_dir``.
+        save_outputs: Whether to save PNG/JSON files into ``output_dir``.
         print_table: Whether to print the confusion matrix table to the terminal.
         fallback_class_names: Optional fallback class names if the DataModule exposes none.
         num_classes: Optional fallback class count if neither DataModule nor ``fallback_class_names`` provides names.
@@ -78,7 +79,7 @@ class ConfusionMatrixCallback(Callback):
         self._save_outputs = bool(save_outputs)
         self._print_table = bool(print_table)
         self._fallback_class_names = list(fallback_class_names) if fallback_class_names is not None else None
-        self._num_classes = (
+        self._num_classes: int | None = (
             int(num_classes)
             if isinstance(num_classes, numbers.Integral) and not isinstance(num_classes, bool)
             else None
@@ -92,6 +93,7 @@ class ConfusionMatrixCallback(Callback):
         self._matrix: NDArray[np.int64] = np.zeros((1, 1), dtype=np.int64)
         self._eval_padding: dict[int, tuple[int, int, int]] = {}
         self._eval_samples_seen: dict[int, int] = {}
+        self._crowd_regions: dict[str, dict[int, list[CrowdRegion]]] = {}
 
         self.confusion_matrix: ConfusionMatrix | None = None
 
@@ -104,6 +106,7 @@ class ConfusionMatrixCallback(Callback):
             if isinstance(raw_num_classes, numbers.Integral) and not isinstance(raw_num_classes, bool):
                 self._num_classes = int(raw_num_classes)
         self._use_masks = self._segmentation and not self._keypoint_mode
+        self._crowd_regions = {}
 
     @staticmethod
     def _extract_coco_category_map(dataset: Any) -> dict[int, str]:
@@ -201,7 +204,52 @@ class ConfusionMatrixCallback(Callback):
         dataloaders = getattr(trainer, "test_dataloaders" if split == "test" else "val_dataloaders", None)
         self._reset_padding_filter(dataloaders)
 
-    def _accumulate_batch(self, pl_module: Any, outputs: Any, dataloader_idx: int = 0) -> None:
+    def _get_crowd_regions(self, trainer: Any, split: str) -> dict[int, list[CrowdRegion]]:
+        """Return crowd regions for *split* keyed by ``image_id``, resolved once per split."""
+        if split not in self._crowd_regions:
+            coco_api = _split_coco_api(trainer, split)
+            self._crowd_regions[split] = crowd_regions_from_coco(coco_api) if coco_api is not None else {}
+        return self._crowd_regions[split]
+
+    @staticmethod
+    def _crop_masks_for_geometry(
+        preds: Sequence[Mapping[str, Any]],
+        targets: Sequence[Mapping[str, Any]],
+        mask_geometry: Any,
+    ) -> list[Mapping[str, Any]]:
+        """Crop padded target masks to each sample's content extent when ``mask_geometry`` is present."""
+        if mask_geometry is None:
+            return list(targets)
+
+        adjusted: list[Mapping[str, Any]] = []
+        for index, target in enumerate(targets):
+            if "masks" not in target:
+                adjusted.append(target)
+                continue
+            content_height, content_width = mask_geometry.content_sizes[index]
+            target_masks = target["masks"][:, :content_height, :content_width]
+            if mask_geometry.native_grid is not None and "masks" in preds[index]:
+                pred_mask_shape = preds[index]["masks"].shape
+                mask_h, mask_w = int(pred_mask_shape[-2]), int(pred_mask_shape[-1])
+                canvas_height, canvas_width = mask_geometry.canvas_size
+                grid_height, grid_width = mask_geometry.native_grid
+                rows = torch.arange(mask_h, device="cpu") * canvas_height // grid_height
+                cols = torch.arange(mask_w, device="cpu") * canvas_width // grid_width
+                target_masks = target_masks.index_select(-2, rows.to(target_masks.device)).index_select(
+                    -1, cols.to(target_masks.device)
+                )
+            adjusted.append({**target, "masks": target_masks})
+        return adjusted
+
+    def _accumulate_batch(
+        self,
+        trainer: Any,
+        pl_module: Any,
+        outputs: Any,
+        *,
+        split: str,
+        dataloader_idx: int = 0,
+    ) -> None:
         """Accumulate confusion matrix counts from a single validation/test step output."""
         if self._keypoint_mode or not self._classes or not isinstance(outputs, Mapping):
             return
@@ -213,15 +261,39 @@ class ConfusionMatrixCallback(Callback):
 
         self._sync_xla_metric_inputs(pl_module)
 
+        mask_geometry = outputs.get("mask_geometry")
         keep_mask = self._next_real_sample_mask(len(preds), dataloader_idx)
         if not all(keep_mask):
             preds = [pred for pred, keep in zip(preds, keep_mask) if keep]
             targets = [target for target, keep in zip(targets, keep_mask) if keep]
+            if mask_geometry is not None:
+                mask_geometry = mask_geometry._replace(
+                    content_sizes=[
+                        size for size, keep in zip(mask_geometry.content_sizes, keep_mask, strict=True) if keep
+                    ]
+                )
             if not preds:
                 return
 
         if self._use_masks and any("masks" in pred and "masks" in target for pred, target in zip(preds, targets)):
             self._saw_masks = True
+            targets = self._crop_masks_for_geometry(preds, targets, mask_geometry)
+
+        crowd_map = self._get_crowd_regions(trainer, split)
+        batch_crowd_regions: list[Sequence[CrowdRegion]] | None = None
+        if crowd_map:
+            batch_crowd_regions = []
+            for target in targets:
+                image_id_value = target.get("image_id")
+                if image_id_value is None:
+                    batch_crowd_regions.append(())
+                else:
+                    image_id = (
+                        int(image_id_value.detach().cpu().reshape(-1)[0].item())
+                        if torch.is_tensor(image_id_value)
+                        else int(image_id_value)
+                    )
+                    batch_crowd_regions.append(crowd_map.get(image_id, ()))
 
         batch_matrix = compute_batch_confusion_matrix(
             preds,
@@ -231,6 +303,7 @@ class ConfusionMatrixCallback(Callback):
             conf_threshold=self._conf_threshold,
             iou_threshold=self._iou_threshold,
             use_masks=self._use_masks,
+            crowd_regions=batch_crowd_regions,
         )
         self._matrix += batch_matrix.astype(np.int64, copy=False)
 
@@ -267,10 +340,11 @@ class ConfusionMatrixCallback(Callback):
             self._output_dir.mkdir(parents=True, exist_ok=True)
             saved_files: list[str] = []
 
-            csv_path = save_confusion_matrix_csv(confusion_matrix, self._output_dir / "confusion_matrix.csv")
-            saved_files.append(csv_path.name)
-
-            json_path = save_confusion_matrix_json(confusion_matrix, self._output_dir / "confusion_matrix.json")
+            json_path = save_confusion_matrix_json(
+                confusion_matrix,
+                self._output_dir / f"confusion_matrix_{split}.json",
+                split=split,
+            )
             saved_files.append(json_path.name)
 
             counts_title = (
@@ -279,7 +353,7 @@ class ConfusionMatrixCallback(Callback):
             )
             plot_path = save_confusion_matrix_plot(
                 confusion_matrix,
-                self._output_dir / "confusion_matrix.png",
+                self._output_dir / f"confusion_matrix_{split}.png",
                 normalize=False,
                 title=counts_title,
             )
@@ -291,7 +365,7 @@ class ConfusionMatrixCallback(Callback):
                 )
                 normalized_plot_path = save_confusion_matrix_plot(
                     confusion_matrix,
-                    self._output_dir / "confusion_matrix_normalized.png",
+                    self._output_dir / f"confusion_matrix_{split}_normalized.png",
                     normalize=True,
                     title=normalized_title,
                 )
@@ -328,7 +402,7 @@ class ConfusionMatrixCallback(Callback):
         """Accumulate validation batch predictions into the confusion matrix."""
         if getattr(trainer, "sanity_checking", False):
             return
-        self._accumulate_batch(pl_module, outputs, dataloader_idx=dataloader_idx)
+        self._accumulate_batch(trainer, pl_module, outputs, split="val", dataloader_idx=dataloader_idx)
 
     def on_validation_epoch_end(self, trainer: Any, pl_module: Any) -> None:
         """Finalize and export the validation confusion matrix."""
@@ -354,7 +428,7 @@ class ConfusionMatrixCallback(Callback):
         dataloader_idx: int = 0,
     ) -> None:
         """Accumulate test batch predictions into the confusion matrix."""
-        self._accumulate_batch(pl_module, outputs, dataloader_idx=dataloader_idx)
+        self._accumulate_batch(trainer, pl_module, outputs, split="test", dataloader_idx=dataloader_idx)
 
     def on_test_epoch_end(self, trainer: Any, pl_module: Any) -> None:
         """Finalize and export the test confusion matrix."""

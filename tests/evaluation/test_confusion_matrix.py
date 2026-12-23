@@ -23,6 +23,7 @@ from pytest_mock import MockerFixture
 from supervision import ConfusionMatrix
 from supervision.metrics.core import MetricTarget
 
+from rfdetr.datasets.coco import CrowdRegion
 from rfdetr.evaluation.confusion_matrix import (
     compute_batch_confusion_matrix,
     normalize_confusion_matrix,
@@ -166,6 +167,136 @@ class TestComputeBatchConfusionMatrix:
         )
         np.testing.assert_array_equal(matrix, np.zeros((2, 2), dtype=np.int32))
 
+    def test_iscrowd_prediction_of_same_class_is_ignored_not_fp(self) -> None:
+        """Predictions inside a same-class iscrowd=1 box are ignored instead of inflating FP."""
+        # 100x100 image: one non-crowd person at [0, 0, 20, 20], one large person crowd at [40, 40, 100, 100].
+        # Pred 0 matches non-crowd person (TP); Pred 1 is inside the crowd (ignored); Pred 2 is background (FP).
+        pred = {
+            "boxes": torch.tensor(
+                [
+                    [0.0, 0.0, 20.0, 20.0],
+                    [50.0, 50.0, 70.0, 70.0],
+                    [0.0, 80.0, 15.0, 95.0],
+                ]
+            ),
+            "scores": torch.tensor([0.9, 0.85, 0.8]),
+            "labels": torch.tensor([0, 0, 0]),
+        }
+        target = {
+            "boxes": torch.tensor([[0.10, 0.10, 0.20, 0.20], [0.70, 0.70, 0.60, 0.60]]),
+            "labels": torch.tensor([0, 0]),
+            "iscrowd": torch.tensor([0, 1]),
+            "orig_size": torch.tensor([100, 100]),
+        }
+        matrix = compute_batch_confusion_matrix(
+            [pred],
+            [target],
+            classes=["person"],
+            id_to_index={0: 0},
+        )
+        np.testing.assert_array_equal(matrix, np.array([[1, 0], [1, 0]], dtype=np.int32))
+
+    def test_iscrowd_prediction_of_different_class_counts_as_fp(self) -> None:
+        """Predictions inside a crowd region of another class still count as false positives."""
+        pred = {
+            "boxes": torch.tensor([[50.0, 50.0, 70.0, 70.0]]),
+            "scores": torch.tensor([0.9]),
+            "labels": torch.tensor([1]),
+        }
+        target = {
+            "boxes": torch.tensor([[0.70, 0.70, 0.60, 0.60]]),
+            "labels": torch.tensor([0]),
+            "iscrowd": torch.tensor([1]),
+            "orig_size": torch.tensor([100, 100]),
+        }
+        matrix = compute_batch_confusion_matrix(
+            [pred],
+            [target],
+            classes=["person", "car"],
+            id_to_index={0: 0, 1: 1},
+        )
+        expected = np.array(
+            [
+                [0, 0, 0],
+                [0, 0, 0],
+                [0, 1, 0],
+            ],
+            dtype=np.int32,
+        )
+        np.testing.assert_array_equal(matrix, expected)
+
+    def test_non_crowd_gt_takes_priority_over_crowd_region(self) -> None:
+        """A prediction matching a non-crowd GT still counts as TP even if it also overlaps a crowd box."""
+        pred = {
+            "boxes": torch.tensor([[40.0, 40.0, 60.0, 60.0]]),
+            "scores": torch.tensor([0.95]),
+            "labels": torch.tensor([0]),
+        }
+        target = {
+            "boxes": torch.tensor([[0.50, 0.50, 0.20, 0.20], [0.60, 0.60, 0.60, 0.60]]),
+            "labels": torch.tensor([0, 0]),
+            "iscrowd": torch.tensor([0, 1]),
+            "orig_size": torch.tensor([100, 100]),
+        }
+        matrix = compute_batch_confusion_matrix(
+            [pred],
+            [target],
+            classes=["person"],
+            id_to_index={0: 0},
+        )
+        np.testing.assert_array_equal(matrix, np.array([[1, 0], [0, 0]], dtype=np.int32))
+
+    def test_crowd_regions_param_ignores_in_crowd_predictions(self) -> None:
+        """External CrowdRegion annotations ignore overlapping unmatched same-class predictions."""
+        pred = {
+            "boxes": torch.tensor([[144.0, 32.0, 176.0, 64.0]]),
+            "scores": torch.tensor([0.9]),
+            "labels": torch.tensor([1]),
+        }
+        target = {
+            "boxes": torch.zeros((0, 4)),
+            "labels": torch.zeros((0,), dtype=torch.int64),
+            "orig_size": torch.tensor([128, 256]),
+        }
+        crowd = CrowdRegion(label=1, box=(128.0, 16.0, 224.0, 112.0), segmentation=None)
+        matrix = compute_batch_confusion_matrix(
+            [pred],
+            [target],
+            classes=["person"],
+            id_to_index={1: 0},
+            crowd_regions=[[crowd]],
+        )
+        np.testing.assert_array_equal(matrix, np.zeros((2, 2), dtype=np.int32))
+
+    def test_iscrowd_mask_ignores_overlapping_same_class_mask_prediction(self) -> None:
+        """With use_masks=True, a predicted mask inside an iscrowd=1 mask is ignored instead of FP."""
+        crowd_mask = torch.zeros((1, 10, 10), dtype=torch.bool)
+        crowd_mask[0, 2:10, 2:10] = True
+        pred_mask = torch.zeros((1, 1, 10, 10), dtype=torch.bool)
+        pred_mask[0, 0, 4:7, 4:7] = True
+
+        pred = {
+            "boxes": torch.tensor([[4.0, 4.0, 7.0, 7.0]]),
+            "scores": torch.tensor([0.9]),
+            "labels": torch.tensor([0]),
+            "masks": pred_mask,
+        }
+        target = {
+            "boxes": torch.tensor([[0.6, 0.6, 0.8, 0.8]]),
+            "labels": torch.tensor([0]),
+            "iscrowd": torch.tensor([1]),
+            "masks": crowd_mask,
+            "orig_size": torch.tensor([10, 10]),
+        }
+        matrix = compute_batch_confusion_matrix(
+            [pred],
+            [target],
+            classes=["person"],
+            id_to_index={0: 0},
+            use_masks=True,
+        )
+        np.testing.assert_array_equal(matrix, np.zeros((2, 2), dtype=np.int32))
+
     def test_unmapped_prediction_class_ids_are_filtered_safely(self) -> None:
         """Predictions whose class ID is absent from id_to_index are ignored instead of raising."""
         pred = {
@@ -268,9 +399,18 @@ class TestConfusionMatrixOutputs:
         assert payload["conf_threshold"] == 0.5
         assert payload["iou_threshold"] == 0.5
         assert "normalize" not in payload
+        assert "split" not in payload
         assert payload["metric_target"] == "boxes"
         assert payload["matrix"] == [[3, 1, 0], [0, 2, 2], [1, 0, 0]]
         assert payload["normalized_matrix"][0] == pytest.approx([0.75, 0.25, 0.0])
+
+    def test_save_confusion_matrix_json_records_split_when_provided(self, tmp_path: Path) -> None:
+        """Passing split to save_confusion_matrix_json records it in the JSON metadata."""
+        cm = self._sample_cm()
+        json_path = save_confusion_matrix_json(cm, tmp_path / "confusion_matrix_val.json", split="val")
+
+        payload = json.loads(json_path.read_text(encoding="utf-8"))
+        assert payload["split"] == "val"
 
     @_requires_matplotlib
     @pytest.mark.parametrize("normalize", [False, True])

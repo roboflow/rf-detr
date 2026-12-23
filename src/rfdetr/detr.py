@@ -1806,8 +1806,9 @@ class RFDETR:
         weights already held in memory are evaluated; no checkpoint file is re-loaded.
 
         Evaluation also builds a :class:`supervision.ConfusionMatrix`, stores it on :attr:`confusion_matrix`, prints a
-        summary table to the terminal, and writes ``confusion_matrix.png``, ``confusion_matrix_normalized.png`` (when
-        ``matplotlib`` is installed), ``confusion_matrix.csv``, and ``confusion_matrix.json`` into ``output_dir``.
+        summary table to the terminal, and writes ``confusion_matrix_<split>.png``,
+        ``confusion_matrix_<split>_normalized.png`` (when ``matplotlib`` is installed), and
+        ``confusion_matrix_<split>.json`` into ``output_dir``.
 
         Apart from ``split``, ``conf_threshold``, and ``iou_threshold``, this method accepts exactly the same keyword
         arguments as :meth:`train` (``dataset_dir``, ``device``, ``resolution``, ``batch_size``, ``output_dir``,
@@ -1960,7 +1961,8 @@ class RFDETR:
             trainer_kwargs["devices"] = _devices
         trainer = build_trainer(config, self.model_config, **trainer_kwargs)
         cm_callback: ConfusionMatrixCallback | None = None
-        if isinstance(getattr(trainer, "callbacks", None), list):
+        trainer_callbacks = getattr(trainer, "callbacks", None)
+        if isinstance(trainer_callbacks, list):
             fallback_names = getattr(self.model, "class_names", None)
             resolved_fallback = list(fallback_names) if isinstance(fallback_names, (list, tuple)) else None
             cm_callback = ConfusionMatrixCallback(
@@ -1973,7 +1975,7 @@ class RFDETR:
                 fallback_class_names=resolved_fallback,
                 num_classes=eval_model_config.num_classes,
             )
-            trainer.callbacks.append(cm_callback)
+            trainer_callbacks.append(cm_callback)
 
         # The eval trainer intentionally has no logger; the metric callback still logs with
         # ``logger=True``, so PTL emits one "no logger configured" warning per metric.  Suppress

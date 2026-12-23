@@ -179,16 +179,17 @@ class TestEvaluateConfusionMatrix:
         assert isinstance(evaluation_result.confusion_matrix, sv.ConfusionMatrix)
         assert evaluation_result.confusion_matrix.matrix.ndim == 2
 
-    def test_default_evaluate_writes_csv_and_json(
+    def test_default_evaluate_writes_json_without_csv(
         self,
         evaluation_result: SimpleNamespace,
     ) -> None:
-        """By default, ``evaluate()`` writes ``confusion_matrix.csv`` and ``confusion_matrix.json``."""
+        """By default, ``evaluate()`` writes ``confusion_matrix_<split>.json`` and skips CSV."""
         output_dir = Path(evaluation_result.output_dir)
-        assert (output_dir / "confusion_matrix.csv").is_file()
-        json_path = output_dir / "confusion_matrix.json"
+        assert not (output_dir / "confusion_matrix_test.csv").exists()
+        json_path = output_dir / "confusion_matrix_test.json"
         assert json_path.is_file()
         payload = json.loads(json_path.read_text(encoding="utf-8"))
+        assert payload["split"] == "test"
         assert "normalize" not in payload
         assert payload["conf_threshold"] == pytest.approx(0.5)
         assert payload["iou_threshold"] == pytest.approx(0.5)
@@ -203,8 +204,8 @@ class TestEvaluateConfusionMatrix:
     ) -> None:
         """By default, ``evaluate()`` saves both raw and normalized confusion matrix PNGs."""
         output_dir = Path(evaluation_result.output_dir)
-        raw_png = output_dir / "confusion_matrix.png"
-        normalized_png = output_dir / "confusion_matrix_normalized.png"
+        raw_png = output_dir / "confusion_matrix_test.png"
+        normalized_png = output_dir / "confusion_matrix_test_normalized.png"
         assert raw_png.is_file()
         assert raw_png.stat().st_size > 0
         assert normalized_png.is_file()
@@ -235,11 +236,12 @@ class TestEvaluateConfusionMatrix:
             iou_threshold=0.6,
         )
         assert isinstance(nano_model.confusion_matrix, sv.ConfusionMatrix)
-        payload = json.loads((tmp_path / "confusion_matrix.json").read_text(encoding="utf-8"))
+        payload = json.loads((tmp_path / "confusion_matrix_test.json").read_text(encoding="utf-8"))
+        assert payload["split"] == "test"
         assert payload["conf_threshold"] == pytest.approx(0.25)
         assert payload["iou_threshold"] == pytest.approx(0.6)
         assert "normalize" not in payload
-        assert (tmp_path / "confusion_matrix.csv").is_file()
+        assert not (tmp_path / "confusion_matrix_test.csv").exists()
 
     @pytest.mark.parametrize(
         "threshold_kwargs",
@@ -267,13 +269,14 @@ class TestEvaluateConfusionMatrix:
                 **threshold_kwargs,
             )
 
+    @_requires_matplotlib
     def test_val_split_also_populates_confusion_matrix(
         self,
         nano_model: RFDETRNano,
         synthetic_shape_dataset_dir: Path,
         tmp_path: Path,
     ) -> None:
-        """Evaluating with ``split='val'`` still populates ``self.confusion_matrix`` and writes outputs."""
+        """Evaluating with ``split='val'`` populates ``self.confusion_matrix`` and writes split-named outputs."""
         nano_model.evaluate(
             dataset_dir=str(synthetic_shape_dataset_dir),
             split="val",
@@ -284,8 +287,12 @@ class TestEvaluateConfusionMatrix:
             tensorboard=False,
         )
         assert isinstance(nano_model.confusion_matrix, sv.ConfusionMatrix)
-        assert (tmp_path / "confusion_matrix.csv").is_file()
-        assert (tmp_path / "confusion_matrix.json").is_file()
+        assert (tmp_path / "confusion_matrix_val.png").is_file()
+        assert (tmp_path / "confusion_matrix_val_normalized.png").is_file()
+        assert not (tmp_path / "confusion_matrix_val.csv").exists()
+        json_path = tmp_path / "confusion_matrix_val.json"
+        assert json_path.is_file()
+        assert json.loads(json_path.read_text(encoding="utf-8"))["split"] == "val"
 
 
 def _mock_trainer() -> Any:
