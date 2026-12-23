@@ -14,10 +14,12 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import tarfile
 import types
 import warnings
 from collections.abc import Iterable
+from functools import partial
 from io import BytesIO
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
@@ -572,18 +574,22 @@ class TestPackCocoToShardsFailures:
         assert {path.name: path.read_bytes() for path in shard_dir.iterdir()} == before
 
     def test_repack_over_an_unreadable_index_warns_that_old_shards_stay(self, tmp_path: Path, capsys: Any) -> None:
-        """Re-packing over an index that cannot be read logs a warning naming it, since its shards are not removed."""
+        """Re-packing other data over an unreadable index warns, names it and keeps the older pack's shards on disk."""
         image_dir, annotations = _build_coco_split(tmp_path, count=2)
         shard_dir = tmp_path / "shards"
-        pack_coco_to_shards(image_dir, annotations, shard_dir)
+        old_shards = pack_coco_to_shards(image_dir, annotations, shard_dir).shards
         (shard_dir / index_name("train")).write_text("{not json", encoding="utf-8")
         capsys.readouterr()
+        # Different data gives the new pack another generation token, so the older shard names stay distinct.
+        new_image_dir, new_annotations = _build_coco_split(tmp_path, count=3, subdir="other")
 
-        pack_coco_to_shards(image_dir, annotations, shard_dir)
+        new_shards = pack_coco_to_shards(new_image_dir, new_annotations, shard_dir).shards
 
         log = capsys.readouterr().err
         assert "Cannot read the previous shard index" in log
         assert index_name("train") in log
+        assert set(old_shards).isdisjoint(new_shards)
+        assert all((shard_dir / name).is_file() for name in old_shards)
 
     @pytest.mark.parametrize("content", ["null", "[]", '"train"'])
     def test_repack_over_an_index_that_is_not_an_object_warns(self, tmp_path: Path, capsys: Any, content: str) -> None:
@@ -599,6 +605,24 @@ class TestPackCocoToShardsFailures:
         log = capsys.readouterr().err
         assert "Cannot read the previous shard index" in log
         assert "must be a JSON object" in log
+
+    @pytest.mark.parametrize("field", ["version", "num_samples", "shards"])
+    def test_repack_over_index_with_null_field_warns(self, tmp_path: Path, capsys: Any, field: str) -> None:
+        """A null version, total or shard list in the previous index is reported as unreadable, not a failed re-pack."""
+        image_dir, annotations = _build_coco_split(tmp_path, count=2)
+        shard_dir = tmp_path / "shards"
+        pack_coco_to_shards(image_dir, annotations, shard_dir)
+        index_path = shard_dir / index_name("train")
+        payload = json.loads(index_path.read_text(encoding="utf-8"))
+        payload[field] = None
+        index_path.write_text(json.dumps(payload), encoding="utf-8")
+        capsys.readouterr()
+
+        pack_coco_to_shards(image_dir, annotations, shard_dir)
+
+        log = capsys.readouterr().err
+        assert "Cannot read the previous shard index" in log
+        assert "re-pack" in log
 
     def test_published_shard_names_warns_when_the_index_file_cannot_be_opened(
         self, tmp_path: Path, capsys: Any, mocker: MockerFixture
@@ -1274,6 +1298,22 @@ class TestPlanSamplesPerWorker:
 @_requires_webdataset
 class TestBuildWebdatasetLoader:
     """Training plans a fixed epoch; evaluation passes over every sample exactly once."""
+
+    @pytest.mark.parametrize("num_workers", [0, 1])
+    def test_rank_zero_preview_preserves_training_partition(self, tmp_path: Path, num_workers: int) -> None:
+        """A preview before distributed setup leaves both ranks on the same first shuffled epoch."""
+        folder = _pack(tmp_path, count=40)
+        rank_zero = WebDatasetDetection(folder, "train", None, shard_shuffle=100, seed=42)
+        rank_one = WebDatasetDetection(folder, "train", None, shard_shuffle=100, seed=42)
+        build = partial(build_webdataset_loader, batch_size=2, collate_fn=_id_collate, num_workers=num_workers)
+        preview = build(rank_zero, world_size=1, rank=0)
+        next(iter(preview))
+
+        first = build(rank_zero, world_size=2, rank=0)
+        second = build(rank_one, world_size=2, rank=1)
+        image_ids = [image_id for loader in (first, second) for batch in loader for image_id in batch]
+        assert sorted(image_ids) == list(range(1000, 1040))
+        assert first.generator.initial_seed() == second.generator.initial_seed() == 42
 
     @pytest.mark.parametrize("num_workers", [0, 2])
     def test_training_length_matches_the_batches_produced(self, tmp_path: Path, num_workers: int) -> None:
@@ -1987,6 +2027,100 @@ class TestDataModuleStreaming:
         """Data module over freshly packed train (64) and val (32) splits, set up for fit."""
         return _setup_datamodule(tmp_path, {"train": 64, "val": 32}, grad_accum_steps=1)
 
+    @pytest.fixture
+    def rank_datamodules(self, tmp_path: Path, request: pytest.FixtureRequest) -> tuple[Any, Any]:
+        """Build independent rank loaders for the same 41 IDs and a 40-sample optimizer window."""
+        num_workers = getattr(request, "param", 0)
+        batch_size = 2 if num_workers else "auto"
+        rank_zero, rank_one = (
+            _setup_datamodule(
+                tmp_path / side,
+                {"train": 41, "val": 8},
+                batch_size=batch_size,
+                save_dataset_grids=True,
+                num_workers=num_workers,
+                grad_accum_steps=1,
+                seed=42,
+                augmentation_backend="torchvision",
+            )
+            for side in ("zero", "one")
+        )
+        for rank, module in enumerate((rank_zero, rank_one)):
+            module.train_config.batch_size = 2
+            module._collate_fn_train = _id_collate
+            module.trainer = types.SimpleNamespace(
+                world_size=2,
+                global_rank=rank,
+                accumulate_grad_batches=1,
+                fit_loop=types.SimpleNamespace(
+                    epoch_progress=types.SimpleNamespace(current=types.SimpleNamespace(processed=0))
+                ),
+            )
+        return rank_zero, rank_one
+
+    def test_skipped_grid_preserves_rank_partition_after_reload(
+        self, rank_datamodules: tuple[Any, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """A missing grid module leaves both rank streams in sync after a reload."""
+        from rfdetr.detr._training import _save_dataset_grids
+
+        rank_zero, rank_one = rank_datamodules
+        monkeypatch.setitem(sys.modules, "rfdetr.datasets.save_grids", None)
+        _save_dataset_grids(rank_zero, tmp_path)
+        first = [image_id for module in rank_datamodules for batch in module.train_dataloader() for image_id in batch]
+
+        rank_zero.trainer.fit_loop.epoch_progress.current.processed = 1
+        rank_one.trainer.fit_loop.epoch_progress.current.processed = 1
+        reloaded = [
+            image_id for module in rank_datamodules for batch in module.train_dataloader() for image_id in batch
+        ]
+
+        assert len(first) == len(set(first)) == 40
+        assert len(reloaded) == len(set(reloaded)) == 40
+
+    def test_rendered_grid_preserves_rank_partition(
+        self, rank_datamodules: tuple[Any, Any], mocker: MockerFixture, tmp_path: Path
+    ) -> None:
+        """Iterating the real grid loaders leaves main-process training shuffles in sync."""
+        from rfdetr.detr._training import _save_dataset_grids
+
+        renderer = mocker.patch(
+            "rfdetr.datasets.save_grids.DatasetGridSaver",
+            side_effect=lambda loader, *_args, **_kwargs: types.SimpleNamespace(save_grid=lambda: next(iter(loader))),
+        )
+        _save_dataset_grids(rank_datamodules[0], tmp_path)
+        before = [image_id for module in rank_datamodules for batch in module.train_dataloader() for image_id in batch]
+
+        assert renderer.call_count == 2
+        assert len(before) == len(set(before)) == 40
+
+    @pytest.mark.parametrize("rank_datamodules", [1], indirect=True)
+    def test_rebuilt_worker_loaders_vary_tail_without_rank_drift(self, rank_datamodules: tuple[Any, Any]) -> None:
+        """Real restarted workers move the dropped tail and ignore an extra rank-only loader construction."""
+        rank_zero, rank_one = rank_datamodules
+        assert len(rank_zero.train_dataloader()) == 10
+        first = [image_id for module in rank_datamodules for batch in module.train_dataloader() for image_id in batch]
+
+        rank_zero.trainer.fit_loop.epoch_progress.current.processed = 1
+        rank_one.trainer.fit_loop.epoch_progress.current.processed = 1
+        reloaded = [
+            image_id for module in rank_datamodules for batch in module.train_dataloader() for image_id in batch
+        ]
+
+        assert len(first) == len(set(first)) == 40
+        assert len(reloaded) == len(set(reloaded)) == 40
+        assert set(first) != set(reloaded)
+
+    def test_rebuilt_worker_generator_wraps_maximum_seed(self, rank_datamodules: tuple[Any, Any]) -> None:
+        """The shared epoch wraps the largest PyTorch seed at the unsigned limit."""
+        rank_zero = rank_datamodules[0]
+        rank_zero._dataset_train._seed = 2**64 - 1
+        initial_seed = rank_zero.train_dataloader().generator.initial_seed()
+        rank_zero.trainer.fit_loop.epoch_progress.current.processed = 1
+
+        assert initial_seed == 2**64 - 1
+        assert rank_zero.train_dataloader().generator.initial_seed() == 0
+
     def test_training_loader_reports_the_batches_it_yields(self, datamodule: Any) -> None:
         """The training loader's ``len`` equals the number of batches it yields."""
         loader = datamodule.train_dataloader()
@@ -2006,7 +2140,12 @@ class TestDataModuleStreaming:
         """Automatic optimization aligns the stream to the Trainer's effective accumulation value."""
         trainer_grad_accum_steps = 3
         datamodule.trainer = types.SimpleNamespace(
-            world_size=1, global_rank=0, accumulate_grad_batches=trainer_grad_accum_steps
+            world_size=1,
+            global_rank=0,
+            accumulate_grad_batches=trainer_grad_accum_steps,
+            fit_loop=types.SimpleNamespace(
+                epoch_progress=types.SimpleNamespace(current=types.SimpleNamespace(processed=0))
+            ),
         )
 
         loader = datamodule.train_dataloader()

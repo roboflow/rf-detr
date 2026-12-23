@@ -352,7 +352,9 @@ class ShardIndex:
 
         Raises:
             ValueError: If *payload* is not a JSON object, the index was written by an incompatible schema version,
-                declares an unknown category policy, records per-shard sample counts that are not a list of integers
+                declares an unknown category policy, records shards that are not a list of distinct file names or a
+                total sample count that is not a non-negative integer, records per-shard sample counts that are not
+                a list of integers
                 or do not match its shard list or total (see :func:`_validate_samples_per_shard`), or records
                 malformed seek points (see :func:`_parse_seek_points`).
 
@@ -369,17 +371,34 @@ class ShardIndex:
                 f"A shard index must be a JSON object, not {type(payload).__name__}; "
                 "re-pack the dataset with the current packer."
             )
-        version = int(payload.get("version", 0))
-        if version != INDEX_VERSION:
+        # Fields are type-checked before use, as samples_per_shard is below: int() and tuple() raise TypeError on a
+        # JSON null, which callers that handle a bad index as ValueError (the packer's previous-index read) miss.
+        version = payload.get("version", 0)
+        if type(version) is not int or version != INDEX_VERSION:
             raise ValueError(
-                f"Shard index schema version {version} is not supported by this RF-DETR release "
+                f"Shard index schema version {version!r} is not supported by this RF-DETR release "
                 f"(expected {INDEX_VERSION}); re-pack the dataset with the current packer."
             )
         policy = payload.get("category_ids", "remap")
         if policy not in ("remap", "raw"):
             raise ValueError(f"Shard index declares unknown category_ids policy {policy!r}; expected 'remap' or 'raw'.")
-        shards = tuple(str(shard) for shard in payload["shards"])
-        num_samples = int(payload["num_samples"])
+        raw_shards = payload.get("shards")
+        if not isinstance(raw_shards, list) or any(type(shard) is not str for shard in raw_shards):
+            raise ValueError("Shard index shards must be a list of shard file names; re-pack the split.")
+        seen_shards: set[str] = set()
+        for shard in raw_shards:
+            if shard in seen_shards:
+                raise ValueError(
+                    f"Shard index lists {shard} more than once, so a reader would yield their samples "
+                    "twice; re-pack the split."
+                )
+            seen_shards.add(shard)
+        shards = tuple(raw_shards)
+        num_samples = payload.get("num_samples")
+        if type(num_samples) is not int or num_samples < 0:
+            raise ValueError(
+                f"Shard index num_samples must be a non-negative integer, got {num_samples!r}; re-pack the split."
+            )
         if num_samples > 0 and not shards:
             raise ValueError(f"Shard index declares {num_samples} samples but lists no shards. Re-pack the split.")
         raw_counts = payload.get("samples_per_shard", [])

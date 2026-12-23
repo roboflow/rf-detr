@@ -5,11 +5,12 @@
 # ------------------------------------------------------------------------
 """Optional Albumentations augmentation presets for RF-DETR training.
 
-RF-DETR's training augmentation uses torchvision-native transforms only when Albumentations is not installed: with the
-default ``augmentation_backend="cpu"``, an installed Albumentations is preferred and the default ``AUG_CONFIG`` is
-applied even when ``aug_config`` is ``None``. Pass ``augmentation_backend="torchvision"`` to pin the torchvision
-pipeline. Passing the presets in this module as ``aug_config`` uses the optional Albumentations integration; install it
-with ``pip install 'rfdetr[augment]'``.
+The default ``augmentation_backend="cpu"`` prefers Albumentations, then Kornia when it is installed and CUDA is
+available, then torchvision. When Albumentations is selected, ``aug_config=None`` uses the default ``AUG_CONFIG``.
+Set ``augmentation_backend="torchvision"`` to pin the default pipeline for ``aug_config=None`` or ``{}``.
+An empty ``aug_config`` disables configured transforms and default flips while keeping the training resize.
+A non-empty config on the CPU path uses Albumentations. Install the optional backends with
+``pip install 'rfdetr[augment]'``.
 
 Import a preset and pass it as ``aug_config`` to your training call:
 
@@ -21,7 +22,8 @@ model.train(dataset_dir="...", aug_config=AUG_CONSERVATIVE)
 # Or the aggressive preset
 model.train(dataset_dir="...", aug_config=AUG_AGGRESSIVE)
 
-# Disable all augmentations
+# Disable flips and Albumentations transforms. Multi-scale training and random cropping remain enabled by default.
+# Pass multi_scale=False and scale_jitter=False for one fixed resize.
 model.train(dataset_dir="...", aug_config={})
 
 # Fully custom

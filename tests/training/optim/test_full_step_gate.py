@@ -22,6 +22,7 @@ from torch import nn
 from torch.optim import optimizer as torch_optimizer_module
 
 from rfdetr.config import MultiScale, RFDETRNanoConfig
+from rfdetr.models._captured_detection import PackedDetectionLoss, PackedTargets
 from rfdetr.models.lwdetr import build_criterion_from_config
 from rfdetr.training import module_model
 from rfdetr.training.callbacks.drop_schedule import DropPathCallback
@@ -386,6 +387,36 @@ class TestRunnerRelease:
         module.setup("fit")
 
         assert module._full_step_runner is None
+
+
+class TestCapturedAssignmentShape:
+    """Every supervised exit must fit the matcher before the compiled loss runs."""
+
+    @pytest.mark.parametrize("exit_name", ["final", "auxiliary", "encoder"])
+    def test_refuses_unsupported_exit_before_compiled_loss(self, mocker: MockerFixture, exit_name: str) -> None:
+        """A shape outside the assignment index range raises an actionable host error."""
+        criterion = _capture_eligible_module(None).criterion
+        criterion.group_detr = 1
+        runner = object.__new__(FullStepGraph)
+        runner.optimizer = mocker.Mock(spec=torch.optim.Optimizer)
+        runner._packed_loss = PackedDetectionLoss(criterion)
+        runner._images = torch.empty(0)
+        runner._mask = torch.empty(0, dtype=torch.bool)
+        runner._targets = PackedTargets(
+            torch.empty((2049, 1024, 4), device="meta"),
+            torch.empty((2049, 1024), dtype=torch.long, device="meta"),
+            torch.empty(2049, dtype=torch.long, device="meta"),
+        )
+        ordinary = {"pred_logits": torch.empty((2049, 16, 1), device="meta")}
+        oversized = {"pred_logits": torch.empty((2049, 1024, 1), device="meta")}
+        exits = {"final": oversized, "auxiliary": {"aux_outputs": [oversized]}, "encoder": {"enc_outputs": oversized}}
+        runner._forward = mocker.Mock(return_value={**ordinary, **exits[exit_name]})
+        runner._loss = mocker.Mock(side_effect=AssertionError("Unsupported shape reached the compiled loss"))
+
+        with pytest.raises(ValueError, match="32-bit.*full_step_cuda_graph=False"):
+            runner._compute()
+
+        runner._loss.assert_not_called()
 
 
 class TestFailedRecording:

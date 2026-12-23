@@ -30,6 +30,7 @@ import ctypes.util
 import importlib
 import os
 import sys
+import tempfile
 import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -261,8 +262,8 @@ def resolve_fp16_strategy(trt_module: Any | None) -> tuple[Fp16Strategy, str]:
 def _is_same_file(first: str, second: str) -> bool:
     """Tell whether two paths name one file, whether or not either of them exists yet.
 
-    Two existing files are compared by identity, so a hard or symbolic link to the other counts. Otherwise each path is
-    compared by where it resolves, which is where it would be created.
+    Compare existing files by identity. For missing files, compare resolved names and parent directories so that two
+    mounts of the same directory count as one destination. Probe the filesystem for ambiguous case-only names.
 
     Args:
         first: One path.
@@ -277,11 +278,41 @@ def _is_same_file(first: str, second: str) -> bool:
         >>> _is_same_file("engine.cache", "model.onnx")
         False
     """
-    try:
+    with contextlib.suppress(OSError):
         return os.path.samefile(first, second)
+
+    first_path, second_path = Path(os.path.realpath(first)), Path(os.path.realpath(second))
+    if first_path.name.casefold() != second_path.name.casefold():
+        return False
+
+    # Compare from the first existing parents. Missing directories can themselves be aliases on the destination
+    # filesystem, so their names belong in the same lookup as the last component.
+    first_dir, second_dir = first_path.parent, second_path.parent
+    first_tail, second_tail = Path(first_path.name), Path(second_path.name)
+    while (
+        first_dir != first_dir.parent
+        and second_dir != second_dir.parent
+        and not first_dir.exists()
+        and not second_dir.exists()
+    ):
+        first_tail, second_tail = first_dir.name / first_tail, second_dir.name / second_tail
+        first_dir, second_dir = first_dir.parent, second_dir.parent
+    try:
+        if not first_dir.samefile(second_dir):
+            return False
     except OSError:
-        # At least one of them does not exist yet.
-        return os.path.normcase(os.path.realpath(first)) == os.path.normcase(os.path.realpath(second))
+        return False
+    if str(first_tail) == str(second_tail):
+        return True
+    if str(first_tail).casefold() != str(second_tail).casefold():
+        return False
+
+    # Ask the destination filesystem to resolve case-only names in a temporary directory, separate from the outputs.
+    with tempfile.TemporaryDirectory(prefix=".rfdetr-cache-", dir=first_dir) as probe:
+        first_probe = Path(probe) / first_tail
+        first_probe.parent.mkdir(parents=True, exist_ok=True)
+        first_probe.touch(exist_ok=False)
+        return (Path(probe) / second_tail).exists()
 
 
 @dataclass(frozen=True, slots=True)
@@ -729,7 +760,8 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
             FileExistsError: If ``metadata`` is set and the description's path holds something this exporter did not
                 write, before the engine is built.
             OSError: If ``metadata`` is set and the description cannot be written; the engine has been built by then.
-            ValueError: If ``timing_cache`` is a directory or another non-regular file, before the ONNX export runs.
+            ValueError: If ``timing_cache`` is a directory, another non-regular file or an export artifact path,
+                before the ONNX export runs.
             OSError: If ``timing_cache`` cannot be written, before the ONNX export runs.
         """
         # Exporter.__call__ has already run check_dependencies; this repeats its TensorRT half for a caller of _convert
@@ -744,9 +776,21 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
                     f"TensorRT quantization='int8' is measured for detection, segmentation and keypoint models only; "
                     f"this model outputs {list(graph.output_names)}. Export it with quantization=None."
                 )
-        # A cache location that cannot be written would only be found out after the engine is built.
-        self._prepare_timing_cache()
-        onnx_path = OnnxExporter(self.config.onnx_stage())(graph)
+        onnx_exporter = OnnxExporter(self.config.onnx_stage())
+        if self.config.timing_cache is not None:
+            # Use the ONNX stage's own filename before it writes, including the backbone marker. Keep the
+            # later build check as well because direct build_engine calls do not run this preflight.
+            onnx_output = onnx_exporter._resolve_output_file(backbone_only=graph.backbone_only)
+            output_name = (
+                Path(onnx_output).stem if graph.backbone_only and self.config.output_name else self.config.output_name
+            )
+            fp16, _, _ = self._resolve_precision()
+            engine_path = self._engine_path(onnx_output, fp16_used=fp16, output_name=output_name)
+            artifacts: tuple[str, ...] = (onnx_output, engine_path)
+            if self.config.metadata:
+                artifacts = (*artifacts, os.fspath(sidecar_path(engine_path)))
+            self._prepare_timing_cache(artifacts=artifacts)
+        onnx_path = onnx_exporter(graph)
         # A backbone-only export already carries the "-backbone" marker in the ONNX stem; reuse that stem so a
         # custom output_name does not silently produce an engine indistinguishable from a full-model one.
         output_name = onnx_path.stem if graph.backbone_only and self.config.output_name else self.config.output_name
@@ -954,7 +998,8 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
         Raises:
             ImportError: If ``polygraphy``/``tensorrt`` are not installed; and as :meth:`build_engine` documents.
             Fp16CastUnsupportedError: As :meth:`build_engine` documents.
-            ValueError: As :meth:`build_engine` documents.
+            ValueError: As :meth:`build_engine` documents, and, when *digest* is set, if ``timing_cache`` is the same
+                file as the engine's ``.json`` description.
 
         Examples:
             Needs TensorRT and a GPU, so this is documentation rather than a doctest:
@@ -979,9 +1024,12 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
             )
 
         engine_path = self._engine_path(onnx_path, fp16_used=fp16, output_name=output_name)
-        # Only once the engine's final name is known, so a cache that is the ONNX model or the engine itself is refused
-        # before anything, the lock file included, is created.
-        timing_cache = self._prepare_timing_cache(artifacts=(onnx_path, engine_path))
+        # Only once the engine's final name is known, so a cache that is the ONNX model, the engine itself or, with a
+        # description, the engine's ``.json`` is refused before anything, the lock file included, is created.
+        artifacts = (
+            (onnx_path, engine_path, os.fspath(sidecar_path(engine_path))) if digest else (onnx_path, engine_path)
+        )
+        timing_cache = self._prepare_timing_cache(artifacts=artifacts)
         serialized = self._compile(
             onnx_path, engine_path, fp16=fp16, strategy=strategy, trt_version=trt_version, timing_cache=timing_cache
         )
@@ -1371,8 +1419,9 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
         read-merge-write. Error messages keep naming the path as it was configured.
 
         Args:
-            artifacts: Files the build reads or writes besides the cache (the ONNX model and the engine). A cache that
-                is one of them would overwrite it, or be overwritten by it, so it is refused before anything is created.
+            artifacts: Files the build reads or writes besides the cache (the ONNX model, the engine and, when a
+                description is written, the engine's ``.json``). A cache that is one of them would overwrite it, or be
+                overwritten by it, so it is refused before anything is created.
                 A ``calibration_data`` path is always compared too.
 
         Returns:

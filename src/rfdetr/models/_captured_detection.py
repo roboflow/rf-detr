@@ -13,7 +13,7 @@ import torch
 from torch import Tensor
 
 from rfdetr.models.criterion import SetCriterion, _batched_detection_loss_tensors
-from rfdetr.models.matcher import HungarianMatcher
+from rfdetr.models.matcher import HungarianMatcher, _check_captured_assignment_offsets
 from rfdetr.utilities.box_ops import box_cxcywh_to_xyxy, generalized_box_iou, pairwise_box_l1_cost
 
 
@@ -95,6 +95,15 @@ def _assign(logits: Tensor, boxes: Tensor, targets: PackedTargets, groups: int, 
     )
 
 
+def _supervised_layers(outputs: dict[str, Any]) -> list[tuple[dict[str, Any], str]]:
+    """List final, auxiliary and encoder detections with their loss suffixes."""
+    layers = [(outputs, "")]
+    layers.extend((layer, f"_{index}") for index, layer in enumerate(outputs.get("aux_outputs", ())))
+    if "enc_outputs" in outputs:
+        layers.append((outputs["enc_outputs"], "_enc"))
+    return layers
+
+
 class PackedDetectionLoss:
     """Evaluate all independently supervised detection exits without transferring indices to the host."""
 
@@ -119,15 +128,18 @@ class PackedDetectionLoss:
         self.sum_groups = criterion.sum_group_losses
         self.alpha = criterion.focal_alpha
 
+    def _check_assignment_offsets(self, outputs: dict[str, Any], targets: PackedTargets) -> None:
+        """Check each supervised assignment's indexing range using host shape metadata."""
+        capacity = targets.labels.shape[1]
+        for layer, _ in _supervised_layers(outputs):
+            batch, queries, _ = layer["pred_logits"].shape
+            _check_captured_assignment_offsets(batch * self.groups, queries // self.groups, capacity)
+
     def __call__(self, outputs: dict[str, Any], targets: PackedTargets) -> dict[str, Tensor]:
         """Return the eager criterion's loss and diagnostic keys for final, auxiliary and encoder outputs."""
         denominator = (targets.counts.sum() * (1 if self.sum_groups else self.groups)).float().clamp_min(1)
-        layers = [(outputs, "")]
-        layers.extend((layer, f"_{i}") for i, layer in enumerate(outputs.get("aux_outputs", ())))
-        if "enc_outputs" in outputs:
-            layers.append((outputs["enc_outputs"], "_enc"))
         result = {}
-        for layer, suffix in layers:
+        for layer, suffix in _supervised_layers(outputs):
             logits, boxes = layer["pred_logits"], layer["pred_boxes"]
             assigned = _assign(logits, boxes, targets, self.groups, self.matcher)
             batch, queries = assigned.shape

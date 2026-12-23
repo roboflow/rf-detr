@@ -25,7 +25,7 @@ from torch.torch_version import TorchVersion
 
 from rfdetr.models import _assignment
 from rfdetr.models.matcher import HungarianMatcher
-from tests._markers import _cuda_marks, _requires_cuda
+from tests._markers import _cuda_marks, _requires_cuda, _requires_triton
 from tests.models.matcher.helpers import _assert_same_indices, _full_path_indices, _random_detection_batch
 
 #: Skip a test node that needs the Triton assignment kernel. ``torch_linear_assignment`` runs it only on Linux with a
@@ -320,7 +320,11 @@ class TestPaddedTargetCount:
         ],
     )
     def test_rounded_width_keeps_scipy_assignments(self, mocker: MockerFixture, sizes: list[int]) -> None:
-        """Extra zero-cost columns leave every layer's assignment equal to SciPy's, with negative costs too."""
+        """Extra zero-cost columns leave every layer's assignment equal to SciPy's, with negative costs too.
+
+        Random costs have a single optimal assignment, so the pairs themselves must match. Tied costs have several,
+        and padding may pick another one: ``test_rounded_width_keeps_optimal_cost_on_tied_costs`` covers that case.
+        """
         mocker.patch.object(_assignment, "_solver_compiles_kernels", autospec=True, return_value=True)
         torch.manual_seed(17)
         cost_matrices = [torch.randn(60, sum(sizes)), torch.randn(60, sum(sizes))]
@@ -329,6 +333,34 @@ class TestPaddedTargetCount:
 
         _assert_same_indices(first_layer, HungarianMatcher._assign_compact_cost_matrix(cost_matrices[0], sizes, 2))
         _assert_same_indices(second_layer, HungarianMatcher._assign_compact_cost_matrix(cost_matrices[1], sizes, 2))
+
+    def test_rounded_width_keeps_optimal_cost_on_tied_costs(self, mocker: MockerFixture) -> None:
+        """With several optimal assignments, the padded solve returns one of them: a full matching at SciPy's cost.
+
+        Which optimum wins a tie is not specified. Padding this 6 x 5 problem to 6 columns makes SciPy pick different
+        pairs than on the 5 real columns (both cost 1), so the test compares the total cost and the matching, never the
+        pairs. The CUDA kernels compare the same way: the padded solve can differ from the unpadded captured solve on
+        ties.
+        """
+        mocker.patch.object(_assignment, "_solver_compiles_kernels", autospec=True, return_value=True)
+        cost_matrix = torch.tensor(
+            [
+                [1.0, 2.0, 0.0, 1.0, 2.0],
+                [2.0, 1.0, 1.0, 0.0, 1.0],
+                [1.0, 2.0, 2.0, 0.0, 2.0],
+                [1.0, 1.0, 2.0, 1.0, 0.0],
+                [0.0, 2.0, 1.0, 1.0, 1.0],
+                [2.0, 1.0, 0.0, 2.0, 0.0],
+            ]
+        )
+        expected_rows, expected_cols = linear_sum_assignment(cost_matrix.numpy())
+
+        [[(rows, cols)]] = _assignment._assign_padded([cost_matrix], [5], group_width=6, group_detr=1)
+
+        assert sorted(cols.tolist()) == [0, 1, 2, 3, 4]
+        assert len(set(rows.tolist())) == len(rows) == 5
+        assert 0 <= rows.min() and rows.max() < cost_matrix.shape[0]
+        assert cost_matrix[rows, cols].sum().item() == cost_matrix.numpy()[expected_rows, expected_cols].sum()
 
 
 class TestAssignBucketedBySize:
@@ -788,19 +820,24 @@ class TestGpuAssignmentOnCUDA:
         for actual_indices, expected_indices in zip(actual, expected):
             _assert_same_indices(actual_indices, expected_indices)
 
+    @_requires_triton
     @_requires_triton_assignment
     def test_match_many_runs_the_triton_kernel_on_cuda(self, mocker: MockerFixture) -> None:
         """A CUDA batch is solved by the Triton kernel, not by the SciPy fallback that gives the same answer.
 
-        The parity tests above pass on the fallback too, so only a spy on the kernel entry point shows that the kernel
-        ran. The answer must still equal the CPU solve, or a kernel that ran but returned a wrong assignment would pass.
+        The parity tests above pass on the fallback too, so only a spy on the Triton backend's indices entry point,
+        which the solve calls through ``batch_linear_assignment_indices``, shows that the kernel ran. Two layers of
+        three images make six 6 x 6 problems: the solver sends a batch of at most four problems no wider than 32 to
+        SciPy on purpose. The answer must still equal the CPU solve, or a kernel that ran but returned a wrong
+        assignment would pass.
         """
-        import torch_linear_assignment.assignment as solver
+        # Optional-dependency boundary: the Triton backend imports `triton`, which `_requires_triton` checks.
+        import torch_linear_assignment._triton as triton_backend
 
-        kernel = mocker.spy(solver, "batch_linear_assignment_cuda")
+        kernel = mocker.spy(triton_backend, "batch_linear_assignment_indices")
         matcher = HungarianMatcher()
-        outputs, targets = _random_detection_batch(seed=920, sizes=[2, 3])
-        auxiliary_outputs, _ = _random_detection_batch(seed=921, sizes=[2, 3])
+        outputs, targets = _random_detection_batch(seed=920, sizes=[2, 3, 1])
+        auxiliary_outputs, _ = _random_detection_batch(seed=921, sizes=[2, 3, 1])
         layers = [outputs, auxiliary_outputs]
         cuda_layers = [{key: value.cuda() for key, value in layer.items()} for layer in layers]
         cuda_targets = [{key: value.cuda() for key, value in target.items()} for target in targets]

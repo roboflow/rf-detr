@@ -123,6 +123,21 @@ class TestMultiScaleScales:
 
         assert [height for height, _ in scales] == compute_multi_scale_scales(384, patch_size=16, num_windows=4)
 
+    def test_fractional_ratio_pair_rounds_long_side_to_nearest_block(self) -> None:
+        """A 3:5 pair scales its long side by 5/3 per short-side block and rounds it to the nearest 64-pixel block."""
+        # Worked by hand: short blocks 3 to 10 times 5/3 give 5, 6.67, 8.33, 10, 11.67, 13.33, 15 and 16.67 long
+        # blocks, none a .5 tie; flooring instead would give 6, 11 and 16 blocks at three of the steps.
+        assert compute_multi_scale_scales((384, 640)) == [
+            (192, 320),
+            (256, 448),
+            (320, 512),
+            (384, 640),
+            (448, 768),
+            (512, 832),
+            (576, 960),
+            (640, 1088),
+        ]
+
     def test_pair_resolution_drops_too_small_scales(self) -> None:
         """Scales whose shorter side is under two blocks are dropped."""
         scales = compute_multi_scale_scales((128, 256), patch_size=16, num_windows=4)

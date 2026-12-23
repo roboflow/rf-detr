@@ -9,15 +9,17 @@ from __future__ import annotations
 
 import tarfile
 from collections.abc import Iterator
-from itertools import chain, islice
+from itertools import islice
 from pathlib import Path
 from typing import Any
+
+from rfdetr.datasets.webdataset.index import _sample_key
 
 __doctest_requires__ = {"iter_shard_range": ["webdataset"]}
 
 
 def iter_shard_range(
-    path: Path, url: str, start: int, stop: int, seek_point: tuple[int, int], *, seek_key: str | None = None
+    path: Path, url: str, start: int, stop: int, seek_point: tuple[int, int], *, first_position: int | None = None
 ) -> Iterator[dict[str, Any]]:
     """Yield shard-local samples ``[start, stop)`` of one tar shard as raw WebDataset samples.
 
@@ -33,17 +35,19 @@ def iter_shard_range(
         start: Shard-local ordinal of the first sample to yield.
         stop: Shard-local ordinal one past the last sample to yield.
         seek_point: ``(ordinal, byte_offset)`` from :meth:`~rfdetr.datasets.webdataset.index.ShardIndex.seek_point`.
-        seek_key: ``__key__`` the sample at the seek point must carry, or ``None`` to trust the seek point's
-            ordinal. A tar member header does not say which sample it belongs to, so an offset that lands on the
-            header of another sample is caught only by its key.
+        first_position: Position in the whole split of the shard's sample ``0``, or ``None`` to trust the index.
+            When given, every sample read from the seek point on must carry the ``__key__`` the packer gives its
+            split position (:func:`~rfdetr.datasets.webdataset.index._sample_key`). A tar member header does not
+            say which sample it belongs to, so a seek point on another sample's header, or a sample missing from
+            the shard, is caught only by the keys.
 
     Yields:
         Exactly ``stop - start`` raw samples, in shard order.
 
     Raises:
         tarfile.ReadError: If the shard is truncated or corrupt before sample ``stop - 1``, the seek point does not
-            land on a member header, or the sample there does not carry *seek_key*: a short or shifted range is an
-            error, never a shorter epoch or a repeated sample.
+            land on a member header, or a sample read does not carry the key of its position: a short or shifted
+            range is an error, never a shorter epoch or a repeated sample.
 
     Examples:
         >>> import io, tempfile
@@ -67,17 +71,16 @@ def iter_shard_range(
         handle.seek(offset)
         samples = group_by_keys(tar_file_expander([{"url": url, "stream": handle}]))
         try:
-            if seek_key is not None:
-                first = next(samples, None)
-                if first is not None and first["__key__"] != seek_key:
+            for position, sample in enumerate(islice(samples, stop - ordinal), start=ordinal):
+                if first_position is not None and sample["__key__"] != _sample_key(first_position + position):
                     raise tarfile.ReadError(
-                        f"the seek point holds sample {first['__key__']!r}, not {seek_key!r}; the index does not "
-                        "match the shard, re-pack the split."
+                        f"shard position {position} holds sample {sample['__key__']!r}, not "
+                        f"{_sample_key(first_position + position)!r}; the index does not match the shard, re-pack "
+                        "the split."
                     )
-                samples = chain(() if first is None else (first,), samples)
-            for sample in islice(samples, start - ordinal, stop - ordinal):
-                yield sample
-                yielded += 1
+                if position >= start:
+                    yield sample
+                    yielded += 1
         except tarfile.TarError as exc:
             detail = exc.args[0] if exc.args else exc  # webdataset appends its stream and URL to args
             raise tarfile.ReadError(f"{url}: reading samples [{start}, {stop}) from byte {offset}: {detail}") from exc

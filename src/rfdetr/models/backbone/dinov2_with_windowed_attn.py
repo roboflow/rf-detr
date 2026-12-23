@@ -540,9 +540,9 @@ class WindowedDinov2WithRegistersEmbeddings(nn.Module):
         resolution images. This implementation supports torch.jit tracing while maintaining backwards compatibility with
         the original implementation.
 
-        At the native square resolution the compiled path returns the learned table directly.
-        Other resolutions resize it in an eager helper because antialiased bicubic backward
-        requires concrete spatial sizes during AOT tracing.
+        When the input patch grid equals the ``(height, width)`` grid the table was built for, square or not, the
+        learned table is returned directly, except while tracing. Other grids, a transposed one included, resize it in
+        an eager helper because antialiased bicubic backward requires concrete spatial sizes during AOT tracing.
 
         Adapted from:
         - https://github.com/facebookresearch/dino/blob/main/vision_transformer.py

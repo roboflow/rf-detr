@@ -359,6 +359,7 @@ class TestConfigValuesReachTheTransformPipeline:
             pytest.param(_call_coco_builder, id="coco"),
             pytest.param(_call_roboflow_coco_builder, id="roboflow-coco"),
             pytest.param(_call_yolo_builder, id="yolo"),
+            pytest.param(_call_o365_builder, id="o365"),
         ],
     )
     @pytest.mark.parametrize("square_resize_div_64", [True, False])

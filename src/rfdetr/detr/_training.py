@@ -304,7 +304,7 @@ def _save_dataset_grids(datamodule: Any, output_dir: str | Path) -> None:
         from rfdetr.datasets.save_grids import DatasetGridSaver
 
         grids_output_dir = Path(output_dir) / "dataset_grids"
-        DatasetGridSaver(datamodule.train_dataloader(), grids_output_dir, dataset_type="train").save_grid()
+        DatasetGridSaver(datamodule._train_dataloader_for_grid(), grids_output_dir, dataset_type="train").save_grid()
         DatasetGridSaver(datamodule.val_dataloader(), grids_output_dir, dataset_type="val").save_grid()
     except Exception:
         logger.warning("Failed to save dataset grids; training will continue without them.", exc_info=True)

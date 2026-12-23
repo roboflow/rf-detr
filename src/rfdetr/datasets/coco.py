@@ -268,11 +268,20 @@ def _train_split_label_space(dataset_root: Path) -> tuple[dict[int, int] | None,
         categories = train_annotations["categories"]
         # A filtered category can hide a duplicate, and duplicate annotations can keep a grouping category.
         # An unannotated grouping record may have no ID in the metadata used to derive this map.
+        malformed_id_error: TypeError | None = None
         for collection, records in (
             ("categories", categories),
             ("annotations", train_annotations.get("annotations", [])),
+            ("images", train_annotations.get("images", [])),
         ):
-            _check_unique_ids((record["id"] for record in records if "id" in record), collection, train_ann_file)
+            try:
+                _check_unique_ids((record["id"] for record in records if "id" in record), collection, train_ann_file)
+            except TypeError as error:
+                # A malformed collection must not trigger fallback before the other duplicate checks run.
+                if malformed_id_error is None:
+                    malformed_id_error = error
+        if malformed_id_error is not None:
+            raise malformed_id_error
         # The train reader refuses these too; counting them could keep a grouping category only they annotate.
         _check_annotations_match_images(
             (annotation["image_id"] for annotation in train_annotations.get("annotations", [])),

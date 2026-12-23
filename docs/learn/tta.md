@@ -20,6 +20,8 @@ detections = predictor.predict("image.jpg", threshold=0.5, tta=TTAConfig())
 
 `TTAConfig()` is the recommended recipe: one native-scale view and two zooms, 1.5 and 2.0, on padded canvases. Ask for another mix with explicit fields. Views add up, they do not multiply: four shifts and three zooms are seven views.
 
+Multi-view test-time augmentation fuses class ids as 16-bit integers, so a class id outside `[-32768, 32767]` raises `ValueError`. Predict a model with such class ids with `tta=None`.
+
 | Config                                 | Views | What runs                                                       |
 | -------------------------------------- | ----- | --------------------------------------------------------------- |
 | `TTAConfig()`                          | 3     | the native-scale view and zooms of 1.5 and 2.0                  |
@@ -262,7 +264,7 @@ Peak CUDA memory allocated during one `predict` call, from `torch.cuda.max_memor
 | `(0.85, 1.25, 1.5)` (old default) | 4     | 47.17       | +0.97            | 0.08                | 57.70      |
 | `(1.5, 2.0)` (new default)        | 3     | 47.24       | +1.05            | 0.12                | 58.62      |
 
-- **On masks the new default is level with the old one.** It leads by 0.07 mask AP, inside the fold standard error, while its box AP leads by 0.92. The mask gain of a zoom recipe (+1.0) is much smaller than its box gain (+3.9).
+- **The new default averaged 0.07 AP points higher on masks and 0.92 points higher on boxes than the old default.** Each fold standard error describes a recipe's gain over plain prediction. Estimating uncertainty in the 0.07-point gap requires the paired differences between the two recipes on each fold. Compared with plain prediction, the new default gained 1.05 mask AP points and 3.86 box AP points.
 - `RFDETRSegNano` mask AP over folds 1 to 4 was 41.31 plain, 41.90 for four shifts, 43.28 for the old default and 43.77 for the new default.
 
 Hardware: NVIDIA L4 (Colab) | `rfdetr` 1.13.2 from commit `e04dc38dc` | PyTorch 2.14.1+cu130 | supervision 0.34.0 | faster-coco-eval 1.8.1 | Python not recorded | runs between 2026-12-18 17:46 and 22:57 UTC, resumed after the Colab runtime was reclaimed, so the sizes ran on different L4 instances | the Small plain latency was measured twice (18.7 and 19.4 ms at 1 image, 54.0 and 56.4 ms at 8) and the first run is shown. Large ran later, starting 2026-12-19 08:42 UTC, on another L4 from commit `c232b9a2d` (this branch merged with develop) with supervision 0.34.1 and Python 3.13.18.

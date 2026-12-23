@@ -429,8 +429,12 @@ def fuse_views(
     limits = np.iinfo(_FUSION_CLASS_ID_DTYPE)
     for detections in passes:
         ids = np.asarray(detections.class_id)
-        if ids.size and (ids.min() < limits.min or ids.max() > limits.max):
-            raise ValueError(f"class_id must be within [{limits.min}, {limits.max}] to be fused, got {ids}")
+        outside = ids[(ids < limits.min) | (ids > limits.max)]
+        if outside.size:
+            raise ValueError(
+                f"Multi-view test-time augmentation fuses class ids within [{limits.min}, {limits.max}] only, got "
+                f"class id {outside[0]}. Predict this model with tta=None."
+            )
     views = [
         replace(detections, class_id=np.asarray(detections.class_id).astype(_FUSION_CLASS_ID_DTYPE))
         for detections in passes

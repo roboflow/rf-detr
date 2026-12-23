@@ -466,7 +466,8 @@ def _build_albumentations_pipeline(
         image_set: Dataset split name.
         resolution: Target resolution: a side length, or ``(height, width)``.
         scales: Candidate train resize scales.
-        square: Whether to resize to exactly the target resolution instead of preserving the aspect ratio.
+        square: Whether to resize directly to the selected training scale or evaluation resolution without
+            preserving the aspect ratio.
         aug_config: Custom Albumentations config. The ordered prefix through the last source-geometry transform runs
             before resizing; earlier fixed-size crops pad images that are too small.
         scale_jitter: If ``True`` (default), the training resize pipeline randomly picks between
@@ -557,8 +558,10 @@ def _build_torchvision_pipeline(
         image_set: Dataset split name.
         resolution: Target resolution: a side length, or ``(height, width)``.
         scales: Candidate train resize scales.
-        square: Whether to resize to exactly the target resolution instead of preserving the aspect ratio.
-        aug_config: ``None`` for default augmentation, ``{}`` to disable it.
+        square: Whether to resize directly to the selected training scale or evaluation resolution without
+            preserving the aspect ratio.
+        aug_config: ``None`` for default augmentation, ``{}`` to drop the horizontal flip; the resize transforms still
+            apply.
         scale_jitter: If ``True`` (default), the training resize pipeline randomly picks between
             a direct resize (Option A) and a resize → crop → resize sequence (Option B). Set to
             ``False`` to use Option A only — no random crop.
@@ -856,17 +859,15 @@ def make_coco_transforms_square_div_64(
     keypoint_flip_pairs: list[int] | None = None,
     uint8_transfer: bool = False,
 ) -> Compose:
-    """Create COCO transforms with square resizing where the output size is divisible by 64.
+    """Create COCO transforms that resize images without preserving the aspect ratio.
 
-    This function builds a torchvision-native transform pipeline for COCO images that resizes them to exactly the
-    configured square side or ``(height, width)``, without keeping the aspect ratio, for models that require spatial
-    dimensions divisible by their block size. It supports multi-scale training and optional
-    random resizing and cropping for the training split. Non-empty custom ``aug_config`` values continue to use the
-    optional Albumentations path.
-
-    When *gpu_postprocess* is ``True``, both CPU augmentation and the ``Normalize`` step are
-    omitted from the ``"train"`` pipeline. The ``RFDETRDataModule`` then applies augmentation and normalization on the
-    device in ``on_after_batch_transfer`` instead.
+    Fixed-scale training and evaluation use the configured side length or ``(height, width)`` without rounding.
+    Multi-scale training samples sizes in multiples of ``patch_size * num_windows`` (64 pixels by default) or uses
+    the largest candidate when ``skip_random_resize=True``. Training also supports optional random cropping.
+    With ``gpu_postprocess=False``, non-empty training ``aug_config`` values use Albumentations.
+    With ``gpu_postprocess=True``, torchvision handles resizing and the CPU pipeline runs the configured geometry
+    that must precede resizing. The Kornia training pipeline applies the remaining augmentation and normalization
+    on the device in ``on_after_batch_transfer``.
 
     Args:
         image_set: Dataset split identifier. Expected values are "train", "val",
@@ -885,9 +886,10 @@ def make_coco_transforms_square_div_64(
             determining valid resolutions (typically related to the model's patch embedding or stride).
         num_windows: Number of windows used by ``compute_multi_scale_scales`` to
             derive the list of candidate resolutions.
-        aug_config: ``None`` for default torchvision augmentation, ``{}`` to disable augmentation, or a non-empty
-            Albumentations augmentation config dictionary.  On the ``None`` default, ``RandomHorizontalFlip`` is
-            further gated by ``keypoint_flip_pairs`` (see below).
+        aug_config: ``None`` for the default augmentation of the active backend, ``{}`` to disable configured
+            transforms and default flips, or a non-empty config routed by ``gpu_postprocess``. The training
+            resize still follows ``multi_scale`` and ``scale_jitter``. The default torchvision flip also
+            depends on ``keypoint_flip_pairs`` (see below).
 
             Note:
                 ``aug_config`` has no effect on ``"val"``, ``"test"``, or ``"val_speed"``
