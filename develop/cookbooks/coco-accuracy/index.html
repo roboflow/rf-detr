@@ -101,7 +101,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-22T13:52:08">
+  <meta property="article:modified_time" content="2026-12-24T12:50:52">
   
   <script type="application/ld+json">
   {
@@ -116,7 +116,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-22T13:52:08",
+    "dateModified": "2026-12-24T12:50:52",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4400,6 +4400,7 @@ print(f"Scoring {len(subset.image_ids)} COCO val2017 images per arm.")</div>
     <span class="s2">"tensorrt_version"</span><span class="p">:</span> <span class="n">installed_versions</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"tensorrt"</span><span class="p">),</span>
     <span class="s2">"coremltools_version"</span><span class="p">:</span> <span class="n">installed_versions</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"coremltools"</span><span class="p">),</span>
     <span class="s2">"coreml_host_cpu"</span><span class="p">:</span> <span class="n">cpu_brand</span><span class="p">()</span> <span class="k">if</span> <span class="nb">set</span><span class="p">(</span><span class="n">ARMS</span><span class="p">)</span> <span class="o">&amp;</span> <span class="n">COREML_ARMS</span> <span class="k">else</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="s2">"onnx_compact_host_cpu"</span><span class="p">:</span> <span class="n">cpu_brand</span><span class="p">()</span> <span class="k">if</span> <span class="s2">"onnx-compact"</span> <span class="ow">in</span> <span class="n">ARMS</span> <span class="k">else</span> <span class="kc">None</span><span class="p">,</span>
     <span class="s2">"os_version"</span><span class="p">:</span> <span class="n">platform</span><span class="o">.</span><span class="n">mac_ver</span><span class="p">()[</span><span class="mi">0</span><span class="p">]</span> <span class="ow">or</span> <span class="n">platform</span><span class="o">.</span><span class="n">release</span><span class="p">(),</span>
     <span class="c1"># `onnxruntime` and `onnxruntime-gpu` both provide the module, so record the version of the one that imports.</span>
     <span class="s2">"onnxruntime_version"</span><span class="p">:</span> <span class="n">onnxruntime</span><span class="o">.</span><span class="n">__version__</span><span class="p">,</span>
@@ -4433,6 +4434,7 @@ provenance = {
     "tensorrt_version": installed_versions.get("tensorrt"),
     "coremltools_version": installed_versions.get("coremltools"),
     "coreml_host_cpu": cpu_brand() if set(ARMS) &amp; COREML_ARMS else None,
+    "onnx_compact_host_cpu": cpu_brand() if "onnx-compact" in ARMS else None,
     "os_version": platform.mac_ver()[0] or platform.release(),
     # `onnxruntime` and `onnxruntime-gpu` both provide the module, so record the version of the one that imports.
     "onnxruntime_version": onnxruntime.__version__,
@@ -4562,7 +4564,7 @@ print(f"Engine cache: {ENGINE_DIR}")</div>
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<p>Loaded and new rows use the same resume key. The <code>rfdetr_plus</code> version applies to Plus models, the TensorRT version applies to TensorRT arms, and the calibration image count applies to TensorRT INT8. ONNX Runtime arms include the ONNX Runtime version. Core ML arms include the coremltools version, Apple chip and OS version. On MPS and CPU the device names the host CPU and every arm also keys on the OS version, so a score from another CPU model or macOS release is not resumed. Two hosts with the same CPU model, OS version and package versions share scores; a host whose CPU cannot be named resumes nothing. A legacy row missing one of these fields is rescored when the arm requires that field and the current value differs. Rows are retained in the results file.</p>
+<p>Loaded and new rows use the same resume key. The <code>rfdetr_plus</code> version applies to Plus models, the TensorRT version applies to TensorRT arms, and the calibration image count applies to TensorRT INT8. ONNX Runtime arms include the ONNX Runtime version. Core ML arms include the coremltools version, Apple chip and OS version. The <code>onnx-compact</code> arm is scored on the CPU, so it also keys on the host CPU and OS version, on a CUDA host too; a host whose CPU cannot be named resumes none of its scores. On MPS and CPU the device names the host CPU and every arm also keys on the OS version, so a score from another CPU model or macOS release is not resumed. Two hosts with the same CPU model, OS version and package versions share scores; a host whose CPU cannot be named resumes nothing. A legacy row missing one of these fields is rescored when the arm requires that field and the current value differs. Rows are retained in the results file.</p>
 </div>
 </div>
 </div>
@@ -4596,6 +4598,7 @@ print(f"Engine cache: {ENGINE_DIR}")</div>
         <span class="s2">"onnxruntime_version"</span><span class="p">,</span>
         <span class="s2">"coremltools_version"</span><span class="p">,</span>
         <span class="s2">"coreml_host_cpu"</span><span class="p">,</span>
+        <span class="s2">"onnx_compact_host_cpu"</span><span class="p">,</span>
         <span class="s2">"os_version"</span><span class="p">,</span>
     <span class="p">}</span>
     <span class="n">context</span> <span class="o">=</span> <span class="p">{</span><span class="n">field</span><span class="p">:</span> <span class="n">row</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">field</span><span class="p">)</span> <span class="k">if</span> <span class="n">field</span> <span class="ow">in</span> <span class="n">legacy_optional</span> <span class="k">else</span> <span class="n">row</span><span class="p">[</span><span class="n">field</span><span class="p">]</span> <span class="k">for</span> <span class="n">field</span> <span class="ow">in</span> <span class="n">RESUME_FIELDS</span><span class="p">}</span>
@@ -4605,11 +4608,14 @@ print(f"Engine cache: {ENGINE_DIR}")</div>
         <span class="n">context</span><span class="p">[</span><span class="s2">"tensorrt_version"</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="k">if</span> <span class="n">row</span><span class="p">[</span><span class="s2">"arm"</span><span class="p">]</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">ONNXRUNTIME_ARMS</span><span class="p">:</span>
         <span class="n">context</span><span class="p">[</span><span class="s2">"onnxruntime_version"</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="n">row</span><span class="p">[</span><span class="s2">"arm"</span><span class="p">]</span> <span class="o">!=</span> <span class="s2">"onnx-compact"</span><span class="p">:</span>
+        <span class="n">context</span><span class="p">[</span><span class="s2">"onnx_compact_host_cpu"</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="k">if</span> <span class="n">row</span><span class="p">[</span><span class="s2">"arm"</span><span class="p">]</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">COREML_ARMS</span><span class="p">:</span>
         <span class="n">context</span><span class="p">[</span><span class="s2">"coremltools_version"</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="n">context</span><span class="p">[</span><span class="s2">"coreml_host_cpu"</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="c1"># The device string names the host CPU on MPS and CPU, so the OS version matters there for every arm.</span>
-        <span class="k">if</span> <span class="nb">str</span><span class="p">(</span><span class="n">row</span><span class="p">[</span><span class="s2">"device"</span><span class="p">])</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"cuda"</span><span class="p">):</span>
+        <span class="c1"># The compact ONNX file is scored on the CPU even on a CUDA host.</span>
+        <span class="k">if</span> <span class="nb">str</span><span class="p">(</span><span class="n">row</span><span class="p">[</span><span class="s2">"device"</span><span class="p">])</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"cuda"</span><span class="p">)</span> <span class="ow">and</span> <span class="n">row</span><span class="p">[</span><span class="s2">"arm"</span><span class="p">]</span> <span class="o">!=</span> <span class="s2">"onnx-compact"</span><span class="p">:</span>
             <span class="n">context</span><span class="p">[</span><span class="s2">"os_version"</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="k">if</span> <span class="n">row</span><span class="p">[</span><span class="s2">"arm"</span><span class="p">]</span> <span class="o">!=</span> <span class="s2">"tensorrt-int8"</span><span class="p">:</span>
         <span class="n">context</span><span class="p">[</span><span class="s2">"calibration_images"</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
@@ -4627,6 +4633,7 @@ def resume_key(row: dict[str, Any]) -&gt; tuple[Any, ...]:
         "onnxruntime_version",
         "coremltools_version",
         "coreml_host_cpu",
+        "onnx_compact_host_cpu",
         "os_version",
     }
     context = {field: row.get(field) if field in legacy_optional else row[field] for field in RESUME_FIELDS}
@@ -4636,11 +4643,14 @@ def resume_key(row: dict[str, Any]) -&gt; tuple[Any, ...]:
         context["tensorrt_version"] = None
     if row["arm"] not in ONNXRUNTIME_ARMS:
         context["onnxruntime_version"] = None
+    if row["arm"] != "onnx-compact":
+        context["onnx_compact_host_cpu"] = None
     if row["arm"] not in COREML_ARMS:
         context["coremltools_version"] = None
         context["coreml_host_cpu"] = None
         # The device string names the host CPU on MPS and CPU, so the OS version matters there for every arm.
-        if str(row["device"]).startswith("cuda"):
+        # The compact ONNX file is scored on the CPU even on a CUDA host.
+        if str(row["device"]).startswith("cuda") and row["arm"] != "onnx-compact":
             context["os_version"] = None
     if row["arm"] != "tensorrt-int8":
         context["calibration_images"] = None
@@ -4692,6 +4702,7 @@ def resume_key(row: dict[str, Any]) -&gt; tuple[Any, ...]:
     <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">rows</span>
     <span class="k">if</span> <span class="n">_UNKNOWN_CPU_BRAND</span> <span class="ow">not</span> <span class="ow">in</span> <span class="nb">str</span><span class="p">(</span><span class="n">row</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"device"</span><span class="p">))</span>
     <span class="ow">and</span> <span class="p">(</span><span class="n">row</span><span class="p">[</span><span class="s2">"arm"</span><span class="p">]</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">COREML_ARMS</span> <span class="ow">or</span> <span class="n">row</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"coreml_host_cpu"</span><span class="p">)</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">{</span><span class="kc">None</span><span class="p">,</span> <span class="n">_UNKNOWN_CPU_BRAND</span><span class="p">})</span>
+    <span class="ow">and</span> <span class="p">(</span><span class="n">row</span><span class="p">[</span><span class="s2">"arm"</span><span class="p">]</span> <span class="o">!=</span> <span class="s2">"onnx-compact"</span> <span class="ow">or</span> <span class="n">row</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"onnx_compact_host_cpu"</span><span class="p">)</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">{</span><span class="kc">None</span><span class="p">,</span> <span class="n">_UNKNOWN_CPU_BRAND</span><span class="p">})</span>
 <span class="p">}</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Loaded </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span><span class="si">}</span><span class="s2"> completed scores from </span><span class="si">{</span><span class="n">RESULTS_PATH</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
 </pre></div>
@@ -4706,6 +4717,7 @@ completed = {
     for row in rows
     if _UNKNOWN_CPU_BRAND not in str(row.get("device"))
     and (row["arm"] not in COREML_ARMS or row.get("coreml_host_cpu") not in {None, _UNKNOWN_CPU_BRAND})
+    and (row["arm"] != "onnx-compact" or row.get("onnx_compact_host_cpu") not in {None, _UNKNOWN_CPU_BRAND})
 }
 print(f"Loaded {len(rows)} completed scores from {RESULTS_PATH}.")</div>
 </div>
@@ -4846,13 +4858,13 @@ if N_CALIB:
     <span class="n">engine_path</span> <span class="o">=</span> <span class="n">export_cached</span><span class="p">(</span>
         <span class="n">model</span><span class="p">,</span>
         <span class="n">artifact_dir</span><span class="p">(</span><span class="n">model_name</span><span class="p">,</span> <span class="s2">"tensorrt-fp16"</span><span class="p">),</span>
-        <span class="s2">"*.trt"</span><span class="p">,</span>
+        <span class="s2">"*_fp16.trt"</span><span class="p">,</span>
         <span class="nb">format</span><span class="o">=</span><span class="s2">"tensorrt"</span><span class="p">,</span>
         <span class="n">batch_size</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
         <span class="n">verbose</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
         <span class="n">fp16</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
     <span class="p">)</span>
-    <span class="k">assert</span> <span class="ow">not</span> <span class="n">engine_path</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="s2">"_int8.trt"</span><span class="p">),</span> <span class="sa">f</span><span class="s2">"Expected an FP16 engine, got </span><span class="si">{</span><span class="n">engine_path</span><span class="si">}</span><span class="s2">"</span>
+    <span class="k">assert</span> <span class="n">engine_path</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="s2">"_fp16.trt"</span><span class="p">),</span> <span class="sa">f</span><span class="s2">"Expected an FP16 engine, got </span><span class="si">{</span><span class="n">engine_path</span><span class="si">}</span><span class="s2">"</span>
     <span class="k">return</span> <span class="n">RFDETRInference</span><span class="p">(</span><span class="n">engine_path</span><span class="p">)</span>
 </pre></div>
 <div class="clipboard-copy-txt" id="cell-14">def build_tensorrt_fp16(model: RFDETR, model_name: str) -&gt; RFDETRInference:
@@ -4860,13 +4872,13 @@ if N_CALIB:
     engine_path = export_cached(
         model,
         artifact_dir(model_name, "tensorrt-fp16"),
-        "*.trt",
+        "*_fp16.trt",
         format="tensorrt",
         batch_size=1,
         verbose=False,
         fp16=True,
     )
-    assert not engine_path.name.endswith("_int8.trt"), f"Expected an FP16 engine, got {engine_path}"
+    assert engine_path.name.endswith("_fp16.trt"), f"Expected an FP16 engine, got {engine_path}"
     return RFDETRInference(engine_path)</div>
 </div>
 </div>
@@ -5410,7 +5422,7 @@ display(results.drop(columns=shared).assign(**{column: (100 * results[column]).r
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 13:52:08 UTC">2026-12-22 13:52:08</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 24, 2026 12:50:52 UTC">2026-12-24 12:50:52</span>
   </span>
 
     

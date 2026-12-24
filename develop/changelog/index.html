@@ -3171,6 +3171,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
 <li><code>val/F1</code>, <code>val/precision</code> and <code>val/recall</code> ignore detections on COCO crowd regions (<code>iscrowd=1</code>) as pycocotools and <code>val/mAP</code> do. The F1 sweep compared a detection with a crowd region by IoU, so a detection fully inside a large region still counted as a false positive; it now uses the share of the detection inside the region, for boxes and masks. Only COCO data with crowd labels gets different numbers, and F1 on it is not directly comparable before and after.</li>
+<li><code>trainer.predict()</code> on a segmentation model no longer squeezes or shifts masks when a batch is padded. (<a href="https://github.com/roboflow/rf-detr/pull/1941">#1941</a>)</li>
 </ul>
 <h2 id="1140-2026-12-23">[1.14.0] — 2026-12-23<a class="headerlink" href="#1140-2026-12-23" title="Permanent link">&para;</a></h2>
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
