@@ -678,6 +678,8 @@ def _run_tensorrt_on_current_stream(
     """
     with torch.cuda.device(session.engine_device):
         stream = torch.cuda.current_stream(session.engine_device)
+        # The last run may still be queued. A launch takes the addresses the context holds at that moment, so new ones
+        # do not reach it, and only a dynamic engine has shapes to declare, whose last run was waited for below.
         _bind_tensorrt_inputs(session, blob)
         for name in session.input_names:
             if not session.context.set_tensor_address(name, int(session.bindings_addr[name])):
