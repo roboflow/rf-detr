@@ -37,6 +37,9 @@ class _DatasetLabelsMixin:
         model_config: ModelConfig
         _coco_categories_cache: dict[str, list[dict[str, Any]]]
 
+    #: Class count :meth:`_align_num_classes_from_dataset` last wrote to ``model_config``, or ``None``.
+    _num_classes_from_dataset: int | None = None
+
     @staticmethod
     def _filtered_coco_categories(dataset_dir: str) -> list[dict[str, Any]]:
         """Read the train-split COCO categories that survive the grouping-category filter.
@@ -107,7 +110,8 @@ class _DatasetLabelsMixin:
 
         Args:
             dataset_dir: Path to the dataset root directory.
-            dataset_file: ``TrainConfig.dataset_file``, which picks the builder and so the label convention: only
+            dataset_file: ``TrainConfig.dataset_file``, which picks the builder and so the label convention:
+                ``"webdataset"`` reads the train shard index even when loose COCO files lie beside it, and only
                 ``"roboflow"`` reaches :func:`~rfdetr.datasets.coco.build_roboflow_from_coco`, the one COCO builder
                 passing ``remap_category_ids=True``; ``"coco"`` and ``"o365"`` keep the source ids.
             coco_categories: An already-parsed :meth:`_filtered_coco_categories` result for *dataset_dir* (see
@@ -119,7 +123,7 @@ class _DatasetLabelsMixin:
         """
         from rfdetr.detr._core import RFDETR  # local: detr imports this module
 
-        if is_valid_coco_dataset(dataset_dir):
+        if dataset_file != "webdataset" and is_valid_coco_dataset(dataset_dir):
             return RFDETR._load_classes(dataset_dir, coco_categories=coco_categories), dataset_file == "roboflow"
         if (Path(dataset_dir) / index_name("train")).exists():
             train_index = read_shard_index(dataset_dir, "train")
@@ -167,6 +171,7 @@ class _DatasetLabelsMixin:
     def _detect_num_classes_for_training(
         dataset_dir: str,
         *,
+        dataset_file: str | None = None,
         use_grouppose_keypoints: bool = False,
         coco_categories: list[dict[str, Any]] | None = None,
     ) -> int:
@@ -185,6 +190,8 @@ class _DatasetLabelsMixin:
 
         Args:
             dataset_dir: Path to the dataset root directory.
+            dataset_file: ``TrainConfig.dataset_file``. ``"webdataset"`` reads the shard index even when loose COCO
+                files lie beside it; any other value, or ``None``, prefers the loose files.
             use_grouppose_keypoints: Count keypoint label slots instead of detection categories.
             coco_categories: An already-parsed :meth:`_filtered_coco_categories` result for *dataset_dir* (see
                 :meth:`_memoized_coco_categories`); ``None`` reads the annotation file here. Only consulted on the
@@ -192,7 +199,7 @@ class _DatasetLabelsMixin:
         """
         from rfdetr.detr._core import RFDETR  # local: detr imports this module
 
-        if is_valid_coco_dataset(dataset_dir):
+        if (use_grouppose_keypoints or dataset_file != "webdataset") and is_valid_coco_dataset(dataset_dir):
             if use_grouppose_keypoints:
                 coco_path = os.path.join(dataset_dir, "train", "_annotations.coco.json")
                 return len(infer_coco_keypoint_schema(coco_path).class_names)
@@ -212,7 +219,7 @@ class _DatasetLabelsMixin:
 
         return len(RFDETR._load_classes(dataset_dir))
 
-    def _align_num_classes_from_dataset(self, dataset_dir: str) -> None:
+    def _align_num_classes_from_dataset(self, dataset_dir: str, dataset_file: str | None = None) -> None:
         """Auto-detect the dataset class count and align ``model_config.num_classes`` in-place.
 
         Must be called before ``RFDETRModelModule`` is constructed so that weight loading inside the module uses the
@@ -221,7 +228,8 @@ class _DatasetLabelsMixin:
         When the user did **not** explicitly set ``num_classes`` (it is left unset, e.g. inferred from a
         checkpoint), ``model_config.num_classes`` and ``self.model.args.num_classes`` are updated to match the dataset.
         When the user *did* set ``num_classes`` explicitly — to any value, including the class default — and it differs
-        from the dataset, the configured value is preserved and a warning is emitted.
+        from the dataset, the configured value is preserved and a warning is emitted. A count this method wrote for an
+        earlier dataset is not the user's: the next ``train()`` replaces it, unless the user assigned another value.
 
         Failures from ``_detect_num_classes_for_training`` are caught and logged at DEBUG level so that training is
         never blocked by detection errors.
@@ -235,21 +243,23 @@ class _DatasetLabelsMixin:
 
         Args:
             dataset_dir: Path to the training dataset root directory.
+            dataset_file: ``TrainConfig.dataset_file``; see :meth:`_detect_num_classes_for_training`.
         """
         from rfdetr.detr._core import RFDETR  # local: detr imports this module
 
         if not hasattr(self, "_coco_categories_cache"):
             self._coco_categories_cache = {}
         try:
-            # The keypoint branch parses its own schema, so only the detection branch has a parse worth sharing
-            # with the start-of-run training_config.json write in train().
+            # The keypoint branch parses its own schema and packed shards carry an index, so only the loose-file
+            # detection branch has a parse worth sharing with the start-of-run training_config.json write in train().
             coco_categories = (
                 None
-                if self.model_config.use_grouppose_keypoints
+                if self.model_config.use_grouppose_keypoints or dataset_file == "webdataset"
                 else RFDETR._memoized_coco_categories(self._coco_categories_cache, dataset_dir)
             )
             dataset_num_classes = RFDETR._detect_num_classes_for_training(
                 dataset_dir,
+                dataset_file=dataset_file,
                 use_grouppose_keypoints=self.model_config.use_grouppose_keypoints,
                 coco_categories=coco_categories,
             )
@@ -277,7 +287,12 @@ class _DatasetLabelsMixin:
         # the class default, so an intentional num_classes is never silently overridden by the
         # dataset count.  A checkpoint-derived num_classes is cleared from model_fields_set by
         # ``from_checkpoint`` (see PR #1106 / issue #1092), so it correctly counts as "not set" here.
-        user_overrode = "num_classes" in getattr(self.model_config, "model_fields_set", set())
+        # The assignment below marks the field too, and must: load_pretrain_weights() reads the mark to keep the
+        # dataset's count over the checkpoint's. So a count written for an earlier dataset is recognized by its value.
+        user_overrode = (
+            "num_classes" in getattr(self.model_config, "model_fields_set", set())
+            and model_num_classes != self._num_classes_from_dataset
+        )
 
         if not user_overrode:
             logger.debug(
@@ -288,6 +303,7 @@ class _DatasetLabelsMixin:
                 dataset_num_classes,
             )
             self.model_config.num_classes = dataset_num_classes
+            self._num_classes_from_dataset = dataset_num_classes
             # Keep serialized checkpoint metadata in sync with the updated class count.
             model_args = getattr(self.model, "args", None)
             if model_args is not None:

@@ -24,6 +24,7 @@ from rfdetr.config import (
     RFDETRKeypointPreviewConfig,
     RFDETRSmallConfig,
 )
+from rfdetr.datasets.webdataset.index import ShardIndex, index_name
 from rfdetr.detr import RFDETR
 from rfdetr.detr._core import logger as detr_logger
 from rfdetr.models.postprocess import PostProcess
@@ -746,7 +747,7 @@ class TestRFDETRTrainNumClassesAutoDetect:
         mock.get_train_config.return_value = _make_train_config(tmp_path)
         # Bind the real instance method so train()'s self._align_num_classes_from_dataset
         # call exercises actual logic rather than a no-op MagicMock.
-        mock._align_num_classes_from_dataset = lambda ds: RFDETR._align_num_classes_from_dataset(mock, ds)
+        mock._align_num_classes_from_dataset = lambda *args: RFDETR._align_num_classes_from_dataset(mock, *args)
         return mock
 
     def _write_coco_categories(
@@ -1193,6 +1194,65 @@ class TestRFDETRTrainNumClassesAutoDetect:
         assert mock_self.model_config.num_keypoints_per_class == []  # empty schema not padded
 
 
+class TestWebDatasetBesideLooseAnnotations:
+    """A directory may hold packed shards next to loose COCO annotations; ``dataset_file`` says which one trains."""
+
+    _write_coco_categories = TestRFDETRTrainNumClassesAutoDetect._write_coco_categories
+
+    _LOOSE_NAMES = ["cat", "dog"]
+    _PACKED_NAMES = ["cat", "dog", "horse", "sheep"]
+
+    def _train(
+        self, tmp_path: Path, patch_lit: tuple[Any, ...], **train_overrides: Any
+    ) -> tuple[MagicMock, dict[str, Any] | None]:
+        """Run train() on a directory with a 2-class loose train split and a 4-class packed one.
+
+        Returns:
+            The mock detector and the ``training_config.json`` written before ``fit()``.
+
+        Examples:
+            Needs the ``tmp_path`` and ``patch_lit`` fixtures, so it cannot run standalone:
+
+            >>> TestWebDatasetBesideLooseAnnotations()._train(tmp_path, patch_lit)  # doctest: +SKIP
+        """
+        loose, packed = (
+            [{"id": index, "name": name, "supercategory": "none"} for index, name in enumerate(names, start=1)]
+            for names in (self._LOOSE_NAMES, self._PACKED_NAMES)
+        )
+        self._write_coco_categories(tmp_path / "ds", categories=loose, annotated_ids=[1, 2])
+        index = ShardIndex("train", ("train-000000.tar",), 1, tuple(packed), (1, 2, 3, 4), "remap", (1,))
+        (tmp_path / "ds" / index_name("train")).write_text(json.dumps(index.to_json()), encoding="utf-8")
+        mock_self = _make_rfdetr_self(tmp_path, **train_overrides)
+        mock_self.model_config = RFDETRBaseConfig(pretrain_weights=None, device="cpu")
+        mock_self._align_num_classes_from_dataset = lambda *args: RFDETR._align_num_classes_from_dataset(
+            mock_self, *args
+        )
+        mock_self._coco_categories_cache = {}
+        pre_fit: dict[str, Any] = {}
+        config_path = os.path.join(mock_self.get_train_config.return_value.output_dir, "training_config.json")
+        patch_lit[2].return_value.fit.side_effect = lambda *args, **kwargs: pre_fit.update(
+            _read_training_config(config_path) or {}
+        )
+        RFDETR.train(mock_self)
+        return mock_self, pre_fit
+
+    @pytest.mark.parametrize("dataset_file", ["webdataset", "roboflow"])
+    def test_head_and_recorded_names_follow_dataset_file(
+        self, tmp_path: Path, patch_lit: tuple[Any, ...], dataset_file: str
+    ) -> None:
+        """The head is as wide as the classes of the split that trains, and the saved config lists those classes."""
+        expected = {"webdataset": self._PACKED_NAMES, "roboflow": self._LOOSE_NAMES}[dataset_file]
+
+        mock_self, pre_fit = self._train(tmp_path, patch_lit, dataset_file=dataset_file)
+
+        assert (mock_self.model_config.num_classes, pre_fit["class_names"]) == (len(expected), expected)
+
+    def test_class_names_are_checked_against_the_shards(self, tmp_path: Path, patch_lit: tuple[Any, ...]) -> None:
+        """Class names with an entry the shards lack stop the run, though the loose files would not catch it."""
+        with pytest.raises(ValueError, match="'animals'"):
+            self._train(tmp_path, patch_lit, dataset_file="webdataset", class_names=["animals", *self._PACKED_NAMES])
+
+
 class TestSharedCocoCategoryParse:
     """num_classes alignment and the start-of-run config write read ``train/_annotations.coco.json`` once.
 
@@ -1224,7 +1284,9 @@ class TestSharedCocoCategoryParse:
         mock_self.model_config = RFDETRBaseConfig(pretrain_weights=None, device="cpu")
         mock_self.model = MagicMock()
         mock_self.get_train_config.return_value = _make_train_config(tmp_path)
-        mock_self._align_num_classes_from_dataset = lambda ds: RFDETR._align_num_classes_from_dataset(mock_self, ds)
+        mock_self._align_num_classes_from_dataset = lambda *args: RFDETR._align_num_classes_from_dataset(
+            mock_self, *args
+        )
         mock_self._coco_categories_cache = {}
         config_path = os.path.join(mock_self.get_train_config.return_value.output_dir, "training_config.json")
         captured: dict[str, Any] = {}

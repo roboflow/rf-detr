@@ -809,6 +809,38 @@ class TestFromCheckpointNumClassesProvenance:
         )
         assert any("Using the model's configured value" in record.message for record in caplog.records)
 
+    @pytest.mark.parametrize("second_dataset_classes", [3, 5, 8])
+    def test_second_dataset_sizes_the_head_again(
+        self, two_class_checkpoint: Path, monkeypatch: pytest.MonkeyPatch, second_dataset_classes: int
+    ) -> None:
+        """A class count taken from the first training dataset is not kept as the user's own for the second one.
+
+        The checkpoint has fewer classes than either dataset, so the count must still win over the checkpoint's when the
+        weights are loaded again, also when both datasets have the same number of classes.
+        """
+        model = RFDETR.from_checkpoint(two_class_checkpoint)
+        for dataset_classes in (5, second_dataset_classes):
+            monkeypatch.setattr(
+                RFDETR, "_detect_num_classes_for_training", staticmethod(lambda *a, count=dataset_classes, **k: count)
+            )
+            model._align_num_classes_from_dataset("<dataset>")
+
+        assert model.get_model(model.model_config).model.class_embed.bias.shape[0] == second_dataset_classes + 1
+
+    def test_num_classes_set_after_training_still_wins(
+        self, two_class_checkpoint: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A class count the user assigns after a first training run is kept over the next dataset's."""
+        model = RFDETR.from_checkpoint(two_class_checkpoint)
+        monkeypatch.setattr(RFDETR, "_detect_num_classes_for_training", staticmethod(lambda *a, **k: 5))
+        model._align_num_classes_from_dataset("<five-class-dataset>")
+        model.model_config.num_classes = 7
+        monkeypatch.setattr(RFDETR, "_detect_num_classes_for_training", staticmethod(lambda *a, **k: 4))
+
+        model._align_num_classes_from_dataset("<four-class-dataset>")
+
+        assert model.model_config.num_classes == 7
+
     def test_equal_class_count_does_not_rebuild_head(
         self, two_class_checkpoint: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
