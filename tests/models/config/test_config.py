@@ -1201,9 +1201,9 @@ class TestDetectDevice:
         """Replace the ``torch`` module seen by ``rfdetr._config_resolve`` with a mock."""
         return mocker.patch("rfdetr._config_resolve.torch")
 
-    def test_falls_back_to_cuda_when_accelerator_module_absent(self, mocker, mock_torch) -> None:
-        """Returns 'cuda' via legacy fallback when torch.accelerator lacks current_accelerator (PyTorch < 2.4)."""
-        mock_torch.accelerator = mocker.MagicMock(spec=[])  # no current_accelerator → hasattr returns False → fallback
+    def test_falls_back_to_cuda_when_accelerator_module_absent(self, mock_torch) -> None:
+        """Return CUDA when PyTorch has no accelerator module and CUDA is available."""
+        del mock_torch.accelerator
         mock_torch.cuda.is_available.return_value = True
         mock_torch.backends.mps.is_available.return_value = False
         assert _detect_device() == "cuda"

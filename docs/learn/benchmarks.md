@@ -9,42 +9,41 @@ description: RF-DETR benchmark results on COCO and RF100-VL for detection, segme
     - RF-DETR-2XL achieves 60.1 AP50:95 on COCO detection at 17.2 ms latency (T4, TensorRT FP16)
     - RF-DETR-L outperforms YOLOv11x (56.5 vs 50.9 AP50:95) at lower latency (6.8 vs 10.5 ms)
     - Segmentation models range from 40.3 AP (Nano, 3.4 ms) to 49.9 AP (2XL, 21.8 ms) on COCO
-    - All latency measured on NVIDIA T4 with TensorRT 10.4, CUDA 12.4, FP16, batch size 1
+    - We measure latency on an NVIDIA T4 with TensorRT 10.4, CUDA 12.4, FP16, batch size 1
     - RF100-VL results demonstrate strong domain-shift generalization across 100 diverse datasets
     - RF-DETR Keypoint (Preview) achieves 71.8 AP50:95 on COCO person keypoints at 9.7 ms (T4, TensorRT FP16)
     - RF-DETR Nano–Large detection, every segmentation size and Keypoint are Apache 2.0, so they're commercially usable out of the box. The YOLOv8, YOLO11 and YOLO26 baselines are AGPL-3.0: using them in a commercial product or service, including one users reach over a network, means open-sourcing your application code under AGPL-3.0 or buying a [commercial license](https://roboflow.com/ultralytics)
 
-This page reports RF-DETR benchmark results for object detection, instance segmentation, and keypoint detection on Microsoft COCO and RF100-VL (detection only). All benchmark numbers and plots match the latest released checkpoints and tables shown below. Latency values are measured on an NVIDIA T4 with TensorRT in FP16 at batch size 1. For full methodology details and architectural context, see the RF-DETR paper.
+Compare object detection, instance segmentation and keypoint detection on Microsoft COCO. For object detection, you can also compare results on RF100-VL.
 
 ## Methodology
 
-Accuracy is reported using standard COCO metrics computed with pycocotools. For object detection, we report COCO AP50 and COCO AP50:95, and the same metrics are also reported for RF100-VL. COCO results are evaluated on the validation split, following common practice in detector benchmarking.
+We use [Single Artifact Benchmarking (SAB)](https://github.com/roboflow/single_artifact_benchmarking) for the main detection, segmentation and keypoint tables, except for rows marked †. We score all 5,000 COCO `val2017` images with pycocotools and average RF100-VL scores across 100 datasets.
 
-Every model on this page — including third-party models — is re-evaluated in-house with pycocotools in [roboflow/sab](https://github.com/roboflow/single_artifact_benchmarking) under this same protocol, scored over the full 5,000-image `val2017` split, so all rows are directly comparable; numbers may therefore differ from vendor-reported figures.
+For the separate [YOLOv8 and RT-DETR detection baselines](#yolov8-and-rt-detr-detection-baselines), we take both COCO AP and latency from the RF-DETR paper. For rows marked †, we quote the original authors.
 
-The sole exception is rows marked †, which are quoted from the original authors' paper and were not run through SAB; these are flagged in the table footnote and should be read as author-reported rather than independently reproduced. RF100-VL results are averaged across all 100 datasets to reflect performance under diverse real-world data distributions.
+In SAB, we measure accuracy and latency on the same TensorRT FP16 engine. We time one image per forward pass on an NVIDIA T4 with TensorRT 10.4 and CUDA 12.4. We pause for 200 ms between passes to limit thermal throttling. Use these timings to compare single-image latency.
 
-Latency is measured as single-image inference latency rather than sustained throughput. All latency numbers are obtained on an NVIDIA T4 GPU using TensorRT 10.4 and CUDA 12.4 with FP16 inference and batch size 1. To reduce variance caused by GPU power throttling and thermal effects, a 200 ms buffer is inserted between consecutive forward passes. This procedure improves reproducibility of latency measurements but is not intended to measure maximum throughput.
-
-Accuracy and latency are always measured using the same model artifact and the same numerical precision. This avoids reporting FP32 accuracy together with FP16 latency, which can lead to misleading comparisons because naive FP16 conversion can significantly degrade accuracy for some models.
+The YOLOv8 and YOLO11 AP values on this page are measured on the TensorRT FP16 engine and can be lower than the values Ultralytics publishes.
 
 ### Where each number comes from
 
-| Number                                                         | Source and conditions                                                                                                                                                                                                                    |
-| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| COCO AP<sub>50</sub> and AP<sub>50:95</sub> on this page       | SAB with pycocotools on all 5000 val2017 images, scoring the same TensorRT 10.4 FP16 engine whose latency is reported, for RF-DETR and every baseline                                                                                    |
-| RF100-VL AP<sub>50</sub> and AP<sub>50:95</sub>                | SAB, averaged over the 100 RF100-VL datasets                                                                                                                                                                                             |
-| Latency (ms)                                                   | SAB on an NVIDIA T4 with TensorRT 10.4 and CUDA 12.4, FP16, batch 1, with a 200 ms buffer between forward passes                                                                                                                         |
-| Params (M)                                                     | Deployment `nn.Module` parameter count, defined under Metric definitions below                                                                                                                                                           |
-| Rows marked †                                                  | Quoted from the authors' paper, not run through SAB                                                                                                                                                                                      |
-| PyTorch FP32, TensorRT FP16 and INT8 AP on the Inference pages | The [COCO accuracy cookbook](../../cookbooks/coco-accuracy/) through `RFDETRInference.predict` on all 5000 val2017 images, on an NVIDIA RTX PRO 6000 with TensorRT 11.4; see [Reproduce the COCO Accuracy](#reproduce-the-coco-accuracy) |
+| Number                                                                                 | Source and conditions                                                                                                                                                                                                                    |
+| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| COCO AP<sub>50</sub> and AP<sub>50:95</sub> in SAB                                     | We score all 5,000 COCO `val2017` images with pycocotools.                                                                                                                                                                               |
+| RF100-VL AP<sub>50</sub> and AP<sub>50:95</sub> in SAB                                 | We average scores over all 100 RF100-VL datasets.                                                                                                                                                                                        |
+| Latency (ms) in SAB                                                                    | NVIDIA T4, TensorRT 10.4, CUDA 12.4, FP16, batch size 1, with 200 ms between passes.                                                                                                                                                     |
+| [YOLOv8 and RT-DETR detection](#yolov8-and-rt-detr-detection-baselines) AP and latency | RF-DETR paper, [Table 2](https://arxiv.org/html/2511.09554v1#S4.T2) and [Table 12](https://arxiv.org/html/2511.09554v1#A5.T12).                                                                                                          |
+| Params (M)                                                                             | Deployment `nn.Module` parameter count, defined under Metric definitions below                                                                                                                                                           |
+| Rows marked †                                                                          | Quoted from the authors' paper, not run through SAB                                                                                                                                                                                      |
+| PyTorch FP32, TensorRT FP16 and INT8 AP on the Inference pages                         | The [COCO accuracy cookbook](../../cookbooks/coco-accuracy/) through `RFDETRInference.predict` on all 5000 val2017 images, on an NVIDIA RTX PRO 6000 with TensorRT 11.4; see [Reproduce the COCO Accuracy](#reproduce-the-coco-accuracy) |
 
 !!! info "Metric definitions"
 
     - **AP50**: Detection accuracy at IoU threshold >= 0.50.
     - **AP50:95**: Mean accuracy averaged over IoU thresholds 0.50 to 0.95 (step 0.05) — the primary COCO metric.
     - **Params (M)**: Deployment (fused) `nn.Module` parameter count (`model.parameters()`) in millions, excluding training-only branches and folded normalization layers, and counting model parameters rather than the raw tensor count of the saved checkpoint. Rows marked † use the authors' reported counts rather than SAB-measured values.
-    - **Latency**: measured on NVIDIA T4, TensorRT 10.4, CUDA 12.4, FP16, batch size 1, with 200 ms thermal buffer between passes to reduce GPU thermal variance.
+    - **Latency** is the time in milliseconds to run inference on one image.
 
 ### How AP is computed
 
@@ -105,6 +104,23 @@ The diagram pools people and dogs into one curve with an area of about 0.69. COC
 >
 > SAM 3's paper independently reports LW-DETR-m at 59.8 on this benchmark, matching our own measurement, which confirms the protocols align. Dashes mark results SAM 3 does not report under this protocol. Parameter count is the paper's stated ~850 M (~450 M vision + ~300 M text encoders + ~100 M detector/tracker).
 
+### YOLOv8 and RT-DETR detection baselines
+
+For the [YOLOv8](../getting-started/migration/from-yolov8.md) and [RT-DETR](../getting-started/migration/from-rt-detr.md) comparisons, we use COCO AP and latency from the RF-DETR paper ([Table 2](https://arxiv.org/html/2511.09554v1#S4.T2) and [Table 12](https://arxiv.org/html/2511.09554v1#A5.T12)). The charts use the current RF-DETR checkpoints from the [detection table](#detection).
+
+| Model   | Size | COCO AP<sub>50:95</sub> | Latency (ms) |
+| ------- | ---- | ----------------------: | -----------: |
+| YOLOv8  | N    |                    35.2 |          2.1 |
+| YOLOv8  | S    |                    42.4 |          2.9 |
+| YOLOv8  | M    |                    47.3 |          5.4 |
+| YOLOv8  | L    |                    49.5 |          8.0 |
+| YOLOv8  | X    |                    50.5 |         11.3 |
+| RT-DETR | R18  |                    49.0 |          4.4 |
+| RT-DETR | R50  |                    55.0 |          8.5 |
+| RT-DETR | R101 |                    56.1 |         12.0 |
+
+> The paper’s authors used an NVIDIA T4 with TensorRT 10.4 FP16, CUDA 12.4 and batch size 1. The `torch` version and UTC run dates were not recorded.
+
 ## Segmentation
 
 ![Instance segmentation accuracy vs latency on COCO: RF-DETR-Seg against YOLOv8, YOLOv11 and YOLO26](../assets/benchmark-segmentation.svg)
@@ -155,7 +171,7 @@ The diagram pools people and dogs into one curve with an area of about 0.69. COC
 
 ## Reproduce the COCO Accuracy
 
-The tables above are the official numbers, from SAB on an NVIDIA T4 with TensorRT 10.4 in FP16, using the same artifact for accuracy and latency, except for the author-reported rows marked †. The [COCO accuracy cookbook](../../cookbooks/coco-accuracy/) rescores every pretrained checkpoint on all 5000 val2017 images through `RFDETRInference.predict` at a 0.001 score floor, batch 1 and default preprocessing. Its default arms are:
+See [Where each number comes from](#where-each-number-comes-from) for the SAB measurements and results from published papers. The [COCO accuracy cookbook](../../cookbooks/coco-accuracy/) rescores every pretrained checkpoint on all 5000 val2017 images through `RFDETRInference.predict` at a 0.001 score floor, batch 1 and default preprocessing. Its default arms are:
 
 - Eager PyTorch FP32, on any device.
 - Static TensorRT FP16 and INT8 engines, on a CUDA GPU.

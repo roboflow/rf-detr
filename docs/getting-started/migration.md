@@ -2,9 +2,11 @@
 description: Per-version migration guide for RF-DETR. Covers breaking changes and deprecated APIs for each release series.
 ---
 
-# Migration Guide
+# Upgrading RF-DETR { #migration-guide }
 
-Read each section between your current version and your target — every section covers only the delta between two adjacent releases.
+To switch detectors, follow the guide for [YOLOv8](migration/from-yolov8.md), [YOLO11](migration/from-yolo11.md), [YOLO26](migration/from-yolo26.md) or [RT-DETR](migration/from-rt-detr.md).
+
+To upgrade an existing RF-DETR project, read each section between your current version and your target version. Each section covers the changes between two consecutive releases.
 
 ```
 1.4.x  →  1.5 →  1.6  →  1.7  →  1.8  →  1.9  →  1.10  →  1.11  →  1.12  →  1.13  →  1.14
@@ -808,7 +810,7 @@ The following APIs were deprecated in earlier releases and are removed as of v1.
 
 !!! warning "Removed: `rfdetr.util.*` and `rfdetr.deploy.*` import paths"
 
-    Deprecated since v1.6, removed in v1.9. Use the canonical replacements listed in the [Upgrade 1.5 → 1.6](#upgrade-15--16) section.
+    Deprecated since v1.6, removed in v1.9. Use the canonical replacements listed in the [Upgrade 1.5 → 1.6](#upgrade-15-16) section.
 
     ```python
     # These imports now raise ImportError; update to the canonical paths

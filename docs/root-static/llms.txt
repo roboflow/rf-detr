@@ -64,7 +64,11 @@
 - [Lightning Training](https://rfdetr.roboflow.com/latest/reference/training/): PyTorch Lightning training module, datamodule, callbacks, and trainer builder
 
 ## Migration
-- [Migration Guide](https://rfdetr.roboflow.com/latest/getting-started/migration/): Update imports from deprecated module paths
+- [From YOLOv8](https://rfdetr.roboflow.com/latest/getting-started/migration/from-yolov8/): replace Ultralytics YOLOv8 with RF-DETR and reuse YOLO labels
+- [From YOLO11](https://rfdetr.roboflow.com/latest/getting-started/migration/from-yolo11/): replace Ultralytics YOLO11 with RF-DETR and reuse YOLO labels
+- [From YOLO26](https://rfdetr.roboflow.com/latest/getting-started/migration/from-yolo26/): replace Ultralytics YOLO26 with RF-DETR and reuse YOLO labels
+- [From RT-DETR](https://rfdetr.roboflow.com/latest/getting-started/migration/from-rt-detr/): switch from Transformers or Ultralytics RT-DETR to RF-DETR and reuse COCO annotations
+- [Upgrading RF-DETR](https://rfdetr.roboflow.com/latest/getting-started/migration/): review breaking changes, deprecations and replacement APIs by release
 
 ## Optional
 - [GitHub](https://github.com/roboflow/rf-detr): 6.4k stars, Apache 2.0
