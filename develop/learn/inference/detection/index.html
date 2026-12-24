@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-23T10:01:17">
+  <meta property="article:modified_time" content="2026-12-24T12:49:44">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-23T10:01:17",
+    "dateModified": "2026-12-24T12:49:44",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3471,7 +3471,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p class="admonition-title">Using COCO classes vs. fine-tuned model classes</p>
 <p>COCO uses sparse category IDs (1–90, with gaps) for its 80 classes. <code>detections.data["class_name"]</code> resolves names for both COCO and fine-tuned models.</p>
 </div>
-<p><code>predict()</code> resizes without antialiasing by default (<code>antialias=False</code>), which matches checkpoints trained with the default CPU augmentation backend when <code>rfdetr[augment]</code> is installed (Albumentations). Antialiasing costs a little extra preprocessing time per image.</p>
+<p><code>predict()</code> resizes without antialiasing by default (<code>antialias=False</code>), which matches checkpoints trained with the default CPU augmentation backend when <code>rfdetr[augment]</code> is installed (Albumentations), unless training set <code>aug_config={}</code>. Antialiasing costs a little extra preprocessing time per image.</p>
 <table>
 <thead>
 <tr>
@@ -3481,7 +3481,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </thead>
 <tbody>
 <tr>
-<td>Checkpoints trained with torchvision resizing: the Kornia/GPU augmentation backend, the CPU backend without <code>rfdetr[augment]</code>, or older RF-DETR releases</td>
+<td>Checkpoints trained with torchvision resizing: the Kornia/GPU augmentation backend, the CPU backend without <code>rfdetr[augment]</code>, <code>aug_config={}</code>, <code>augmentation_backend="torchvision"</code> without a custom <code>aug_config</code>, or older RF-DETR releases</td>
 <td>Pass <code>antialias=True</code>.</td>
 </tr>
 <tr>
@@ -3615,7 +3615,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 23, 2026 10:01:17 UTC">2026-12-23 10:01:17</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 24, 2026 12:49:44 UTC">2026-12-24 12:49:44</span>
   </span>
 
     

@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="430" viewBox="0 0 1000 430" role="img" aria-labelledby="title desc">
   <!-- Source: docs/learn/inference/index.md, JPEG decoding on the GPU. -->
   <title id="title">Where RF-DETR decodes image files on a CUDA device</title>
-  <desc id="desc">With include_source_image=False, baseline color JPEG files are decoded on the GPU. The first file of each kind is compared with the CPU decoder; if the pixels differ, that kind goes back to the CPU. Other files are always decoded on the CPU.</desc>
+  <desc id="desc">For a directory, glob or batched list with include_source_image=False, baseline color JPEG files can be decoded on the GPU. The first file of each kind is compared with the CPU decoder; if the pixels differ, that kind goes back to the CPU, otherwise later files of that kind are not compared. Other files are decoded on the CPU.</desc>
   <style>
     text { font-family: "CMU Serif", "Latin Modern Roman", Georgia, "Times New Roman", serif; fill: #F5F0FF; }
     .h { font-size: 24px; }
@@ -33,18 +33,18 @@
   <defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#6C5A8C"/></marker></defs>
   <rect width="1000" height="430" rx="16" fill="#1A1224"/>
   <text class="h" x="40" y="46">Which decoder reads the file?</text>
-  <text class="s" x="40" y="70">CUDA device, include_source_image=False: the model sees the same pixels either way</text>
+  <text class="s" x="40" y="70">CUDA device, include_source_image=False: only the first file of each kind is compared</text>
   <g class="step0">
     <rect class="box" x="40" y="175" width="180" height="70" rx="10"/>
     <text class="t" x="130.0" y="205.0">image file</text>
-    <text class="d" x="130.0" y="226.0">directory, glob, list</text>
+    <text class="d" x="130.0" y="226.0">dir, glob, batched list</text>
   </g>
   <path class="wire" d="M220 195H260V135H300"/>
   <path class="wire" d="M220 225H260V345H300"/>
   <g class="step1">
     <rect class="box" x="300" y="100" width="250" height="70" rx="10"/>
     <text class="t" x="425.0" y="130.0">baseline color JPEG</text>
-    <text class="d" x="425.0" y="151.0">no EXIF rotation</text>
+    <text class="d" x="425.0" y="151.0">4:4:4/4:2:2/4:2:0, no EXIF turn</text>
   </g>
   <g class="step1">
     <rect class="box" x="300" y="305" width="250" height="80" rx="10"/>
