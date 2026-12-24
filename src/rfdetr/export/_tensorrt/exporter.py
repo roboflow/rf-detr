@@ -123,6 +123,12 @@ _INT8_MIN_TENSORRT_MAJOR = 10
 #: about rather than refused.
 _INT8_OLDEST_MEASURED_TENSORRT = (11, 4)
 
+#: The oldest TensorRT release that builds the rewritten INT8 graph (:mod:`rfdetr.export._tensorrt.fuse`); an older one
+#: builds the graph as quantized. TensorRT 10.16 computes a rewritten graph wrongly: over 56 detections on an RTX 5070,
+#: RF-DETR Nano's scores moved by 0.15 on average from those of 11.4, against 0.012 without the rewrite. Folding the
+#: graph's constants alone is enough to cause it. 10.8 agreed with 11.4, and 11.3 was not run.
+_INT8_FUSE_MIN_TENSORRT = (11, 4)
+
 #: The newest measured TensorRT major: an INT8 build on a major above 11 is warned about rather than refused.
 _INT8_NEWEST_MEASURED_TENSORRT_MAJOR = 11
 
@@ -608,6 +614,21 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
                 f"trt_timing_cache {cache!r} is the same file as calibration_data {os.fspath(data)!r}, which the build "
                 "would overwrite with its timings. Pass a separate file for the timing cache."
             )
+
+    @staticmethod
+    def _fuses_int8_graph() -> bool:
+        """Return whether the installed TensorRT computes the rewritten INT8 graph as the original one.
+
+        Returns:
+            ``False`` for a release older than :data:`_INT8_FUSE_MIN_TENSORRT`, and when TensorRT is missing or reports
+            no release number.
+        """
+        try:
+            import tensorrt as trt_module
+        except ImportError:
+            return False
+        release = _tensorrt_release(trt_module.__version__)
+        return release is not None and release >= _INT8_FUSE_MIN_TENSORRT
 
     def _warn_if_int8_is_unmeasured(self) -> None:
         """Warn when an INT8 build leaves the TensorRT releases and settings its accuracy and speed were measured with.
@@ -1230,6 +1251,7 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
                         max_images=self.config.max_images,
                         dynamic_batch=self.config.dynamic_batch,
                         fp16_graph=fp16_source_graph,
+                        fuse=self._fuses_int8_graph(),
                     )
                 )
                 builder_fp16 = False

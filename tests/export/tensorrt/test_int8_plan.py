@@ -608,8 +608,13 @@ class TestInt8Host:
 class TestInt8BuildWiring:
     """How an INT8 request reaches the build: strongly typed parse, builder options, engine and description names."""
 
-    def test_builds_the_quantized_graph_strongly_typed(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        """The INT8 build parses the quantized graph strongly typed and builds with fp16 off."""
+    @pytest.mark.parametrize(
+        ("version", "fuse"), [("10.16.1.11", False), ("11.3.0.99", False), ("11.4.0.106", True), ("12.0.0.1", True)]
+    )
+    def test_builds_the_quantized_graph_strongly_typed(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, version: str, fuse: bool
+    ) -> None:
+        """The INT8 build parses the quantized graph strongly typed with fp16 off, rewritten from TensorRT 11.4 on."""
         calls: dict[str, Any] = {}
 
         @contextlib.contextmanager
@@ -621,6 +626,7 @@ class TestInt8BuildWiring:
             calls["parse"] = (path, kwargs)
             return (None, types.SimpleNamespace(num_inputs=0), None)
 
+        monkeypatch.setitem(sys.modules, "tensorrt", types.SimpleNamespace(__version__=version))
         monkeypatch.setattr(TensorRTExporter, "_require_tensorrt", classmethod(lambda cls: None))
         monkeypatch.setattr(TensorRTExporter, "_require_int8_host", classmethod(lambda cls: None))
         monkeypatch.setattr(tensorrt_export, "int8_source_graph", fake_source)
@@ -650,6 +656,7 @@ class TestInt8BuildWiring:
                 "max_images": 3,
                 "dynamic_batch": False,
                 "fp16_graph": tensorrt_export.fp16_source_graph,
+                "fuse": fuse,
             },
         )
         assert calls["parse"] == (str(tmp_path / "quantized.onnx"), {"strongly_typed": True})

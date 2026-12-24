@@ -274,7 +274,7 @@ class TestCalibration:
             ):
                 pass
         assert "NaN or infinite" in str(exc_info.value)
-        # One pass for the smoothing scales of a detector (this graph has no norm to smooth) and one for the ranges.
+        # One pass for the smoothing scales (this graph has no norm to smooth) and one for the ranges.
         assert [inspect.getgeneratorstate(g) for g in generators] == [inspect.GEN_CLOSED, inspect.GEN_CLOSED]
 
     @pytest.mark.parametrize(

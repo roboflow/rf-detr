@@ -1240,6 +1240,7 @@ def int8_source_graph(
     max_images: int,
     dynamic_batch: bool | None,
     fp16_graph: Callable[..., contextlib.AbstractContextManager[str]],
+    fuse: bool = True,
 ) -> Iterator[str]:
     """Provide an INT8-quantized FP16 copy of *onnx_path* to build from, deleting it when the block exits.
 
@@ -1247,7 +1248,7 @@ def int8_source_graph(
     norms (:func:`measure_smoothing_scales`), applied to the FP32 graph before the ranges are calibrated and to the
     FP16 copy before the Q/DQ nodes are inserted, for the activation ranges, and for the mean shift INT8 adds to the
     backbone MLP layers, which is subtracted from their biases (:func:`measure_mlp_bias_shifts`). The
-    quantized graph is last rewritten into one that TensorRT runs in fewer kernels
+    quantized graph is last rewritten, unless *fuse* is ``False``, into one that TensorRT runs in fewer kernels
     (:func:`~rfdetr.export._tensorrt.fuse.fuse_kernels`).
 
     Args:
@@ -1259,6 +1260,8 @@ def int8_source_graph(
         fp16_graph: The FP16 cast, called as ``fp16_graph(onnx_path, dynamic_batch=dynamic_batch)`` once calibration
             is done (the exporter passes :func:`~rfdetr.export._tensorrt.exporter.fp16_source_graph`). Passed in
             rather than imported so this module never imports the exporter, which imports it.
+        fuse: Whether to rewrite the quantized graph. The exporter turns it off for a TensorRT release that computes
+            the rewritten graph wrongly.
 
     Yields:
         Path to the quantized graph, valid only inside the ``with`` block.
@@ -1363,8 +1366,9 @@ def int8_source_graph(
     _smooth_norms(model, scales)
     _correct_biases(model, shifts)
     insert_qdq(model, plan, ranges)
-    rewritten = sum(fuse_kernels(model).values())
-    logger.info(f"Rewrote {rewritten} part(s) of the INT8 graph to run in fewer TensorRT kernels")
+    if fuse:
+        rewritten = sum(fuse_kernels(model).values())
+        logger.info(f"Rewrote {rewritten} part(s) of the INT8 graph to run in fewer TensorRT kernels")
     stem = os.path.basename(os.path.splitext(onnx_path)[0])
     handle, int8_path = tempfile.mkstemp(prefix=f"{stem}.int8-", suffix=".onnx", dir=os.path.dirname(onnx_path) or ".")
     os.close(handle)
