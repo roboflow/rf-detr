@@ -16,19 +16,15 @@ from torch.optim.lr_scheduler import LRScheduler, ReduceLROnPlateau
 
 
 def _detect_device() -> str:
-    """Detect the best available device **without** initialising the CUDA runtime.
+    """Detect the best available device by checking runtime availability.
 
-    ``torch.cuda.is_available()`` creates a CUDA driver context that makes ``_is_in_bad_fork()`` return ``True`` in
-    child processes.  This breaks fork-based DDP strategies (e.g. ``ddp_notebook``) in notebook environments.
+    With :func:`torch.accelerator.current_accelerator` (PyTorch ≥ 2.6), request ``check_available=True`` so compile-time
+    CUDA support alone does not report CUDA. Older signatures use ``torch.accelerator.is_available()`` for the runtime
+    check. PyTorch 2.5 checks CUDA and MPS directly.
 
-    We defer to :func:`torch.accelerator.current_accelerator` (PyTorch ≥ 2.6) when available — it queries the driver
-    through NVML without creating a primary context.  On older builds we fall back to ``torch.cuda.is_available()``.
-
-    ``check_available=True`` is required: without it ``current_accelerator()`` only reports the *compile-time*
-    accelerator, so the default CUDA wheel on a machine without an NVIDIA driver yields ``"cuda"`` and every model build
-    crashes with "Found no NVIDIA driver".  The runtime check is NVML-backed and still avoids creating a CUDA context.
-    Builds whose ``current_accelerator`` predates the ``check_available`` kwarg get the same runtime verification via
-    ``torch.accelerator.is_available``.
+    Both routes can initialise the CUDA driver, which can prevent forked workers from using CUDA. Setting
+    ``PYTORCH_NVML_BASED_CUDA_CHECK=1`` before importing RF-DETR asks PyTorch to use its NVML-based CUDA availability
+    check. PyTorch may fall back to its CUDA runtime check if NVML discovery fails.
     """
     accelerator = getattr(torch, "accelerator", None)
     current_accelerator = getattr(accelerator, "current_accelerator", None)
@@ -45,7 +41,7 @@ def _detect_device() -> str:
             return "cpu"
         except RuntimeError:
             return "cpu"
-    # Fallback for PyTorch 2.5, which has no ``torch.accelerator`` — this DOES create a CUDA driver context.
+    # PyTorch 2.5 has no ``torch.accelerator``.
     if torch.cuda.is_available():
         return "cuda"
     if torch.backends.mps.is_available():
