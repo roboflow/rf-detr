@@ -29,8 +29,9 @@ jobs:
     name: Testing
     # needs: build  # todo: consider using this build package for testing
     # Real CPU training tests take longer on macOS; the oldest-interpreter row reached 98% before the 25-minute cap, and later 89%
-    # before the 30-minute one on a runner about 30% slower than usual.
-    timeout-minutes: ${{ startsWith(matrix.os, 'macos-') && 40 || 25 }}
+    # before the 30-minute one on a runner about 30% slower than usual. Passing Windows jobs take 15 to 25 minutes, and three
+    # reached 97% to 100% before the 25-minute cap, so only the Linux rows keep it.
+    timeout-minutes: ${{ startsWith(matrix.os, 'ubuntu-') && 25 || 40 }}
     strategy:
       fail-fast: false
       matrix:
@@ -85,6 +86,8 @@ jobs:
         # size-limited, and the suite's ONNX exports filled it ("Errno 122 Disk quota exceeded").
         env:
           TMPDIR: ${{ runner.temp }}
+          # Spawned DDP workers inherit this and print their Python stacks on SIGABRT, which some Linux runs hit at exit.
+          PYTHONFAULTHANDLER: "1"
         run: |
           uv run --no-sync pytest src/ tests/ scripts/ \
             -n 2 -m "not gpu and not coco17 and not integration and not xla and not tpu$EXTRA_MARKERS" \

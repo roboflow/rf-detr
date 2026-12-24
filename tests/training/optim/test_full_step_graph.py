@@ -762,6 +762,41 @@ class TestFullStepGraph:
             "the module overrides an intermediate gradient, clipping or optimizer hook"
         )
 
+    @pytest.mark.parametrize("hook", ["optimizer_step", "backward"])
+    def test_strategy_override_declines_capture(
+        self, captured_module: RFDETRModelModule, mocker: MockerFixture, hook: str
+    ) -> None:
+        """A single-device strategy with a custom update needs Lightning to run it from the first batch."""
+        strategy = type("CustomStrategy", (SingleDeviceStrategy,), {hook: lambda self, *args, **kwargs: None})
+        captured_module.trainer.strategy = strategy(device="cpu")
+        warning = mocker.patch("rfdetr.training.module_model.logger.warning", autospec=True)
+
+        captured_module._configure_full_step_runner()
+
+        assert captured_module._full_step_runner is None
+        assert f"strategy overrides {hook}" in warning.call_args.args[1]
+
+    def test_inherited_strategy_hooks_allow_capture(self, eligible_module: RFDETRModelModule) -> None:
+        """A single-device subclass that inherits Lightning's update methods remains eligible."""
+        strategy = type("CustomStrategy", (SingleDeviceStrategy,), {})
+        eligible_module.trainer.strategy = strategy(device="cpu")
+
+        assert eligible_module._full_step_unsupported_reason() is None
+
+    @pytest.mark.parametrize("owner", ["strategy", "precision_plugin"])
+    @pytest.mark.parametrize("hook", ["optimizer_step", "backward"])
+    def test_patched_update_hook_releases_runner(
+        self, captured_module: RFDETRModelModule, mocker: MockerFixture, owner: str, hook: str
+    ) -> None:
+        """A method wrapped on the live instance after setup needs ordinary training before the next update."""
+        mocker.spy(getattr(captured_module.trainer, owner), hook)
+        warning = mocker.patch("rfdetr.training.module_model.logger.warning", autospec=True)
+
+        captured_module.on_train_batch_start(self._native_batch(captured_module), 0)
+
+        assert captured_module._full_step_runner is None
+        assert f"{owner.replace('_', ' ')} overrides {hook}" in warning.call_args.args[1]
+
     def test_wrapped_callback_hook_declines_capture(self, eligible_module: RFDETRModelModule) -> None:
         """A callback wrapping Lightning's backward hook still needs to run on each update."""
 

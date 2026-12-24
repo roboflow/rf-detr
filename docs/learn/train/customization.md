@@ -345,7 +345,9 @@ trainer = build_trainer(train_config, model_config)
 trainer.fit(module, datamodule, ckpt_path=train_config.resume)
 ```
 
-The checkpoint can be a `.ckpt` file written during training or a `checkpoint_best_*.pth` file that RF-DETR's `BestModelCallback` wrote; the latter holds no optimizer or scheduler state, so the optimizer and scheduler start cold. A `.pth` file from before the PyTorch Lightning training loop cannot be resumed: `trainer.fit` raises `KeyError`, also after `convert_legacy_checkpoint`. Start a fresh run from its weights instead, with `pretrain_weights` in the model config:
+You can resume from a training `.ckpt` file or a `checkpoint_best_*.pth` file written by RF-DETR's `BestModelCallback`. The latter starts with a fresh optimizer and learning-rate scheduler.
+
+For a `.pth` file from before the PyTorch Lightning training loop, convert it before passing it to `trainer.fit` (see below). To start from the model weights alone, you can also use the original file directly as `pretrain_weights`:
 
 ```python
 model_config = RFDETRMediumConfig(num_classes=10, pretrain_weights="old_checkpoint.pth")
@@ -363,7 +365,7 @@ When selecting checkpoints by box or mask mAP, changing `min_class_support` on r
 
 > **Note:** When `checkpoint_interval=1`, no `last.ckpt` is written. Use `checkpoint_{epoch}.ckpt` (e.g. `output/checkpoint_4.ckpt`) to resume instead.
 
-To rewrite a pre-Lightning checkpoint in the PTL layout (for example to inspect or share it), convert it:
+To resume from a pre-Lightning checkpoint written by `engine.py`, convert it once and use the resulting path for both `TrainConfig.resume` and `ckpt_path` in the example above.
 
 ```python
 from rfdetr.training import convert_legacy_checkpoint
@@ -373,7 +375,11 @@ convert_legacy_checkpoint("old_checkpoint.pth", "new_checkpoint.ckpt")
 
 Only convert checkpoints you trust. `convert_legacy_checkpoint` can fall back to full pickle loading, which can execute code from the file.
 
-`convert_legacy_checkpoint` reads a pre-PTL `.pth` file produced by the legacy `engine.py` training loop and writes a PTL-layout `.ckpt` file. The result carries no optimizer or scheduler state, so use it as `pretrain_weights`, not as `ckpt_path` for `trainer.fit`.
+Training starts at **epoch 0 and global step 0** with a fresh optimizer and learning-rate scheduler. The original epoch is kept as metadata only.
+
+Lightning loads the model weights. When EMA is enabled, `RFDETREMACallback` also loads any saved EMA weights before training. The converted file carries no EMA update count, so the restored average counts as past the `ema_tau` warm-up: later updates average into it at the full `ema_decay`.
+
+Earlier conversions that omitted the optimizer and scheduler keys work the same way. If PyTorch rejects an older conversion because a saved argument such as a `Path` cannot be loaded in weights-only mode, convert the original `.pth` again. The converter warns and stores such arguments as text.
 
 ### Validation only
 

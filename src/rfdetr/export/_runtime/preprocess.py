@@ -20,7 +20,7 @@ import numpy as np
 from numpy.typing import NDArray
 from PIL import Image as PILImage
 
-from rfdetr.datasets._pillow_worker import to_8bit_grayscale
+from rfdetr.datasets._pillow_worker import CHANNEL_MODES, convert_image, to_8bit_grayscale
 from rfdetr.export._resize import _bilinear_resize_half_pixel
 from rfdetr.utilities.exif import exif_orientation, upright_image
 
@@ -29,7 +29,7 @@ IMAGENET_STD: list[float] = [0.229, 0.224, 0.225]
 
 
 def load_upright_rgb(path: str | os.PathLike[str]) -> PILImage.Image:
-    """Load an image file as RGB pixels, as ``predict()`` reads the same path.
+    """Load an image file as RGB pixels for a three-channel model.
 
     The image is turned upright for its EXIF orientation, and 16-bit grayscale pixels are scaled to 8 bits with
     :func:`~rfdetr.datasets._pillow_worker.to_8bit_grayscale` before the RGB conversion, which on its own clips every
@@ -63,28 +63,41 @@ def preprocess_to_nchw(
     """Resize and normalise a PIL image to a ``(1, C, H, W)`` float32 NCHW tensor.
 
     Resizes with ``RFDETR.predict()``'s default convention -- bilinear, half-pixel centers,
-    ``antialias=False`` -- via ``torchvision`` when importable (bit-exact parity) or the pure-NumPy
+    ``antialias=False`` -- via ``torchvision`` when importable or the pure-NumPy
     :func:`~rfdetr.export._resize._bilinear_resize_half_pixel` otherwise (float32 op-order noise only). PIL resize is
     not used: both its BILINEAR and BICUBIC filters apply adaptive antialiasing when downscaling and diverge from
-    predict(), shifting confidence scores. Normalises with ImageNet statistics: ``mean=[0.485, 0.456, 0.406]``,
-    ``std=[0.229, 0.224, 0.225]``.
+    predict(), shifting confidence scores. ImageNet statistics cycle across channels as in prediction, so the
+    fourth channel uses the red channel's mean and standard deviation.
 
     Args:
-        image: Input PIL image; any mode -- converted to ``"RGB"`` (3-channel) or ``"L"`` (1-channel) internally.
+        image: Input PIL image. Four-channel models require stored alpha, as in ``predict()``.
         height: Target spatial height expected by the model.
         width: Target spatial width expected by the model.
-        channels: Number of channels the model expects (``1`` for grayscale, ``3`` for RGB).
+        channels: Number of channels the model expects (1 for grayscale, 3 for RGB, 4 for RGBA).
 
     Returns:
         Float32 ndarray of shape ``(1, channels, height, width)``.
+
+    Raises:
+        ValueError: If the image cannot supply the requested channels.
 
     Examples:
         >>> from PIL import Image
         >>> preprocess_to_nchw(Image.new("RGB", (8, 8)), height=4, width=4).shape
         (1, 3, 4, 4)
     """
-    pil_mode = "L" if channels == 1 else "RGB"
-    pil_img = to_8bit_grayscale(image).convert(pil_mode)
+    pil_mode = CHANNEL_MODES.get(channels)
+    if pil_mode is None:
+        raise ValueError(
+            f"Image with {len(image.getbands())} channels cannot supply num_channels={channels}. "
+            "Use a preprocessed array for channel counts other than 1, 3 or 4."
+        )
+    if pil_mode == "RGBA":
+        # Some Pillow decoders only reveal the stored bands when the pixels load.
+        image.load()
+        pil_img = convert_image(image, pil_mode, f"Image with {len(image.getbands())} channels")
+    else:
+        pil_img = to_8bit_grayscale(image).convert(pil_mode)
     mean_list = [IMAGENET_MEAN[i % 3] for i in range(channels)]
     std_list = [IMAGENET_STD[i % 3] for i in range(channels)]
 
