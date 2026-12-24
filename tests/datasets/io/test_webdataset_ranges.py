@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import tarfile
 from dataclasses import replace
@@ -20,7 +21,7 @@ from pytest_mock import MockerFixture
 from rfdetr.datasets.webdataset._ranges import iter_shard_range
 from rfdetr.datasets.webdataset.index import SEEK_STRIDE, ShardIndex, index_name, read_shard_index
 from rfdetr.datasets.webdataset.pack import pack_coco_to_shards
-from tests._markers import _requires_webdataset
+from tests._markers import _requires_symlink_privilege, _requires_webdataset
 
 #: Samples in the shared single-shard pack: seek points at 0, 64 and 128, then a partial stride.
 _COUNT = 150
@@ -128,7 +129,16 @@ def _valid_payload() -> dict[str, Any]:
     "changes",
     [
         pytest.param({"seek_stride": 0}, id="stride-zero"),
-        pytest.param({"seek_stride": True}, id="stride-bool"),
+        # One seek point per sample is right for a stride of 1, which True equals, so only its type is wrong.
+        pytest.param(
+            {
+                "num_samples": 3,
+                "samples_per_shard": [2, 1],
+                "seek_stride": True,
+                "seek_offsets": [[0, 8192], [0]],
+            },
+            id="stride-bool",
+        ),
         pytest.param({"seek_stride": None}, id="offsets-without-stride"),
         pytest.param({"seek_offsets": None}, id="stride-without-offsets"),
         pytest.param({"seek_offsets": [[0, 8192, 16384]]}, id="offsets-for-fewer-shards"),
@@ -139,7 +149,8 @@ def _valid_payload() -> dict[str, Any]:
         pytest.param({"seek_offsets": [[0, 8192.0, 16384], [0]]}, id="non-integer"),
         pytest.param({"samples_per_shard": None}, id="seek-points-without-counts"),
         pytest.param({"samples_per_shard": [135]}, id="counts-for-fewer-shards"),
-        pytest.param({"samples_per_shard": [135, 0]}, id="empty-shard"),
+        # Without seek points, which an empty shard cannot have, only the count itself is wrong.
+        pytest.param({"samples_per_shard": [135, 0], "seek_stride": None, "seek_offsets": None}, id="empty-shard"),
         pytest.param({"samples_per_shard": [130, 6]}, id="counts-disagree-with-total"),
         pytest.param({"samples_per_shard": [130.5, 5]}, id="fractional-count"),
         pytest.param({"samples_per_shard": [134, True]}, id="bool-count"),
@@ -178,10 +189,19 @@ def test_null_sample_counts_are_rejected() -> None:
         pytest.param("shards", None, id="null-shards"),
         pytest.param("shards", "x.tar", id="string-shards"),
         pytest.param("shards", ["a.tar", 2], id="non-string-shard"),
+        pytest.param("categories", None, id="null-categories"),
+        pytest.param("categories", [{"id": 1, "name": "cat"}, None], id="null-category"),
+        pytest.param("categories", "12", id="string-categories"),
+        pytest.param("categories", {"id": 1, "name": "cat"}, id="mapping-categories"),
+        pytest.param("annotated_category_ids", None, id="null-annotated-ids"),
+        pytest.param("annotated_category_ids", [1, None], id="null-annotated-id"),
+        # Iterating either would yield usable-looking ids: 1 and 2 from the string, 1 from the mapping's key.
+        pytest.param("annotated_category_ids", "12", id="string-annotated-ids"),
+        pytest.param("annotated_category_ids", {"1": "cat"}, id="mapping-annotated-ids"),
     ],
 )
 def test_null_or_mistyped_index_field_is_rejected(field: str, value: Any) -> None:
-    """A null or mistyped version, total or shard list raises ValueError naming a re-pack, never a TypeError."""
+    """A null or mistyped version, total or list field raises ValueError naming a re-pack, never a TypeError."""
     # Omit optional counts and seek points so a mismatch cannot mask an invalid field.
     payload = {"version": 1, "split": "train", "shards": ["a.tar"], "num_samples": 1}
     payload[field] = value
@@ -202,6 +222,63 @@ def test_shard_listed_twice_is_rejected(shards: list[str], repeated: str) -> Non
     with pytest.raises(ValueError) as error:
         ShardIndex.from_json(payload)
     assert f"lists {repeated} more than once" in str(error.value)
+
+
+def _write_index(shard_dir: Path, shards: list[str]) -> None:
+    """Write a ``train`` index listing *shards*, one sample each, into *shard_dir*.
+
+    Examples:
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     _write_index(Path(tmp), ["a.tar"])
+        ...     read_shard_index(tmp, "train").shards
+        ('a.tar',)
+    """
+    payload = {"version": 1, "split": "train", "shards": shards, "num_samples": len(shards)}
+    (shard_dir / index_name("train")).write_text(json.dumps(payload), encoding="utf-8")
+
+
+@pytest.mark.parametrize("alias", ["./a.tar", "sub/../a.tar", "missing/../a.tar", "../shards/a.tar", "A.TAR"])
+def test_one_shard_listed_under_two_names_is_rejected(tmp_path: Path, alias: str) -> None:
+    """Two entries that reach one file are refused, because a reader would yield its samples twice."""
+    shard_dir = tmp_path / "shards"
+    (shard_dir / "sub").mkdir(parents=True)
+    (shard_dir / "a.tar").write_bytes(b"shard")
+    if alias == "A.TAR" and not (shard_dir / alias).exists():
+        # Where file names are case-sensitive, A.TAR reaches the same file only through a second hard link.
+        os.link(shard_dir / "a.tar", shard_dir / alias)
+    _write_index(shard_dir, ["a.tar", alias])
+
+    with pytest.raises(ValueError) as error:
+        read_shard_index(shard_dir, "train")
+
+    assert f"lists one file as both a.tar and {alias}" in str(error.value)
+
+
+def test_same_name_outside_split_directory_is_not_an_alias(tmp_path: Path) -> None:
+    """An entry leaving the split directory stays distinct from a shard of the same name inside it.
+
+    The index still loads, so opening or deleting that entry is what refuses it, by name.
+    """
+    shard_dir = tmp_path / "shards"
+    shard_dir.mkdir()
+    for folder in (tmp_path, shard_dir):
+        (folder / "a.tar").write_bytes(b"shard")
+    _write_index(shard_dir, ["a.tar", "../a.tar"])
+
+    assert read_shard_index(shard_dir, "train").shards == ("a.tar", "../a.tar")
+
+
+@_requires_symlink_privilege
+def test_parent_of_a_linked_directory_is_not_collapsed_as_text(tmp_path: Path) -> None:
+    """``link/../a.tar`` is another file than ``a.tar`` when the link points into a deeper directory."""
+    (tmp_path / "deep" / "inner").mkdir(parents=True)
+    (tmp_path / "link").symlink_to(tmp_path / "deep" / "inner", target_is_directory=True)
+    for folder in (tmp_path, tmp_path / "deep"):
+        (folder / "a.tar").write_bytes(b"shard")
+    _write_index(tmp_path, ["a.tar", "link/../a.tar"])
+
+    assert read_shard_index(tmp_path, "train").shards == ("a.tar", "link/../a.tar")
 
 
 def test_index_without_seek_points_reads_from_shard_start(

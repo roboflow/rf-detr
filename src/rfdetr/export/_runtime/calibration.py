@@ -67,6 +67,23 @@ def warn_if_too_few_samples(count: int) -> None:
         )
 
 
+def has_image_name(path: Path) -> bool:
+    """Tell whether a file named like *path* is read as a calibration image, whether or not it exists.
+
+    Args:
+        path: The file's path; only its name is looked at.
+
+    Returns:
+        ``True`` for a name with an image suffix that is not a macOS AppleDouble sidecar (``._name.jpg``).
+
+    Examples:
+        >>> from pathlib import Path
+        >>> [has_image_name(Path(name)) for name in ("a.JPG", "._a.jpg", "a.npy")]
+        [True, False, False]
+    """
+    return path.suffix.lower() in IMAGE_SUFFIXES and not path.name.startswith("._")
+
+
 def is_image_file(path: Path) -> bool:
     """Tell whether *path* is a file a *calibration_data* directory contributes as an image.
 
@@ -90,7 +107,7 @@ def is_image_file(path: Path) -> bool:
         ...     sorted(p.name for p in Path(tmp).iterdir() if is_image_file(p))
         ['a.jpg']
     """
-    return path.suffix.lower() in IMAGE_SUFFIXES and not path.name.startswith("._") and path.is_file()
+    return has_image_name(path) and path.is_file()
 
 
 def _image_paths(directory: Path, max_images: int) -> list[Path]:

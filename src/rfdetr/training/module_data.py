@@ -785,9 +785,10 @@ class RFDETRDataModule(LightningDataModule):
         if fixed_epoch:
             # Reloaded workers start their counters at zero. Use the same epoch on every rank even when a
             # callback builds a loader on one rank. Main-process and persistent workers still count iterations.
-            generator = loader.generator
-            assert generator is not None
-            generator.manual_seed((generator.initial_seed() + self._training_epoch()) % (2**64))
+            # Loaders built on one dataset share its generator, so seed a new one and leave the live loader's alone.
+            shared = loader.generator
+            assert shared is not None
+            loader.generator = torch.Generator().manual_seed((shared.initial_seed() + self._training_epoch()) % (2**64))
         return loader
 
     def _training_epoch(self) -> int:

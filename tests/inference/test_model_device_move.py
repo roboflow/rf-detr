@@ -690,3 +690,18 @@ class TestUnoptimizedInferenceEvalMode:
         rfdetr.predict(img)
 
         assert rfdetr.model.model.training is False
+
+
+class TestMoveModelContextBuffers:
+    """A move that stopped part-way can leave buffers behind after every parameter has arrived."""
+
+    def test_buffer_left_behind_is_moved(self) -> None:
+        """Parameters already on the target and one buffer still on CPU: the buffer is moved too."""
+        # ``meta`` stands in for the accelerator, so the split module can be built without one.
+        module = nn.Linear(2, 2, device="meta")
+        module.register_buffer("statistics", torch.zeros(2))
+        ctx = SimpleNamespace(device=torch.device("meta"), model=module)
+
+        _move_model_context_to_device(ctx)
+
+        assert ctx.model.statistics.device.type == "meta"

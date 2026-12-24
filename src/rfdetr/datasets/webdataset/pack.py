@@ -13,6 +13,7 @@ annotations and paths before publishing a partial index. Used by: rfdetr.cli.web
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import json
@@ -31,6 +32,8 @@ from rfdetr.datasets.webdataset.index import (
     CategoryIdPolicy,
     ShardIndex,
     WebDatasetSplitUnavailableError,
+    _entries_without_null,
+    _file_identity,
     _sample_key,
     _shard_name,
     _validate_split_name,
@@ -225,10 +228,11 @@ def pack_coco_to_shards(
         FileNotFoundError: If *annotations_file* or a listed image file does not exist. A missing image is fatal
             rather than skipped: dropping training images silently is worse than failing on the file that is absent.
         ValueError: If *max_shard_bytes* is not positive, if the annotation file lists no images, if an image's
-            ``file_name`` resolves outside *image_dir*, if an image has an extension the reader cannot decode, or
-            if any annotation's ``image_id`` matches no image — the shape an ``id``/``image_id`` type mismatch
-            takes, which would otherwise pack a split that silently drops or mislabels samples. Packing stops
-            before writing anything to *output_dir* on any of these failures, so a re-pack that fails partway
+            ``file_name`` resolves outside *image_dir*, if an image has an extension the reader cannot decode, if
+            ``categories`` is not a list or holds a null entry, if a category of the ``train`` split has no usable
+            ``id`` and ``name``, or if any annotation's ``image_id`` matches no image — the shape an ``id``/``image_id``
+            type mismatch takes, which would otherwise pack a split that silently drops or mislabels samples. Packing
+            stops before publishing anything to *output_dir* on any of these failures, so a re-pack that fails partway
             through never leaves a previously-packed, valid split there in a corrupted, half-overwritten state.
     """
     if max_shard_bytes <= 0:
@@ -250,6 +254,8 @@ def pack_coco_to_shards(
     images: list[dict[str, Any]] = list(coco_data.get("images", []))
     if not images:
         raise ValueError(f"COCO annotation file {annotations_path} lists no images; nothing to pack.")
+    # The reader applies the same rule, so an index it would refuse never replaces a usable one.
+    categories = _entries_without_null(coco_data, "categories", f"COCO annotation file {annotations_path}")
 
     grouped = _annotations_by_image(coco_data)
     image_ids = {image_entry["id"] for image_entry in images}
@@ -351,7 +357,7 @@ def pack_coco_to_shards(
             {
                 "split": split,
                 "num_samples": written,
-                "categories": list(coco_data.get("categories", ())),
+                "categories": categories,
                 "annotated_category_ids": sorted(annotated_ids),
                 "category_ids": category_ids,
                 "samples_per_shard": shard_sample_counts,
@@ -363,13 +369,23 @@ def pack_coco_to_shards(
             split=split,
             shards=tuple(shard_names),
             num_samples=written,
-            categories=tuple(coco_data.get("categories", ())),
+            categories=tuple(categories),
             annotated_category_ids=tuple(sorted(annotated_ids)),
             category_ids=category_ids,
             samples_per_shard=tuple(shard_sample_counts),
             seek_stride=SEEK_STRIDE,
             seek_offsets=tuple(tuple(anchors) for anchors in shard_seek_offsets),
         )
+        if split == "train":
+            # Training reads its class names from this index, so one that cannot give them never replaces a usable one.
+            # The other splits take their labels from the train index and may list an unused malformed category.
+            try:
+                index.class_names()
+            except (AttributeError, KeyError, OverflowError, TypeError, ValueError) as error:
+                raise ValueError(
+                    f"COCO annotation file {annotations_path} has a category without a usable id and name ({error!r}); "
+                    "correct it and re-pack the split."
+                ) from error
         index_bytes = json.dumps(index.to_json()).encode("utf-8")
 
         # Every shard packed successfully: publish shards and the index together. A previous pack's shards that
@@ -404,8 +420,14 @@ def pack_coco_to_shards(
         staged_index.replace(destination / index_name(split))
         # The index now owns these shards; a later stale-generation cleanup failure must not remove them.
         unpublished.clear()
+        # Compared as files, not names: the previous index can spell a shard this run just published differently,
+        # such as "./<name>", and unlinking that alias would delete the published shard.
+        published_files = {_file_identity(destination / name) for name in shard_names}
         for name in previous - set(shard_names):
-            resolve_within(destination, name).unlink(missing_ok=True)
+            stale = resolve_within(destination, name)
+            with contextlib.suppress(FileNotFoundError):
+                if _file_identity(stale) not in published_files:
+                    stale.unlink()
     finally:
         # Roll back only files introduced by this attempt, never one that was on disk before it.
         if unpublished:

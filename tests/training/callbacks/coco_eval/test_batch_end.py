@@ -16,6 +16,7 @@ from pytest_mock import MockerFixture
 from torch.utils.data import DistributedSampler, SequentialSampler
 
 from rfdetr.evaluation.matching import build_matching_data
+from rfdetr.models.postprocess import _EvalMaskGeometry
 from rfdetr.training.callbacks.coco_eval import COCOEvalCallback
 from rfdetr.training.coco_map import OnePassCocoMeanAveragePrecision, _UfcocoBackend, _VernierBackend
 from tests._markers import _requires_cuda, _requires_torch_xla, _requires_ufcoco, _requires_vernier
@@ -387,6 +388,33 @@ class TestDistributedSamplerPaddingFilter:
             getattr(cb, batch_end)(trainer, _cpu_module(), outputs, None, 0)
 
         assert seen == expected_batch_sizes
+
+    def test_mask_geometry_drops_the_padded_repeat_too(
+        self, epoch_start, batch_end, loaders_attr, stage, mocker: MockerFixture
+    ) -> None:
+        """A padded segmentation batch keeps one content size per scored image, and it is that image's own size."""
+        cb = COCOEvalCallback(segmentation=True)
+        trainer = _trainer_with_sampler(loaders_attr, dataset_len=3, rank=1, num_replicas=2)
+        cb.setup(trainer, _make_pl_module(), stage=stage)
+        cb.map_metric = MagicMock(name="map_metric")
+        getattr(cb, epoch_start)(trainer, _cpu_module())
+        convert_targets = mocker.spy(cb, "_convert_targets")
+        # The real image is wide and the padded repeat after it is tall, on one 8x8 canvas.
+        content_sizes = [(4, 8), (8, 4)]
+        prediction = {
+            **_detection_preds(0)[0],
+            "masks": torch.zeros(_detection_preds(0)[0]["scores"].numel(), 1, 4, 8, dtype=torch.bool),
+        }
+        mask = torch.zeros(1, 8, 8, dtype=torch.bool)
+        mask[:, 2:4, 4:8] = True
+        target = {**_detection_targets()[0], "masks": mask, "orig_size": torch.tensor([4, 8])}
+        geometry = _EvalMaskGeometry((8, 8), content_sizes, None)
+        outputs = {"results": [prediction] * 2, "targets": [target] * 2, "mask_geometry": geometry}
+
+        getattr(cb, batch_end)(trainer, _cpu_module(), outputs, None, 0)
+
+        assert convert_targets.call_args.kwargs["mask_geometry"].content_sizes == content_sizes[:1]
+        torch.testing.assert_close(cb.map_metric.update.call_args.args[1][0]["masks"], mask[:, :4, :8])
 
     def test_counter_restarts_each_epoch(self, epoch_start, batch_end, loaders_attr, stage) -> None:
         """A second epoch must skip the padded sample at the same position again, not one sample earlier."""
