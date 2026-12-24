@@ -153,6 +153,22 @@
          <lastmod>2026-12-24</lastmod>
     </url>
     <url>
+         <loc>https://rfdetr.roboflow.com/develop/getting-started/migration/from-rt-detr/</loc>
+         <lastmod>2026-12-24</lastmod>
+    </url>
+    <url>
+         <loc>https://rfdetr.roboflow.com/develop/getting-started/migration/from-yolo11/</loc>
+         <lastmod>2026-12-24</lastmod>
+    </url>
+    <url>
+         <loc>https://rfdetr.roboflow.com/develop/getting-started/migration/from-yolo26/</loc>
+         <lastmod>2026-12-24</lastmod>
+    </url>
+    <url>
+         <loc>https://rfdetr.roboflow.com/develop/getting-started/migration/from-yolov8/</loc>
+         <lastmod>2026-12-24</lastmod>
+    </url>
+    <url>
          <loc>https://rfdetr.roboflow.com/develop/learn/benchmarks/</loc>
          <lastmod>2026-12-24</lastmod>
     </url>

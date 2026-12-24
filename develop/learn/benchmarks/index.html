@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-24T12:49:44">
+  <meta property="article:modified_time" content="2026-12-24T15:57:57">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-24T12:49:44",
+    "dateModified": "2026-12-24T15:57:57",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -768,15 +768,67 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
   
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_2_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_3" id="__nav_2_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migration
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Migration
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
     <li class="md-nav__item">
-      <a href="../../getting-started/migration/" class="md-nav__link">
+      <a href="../../getting-started/migration/from-yolov8/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Migration Guide
+    From YOLOv8
   
 
     
@@ -785,6 +837,126 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
 
       </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/migration/from-yolo11/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From YOLO11
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/migration/from-yolo26/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From YOLO26
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/migration/from-rt-detr/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From RT-DETR
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/migration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading RF-DETR
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
     </li>
   
 
@@ -1676,6 +1848,23 @@ APIs described here may change or may never ship in a release, so use the <a hre
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Detection">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#yolov8-and-rt-detr-detection-baselines" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        YOLOv8 and RT-DETR detection baselines
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -3310,6 +3499,23 @@ APIs described here may change or may never ship in a release, so use the <a hre
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Detection">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#yolov8-and-rt-detr-detection-baselines" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        YOLOv8 and RT-DETR detection baselines
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -3372,19 +3578,18 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li>RF-DETR-2XL achieves 60.1 AP50:95 on COCO detection at 17.2 ms latency (T4, TensorRT FP16)</li>
 <li>RF-DETR-L outperforms YOLOv11x (56.5 vs 50.9 AP50:95) at lower latency (6.8 vs 10.5 ms)</li>
 <li>Segmentation models range from 40.3 AP (Nano, 3.4 ms) to 49.9 AP (2XL, 21.8 ms) on COCO</li>
-<li>All latency measured on NVIDIA T4 with TensorRT 10.4, CUDA 12.4, FP16, batch size 1</li>
+<li>We measure latency on an NVIDIA T4 with TensorRT 10.4, CUDA 12.4, FP16, batch size 1</li>
 <li>RF100-VL results demonstrate strong domain-shift generalization across 100 diverse datasets</li>
 <li>RF-DETR Keypoint (Preview) achieves 71.8 AP50:95 on COCO person keypoints at 9.7 ms (T4, TensorRT FP16)</li>
 <li>RF-DETR Nano–Large detection, every segmentation size and Keypoint are Apache 2.0, so they're commercially usable out of the box. The YOLOv8, YOLO11 and YOLO26 baselines are AGPL-3.0: using them in a commercial product or service, including one users reach over a network, means open-sourcing your application code under AGPL-3.0 or buying a <a href="https://roboflow.com/ultralytics">commercial license</a></li>
 </ul>
 </div>
-<p>This page reports RF-DETR benchmark results for object detection, instance segmentation, and keypoint detection on Microsoft COCO and RF100-VL (detection only). All benchmark numbers and plots match the latest released checkpoints and tables shown below. Latency values are measured on an NVIDIA T4 with TensorRT in FP16 at batch size 1. For full methodology details and architectural context, see the RF-DETR paper.</p>
+<p>Compare object detection, instance segmentation and keypoint detection on Microsoft COCO. For object detection, you can also compare results on RF100-VL.</p>
 <h2 id="methodology">Methodology<a class="headerlink" href="#methodology" title="Permanent link">&para;</a></h2>
-<p>Accuracy is reported using standard COCO metrics computed with pycocotools. For object detection, we report COCO AP50 and COCO AP50:95, and the same metrics are also reported for RF100-VL. COCO results are evaluated on the validation split, following common practice in detector benchmarking.</p>
-<p>Every model on this page — including third-party models — is re-evaluated in-house with pycocotools in <a href="https://github.com/roboflow/single_artifact_benchmarking">roboflow/sab</a> under this same protocol, scored over the full 5,000-image <code>val2017</code> split, so all rows are directly comparable; numbers may therefore differ from vendor-reported figures.</p>
-<p>The sole exception is rows marked †, which are quoted from the original authors' paper and were not run through SAB; these are flagged in the table footnote and should be read as author-reported rather than independently reproduced. RF100-VL results are averaged across all 100 datasets to reflect performance under diverse real-world data distributions.</p>
-<p>Latency is measured as single-image inference latency rather than sustained throughput. All latency numbers are obtained on an NVIDIA T4 GPU using TensorRT 10.4 and CUDA 12.4 with FP16 inference and batch size 1. To reduce variance caused by GPU power throttling and thermal effects, a 200 ms buffer is inserted between consecutive forward passes. This procedure improves reproducibility of latency measurements but is not intended to measure maximum throughput.</p>
-<p>Accuracy and latency are always measured using the same model artifact and the same numerical precision. This avoids reporting FP32 accuracy together with FP16 latency, which can lead to misleading comparisons because naive FP16 conversion can significantly degrade accuracy for some models.</p>
+<p>We use <a href="https://github.com/roboflow/single_artifact_benchmarking">Single Artifact Benchmarking (SAB)</a> for the main detection, segmentation and keypoint tables, except for rows marked †. We score all 5,000 COCO <code>val2017</code> images with pycocotools and average RF100-VL scores across 100 datasets.</p>
+<p>For the separate <a href="#yolov8-and-rt-detr-detection-baselines">YOLOv8 and RT-DETR detection baselines</a>, we take both COCO AP and latency from the RF-DETR paper. For rows marked †, we quote the original authors.</p>
+<p>In SAB, we measure accuracy and latency on the same TensorRT FP16 engine. We time one image per forward pass on an NVIDIA T4 with TensorRT 10.4 and CUDA 12.4. We pause for 200 ms between passes to limit thermal throttling. Use these timings to compare single-image latency.</p>
+<p>The YOLOv8 and YOLO11 AP values on this page are measured on the TensorRT FP16 engine and can be lower than the values Ultralytics publishes.</p>
 <h3 id="where-each-number-comes-from">Where each number comes from<a class="headerlink" href="#where-each-number-comes-from" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
@@ -3395,16 +3600,20 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </thead>
 <tbody>
 <tr>
-<td>COCO AP<sub>50</sub> and AP<sub>50:95</sub> on this page</td>
-<td>SAB with pycocotools on all 5000 val2017 images, scoring the same TensorRT 10.4 FP16 engine whose latency is reported, for RF-DETR and every baseline</td>
+<td>COCO AP<sub>50</sub> and AP<sub>50:95</sub> in SAB</td>
+<td>We score all 5,000 COCO <code>val2017</code> images with pycocotools.</td>
 </tr>
 <tr>
-<td>RF100-VL AP<sub>50</sub> and AP<sub>50:95</sub></td>
-<td>SAB, averaged over the 100 RF100-VL datasets</td>
+<td>RF100-VL AP<sub>50</sub> and AP<sub>50:95</sub> in SAB</td>
+<td>We average scores over all 100 RF100-VL datasets.</td>
 </tr>
 <tr>
-<td>Latency (ms)</td>
-<td>SAB on an NVIDIA T4 with TensorRT 10.4 and CUDA 12.4, FP16, batch 1, with a 200 ms buffer between forward passes</td>
+<td>Latency (ms) in SAB</td>
+<td>NVIDIA T4, TensorRT 10.4, CUDA 12.4, FP16, batch size 1, with 200 ms between passes.</td>
+</tr>
+<tr>
+<td><a href="#yolov8-and-rt-detr-detection-baselines">YOLOv8 and RT-DETR detection</a> AP and latency</td>
+<td>RF-DETR paper, <a href="https://arxiv.org/html/2511.09554v1#S4.T2">Table 2</a> and <a href="https://arxiv.org/html/2511.09554v1#A5.T12">Table 12</a>.</td>
 </tr>
 <tr>
 <td>Params (M)</td>
@@ -3426,7 +3635,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li><strong>AP50</strong>: Detection accuracy at IoU threshold &gt;= 0.50.</li>
 <li><strong>AP50:95</strong>: Mean accuracy averaged over IoU thresholds 0.50 to 0.95 (step 0.05) — the primary COCO metric.</li>
 <li><strong>Params (M)</strong>: Deployment (fused) <code>nn.Module</code> parameter count (<code>model.parameters()</code>) in millions, excluding training-only branches and folded normalization layers, and counting model parameters rather than the raw tensor count of the saved checkpoint. Rows marked † use the authors' reported counts rather than SAB-measured values.</li>
-<li><strong>Latency</strong>: measured on NVIDIA T4, TensorRT 10.4, CUDA 12.4, FP16, batch size 1, with 200 ms thermal buffer between passes to reduce GPU thermal variance.</li>
+<li><strong>Latency</strong> is the time in milliseconds to run inference on one image.</li>
 </ul>
 </div>
 <h3 id="how-ap-is-computed">How AP is computed<a class="headerlink" href="#how-ap-is-computed" title="Permanent link">&para;</a></h3>
@@ -3832,6 +4041,71 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>† Reported by the SAM 3 authors (<a href="https://arxiv.org/abs/2511.16719">arXiv:2511.16719</a>, Table 36), <strong>not</strong> measured by us in SAB. The value is SAM 3 fine-tuned on the full RF100-VL training set — the same fully-supervised setting as the RF100VL columns above, and distinct from the 15.2 zero-shot / 36.5 10-shot numbers in the paper's main table.</p>
 <p>SAM 3's paper independently reports LW-DETR-m at 59.8 on this benchmark, matching our own measurement, which confirms the protocols align. Dashes mark results SAM 3 does not report under this protocol. Parameter count is the paper's stated ~850 M (~450 M vision + ~300 M text encoders + ~100 M detector/tracker).</p>
 </blockquote>
+<h3 id="yolov8-and-rt-detr-detection-baselines">YOLOv8 and RT-DETR detection baselines<a class="headerlink" href="#yolov8-and-rt-detr-detection-baselines" title="Permanent link">&para;</a></h3>
+<p>For the <a href="../../getting-started/migration/from-yolov8/">YOLOv8</a> and <a href="../../getting-started/migration/from-rt-detr/">RT-DETR</a> comparisons, we use COCO AP and latency from the RF-DETR paper (<a href="https://arxiv.org/html/2511.09554v1#S4.T2">Table 2</a> and <a href="https://arxiv.org/html/2511.09554v1#A5.T12">Table 12</a>). The charts use the current RF-DETR checkpoints from the <a href="#detection">detection table</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Model</th>
+<th>Size</th>
+<th style="text-align: right;">COCO AP<sub>50:95</sub></th>
+<th style="text-align: right;">Latency (ms)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>YOLOv8</td>
+<td>N</td>
+<td style="text-align: right;">35.2</td>
+<td style="text-align: right;">2.1</td>
+</tr>
+<tr>
+<td>YOLOv8</td>
+<td>S</td>
+<td style="text-align: right;">42.4</td>
+<td style="text-align: right;">2.9</td>
+</tr>
+<tr>
+<td>YOLOv8</td>
+<td>M</td>
+<td style="text-align: right;">47.3</td>
+<td style="text-align: right;">5.4</td>
+</tr>
+<tr>
+<td>YOLOv8</td>
+<td>L</td>
+<td style="text-align: right;">49.5</td>
+<td style="text-align: right;">8.0</td>
+</tr>
+<tr>
+<td>YOLOv8</td>
+<td>X</td>
+<td style="text-align: right;">50.5</td>
+<td style="text-align: right;">11.3</td>
+</tr>
+<tr>
+<td>RT-DETR</td>
+<td>R18</td>
+<td style="text-align: right;">49.0</td>
+<td style="text-align: right;">4.4</td>
+</tr>
+<tr>
+<td>RT-DETR</td>
+<td>R50</td>
+<td style="text-align: right;">55.0</td>
+<td style="text-align: right;">8.5</td>
+</tr>
+<tr>
+<td>RT-DETR</td>
+<td>R101</td>
+<td style="text-align: right;">56.1</td>
+<td style="text-align: right;">12.0</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>The paper’s authors used an NVIDIA T4 with TensorRT 10.4 FP16, CUDA 12.4 and batch size 1. The <code>torch</code> version and UTC run dates were not recorded.</p>
+</blockquote>
 <h2 id="segmentation">Segmentation<a class="headerlink" href="#segmentation" title="Permanent link">&para;</a></h2>
 <p><img alt="Instance segmentation accuracy vs latency on COCO: RF-DETR-Seg against YOLOv8, YOLOv11 and YOLO26" src="../../assets/benchmark-segmentation.svg" /></p>
 <table>
@@ -4168,7 +4442,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>Keypoint benchmarks report AP<sub>50:95</sub> (OKS-based); this is the standard COCO keypoint comparison metric.</p>
 </blockquote>
 <h2 id="reproduce-the-coco-accuracy">Reproduce the COCO Accuracy<a class="headerlink" href="#reproduce-the-coco-accuracy" title="Permanent link">&para;</a></h2>
-<p>The tables above are the official numbers, from SAB on an NVIDIA T4 with TensorRT 10.4 in FP16, using the same artifact for accuracy and latency, except for the author-reported rows marked †. The <a href="../../cookbooks/coco-accuracy/">COCO accuracy cookbook</a> rescores every pretrained checkpoint on all 5000 val2017 images through <code>RFDETRInference.predict</code> at a 0.001 score floor, batch 1 and default preprocessing. Its default arms are:</p>
+<p>See <a href="#where-each-number-comes-from">Where each number comes from</a> for the SAB measurements and results from published papers. The <a href="../../cookbooks/coco-accuracy/">COCO accuracy cookbook</a> rescores every pretrained checkpoint on all 5000 val2017 images through <code>RFDETRInference.predict</code> at a 0.001 score floor, batch 1 and default preprocessing. Its default arms are:</p>
 <ul>
 <li>Eager PyTorch FP32, on any device.</li>
 <li>Static TensorRT FP16 and INT8 engines, on a CUDA GPU.</li>
@@ -4198,7 +4472,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 24, 2026 12:49:44 UTC">2026-12-24 12:49:44</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 24, 2026 15:57:57 UTC">2026-12-24 15:57:57</span>
   </span>
 
     
