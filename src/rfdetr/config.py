@@ -19,6 +19,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    PrivateAttr,
     TypeAdapter,
     ValidationError,
     ValidationInfo,
@@ -460,6 +461,20 @@ class ModelConfig(BaseConfig):
             "without inspecting ``pretrain_weights``."
         ),
     )
+
+    #: Whether ``num_classes`` holds a count read from a training dataset rather than one the caller assigned.
+    _num_classes_from_dataset: bool = PrivateAttr(default=False)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        """Assign a field; a ``num_classes`` assigned here is the caller's, not one read from a dataset."""
+        super().__setattr__(name, value)
+        if name == "num_classes":
+            self._num_classes_from_dataset = False
+
+    def _set_num_classes_from_dataset(self, num_classes: int) -> None:
+        """Assign the class count of a training dataset, which the next dataset may replace."""
+        self.num_classes = num_classes
+        self._num_classes_from_dataset = True
 
     @field_validator("patch_size", "num_windows")
     @classmethod

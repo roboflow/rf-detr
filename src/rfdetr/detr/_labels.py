@@ -37,9 +37,6 @@ class _DatasetLabelsMixin:
         model_config: ModelConfig
         _coco_categories_cache: dict[str, list[dict[str, Any]]]
 
-    #: Class count :meth:`_align_num_classes_from_dataset` last wrote to ``model_config``, or ``None``.
-    _num_classes_from_dataset: int | None = None
-
     @staticmethod
     def _filtered_coco_categories(dataset_dir: str) -> list[dict[str, Any]]:
         """Read the train-split COCO categories that survive the grouping-category filter.
@@ -288,10 +285,10 @@ class _DatasetLabelsMixin:
         # dataset count.  A checkpoint-derived num_classes is cleared from model_fields_set by
         # ``from_checkpoint`` (see PR #1106 / issue #1092), so it correctly counts as "not set" here.
         # The assignment below marks the field too, and must: load_pretrain_weights() reads the mark to keep the
-        # dataset's count over the checkpoint's. So a count written for an earlier dataset is recognized by its value.
+        # dataset's count over the checkpoint's. The config remembers separately that the dataset wrote it.
         user_overrode = (
             "num_classes" in getattr(self.model_config, "model_fields_set", set())
-            and model_num_classes != self._num_classes_from_dataset
+            and not self.model_config._num_classes_from_dataset
         )
 
         if not user_overrode:
@@ -302,8 +299,7 @@ class _DatasetLabelsMixin:
                 model_num_classes,
                 dataset_num_classes,
             )
-            self.model_config.num_classes = dataset_num_classes
-            self._num_classes_from_dataset = dataset_num_classes
+            self.model_config._set_num_classes_from_dataset(dataset_num_classes)
             # Keep serialized checkpoint metadata in sync with the updated class count.
             model_args = getattr(self.model, "args", None)
             if model_args is not None:

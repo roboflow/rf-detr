@@ -258,18 +258,19 @@ class _OptimStateMixin(LightningModule):
             and batch_idx + 1 >= num_training_batches
         )
 
-    def _manual_optimizer_steps(self, microbatches: int) -> int:
-        """Return how many optimizer steps the manual-optimization (keypoint) path runs over the whole fit.
+    def _manual_optimizer_steps(self, microbatches: int) -> tuple[int, int]:
+        """Return the optimizer steps of the manual-optimization (keypoint) path, over the fit and per epoch.
 
         :meth:`_should_step_optimizer` closes a partial accumulation window at the end of every epoch, so the count is
-        rounded up once per epoch, not once for the run. ``Trainer.max_steps`` already counts optimizer steps.
+        rounded up once per epoch, not once for the run. ``Trainer.max_steps`` already counts optimizer steps; it ends
+        the fit early and leaves the length of an epoch unchanged.
 
         Args:
             microbatches: ``trainer.estimated_stepping_batches``, which must have been read first because it loads the
                 train dataloader. Used alone when the epoch length is unknown.
 
         Returns:
-            The number of optimizer steps, at least 1.
+            The optimizer steps of the whole fit and of one epoch, each at least 1.
         """
         accum_steps = max(1, int(self.train_config.grad_accum_steps))
         batches_per_epoch = getattr(self.trainer, "num_training_batches", None)
@@ -280,11 +281,13 @@ class _OptimStateMixin(LightningModule):
             or not isinstance(max_epochs, int)
             or max_epochs < 0
         ):
-            return max(1, math.ceil(microbatches / accum_steps))
-        total_steps = math.ceil(batches_per_epoch / accum_steps) * max_epochs
+            total_steps = max(1, math.ceil(microbatches / accum_steps))
+            return total_steps, max(1, total_steps // self.train_config.epochs)
+        steps_per_epoch = math.ceil(batches_per_epoch / accum_steps)
+        total_steps = steps_per_epoch * max_epochs
         if self.trainer.max_steps != -1:
             total_steps = min(total_steps, self.trainer.max_steps)
-        return max(1, total_steps)
+        return max(1, total_steps), max(1, steps_per_epoch)
 
     def _log_learning_rates(self, optimizer: torch.optim.Optimizer | LightningOptimizer) -> None:
         """Log the learning-rate range used by an optimizer update.
@@ -549,9 +552,9 @@ class _OptimStateMixin(LightningModule):
         # still rely on Lightning's automatic optimization, where PTL already accounts
         # for ``accumulate_grad_batches`` inside ``estimated_stepping_batches``.
         total_steps = int(self.trainer.estimated_stepping_batches)
-        if self._use_manual_optimization:
-            total_steps = self._manual_optimizer_steps(total_steps)
         steps_per_epoch = max(1, total_steps // tc.epochs)
+        if self._use_manual_optimization:
+            total_steps, steps_per_epoch = self._manual_optimizer_steps(total_steps)
         warmup_steps = int(steps_per_epoch * tc.warmup_epochs)
 
         scheduler_cfg = tc.lr_scheduler

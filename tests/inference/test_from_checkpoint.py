@@ -827,19 +827,23 @@ class TestFromCheckpointNumClassesProvenance:
 
         assert model.get_model(model.model_config).model.class_embed.bias.shape[0] == second_dataset_classes + 1
 
+    @pytest.mark.parametrize("assigned_classes", [7, 5])
     def test_num_classes_set_after_training_still_wins(
-        self, two_class_checkpoint: Path, monkeypatch: pytest.MonkeyPatch
+        self, two_class_checkpoint: Path, monkeypatch: pytest.MonkeyPatch, assigned_classes: int
     ) -> None:
-        """A class count the user assigns after a first training run is kept over the next dataset's."""
+        """A class count the user assigns after a first training run is kept over the next dataset's.
+
+        The count stays the user's when it equals the one read from the first dataset.
+        """
         model = RFDETR.from_checkpoint(two_class_checkpoint)
         monkeypatch.setattr(RFDETR, "_detect_num_classes_for_training", staticmethod(lambda *a, **k: 5))
         model._align_num_classes_from_dataset("<five-class-dataset>")
-        model.model_config.num_classes = 7
+        model.model_config.num_classes = assigned_classes
         monkeypatch.setattr(RFDETR, "_detect_num_classes_for_training", staticmethod(lambda *a, **k: 4))
 
         model._align_num_classes_from_dataset("<four-class-dataset>")
 
-        assert model.model_config.num_classes == 7
+        assert model.model_config.num_classes == assigned_classes
 
     def test_equal_class_count_does_not_rebuild_head(
         self, two_class_checkpoint: Path, monkeypatch: pytest.MonkeyPatch

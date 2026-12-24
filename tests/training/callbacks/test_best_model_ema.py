@@ -143,6 +143,17 @@ class TestBestEmaStatePersistence:
         assert resumed._smoothed_regular == first._smoothed_regular != 0.0
 
     @pytest.mark.filterwarnings("ignore:The dirpath has changed")
+    def test_old_best_path_is_dropped_in_another_output_dir(self, tmp_path: Path) -> None:
+        """A resume into another ``output_dir`` keeps no path to the old best checkpoint for fit end to promote."""
+        first = BestModelCallback(str(tmp_path / "first"))
+        state = {**first.state_dict(), "best_model_path": str(tmp_path / "first" / "checkpoint_best_regular.pth")}
+        resumed = BestModelCallback(str(tmp_path / "second"))
+
+        resumed.load_state_dict(state)
+
+        assert resumed.best_model_path == ""
+
+    @pytest.mark.filterwarnings("ignore:The dirpath has changed")
     def test_weaker_ema_epoch_is_saved_in_another_output_dir(self, tmp_path: Path) -> None:
         """The first EMA epoch after a resume into another ``output_dir`` writes that directory's best EMA file."""
         first = BestModelCallback(str(tmp_path / "first"), monitor_ema="val/ema_mAP_50_95")

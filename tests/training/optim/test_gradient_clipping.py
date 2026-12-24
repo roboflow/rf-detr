@@ -502,3 +502,31 @@ def test_cosine_schedule_spans_the_optimizer_steps_that_run(
     base_rate = recorder.rates[0]
     expected = [base_rate * 0.5 * (1 + math.cos(math.pi * step / expected_steps)) for step in range(expected_steps)]
     assert recorder.rates == pytest.approx(expected)
+
+
+def test_step_drop_waits_for_the_epoch_when_max_steps_ends_the_fit(tmp_path: Path, mocker: MockerFixture) -> None:
+    """A keypoint fit cut short by ``max_steps`` still drops the rate at the ``lr_drop`` epoch.
+
+    10 batches accumulated by 4 make 3 optimizer steps an epoch, so ``lr_drop=1`` falls after step 3 of the 7 that run.
+    """
+    mc, tc = _configs(
+        tmp_path, True, grad_accum_steps=4, warmup_epochs=0, lr_scheduler="step", lr_scheduler_kwargs={"lr_drop": 1}
+    )
+    tc.epochs = 4
+    recorder = _RecordLearningRates()
+    _patch_tiny_training(mocker, _KeypointCriterion())
+
+    _fit(
+        mc,
+        tc,
+        False,
+        [recorder],
+        max_epochs=4,
+        max_steps=7,
+        limit_train_batches=10,
+        limit_val_batches=0,
+        enable_checkpointing=False,
+    )
+
+    base_rate = recorder.rates[0]
+    assert recorder.rates == pytest.approx([base_rate] * 3 + [base_rate * 0.1] * 4)

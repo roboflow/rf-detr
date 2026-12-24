@@ -582,7 +582,8 @@ class BestModelCallback(ModelCheckpoint):
         The parent restores ``best_model_score`` only when the checkpoint's ``dirpath`` is this callback's own. The best
         EMA score, the best raw regular score and the eligible-EMA flag follow it, so best-score tracking restarts as a
         whole in another output directory. ``_smoothed_regular`` is a running average of the metric, not a best score,
-        and is restored either way.
+        and is restored either way. The parent restores ``best_model_path`` in any directory, so it is cleared too:
+        fit end would otherwise copy the old directory's checkpoint into this one.
 
         Args:
             state_dict: Callback state dict as produced by :meth:`state_dict`.
@@ -604,6 +605,8 @@ class BestModelCallback(ModelCheckpoint):
             self._eligible_ema_seen = False
             self._best_raw_regular = 0.0
         super().load_state_dict(state)
+        if state.get("dirpath", self.dirpath) != self.dirpath:
+            self.best_model_path = ""
 
     def _save_checkpoint(self, trainer: Trainer, filepath: str) -> None:
         """Save stripped ``.pth`` format instead of a full ``.ckpt``.
