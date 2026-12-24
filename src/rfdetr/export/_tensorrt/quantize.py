@@ -1260,8 +1260,8 @@ def int8_source_graph(
         fp16_graph: The FP16 cast, called as ``fp16_graph(onnx_path, dynamic_batch=dynamic_batch)`` once calibration
             is done (the exporter passes :func:`~rfdetr.export._tensorrt.exporter.fp16_source_graph`). Passed in
             rather than imported so this module never imports the exporter, which imports it.
-        fuse: Whether to rewrite the quantized graph. The exporter turns it off for a TensorRT release that computes
-            the rewritten graph wrongly.
+        fuse: Whether to rewrite the quantized graph. The exporter turns it off for TensorRT releases before 11.4, some
+            of which compute the rewritten graph wrongly.
 
     Yields:
         Path to the quantized graph, valid only inside the ``with`` block.
@@ -1369,6 +1369,8 @@ def int8_source_graph(
     if fuse:
         rewritten = sum(fuse_kernels(model).values())
         logger.info(f"Rewrote {rewritten} part(s) of the INT8 graph to run in fewer TensorRT kernels")
+    else:
+        logger.info("Left out the INT8 graph rewrite that saves TensorRT kernels: it needs TensorRT 11.4 or newer")
     stem = os.path.basename(os.path.splitext(onnx_path)[0])
     handle, int8_path = tempfile.mkstemp(prefix=f"{stem}.int8-", suffix=".onnx", dir=os.path.dirname(onnx_path) or ".")
     os.close(handle)

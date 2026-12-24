@@ -609,7 +609,8 @@ class TestInt8BuildWiring:
     """How an INT8 request reaches the build: strongly typed parse, builder options, engine and description names."""
 
     @pytest.mark.parametrize(
-        ("version", "fuse"), [("10.16.1.11", False), ("11.3.0.99", False), ("11.4.0.106", True), ("12.0.0.1", True)]
+        ("version", "fuse"),
+        [("10.16.1.11", False), ("11", False), ("11.3.0.99", False), ("11.4.0.106", True), ("12.0.0.1", True)],
     )
     def test_builds_the_quantized_graph_strongly_typed(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, version: str, fuse: bool

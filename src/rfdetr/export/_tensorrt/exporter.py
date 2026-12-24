@@ -118,9 +118,9 @@ _STRONG_TYPING_MAJOR = 11
 _INT8_MIN_TENSORRT_MAJOR = 10
 
 #: The oldest TensorRT release the whole INT8 export was measured on. The detection placement was also measured on
-#: 10.16 and 11.3, but the norm smoothing, MLP bias correction and kernel-saving graph rewrite every export applies, and
-#: the segmentation and keypoint models, only on 11.4, so an INT8 build on any release before ``(11, 4)`` is warned
-#: about rather than refused.
+#: 10.16 and 11.3, but the norm smoothing and MLP bias correction every export applies, the graph rewrite
+#: (:data:`_INT8_FUSE_MIN_TENSORRT`), and the segmentation and keypoint models, only on 11.4, so an INT8 build on any
+#: release before ``(11, 4)`` is warned about rather than refused.
 _INT8_OLDEST_MEASURED_TENSORRT = (11, 4)
 
 #: The oldest TensorRT release that builds the rewritten INT8 graph (:mod:`rfdetr.export._tensorrt.fuse`); an older one
@@ -617,7 +617,7 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
 
     @staticmethod
     def _fuses_int8_graph() -> bool:
-        """Return whether the installed TensorRT computes the rewritten INT8 graph as the original one.
+        """Return whether the rewritten INT8 graph was checked on the installed TensorRT release or an older one.
 
         Returns:
             ``False`` for a release older than :data:`_INT8_FUSE_MIN_TENSORRT`, and when TensorRT is missing or reports
