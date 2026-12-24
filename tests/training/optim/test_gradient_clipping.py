@@ -34,6 +34,7 @@ return the loss unscaled; dividing it again scales every accumulated gradient by
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -443,3 +444,61 @@ class TestAutomaticOptimizationAccumulationScaling:
         trainer.fit(module, datamodule)
 
         assert capture.grad == pytest.approx(1.0)
+
+
+class _RecordLearningRates(Callback):
+    """Record the learning rate every optimizer step uses."""
+
+    def __init__(self) -> None:
+        """Start with no recorded rates."""
+        self.rates: list[float] = []
+
+    def on_before_optimizer_step(
+        self, trainer: Trainer, pl_module: RFDETRModelModule, optimizer: torch.optim.Optimizer
+    ) -> None:
+        """Store the rate of the first parameter group.
+
+        Examples:
+            >>> callback = _RecordLearningRates()
+            >>> callback.on_before_optimizer_step(MagicMock(), MagicMock(), MagicMock(param_groups=[{"lr": 0.5}]))
+            >>> callback.rates
+            [0.5]
+        """
+        self.rates.append(optimizer.param_groups[0]["lr"])
+
+
+@pytest.mark.parametrize(
+    "keypoints", [pytest.param(False, id="automatic-detection"), pytest.param(True, id="manual-keypoint")]
+)
+@pytest.mark.parametrize(("max_steps", "expected_steps"), [(-1, 12), (7, 7)])
+def test_cosine_schedule_spans_the_optimizer_steps_that_run(
+    tmp_path: Path, mocker: MockerFixture, keypoints: bool, max_steps: int, expected_steps: int
+) -> None:
+    """The cosine reaches its floor after the last optimizer step, counting the partial window that ends each epoch.
+
+    10 batches accumulated by 4 make 3 optimizer steps an epoch, so 4 epochs run 12 of them. Dividing the 40 batches of
+    the whole run by 4 plans only 10, and the rate then climbs again from step 10 on. ``max_steps`` already counts
+    optimizer steps.
+    """
+    mc, tc = _configs(tmp_path, keypoints, grad_accum_steps=4, warmup_epochs=0, lr_scheduler="cosine")
+    tc.epochs = 4
+    recorder = _RecordLearningRates()
+    _patch_tiny_training(mocker, _KeypointCriterion() if keypoints else _FakeCriterion())
+    trainer_kwargs: dict[str, Any] = {} if keypoints else {"accumulate_grad_batches": 4}
+
+    _fit(
+        mc,
+        tc,
+        False,
+        [recorder],
+        max_epochs=4,
+        max_steps=max_steps,
+        limit_train_batches=10,
+        limit_val_batches=0,
+        enable_checkpointing=False,
+        **trainer_kwargs,
+    )
+
+    base_rate = recorder.rates[0]
+    expected = [base_rate * 0.5 * (1 + math.cos(math.pi * step / expected_steps)) for step in range(expected_steps)]
+    assert recorder.rates == pytest.approx(expected)

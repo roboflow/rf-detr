@@ -95,6 +95,33 @@ def _refuse_narrow_stem_checkpoint(state_dict: dict[str, Any], num_channels: int
         )
 
 
+def _match_compiled_keys(state_dict: dict[str, Any], model_prefix: str, compiled: bool) -> None:
+    """Give the model's keys the layout of the live model: under ``_orig_mod.`` when it is compiled, else without it.
+
+    Args:
+        state_dict: State dict whose model keys are renamed in-place. Keys outside ``model_prefix`` and keys that
+            already have the live layout are left alone.
+        model_prefix: Prefix the model's keys carry in ``state_dict``, such as ``"model."``.
+        compiled: Whether the live model is wrapped by ``torch.compile``.
+
+    Examples:
+        >>> state = {"model._orig_mod.weight": 1, "n_averaged": 2}
+        >>> _match_compiled_keys(state, "model.", compiled=False)
+        >>> state
+        {'n_averaged': 2, 'model.weight': 1}
+        >>> _match_compiled_keys(state, "model.", compiled=True)
+        >>> state
+        {'n_averaged': 2, 'model._orig_mod.weight': 1}
+    """
+    live_prefix = f"{model_prefix}_orig_mod." if compiled else model_prefix
+    for key in list(state_dict):
+        if not key.startswith(model_prefix):
+            continue
+        live_key = live_prefix + key.removeprefix(model_prefix).removeprefix("_orig_mod.")
+        if live_key != key:
+            state_dict[live_key] = state_dict.pop(key)
+
+
 class _OptimStateMixin(LightningModule):
     """Optimizer-state methods of :class:`~rfdetr.training.module_model.RFDETRModelModule`."""
 
@@ -230,6 +257,34 @@ class _OptimStateMixin(LightningModule):
             and math.isfinite(num_training_batches)
             and batch_idx + 1 >= num_training_batches
         )
+
+    def _manual_optimizer_steps(self, microbatches: int) -> int:
+        """Return how many optimizer steps the manual-optimization (keypoint) path runs over the whole fit.
+
+        :meth:`_should_step_optimizer` closes a partial accumulation window at the end of every epoch, so the count is
+        rounded up once per epoch, not once for the run. ``Trainer.max_steps`` already counts optimizer steps.
+
+        Args:
+            microbatches: ``trainer.estimated_stepping_batches``, which must have been read first because it loads the
+                train dataloader. Used alone when the epoch length is unknown.
+
+        Returns:
+            The number of optimizer steps, at least 1.
+        """
+        accum_steps = max(1, int(self.train_config.grad_accum_steps))
+        batches_per_epoch = getattr(self.trainer, "num_training_batches", None)
+        max_epochs = getattr(self.trainer, "max_epochs", None)
+        if (
+            not isinstance(batches_per_epoch, (int, float))
+            or not math.isfinite(batches_per_epoch)
+            or not isinstance(max_epochs, int)
+            or max_epochs < 0
+        ):
+            return max(1, math.ceil(microbatches / accum_steps))
+        total_steps = math.ceil(batches_per_epoch / accum_steps) * max_epochs
+        if self.trainer.max_steps != -1:
+            total_steps = min(total_steps, self.trainer.max_steps)
+        return max(1, total_steps)
 
     def _log_learning_rates(self, optimizer: torch.optim.Optimizer | LightningOptimizer) -> None:
         """Log the learning-rate range used by an optimizer update.
@@ -492,17 +547,10 @@ class _OptimStateMixin(LightningModule):
         # in optimizer-step units rather than microbatches; otherwise warmup and cosine
         # decay finish ``grad_accum_steps``× too early. Detection / segmentation models
         # still rely on Lightning's automatic optimization, where PTL already accounts
-        # for ``accumulate_grad_batches`` inside ``estimated_stepping_batches`` and the
-        # division below is a no-op (``grad_accum_steps`` would be 1 in that path).
-        grad_accum_steps = max(1, int(tc.grad_accum_steps))
-        microbatches = int(self.trainer.estimated_stepping_batches)
-        # _should_step_optimizer steps the final partial window at epoch end, so the true
-        # number of optimizer steps is ceil(microbatches / grad_accum_steps).  Using floor
-        # would undercount when the epoch is not evenly divisible, causing warmup / cosine
-        # schedules to finish one step earlier than the last actual step fires.
-        total_steps = (
-            max(1, math.ceil(microbatches / grad_accum_steps)) if self._use_manual_optimization else microbatches
-        )
+        # for ``accumulate_grad_batches`` inside ``estimated_stepping_batches``.
+        total_steps = int(self.trainer.estimated_stepping_batches)
+        if self._use_manual_optimization:
+            total_steps = self._manual_optimizer_steps(total_steps)
         steps_per_epoch = max(1, total_steps // tc.epochs)
         warmup_steps = int(steps_per_epoch * tc.warmup_epochs)
 
@@ -601,37 +649,43 @@ class _OptimStateMixin(LightningModule):
         this hook instead (from the automatic-optimization closure and, on the manual path, from
         :meth:`_clip_manual_optimization_gradients`). PTL's AMP precision plugin refuses to clip gradients when the
         optimizer declares it handles unscaling internally (fused=True). When fused is active we are on BF16 (no
-        GradScaler) so ``clip_grad_norm_`` is correct. For the non-fused path (FP16 + GradScaler or FP32) we
-        delegate to :meth:`clip_gradients`, the un-overridden base implementation, which clips the gradients as they
-        are and does not unscale them. Under FP16 it must therefore only run after ``GradScaler.unscale_()``:
-        Lightning's own clipping on the automatic path, or :meth:`on_before_optimizer_step` on the manual path.
+        GradScaler) so clipping the gradients as they are, by norm or by value, is correct. For the non-fused path
+        (FP16 + GradScaler or FP32) we delegate to :meth:`clip_gradients`, the un-overridden base implementation, which
+        clips the gradients as they are and does not unscale them. Under FP16 it must therefore only run after
+        ``GradScaler.unscale_()``: Lightning's own clipping on the automatic path, or :meth:`on_before_optimizer_step`
+        on the manual path.
 
         Canonical clipped-parameter set: the non-fused path clips ``optimizer.param_groups`` (via the base
         ``clip_gradients``); the fused (non-EMA) branch below reads ``param_groups`` off the raw optimizer rather
         than ``self.parameters()``, so both paths agree on which parameters the norm covers. The fused+EMA branch
         delegates the norm to the fused kernel via ``set_max_grad_norm``, which tracks its own parameter set
         internally — that branch's canonical set is whatever the kernel was constructed with, not
-        ``self.parameters()`` or ``optimizer.param_groups``.
+        ``self.parameters()`` or ``optimizer.param_groups``. The kernel cannot clip by value, so value clipping turns
+        its norm limit off and runs on ``optimizer.param_groups`` like the fused (non-EMA) branch.
 
         Args:
             optimizer: The current optimizer.
-            gradient_clip_val: Maximum gradient norm.
-            gradient_clip_algorithm: Clipping algorithm; forwarded to :meth:`clip_gradients`
-                for the non-fused path.
+            gradient_clip_val: Maximum gradient norm, or maximum absolute gradient value when clipping by value.
+            gradient_clip_algorithm: ``"value"`` to clip each gradient element, ``"norm"`` or ``None`` to clip the
+                global norm.
         """
+        clips_by_value = gradient_clip_algorithm == "value"
+        raw_optimizer = getattr(optimizer, "optimizer", optimizer)
         if self._use_fused_adamw_ema:
-            raw_optimizer = getattr(optimizer, "optimizer", optimizer)
             set_max_grad_norm = getattr(raw_optimizer, "set_max_grad_norm", None)
             # The answer can change after the optimizer was built (an accumulation scheduler or a late hook rules
             # capture out); an optimizer that cannot clip for itself is clipped below.
             if callable(set_max_grad_norm):
-                set_max_grad_norm(gradient_clip_val)
-                return
+                set_max_grad_norm(None if clips_by_value else gradient_clip_val)
+                if not clips_by_value:
+                    return
         if self._use_fused_optimizer:
             if gradient_clip_val and gradient_clip_val > 0:
-                raw_optimizer = getattr(optimizer, "optimizer", optimizer)
                 fused_params = [param for group in raw_optimizer.param_groups for param in group["params"]]
-                torch.nn.utils.clip_grad_norm_(fused_params, gradient_clip_val)
+                if clips_by_value:
+                    torch.nn.utils.clip_grad_value_(fused_params, gradient_clip_val)
+                else:
+                    torch.nn.utils.clip_grad_norm_(fused_params, gradient_clip_val)
         else:
             # PTL's own type stub only declares Optimizer here, but LightningOptimizer dynamically
             # multiply-inherits from the wrapped optimizer's class, so it satisfies this at runtime too.
@@ -704,14 +758,18 @@ class _OptimStateMixin(LightningModule):
     def on_load_checkpoint(self, checkpoint: dict[str, Any]) -> None:
         """Auto-detect legacy formats and reconcile PE shapes at checkpoint load time.
 
-        PTL calls this hook before applying ``checkpoint["state_dict"]`` to the module.  Five normalisation steps are
+        PTL calls this hook before applying ``checkpoint["state_dict"]`` to the module.  Six normalisation steps are
         applied in order:
 
         1. **Raw legacy format** — a ``*.pth`` file loaded directly by
            ``Trainer`` (e.g. via ``ckpt_path=``).  Recognised by the presence of ``"model"`` without ``"state_dict"``.
            The state dict is rewritten in-place with the ``"model."`` prefix so PTL can apply it normally.
 
-        2. **Positional-embedding interpolation** — when the checkpoint was
+        2. **Compiled-model keys** — ``torch.compile`` nests every model key under ``_orig_mod.``. The live and EMA
+           weights take the layout of this module's model, so a run may resume with ``compile`` changed. Without it
+           no weight would match, and ``strict_loading`` being disabled would hide that.
+
+        3. **Positional-embedding interpolation** — when the checkpoint was
            saved at a different image resolution than the current model, the DINOv2 ``position_embeddings`` tensor shape
            will mismatch. :func:`~rfdetr.models.weights.interpolate_position_embeddings` is called to bicubic-resize the
            PE to ``model_config.positional_encoding_size`` before PTL applies the state dict.  Regression fix for
@@ -720,7 +778,7 @@ class _OptimStateMixin(LightningModule):
            resized is dropped, so they restart from fresh optimizer state; see
            :meth:`_reset_resized_pe_optimizer_state`.
 
-        3. **FP8 extra-state removal** — under Transformer Engine (``amp_dtype="fp8"``), the live module's
+        4. **FP8 extra-state removal** — under Transformer Engine (``amp_dtype="fp8"``), the live module's
            ``state_dict()`` carries ``_extra_state`` entries recording FP8 scaling history. Since ``strict_loading``
            is disabled on this module, ``load_state_dict()`` tolerates a missing or unexpected key afterward, but
            that does not stop it from calling ``set_extra_state()`` for any such key present in both the checkpoint
@@ -729,12 +787,12 @@ class _OptimStateMixin(LightningModule):
            ``checkpoint["state_dict"]`` here so the full-checkpoint resume path (``Trainer(ckpt_path=...)``) cannot
            abort on them, mirroring :meth:`~rfdetr.training.callbacks.ema.RFDETREMACallback._without_extra_state`.
 
-        4. **Converted format** — a file produced by
+        5. **Converted format** — a file produced by
            :func:`~rfdetr.training.checkpoint.convert_legacy_checkpoint` that already has ``"state_dict"`` but also
            carries ``"legacy_ema_state_dict"``.  The EMA weights are stashed on ``self._pending_legacy_ema_state`` for
            optional restoration by :class:`~rfdetr.training.callbacks.ema.RFDETREMACallback`.
 
-        5. **Optimizer fused eligibility** — built-in AdamW parameter groups are reset to the live runtime's fused
+        6. **Optimizer fused eligibility** — built-in AdamW parameter groups are reset to the live runtime's fused
            eligibility before PyTorch loads saved group options. A combined-route checkpoint records ``fused=True``;
            the destination's FP32 DDP route must keep ``fused=False``.
 
@@ -761,6 +819,22 @@ class _OptimStateMixin(LightningModule):
         if "model" in checkpoint and "state_dict" not in checkpoint:
             checkpoint["state_dict"] = {"model." + k: v for k, v in checkpoint["model"].items()}
 
+        # The live weights, the EMA callback's averaged module and the bare legacy EMA weights each nest the model
+        # under a prefix of their own. Lightning restores the callbacks after this hook, so both EMA forms still count.
+        ema_states = [
+            callback_state.get("average_model_state_dict")
+            for callback_state in (checkpoint.get("callbacks") or {}).values()
+            if isinstance(callback_state, dict)
+        ]
+        compiled = hasattr(self.model, "_orig_mod")
+        for state, model_prefix in (
+            (checkpoint.get("state_dict"), "model."),
+            *((ema_state, "module.model.") for ema_state in ema_states),
+            (checkpoint.get("legacy_ema_state_dict"), ""),
+        ):
+            if isinstance(state, dict):
+                _match_compiled_keys(state, model_prefix, compiled)
+
         # A 3-channel stem cannot load into a widened one; fail with the way out instead of a size mismatch.
         if "state_dict" in checkpoint:
             _refuse_narrow_stem_checkpoint(checkpoint["state_dict"], getattr(self.model_config, "num_channels", 3))
@@ -774,13 +848,7 @@ class _OptimStateMixin(LightningModule):
             saved_pe = {key: value for key, value in checkpoint["state_dict"].items() if key.endswith(_PE_KEY_SUFFIX)}
             # The EMA weights lie on the checkpoint's grid like the live ones. A grid with the same token count
             # (a transposed one) keeps their shape, so left alone they would load without an error.
-            ema_states = [
-                callback_state.get("average_model_state_dict")
-                for callback_state in (checkpoint.get("callbacks") or {}).values()
-                if isinstance(callback_state, dict)
-            ]
-            ema_states.append(checkpoint.get("legacy_ema_state_dict"))
-            for state in (checkpoint["state_dict"], *ema_states):
+            for state in (checkpoint["state_dict"], *ema_states, checkpoint.get("legacy_ema_state_dict")):
                 if isinstance(state, dict):
                     interpolate_position_embeddings(
                         state,

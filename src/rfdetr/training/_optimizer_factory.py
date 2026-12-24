@@ -105,15 +105,16 @@ def _instantiate_explicit_optimizer(
     """Instantiate an explicitly-selected optimizer from param groups and kwargs only.
 
     Explicit optimizers (dotted import paths and callables) receive the RF-DETR
-    parameter groups — which already carry per-group learning rates — plus the
-    user's ``optimizer_kwargs`` verbatim. RF-DETR injects no ``lr`` or
+    parameter groups, which already carry per-group learning rates. A dotted import
+    path also receives the user's ``optimizer_kwargs`` verbatim; a callable receives
+    none of them, so its arguments must be baked in. RF-DETR injects no ``lr`` or
     ``weight_decay`` of its own.
 
     Args:
         optimizer_class: Optimizer class or factory to instantiate.
         optimizer_name: Name used in error messages.
         param_dicts: RF-DETR parameter groups with layer-wise learning rates.
-        optimizer_kwargs: Keyword arguments forwarded verbatim to the constructor.
+        optimizer_kwargs: Keyword arguments forwarded verbatim to the constructor; empty for a callable.
 
     Returns:
         Instantiated optimizer.
@@ -235,15 +236,16 @@ def _instantiate_explicit_scheduler(
 ) -> LRScheduler | ReduceLROnPlateau:
     """Instantiate an explicitly-selected LR scheduler from the optimizer and kwargs only.
 
-    Explicit schedulers (dotted import paths and callables) receive the built optimizer plus the
-    user's ``lr_scheduler_kwargs`` verbatim. RF-DETR injects no ``total_steps`` / ``T_max`` of its
+    Explicit schedulers (dotted import paths and callables) receive the built optimizer. A dotted
+    import path also receives the user's ``lr_scheduler_kwargs`` verbatim; a callable receives none of
+    them, so its arguments must be baked in. RF-DETR injects no ``total_steps`` / ``T_max`` of its
     own — the managed ``"step"`` / ``"cosine"`` presets remain the runtime-aware option.
 
     Args:
         scheduler_factory: Scheduler class or factory to instantiate.
         scheduler_name: Name used in error messages.
         optimizer: The optimizer the scheduler drives.
-        scheduler_kwargs: Keyword arguments forwarded verbatim to the constructor.
+        scheduler_kwargs: Keyword arguments forwarded verbatim to the constructor; empty for a callable.
 
     Returns:
         Instantiated scheduler.
