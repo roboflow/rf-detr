@@ -229,11 +229,11 @@ def pack_coco_to_shards(
             rather than skipped: dropping training images silently is worse than failing on the file that is absent.
         ValueError: If *max_shard_bytes* is not positive, if the annotation file lists no images, if an image's
             ``file_name`` resolves outside *image_dir*, if an image has an extension the reader cannot decode, if
-            ``categories`` is not a list or holds a null entry, or if any annotation's ``image_id`` matches no image
-            — the shape an ``id``/``image_id`` type mismatch takes, which would otherwise pack a split that silently
-            drops or mislabels samples. Packing stops before writing anything to *output_dir* on any of these
-            failures, so a re-pack that fails partway through never leaves a previously-packed, valid split there in a
-            corrupted, half-overwritten state.
+            ``categories`` is not a list or holds a null entry, if a category of the ``train`` split has no usable
+            ``id`` and ``name``, or if any annotation's ``image_id`` matches no image — the shape an ``id``/``image_id``
+            type mismatch takes, which would otherwise pack a split that silently drops or mislabels samples. Packing
+            stops before publishing anything to *output_dir* on any of these failures, so a re-pack that fails partway
+            through never leaves a previously-packed, valid split there in a corrupted, half-overwritten state.
     """
     if max_shard_bytes <= 0:
         raise ValueError(f"max_shard_bytes must be > 0, got {max_shard_bytes}.")
@@ -376,6 +376,16 @@ def pack_coco_to_shards(
             seek_stride=SEEK_STRIDE,
             seek_offsets=tuple(tuple(anchors) for anchors in shard_seek_offsets),
         )
+        if split == "train":
+            # Training reads its class names from this index, so one that cannot give them never replaces a usable one.
+            # The other splits take their labels from the train index and may list an unused malformed category.
+            try:
+                index.class_names()
+            except (AttributeError, KeyError, OverflowError, TypeError, ValueError) as error:
+                raise ValueError(
+                    f"COCO annotation file {annotations_path} has a category without a usable id and name ({error!r}); "
+                    "correct it and re-pack the split."
+                ) from error
         index_bytes = json.dumps(index.to_json()).encode("utf-8")
 
         # Every shard packed successfully: publish shards and the index together. A previous pack's shards that

@@ -238,13 +238,13 @@ def _write_index(shard_dir: Path, shards: list[str]) -> None:
     (shard_dir / index_name("train")).write_text(json.dumps(payload), encoding="utf-8")
 
 
-@pytest.mark.parametrize("alias", ["./a.tar", "sub/../a.tar", "../shards/a.tar", "A.TAR"])
+@pytest.mark.parametrize("alias", ["./a.tar", "sub/../a.tar", "missing/../a.tar", "../shards/a.tar", "A.TAR"])
 def test_one_shard_listed_under_two_names_is_rejected(tmp_path: Path, alias: str) -> None:
     """Two entries that reach one file are refused, because a reader would yield its samples twice."""
     shard_dir = tmp_path / "shards"
     (shard_dir / "sub").mkdir(parents=True)
     (shard_dir / "a.tar").write_bytes(b"shard")
-    if not (shard_dir / alias).exists():
+    if alias == "A.TAR" and not (shard_dir / alias).exists():
         # Where file names are case-sensitive, A.TAR reaches the same file only through a second hard link.
         os.link(shard_dir / "a.tar", shard_dir / alias)
     _write_index(shard_dir, ["a.tar", alias])

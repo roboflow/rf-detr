@@ -626,15 +626,24 @@ class TestPackCocoToShardsFailures:
         assert "re-pack" in log
 
     @pytest.mark.parametrize(
-        "categories",
+        ("categories", "policy", "message"),
         [
-            pytest.param([*_CATEGORIES, None], id="null-category"),
-            pytest.param(None, id="null-categories"),
-            pytest.param({"3": "cat"}, id="mapping"),
+            pytest.param([*_CATEGORIES, None], "remap", "list without null entries", id="null-category"),
+            pytest.param(None, "remap", "list without null entries", id="null-categories"),
+            pytest.param({"3": "cat"}, "remap", "list without null entries", id="mapping"),
+            pytest.param([{}], "remap", "without a usable id and name", id="empty-category"),
+            # The raw policy derives no label mapping, so only reading the names finds the missing id.
+            pytest.param([{}], "raw", "without a usable id and name", id="empty-category-raw-ids"),
+            pytest.param([{"id": 3}], "remap", "without a usable id and name", id="category-without-name"),
+            pytest.param([3, 9], "remap", "without a usable id and name", id="bare-ids"),
+            # json writes this as Infinity, which reads back as a float no integer can hold.
+            pytest.param(
+                [{"id": float("inf"), "name": "cat"}], "remap", "without a usable id and name", id="infinite-id"
+            ),
         ],
     )
     def test_repack_with_categories_the_reader_refuses_keeps_the_previous_pack(
-        self, tmp_path: Path, categories: Any
+        self, tmp_path: Path, categories: Any, policy: Any, message: str
     ) -> None:
         """Categories no reader would accept fail the pack, which leaves the published one byte for byte in place."""
         image_dir, annotations = _build_coco_split(tmp_path, count=2)
@@ -645,8 +654,8 @@ class TestPackCocoToShardsFailures:
         payload["categories"] = categories
         annotations.write_text(json.dumps(payload), encoding="utf-8")
 
-        with pytest.raises(ValueError, match=f"{annotations.name} categories must be a list without null entries"):
-            pack_coco_to_shards(image_dir, annotations, shard_dir)
+        with pytest.raises(ValueError, match=f"{annotations.name}.*{message}"):
+            pack_coco_to_shards(image_dir, annotations, shard_dir, category_ids=policy)
 
         assert {path.name: path.read_bytes() for path in shard_dir.iterdir()} == before
 
@@ -1485,6 +1494,21 @@ class TestBuildWebdatasetLoader:
         preview = list(build(copy(dataset)))
 
         assert list(build(dataset)) == preview
+
+    @pytest.mark.parametrize("num_workers", [0, 1])
+    def test_reading_a_copy_of_a_loader_dataset_leaves_that_loader_at_its_epoch(
+        self, tmp_path: Path, num_workers: int
+    ) -> None:
+        """Reading a copy of the dataset a live loader streams leaves that loader at its first epoch."""
+        dataset = WebDatasetDetection(_pack(tmp_path, count=40), "train", None, shard_shuffle=100, seed=42)
+        build = partial(
+            build_webdataset_loader, batch_size=2, collate_fn=_id_collate, num_workers=num_workers, world_size=1
+        )
+        live_loader = build(dataset)
+
+        preview = list(build(copy(live_loader.dataset)))
+
+        assert list(live_loader) == preview
 
     @pytest.mark.parametrize(
         ("first_fixed_epoch", "plan", "samples"),

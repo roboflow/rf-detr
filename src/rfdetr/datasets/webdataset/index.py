@@ -574,8 +574,10 @@ def read_shard_index(shard_dir: str | Path, split: str) -> ShardIndex:
     names_by_file: dict[tuple[int, int], str] = {}
     for name in index.shards:
         # A shard that cannot be reached is reported where it is opened; callers that need only labels never open one.
-        with contextlib.suppress(OSError):
-            first_name = names_by_file.setdefault(_file_identity(path.parent / name), name)
+        # Resolved as resolve_within does for the reader, which drops a missing folder before "..". Before Python 3.13
+        # resolving a link that points to itself raises RuntimeError.
+        with contextlib.suppress(OSError, RuntimeError):
+            first_name = names_by_file.setdefault(_file_identity((path.parent / name).resolve()), name)
             if first_name != name:
                 raise ValueError(
                     f"Shard index {path} lists one file as both {first_name} and {name}, so a reader would yield its "

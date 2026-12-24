@@ -291,8 +291,17 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
         self._world_size = world_size
 
     def __getstate__(self) -> dict[str, Any]:
-        """Leave the loader generators out of a copy() or pickle, so reading a copy does not advance this dataset."""
-        return {**self.__dict__, "_loader_generators": {}}
+        """Return the state of a copy() or pickle, which continues the epochs read so far on a count of its own.
+
+        Neither the link to the dataset a loader was built on nor the loader generators go along, so reading the copy
+        advances no other dataset.
+        """
+        return {
+            **self.__dict__,
+            "_copied_from": None,
+            "_epochs_started": self._source._epochs_started,
+            "_loader_generators": {},
+        }
 
     @property
     def _source(self) -> WebDatasetDetection:
@@ -623,7 +632,9 @@ def build_webdataset_loader(
         A ``DataLoader`` over its own copy of *dataset*, so building another loader on *dataset* leaves this one's
         length, rank and samples unchanged. *dataset* itself records the plan of the latest loader. Building on the
         ``dataset`` of a loader returned here is building on *dataset*. A loader rebuilt for the same rank and world
-        size continues the shuffled epochs already streamed, so every rank must stream the same number of them.
+        size continues the shuffled epochs already streamed, so every rank must stream the same number of them. With
+        *persistent_workers* the ranks must also rebuild after the same epoch: those workers count epochs themselves,
+        so a loader rebuilt on one rank alone cannot continue from them.
 
     Raises:
         ValueError: If ``rank`` is outside ``[0, world_size)``, *dataset* already backs a loader of the other mode
