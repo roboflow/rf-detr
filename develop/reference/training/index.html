@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-22T21:40:21">
+  <meta property="article:modified_time" content="2026-12-24T12:47:58">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-22T21:40:21",
+    "dateModified": "2026-12-24T12:47:58",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3511,6 +3511,56 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
         
           <li class="md-nav__item">
+  <a href="#rfdetr.training.module_data.RFDETRDataModule.transfer_batch_to_device" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;transfer_batch_to_device
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label=" transfer_batch_to_device">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#rfdetr.training.module_data.RFDETRDataModule.transfer_batch_to_device(batch)" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;batch
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#rfdetr.training.module_data.RFDETRDataModule.transfer_batch_to_device(device)" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;device
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#rfdetr.training.module_data.RFDETRDataModule.transfer_batch_to_device(dataloader_idx)" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;dataloader_idx
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#rfdetr.training.module_data.RFDETRDataModule.train_dataloader" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5552,6 +5602,56 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
         
           <li class="md-nav__item">
+  <a href="#rfdetr.training.module_data.RFDETRDataModule.transfer_batch_to_device" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;transfer_batch_to_device
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label=" transfer_batch_to_device">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#rfdetr.training.module_data.RFDETRDataModule.transfer_batch_to_device(batch)" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;batch
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#rfdetr.training.module_data.RFDETRDataModule.transfer_batch_to_device(device)" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;device
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#rfdetr.training.module_data.RFDETRDataModule.transfer_batch_to_device(dataloader_idx)" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-parameter"></code>&nbsp;dataloader_idx
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#rfdetr.training.module_data.RFDETRDataModule.train_dataloader" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -7566,7 +7666,37 @@ other names can be loaded from <code>pytorch-optimizer</code>.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>PTL optimizer config dict with optimizer and step-interval scheduler.</p>
+                <p>PTL optimizer config dict with the optimizer and the learning-rate scheduler. The managed <code>"step"</code> and</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="pytorch_lightning.utilities.types.OptimizerLRSchedulerConfig">OptimizerLRSchedulerConfig</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p><code>"cosine"</code> schedulers step every optimizer step, another scheduler steps at <code>lr_scheduler_interval</code>,</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="pytorch_lightning.utilities.types.OptimizerLRSchedulerConfig">OptimizerLRSchedulerConfig</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>and <code>ReduceLROnPlateau</code> steps every epoch on <code>lr_scheduler_monitor</code>, which must be logged every</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="pytorch_lightning.utilities.types.OptimizerLRSchedulerConfig">OptimizerLRSchedulerConfig</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>epoch (keypoint models step it only after validated epochs).</p>
               </div>
             </td>
           </tr>
@@ -7594,9 +7724,11 @@ other names can be loaded from <code>pytorch-optimizer</code>.</p>
 applied in order:</p>
 <ol>
 <li>
-<p><strong>Raw legacy format</strong> — a <code>*.pth</code> file loaded directly by
-   <code>Trainer</code> (e.g. via <code>ckpt_path=</code>).  Recognised by the presence of <code>"model"</code> without <code>"state_dict"</code>.
-   The state dict is rewritten in-place with the <code>"model."</code> prefix so PTL can apply it normally.</p>
+<p><strong>Raw legacy format</strong> — a checkpoint dict with <code>"model"</code> and no <code>"state_dict"</code>.  The state dict is
+   rewritten in-place with the <code>"model."</code> prefix so PTL can apply it normally.  This does not make a
+   pre-Lightning <code>*.pth</code> file resumable: with <code>ckpt_path=</code>, Lightning raises <code>KeyError</code> before this hook
+   on a file without <code>"pytorch-lightning_version"</code>, and <code>fit</code> also needs <code>"optimizer_states"</code> and
+   <code>"lr_schedulers"</code>.  Pass such a file as <code>pretrain_weights</code> instead.</p>
 </li>
 <li>
 <p><strong>Positional-embedding interpolation</strong> — when the checkpoint was
@@ -8068,6 +8200,117 @@ without reimplementing :meth:<code>train_dataloader</code>:</p>
         )
 </code></pre></div>
 </details>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="rfdetr.training.module_data.RFDETRDataModule.transfer_batch_to_device" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code>            <code class="highlight language-python"><span class="n">transfer_batch_to_device</span><span class="p">(</span><span class="n">batch</span><span class="p">,</span> <span class="n">device</span><span class="p">,</span> <span class="n">dataloader_idx</span><span class="p">)</span></code>
+
+<a href="#rfdetr.training.module_data.RFDETRDataModule.transfer_batch_to_device" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Move a <code>(NestedTensor, targets)</code> batch to <em>device</em>.</p>
+<p>PTL's default iterates tuple elements and calls <code>.to(device)</code>; that works for plain tensors but
+<code>NestedTensor</code> must be moved explicitly. With <code>TrainConfig.uint8_transfer=True</code> this hook also converts
+uint8 images to float32, normalizes them and refills the padding with zeros (on the Kornia path it only scales
+them to <code>[0, 1]</code>, and :meth:<code>on_after_batch_transfer</code> normalizes), so a subclass that overrides it must call
+<code>super()</code>.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+<h4 id="rfdetr.training.module_data.RFDETRDataModule.transfer_batch_to_device(batch)" class="doc doc-heading doc-heading-parameter">                  <code>batch</code>
+<a href="#rfdetr.training.module_data.RFDETRDataModule.transfer_batch_to_device(batch)" class="headerlink" title="Permanent link">&para;</a></h4>            </td>
+            <td>
+                  <code><span title="tuple">tuple</span>[<span title="typing.Any">Any</span>, <span title="typing.Any">Any</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Tuple of <code>NestedTensor</code> samples and targets that are either a collated <code>PackedTargets</code> object
+or an unpacked tuple of target dicts. Packed targets are materialized to a plain list of dicts after
+transfer.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+<h4 id="rfdetr.training.module_data.RFDETRDataModule.transfer_batch_to_device(device)" class="doc doc-heading doc-heading-parameter">                  <code>device</code>
+<a href="#rfdetr.training.module_data.RFDETRDataModule.transfer_batch_to_device(device)" class="headerlink" title="Permanent link">&para;</a></h4>            </td>
+            <td>
+                  <code><span title="torch.device">device</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Target device.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+<h4 id="rfdetr.training.module_data.RFDETRDataModule.transfer_batch_to_device(dataloader_idx)" class="doc doc-heading doc-heading-parameter">                  <code>dataloader_idx</code>
+<a href="#rfdetr.training.module_data.RFDETRDataModule.transfer_batch_to_device(dataloader_idx)" class="headerlink" title="Permanent link">&para;</a></h4>            </td>
+            <td>
+                  <code><span title="int">int</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Index of the dataloader providing this batch.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="tuple">tuple</span>[<span title="typing.Any">Any</span>, <span title="typing.Any">Any</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Batch with all tensors on <code>device</code>.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
 
     </div>
 
@@ -10622,7 +10865,7 @@ rank-zero warning is emitted, mirroring how <code>ProgressBar.get_metrics</code>
 <p class="admonition-title">CLI requires the <code>train</code> and <code>cli</code> extras</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"rfdetr[train,cli]"</span>
 </span></code></pre></div>
-<p>The <code>rfdetr</code> console script and its <code>--config</code> / <code>--print_config</code> flags are provided by <code>jsonargparse</code>, which is included in the <code>cli</code> extra.</p>
+<p><code>rfdetr</code> itself installs the <code>rfdetr</code> console script. Its subcommands and <code>--config</code> / <code>--print_config</code> flags need <code>jsonargparse</code>, which the <code>cli</code> extra includes; without it, <code>rfdetr --help</code> still prints the usage line and the install command.</p>
 </div>
 <p><code>RFDETRCli</code> is the command-line entry point for RF-DETR. It wraps <code>RFDETRModelModule</code> and <code>RFDETRDataModule</code> under a single <code>rfdetr</code> command and uses the PyTorch Lightning CLI to generate four subcommands.</p>
 <p>The wheel omits the repository's <code>configs/</code> directory. Run these commands from the repository root or download <code>configs/rfdetr_small.yaml</code> first and adjust the <code>--config</code> path.</p>
@@ -10812,7 +11055,7 @@ As in <code>LightningCLI</code>, callbacks in <em>kwargs</em> take the place of 
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 21:40:21 UTC">2026-12-22 21:40:21</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 24, 2026 12:47:58 UTC">2026-12-24 12:47:58</span>
   </span>
 
     
