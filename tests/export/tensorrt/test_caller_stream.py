@@ -148,6 +148,28 @@ class TestCallerStream:
 
         assert outputs["pred_boxes"].cpu().equal(expected)
 
+    @pytest.mark.parametrize("engine", ["static"], indirect=True)
+    @pytest.mark.parametrize("own_stream", [True, False])
+    def test_queued_run_keeps_the_input_address_it_was_given(self, runtime: ExportRuntime, own_stream: bool) -> None:
+        """A run that has not started yet still reads its own input after a later call gave the context another one.
+
+        A long kernel holds the first run back, so the second call, on its own stream or on the same one, changes the
+        context's input address while the first run is only queued.
+        """
+        first, second = _image(1.0), _image(2.0)
+        expected = [runtime.run(image)["pred_boxes"].cpu() for image in (first, second)]
+        caller = torch.cuda.current_stream()
+        torch.cuda._sleep(_LONG_KERNEL)
+
+        outputs = [runtime.run(first)["pred_boxes"]]
+        still_queued = not caller.query()
+        with torch.cuda.stream(torch.cuda.Stream() if own_stream else caller):
+            outputs.append(runtime.run(second)["pred_boxes"])
+        torch.cuda.synchronize()
+
+        assert still_queued
+        assert [boxes.cpu().equal(wanted) for boxes, wanted in zip(outputs, expected)] == [True, True]
+
     def test_input_of_another_stream_outlives_the_run(self, runtime: ExportRuntime) -> None:
         """An input allocated on a second stream keeps its memory until the queued run has read it.
 
