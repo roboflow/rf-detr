@@ -6,8 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Added migration guides for YOLOv8, YOLO11, YOLO26 and RT-DETR. Each guide compares licensing, charts COCO accuracy against latency and shows how to switch to RF-DETR in Python. ([#1919](https://github.com/roboflow/rf-detr/pull/1919))
+
 ### Fixed
 
+- Training keeps epoch-based learning-rate changes at the configured epoch when `max_steps` caps the fit. Capped keypoint resumes with no epoch limit restore the data loader cursor, and managed schedules distinguish skipped training from an unbounded run.
+- Repeated training uses the active dataset's class IDs and inferred keypoint slots while preserving explicit model overrides. Inference and pretraining also load older compiled EMA checkpoints.
 - YOLO dataset loading skips image files with dot-prefixed names, including macOS AppleDouble sidecars such as `._image.jpg`. Images in hidden directories still load when their own names do not start with a dot. ([#1936](https://github.com/roboflow/rf-detr/pull/1936))
 - Prediction manifests resolve relative globs in directories containing glob characters and report missing literal entries at the intended path.
 - `val/F1`, `val/precision` and `val/recall` ignore detections on COCO crowd regions (`iscrowd=1`) as pycocotools and `val/mAP` do. The F1 sweep compared a detection with a crowd region by IoU, so a detection fully inside a large region still counted as a false positive; it now uses the share of the detection inside the region, for boxes and masks. Only COCO data with crowd labels gets different numbers, and F1 on it is not directly comparable before and after.

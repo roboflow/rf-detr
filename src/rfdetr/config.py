@@ -12,13 +12,14 @@ import warnings
 from collections.abc import Callable, Mapping
 from enum import Enum
 from pathlib import Path
-from typing import Any, ClassVar, Dict, Literal, Optional, TypeAlias
+from typing import Any, ClassVar, Dict, Literal, Optional, Self, TypeAlias
 
 import torch
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    PrivateAttr,
     TypeAdapter,
     ValidationError,
     ValidationInfo,
@@ -497,6 +498,51 @@ class ModelConfig(BaseConfig):
             "without inspecting ``pretrain_weights``."
         ),
     )
+
+    #: Whether ``num_classes`` holds a count read from a training dataset rather than one the caller assigned.
+    _num_classes_from_dataset: bool = PrivateAttr(default=False)
+    _keypoint_schema_from_dataset: bool = PrivateAttr(default=False)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        """Assign a field and record a caller's explicit label-space override."""
+        super().__setattr__(name, value)
+        if name == "num_classes":
+            self._num_classes_from_dataset = False
+        elif name == "num_keypoints_per_class":
+            self._keypoint_schema_from_dataset = False
+
+    def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> Self:
+        """Copy the config and treat label-space updates as explicit overrides.
+
+        Args:
+            update: Field values to change in the copy, which are not validated.
+            deep: Whether to copy the field values too.
+
+        Returns:
+            The new config.
+
+        Examples:
+            >>> config = ModelConfig.model_construct(num_classes=2)
+            >>> config.model_copy(update={"num_classes": 7}).num_classes
+            7
+        """
+        copied = super().model_copy(update=update, deep=deep)
+        if update:
+            if "num_classes" in update:
+                copied._num_classes_from_dataset = False
+            if "num_keypoints_per_class" in update:
+                copied._keypoint_schema_from_dataset = False
+        return copied
+
+    def _set_num_classes_from_dataset(self, num_classes: int) -> None:
+        """Assign the class count of a training dataset, which the next dataset may replace."""
+        self.num_classes = num_classes
+        self._num_classes_from_dataset = True
+
+    def _set_keypoint_schema_from_dataset(self, schema: list[int]) -> None:
+        """Assign the current dataset's keypoint slots so the next dataset may replace them."""
+        self.num_keypoints_per_class = schema
+        self._keypoint_schema_from_dataset = True
 
     @field_validator("patch_size", "num_windows", "positional_encoding_size", mode="before")
     @classmethod

@@ -105,7 +105,7 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
     size: str | None = None
     _model_config_class: type[ModelConfig] = ModelConfig
     _train_config_class: type[TrainConfig] = TrainConfig
-    #: Per-instance memo for :meth:`_memoized_coco_categories`, created on first use like ``_keypoint_schema_cache``.
+    #: Memo for :meth:`_memoized_coco_categories`, emptied by every :meth:`train` like ``_keypoint_schema_cache``.
     _coco_categories_cache: dict[str, list[dict[str, Any]]]
 
     def __init__(self, *, trust_checkpoint: bool = False, **kwargs: Any) -> None:
@@ -390,6 +390,11 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
                 stacklevel=3,
             )
 
+        # The dataset at a path may have been replaced since the last run, so what was read from it is shared within
+        # one run only.
+        self._coco_categories_cache = {}
+        self._keypoint_schema_cache = {}
+
         # Absorb the special train/evaluate kwargs (device, resolution, deprecated knobs),
         # build the TrainConfig, and resolve any auto batch size.  Shared with evaluate()
         # so both accept exactly the same keyword arguments.
@@ -485,7 +490,7 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
         dataset_dir = getattr(config, "dataset_dir", None)
         if dataset_dir:
             self._align_keypoint_schema_from_dataset(config)
-            self._align_num_classes_from_dataset(dataset_dir)
+            self._align_num_classes_from_dataset(dataset_dir, config.dataset_file)
 
         # Record the run's configuration before anything expensive starts, so a run interrupted while the model is
         # built, while dataset grids render, or during training itself still leaves one behind (#1493). Rewritten
@@ -493,10 +498,10 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
         # the last thing that mutates them, and neither module construction nor build_trainer touches them.
         #
         # The dataset's class names are not known until the datamodule builds a dataset inside fit(), so read the
-        # label space straight off disk instead: the COCO/YOLO readers first, then the train shard index of a
-        # packed dataset_file="webdataset" directory. Best-effort on the same exception tuple as the num_classes
-        # alignment above: a layout none of these understand records class_names: null until the post-fit write
-        # fills it in, rather than blocking training.
+        # label space straight off disk instead: from the train shard index when dataset_file="webdataset" trains from
+        # packed shards, else from the COCO/YOLO readers. Best-effort on the same exception tuple as the num_classes
+        # alignment above: a layout none of these understand records class_names: null until the post-fit write fills
+        # it in, rather than blocking training.
         #
         # Guarded on the launcher's environment rather than is_main_process(), which reports rank 0 in every
         # process until trainer.fit() initializes torch.distributed; several ranks would otherwise write this one
@@ -514,13 +519,13 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
         ):
             from rfdetr.training.module_data import _check_class_names_match_dataset
 
-            if not hasattr(self, "_coco_categories_cache"):
-                self._coco_categories_cache = {}
             try:
                 dataset_class_names, labels_remapped = RFDETR._dataset_label_space_on_disk(
                     dataset_dir,
                     config.dataset_file,
-                    coco_categories=RFDETR._memoized_coco_categories(self._coco_categories_cache, dataset_dir),
+                    coco_categories=RFDETR._memoized_coco_categories(
+                        self._coco_categories_cache, dataset_dir, config.dataset_file
+                    ),
                 )
             except (FileNotFoundError, ValueError, KeyError, OSError) as exc:
                 # Best-effort, like the read below: an unreadable layout fails with a better message inside fit().
@@ -535,18 +540,20 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
             # Keypoint mode stays null: the readers below return the detection basis (e.g. ['person']), but the
             # slot layout — a background-first schema such as [0, 17] pads a leading '' — is only known post-fit.
             if pre_fit_class_names is None and dataset_dir and not self.model_config.use_grouppose_keypoints:
-                if not hasattr(self, "_coco_categories_cache"):
-                    self._coco_categories_cache = {}
-                try:
-                    # Reuses the parse the num_classes alignment above just did, when the layout is COCO.
-                    pre_fit_class_names = RFDETR._load_classes(
-                        dataset_dir,
-                        coco_categories=RFDETR._memoized_coco_categories(self._coco_categories_cache, dataset_dir),
-                    )
-                except (FileNotFoundError, ValueError, KeyError, OSError) as exc:
-                    logger.debug("Could not read class names from dataset '%s': %s", dataset_dir, exc)
-                    pre_fit_class_names = None
-                if pre_fit_class_names is None and (Path(dataset_dir) / index_name("train")).exists():
+                if config.dataset_file != "webdataset":
+                    try:
+                        # Reuses the parse the num_classes alignment above just did, when the layout is COCO.
+                        pre_fit_class_names = RFDETR._load_classes(
+                            dataset_dir,
+                            dataset_file=config.dataset_file,
+                            coco_categories=RFDETR._memoized_coco_categories(
+                                self._coco_categories_cache, dataset_dir, config.dataset_file
+                            ),
+                        )
+                    except (FileNotFoundError, ValueError, KeyError, OSError) as exc:
+                        logger.debug("Could not read class names from dataset '%s': %s", dataset_dir, exc)
+                        pre_fit_class_names = None
+                elif (Path(dataset_dir) / index_name("train")).exists():
                     # A packed directory has no raw annotation file for _load_classes; its train shard index
                     # carries the categories under the same "remap"/"raw" convention the num_classes alignment
                     # above read. The tuple is wider than _detect_num_classes_for_training's own

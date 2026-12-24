@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 import torch
 from pydantic import TypeAdapter
+from torch.nn.modules.utils import consume_prefix_in_state_dict_if_present
 
 from rfdetr.config import _SIZE_ADAPTER, _coerce_legacy_resolution
 from rfdetr.platform import _PLUS_EXPORTS
@@ -436,15 +437,12 @@ def load_from_checkpoint(
     # User-supplied ``kwargs`` take precedence and are applied in the ``update`` call below.
     _ckpt_weights: dict[str, Any] = ckpt.get("model") or {}
     if not _ckpt_weights and "state_dict" in ckpt:
-        _pfx = "model."
-        _ckpt_weights = {}
-        for k, v in ckpt["state_dict"].items():
-            if k.startswith(_pfx):
-                key = k[len(_pfx) :]
-                # Strip optional torch.compile() wrapper prefix
-                if key.startswith("_orig_mod."):
-                    key = key[len("_orig_mod.") :]
-                _ckpt_weights[key] = v
+        prefix = "model."
+        _ckpt_weights = {
+            key.removeprefix(prefix): value for key, value in ckpt["state_dict"].items() if key.startswith(prefix)
+        }
+    # Older standalone EMA checkpoints can keep the compile wrapper in the top-level model mapping too.
+    consume_prefix_in_state_dict_if_present(_ckpt_weights, "_orig_mod.")
     if _ckpt_weights:
         # num_keypoints_per_class — inferred from _kp_active_mask (shape [num_classes, max_kp]).
         # Reflects what the model actually learned; saved model_config may carry the COCO default
