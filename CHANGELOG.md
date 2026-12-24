@@ -14,6 +14,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `predict()` on CUDA no longer stalls while it pins images for the GPU when other programs keep the CPU busy. It copied each image into pinned memory with PyTorch's thread pool and waited for every thread; one thread now makes the copy. ([#1024](https://github.com/roboflow/rf-detr/issues/1024))
 - `predict()` with a keypoint or segmentation model on CUDA waits for the GPU fewer times, so each call takes less time. Keypoints are decoded without waiting. Up to 8 masks per image, those of the best-scoring rows, are resized before the CPU knows which rows pass the threshold. The results are the same. ([#1024](https://github.com/roboflow/rf-detr/issues/1024))
 
+### Fixed
+
+- `val/F1`, `val/precision` and `val/recall` ignore detections on COCO crowd regions (`iscrowd=1`) as pycocotools and `val/mAP` do. The F1 sweep compared a detection with a crowd region by IoU, so a detection fully inside a large region still counted as a false positive; it now uses the share of the detection inside the region, for boxes and masks. Only COCO data with crowd labels gets different numbers, and F1 on it is not directly comparable before and after.
+
 ## [1.14.0] — 2026-12-23
 
 ### Added
