@@ -106,7 +106,8 @@ class BestModelCallback(ModelCheckpoint):
     disables the regular track and the EMA track becomes the only one that updates.
 
     ``state_dict()`` and ``load_state_dict()`` are overridden to persist ``_best_ema`` in the Lightning callback state,
-    ensuring that ``trainer.fit(ckpt_path=...)`` resumes EMA high-water-mark tracking from the correct value.
+    ensuring that ``trainer.fit(ckpt_path=...)`` resumes EMA high-water-mark tracking from the correct value. Like
+    ``best_model_score``, it restarts when ``output_dir`` is not the directory the checkpoint was written for.
 
     Args:
         output_dir: Directory where checkpoint files are written.
@@ -267,7 +268,7 @@ class BestModelCallback(ModelCheckpoint):
                     continue
                 for key in average_state:
                     if key.startswith("module.model."):
-                        model_key = key.removeprefix("module.model.")
+                        model_key = key.removeprefix("module.model.").removeprefix("_orig_mod.")
                         if model_key in model_state_dict:
                             average_state[key] = model_state_dict[model_key]
         payload: dict[str, object] = {
@@ -578,6 +579,12 @@ class BestModelCallback(ModelCheckpoint):
         value is non-finite. ``"_eligible_ema_seen"`` is popped too; a checkpoint without it counts an eligible EMA
         epoch as seen when its restored ``_best_ema`` is positive.
 
+        The parent restores ``best_model_score`` only when the checkpoint's ``dirpath`` is this callback's own. The best
+        EMA score, the best raw regular score and the eligible-EMA flag follow it, so best-score tracking restarts as a
+        whole in another output directory. ``_smoothed_regular`` is a running average of the metric, not a best score,
+        and is restored either way. The parent restores ``best_model_path`` in any directory, so it is cleared too:
+        fit end would otherwise copy the old directory's checkpoint into this one.
+
         Args:
             state_dict: Callback state dict as produced by :meth:`state_dict`.
         """
@@ -593,7 +600,13 @@ class BestModelCallback(ModelCheckpoint):
         self._best_raw_regular = float(state.pop("_best_raw_regular", 0.0))
         if not math.isfinite(self._best_raw_regular):
             self._best_raw_regular = 0.0
+        if state.get("dirpath", self.dirpath) != self.dirpath:
+            self._best_ema = 0.0
+            self._eligible_ema_seen = False
+            self._best_raw_regular = 0.0
         super().load_state_dict(state)
+        if state.get("dirpath", self.dirpath) != self.dirpath:
+            self.best_model_path = ""
 
     def _save_checkpoint(self, trainer: Trainer, filepath: str) -> None:
         """Save stripped ``.pth`` format instead of a full ``.ckpt``.
@@ -897,11 +910,11 @@ class BestModelCallback(ModelCheckpoint):
             # Record the winning source in the payload so anyone reloading
             # checkpoint_best_total.pth can tell EMA from regular weights.
             # Callback state may include trusted objects written by the training workflow.
-            _write_stripped_checkpoint(
-                total_path,
-                _safe_torch_load(total_path, trust=True),
-                {"best_total_source": "ema" if chose_ema else "regular"},
-            )
+            checkpoint = _safe_torch_load(total_path, trust=True)
+            # A resumed run may keep a best EMA file of an earlier version, which left compiled weights under _orig_mod.
+            for key in [key for key in checkpoint["model"] if key.startswith("_orig_mod.")]:
+                checkpoint["model"][key.removeprefix("_orig_mod.")] = checkpoint["model"].pop(key)
+            _write_stripped_checkpoint(total_path, checkpoint, {"best_total_source": "ema" if chose_ema else "regular"})
             promoted = True
             logger.info(
                 "Best total checkpoint saved from %s (regular=%.4f, ema=%.4f)",

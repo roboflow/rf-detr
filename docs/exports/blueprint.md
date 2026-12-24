@@ -123,6 +123,8 @@ class MyFormatConfig(ExportConfig):
 
 Keep it `frozen=True, slots=True` like the others: a configuration is a value, and nothing downstream should mutate it.
 
+A setting that users pass to `RFDETR.export()` under a new keyword, such as `myformat_precision` below, also needs that keyword in `src/rfdetr/detr/_export.py`: add `myformat_precision: str | None = None` to the signature of `export()`, pass `myformat_precision=myformat_precision` to its `exporter_class.build_config(...)` call, and document it in the docstring. `export()` takes no `**kwargs`, so without the signature entry the call raises `TypeError`.
+
 ### 2. Write the exporter class
 
 Subclass `Exporter[MyFormatConfig]`, declare your capabilities as class attributes, and implement `_convert`.
@@ -189,7 +191,7 @@ Check each setting there, not where `_convert` first reads it: `_convert` runs o
 Four rules for `_convert`:
 
 - **Import the heavy dependency inside a method, never at module scope of a file the registry might import early.** Raise `ImportError` with the exact `pip install "rfdetr[myformat]"` command; the other formats route this through a small `_check_<dep>_available()` helper so tests can monkeypatch one choke point. Wrap that helper in a `@classmethod` override of `check_dependencies` (keep it cheap: a metadata probe such as `rfdetr.utilities.package.is_installed`, or an import the conversion performs anyway; run the probes first and import only once they pass, so a refused request loads nothing, as TensorRT does before importing `onnx`), and never call `check_dependencies` yourself: `RFDETR.export()` runs it before the forward pass, and `Exporter.__call__` again before `_convert`. Calling the helper itself inside the conversion is fine where a public entry point skips `__call__`, as TFLite's `convert_onnx()` does. Never check dependencies in `__init__` or `_check_capabilities` — a TensorRT `dry_run` and the stubbed-converter tests construct exporters without them. A setting that needs more of the installed packages or the host than the packages' presence (TensorRT's lean runtime for `trt_version_compatible`, an Ampere or newer GPU for `"ampere_plus"`) goes in a `check_environment` override instead: it is an instance method, so it sees the configuration, and it runs right after `check_dependencies` at the same two places.
-- **Refuse what only the graph shows first.** An output the converter cannot lower (LiteRT refuses the keypoint head this way) is refused at the top of `_convert`, before any conversion work. Anything the configuration or the installed packages already decide belongs in the two hooks above instead. A refusal that needs the filesystem or has side effects (TensorRT's timing-cache preflight creates its directory and lock file) also goes at the top of `_convert`, before any conversion work, and again in any public entry point that bypasses `_convert`, as TensorRT's `build_engine` does.
+- **Refuse what only the graph shows first.** An output the converter cannot lower (LiteRT refuses the keypoint head this way on litert-torch below 0.12.0) is refused at the top of `_convert`, before any conversion work. Anything the configuration or the installed packages already decide belongs in the two hooks above instead. A refusal that needs the filesystem or has side effects (TensorRT's timing-cache preflight creates its directory and lock file) also goes at the top of `_convert`, before any conversion work, and again in any public entry point that bypasses `_convert`, as TensorRT's `build_engine` does.
 - **Return the path, do not log the success line.** The base class does that, and doing it twice is how log output drifted between formats before.
 - **Do not switch the model into export mode.** It already is — `__call__` did it.
 
@@ -254,7 +256,6 @@ Supply these to `ExportRuntime`:
 - `metadata`.
 - `session`: the loaded session.
 - `device_policy`: a description of the device policy.
-- `input_name`.
 - `execute(batch)`: a callable returning raw outputs keyed by graph name or ordered by output index to match `metadata.outputs`.
 - `device`: set it for the returned tensors (CPU by default).
 - `borrowed_outputs=True`: keep it when the runtime reuses output buffers so the shared adapter copies them before the next call; ONNX returns owned arrays and uses `False`.

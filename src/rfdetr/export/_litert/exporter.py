@@ -15,7 +15,7 @@ The exported graph is the full detector in one file, two-stage query selection (
 runs on the CPU (XNNPACK) delegate.  On CPU the pretrained Nano / Seg-Nano exports track eager PyTorch to ~1e-7
 (boxes) and ~3e-5 (class logits, mask probabilities) over the confident queries, and to ~2e-3 at worst over all 300 raw
 mask logits; the ``e2e_litert`` test suite gates on looser regression bounds (see its docstrings for the measurements).
-Keypoint models are not supported on litert-torch 0.9.4: its converter rejects the rank-4 ``batch_matmul`` that the
+Keypoint models need litert-torch 0.12.0 or newer: older converters reject the rank-4 ``batch_matmul`` that the
 keypoint head's ``nn.Linear`` lowers to.
 
 Note:
@@ -28,6 +28,7 @@ Note:
 from __future__ import annotations
 
 import importlib
+import importlib.metadata
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,6 +48,30 @@ from rfdetr.utilities.logger import get_logger
 logger = get_logger()
 
 _INSTALL_HINT = 'LiteRT export requires `litert-torch`. Install it with: pip install "rfdetr[litert]"'
+
+
+#: First litert-torch release that converts the keypoint head's rank-4 ``batch_matmul``.
+_KEYPOINT_MIN_LITERT_TORCH = "0.12.0"
+
+
+def _converts_keypoint_head() -> bool:
+    """Tell whether the installed litert-torch can convert a keypoint model.
+
+    Returns:
+        ``True`` for litert-torch 0.12.0 or newer, ``False`` for an older or missing installation.
+
+    Examples:
+        >>> isinstance(_converts_keypoint_head(), bool)
+        True
+    """
+    try:
+        installed = importlib.metadata.version("litert-torch")
+    except importlib.metadata.PackageNotFoundError:
+        return False
+
+    from packaging.version import Version
+
+    return Version(installed) >= Version(_KEYPOINT_MIN_LITERT_TORCH)
 
 
 def _check_litert_available() -> None:
@@ -278,15 +303,15 @@ class LiteRTExporter(Exporter[LiteRTConfig]):
             Path to the written ``.tflite``.
 
         Raises:
-            NotImplementedError: If *graph* has a ``keypoints`` output, which litert-torch cannot lower.
+            NotImplementedError: If *graph* has a ``keypoints`` output and litert-torch is older than 0.12.0.
         """
-        # Refused before the conversion starts: litert-torch 0.9.4 rejects the rank-4 batch_matmul the keypoint head's
-        # nn.Linear lowers to, and only after a full torch.export capture. A backbone-only export of a keypoint model
-        # has no keypoints output and still converts.
-        if "keypoints" in graph.output_names:
+        # Refused before the conversion starts: litert-torch below 0.12.0 rejects the rank-4 batch_matmul the keypoint
+        # head's nn.Linear lowers to, and only after a full torch.export capture. A backbone-only export of a keypoint
+        # model has no keypoints output and converts on every supported release.
+        if "keypoints" in graph.output_names and not _converts_keypoint_head():
             raise NotImplementedError(
-                "LiteRT export does not support keypoint models: litert-torch rejects the rank-4 batch_matmul the "
-                "keypoint head lowers to. Use format='tflite' or format='onnx' for keypoint models."
+                f"LiteRT export of keypoint models needs litert-torch {_KEYPOINT_MIN_LITERT_TORCH} or newer. Upgrade "
+                "it, or use format='tflite' or format='onnx' for keypoint models."
             )
         litert_torch = self._import_converter()
         output_dir = self._prepare_output_dir()

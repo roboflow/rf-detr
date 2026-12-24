@@ -24,6 +24,8 @@ model.train(
 
 `batch_size="auto"` requires a CUDA-capable GPU because it probes CUDA memory. For CPU or MPS training, provide a concrete integer batch size and use `grad_accum_steps` if memory limits the physical batch.
 
+With `square_resize_div_64=False`, the probe accounts for batches that mix portrait and landscape images. Each image's long side can reach 1333 pixels, so the batch can reach that size on both axes before padding. The probe rounds each axis up to a multiple of `patch_size * num_windows` (1344 × 1344 pixels for RF-DETR Small). If `multi_scale="per-batch"` can resize the padded batch to a larger pixel count, the probe uses that larger scale.
+
 How the probe behaves with several GPUs depends on `strategy`:
 
 - `strategy="auto"`, `strategy="ddp"`, `ddp_find_unused_parameters_true` or `ddp_find_unused_parameters_false`: each process probes its GPU after Lightning initializes the workers. All ranks use the smallest safe batch and the same accumulation count.
@@ -93,7 +95,7 @@ These are illustrative starting configurations from the documented model/workloa
 | `lr`               | `float`           | `1e-4`    | Learning rate for most parts of the model.                                                                                                                                                                                                                                                                                                                                                                          |
 | `lr_encoder`       | `float`           | `1.5e-4`  | Learning rate specifically for the backbone encoder. Can be set lower than `lr` if you want to fine-tune the encoder more conservatively than the rest of the model.                                                                                                                                                                                                                                                |
 | `optimizer`        | `str \| Callable` | `"adamw"` | Optimizer as a native `torch.optim` short name, dotted import path, or callable. Managed short names (native `torch.optim` only, e.g. `"adamw"`, `"sgd"`) have RF-DETR inject `lr`/`weight_decay`; a dotted import path (`"torch.optim.AdamW"`, `"pytorch_optimizer.Lion"`) or callable is built from `optimizer_kwargs` / its own bound arguments only. See [Custom optimizer](customization.md#custom-optimizer). |
-| `optimizer_kwargs` | `dict`            | `{}`      | Keyword arguments for the optimizer constructor. Managed short names reserve `params`/`lr`/`weight_decay`/`fused`; explicit import paths take them here; ignored (with a warning) for callables.                                                                                                                                                                                                                    |
+| `optimizer_kwargs` | `dict`            | `{}`      | Keyword arguments for the optimizer constructor. Managed short names reserve `params`/`lr`/`weight_decay`/`fused`. Explicit import paths take `lr`/`weight_decay` here, but never `params`, which RF-DETR always passes. Ignored (with a warning) for callables.                                                                                                                                                    |
 
 !!! tip "Learning rate tips"
 
@@ -140,7 +142,7 @@ detections = model.predict("frame.jpg", antialias=True)  # Match torchvision's t
 ```
 
 - The pair is `(height, width)`, the order of an image tensor's last two dimensions. `(384, 672)` and `(672, 384)` are different models.
-- Pretrained weights load into a non-square model: the backbone's positional embeddings are interpolated from the checkpoint's grid to the model's `(height / patch_size, width / patch_size)` grid, as they are for a custom square resolution. This holds for square checkpoints, such as the published weights, and for checkpoints that record their grid in `model_config.positional_encoding_size`, as RF-DETR training checkpoints do. A non-square checkpoint that records no grid cannot be told from a square or transposed one with the same number of tokens: a square token count is read as a square grid, another count is loaded unchanged when it equals the model's token count, and otherwise its interpolation is skipped. A skipped interpolation and a source grid inferred for a non-square model each log a warning. A square token count read for a square model does not.
+- Pretrained weights load into a non-square model: the backbone's positional embeddings are interpolated from the checkpoint's grid to the model's `model_config.positional_encoding_size` grid, normally `(height / patch_size, width / patch_size)`, as they are for a custom square resolution. This holds for square checkpoints, such as the published weights, and for checkpoints that record their grid in `model_config.positional_encoding_size`, as RF-DETR training checkpoints do. A non-square checkpoint that records no grid cannot be told from a square or transposed one with the same number of tokens: a square token count is read as a square grid, another count is loaded unchanged when it equals the model's token count. Otherwise its interpolation is skipped with a warning, and loading the weights then raises `RuntimeError` because the embedding shapes differ. A source grid inferred for a non-square model also emits a `UserWarning`. A square token count read for a square model does not.
 - `predict()`, `inference()`, `export()` and `evaluate()` default to the model's `(height, width)`. `train(resolution=(height, width))` and `evaluate(resolution=(height, width))` accept a pair as well.
 - How images are resized depends on `square_resize_div_64`:
     - `square_resize_div_64=True` (default): validation images, and training images with `multi_scale=False`, are resized to exactly `(height, width)` without keeping their aspect ratio, as they are resized to a square for an integer resolution. Under the default `multi_scale="per-batch"`, training images are resized to the largest multi-scale `(height, width)` and each batch then to one of the scales below. Pick a pair close to the aspect ratio of your images. The scale-jitter crop is taken at the pair's aspect ratio, so it adds no stretch of its own.
@@ -175,6 +177,13 @@ detections = model.predict("frame.jpg", antialias=True)  # Match torchvision's t
 | `"fp16"`           | FP16.                                                                                                                                        |
 | `"fp8"`            | Lightning's Transformer Engine precision plugin, which replaces eligible linear and layer-normalization layers while retaining BF16 weights. |
 | `None`             | Autocast disabled.                                                                                                                           |
+
+The table describes CUDA GPUs. Other hardware falls back:
+
+- `accelerator="cpu"`, or a machine with no CUDA, MPS or TPU, trains in FP32 with `"auto"`, `"bf16"` or `"fp16"`.
+- On MPS, `"auto"`, `"bf16"` and `"fp16"` all train in FP16; an explicit `"bf16"` also warns.
+- On a CUDA GPU with no BF16 support at all, an explicit `"bf16"` falls back to FP16 with a warning.
+- `"fp8"` raises an error on hardware that cannot run it.
 
 On a T4, RF-DETR Nano trained about 2x slower in emulated BF16 than in FP16.
 
@@ -384,15 +393,16 @@ These parameters apply when training `RFDETRKeypointPreview` on COCO keypoint an
 | `keypoint_nll_loss_coef`      | `float`               | `1.0`   | Weight for keypoint negative-log-likelihood loss.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `keypoint_oks_sigmas`         | `list[float] \| None` | `None`  | Per-keypoint OKS sigma values used for COCO AP evaluation. When `None`, 17-keypoint person datasets use the evaluator's standard COCO sigmas and custom keypoint counts use RF-DETR's uniform custom fallback. Pass explicit values, such as schema-inferred sigmas, when you need a specific custom OKS policy.                                                                                                                                                                                                                                                                            |
 
-!!! warning "`keypoint_flip_pairs`: `None` vs `[]` vs a populated list"
+!!! warning "`keypoint_flip_pairs`: `[]` vs a populated list"
 
-    This value is tri-state, and the state — not just the value — controls whether horizontal-flip augmentations run at all, on both the default torchvision-native pipeline (`aug_config=None`) and a custom Albumentations `aug_config`:
+    `keypoint_flip_pairs` is a list of integers; passing `None` raises a validation error. The value controls whether horizontal-flip augmentations run on a keypoint model, with torchvision, Albumentations or Kornia:
 
-    - `None` marks a detection-only pipeline. Horizontal-flip augmentations (torchvision's default flip, or `HorizontalFlip`/`Flip`/`D4` in your `aug_config`) are always kept, since there are no keypoint annotations that a flip could invalidate.
-    - `[]` on a keypoint pipeline means no flip pairs are defined. RF-DETR then drops horizontal-flip augmentations rather than flip an image without knowing which keypoints to swap — this is intentional annotation-safety behavior, not a bug, but easy to trip over if you set `keypoint_flip_pairs=[]` yourself without expecting the augmentation to disappear.
-    - A populated list on a keypoint pipeline supplies the actual left/right index pairs, so horizontal-flip augmentations run and swap the paired keypoints.
+    - `[]` (the default) does not turn flips off. `train()` replaces an empty list with the pairs it infers from the dataset's keypoint metadata (COCO keypoint names or YOLO `flip_idx`), even when you pass `[]` yourself. If no pairs can be inferred, or you build the run with `build_trainer`, which infers none, the list stays empty and RF-DETR drops horizontal flips rather than flip an image without knowing which keypoints to swap.
+    - A populated list supplies the left/right index pairs, so horizontal flips run and swap the paired keypoints.
 
-    The current pydantic default for `keypoint_flip_pairs` is `[]`, matching the field definition in `src/rfdetr/config.py`. See `_build_torchvision_pipeline` in `src/rfdetr/datasets/_coco_transforms.py` for the default-backend gating check, and `AlbumentationsWrapper.from_config` in `src/rfdetr/datasets/transforms.py` for the Albumentations-backend equivalent — both use the same `keypoint_flip_pairs is not None and not keypoint_flip_pairs` check.
+    To train without horizontal flips on a dataset that has flip pairs, pass an `aug_config` without `HorizontalFlip`, `TimeReverse`, `Flip`, `D4` or `SquareSymmetry`, including inside containers, for example `aug_config={}`, which disables the augmentation stack. Leaving `aug_config=None` does not select torchvision: when Albumentations is installed, the default backend loads `AUG_CONFIG`, which includes a horizontal flip.
+
+    Detection models have no keypoints to mislabel, so their flips are always kept.
 
 Keypoint training also accepts `augmentation_backend="kornia"` on CUDA when Kornia is installed. Other values relate to it as follows:
 
@@ -419,7 +429,7 @@ The parameters below are available for fine-grained control over training behavi
 | `lr_scheduler`          | `str \| Callable` | `"step"`     | Scheduler preset (`"step"`/`"cosine"`), dotted import path, or callable. See [Custom LR scheduler](customization.md#custom-lr-scheduler).                                                                               |
 | `lr_scheduler_kwargs`   | `dict`            | `{}`         | Keyword arguments forwarded to an explicit scheduler; for the managed presets carries `lr_drop` (default 100, epoch of the 10x step drop) and `min_factor` (default 0.0, cosine floor as a fraction of the initial LR). |
 | `lr_scheduler_interval` | `str`             | `"step"`     | Stepping cadence for explicit schedulers: `"step"` (per optimizer step) or `"epoch"`. Managed presets always step per step.                                                                                             |
-| `lr_scheduler_monitor`  | `str`             | `"val/loss"` | Metric fed to `ReduceLROnPlateau` (stepped once per epoch).                                                                                                                                                             |
+| `lr_scheduler_monitor`  | `str`             | `"val/loss"` | Metric fed to `ReduceLROnPlateau` (stepped once per epoch, so log it every epoch; keypoint models step only after validated epochs).                                                                                    |
 | `optimizer`             | `str \| Callable` | `"adamw"`    | Optimizer name, dotted import path, or callable. See [Custom optimizer](customization.md#custom-optimizer).                                                                                                             |
 | `optimizer_kwargs`      | `dict`            | `{}`         | Keyword arguments forwarded to the optimizer constructor; ignored (with a warning) for callables.                                                                                                                       |
 | `warmup_epochs`         | `float`           | `0.0`        | Epochs of linear LR warmup; must not be negative. For explicit schedulers this prepends a `SequentialLR` warmup ramp, skipped for `ReduceLROnPlateau` and, with `lr_scheduler_interval="epoch"`, for 1 epoch or less.   |
@@ -435,6 +445,8 @@ The parameters below are available for fine-grained control over training behavi
 | `compute_val_loss`     | `bool \| "auto"` | `"auto"` | Compute and log validation loss only when a configured consumer monitors `val/loss`. Set `True` to always compute it or `False` to disable it.                           |
 | `compute_test_loss`    | `bool`           | `True`   | Compute and log the detection loss during the final test run.                                                                                                            |
 | `num_sanity_val_steps` | `int`            | `0`      | PyTorch Lightning sanity-check validation batches run before training starts. `0` disables it (the default); increase to catch val-path errors before a full epoch runs. |
+
+With `seed=None`, a `dataset_file="webdataset"` run still uses the fixed base seed 42 for its shard order.
 
 ### DataLoader Tuning
 
@@ -486,6 +498,8 @@ With `skip_unreadable_images=True` the loader goes through these steps:
 3. If the 10 following samples are unreadable too, the process pauses once more for 1 s and tries the requested image once more and then those samples again, because a storage stall longer than the retries fails every candidate alike. A file already known unreadable is not read again.
 
 The worst case is 24 reads and 2.5 s of pauses, and only then is a `RuntimeError` raised, since the dataset or its filesystem is broken.
+
+A YOLO image whose header is unreadable while the dataset is built is marked and substituted later without being read again. The build itself raises `RuntimeError` when more than 10 samples in a row have unreadable headers (a run at the end of the dataset continues into one at the start), or when no header is readable.
 
 ![Flow for one unreadable training image: three reads with pauses of 0.5 s and 1 s, then the next 10 samples, then a 1 s pause, the requested image once more and those samples again, and only then a RuntimeError. Any successful read ends the search.](../../assets/unreadable-images.svg){ loading=lazy }
 

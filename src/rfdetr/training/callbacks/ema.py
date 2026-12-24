@@ -196,6 +196,9 @@ class RFDETREMACallback(Callback):
                     UserWarning,
                     stacklevel=2,
                 )
+            # AveragedModel copies the live weights while its count is 0, which would drop the restored average on the
+            # first update. The file stores no count, so treat the average as past the tau warm-up.
+            self._average_model.n_averaged.fill_(max(1, 10 * self._tau))
         delattr(pl_module, "_pending_legacy_ema_state")
 
     @staticmethod
@@ -479,11 +482,12 @@ class RFDETREMACallback(Callback):
         self._pending_average_state_dict = state_dict.get("average_model_state_dict")
 
     def get_ema_model_state_dict(self) -> dict[str, Tensor] | None:
-        """Expose EMA model weights for external checkpoint callbacks."""
+        """Expose EMA model weights for external checkpoint callbacks, under plain keys also when compiled."""
         if self._average_model is None or not hasattr(self._average_model.module, "model"):
             return None
         average_module = cast("RFDETRModelModule", self._average_model.module)
-        state_dict = self._without_extra_state(average_module.model.state_dict())
+        average_model = getattr(average_module.model, "_orig_mod", average_module.model)
+        state_dict = self._without_extra_state(average_model.state_dict())
         cloned_state_dict = state_dict.copy()
         for key, value in cloned_state_dict.items():
             cloned_state_dict[key] = value.detach().clone()

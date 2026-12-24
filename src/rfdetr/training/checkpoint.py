@@ -103,13 +103,17 @@ def _weights_only_loadable(fields: dict[str, Any], name: str) -> dict[str, Any]:
 def convert_legacy_checkpoint(old_path: str, new_path: str) -> None:
     """Convert a legacy RF-DETR ``.pth`` checkpoint to PTL ``.ckpt`` format.
 
+    Pass the converted file as ``ckpt_path`` to ``Trainer.fit`` to train from the saved weights. Training starts at
+    epoch 0 and global step 0 with a fresh optimizer and learning-rate scheduler. The source epoch is retained as
+    metadata only.
+
     Loads a checkpoint saved by the pre-PTL ``engine.py`` training loop and rewrites it in the structure expected by
     ``pytorch_lightning.Trainer``:
 
     * ``state_dict`` keys are prefixed with ``"model."`` to match the
       attribute path inside :class:`~rfdetr.training.module_model.RFDETRModelModule`.
-    * ``args`` (``argparse.Namespace`` or ``dict``) is normalised to a plain
-      ``dict`` and stored as ``hyper_parameters``.
+    * ``args`` (``argparse.Namespace`` or ``dict``) is normalised to a plain ``dict`` and stored as
+      ``hyper_parameters``. Values that weights-only loading cannot read are stored as text with a warning.
     * ``legacy_checkpoint_format: True`` is written so
       :meth:`~rfdetr.training.module_model.RFDETRModelModule.on_load_checkpoint` can distinguish converted files from
       native PTL checkpoints.
@@ -153,7 +157,10 @@ def convert_legacy_checkpoint(old_path: str, new_path: str) -> None:
         "state_dict": {"model." + k: v for k, v in old["model"].items()},
         "epoch": old.get("epoch", 0),
         "global_step": 0,
-        "hyper_parameters": hyper_parameters,
+        # Lightning requires both keys for fit. Empty lists leave the new optimizer and scheduler untouched.
+        "optimizer_states": [],
+        "lr_schedulers": [],
+        "hyper_parameters": _weights_only_loadable(hyper_parameters, "hyper_parameters"),
         "legacy_checkpoint_format": True,
     }
 

@@ -680,7 +680,8 @@ class TestPredictUint8Conversion:
         expected = np.full((17, 29, 3), (1, 127, 255), dtype=np.uint8)
         PIL.Image.fromarray(expected).save(image_path)
         monkeypatch.setattr(decode_module, "_IS_TORCHVISION_IMAGE_DECODE_AVAILABLE", False)
-        decode = mocker.patch.object(decode_module, "decode_image")
+        # ``create=True``: without the codecs the import fails, so the module has no ``decode_image`` to replace.
+        decode = mocker.patch.object(decode_module, "decode_image", create=True)
 
         detections = _DummyRFDETR().predict(str(image_path), include_source_image=True)
 

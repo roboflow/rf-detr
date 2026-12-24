@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import inspect
 import os
 import warnings
 from copy import deepcopy
@@ -115,14 +116,16 @@ class _ExportMixin:
             backend: ExecuTorch backend used to export the artifact.
             soc: Target Qualcomm SoC for the ExecuTorch QNN backend.
             **export_settings: Format settings forwarded to the exporter's configuration builder, such as
-                ``coreai_precision``. Use the values supplied to :meth:`export`.
+                ``coreai_precision``. Use the values supplied to :meth:`export`. A keyword :meth:`export` does not take
+                is refused.
 
         Returns:
             Adjacent digest-bound metadata path, or ``None`` when metadata is embedded in an ONNX artifact.
 
         Raises:
             FileNotFoundError: If the artifact does not exist.
-            ValueError: If the format, batch bounds, shape, patch size, backend, SoC, or format settings are invalid.
+            ValueError: If the format, batch bounds, shape, patch size, backend, SoC, or format settings are invalid,
+                or a keyword is not one :meth:`export` takes.
             NotImplementedError: If the requested settings are unsupported by the format.
             ImportError: If embedding metadata or reading the artifact's interface needs a missing optional package.
             OSError: If the artifact cannot be read or metadata cannot be written.
@@ -141,6 +144,13 @@ class _ExportMixin:
         from rfdetr.export.prepare import validate_export_shape
         from rfdetr.export.registry import resolve_exporter
 
+        # An exporter drops the keywords its format does not read, so a misspelled one would leave the default recorded.
+        unknown = sorted(set(export_settings) - set(inspect.signature(_ExportMixin.export).parameters))
+        if unknown:
+            raise ValueError(
+                f"Unknown export setting(s): {', '.join(map(repr, unknown))}. "
+                "write_export_metadata() takes only keywords that export() accepts."
+            )
         artifact = Path(artifact)
         if not artifact.exists():
             raise FileNotFoundError(artifact)
@@ -276,8 +286,8 @@ class _ExportMixin:
                 a LiteRT ``.tflite`` file via ``litert-torch`` (``torch.export`` capture, no ONNX or TensorFlow
                 step; requires ``pip install rfdetr[litert]``) — the same file type as ``"tflite"``, reached
                 without ``onnx2tf``. It writes a single float32 graph with the two-stage query selection
-                inside, so it runs on LiteRT's CPU (XNNPACK) delegate; keypoint models are refused before
-                conversion, because litert-torch cannot lower the keypoint head's rank-4 matmul.
+                inside, so it runs on LiteRT's CPU (XNNPACK) delegate; keypoint models need litert-torch 0.12.0 or
+                newer and are refused before conversion on an older release.
                 When ``"coreml"`` is selected the model is exported via ``torch.export`` + ``coremltools`` to a
                 native ``.mlpackage`` (no ONNX step; requires
                 ``pip install rfdetr[coreml]``). This is distinct from
@@ -503,15 +513,18 @@ class _ExportMixin:
                 ``bool``, when the installed TensorRT has no hardware compatibility level of the requested name, or
                 when ``trt_hardware_compatibility="ampere_plus"`` is asked of a CUDA device older than Ampere.
                 Also raised for ``format="tensorrt"`` when ``trt_timing_cache`` is not a non-empty file path, ends in
-                a path separator, or is a directory.
+                a path separator, is a directory, names a file of *calibration_data*, or names a file of the export
+                (its description from an earlier export included) or a path below one.
             TypeError: If ``notes`` holds a value JSON cannot encode, for a format that embeds it.
             OSError: If ``format="tensorrt"`` and the directory or files of ``trt_timing_cache`` cannot be created or
                 written, or it is a symbolic link to a missing file.
             NotImplementedError: If ``dynamic_batch=True`` is combined with ``format="executorch"``,
-                ``format="coreml"``, ``format="openvino"``, ``format="tflite"``, or ``format="litert"`` — those
-                paths require a fixed batch size; if ``format="litert"`` is combined with a ``quantization``
+                ``format="coreml"``, ``format="coreai"``, ``format="tflite"``, or ``format="litert"`` — those
+                paths require a fixed batch size — or with ``format="openvino"``, whose IR already has a dynamic
+                batch unless ``openvino_static_shape=True``, so omit the keyword there; if ``format="litert"`` is
+                combined with a ``quantization``
                 other than ``None`` / ``"fp32"``; if ``format="litert"`` is asked to export a keypoint model
-                (``backbone_only=True`` still converts).
+                with litert-torch older than 0.12.0 (``backbone_only=True`` still converts).
             ImportError: If the optional dependencies for the requested
                 ``format``/``backend`` are not installed (e.g.
                 ``rfdetr[onnx]``, ``rfdetr[tensorrt]``, ``rfdetr[executorch]``,
@@ -546,7 +559,7 @@ class _ExportMixin:
         from rfdetr.detr._core import RFDETR  # local: detr imports this module
         from rfdetr.export._backend import _resolve_export_backend
         from rfdetr.export.base import reject_unsupported_dynamic_batch
-        from rfdetr.export.prepare import prepare_export_graph, validate_export_shape
+        from rfdetr.export.prepare import cuda_is_missing, prepare_export_graph, validate_export_shape
         from rfdetr.export.registry import resolve_exporter
 
         # Every format builds its example batch from this, so it is checked before any exporter is imported.
@@ -634,14 +647,19 @@ class _ExportMixin:
 
         # Move the live model to CPU before deepcopying and keep it there during export. ``nn.Module.to(...)`` mutates
         # in place, so this frees GPU memory for the local export copy, ONNX tracing, TFLite conversion, and any
-        # calibration tensors. The ``finally`` block restores the live model even if export or conversion raises.
+        # calibration tensors. The ``finally`` block restores the live model even if the copy, export or conversion
+        # raises, or leaves it on the CPU with a warning when the device has no room for it. The copy runs on, and the
+        # live model returns to, the configured device, or the CPU when that is a CUDA device this host does not have;
+        # ``prepare_export_graph`` gets the configured one, so it reports the fallback.
         # Both moves go through ``_locked_move``: they rewrite the parameters a concurrent first ``predict()`` may be
         # moving to the accelerator at the same time. The span between them is not locked — a ``predict()`` arriving
         # mid-export can move the weights back onto the accelerator, costing this staging its freed memory.
-        self.model.model = _locked_move(self.model.model, "cpu")
-        model = deepcopy(self.model.model)
-        model.to(device)
+        run_device = "cpu" if cuda_is_missing(device) else device
+        model = None
         try:
+            self.model.model = _locked_move(self.model.model, "cpu")
+            model = deepcopy(self.model.model)
+            model.to(run_device)
             os.makedirs(output_dir, exist_ok=True)
             from rfdetr.export._runtime.metadata import metadata_from_model
 
@@ -683,5 +701,23 @@ class _ExportMixin:
             # caller's current device.
             with _export_device_scope(device):
                 return exporter(graph)
+        except BaseException:
+            # The live model needs back the memory the copy may still hold: all of it after a failed forward pass, part
+            # of it after a failed move, which ``nn.Module.to()`` does not undo. The copy is moved rather than dropped,
+            # because the traceback of this error keeps it alive.
+            if model is not None:
+                model.to("cpu")
+            raise
         finally:
-            self.model.model = _locked_move(self.model.model, device)
+            try:
+                self.model.model = _locked_move(self.model.model, run_device)
+            except RuntimeError:
+                # Out of memory: another process took it, or the traceback of a failed export still holds tensors.
+                # Raising here would replace that export's error, or lose the path of a finished artifact. On the CPU,
+                # where a new model starts too, the weights are whole and the next ``predict()`` moves them.
+                self.model.model = _locked_move(self.model.model, "cpu")
+                logger.warning(
+                    "Could not move the model back to %s after the export; the next predict() moves it from the CPU.",
+                    run_device,
+                    exc_info=True,
+                )

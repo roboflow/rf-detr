@@ -42,11 +42,14 @@ to Seg Large and Keypoint Preview on an RTX 5070 and a Tesla T4 with TensorRT 11
   that was measured to pay for it (faster at a small cost in AP; head size 16, 32 or 64 and at most 325 tokens: the
   windowed backbone blocks of detection Nano, Small and Medium and of segmentation Small and Medium) gets Q/DQ on both
   batched matrix multiplies as well as on its q/k/v/output projections, which keeps attention fused in INT8. Any other
-  block (the windowed blocks of detection Large, Seg Nano, Seg Large and Keypoint Preview, the global backbone blocks,
-  the decoder self-attention and the keypoint decoder's ``kp_inst_self_attn``) keeps its projections and batched
-  multiplies in FP16: quantizing only the projections makes TensorRT emit FP32 projections plus reshape kernels in
-  front of the fused FP16 kernel, and a quantized output projection behind FP16 attention makes TensorRT 11 fuse an
-  INT8 output into that kernel, which returns wrong values.
+  block (the windowed blocks of detection Large, Seg Nano, Seg Large and Keypoint Preview, the global backbone blocks
+  at the default resolutions, the decoder self-attention and the keypoint decoder's ``kp_inst_self_attn``) keeps its
+  projections and batched multiplies in FP16: quantizing only the projections makes TensorRT emit FP32 projections plus
+  reshape kernels in front of the fused FP16 kernel, and a quantized output projection behind FP16 attention makes
+  TensorRT 11 fuse an INT8 output into that kernel, which returns wrong values. Global backbone blocks have no rule of
+  their own. Their ``(resolution / patch_size)^2 + num_windows^2`` tokens exceed 325 at the default resolutions, but not
+  at a small enough one (260 at 256 x 256 with 16-pixel patches and ``num_windows=2``), where they run in INT8 like a
+  windowed block; that was not measured.
 * **A GELU never feeds an FP16 consumer from an INT8 multiply.** TensorRT 10.16 and 11.3 return NaN for an INT8
   ``MatMul`` -> bias -> GELU -> FP16 consumer chain, so an MLP's first projection is quantized only when its second one
   is.

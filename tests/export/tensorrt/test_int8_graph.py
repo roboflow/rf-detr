@@ -1187,6 +1187,18 @@ class TestPatchEmbeddingAsMatmul:
         graph_module._drop_unread_initializers(graph, ["old", "unused"])
         assert [init.name for init in graph.initializer] == ["old"]
 
+    def test_names_given_as_iterator_drop_every_unread_initializer(self) -> None:
+        """Names from an iterator, which can be read only once, drop as many initializers as a list of them does."""
+        graph = helper.make_graph(
+            [helper.make_node("Relu", ["x"], ["y"], "relu")],
+            "g",
+            [helper.make_tensor_value_info("x", TensorProto.FLOAT, [1])],
+            [helper.make_tensor_value_info("y", TensorProto.FLOAT, [1])],
+            [numpy_helper.from_array(np.zeros(1, np.float32), name) for name in ("first", "second", "third")],
+        )
+        graph_module._drop_unread_initializers(graph, iter(["first", "third"]))
+        assert [init.name for init in graph.initializer] == ["second"]
+
     def test_generated_names_never_reuse_a_name_in_the_graph(self) -> None:
         """Generated tensor and node names never collide with names already in the graph."""
         model = _patch_embedding()

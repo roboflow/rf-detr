@@ -9,7 +9,7 @@
     - Detection: `COCO AP50`, `COCO AP50:95`, `RF100VL AP50`, `RF100VL AP50:95`.
     - Segmentation: `COCO AP50`, `COCO AP50:95`.
     - Keypoints: `COCO AP50:95` only.
-- Plot every row of a plotted family, the Plus sizes included. Skip rows with a dash in the plotted column, such as the author-reported SAM 3 row.
+- For the three overview charts, plot every row of a family, including the Plus sizes. Skip rows with a dash in the plotted column, such as the author-reported SAM 3 row.
 
 ## Layout
 
@@ -58,6 +58,12 @@ All three charts use the same canvas width and panel size. The pages stretch the
 - Each SVG carries a `<title>` and a `<desc>` that name the plotted metrics.
 - `docs/index.md` sets `width="840"` and a `height` matching the canvas ratio (460 for a 1096-high canvas, 442 for 1052). Update both when the canvas changes.
 - Keep the alt text in `README.md`, `docs/index.md` and `docs/learn/benchmarks.md` true to the chart, for example the values it quotes.
+
+## Migration charts
+
+For each detector guide, `migration/*.svg` compares one family with the four Apache 2.0 RF-DETR detection models (Nano, Small, Medium and Large) on COCO AP50:95. Use the Detection table for RF-DETR, YOLO11 and YOLO26 and the YOLOv8 and RT-DETR detection baselines table for the other two families. Update the matching chart and its description when you change a row.
+
+Use the same linear axes for all four migration charts. In the 864 × 440 viewBox, use `x = 100 + 64 × (latency_ms - 1)` and `y = 340 - 10.25 × (AP - 35)`. Use purple circles for RF-DETR and squares for the other detector. Label the RF-DETR points with the full size names.
 
 ## Diagram style
 

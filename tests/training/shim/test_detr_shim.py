@@ -104,6 +104,16 @@ class TestConvertLegacyCheckpoint:
         assert ckpt[key] == expected
         assert type(ckpt[key]) is type(expected)
 
+    def test_converted_file_has_empty_training_state(self, tmp_path: Path) -> None:
+        """A new conversion supplies both lists Lightning reads even when the source has training state."""
+        source = tmp_path / "legacy.pth"
+        converted = tmp_path / "converted.ckpt"
+        torch.save({"model": {}, "optimizer": {"state": {}}, "lr_scheduler": {"last_epoch": 42}}, source)
+        convert_legacy_checkpoint(str(source), str(converted))
+        checkpoint = torch.load(converted, weights_only=True)
+        assert checkpoint["optimizer_states"] == []
+        assert checkpoint["lr_schedulers"] == []
+
     def test_converted_file_passes_lightning_migration(self, tmp_path):
         """A converted file records the Lightning version, so ``trainer.fit(ckpt_path=...)`` can migrate it."""
         from pytorch_lightning.utilities.migration import migrate_checkpoint
@@ -189,6 +199,7 @@ class TestConvertLegacyCheckpoint:
         ckpt = torch.load(dst, map_location="cpu", weights_only=False)
 
         class _FakeModule:
+            model = None
             model_config = SimpleNamespace(positional_encoding_size=36)
             train_config = SimpleNamespace(optimizer="torch.optim.AdamW")
 
@@ -235,6 +246,7 @@ class _FakeModule:
     reads ``train_config.model_fields_set`` and ``global_rank``.
     """
 
+    model = None
     model_config = SimpleNamespace(positional_encoding_size=36)
     train_config = TrainConfig(dataset_dir="data", optimizer="torch.optim.AdamW")
     global_rank = 0

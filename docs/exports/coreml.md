@@ -92,7 +92,11 @@ detections = model.predict("image.jpg", threshold=0.5)
 
 This returns the shared Supervision result types. See [Predict with RFDETRInference](basics.md#predict-with-rfdetrinference) for checkpoint inputs, metadata, and batch behavior.
 
-For video with GPU compute enabled, select the CPU-and-GPU policy:
+For video with GPU compute enabled, select the CPU-and-GPU policy. Reading a video file needs OpenCV, which `rfdetr[coreml]` does not install, so add the `stream` extra:
+
+```bash
+pip install "rfdetr[coreml,stream]"
+```
 
 ```python
 model = RFDETRInference("output/rfdetr-small_fp16.mlpackage", device="cpu_and_gpu")

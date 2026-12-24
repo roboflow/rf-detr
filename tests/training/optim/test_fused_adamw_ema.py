@@ -199,7 +199,13 @@ def _build_arm(
     if state is not None:
         module.load_state_dict(state)
     module._compile_active = combined
-    trainer = SimpleNamespace(estimated_stepping_batches=10, precision="bf16-mixed", optimizers=[], global_step=0)
+    trainer = SimpleNamespace(
+        estimated_stepping_batches=10,
+        limit_train_batches=1.0,
+        precision="bf16-mixed",
+        optimizers=[],
+        global_step=0,
+    )
     module._trainer = trainer
     optimizer = module.configure_optimizers()["optimizer"]
     trainer.optimizers = [optimizer]
@@ -826,6 +832,7 @@ def test_production_compiled_module_runs_combined_update(tmp_path: Path) -> None
     module = RFDETRModelModule(model_config, train_config).cuda().train()
     trainer = SimpleNamespace(
         estimated_stepping_batches=10,
+        limit_train_batches=1.0,
         precision="bf16-mixed",
         optimizers=[],
         global_step=0,

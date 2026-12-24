@@ -10,7 +10,7 @@ Covers:
   whether or not the package is installed), naming / path-traversal sanitization, error tiers, the ``quantization``
   guard on ``build_config``, and the internal ``ModelWrapper`` (``litert_torch.convert`` stubbed via ``sys.modules``
   injection so these run without the real package installed).
-* The keypoint refusal: a graph with a ``keypoints`` output never reaches the converter.
+* The keypoint refusal: with litert-torch below 0.12.0 a graph with a ``keypoints`` output never reaches the converter.
 * ``format="litert"`` wiring through ``RFDETR.export()`` (heavy deps mocked, fast).
 * The single-level deformable-attention core emitting no one-output ``split`` under ``torch.export`` — the only op
   litert-torch 0.9.4 could not lower on RF-DETR's export graph.
@@ -34,11 +34,11 @@ import torch
 from numpy.typing import NDArray
 from pytest_mock import MockerFixture
 
-from rfdetr.export._backend import _switch_to_export_mode
 from rfdetr.export._litert.exporter import LiteRTConfig, LiteRTExporter, ModelWrapper
 from rfdetr.export.imports import _IS_LITERT_TORCH_INSTALLED
-from rfdetr.export.prepare import ExportGraph, prepare_export_graph
+from rfdetr.export.prepare import ExportGraph
 from rfdetr.models.ops.functions import ms_deform_attn_core_pytorch
+from tests._markers import _requires_litert_keypoints
 from tests.export.conftest import (
     _parity_input_from_image,
     _structured_parity_input,
@@ -370,7 +370,23 @@ class TestExportLitertErrorTiers:
 
 
 class TestLiteRTKeypointRefusal:
-    """A graph with a ``keypoints`` output is refused before conversion: litert-torch cannot lower the keypoint head."""
+    """A graph with a ``keypoints`` output is refused before conversion when litert-torch is too old to lower it."""
+
+    @pytest.fixture(autouse=True)
+    def old_converter(self, mocker: MockerFixture) -> None:
+        """Report a litert-torch release from before the keypoint head could be lowered."""
+        mocker.patch("rfdetr.export._litert.exporter.importlib.metadata.version", return_value="0.11.1")
+
+    def test_keypoint_graph_is_converted_from_litert_torch_0_12(self, mocker: MockerFixture, tmp_path: Path) -> None:
+        """A release that lowers the keypoint head gets the graph instead of a refusal."""
+        mocker.patch("rfdetr.export._litert.exporter.importlib.metadata.version", return_value="0.12.0")
+        fake = _stub_litert_torch_module()
+        mocker.patch.dict(sys.modules, {"litert_torch": fake})
+        graph = dataclasses.replace(_export_graph(), output_names=("dets", "labels", "keypoints"))
+
+        LiteRTExporter(LiteRTConfig(output_dir=tmp_path, verbose=False))(graph)
+
+        fake.convert.assert_called_once()
 
     def test_keypoint_graph_is_refused_before_the_conversion_starts(
         self, mocker: MockerFixture, tmp_path: Path
@@ -676,6 +692,24 @@ def litert_segmentation_export(
 
 
 @pytest.fixture(scope="module")
+def litert_keypoint_export(
+    tmp_path_factory: pytest.TempPathFactory, people_walking_image_path: Path
+) -> tuple[Any, torch.Tensor, Path]:
+    """Export RFDETRKeypointPreview to LiteRT once, shared across the gated keypoint e2e test."""
+    import rfdetr
+
+    out_dir = tmp_path_factory.mktemp("litert_keypoint")
+    detector = rfdetr.RFDETRKeypointPreview()
+    tflite_path = detector.export(output_dir=str(out_dir), format="litert", verbose=False)
+
+    model = detector.model.model.to("cpu").eval()
+    model.export()
+    resolution = int(detector.model.resolution)
+    example = _parity_input_from_image(people_walking_image_path, resolution)
+    return model, example, Path(tflite_path)
+
+
+@pytest.fixture(scope="module")
 def litert_backbone_export(tmp_path_factory: pytest.TempPathFactory) -> tuple[torch.nn.Module, torch.Tensor, Path]:
     """Export RFDETRNano's backbone-only LiteRT graph once, shared across the gated backbone e2e test."""
     import rfdetr
@@ -759,28 +793,21 @@ class TestLiteRTEndToEnd:
         diffs = max_abs_output_diffs(eager_tensors, litert_tensors, check_shape=True)
         assert max(diffs) < 1e-3, f"LiteRT backbone outputs diverge from PyTorch: max abs diff {max(diffs)}"
 
-    def test_keypoint_head_is_still_rejected_by_the_converter(self, tmp_path: Path) -> None:
-        """Pins the documented limitation: litert-torch 0.9.4 rejects the keypoint head's rank-4 ``batch_matmul``.
+    @_requires_litert_keypoints
+    def test_keypoint_outputs_match_pytorch(self, litert_keypoint_export: tuple[Any, torch.Tensor, Path]) -> None:
+        """LiteRT keypoint output (boxes, logits, keypoints) must match eager PyTorch on confident detections.
 
-        ``LiteRTExporter._convert`` refuses a keypoint graph before converting it, so this drives the exporter's own
-        capture step on the prepared keypoint graph directly. When a litert-torch release lowers the head, this test
-        fails. That is the cue to lift the refusal, drop the keypoint caveat from the ``format="litert"`` docs, and add
-        a keypoint parity test next to the detection one.
+        Measured maxima on this fixture (pretrained RFDETRKeypointPreview, ``PEOPLE_WALKING`` photo, litert-torch
+        0.12.0, x86_64): box ~1.5e-7, logits ~1.2e-5, keypoints ~6.0e-5 over the top-10 queries.
         """
-        import litert_torch
+        model, example, tflite_path = litert_keypoint_export
+        eager_tensors = eager_reference_tensors(model, example)
+        litert_tensors = [torch.from_numpy(output) for output in _run_litert(tflite_path, example.numpy())]
 
-        import rfdetr
-
-        detector = rfdetr.RFDETRKeypointPreview(pretrain_weights=None)
-        resolution = int(detector.model.resolution)
-        graph = prepare_export_graph(
-            detector.model.model.to("cpu"),
-            detector.model_config,
-            shape=(resolution, resolution),
-            device=torch.device("cpu"),
+        assert len(litert_tensors) == 3, (
+            f"keypoint export must yield (boxes, logits, keypoints), got {len(litert_tensors)}"
         )
-        _switch_to_export_mode(graph.model)
-        exporter = LiteRTExporter(LiteRTConfig(output_dir=tmp_path, verbose=False))
-        wrapped_model, input_tensors = exporter._prepare_module_for_tracing(graph)
-        with pytest.raises(RuntimeError, match=r"Failed to export model to LiteRT: .*'tfl\.batch_matmul'"):
-            exporter._convert_and_save(litert_torch, wrapped_model, input_tensors, tmp_path / "keypoint.tflite")
+        box_diff, label_diff, keypoint_diff = _confident_query_diffs(eager_tensors, litert_tensors)
+        assert box_diff < 1e-3, f"LiteRT keypoint boxes diverge from PyTorch: max abs diff {box_diff}"
+        assert label_diff < 0.1, f"LiteRT keypoint logits diverge from PyTorch: max abs diff {label_diff}"
+        assert keypoint_diff < 0.05, f"LiteRT keypoints diverge from PyTorch: max abs diff {keypoint_diff}"

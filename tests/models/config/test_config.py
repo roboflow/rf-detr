@@ -13,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import numpy as np
 import pytest
 import torch
 from pydantic import Field, ValidationError
@@ -1128,6 +1129,70 @@ class TestNonSquareResolution:
             RFDETRNanoConfig(resolution=resolution, pretrain_weights=None)
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        pytest.param("positional_encoding_size", torch.tensor(True), id="grid-torch"),
+        pytest.param("positional_encoding_size", (4, torch.tensor(True)), id="grid-side-torch"),
+        pytest.param("positional_encoding_size", [np.bool_(True), 4], id="grid-side-numpy"),
+        pytest.param("positional_encoding_size", True, id="grid-python"),
+        pytest.param("patch_size", torch.tensor(True), id="patch-size-torch"),
+        pytest.param("num_windows", np.bool_(True), id="num-windows-numpy"),
+    ],
+)
+class TestBooleanSize:
+    """A Python, NumPy or PyTorch boolean is not a size, although Pydantic would read it as 1."""
+
+    def test_constructor_rejects_it(self, field: str, value: Any) -> None:
+        """Building a config with a boolean size raises an error that names the field."""
+        with pytest.raises(ValidationError, match=f"{field} must not be a boolean"):
+            RFDETRNanoConfig(pretrain_weights=None, **{field: value})
+
+    def test_assignment_rejects_it(self, field: str, value: Any) -> None:
+        """Assigning a boolean size raises an error that names the field, which keeps its value."""
+        config = RFDETRNanoConfig(pretrain_weights=None)
+        original = getattr(config, field)
+
+        with pytest.raises(ValidationError, match=f"{field} must not be a boolean"):
+            setattr(config, field, value)
+
+        assert getattr(config, field) == original
+
+
+class TestRejectedAssignment:
+    """An assignment that a validator rejects leaves the config as it was."""
+
+    @pytest.mark.parametrize(
+        ("overrides", "field", "value"),
+        [
+            pytest.param({}, "resolution", (100, 384), id="indivisible-pair"),
+            pytest.param({"resolution": (320, 448)}, "num_windows", 3, id="window-count-that-breaks-the-pair"),
+            pytest.param({"resolution": 320}, "resolution", (0, 384), id="zero-height"),
+        ],
+    )
+    def test_model_config_is_unchanged(self, overrides: dict[str, Any], field: str, value: Any) -> None:
+        """The resolution, the grid and the record of which fields were set all stay as they were."""
+        config = RFDETRNanoConfig(pretrain_weights=None, **overrides)
+        values, fields_set = config.model_dump(), set(config.model_fields_set)
+
+        with pytest.raises(ValidationError):
+            setattr(config, field, value)
+
+        assert config.model_dump() == values
+        assert config.model_fields_set == fields_set
+
+    def test_train_config_is_unchanged(self, tmp_path: Path) -> None:
+        """A training config whose fields contradict each other after an assignment keeps the old value too."""
+        config = TrainConfig(dataset_dir=str(tmp_path), output_dir=str(tmp_path), amp_dtype="fp8", batch_size=4)
+        fields_set = set(config.model_fields_set)
+
+        with pytest.raises(ValidationError, match="FP8 training requires an explicit integer batch_size"):
+            config.batch_size = "auto"
+
+        assert config.batch_size == 4
+        assert config.model_fields_set == fields_set
+
+
 class TestDetectDevice:
     """Tests for _detect_device() covering PyTorch accelerator detection paths."""
 
@@ -1136,9 +1201,9 @@ class TestDetectDevice:
         """Replace the ``torch`` module seen by ``rfdetr._config_resolve`` with a mock."""
         return mocker.patch("rfdetr._config_resolve.torch")
 
-    def test_falls_back_to_cuda_when_accelerator_module_absent(self, mocker, mock_torch) -> None:
-        """Returns 'cuda' via legacy fallback when torch.accelerator lacks current_accelerator (PyTorch < 2.4)."""
-        mock_torch.accelerator = mocker.MagicMock(spec=[])  # no current_accelerator → hasattr returns False → fallback
+    def test_falls_back_to_cuda_when_accelerator_module_absent(self, mock_torch) -> None:
+        """Return CUDA when PyTorch has no accelerator module and CUDA is available."""
+        del mock_torch.accelerator
         mock_torch.cuda.is_available.return_value = True
         mock_torch.backends.mps.is_available.return_value = False
         assert _detect_device() == "cuda"
