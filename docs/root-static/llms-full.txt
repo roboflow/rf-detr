@@ -32,6 +32,15 @@ For uv projects:
 uv add rfdetr
 ```
 
+Training, export and logging need extras:
+
+```bash
+pip install "rfdetr[train,loggers]"   # model.train() and its loggers
+pip install "rfdetr[onnx]"            # ONNX export
+pip install "rfdetr[tflite]"          # TFLite export, Python 3.12 only
+pip install "rfdetr[tensorrt]"        # TensorRT export, CUDA GPU
+```
+
 For Atto/Femto/Pico (rfdetr_plus>=1.2.0) and XLarge/2XLarge models (PML 1.0: commercial use included on Roboflow; commercial self-hosting requires the Enterprise add-on):
 ```bash
 pip install "rfdetr[plus]" "rfdetr_plus>=1.2.0"
@@ -86,7 +95,7 @@ detections = model.predict("image.jpg", threshold=0.5)
 - `RFDETRSegXLarge` — 13.5 ms, 72.2 AP50, 38.1M params, 624×624
 - `RFDETRSeg2XLarge` — 21.8 ms, 73.1 AP50 (49.9 AP50:95), 38.6M params, 768×768
 
-Segmentation models output instance masks in addition to bounding boxes. Masks are returned as a `torch.Tensor` or dict with `spatial_features`, `query_features`, and `bias` keys.
+Segmentation models output instance masks in addition to bounding boxes. `model.predict` returns `sv.Detections`, with `detections.mask` a boolean NumPy array of shape `(N, H, W)` at the source image size.
 
 ---
 
@@ -163,13 +172,13 @@ dataset/
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `epochs` | 50 | Training epochs |
+| `epochs` | 100 | Training epochs |
 | `batch_size` | 4 | Images per GPU step |
 | `grad_accum_steps` | 1 | Gradient accumulation steps. The product with `batch_size` is a nominal effective-batch target; accumulation is not an optimization-equivalent substitute for physical batch |
 | `eval_batch_size` | `None` | Batch size for validation/test/predict loaders. `None` inherits `batch_size`; `no_grad` avoids autograd activation storage, but in-fit evaluation still shares device memory with the model and optimizer state and needs memory for forward outputs |
 | `lr` | 1e-4 | Peak learning rate |
 | `output_dir` | `"output"` | Checkpoint directory |
-| `checkpoint_interval` | 1 | Save checkpoint every N epochs |
+| `checkpoint_interval` | 10 | Save checkpoint every N epochs |
 
 **Nominal effective batch size: 16 is a starting target, not a requirement.** On CUDA, use `batch_size="auto"` when the available memory or workload is uncertain; on CPU or MPS, use a concrete integer batch size. If hardware memory limits the physical batch, increase `grad_accum_steps` to recover the nominal optimizer-step window. The product is not an optimization-equivalence guarantee: a constant product preserves the nominal images-per-update target but changes forward/backward microbatch cadence and can produce a different optimization trajectory.
 
@@ -177,9 +186,8 @@ dataset/
 
 After training, the `output_dir` contains:
 - `checkpoint_best_total.pth` — best checkpoint for production, selected by task mAP by default or mAR with `best_model_metric="mar"`
-- `checkpoint_best_ap.pth` — best checkpoint by COCO AP
-- `checkpoint_<epoch>.ckpt` — periodic full checkpoints
-- `last.ckpt` — latest full checkpoint when `checkpoint_interval` differs from 1
+- `checkpoint_<epoch>.ckpt` — full checkpoint every `checkpoint_interval` epochs
+- `last.ckpt` — latest full checkpoint, written every epoch when `checkpoint_interval` differs from 1
 
 **Load fine-tuned model:**
 ```python
@@ -192,6 +200,8 @@ model = RFDETRLarge(pretrain_weights="output/checkpoint_best_total.pth")
 ```python
 model.train(dataset_dir="./dataset", resume="output/last.ckpt")
 ```
+
+Training resumes only when you pass `resume`. With `checkpoint_interval=1` there is no `last.ckpt`; pass the latest `checkpoint_<epoch>.ckpt` instead.
 
 **Multi-GPU DDP training:**
 ```bash
@@ -327,13 +337,13 @@ RF-DETR supports COCO JSON and YOLO-format datasets. Roboflow datasets export di
 Yes. RF-DETR-N runs at 2.3 ms per frame on a T4 GPU (TensorRT FP16, batch 1), and RF-DETR-L at 6.8 ms — both well within real-time thresholds. ONNX and TFLite exports are available for edge deployment.
 
 **What is the difference between RF-DETR detection and segmentation models?**
-Detection models output bounding boxes. Segmentation models additionally output instance masks. Both share the same backbone and training API; segmentation adds a mask head and requires COCO-format segmentation annotations.
+Detection models output bounding boxes. Segmentation models additionally output instance masks. Both share the same backbone and training API; segmentation adds a mask head and requires instance mask annotations in COCO JSON or YOLO format.
 
 **Is RF-DETR open source, and can I use it commercially?**
 Yes. The rfdetr package (all training/inference code), Nano through Large detection, every segmentation size (Nano through 2XLarge) and Keypoint (Preview) are released under the Apache 2.0 license, so they're commercially usable out of the box: you can ship them in closed-source, commercial products, including self-hosted deployments, without paying a license fee or open-sourcing your code. RF-DETR Atto, Femto, Pico, XLarge and 2XLarge detection models ship in the rfdetr[plus] package under the Roboflow Platform Model License (PML 1.0), and RF-DETR NAS models use the same license: commercial use is included when you deploy on Roboflow, and commercial self-hosting requires the Enterprise add-on.
 
 **How do I fine-tune RF-DETR on a custom dataset?**
-Instantiate a model and call model.train() with your dataset directory in COCO JSON or YOLO format. Example: model = RFDETRLarge(); model.train(dataset_dir='./dataset', epochs=50, batch_size='auto'). The model downloads pretrained weights automatically and resumes from the best checkpoint.
+Instantiate a model and call model.train() with your dataset directory in COCO JSON or YOLO format. Example: model = RFDETRLarge(); model.train(dataset_dir='./dataset', epochs=50, batch_size='auto'). The model downloads pretrained weights automatically. To resume an interrupted run, pass `resume='output/last.ckpt'`.
 
 **How do I export RF-DETR to ONNX or TensorRT?**
 Call model.export(format='onnx') after training or loading a checkpoint. ONNX export works on CPU. For TensorRT, use model.export(format='tensorrt') (requires pip install rfdetr[tensorrt] and a CUDA GPU), which builds a .trt engine in-process via the TensorRT Python API.

@@ -508,8 +508,10 @@ class _ExportMixin:
             OSError: If ``format="tensorrt"`` and the directory or files of ``trt_timing_cache`` cannot be created or
                 written, or it is a symbolic link to a missing file.
             NotImplementedError: If ``dynamic_batch=True`` is combined with ``format="executorch"``,
-                ``format="coreml"``, ``format="openvino"``, ``format="tflite"``, or ``format="litert"`` — those
-                paths require a fixed batch size; if ``format="litert"`` is combined with a ``quantization``
+                ``format="coreml"``, ``format="coreai"``, ``format="tflite"``, or ``format="litert"`` — those
+                paths require a fixed batch size — or with ``format="openvino"``, whose IR already has a dynamic
+                batch unless ``openvino_static_shape=True``, so omit the keyword there; if ``format="litert"`` is
+                combined with a ``quantization``
                 other than ``None`` / ``"fp32"``; if ``format="litert"`` is asked to export a keypoint model
                 (``backbone_only=True`` still converts).
             ImportError: If the optional dependencies for the requested
