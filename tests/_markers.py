@@ -15,6 +15,7 @@ import pytest
 import torch
 
 from rfdetr.export._coreai import _IS_COREAI_TORCH_AVAILABLE
+from rfdetr.export._litert.exporter import _converts_keypoint_head
 from rfdetr.export._tensorrt.exporter import _IS_POLYGRAPHY_AVAILABLE, _IS_TENSORRT_AVAILABLE
 from rfdetr.export.imports import (
     _IS_COREAI_INSTALLED,
@@ -204,4 +205,9 @@ def _coreai_runtime_available() -> bool:
 _requires_coreai_runtime = pytest.mark.skipif(
     not _coreai_runtime_available(),
     reason="Core AI export and execution need coreai_torch, the coreai runtime, and Apple silicon on macOS 27+",
+)
+
+#: Skip a LiteRT keypoint conversion on a litert-torch release that cannot lower the keypoint head.
+_requires_litert_keypoints = pytest.mark.skipif(
+    not _converts_keypoint_head(), reason="litert-torch older than 0.12.0 cannot lower the keypoint head"
 )

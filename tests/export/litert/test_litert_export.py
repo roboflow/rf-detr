@@ -34,10 +34,11 @@ import torch
 from numpy.typing import NDArray
 from pytest_mock import MockerFixture
 
-from rfdetr.export._litert.exporter import LiteRTConfig, LiteRTExporter, ModelWrapper, _converts_keypoint_head
+from rfdetr.export._litert.exporter import LiteRTConfig, LiteRTExporter, ModelWrapper
 from rfdetr.export.imports import _IS_LITERT_TORCH_INSTALLED
 from rfdetr.export.prepare import ExportGraph
 from rfdetr.models.ops.functions import ms_deform_attn_core_pytorch
+from tests._markers import _requires_litert_keypoints
 from tests.export.conftest import (
     _parity_input_from_image,
     _structured_parity_input,
@@ -47,9 +48,6 @@ from tests.export.conftest import (
 
 _requires_litert_torch = pytest.mark.skipif(
     not _IS_LITERT_TORCH_INSTALLED, reason="litert_torch not installed; skip LiteRT e2e tests"
-)
-_requires_keypoint_converter = pytest.mark.skipif(
-    not _converts_keypoint_head(), reason="litert-torch older than 0.12.0 cannot lower the keypoint head"
 )
 
 
@@ -795,7 +793,7 @@ class TestLiteRTEndToEnd:
         diffs = max_abs_output_diffs(eager_tensors, litert_tensors, check_shape=True)
         assert max(diffs) < 1e-3, f"LiteRT backbone outputs diverge from PyTorch: max abs diff {max(diffs)}"
 
-    @_requires_keypoint_converter
+    @_requires_litert_keypoints
     def test_keypoint_outputs_match_pytorch(self, litert_keypoint_export: tuple[Any, torch.Tensor, Path]) -> None:
         """LiteRT keypoint output (boxes, logits, keypoints) must match eager PyTorch on confident detections.
 
