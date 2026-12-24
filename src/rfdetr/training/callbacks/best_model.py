@@ -106,7 +106,8 @@ class BestModelCallback(ModelCheckpoint):
     disables the regular track and the EMA track becomes the only one that updates.
 
     ``state_dict()`` and ``load_state_dict()`` are overridden to persist ``_best_ema`` in the Lightning callback state,
-    ensuring that ``trainer.fit(ckpt_path=...)`` resumes EMA high-water-mark tracking from the correct value.
+    ensuring that ``trainer.fit(ckpt_path=...)`` resumes EMA high-water-mark tracking from the correct value. Like
+    ``best_model_score``, it restarts when ``output_dir`` is not the directory the checkpoint was written for.
 
     Args:
         output_dir: Directory where checkpoint files are written.
@@ -578,6 +579,11 @@ class BestModelCallback(ModelCheckpoint):
         value is non-finite. ``"_eligible_ema_seen"`` is popped too; a checkpoint without it counts an eligible EMA
         epoch as seen when its restored ``_best_ema`` is positive.
 
+        The parent restores ``best_model_score`` only when the checkpoint's ``dirpath`` is this callback's own. The best
+        EMA score, the best raw regular score and the eligible-EMA flag follow it, so best-score tracking restarts as a
+        whole in another output directory. ``_smoothed_regular`` is a running average of the metric, not a best score,
+        and is restored either way.
+
         Args:
             state_dict: Callback state dict as produced by :meth:`state_dict`.
         """
@@ -592,6 +598,10 @@ class BestModelCallback(ModelCheckpoint):
             self._smoothed_regular = 0.0
         self._best_raw_regular = float(state.pop("_best_raw_regular", 0.0))
         if not math.isfinite(self._best_raw_regular):
+            self._best_raw_regular = 0.0
+        if state.get("dirpath", self.dirpath) != self.dirpath:
+            self._best_ema = 0.0
+            self._eligible_ema_seen = False
             self._best_raw_regular = 0.0
         super().load_state_dict(state)
 
