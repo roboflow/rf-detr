@@ -19,7 +19,14 @@ from rfdetr.datasets._keypoint_schema import (
     infer_coco_keypoint_schema,
     infer_yolo_keypoint_schema,
 )
-from rfdetr.datasets.coco import annotated_category_ids, filter_parent_categories, is_valid_coco_dataset
+from rfdetr.datasets.coco import (
+    _COCO_TRAIN_INSTANCE_ANNOTATIONS,
+    _COCO_VAL_INSTANCE_ANNOTATIONS,
+    annotated_category_ids,
+    filter_parent_categories,
+    is_valid_coco_dataset,
+)
+from rfdetr.datasets.o365 import _O365_TRAIN_ANNOTATIONS, _O365_VAL_ANNOTATIONS
 from rfdetr.datasets.webdataset.index import WebDatasetSplitUnavailableError, index_name, read_shard_index
 from rfdetr.datasets.yolo import _extract_yolo_class_names, find_yolo_data_file, is_valid_yolo_dataset
 from rfdetr.inference import ModelContext
@@ -199,7 +206,8 @@ class _DatasetLabelsMixin:
         Args:
             dataset_dir: Path to the dataset root directory.
             dataset_file: ``TrainConfig.dataset_file``. Only ``"webdataset"`` reads the shard index, and the loose
-                files are read as :meth:`_load_classes` describes. ``None`` prefers a COCO file, then the shard index.
+                files are read as :meth:`_load_classes` describes. Native COCO and Objects365 detection use raw IDs
+                from their own train and validation annotations. ``None`` prefers a COCO file, then the shard index.
             use_grouppose_keypoints: Count keypoint label slots instead of detection categories.
             coco_categories: An already-parsed :meth:`_filtered_coco_categories` result for *dataset_dir* (see
                 :meth:`_memoized_coco_categories`); ``None`` reads the annotation file here. Only consulted on the
@@ -214,6 +222,22 @@ class _DatasetLabelsMixin:
             if coco_categories is None:
                 coco_categories = RFDETR._filtered_coco_categories(dataset_dir)
             return len({category["id"] for category in coco_categories})
+
+        if not use_grouppose_keypoints and dataset_file in ("coco", "o365"):
+            train_file, val_file = (
+                (_COCO_TRAIN_INSTANCE_ANNOTATIONS, _COCO_VAL_INSTANCE_ANNOTATIONS)
+                if dataset_file == "coco"
+                else (_O365_TRAIN_ANNOTATIONS, _O365_VAL_ANNOTATIONS)
+            )
+            root = Path(dataset_dir)
+            with (root / train_file).open(encoding="utf-8") as annotation_file:
+                categories = json.load(annotation_file)["categories"]
+            val_path = root / val_file
+            if val_path.is_file():
+                with val_path.open(encoding="utf-8") as annotation_file:
+                    categories.extend(json.load(annotation_file)["categories"])
+            # Native detection labels index the head directly, which has num_classes + 1 logits.
+            return max(1, max((int(category["id"]) for category in categories), default=0))
 
         if (
             not use_grouppose_keypoints
@@ -306,6 +330,7 @@ class _DatasetLabelsMixin:
             and not self.model_config._num_classes_from_dataset
         )
 
+        model_args = getattr(self.model, "args", None)
         if not user_overrode:
             logger.debug(
                 "Detected %d classes in dataset '%s'; auto-adjusting model num_classes from %d to %d.",
@@ -316,18 +341,8 @@ class _DatasetLabelsMixin:
             )
             self.model_config._set_num_classes_from_dataset(dataset_num_classes)
             # Keep serialized checkpoint metadata in sync with the updated class count.
-            model_args = getattr(self.model, "args", None)
             if model_args is not None:
                 model_args.num_classes = dataset_num_classes
-            # Pad keypoint schema with zeros so len(num_keypoints_per_class) == num_classes.
-            # Without this, _aggregate_keypoint_class_logits emits a one-time mismatch
-            # warning per model instance and the config state is inconsistent with the
-            # detection head width.
-            if keypoint_schema and len(keypoint_schema) < dataset_num_classes:
-                padded_schema = keypoint_schema + [0] * (dataset_num_classes - len(keypoint_schema))
-                self.model_config.num_keypoints_per_class = padded_schema
-                if model_args is not None:
-                    model_args.num_keypoints_per_class = padded_schema
         else:
             logger.warning(
                 "Dataset '%s' has %d classes but model was initialized with num_classes=%d. "
@@ -339,14 +354,16 @@ class _DatasetLabelsMixin:
                 model_num_classes,
                 dataset_num_classes,
             )
-            # Also pad schema when the user-configured num_classes exceeds the schema length,
-            # to prevent the _aggregate_keypoint_class_logits mismatch warning in this path too.
-            if keypoint_schema and len(keypoint_schema) < model_num_classes:
-                padded_schema = keypoint_schema + [0] * (model_num_classes - len(keypoint_schema))
+        # Match the schema width to the final detection head without making inferred slots sticky.
+        head_width = self.model_config.num_classes
+        if keypoint_schema and len(keypoint_schema) < head_width:
+            padded_schema = keypoint_schema + [0] * (head_width - len(keypoint_schema))
+            if self.model_config._keypoint_schema_from_dataset:
+                self.model_config._set_keypoint_schema_from_dataset(padded_schema)
+            else:
                 self.model_config.num_keypoints_per_class = padded_schema
-                model_args = getattr(self.model, "args", None)
-                if model_args is not None:
-                    model_args.num_keypoints_per_class = padded_schema
+            if model_args is not None:
+                model_args.num_keypoints_per_class = padded_schema
 
     @staticmethod
     def _roboflow_keypoint_annotation_path(dataset_dir: str) -> Path | None:
@@ -470,7 +487,10 @@ class _DatasetLabelsMixin:
             config.keypoint_flip_pairs = list(inferred.keypoint_flip_pairs)
         # Older configs may omit the schema; absence lets dataset inference populate it.
         current_schema = list(getattr(self.model_config, "num_keypoints_per_class", []) or [])
-        user_set_schema = "num_keypoints_per_class" in getattr(self.model_config, "model_fields_set", set())
+        user_set_schema = (
+            "num_keypoints_per_class" in self.model_config.model_fields_set
+            and not self.model_config._keypoint_schema_from_dataset
+        )
 
         if user_set_schema and active_keypoint_counts(current_schema) == active_keypoint_counts(inferred_schema):
             return
@@ -484,7 +504,7 @@ class _DatasetLabelsMixin:
                     inferred_schema,
                     source_path,
                 )
-            else:
+            elif not self.model_config._keypoint_schema_from_dataset:
                 if _is_bg_first_schema(current_schema) and inferred_schema and not _is_bg_first_schema(inferred_schema):
                     warnings.warn(
                         f"Loaded checkpoint uses a legacy background-first keypoint schema "
@@ -503,7 +523,7 @@ class _DatasetLabelsMixin:
                     source_kind,
                     source_path,
                 )
-            self.model_config.num_keypoints_per_class = inferred_schema
+            self.model_config._set_keypoint_schema_from_dataset(inferred_schema)
             model_args = getattr(self.model, "args", None)
             if model_args is not None:
                 model_args.num_keypoints_per_class = inferred_schema

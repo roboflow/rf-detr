@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterator
+from itertools import islice
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -155,7 +156,13 @@ def _patch_tiny_training(mocker: MockerFixture, criterion: _FakeCriterion) -> No
 
 
 def _fit(
-    mc: RFDETRBaseConfig, tc: TrainConfig, fast_dev_run: int, callbacks: list[Callback], **trainer_kwargs: Any
+    mc: RFDETRBaseConfig,
+    tc: TrainConfig,
+    fast_dev_run: int,
+    callbacks: list[Callback],
+    *,
+    ckpt_path: str | None = None,
+    **trainer_kwargs: Any,
 ) -> RFDETRModelModule:
     """Run a real CPU ``Trainer.fit()`` of the module on the patched tiny parts and return the module.
 
@@ -174,7 +181,7 @@ def _fit(
         callbacks=callbacks,
         **trainer_kwargs,
     )
-    trainer.fit(module, datamodule)
+    trainer.fit(module, datamodule, ckpt_path=ckpt_path)
     return module
 
 
@@ -549,20 +556,26 @@ def test_keypoint_cosine_spans_max_steps_when_the_epochs_cannot_be_counted(
 
 
 @pytest.mark.parametrize("max_epochs", [4, -1])
+@pytest.mark.parametrize("keypoints", [False, True])
 def test_step_drop_waits_for_the_epoch_when_max_steps_ends_the_fit(
-    tmp_path: Path, mocker: MockerFixture, max_epochs: int
+    tmp_path: Path, mocker: MockerFixture, max_epochs: int, keypoints: bool
 ) -> None:
-    """A keypoint fit that ends at ``max_steps`` still drops the rate at the ``lr_drop`` epoch.
+    """A fit that ends at ``max_steps`` still drops the rate at the ``lr_drop`` epoch.
 
     10 batches accumulated by 4 make 3 optimizer steps an epoch, so ``lr_drop=1`` falls after step 3 of the 7 that run.
     With ``max_epochs=-1`` Lightning estimates the run without loading the batches that set the length of an epoch.
     """
     mc, tc = _configs(
-        tmp_path, True, grad_accum_steps=4, warmup_epochs=0, lr_scheduler="step", lr_scheduler_kwargs={"lr_drop": 1}
+        tmp_path,
+        keypoints,
+        grad_accum_steps=4,
+        warmup_epochs=0,
+        lr_scheduler="step",
+        lr_scheduler_kwargs={"lr_drop": 1},
     )
     tc.epochs = 4
     recorder = _RecordLearningRates()
-    _patch_tiny_training(mocker, _KeypointCriterion())
+    _patch_tiny_training(mocker, _KeypointCriterion() if keypoints else _FakeCriterion())
 
     _fit(
         mc,
@@ -571,6 +584,7 @@ def test_step_drop_waits_for_the_epoch_when_max_steps_ends_the_fit(
         [recorder],
         max_epochs=max_epochs,
         max_steps=7,
+        accumulate_grad_batches=1 if keypoints else 4,
         limit_train_batches=10,
         limit_val_batches=0,
         enable_checkpointing=False,
@@ -602,3 +616,165 @@ def test_preset_schedule_needs_a_run_length(
         _fit(mc, tc, False, [recorder], max_epochs=2, limit_val_batches=0, enable_checkpointing=False)
 
     assert recorder.rates == []
+
+
+class _StatefulLoader(_UnsizedLoader):
+    """Track a batch cursor in the state Lightning saves for mid-epoch resumes."""
+
+    def __init__(self, loader: torch.utils.data.DataLoader[Any]) -> None:
+        """Start the underlying loader at the first batch."""
+        super().__init__(loader)
+        self.cursor = 0
+        self.seen: list[int] = []
+
+    def __len__(self) -> int:
+        """Keep the original epoch length after restoring a cursor."""
+        return len(self._loader)
+
+    def __iter__(self) -> Iterator[Any]:
+        """Yield batches starting at the checkpoint cursor, if present."""
+        for batch in islice(self._loader, self.cursor, None):
+            self.seen.append(self.cursor)
+            self.cursor += 1
+            yield batch
+
+    def state_dict(self) -> dict[str, int]:
+        """Save the index of the next batch."""
+        return {"cursor": self.cursor}
+
+    def load_state_dict(self, state_dict: dict[str, int]) -> None:
+        """Resume from the saved next batch index."""
+        self.cursor = state_dict["cursor"]
+
+
+@pytest.mark.parametrize("explicit_warmup", [False, True])
+def test_unlimited_keypoint_fit_restores_loader_cursor(
+    tmp_path: Path, mocker: MockerFixture, explicit_warmup: bool
+) -> None:
+    """An unlimited-epoch resume processes the next saved batch with a finite optimizer step cap."""
+    schedule_options = (
+        {
+            "lr_scheduler": "torch.optim.lr_scheduler.StepLR",
+            "lr_scheduler_kwargs": {"step_size": 100},
+            "warmup_epochs": 1,
+        }
+        if explicit_warmup
+        else {"warmup_epochs": 0}
+    )
+    model_config, train_config = _configs(tmp_path, True, grad_accum_steps=1, **schedule_options)
+    _patch_tiny_training(mocker, _KeypointCriterion())
+    loaders: list[_StatefulLoader] = []
+    build_loader = RFDETRDataModule.train_dataloader
+
+    def stateful_loader(datamodule: RFDETRDataModule) -> _StatefulLoader:
+        """Wrap each fit's train loader so its consumed batch IDs can be compared."""
+        loader = _StatefulLoader(build_loader(datamodule))
+        loaders.append(loader)
+        return loader
+
+    mocker.patch.object(RFDETRDataModule, "train_dataloader", autospec=True, side_effect=stateful_loader)
+    trainer_options = {"max_epochs": -1, "limit_val_batches": 0, "enable_checkpointing": False}
+    original = _fit(model_config, train_config, False, [], max_steps=2, **trainer_options)
+    checkpoint_path = str(tmp_path / "mid_epoch.ckpt")
+    original.trainer.save_checkpoint(checkpoint_path)
+
+    _fit(model_config, train_config, False, [], max_steps=3, ckpt_path=checkpoint_path, **trainer_options)
+
+    assert [loader.seen for loader in loaders if loader.seen] == [[0, 1], [2]]
+
+
+def test_skipped_training_does_not_need_loader_length(tmp_path: Path, mocker: MockerFixture) -> None:
+    """A zero-batch fit skips without requiring a managed scheduler horizon."""
+    model_config, train_config = _configs(tmp_path, False)
+    _patch_tiny_training(mocker, _FakeCriterion())
+
+    module = _fit(model_config, train_config, False, [], limit_train_batches=0, enable_checkpointing=False)
+
+    assert module.trainer.global_step == 0
+
+
+def test_unbounded_preset_reports_missing_horizon(tmp_path: Path, mocker: MockerFixture) -> None:
+    """Lightning's infinite estimate receives the managed scheduler diagnostic."""
+    model_config, train_config = _configs(tmp_path, False, warmup_epochs=0)
+    _patch_tiny_training(mocker, _FakeCriterion())
+
+    with pytest.raises(ValueError, match="max_steps"):
+        _fit(model_config, train_config, False, [], max_epochs=-1, enable_checkpointing=False)
+
+
+class _RecordSingleUpdate(_RecordLearningRates):
+    """Stop an otherwise unlimited fit after observing its first optimizer update."""
+
+    def on_train_batch_end(
+        self, trainer: Trainer, pl_module: RFDETRModelModule, outputs: Any, batch: Any, batch_idx: int
+    ) -> None:
+        """Stop the fit via Lightning once the optimizer has run."""
+        trainer.should_stop = True
+
+
+def test_unbounded_explicit_scheduler_can_start_without_warmup(tmp_path: Path, mocker: MockerFixture) -> None:
+    """An explicit scheduler that needs no horizon can run an optimizer update before an external stop."""
+    model_config, train_config = _configs(
+        tmp_path,
+        False,
+        warmup_epochs=0,
+        lr_scheduler="torch.optim.lr_scheduler.StepLR",
+        lr_scheduler_kwargs={"step_size": 1},
+    )
+    recorder = _RecordSingleUpdate()
+    _patch_tiny_training(mocker, _FakeCriterion())
+
+    _fit(model_config, train_config, False, [recorder], max_epochs=-1, limit_val_batches=0, enable_checkpointing=False)
+
+    assert recorder.rates == pytest.approx([train_config.lr])
+
+
+def test_unlimited_fit_resolves_fractional_warmup_before_first_update(tmp_path: Path, mocker: MockerFixture) -> None:
+    """The first update uses warmup sized from the actual accumulation windows."""
+    model_config, train_config = _configs(tmp_path, True, grad_accum_steps=4, warmup_epochs=0.5, lr_scheduler="step")
+    train_config.epochs = 4
+    recorder = _RecordLearningRates()
+    _patch_tiny_training(mocker, _KeypointCriterion())
+
+    _fit(
+        model_config,
+        train_config,
+        False,
+        [recorder],
+        max_epochs=-1,
+        max_steps=7,
+        limit_train_batches=10,
+        limit_val_batches=0,
+        enable_checkpointing=False,
+    )
+
+    assert recorder.rates == pytest.approx([0.0] + [train_config.lr] * 6)
+
+
+def test_unlimited_fit_uses_full_epoch_for_explicit_warmup(tmp_path: Path, mocker: MockerFixture) -> None:
+    """An explicit step scheduler warms up over the real three-update epoch."""
+    model_config, train_config = _configs(
+        tmp_path,
+        True,
+        grad_accum_steps=4,
+        warmup_epochs=1,
+        lr_scheduler="torch.optim.lr_scheduler.StepLR",
+        lr_scheduler_kwargs={"step_size": 100},
+    )
+    train_config.epochs = 4
+    recorder = _RecordLearningRates()
+    _patch_tiny_training(mocker, _KeypointCriterion())
+
+    _fit(
+        model_config,
+        train_config,
+        False,
+        [recorder],
+        max_epochs=-1,
+        max_steps=7,
+        limit_train_batches=10,
+        limit_val_batches=0,
+        enable_checkpointing=False,
+    )
+
+    assert recorder.rates == pytest.approx([train_config.lr * factor for factor in [1 / 3, 5 / 9, 7 / 9, 1, 1, 1, 1]])

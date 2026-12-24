@@ -1412,6 +1412,18 @@ class TestConfigureGradientClipping:
         torch.testing.assert_close(parameter.grad, torch.tensor([0.5, -0.5, 0.01]))
         assert getattr(optimizer, "max_grad_norm", math.inf) == math.inf
 
+    def test_fused_value_clipping_skips_empty_gradients(self, mocker: MockerFixture, tmp_path: Path) -> None:
+        """An update without an optimized gradient does not enter value clamping."""
+        mocker.patch("rfdetr.training.module_model.torch.cuda.is_available", return_value=True)
+        mocker.patch("rfdetr.training.module_model.torch.cuda.is_bf16_supported", return_value=True)
+        module = self._setup_module(tmp_path, precision="bf16-mixed")
+        parameter = nn.Parameter(torch.zeros(3))
+        optimizer = torch.optim.AdamW([parameter])
+
+        module.configure_gradient_clipping(optimizer, gradient_clip_val=0.5, gradient_clip_algorithm="value")
+
+        assert parameter.grad is None
+
 
 class TestManualOptLRSchedulerStepping:
     """Manual-optimization (keypoint) path steps LR schedulers itself, honoring interval and plateau semantics."""

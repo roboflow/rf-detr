@@ -268,12 +268,11 @@ def _build_managed_scheduler(
     optimizer: torch.optim.Optimizer,
     train_config: TrainConfig,
     total_steps: int,
-    steps_per_epoch: int,
-    warmup_steps: int,
+    epoch_steps: Callable[[], int],
 ) -> torch.optim.lr_scheduler.LambdaLR:
     """Build the managed ``"step"`` / ``"cosine"`` scheduler as a warmup-aware ``LambdaLR``.
 
-    Preserves RF-DETR's built-in schedule: a linear warmup ramp over ``warmup_steps`` followed by
+    Preserves RF-DETR's built-in schedule: a linear warmup ramp followed by
     either cosine annealing down to ``min_factor`` or a 10x step decay after ``lr_drop`` epochs. The
     ``min_factor`` and ``lr_drop`` values are read from ``lr_scheduler_kwargs``, falling back to
     ``_MANAGED_SCHEDULER_DEFAULTS`` when a key is absent.
@@ -282,8 +281,7 @@ def _build_managed_scheduler(
         optimizer: The optimizer the scheduler drives.
         train_config: Training config carrying the preset name and schedule knobs.
         total_steps: Total optimizer steps over the whole run.
-        steps_per_epoch: Optimizer steps per epoch.
-        warmup_steps: Number of optimizer steps in the linear warmup ramp.
+        epoch_steps: Returns the optimizer steps per epoch, including a late-resolved loader length.
 
     Returns:
         A ``LambdaLR`` implementing the managed schedule.
@@ -293,8 +291,11 @@ def _build_managed_scheduler(
     preset = cast(str, train_config.lr_scheduler).strip().lower()
     min_factor = float(kwargs.get("min_factor", _MANAGED_SCHEDULER_DEFAULTS["min_factor"]))
     lr_drop = int(kwargs.get("lr_drop", _MANAGED_SCHEDULER_DEFAULTS["lr_drop"]))
+    warmup_epochs = train_config.warmup_epochs
 
     def lr_lambda(current_step: int) -> float:
+        steps_per_epoch = epoch_steps()
+        warmup_steps = int(steps_per_epoch * warmup_epochs)
         if current_step < warmup_steps:
             return float(current_step) / float(max(1, warmup_steps))
         if preset == "cosine":

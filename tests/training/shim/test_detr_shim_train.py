@@ -997,6 +997,29 @@ class TestRFDETRTrainNumClassesAutoDetect:
         assert mock_self.model_config.num_keypoints_per_class == [12]
 
     @pytest.mark.usefixtures("patch_lit")
+    def test_repeat_keypoint_fit_updates_inferred_class_slots(self, mock_self: MagicMock) -> None:
+        """A new pose export drops an inferred inactive class even if its active joint counts match."""
+        mock_self.model_config = RFDETRKeypointPreviewConfig(pretrain_weights=None, device="cpu")
+        mock_self.model.args = SimpleNamespace(num_classes=90, num_keypoints_per_class=[17])
+        mock_self._align_keypoint_schema_from_dataset = lambda config: RFDETR._align_keypoint_schema_from_dataset(
+            mock_self, config
+        )
+        dataset_dir = Path(mock_self.get_train_config.return_value.dataset_dir)
+        self._write_roboflow_keypoint_categories(dataset_dir, keypoint_count=17)
+        annotation_path = dataset_dir / "train" / "_annotations.coco.json"
+        person_only = json.loads(annotation_path.read_text(encoding="utf-8"))
+        person_only["categories"][0]["id"] = 1
+        with_inactive = {**person_only, "categories": [{"id": 0, "name": "equipment"}, *person_only["categories"]]}
+        annotation_path.write_text(json.dumps(with_inactive), encoding="utf-8")
+        RFDETR.train(mock_self)
+        assert mock_self.model_config.num_keypoints_per_class == [0, 17]
+
+        annotation_path.write_text(json.dumps(person_only), encoding="utf-8")
+        RFDETR.train(mock_self)
+
+        assert (mock_self.model_config.num_keypoints_per_class, mock_self.model_config.num_classes) == ([17], 1)
+
+    @pytest.mark.usefixtures("patch_lit")
     def test_keypoint_flip_pairs_inferred_from_roboflow_coco_metadata(self, mock_self):
         """Roboflow COCO keypoint names should populate train_config.keypoint_flip_pairs."""
         mock_self.model_config = RFDETRKeypointPreviewConfig(pretrain_weights=None, device="cpu")
@@ -1323,6 +1346,39 @@ class TestMixedLayoutDirectory:
         mock_self, pre_fit = self._train(tmp_path, patch_lit, loose_coco=loose_coco, dataset_file=dataset_file)
 
         assert (mock_self.model_config.num_classes, pre_fit["class_names"]) == (90, None)
+
+    @pytest.mark.parametrize(
+        ("dataset_file", "train_annotation", "val_annotation"),
+        [
+            pytest.param(
+                "coco", "annotations/instances_train2017.json", "annotations/instances_val2017.json", id="native-coco"
+            ),
+            pytest.param(
+                "o365", "zhiyuan_objv2_train_val_wo_5k.json", "zhiyuan_objv2_minival5k.json", id="native-objects365"
+            ),
+        ],
+    )
+    def test_repeat_fit_reads_selected_native_label_space(
+        self, tmp_path: Path, patch_lit: tuple[Any, ...], dataset_file: str, train_annotation: str, val_annotation: str
+    ) -> None:
+        """Sparse native IDs are supported after the same detector fits a remapped custom export."""
+        detector, _ = self._train(tmp_path, patch_lit, dataset_file="roboflow")
+        assert detector.model_config.num_classes == 2
+        train_path = tmp_path / "ds" / train_annotation
+        train_path.parent.mkdir(parents=True, exist_ok=True)
+        train_path.write_text(
+            json.dumps({"categories": [{"id": 7, "name": "cat"}], "annotations": [{"category_id": 7}]}),
+            encoding="utf-8",
+        )
+        (tmp_path / "ds" / val_annotation).write_text(
+            json.dumps({"categories": [{"id": 9, "name": "dog"}], "annotations": [{"category_id": 9}]}),
+            encoding="utf-8",
+        )
+        detector.get_train_config.return_value.dataset_file = dataset_file
+
+        RFDETR.train(detector)
+
+        assert detector.model_config.num_classes == 9
 
     def test_yolo_class_names_are_not_checked_against_the_shards(
         self, tmp_path: Path, patch_lit: tuple[Any, ...]

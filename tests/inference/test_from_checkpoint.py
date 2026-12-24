@@ -931,6 +931,30 @@ class TestFromCheckpointWeightInference:
     reads it directly.
     """
 
+    @pytest.mark.parametrize("entry_point", ["from_checkpoint", "pretrain_weights"])
+    def test_legacy_compiled_ema_restores_class_head(self, tmp_path: Path, entry_point: str) -> None:
+        """Earlier EMA checkpoints with compile prefixes restore the saved class head."""
+        path = tmp_path / "last_ema.pth"
+        bias = torch.tensor([0.25, 0.5, 0.75])
+        torch.save(
+            {
+                "model": {"_orig_mod.class_embed.bias": bias, "_orig_mod.class_embed.weight": torch.zeros(3, 256)},
+                "model_name": "RFDETRSmall",
+                "model_config": {"num_classes": 90},
+                "args": {"class_names": ["cat", "dog"]},
+            },
+            path,
+        )
+
+        model = (
+            RFDETR.from_checkpoint(path, device="cpu")
+            if entry_point == "from_checkpoint"
+            else RFDETRSmall(pretrain_weights=str(path), device="cpu")
+        )
+
+        assert model.model_config.num_classes == 2
+        torch.testing.assert_close(model.model.model.class_embed.bias, bias)
+
     def test_infers_keypoint_schema_from_kp_active_mask(self, tmp_path: Path) -> None:
         """Stale model_config kp schema [0, 17] is overridden by weight-inferred [0, 33]."""
         ckpt = {

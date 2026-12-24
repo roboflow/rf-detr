@@ -16,7 +16,7 @@ from pytorch_lightning import LightningModule
 from pytorch_lightning.core.optimizer import LightningOptimizer
 from pytorch_lightning.utilities.types import LRSchedulerConfigType, OptimizerLRSchedulerConfig
 from torch import Tensor
-from torch.optim.lr_scheduler import LRScheduler, ReduceLROnPlateau
+from torch.optim.lr_scheduler import LambdaLR, LRScheduler, ReduceLROnPlateau
 
 from rfdetr._config_resolve import (
     _is_managed_optimizer_name,
@@ -124,6 +124,11 @@ def _match_compiled_keys(state_dict: dict[str, Any], model_prefix: str, compiled
 
 class _OptimStateMixin(LightningModule):
     """Optimizer-state methods of :class:`~rfdetr.training.module_model.RFDETRModelModule`."""
+
+    _managed_epoch_steps: int | None = None
+    _restored_scheduler_state = False
+    _provisional_warmup_loader = False
+    _restore_train_loader_cursor = False
 
     if TYPE_CHECKING:
         model_config: ModelConfig
@@ -258,41 +263,94 @@ class _OptimStateMixin(LightningModule):
             and batch_idx + 1 >= num_training_batches
         )
 
-    def _manual_optimizer_steps(self, estimated_steps: int) -> tuple[int, int]:
-        """Return the optimizer steps of the manual-optimization (keypoint) path, over the fit and per epoch.
-
-        :meth:`_should_step_optimizer` closes a partial accumulation window at the end of every epoch, so the count is
-        rounded up once per epoch, not once for the run. ``Trainer.max_steps`` already counts optimizer steps; it ends
-        the fit early and leaves the length of an epoch unchanged.
-
-        Args:
-            estimated_steps: ``trainer.estimated_stepping_batches``, read first because it loads the train dataloader
-                unless ``Trainer.max_epochs`` is -1. It is ``Trainer.max_steps``, and gives the length of the fit, when
-                the epochs or their batches cannot be counted.
-
-        Returns:
-            The optimizer steps of the whole fit and of one epoch, each at least 1.
-        """
-        accum_steps = max(1, int(self.train_config.grad_accum_steps))
-        max_epochs = getattr(self.trainer, "max_epochs", None)
-        if max_epochs == -1 and self.trainer.train_dataloader is None:
-            # An epoch keeps its length when the epochs are unlimited; Lightning loads the dataloader once.
-            self.trainer.fit_loop.setup_data()
+    def _optimizer_steps_per_epoch(self) -> int | None:
+        """Count whole and partial accumulation windows once Lightning knows the epoch length."""
         batches_per_epoch = getattr(self.trainer, "num_training_batches", None)
-        if (
-            not isinstance(batches_per_epoch, (int, float))
-            or not math.isfinite(batches_per_epoch)
-            or not isinstance(max_epochs, int)
-        ):
-            total_steps = max(1, estimated_steps)
+        if not isinstance(batches_per_epoch, (int, float)) or not math.isfinite(batches_per_epoch):
+            return None
+        accum_steps = (
+            self.train_config.grad_accum_steps
+            if self._use_manual_optimization
+            else self.trainer.accumulate_grad_batches
+        )
+        return math.ceil(batches_per_epoch / max(1, int(accum_steps)))
+
+    def _schedule_step_counts(self, *, require_horizon: bool) -> tuple[int, int]:
+        """Return the fit's optimizer step budget and the independent length of a full epoch."""
+        if self.trainer.limit_train_batches == 0:
+            return 0, 0
+        estimate = self.trainer.estimated_stepping_batches
+        bounded = math.isfinite(estimate) and estimate >= 0
+        if require_horizon and not bounded:
+            raise ValueError(
+                f"The {self.train_config.lr_scheduler!r} learning-rate schedule needs a finite number of optimizer "
+                "steps. Set max_steps, or use a sized training dataloader with finite max_epochs."
+            )
+        total_steps = int(estimate) if bounded else 0
+        steps_per_epoch = self._optimizer_steps_per_epoch()
+        if steps_per_epoch is None:
             return total_steps, max(1, total_steps // self.train_config.epochs)
-        steps_per_epoch = math.ceil(batches_per_epoch / accum_steps)
-        if max_epochs == -1:
-            return max(1, estimated_steps), max(1, steps_per_epoch)
-        total_steps = steps_per_epoch * max_epochs
-        if self.trainer.max_steps != -1:
-            total_steps = min(total_steps, self.trainer.max_steps)
-        return max(1, total_steps), max(1, steps_per_epoch)
+        max_epochs = getattr(self.trainer, "max_epochs", None)
+        if self._use_manual_optimization and bounded and isinstance(max_epochs, int) and max_epochs >= 0:
+            # Lightning counts microbatches in manual mode. max_steps already counts optimizer updates.
+            total_steps = steps_per_epoch * max_epochs
+            if self.trainer.max_steps >= 0:
+                total_steps = min(total_steps, self.trainer.max_steps)
+        return total_steps, steps_per_epoch
+
+    def _initialize_managed_epoch_length(self) -> None:
+        """Finalize late epoch sizing without advancing a scheduler or overwriting restored rates."""
+        self._provisional_warmup_loader = False
+        self._restore_train_loader_cursor = False
+        restored = self._restored_scheduler_state
+        self._restored_scheduler_state = False
+        if self._managed_epoch_steps is None:
+            return
+        steps_per_epoch = self._optimizer_steps_per_epoch()
+        if steps_per_epoch is None or steps_per_epoch == self._managed_epoch_steps:
+            return
+        self._managed_epoch_steps = steps_per_epoch
+        if restored:
+            return
+        scheduler = self._current_lr_scheduler()
+        if not isinstance(scheduler, LambdaLR):
+            return
+        # LambdaLR computes its first rate during construction, before the loader is available in an unlimited fit.
+        with torch.no_grad():
+            for group, base_lr, multiplier in zip(
+                scheduler.optimizer.param_groups, scheduler.base_lrs, scheduler.lr_lambdas, strict=True
+            ):
+                lr = base_lr * multiplier(scheduler.last_epoch)
+                if isinstance(group["lr"], Tensor):
+                    group["lr"].fill_(lr)
+                else:
+                    group["lr"] = lr
+        scheduler._last_lr = [
+            group["lr"].clone() if isinstance(group["lr"], Tensor) else group["lr"]
+            for group in scheduler.optimizer.param_groups
+        ]
+
+    def _discard_provisional_warmup_loader(self) -> None:
+        """Let Lightning rebuild its cached loader when a saved loader cursor must be applied."""
+        if self._provisional_warmup_loader and self._restore_train_loader_cursor:
+            fit_loop = self.trainer.fit_loop
+            fit_loop.teardown()
+            fit_loop._combined_loader = None
+            self._provisional_warmup_loader = False
+
+    def _explicit_step_warmup(self) -> int:
+        """Count warmup steps before constructing the explicit scheduler's SequentialLR."""
+        warmup_epochs = self.train_config.warmup_epochs
+        if not warmup_epochs or self.trainer.limit_train_batches == 0:
+            return 0
+        if getattr(self.trainer, "max_epochs", None) == -1 and self.trainer.train_dataloader is None:
+            # SequentialLR needs its milestone before checkpoint state can load. A loader built for sizing
+            # must be discarded on a stateful resume so Lightning's normal setup applies the saved cursor.
+            self.trainer.fit_loop.setup_data()
+            self._provisional_warmup_loader = True
+        _, steps_per_epoch = self._schedule_step_counts(require_horizon=False)
+        self._discard_provisional_warmup_loader()
+        return int(steps_per_epoch * warmup_epochs)
 
     def _log_learning_rates(self, optimizer: torch.optim.Optimizer | LightningOptimizer) -> None:
         """Log the learning-rate range used by an optimizer update.
@@ -555,33 +613,19 @@ class _OptimStateMixin(LightningModule):
                     optimizer_class, optimizer_cfg, param_dicts, tc.optimizer_kwargs
                 )
 
-        # ``trainer.estimated_stepping_batches`` is reported in *microbatch* units when
-        # the keypoint path runs with ``Trainer(accumulate_grad_batches=1)`` and manages
-        # accumulation manually. ``LambdaLR.step()`` is called once per optimizer-step
-        # (i.e. every ``grad_accum_steps`` microbatches), so the schedule must be sized
-        # in optimizer-step units rather than microbatches; otherwise warmup and cosine
-        # decay finish ``grad_accum_steps``× too early. Detection / segmentation models
-        # still rely on Lightning's automatic optimization, where PTL already accounts
-        # for ``accumulate_grad_batches`` inside ``estimated_stepping_batches``.
-        total_steps = int(self.trainer.estimated_stepping_batches)
-        if total_steps < 0 and _is_managed_scheduler_name(tc.lr_scheduler):
-            raise ValueError(
-                f"The {tc.lr_scheduler!r} learning-rate schedule needs the length of the run, but the training "
-                "dataloader has no length and the trainer sets no max_steps. Pass max_steps to the trainer, or give "
-                "the dataloader's batch sampler or dataset a __len__."
-            )
-        steps_per_epoch = max(1, total_steps // tc.epochs)
-        if self._use_manual_optimization:
-            total_steps, steps_per_epoch = self._manual_optimizer_steps(total_steps)
-        warmup_steps = int(steps_per_epoch * tc.warmup_epochs)
-
+        self._managed_epoch_steps = None
         scheduler_cfg = tc.lr_scheduler
         scheduler: LRScheduler | ReduceLROnPlateau
         interval = "step"
         monitor: str | None = None
         if _is_managed_scheduler_name(scheduler_cfg):
-            # Managed "step" / "cosine" preset — warmup + total-step sizing baked into a LambdaLR (unchanged behavior).
-            scheduler = _build_managed_scheduler(optimizer, tc, total_steps, steps_per_epoch, warmup_steps)
+            total_steps, steps_per_epoch = self._schedule_step_counts(require_horizon=True)
+            if getattr(self.trainer, "max_epochs", None) == -1 and total_steps:
+                # Let Lightning restore the fit loop before it initializes a stateful training loader.
+                self._managed_epoch_steps = steps_per_epoch
+            scheduler = _build_managed_scheduler(
+                optimizer, tc, total_steps, lambda: self._managed_epoch_steps or steps_per_epoch
+            )
         else:
             if not isinstance(scheduler_cfg, str):
                 # Explicit callable / functools.partial: built from the optimizer only (kwargs baked in).
@@ -611,7 +655,7 @@ class _OptimStateMixin(LightningModule):
                 # The monitored metric (e.g. val/loss) is only available per epoch, so plateau always steps
                 # on the epoch boundary regardless of the configured interval.
                 interval = "epoch"
-                if warmup_steps > 0:
+                if tc.warmup_epochs > 0:
                     logger.warning(
                         "warmup_epochs=%s is ignored for ReduceLROnPlateau; a metric-driven scheduler cannot "
                         "be composed with a linear warmup ramp.",
@@ -622,7 +666,7 @@ class _OptimStateMixin(LightningModule):
                 # the scheduler, so size it in the scheduler's own units: optimizer steps for "step", epochs for "epoch"
                 # (otherwise a step-sized ramp stepped once per epoch would stretch across the whole run).
                 if interval == "step":
-                    warmup_units = warmup_steps
+                    warmup_units = self._explicit_step_warmup()
                 else:
                     # Epoch cadence: the ramp is stepped once per epoch. ceil keeps a fractional warmup_epochs from
                     # truncating to zero (a silently dropped warmup). A single-epoch ramp has start_factor == 1.0,
@@ -704,7 +748,8 @@ class _OptimStateMixin(LightningModule):
             if gradient_clip_val and gradient_clip_val > 0:
                 fused_params = [param for group in raw_optimizer.param_groups for param in group["params"]]
                 if clips_by_value:
-                    torch.nn.utils.clip_grad_value_(fused_params, gradient_clip_val)
+                    if any(param.grad is not None for param in fused_params):
+                        torch.nn.utils.clip_grad_value_(fused_params, gradient_clip_val)
                 else:
                     torch.nn.utils.clip_grad_norm_(fused_params, gradient_clip_val)
         else:
@@ -841,6 +886,12 @@ class _OptimStateMixin(LightningModule):
         # Raw legacy .pth: no "state_dict" key — build it from "model".
         if "model" in checkpoint and "state_dict" not in checkpoint:
             checkpoint["state_dict"] = {"model." + k: v for k, v in checkpoint["model"].items()}
+
+        self._restored_scheduler_state = bool(checkpoint.get("optimizer_states") and checkpoint.get("lr_schedulers"))
+        fit_loop = (checkpoint.get("loops") or {}).get("fit_loop") or {}
+        self._restore_train_loader_cursor = bool((fit_loop.get("state_dict") or {}).get("combined_loader"))
+        if self._restore_train_loader_cursor:
+            self._discard_provisional_warmup_loader()
 
         # The live weights, the EMA callback's averaged module and the bare legacy EMA weights each nest the model
         # under a prefix of their own. Lightning restores the callbacks after this hook, so both EMA forms still count.

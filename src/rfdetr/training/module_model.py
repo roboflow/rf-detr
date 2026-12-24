@@ -358,6 +358,7 @@ class RFDETRModelModule(_OptimStateMixin):
         layout that no longer matches the live parameters.  Recasting same-shaped floating-point tensors here keeps the
         resumed optimizer compatible without discarding the saved momentum state.
         """
+        self._initialize_managed_epoch_length()
         self._configure_cuda_graph_runner()
         if self._reapplied_param_group_settings:
             self._reapply_configured_param_group_settings()

@@ -26,6 +26,7 @@ from typing import Any, cast
 import torch
 import torch.nn.functional as F  # noqa: N812
 from torch import Tensor
+from torch.nn.modules.utils import consume_prefix_in_state_dict_if_present
 
 from rfdetr.assets.model_weights import ModelWeights, download_pretrain_weights, validate_pretrain_weights
 from rfdetr.config import _SIZE_ADAPTER, ModelConfig
@@ -713,17 +714,9 @@ def load_pretrain_weights(
     if "model" not in checkpoint and "state_dict" in checkpoint:
         logger.debug("Normalizing PTL .ckpt checkpoint format (state_dict -> model)")
         prefix = "model."
-        # When the model was wrapped with torch.compile, PTL stores weights with keys
-        # like "model._orig_mod.<param>".  Strip the extra "_orig_mod." segment so the
-        # resulting keys match the expected bare parameter names.
-        compile_prefix = "_orig_mod."
-        model_state = {}
-        for k, v in checkpoint["state_dict"].items():
-            if k.startswith(prefix):
-                stripped = k[len(prefix) :]
-                if stripped.startswith(compile_prefix):
-                    stripped = stripped[len(compile_prefix) :]
-                model_state[stripped] = v
+        model_state = {
+            key.removeprefix(prefix): value for key, value in checkpoint["state_dict"].items() if key.startswith(prefix)
+        }
         if not model_state:
             raise ValueError(
                 f"The checkpoint at {pretrain_weights!r} appears to be in PyTorch Lightning "
@@ -737,6 +730,10 @@ def load_pretrain_weights(
         # (only when "args" is not already present).
         if "args" not in checkpoint and "hyper_parameters" in checkpoint:
             checkpoint["args"] = checkpoint["hyper_parameters"]
+
+    # Both Lightning state and older standalone EMA files may carry a compile wrapper.
+    if "model" in checkpoint:
+        consume_prefix_in_state_dict_if_present(checkpoint["model"], "_orig_mod.")
 
     # Extract class_names from the checkpoint if available (ported from detr.py).
     if "args" in checkpoint:
