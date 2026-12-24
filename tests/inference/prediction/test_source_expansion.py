@@ -328,6 +328,36 @@ class TestManifestEdgeCases:
 
         assert _source_pixels(RFDETRInference(_DummyRFDETR()).predict(manifest)) == [[10, 20, 30]]
 
+    def test_missing_literal_entry_does_not_match_sibling_directory(self, tmp_path: Path) -> None:
+        """A missing literal file raises for its own path even when a sibling matches the brackets."""
+        directory = tmp_path / "photos [2024]"
+        directory.mkdir()
+        sibling = tmp_path / "photos 2"
+        sibling.mkdir()
+        Image.new("RGB", (32, 24), (10, 20, 30)).save(sibling / "missing.png")
+        manifest = directory / "sources.txt"
+        manifest.write_text("missing.png\n", encoding="utf-8")
+
+        with pytest.raises(FileNotFoundError) as error:
+            RFDETRInference(_DummyRFDETR()).predict(manifest)
+
+        assert error.value.filename is not None
+        assert Path(error.value.filename) == directory.resolve() / "missing.png"
+
+    def test_glob_entry_ignores_file_named_like_escaped_pattern(self, tmp_path: Path) -> None:
+        """A resolved glob expands even when a file exists at its escaped spelling."""
+        directory = tmp_path / "photos ["
+        match = directory / "day1"
+        match.mkdir(parents=True)
+        decoy = tmp_path / "photos [[]" / "day[1]"
+        decoy.mkdir(parents=True)
+        Image.new("RGB", (32, 24), (10, 20, 30)).save(match / "frame.png")
+        Image.new("RGB", (32, 24), (200, 201, 202)).save(decoy / "frame.png")
+        manifest = directory / "sources.txt"
+        manifest.write_text("day[1]/frame.png\n", encoding="utf-8")
+
+        assert _source_pixels(RFDETRInference(_DummyRFDETR()).predict(manifest)) == [[10, 20, 30]]
+
 
 class TestOptionalSources:
     """Optional adapters preserve RGB frames and close their resources."""

@@ -301,6 +301,7 @@ def _iter_source_groups(
     warn_on_live: bool,
     num_channels: int,
     warn_on_retained_frames: bool,
+    kind: _SourceKind | None = None,
 ) -> Generator[tuple[list[_ImageInput], bool], None, None]:
     """Expand nested sources recursively into groups of images, retaining live-stream batch boundaries.
 
@@ -318,6 +319,7 @@ def _iter_source_groups(
         num_channels: Channel count the model expects, applied to captured frames.
         warn_on_retained_frames: Warn when decoded source pixels of a directory, glob or video would exceed the
             retained-frame threshold.
+        kind: Classification already resolved for a manifest entry, if supplied.
 
     Yields:
         ``(images, simultaneous)``. ``simultaneous`` is True when the images were captured together from several live
@@ -357,12 +359,14 @@ def _iter_source_groups(
         # The prediction entry point already read other iterables into a list, so this is one image.
         yield [cast("_ImageInput", source)], False
         return
-    path, kind = _classify_source(os.fspath(source))
+    path = os.fspath(source)
+    if kind is None:
+        path, kind = _classify_source(path)
     if kind in (_SourceKind.MANIFEST, _SourceKind.STREAMS):
         manifest = Path(path).resolve()
         if manifest in manifests:
             raise ValueError(f"Prediction manifest cycle: {manifest}.")
-        entries = _manifest_entries(manifest)
+        entries = _manifest_entries(manifest, stream_entry=kind == _SourceKind.STREAMS)
         if kind == _SourceKind.STREAMS:
             resolved_sources = _resolve_stream_entries(entries)
             sources = [item for item, _ in resolved_sources]
@@ -377,7 +381,7 @@ def _iter_source_groups(
                 num_channels=num_channels,
             )
         else:
-            for entry in entries:
+            for entry, entry_kind in entries:
                 yield from _iter_source_groups(
                     entry,
                     vid_stride=vid_stride,
@@ -386,6 +390,7 @@ def _iter_source_groups(
                     warn_on_live=warn_on_live,
                     num_channels=num_channels,
                     warn_on_retained_frames=warn_on_retained_frames,
+                    kind=entry_kind,
                 )
         return
     if kind == _SourceKind.SCREEN:
@@ -502,20 +507,21 @@ def _frame_input(frame: np.ndarray[Any, Any], num_channels: int) -> _ImageInput:
     return Image.fromarray(frame) if num_channels == 1 else frame
 
 
-def _manifest_entries(path: Path) -> list[str | int]:
+def _manifest_entries(path: Path, *, stream_entry: bool) -> list[tuple[str, _SourceKind]]:
     """Read every manifest entry, resolved against the manifest directory, before any entry is opened.
 
     Text and stream manifests hold one source per line. A CSV whose first row has a ``source`` or ``path`` cell treats
     that row as a header and reads only that column, so other columns such as labels are not sources; a CSV without such
     a header treats every cell as a source. Blank entries and ``#`` comments are skipped. The file is closed before the
-    first entry is predicted, so a long live entry does not keep it open. Camera entries become integers so that later
-    classification cannot resolve them against the working directory.
+    first entry is predicted, so a long live entry does not keep it open. Keep each entry's kind so dispatch uses the
+    same literal or glob interpretation as classification in the manifest directory.
 
     Args:
         path: Manifest file.
+        stream_entry: Classify extensionless HTTP URLs as live streams in a simultaneous stream manifest.
 
     Returns:
-        Resolved paths, URLs and screen commands, plus camera indexes as integers, in file order.
+        Resolved sources and their kinds, in file order.
     """
     with path.open(encoding="utf-8-sig", newline="") as manifest:
         is_csv = path.suffix.lower() == ".csv"
@@ -528,14 +534,13 @@ def _manifest_entries(path: Path) -> list[str | int]:
         if column is not None:
             # A row too short to reach the source column has no source.
             rows = [row[column : column + 1] for row in rows[1:]]
-    entries: list[str | int] = []
+    entries: list[tuple[str, _SourceKind]] = []
     for row in rows:
         for cell in row:
             entry = cell.strip()
             if not entry or entry.startswith("#"):
                 continue
-            resolved, kind = _classify_source(entry, relative_to=path.parent)
-            entries.append(int(resolved) if kind == _SourceKind.CAMERA else resolved)
+            entries.append(_classify_source(entry, relative_to=path.parent, stream_entry=stream_entry))
     return entries
 
 
@@ -696,11 +701,11 @@ def _iter_video_frames(
         capture.release()
 
 
-def _stream_entry(source: str | int) -> tuple[str | int, bool]:
+def _stream_entry(entry: tuple[str, _SourceKind]) -> tuple[str | int, bool]:
     """Validate one simultaneous capture source before any capture opens.
 
     Args:
-        source: Camera index, video file, video URL, live stream URL or YouTube page from a stream manifest.
+        entry: A resolved source and its kind from a stream manifest.
 
     Returns:
         The source to open (a YouTube page becomes its direct video URL) and whether it is live; False marks a finite
@@ -711,9 +716,7 @@ def _stream_entry(source: str | int) -> tuple[str | int, bool]:
         ValueError: If the entry is not a camera, video or stream, or a YouTube page cannot be resolved.
         ImportError: If a YouTube entry needs yt-dlp and it is not installed.
     """
-    if isinstance(source, int):
-        return source, True
-    source, kind = _classify_source(source, stream_entry=True)
+    source, kind = entry
     if kind == _SourceKind.CAMERA:
         return int(source), True
     if kind == _SourceKind.YOUTUBE:
@@ -727,14 +730,14 @@ def _stream_entry(source: str | int) -> tuple[str | int, bool]:
     raise ValueError(f"Invalid stream manifest entry: {source!r}. Use a camera index, video file, or stream URL.")
 
 
-def _resolve_stream_entries(entries: list[str | int]) -> list[tuple[str | int, bool]]:
+def _resolve_stream_entries(entries: list[tuple[str, _SourceKind]]) -> list[tuple[str | int, bool]]:
     """Validate every simultaneous source, resolving slow YouTube pages concurrently.
 
     Results keep manifest order and the first invalid entry in that order raises. Every lookup already started finishes
     before the error surfaces; none of them holds a capture.
 
     Args:
-        entries: Manifest entries, each a camera index or a path or URL.
+        entries: Resolved manifest entries paired with their source kinds.
 
     Returns:
         One ``(source, is_live)`` pair per entry, in manifest order, as produced by :func:`_stream_entry`.
