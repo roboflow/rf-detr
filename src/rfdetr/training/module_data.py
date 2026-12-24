@@ -147,8 +147,8 @@ def _check_class_names_match_dataset(
     Args:
         class_names: ``TrainConfig.class_names``, or ``None`` when not set.
         dataset_class_names: Label-indexed names read from the dataset, or ``None`` when unknown.
-        labels_remapped: Whether the dataset assigns labels by remapping category ids to contiguous indices, which
-            is what makes *dataset_class_names* indexed by label. ``False`` skips the comparison entirely.
+        labels_remapped: Whether the dataset assigns labels by remapping category ids to contiguous indices.
+            ``False`` skips the comparison entirely.
 
     Raises:
         ValueError: If ``class_names`` holds the dataset's names in order with one or more extra entries above them.
