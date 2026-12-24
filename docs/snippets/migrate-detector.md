@@ -7,8 +7,9 @@ pip install "rfdetr[train]"
 ```python
 from rfdetr import RFDETRSmall
 
-model = RFDETRSmall()
-model.train(dataset_dir="traffic", epochs=20, batch_size=2, output_dir="runs/traffic")
+if __name__ == "__main__":
+    model = RFDETRSmall()
+    model.train(dataset_dir="traffic", epochs=20, batch_size=2, output_dir="runs/traffic")
 ```
 
 To run your [best checkpoint](../../learn/train/index.md#result-checkpoints) in the camera and export examples, replace `model = RFDETRSmall()` with this code.
