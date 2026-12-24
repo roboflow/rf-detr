@@ -335,7 +335,7 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
           variant; a :class:`ValueError` is raised otherwise.
           :attr:`model_config.positional_encoding_size` is also updated when the config derives it formulaically (``PE
           == resolution // patch_size``); configs with a pretrained-specific PE value (e.g. ``RFDETRBase`` uses DINOv2's
-          PE=37 at 560 px) are left unchanged to preserve checkpoint compatibility.
+          PE=37 at 560 px) are left unchanged to preserve checkpoint compatibility, and so is a PE passed explicitly.
         * ``device`` — normalized via :class:`torch.device` and mapped to PyTorch
           Lightning trainer arguments. ``"cpu"`` becomes ``accelerator="cpu"``; ``"cuda"`` and ``"cuda:N"`` become
           ``accelerator="gpu"`` and optionally ``devices=[N]``; ``"mps"`` becomes ``accelerator="mps"``; ``"xla"``
@@ -603,6 +603,9 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
         # Sync the trained weights back so predict() / export() see the updated model. BestModelCallback.on_fit_end
         # has loaded checkpoint_best_total.pth into it, so these are the selected weights, not the final epoch's.
         self.model.model = module.model
+        # They were built for the config's resolution, which may have been assigned to `model_config` directly rather
+        # than passed as `resolution=`; predict(), inference() and export() default to the one cached here.
+        self.model.resolution = self.model_config.resolution
         # Rebuild model.args from the real training config (#1199): it was previously left as the
         # construction-time snapshot built from a dummy TrainConfig, so overrides like lr/lr_encoder
         # never appeared in model.model.__dict__['args'] even though the optimizer used them correctly.
@@ -683,7 +686,7 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
                 ``pip install "rfdetr[train,loggers]"``.
             ValueError: If ``split`` is not ``"test"`` or ``"val"``.
         """
-        from rfdetr.models.weights import _recorded_pe_grid, interpolate_position_embeddings
+        from rfdetr.models.weights import _live_pe_grid, interpolate_position_embeddings
 
         # Training extras (pytorch_lightning et al.) are optional; mirror train()'s import guard.
         try:
@@ -754,12 +757,11 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
             self.model.model = source_model
         try:
             source_state = source_model.state_dict()
-            # Reconcile DINOv2 positional embeddings when a `resolution` override changed the PE grid
-            # (no-op when unchanged), so the transplant works at the evaluation resolution.
-            # The live weights lie on the grid the config had before the override.
-            source_pe_size = _recorded_pe_grid({"model_config": {"positional_encoding_size": _orig_pe}}, source_state)
+            # Reconcile DINOv2 positional embeddings when a `resolution` override, or an assignment to `model_config`
+            # since the model was built, changed the PE grid (no-op when unchanged), so the transplant works at the
+            # evaluation resolution. The source grid comes from the live weights: the config may no longer match them.
             interpolate_position_embeddings(
-                source_state, eval_model_config.positional_encoding_size, source_pe_size=source_pe_size
+                source_state, eval_model_config.positional_encoding_size, source_pe_size=_live_pe_grid(source_model)
             )
             module.model.load_state_dict(source_state)
         finally:
