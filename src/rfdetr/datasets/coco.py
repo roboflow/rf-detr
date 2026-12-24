@@ -294,11 +294,13 @@ def _train_split_label_space(dataset_root: Path) -> tuple[dict[int, int] | None,
             {image["id"] for image in train_annotations.get("images", []) if isinstance(image["id"], Hashable)},
             train_ann_file,
         )
+        kept = filter_parent_categories(categories, annotated_category_ids(train_annotations))
+        # Before any malformed ID is reported, so it cannot hide two categories sharing one integer label key.
+        valid_ids = (category_id for cat in kept if (category_id := _normalized_category_id(cat)) is not None)
+        _check_unique_ids(valid_ids, "categories", train_ann_file)
         if malformed_id_error is not None:
             raise malformed_id_error
-        kept = filter_parent_categories(categories, annotated_category_ids(train_annotations))
         category_ids = [int(category["id"]) for category in kept]
-        _check_unique_ids(category_ids, "categories", train_ann_file)
     except (_DuplicateCocoIdError, _UnmatchedCocoAnnotationError):
         raise
     except (OSError, ValueError, KeyError, TypeError) as exc:

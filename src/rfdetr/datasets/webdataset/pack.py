@@ -32,6 +32,8 @@ from rfdetr.datasets.webdataset.index import (
     CategoryIdPolicy,
     ShardIndex,
     WebDatasetSplitUnavailableError,
+    _entries_without_null,
+    _file_identity,
     _sample_key,
     _shard_name,
     _validate_split_name,
@@ -186,22 +188,6 @@ def _published_shard_names(destination: Path, split: str) -> set[str]:
         return set()
 
 
-def _file_identity(path: Path) -> tuple[int, int]:
-    """Return the device and inode numbers of the file *path* reaches, equal for every spelling of its name.
-
-    Raises:
-        FileNotFoundError: If *path* does not exist.
-
-    Examples:
-        >>> with tempfile.TemporaryDirectory() as tmp:
-        ...     _ = (Path(tmp) / "a.tar").write_bytes(b"shard")
-        ...     _file_identity(Path(tmp) / "a.tar") == _file_identity(Path(tmp) / ".." / Path(tmp).name / "a.tar")
-        True
-    """
-    status = path.stat()
-    return status.st_dev, status.st_ino
-
-
 def pack_coco_to_shards(
     image_dir: str | Path,
     annotations_file: str | Path,
@@ -242,11 +228,12 @@ def pack_coco_to_shards(
         FileNotFoundError: If *annotations_file* or a listed image file does not exist. A missing image is fatal
             rather than skipped: dropping training images silently is worse than failing on the file that is absent.
         ValueError: If *max_shard_bytes* is not positive, if the annotation file lists no images, if an image's
-            ``file_name`` resolves outside *image_dir*, if an image has an extension the reader cannot decode, or
-            if any annotation's ``image_id`` matches no image — the shape an ``id``/``image_id`` type mismatch
-            takes, which would otherwise pack a split that silently drops or mislabels samples. Packing stops
-            before writing anything to *output_dir* on any of these failures, so a re-pack that fails partway
-            through never leaves a previously-packed, valid split there in a corrupted, half-overwritten state.
+            ``file_name`` resolves outside *image_dir*, if an image has an extension the reader cannot decode, if
+            ``categories`` is not a list or holds a null entry, or if any annotation's ``image_id`` matches no image
+            — the shape an ``id``/``image_id`` type mismatch takes, which would otherwise pack a split that silently
+            drops or mislabels samples. Packing stops before writing anything to *output_dir* on any of these
+            failures, so a re-pack that fails partway through never leaves a previously-packed, valid split there in a
+            corrupted, half-overwritten state.
     """
     if max_shard_bytes <= 0:
         raise ValueError(f"max_shard_bytes must be > 0, got {max_shard_bytes}.")
@@ -267,6 +254,8 @@ def pack_coco_to_shards(
     images: list[dict[str, Any]] = list(coco_data.get("images", []))
     if not images:
         raise ValueError(f"COCO annotation file {annotations_path} lists no images; nothing to pack.")
+    # The reader applies the same rule, so an index it would refuse never replaces a usable one.
+    categories = _entries_without_null(coco_data, "categories", f"COCO annotation file {annotations_path}")
 
     grouped = _annotations_by_image(coco_data)
     image_ids = {image_entry["id"] for image_entry in images}
@@ -368,7 +357,7 @@ def pack_coco_to_shards(
             {
                 "split": split,
                 "num_samples": written,
-                "categories": list(coco_data.get("categories", ())),
+                "categories": categories,
                 "annotated_category_ids": sorted(annotated_ids),
                 "category_ids": category_ids,
                 "samples_per_shard": shard_sample_counts,
@@ -380,7 +369,7 @@ def pack_coco_to_shards(
             split=split,
             shards=tuple(shard_names),
             num_samples=written,
-            categories=tuple(coco_data.get("categories", ())),
+            categories=tuple(categories),
             annotated_category_ids=tuple(sorted(annotated_ids)),
             category_ids=category_ids,
             samples_per_shard=tuple(shard_sample_counts),

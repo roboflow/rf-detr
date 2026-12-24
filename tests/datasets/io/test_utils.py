@@ -1261,14 +1261,20 @@ class TestStoredFrameLabelWarning:
     def test_webdataset_labels_on_stored_pixels_warn_once_across_rebuilt_loaders(
         self, tmp_path: Path, recwarn: pytest.WarningsRecorder
     ) -> None:
-        """Loaders rebuilt on one dataset without workers do not repeat a warning the dataset already gave."""
+        """Loaders rebuilt on one dataset without workers do not repeat a warning the dataset already gave.
+
+        One loader is built and never read in between, so it cannot hide that the warning was given.
+        """
         warnings.simplefilter("always")
         image_dir, ann_file = _write_tagged_coco_split(tmp_path, 6, _STORED_FRAME_BOX)
         pack_coco_to_shards(image_dir, ann_file, tmp_path / "shards", split="train")
         dataset = WebDatasetDetection(tmp_path / "shards", "train", transforms=None)
         build = partial(build_webdataset_loader, dataset, batch_size=1, collate_fn=list, num_workers=0, world_size=1)
 
-        [list(build()) for _ in range(2)]
+        first_loader = build()
+        build()  # never read
+        list(first_loader)
+        list(build())
 
         assert len([warning for warning in recwarn if _STORED_FRAME_WARNING in str(warning.message)]) == 1
 

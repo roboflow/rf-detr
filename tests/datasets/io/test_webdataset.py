@@ -19,6 +19,7 @@ import tarfile
 import types
 import warnings
 from collections.abc import Iterable
+from copy import copy
 from functools import partial
 from io import BytesIO
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -623,6 +624,31 @@ class TestPackCocoToShardsFailures:
         log = capsys.readouterr().err
         assert "Cannot read the previous shard index" in log
         assert "re-pack" in log
+
+    @pytest.mark.parametrize(
+        "categories",
+        [
+            pytest.param([*_CATEGORIES, None], id="null-category"),
+            pytest.param(None, id="null-categories"),
+            pytest.param({"3": "cat"}, id="mapping"),
+        ],
+    )
+    def test_repack_with_categories_the_reader_refuses_keeps_the_previous_pack(
+        self, tmp_path: Path, categories: Any
+    ) -> None:
+        """Categories no reader would accept fail the pack, which leaves the published one byte for byte in place."""
+        image_dir, annotations = _build_coco_split(tmp_path, count=2)
+        shard_dir = tmp_path / "shards"
+        pack_coco_to_shards(image_dir, annotations, shard_dir)
+        before = {path.name: path.read_bytes() for path in shard_dir.iterdir()}
+        payload = json.loads(annotations.read_text(encoding="utf-8"))
+        payload["categories"] = categories
+        annotations.write_text(json.dumps(payload), encoding="utf-8")
+
+        with pytest.raises(ValueError, match=f"{annotations.name} categories must be a list without null entries"):
+            pack_coco_to_shards(image_dir, annotations, shard_dir)
+
+        assert {path.name: path.read_bytes() for path in shard_dir.iterdir()} == before
 
     def test_published_shard_names_warns_when_the_index_file_cannot_be_opened(
         self, tmp_path: Path, capsys: Any, mocker: MockerFixture
@@ -1405,26 +1431,60 @@ class TestBuildWebdatasetLoader:
         assert [image_id for batch in whole_split for image_id in batch] == list(range(1000, 1018))
         assert [image_id for batch in second_rank for image_id in batch] == list(range(1009, 1018))
 
-    def test_training_ranks_built_on_one_dataset_split_the_shuffled_epoch(self, tmp_path: Path) -> None:
+    def test_loader_built_on_a_live_loader_dataset_leaves_its_plan(self, tmp_path: Path) -> None:
+        """Building from ``loader.dataset`` plans a new copy, so the live loader keeps its length and samples."""
+        dataset = WebDatasetDetection(_pack(tmp_path, count=20), "train", transforms=None)
+        build = partial(build_webdataset_loader, batch_size=3, collate_fn=_id_collate, num_workers=0)
+        whole_split = build(dataset, world_size=1, rank=0)
+
+        second_rank = build(whole_split.dataset, world_size=2, rank=1)
+
+        assert (len(whole_split), len(second_rank)) == (6, 3)
+        assert [image_id for batch in whole_split for image_id in batch] == list(range(1000, 1018))
+
+    @pytest.mark.parametrize("num_workers", [0, 1])
+    def test_training_ranks_built_on_one_dataset_split_the_shuffled_epoch(
+        self, tmp_path: Path, num_workers: int
+    ) -> None:
         """Loaders for both ranks, built on one dataset, stream disjoint halves of the same shuffled epoch."""
         dataset = WebDatasetDetection(_pack(tmp_path, count=40), "train", None, shard_shuffle=100, seed=42)
-        build = partial(build_webdataset_loader, dataset, batch_size=2, collate_fn=_id_collate, num_workers=0)
+        build = partial(build_webdataset_loader, dataset, batch_size=2, collate_fn=_id_collate, num_workers=num_workers)
 
         ranks = [build(world_size=2, rank=0), build(world_size=2, rank=1)]
 
         assert sorted(image_id for loader in ranks for batch in loader for image_id in batch) == list(range(1000, 1040))
 
-    def test_rebuilt_main_process_loader_continues_the_shuffle_order(self, tmp_path: Path) -> None:
-        """Without workers, a loader rebuilt on the same dataset streams the next epoch, not the first one again."""
+    @pytest.mark.parametrize("num_workers", [0, 1])
+    def test_rebuilt_loader_continues_the_shuffle_order(self, tmp_path: Path, num_workers: int) -> None:
+        """A loader rebuilt on the same dataset streams the next epoch, also when one built in between was never read.
+
+        A rank that builds such an extra loader would otherwise repeat an epoch while the other ranks move on.
+        """
         folder = _pack(tmp_path, count=40)
-        build = partial(build_webdataset_loader, batch_size=2, collate_fn=_id_collate, num_workers=0, world_size=1)
+        build = partial(
+            build_webdataset_loader, batch_size=2, collate_fn=_id_collate, num_workers=num_workers, world_size=1
+        )
         kept_loader = build(WebDatasetDetection(folder, "train", None, shard_shuffle=100, seed=42))
         dataset = WebDatasetDetection(folder, "train", None, shard_shuffle=100, seed=42)
+        first_loader = build(dataset)
+        build(dataset)  # never read
 
-        rebuilt_epochs = [list(build(dataset)), list(build(dataset)), list(build(dataset))]
+        rebuilt_epochs = [list(first_loader), list(build(dataset)), list(build(dataset))]
 
         assert rebuilt_epochs == [list(kept_loader), list(kept_loader), list(kept_loader)]
         assert rebuilt_epochs[0] != rebuilt_epochs[1] != rebuilt_epochs[2]
+
+    @pytest.mark.parametrize("num_workers", [0, 1])
+    def test_reading_a_dataset_copy_leaves_the_original_at_its_epoch(self, tmp_path: Path, num_workers: int) -> None:
+        """A loader over ``copy(dataset)``, as a one-rank preview uses, does not advance the original's shuffle."""
+        dataset = WebDatasetDetection(_pack(tmp_path, count=40), "train", None, shard_shuffle=100, seed=42)
+        build = partial(
+            build_webdataset_loader, batch_size=2, collate_fn=_id_collate, num_workers=num_workers, world_size=1
+        )
+
+        preview = list(build(copy(dataset)))
+
+        assert list(build(dataset)) == preview
 
     @pytest.mark.parametrize(
         ("first_fixed_epoch", "plan", "samples"),
@@ -1456,6 +1516,17 @@ class TestBuildWebdatasetLoader:
             )
         assert dataset._worker_samples == first.dataset._worker_samples == plan
         assert [image_id for batch in first for image_id in batch] == list(range(1000, 1000 + samples))
+
+    def test_training_loader_dataset_refuses_an_evaluation_loader(self, tmp_path: Path) -> None:
+        """The dataset a training loader streams refuses the other mode too, and that loader keeps its length."""
+        dataset = WebDatasetDetection(_pack(tmp_path, count=20), "train", transforms=None)
+        build = partial(build_webdataset_loader, batch_size=3, collate_fn=_id_collate, num_workers=0, world_size=1)
+        training_loader = build(dataset)
+
+        with pytest.raises(ValueError, match="separate WebDatasetDetection for each loader mode"):
+            build(training_loader.dataset, fixed_epoch=False)
+
+        assert len(training_loader) == 6
 
     def test_evaluation_loader_reports_no_length(self, tmp_path: Path) -> None:
         """The evaluation loader is unsized: ``len`` raises TypeError."""
@@ -2267,6 +2338,18 @@ class TestDataModuleStreaming:
 
         assert initial_seed == 2**64 - 1
         assert rank_zero.train_dataloader().generator.initial_seed() == 0
+
+    def test_each_training_loader_is_seeded_for_the_epoch_it_was_built_in(
+        self, rank_datamodules: tuple[Any, Any]
+    ) -> None:
+        """Building again, even twice in one epoch, neither shifts the next seed nor reseeds a loader already built."""
+        rank_zero = rank_datamodules[0]
+        loaders = []
+        for epoch in (0, 1, 1, 2):
+            rank_zero.trainer.fit_loop.epoch_progress.current.processed = epoch
+            loaders.append(rank_zero.train_dataloader())
+
+        assert [loader.generator.initial_seed() for loader in loaders] == [42, 43, 43, 44]
 
     def test_training_loader_reports_the_batches_it_yields(self, datamodule: Any) -> None:
         """The training loader's ``len`` equals the number of batches it yields."""

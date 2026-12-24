@@ -1247,6 +1247,42 @@ class TestCocoRecordIds:
         with pytest.raises(ValueError, match="Duplicate ID 1 in COCO categories.*train"):
             build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
 
+    @pytest.mark.parametrize(
+        ("collection", "malformed"),
+        [
+            pytest.param("images", {"id": []}, id="unhashable-image-id"),
+            pytest.param("categories", _cat("leaf", "bird"), id="nonnumeric-category-id"),
+        ],
+    )
+    def test_val_rejects_ambiguous_train_mapping_beside_malformed_id(
+        self, tmp_path: Path, collection: str, malformed: dict[str, object]
+    ) -> None:
+        """A malformed train ID cannot hide two categories whose IDs become the same integer label key."""
+        train = tmp_path / "train"
+        ann_file = _write_coco_split(train, {}, [], [_cat(1, "cat"), _cat("01", "dog")])
+        data = json.loads(ann_file.read_text(encoding="utf-8"))
+        data[collection].append(malformed)
+        ann_file.write_text(json.dumps(data), encoding="utf-8")
+        ann_file.rename(train / "_annotations.coco.json")
+        _write_roboflow_hierarchy_split(tmp_path / "valid", [1])
+
+        with pytest.raises(ValueError, match="Duplicate ID 1 in COCO categories.*train"):
+            build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
+
+    def test_val_ignores_dropped_group_alias_beside_malformed_id(self, tmp_path: Path) -> None:
+        """An unannotated grouping category takes no label, so sharing its integer ID with a class is no conflict."""
+        train = tmp_path / "train"
+        ann_file = _write_coco_split(train, {}, [], [_cat("01", "group"), _cat(1, "cat", "group")])
+        data = json.loads(ann_file.read_text(encoding="utf-8"))
+        data["images"].append({"id": []})
+        ann_file.write_text(json.dumps(data), encoding="utf-8")
+        ann_file.rename(train / "_annotations.coco.json")
+        _write_roboflow_hierarchy_split(tmp_path / "valid", [1])
+
+        dataset = build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
+
+        assert dataset.cat2label == {1: 0, 2: 1, 3: 2, 4: 3}
+
     def test_val_accepts_nonnumeric_group_id_with_inherited_labels(self, tmp_path: Path) -> None:
         """An unused grouping ID does not interfere with the inherited label of an annotated class."""
         _write_roboflow_hierarchy_split(tmp_path / "train", [0, 1])

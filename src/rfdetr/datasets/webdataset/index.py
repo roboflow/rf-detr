@@ -14,8 +14,8 @@ indexes. Used by: webdataset pack, load, RF-DETR dataset construction and the CL
 
 from __future__ import annotations
 
+import contextlib
 import json
-import os
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -115,6 +115,23 @@ def resolve_within(base: Path, name: str) -> Path:
     if not candidate.is_relative_to(base_resolved):
         raise ValueError(f"shard entry {name!r} resolves outside {base}.")
     return candidate
+
+
+def _file_identity(path: Path) -> tuple[int, int]:
+    """Return the device and inode numbers of the file *path* reaches, equal for every spelling of its name.
+
+    Raises:
+        FileNotFoundError: If *path* does not exist.
+
+    Examples:
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     _ = (Path(tmp) / "a.tar").write_bytes(b"shard")
+        ...     _file_identity(Path(tmp) / "a.tar") == _file_identity(Path(tmp) / ".." / Path(tmp).name / "a.tar")
+        True
+    """
+    status = path.stat()
+    return status.st_dev, status.st_ino
 
 
 def _validate_split_name(split: str) -> str:
@@ -279,8 +296,10 @@ def _parse_seek_points(
     return stride, tuple(tuple(anchors) for anchors in offsets)
 
 
-def _entries_without_null(payload: dict[str, Any], field: str) -> list[Any]:
+def _entries_without_null(payload: dict[str, Any], field: str, source: str = "Shard index") -> list[Any]:
     """Return the list *payload* records under *field*, or an empty list when the field is absent.
+
+    *source* names where *payload* came from in the error.
 
     Raises:
         ValueError: If the field is not a list or holds a null entry.
@@ -295,7 +314,7 @@ def _entries_without_null(payload: dict[str, Any], field: str) -> list[Any]:
     """
     entries = payload.get(field, [])
     if not isinstance(entries, list) or None in entries:
-        raise ValueError(f"Shard index {field} must be a list without null entries; re-pack the split.")
+        raise ValueError(f"{source} {field} must be a list without null entries; re-pack the split.")
     return entries
 
 
@@ -373,9 +392,9 @@ class ShardIndex:
 
         Raises:
             ValueError: If *payload* is not a JSON object, the index was written by an incompatible schema version,
-                declares an unknown category policy, records shards that are not a list of distinct files (``a.tar``
-                and ``./a.tar`` are one file) or a total sample count that is not a non-negative integer, records
-                per-shard sample counts that are not a list of integers or do not match its shard list or total (see
+                declares an unknown category policy, records shards that are not a list of distinct file names or a
+                total sample count that is not a non-negative integer, records per-shard sample counts that are not
+                a list of integers or do not match its shard list or total (see
                 :func:`_validate_samples_per_shard`), records malformed seek points (see
                 :func:`_parse_seek_points`), or records categories or annotated category ids that are not a list or
                 hold a null entry.
@@ -409,15 +428,12 @@ class ShardIndex:
             raise ValueError("Shard index shards must be a list of shard file names; re-pack the split.")
         seen_shards: set[str] = set()
         for shard in raw_shards:
-            # Compared as normalized text, so "./a.tar" repeats "a.tar" without touching the disk: "../a.tar" keeps
-            # its "..", stays a different file, and resolve_within refuses it where the shard is opened or deleted.
-            normalized = os.path.normcase(os.path.normpath(shard))
-            if normalized in seen_shards:
+            if shard in seen_shards:
                 raise ValueError(
-                    f"Shard index lists {normalized} more than once, so a reader would yield their samples "
+                    f"Shard index lists {shard} more than once, so a reader would yield their samples "
                     "twice; re-pack the split."
                 )
-            seen_shards.add(normalized)
+            seen_shards.add(shard)
         shards = tuple(raw_shards)
         num_samples = payload.get("num_samples")
         if type(num_samples) is not int or num_samples < 0:
@@ -536,6 +552,8 @@ def read_shard_index(shard_dir: str | Path, split: str) -> ShardIndex:
 
     Raises:
         WebDatasetSplitUnavailableError: If the split has no index file in *shard_dir*.
+        ValueError: If the index is malformed (see :meth:`ShardIndex.from_json`), records another split, or lists one
+            file under two names.
     """
     path = Path(shard_dir) / index_name(split)
     if not path.exists():
@@ -552,4 +570,15 @@ def read_shard_index(shard_dir: str | Path, split: str) -> ShardIndex:
             "the index file was likely copied or renamed rather than produced by packing this split; "
             "repack it instead of renaming an existing index."
         )
+    # Compared as files: only the disk knows whether "A.TAR" or "link/../a.tar" is "a.tar" under another name.
+    names_by_file: dict[tuple[int, int], str] = {}
+    for name in index.shards:
+        # A shard that cannot be reached is reported where it is opened; callers that need only labels never open one.
+        with contextlib.suppress(OSError):
+            first_name = names_by_file.setdefault(_file_identity(path.parent / name), name)
+            if first_name != name:
+                raise ValueError(
+                    f"Shard index {path} lists one file as both {first_name} and {name}, so a reader would yield its "
+                    "samples twice; re-pack the split."
+                )
     return index
