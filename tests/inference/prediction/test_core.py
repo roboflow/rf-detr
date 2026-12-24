@@ -1331,7 +1331,13 @@ class TestCopyResultsToCpuOnce:
 
 @pytest.fixture
 def cuda_mask_batch() -> tuple[core._PreparedBatch, dict[str, torch.Tensor]]:
-    """A CUDA batch of two images of different sizes, and segmentation outputs with 3 and 1 rows above 0.5."""
+    """A CUDA batch of two images of different sizes, and segmentation outputs with 3 and 1 rows above 0.5.
+
+    Examples:
+        A pytest fixture, and it needs a CUDA device.
+
+        >>> prepared, outputs = cuda_mask_batch()  # doctest: +SKIP
+    """
     context = replace(
         _DummyRFDETR()._prediction_context(), postprocess=PostProcess(num_select=6), class_id_to_name={0: "a", 1: "b"}
     )
