@@ -5,14 +5,13 @@
 # ------------------------------------------------------------------------
 """Extend Kornia's brightness sampling to cover wider training augmentation ranges.
 
-Purpose: Preserve the distribution of brightness deltas that extend beyond the bounds accepted by ColorJiggle.
-Scope: Adapt brightness sampling for the optional Kornia backend. Inherit probability, contrast, operation order,
-    and pixel clipping from Kornia.
-Usage: Construct the transform with an ordered brightness factor pair when the standard ColorJiggle cannot sample it.
-Outputs: Return the existing ColorJiggle parameters with one brightness factor per selected image.
-Failure: Invalid config values are rejected by the factory or by the inherited Kornia constructor. Importing the
-    module requires the optional Kornia package.
-Used by: The RandomBrightnessContrast factory in rfdetr.datasets.kornia_transforms.
+Purpose: Preserve the distribution of brightness deltas that extend beyond the bounds accepted by ColorJiggle. Scope:
+Adapt brightness sampling for the optional Kornia backend. Inherit probability, contrast, operation order,     and pixel
+clipping from Kornia. Usage: Construct the transform with an ordered brightness factor pair when the standard
+ColorJiggle cannot sample it. Outputs: Return the existing ColorJiggle parameters with one brightness factor per
+selected image. Failure: Invalid config values are rejected by the factory or by the inherited Kornia constructor.
+Importing the     module requires the optional Kornia package. Used by: The RandomBrightnessContrast factory in
+rfdetr.datasets.kornia_transforms.
 """
 
 from typing import Any, cast
