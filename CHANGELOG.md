@@ -6,8 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `format="litert"` exports keypoint models with `litert-torch` 0.12.0 or newer. Older releases still refuse them before converting. `litert-converter` 0.7, which 0.12 needs, has no Linux arm64 wheel.
+
 ### Fixed
 
+- A checkpoint written by `convert_legacy_checkpoint` can be resumed with `trainer.fit(ckpt_path=...)`. Training starts at epoch 0 with a fresh optimizer and scheduler, and saved EMA weights are kept.
+- Directory calibration for static INT8 works for four-channel models with stored alpha. Other channel counts raise `ValueError`.
+- `full_step_cuda_graph=True` falls back to ordinary training when the strategy or precision plugin overrides `optimizer_step` or `backward`.
+- `batch_size="auto"` with `square_resize_div_64=False` probes the padded shape of a batch mixing portrait and landscape images, so it can pick a smaller batch than before.
 - `val/F1`, `val/precision` and `val/recall` ignore detections on COCO crowd regions (`iscrowd=1`) as pycocotools and `val/mAP` do. The F1 sweep compared a detection with a crowd region by IoU, so a detection fully inside a large region still counted as a false positive; it now uses the share of the detection inside the region, for boxes and masks. Only COCO data with crowd labels gets different numbers, and F1 on it is not directly comparable before and after.
 - `full_step_cuda_graph=True` falls back to ordinary training for detector hooks and for a module that overrides `training_step`. Before each replay it also falls back when a gradient callback or an active `DropPathCallback` was added after training started, a parameter was frozen or unfrozen, or the detector, criterion, matcher, optimizer, its parameter groups or state, clipping norm, precision plugin or EMA was replaced. ([#1944](https://github.com/roboflow/rf-detr/pull/1944))
 - `full_step_cuda_graph=True` raises `ValueError` for malformed labels or boxes, a target count that differs from the image count, and oversized class tables. These checks run only while capture is active, including on the batch that ends it. ([#1944](https://github.com/roboflow/rf-detr/pull/1944))

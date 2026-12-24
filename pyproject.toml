@@ -308,12 +308,11 @@ typing = [
 ]
 
 # Installed by the LiteRT rows of ci-integrations.yml beside the `litert` extra, never by users: it freezes the
-# litert-torch stack (litert-torch 0.11.1 requires litert-converter 0.6.*, litert-quantizer 0.12.* and ai-edge-litert
-# below 2.5) so that a new litert-torch release reaches CI as its own Dependabot pull request, not as a red run on
-# every unrelated branch. With litert-torch 0.12.0 the keypoint canary in tests/export/litert/test_litert_export.py
-# stopped raising. The extra keeps its range, so users are not held back.
+# litert-torch stack (litert-torch 0.12.0 requires litert-converter 0.7.*, litert-quantizer 0.13.* and ai-edge-litert) so that a new litert-torch release reaches CI as its own Dependabot pull request, not as a red run on
+# every unrelated branch. 0.12.0 is the first release that converts the keypoint head, which the keypoint parity test
+# needs; its litert-converter 0.7 has no Linux arm64 wheel. The extra keeps its range, so users are not held back.
 litert-pin = [
-    "litert-torch==0.11.1",
+    "litert-torch==0.12.0",
 ]
 
 docs = [
