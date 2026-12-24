@@ -86,6 +86,8 @@ jobs:
         # size-limited, and the suite's ONNX exports filled it ("Errno 122 Disk quota exceeded").
         env:
           TMPDIR: ${{ runner.temp }}
+          # Spawned DDP workers inherit this and print their Python stacks on SIGABRT, which some Linux runs hit at exit.
+          PYTHONFAULTHANDLER: "1"
         run: |
           uv run --no-sync pytest src/ tests/ scripts/ \
             -n 2 -m "not gpu and not coco17 and not integration and not xla and not tpu$EXTRA_MARKERS" \
