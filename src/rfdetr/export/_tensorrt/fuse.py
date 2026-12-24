@@ -1297,7 +1297,8 @@ class _TokenProjector:
         shape = editor.shapes.get(node.output[0], ())
         if weight is None or shape[2:] != (maps.height, maps.width) or data[0].channels != "first":
             return None
-        if weight.shape[2:] != (1, 1) or _attribute(node, "group", 1) != 1:
+        pointwise = weight.shape[2:] == (1, 1) and all(step == 1 for step in _attribute(node, "strides", ()))
+        if not pointwise or _attribute(node, "group", 1) != 1:
             image = editor.add_like(node, [self._image(data[0]), *node.input[1:]])
             tokens = editor.reshape(editor.transpose(image, 0, 2, 3, 1), maps.batch, self.cells, shape[1])
             return _Tokens(tokens, False, "first")

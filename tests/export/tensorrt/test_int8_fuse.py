@@ -612,6 +612,28 @@ def _map_normed_over_its_columns_graph() -> Any:
     return model
 
 
+def _key_with_its_own_position_graph() -> Any:
+    """Build self-attentions where one key adds another position embedding to the content than its query does.
+
+    Examples:
+        >>> _outputs(_key_with_its_own_position_graph())["decoded"].shape
+        (1, 5, 8)
+    """
+    from onnx import helper
+
+    stem, content = f"{DECODER}layers.1/self_attn/", f"{DECODER}layers.0/Add_1_output_0"
+    model = _with_change(_self_attention_graph(), f"{stem}k/MatMul", {0: "turned_key"})
+    first = next(index for index, node in enumerate(model.graph.node) if node.name == f"{stem}Transpose")
+    added = [
+        helper.make_node("Neg", ["position"], ["key_position"]),
+        helper.make_node("Add", [content, "key_position"], ["mixed_key"]),
+        helper.make_node("Transpose", ["mixed_key"], ["turned_key"], perm=[1, 0, 2]),
+    ]
+    for offset, node in enumerate(added):
+        model.graph.node.insert(first + offset, node)
+    return model
+
+
 def _values_projected_over_queries_graph() -> Any:
     """Build self-attentions where one value projection mixes the queries, and its split puts each element back.
 
@@ -847,6 +869,63 @@ class TestOtherPatterns:
                 "self_attentions",
                 2,
                 id="value-of-another-tensor",
+            ),
+            pytest.param(_key_with_its_own_position_graph, "self_attentions", 2, id="key-with-its-own-position"),
+            pytest.param(
+                lambda: _with_change(
+                    _self_attention_graph(), f"{DECODER}layers.1/Add", {1: f"{DECODER}layers.0/Add_1_output_0"}
+                ),
+                "self_attentions",
+                2,
+                id="content-added-to-itself",
+            ),
+            pytest.param(
+                lambda: _with_change(_self_attention_graph(queries=8), f"{DECODER}layers.1/self_attn/Gemm", transA=1),
+                "self_attentions",
+                2,
+                id="output-projection-of-turned-values",
+            ),
+            pytest.param(
+                lambda: _with_change(
+                    _cross_attention_graph(points=5),
+                    f"{DECODER}layers.0/cross_attn/ReduceSum",
+                    {1: np.array([2], np.int64)},
+                ),
+                "point_sums",
+                1,
+                id="samples-summed-over-the-queries",
+            ),
+            pytest.param(
+                lambda: _with_change(
+                    _projector_graph(),
+                    "/backbone/backbone.0/projector_0/cv2/conv/Conv",
+                    {1: np.linspace(-1, 1, 48, dtype=np.float32).reshape(8, 6, 1, 1)},
+                    group=2,
+                ),
+                "projectors",
+                1,
+                id="pointwise-convolution-in-two-groups",
+            ),
+            pytest.param(
+                lambda: _with_change(
+                    _projector_graph(),
+                    "/backbone/backbone.0/projector_0/cv2/conv/Conv",
+                    strides=[2, 2],
+                    pads=[2, 3, 2, 3],
+                ),
+                "projectors",
+                1,
+                id="pointwise-convolution-with-a-stride",
+            ),
+            pytest.param(
+                lambda: _with_change(
+                    _projector_graph(),
+                    "/backbone/backbone.0/projector_0/cv2/act/Mul",
+                    {1: np.linspace(-1, 1, 192, dtype=np.float32).reshape(1, 8, 4, 6)},
+                ),
+                "projectors",
+                0,
+                id="map-times-a-constant-map",
             ),
             pytest.param(
                 _values_projected_over_queries_graph, "self_attentions", 2, id="values-projected-over-queries"
