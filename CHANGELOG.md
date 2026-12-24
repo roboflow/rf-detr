@@ -4,6 +4,12 @@ All notable changes to RF-DETR are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `val/F1`, `val/precision` and `val/recall` ignore detections on COCO crowd regions (`iscrowd=1`) as pycocotools and `val/mAP` do. The F1 sweep compared a detection with a crowd region by IoU, so a detection fully inside a large region still counted as a false positive; it now uses the share of the detection inside the region, for boxes and masks. Only COCO data with crowd labels gets different numbers, and F1 on it is not directly comparable before and after.
+
 ## [1.14.0] — 2026-12-23
 
 ### Added
