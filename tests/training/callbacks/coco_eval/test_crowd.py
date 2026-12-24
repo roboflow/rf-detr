@@ -342,6 +342,9 @@ class TestCrowdRegionsReachEvaluation:
 
         assert metrics[f"{split}/mAP_50_95"] == pytest.approx(1.0), "in-crowd detection scored as a false positive"
         assert metrics[f"{split}/mAP_50"] == pytest.approx(1.0)
+        # IoU of that detection with the crowd box is 0.11: the F1 sweep must not use it to decide.
+        assert metrics[f"{split}/F1"] == pytest.approx(1.0), "in-crowd detection scored as a false positive in F1"
+        assert metrics[f"{split}/precision"] == pytest.approx(1.0)
 
     def test_crowd_region_is_appended_as_a_crowd_row(self, tmp_path: Path, split: str) -> None:
         """The metric ground truth carries the crowd box from the annotation file, in original pixels, flagged crowd."""

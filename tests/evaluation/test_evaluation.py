@@ -24,7 +24,7 @@ from rfdetr.evaluation.matching import (
     init_matching_accumulator,
     merge_matching_data,
 )
-from tests._markers import _requires_cuda
+from tests._markers import _requires_cuda, _requires_pycocotools
 
 # ---------------------------------------------------------------------------
 # _compute_mask_iou
@@ -344,6 +344,28 @@ def _masks_from_boxes(boxes: list[list[float]], height: int, width: int) -> torc
     return masks
 
 
+def _reference_overlap(pred_boxes: torch.Tensor, gt_boxes: torch.Tensor, gt_crowd: torch.Tensor) -> torch.Tensor:
+    """Return the pairwise COCO overlap: IoU, or intersection over prediction area for a crowd ground truth.
+
+    Computed pair by pair in plain Python, so it shares no code with the matcher it checks.
+
+    Examples:
+        >>> pred, crowd = torch.tensor([[0.0, 0.0, 10.0, 10.0]]), torch.tensor([[0.0, 0.0, 100.0, 10.0]])
+        >>> round(_reference_overlap(pred, crowd, torch.tensor([False])).item(), 2)
+        0.1
+        >>> _reference_overlap(pred, crowd, torch.tensor([True])).item()
+        1.0
+    """
+    overlap = torch.zeros(len(pred_boxes), len(gt_boxes))
+    for i, (px0, py0, px1, py1) in enumerate(pred_boxes.tolist()):
+        for j, (gx0, gy0, gx1, gy1) in enumerate(gt_boxes.tolist()):
+            inter = max(min(px1, gx1) - max(px0, gx0), 0) * max(min(py1, gy1) - max(py0, gy0), 0)
+            pred_area = (px1 - px0) * (py1 - py0)
+            union = pred_area if gt_crowd[j] else pred_area + (gx1 - gx0) * (gy1 - gy0) - inter
+            overlap[i, j] = inter / union if union > 0 else 0.0
+    return overlap
+
+
 def _reference_greedy_match(
     order: list[int],
     iou_matrix: torch.Tensor,
@@ -362,7 +384,8 @@ def _reference_greedy_match(
 
     Args:
         order: Detection indices into ``iou_matrix``'s rows, in descending-score order.
-        iou_matrix: Pairwise IoU, ``[n_preds, n_gt]``, rows in original (unsorted) order.
+        iou_matrix: Pairwise overlap from ``_reference_overlap``, ``[n_preds, n_gt]``, rows in original
+            (unsorted) order.
         gt_crowd: Bool tensor ``[n_gt]``, ``True`` for crowd instances.
         iou_threshold: Minimum IoU to count as a positive match.
 
@@ -536,8 +559,8 @@ class TestMatchSingleClassSegm:
         reference implementation of the same algorithm at scale (matches/ignore/total_gt) — the sync-count assert alone
         cannot catch a logic regression in the torch->numpy port (e.g. a tie-break or crowd-handling change).
 
-        The geometry is random but integer-aligned, so ``box_iou`` over the source boxes reproduces the mask IoU the
-        matcher computes exactly, and the oracle stays independent of ``_compute_mask_iou``.
+        The geometry is random but integer-aligned, so ``_reference_overlap`` over the source boxes reproduces the mask
+        IoU the matcher computes exactly, and the oracle stays independent of ``_compute_mask_iou``.
         """
         n, m, canvas = 50, 10, 32
         scores = torch.rand(n)
@@ -566,7 +589,7 @@ class TestMatchSingleClassSegm:
         )
 
         order = torch.argsort(scores, descending=True).tolist()
-        iou_matrix = box_iou(pred_boxes, gt_boxes)
+        iou_matrix = _reference_overlap(pred_boxes, gt_boxes, gt_crowd)
         ref_matches, ref_ignore, ref_total_gt = _reference_greedy_match(order, iou_matrix, gt_crowd, 0.5)
         assert list(scores_out) == pytest.approx(scores[order].tolist())
         assert np.array_equal(matches, ref_matches)
@@ -778,6 +801,88 @@ class TestBuildMatchingData:
         assert result[0]["total_gt"] == 1
         assert result[0]["matches"][0] == 1
         assert not result[0]["ignore"][0]
+
+    @pytest.mark.parametrize("iou_type", ["bbox", "segm"])
+    @pytest.mark.parametrize(
+        ("pred_box", "ignored"),
+        [
+            # IoU with the 60x60 crowd is only 100 / 3600, but the whole detection lies inside it.
+            pytest.param([10, 10, 20, 20], True, id="inside-crowd"),
+            pytest.param([55, 0, 65, 10], True, id="half-inside"),
+            pytest.param([56, 0, 66, 10], False, id="less-than-half-inside"),
+            pytest.param([62, 0, 64, 10], False, id="outside"),
+            pytest.param([20, 20, 20, 30], False, id="no-area"),
+        ],
+    )
+    def test_crowd_overlap_is_measured_against_the_detection(
+        self, pred_box: list[int], ignored: bool, iou_type: str
+    ) -> None:
+        """COCO ignores a detection when enough of it lies in the crowd, however large the crowd is."""
+        pred = self._make_pred([pred_box], [0.9], [0])
+        target = self._make_target([[0, 0, 60, 60]], [0], iscrowd=[1])
+        pred["masks"] = _masks_from_boxes([pred_box], 66, 66)
+        target["masks"] = _masks_from_boxes([[0, 0, 60, 60]], 66, 66)
+
+        result = build_matching_data([pred], [target], iou_type=iou_type)
+
+        assert result[0]["ignore"].tolist() == [ignored]
+        assert result[0]["matches"].tolist() == [0]
+        assert result[0]["total_gt"] == 0
+
+    @pytest.mark.parametrize("iou_type", ["bbox", "segm"])
+    def test_crowd_overlap_does_not_change_regular_ground_truths(self, iou_type: str) -> None:
+        """A detection inside a much larger regular object stays a false positive."""
+        pred = self._make_pred([[10, 10, 20, 20]], [0.9], [0])
+        target = self._make_target([[0, 0, 60, 60], [62, 62, 66, 66]], [0, 0], iscrowd=[0, 1])
+        pred["masks"] = _masks_from_boxes([[10, 10, 20, 20]], 66, 66)
+        target["masks"] = _masks_from_boxes([[0, 0, 60, 60], [62, 62, 66, 66]], 66, 66)
+
+        result = build_matching_data([pred], [target], iou_type=iou_type)
+
+        assert result[0]["ignore"].tolist() == [False]
+        assert result[0]["matches"].tolist() == [0]
+        assert result[0]["total_gt"] == 1
+
+    def test_crowd_overlap_of_half_precision_boxes_does_not_overflow(self) -> None:
+        """The area of a 500x500 box does not fit float16; the detection must still be ignored."""
+        pred = self._make_pred([[0, 0, 500, 500]], [0.9], [0])
+        target = self._make_target([[0, 0, 2000, 2000]], [0], iscrowd=[1])
+        pred["boxes"] = pred["boxes"].half()
+        target["boxes"] = target["boxes"].half()
+
+        assert build_matching_data([pred], [target])[0]["ignore"].tolist() == [True]
+
+    @_requires_pycocotools
+    @pytest.mark.parametrize("iou_type", ["bbox", "segm"])
+    @pytest.mark.parametrize("seed", range(10))
+    def test_crowd_ignores_agree_with_pycocotools(self, seed: int, iou_type: str) -> None:
+        """Every detection of a crowd-only image is ignored exactly when pycocotools' crowd overlap reaches 0.5."""
+        from pycocotools import mask as coco_mask
+
+        rng = np.random.default_rng(seed)
+        size = 80
+        pred_corner, crowd_corner = rng.integers(0, 72, (30, 2)), rng.integers(0, 40, (3, 2))
+        pred_boxes = np.concatenate([pred_corner, np.minimum(pred_corner + rng.integers(1, 24, (30, 2)), size)], axis=1)
+        crowd_boxes = np.concatenate([crowd_corner, crowd_corner + rng.integers(20, 40, (3, 2))], axis=1)
+        scores = np.linspace(0.9, 0.1, 30)
+        pred = self._make_pred(pred_boxes.tolist(), scores.tolist(), [0] * 30)
+        target = self._make_target(crowd_boxes.tolist(), [0] * 3, iscrowd=[1] * 3)
+        pred["masks"] = _masks_from_boxes(pred_boxes.tolist(), size, size)
+        target["masks"] = _masks_from_boxes(crowd_boxes.tolist(), size, size)
+        if iou_type == "bbox":
+            sides = [np.concatenate([b[:, :2], b[:, 2:] - b[:, :2]], axis=1) for b in (pred_boxes, crowd_boxes)]
+            detections, crowds = (side.astype(np.float64) for side in sides)
+        else:
+            detections, crowds = (
+                coco_mask.encode(np.asfortranarray(side["masks"].permute(1, 2, 0).numpy().astype(np.uint8)))
+                for side in (pred, target)
+            )
+        expected = coco_mask.iou(detections, crowds, [1] * 3).max(axis=1) >= 0.5
+
+        result = build_matching_data([pred], [target], iou_type=iou_type)
+
+        assert 0 < expected.sum() < len(expected), "the batch must hold both outcomes"
+        assert result[0]["ignore"].tolist() == expected.tolist()
 
     def test_segmentation_iou_type_identical_masks(self) -> None:
         """iou_type='segm' path with identical masks must yield a TP."""
@@ -1087,7 +1192,7 @@ def _reference_bbox_matching(
     gt_labels_np = target["labels"].numpy()
     scores_np = pred["scores"].numpy()
     gt_crowd = target.get("iscrowd", torch.zeros(len(gt_labels_np), dtype=torch.int64)).bool()
-    iou_matrix = box_iou(pred["boxes"], target["boxes"])
+    iou_matrix = _reference_overlap(pred["boxes"], target["boxes"], gt_crowd)
 
     reference: dict[int, tuple[np.ndarray, np.ndarray, int]] = {}
     for class_id in sorted(set(pred_labels_np.tolist()) | set(gt_labels_np.tolist())):
