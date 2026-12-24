@@ -1127,7 +1127,7 @@ class HungarianMatcher(nn.Module):
         return self._assign_compact_cost_matrix(diagonal_cost_matrix, sizes, group_detr)
 
 
-def build_matcher(args: Any) -> HungarianMatcher:
+def build_matcher(args: Any, matcher_class: type[HungarianMatcher] = HungarianMatcher) -> HungarianMatcher:
     """Build a HungarianMatcher from a training argument namespace.
 
     Args:
@@ -1137,9 +1137,10 @@ def build_matcher(args: Any) -> HungarianMatcher:
             ``keypoint_visible_loss_coef``, ``keypoint_nll_loss_coef``). When
             ``segmentation_head`` is truthy, also requires ``mask_ce_loss_coef``,
             ``mask_dice_loss_coef``, and ``mask_point_sample_ratio``.
+        matcher_class: The class to build, ``HungarianMatcher`` or a subclass that takes the same arguments.
 
     Returns:
-        Configured HungarianMatcher instance.
+        Configured matcher instance.
     """
     # Detection-only matcher args may omit keypoint costs; zero defaults disable keypoint matching terms.
     common_kwargs = {
@@ -1154,14 +1155,14 @@ def build_matcher(args: Any) -> HungarianMatcher:
         "keypoint_nll_loss_coef": getattr(args, "keypoint_nll_loss_coef", 0.0),
     }
     if args.segmentation_head:
-        return HungarianMatcher(
+        return matcher_class(
             **common_kwargs,
             cost_mask_ce=args.mask_ce_loss_coef,
             cost_mask_dice=args.mask_dice_loss_coef,
             mask_point_sample_ratio=args.mask_point_sample_ratio,
         )
     else:
-        return HungarianMatcher(**common_kwargs)
+        return matcher_class(**common_kwargs)
 
 
 def _check_captured_assignment_offsets(problems: int, queries: int, capacity: int) -> int:
