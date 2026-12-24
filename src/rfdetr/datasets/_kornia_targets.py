@@ -161,7 +161,10 @@ def collate_keypoints(targets: list[dict[str, Any]], device: torch.device, n_max
     """
     if not targets:
         return torch.zeros(0, 0, 2, device=device), torch.zeros(0, 0, 0, device=device)
-    k = targets[0]["keypoints"].shape[1]
+    first_shape = targets[0]["keypoints"].shape
+    if len(first_shape) != 3:
+        raise ValueError(f"Expected keypoints with shape (N <= {n_max}, K, 3), got {tuple(first_shape)}")
+    k = first_shape[1]
     points = torch.zeros(len(targets), n_max, k, 2, dtype=torch.float32, device=device)
     visibility = torch.zeros(len(targets), n_max, k, dtype=torch.float32, device=device)
     for i, target in enumerate(targets):

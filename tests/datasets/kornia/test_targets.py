@@ -585,6 +585,13 @@ class TestKeypointTargetTransport:
         torch.testing.assert_close(points, torch.tensor([[[3.0, 4.0], [6.0, 7.0], [11.0, 12.0], [13.0, 14.0]]]))
         torch.testing.assert_close(visibility, torch.tensor([[[2.0, 0.0], [2.0, 1.0]]]))
 
+    def test_collate_keypoints_rejects_rank_one_keypoints(self) -> None:
+        """A first target whose keypoints are one-dimensional is refused with its shape, not an ``IndexError``."""
+        targets = [{"keypoints": torch.zeros(3)}]
+
+        with pytest.raises(ValueError, match=r"Expected keypoints with shape \(N <= 1, K, 3\), got \(3,\)"):
+            collate_keypoints(targets, torch.device("cpu"), n_max=1)
+
     def test_dropped_leading_instance_leaves_the_trailing_survivor_keypoints(self) -> None:
         """Dropping the first instance keeps the second instance's own joints, not the first's.
 

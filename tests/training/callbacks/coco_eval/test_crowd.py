@@ -342,6 +342,9 @@ class TestCrowdRegionsReachEvaluation:
 
         assert metrics[f"{split}/mAP_50_95"] == pytest.approx(1.0), "in-crowd detection scored as a false positive"
         assert metrics[f"{split}/mAP_50"] == pytest.approx(1.0)
+        # IoU of that detection with the crowd box is 0.11: the F1 sweep must not use it to decide.
+        assert metrics[f"{split}/F1"] == pytest.approx(1.0), "in-crowd detection scored as a false positive in F1"
+        assert metrics[f"{split}/precision"] == pytest.approx(1.0)
 
     def test_crowd_region_is_appended_as_a_crowd_row(self, tmp_path: Path, split: str) -> None:
         """The metric ground truth carries the crowd box from the annotation file, in original pixels, flagged crowd."""
@@ -621,6 +624,52 @@ def test_crowd_row_matches_its_non_crowd_twin_in_a_padded_batch(tmp_path: Path) 
     assert scored[0]["iscrowd"].tolist() == [0, 1]
     expected = torch.as_tensor(crowd_mask, dtype=torch.bool).expand(2, -1, -1)
     assert torch.equal(masks, expected)
+
+
+@_requires_pycocotools
+def test_crowd_row_matches_its_non_crowd_twin_on_the_mask_head_grid_of_a_padded_batch(tmp_path: Path) -> None:
+    """Masks scored at mask-head resolution keep a crowd region where its twin and its annotation put it.
+
+    The canvas is about twice as tall as the image, so only the upper half of the mask-head grid covers it. The image is
+    385 pixels tall, which the four-pixel grid does not divide, so resizing the crowd mask straight onto the kept rows
+    lands one row off. The region lies off centre in both directions, so a mirrored or shifted crowd mask cannot match.
+    """
+    from pycocotools import mask as pycocotools_mask
+
+    crowd_mask = np.zeros((_HEIGHT, _WIDTH), dtype=np.uint8)
+    crowd_mask[16:64, 128:224] = 1
+    rle = pycocotools_mask.encode(np.asfortranarray(crowd_mask))
+    rle["counts"] = rle["counts"].decode()
+    annotations = [
+        _annotation(1, 1, [128, 16, 96, 48], segmentation=rle),
+        _annotation(2, 1, [128, 16, 96, 48], iscrowd=1, segmentation=rle),
+    ]
+    transforms = make_coco_transforms_square_div_64("val", (385, 384))
+    dataset = _coco_dataset(tmp_path, annotations, transforms=transforms, include_masks=True)
+    image, target = dataset[0]
+    content_height, content_width = image.shape[-2:]
+    canvas_size = (768, content_width)
+    head_size = (canvas_size[0] // 4, canvas_size[1] // 4)
+    taller = (torch.zeros(3, *canvas_size), {"masks": torch.zeros(0, *canvas_size)})
+    _, collated = make_collate_fn()([(image, target), taller])
+    prediction = _prediction([], [], [])
+    prediction["masks"] = torch.zeros(0, 1, content_height // 4, content_width // 4, dtype=torch.bool)
+
+    scored = _metric_targets(
+        COCOEvalCallback(segmentation=True),
+        _trainer(dataset),
+        "val",
+        [prediction],
+        [collated[0]],
+        mask_geometry=_EvalMaskGeometry(canvas_size, [(content_height, content_width)], head_size),
+    )
+
+    # Grid row i reads image row 4 * i, which is annotation row 512 * i // 385. Annotation rows 16 to 64 are then grid
+    # rows 13 to 49, where a direct resize gives 12 to 48. Annotation columns 128 to 224 are scaled by 3/8.
+    expected = torch.zeros(96, 96, dtype=torch.bool)
+    expected[13:49, 48:84] = True
+    assert scored[0]["iscrowd"].tolist() == [0, 1]
+    torch.testing.assert_close(scored[0]["masks"], expected.expand(2, -1, -1))
 
 
 class TestCrowdLookupIsANoOpWithoutCocoAnnotations:

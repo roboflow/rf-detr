@@ -92,8 +92,10 @@ class TestNonSquarePositionalEncodingSize:
         from_pair = self._backbone((64, 64), (4, 4))
 
         assert from_int.encoder.config.image_size == from_pair.encoder.config.image_size == 64
-        for (name, expected), actual in zip(from_int.state_dict().items(), from_pair.state_dict().values()):
-            assert torch.equal(actual, expected), name
+        int_state, pair_state = from_int.state_dict(), from_pair.state_dict()
+        assert pair_state.keys() == int_state.keys()
+        for name, expected in int_state.items():
+            assert torch.equal(pair_state[name], expected), name
 
     def test_export_bakes_a_non_square_table_from_a_square_grid(self) -> None:
         """Exporting a square-grid backbone at a non-square shape bakes the table for that shape."""
@@ -109,7 +111,7 @@ class TestNonSquarePositionalEncodingSize:
         embeddings = backbone.encoder.embeddings
         assert embeddings.patch_grid_size == (4, 8)
         assert embeddings.position_embeddings.shape[1] == 4 * 8 + 1
-        for actual_feature, expected_feature in zip(actual, expected):
+        for actual_feature, expected_feature in zip(actual, expected, strict=True):
             torch.testing.assert_close(actual_feature, expected_feature, rtol=1e-4, atol=1e-5)
 
     def test_export_reads_a_square_grid_from_embeddings_that_record_none(self) -> None:

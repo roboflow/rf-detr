@@ -178,7 +178,7 @@ executorch = [
     # "tensor does not have a device". Move both ranges together.
     # 1.6 pins torch==2.15.0 exactly; it stayed out while Python 3.10 (no cp310 wheel) was supported. The floor is
     # now 3.11, so revisit it separately.
-    "executorch>=1.5,<1.6",
+    "executorch>=1.5,<1.7",
     "torch>=2.14,<2.16",
 ]
 executorch-tensorrt = [
@@ -291,7 +291,7 @@ tests = [
   "onnxruntime",
   # Generates the synthetic COCO fixtures in tests/conftest.py (replaced rfdetr.datasets.synthetic).
   # Pinned exactly: the project is pre-1.0 and only publishes dev releases, so a range would drift.
-  "fuse-augmentations==0.10.0.dev0",
+  "fuse-augmentations==0.13.0.dev0",
 ]
 
 typing = [
@@ -301,7 +301,7 @@ typing = [
     "torch==2.14.0",
     "torchvision==0.29.0",
     # mypy 1.19.x can crash while processing NumPy 2.4 symbols in strict mode.
-    "numpy<2.4",
+    "numpy<2.5",
     "types-PyYAML",
     "types-requests",
     "types-tqdm",
@@ -319,7 +319,7 @@ litert-pin = [
 docs = [
     "mkdocs-material[imaging]>=9.7",
     "pymdown-extensions<12.2",  # 12.2 requires md in Highlight.__init__, which mkdocstrings does not pass.
-    "mkdocs-redirects>=1.2.2,<1.2.3",  # 1.2.3 adds ProperDocs and warns on MkDocs builds.
+    "mkdocs-redirects>=1.2.2,<1.2.4",  # 1.2.3 adds ProperDocs and warns on MkDocs builds.
     "mkdocstrings>=0.25.2,<1.1.0",
     "pymdown-extensions<12.2",  # 12.2 requires an argument not passed by mkdocstrings below 0.30.
     "mkdocstrings-python>=1.10.9",

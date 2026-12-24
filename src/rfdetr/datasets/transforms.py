@@ -147,7 +147,9 @@ class Normalize:
             boxes = boxes / torch.tensor([w, h, w, h], dtype=torch.float32)
             target["boxes"] = boxes
         if "keypoints" in target:
-            keypoints = target["keypoints"].clone()  # shape: (N, K, 3) — x, y, visibility
+            keypoints = target["keypoints"]  # shape: (N, K, 3) — x, y, visibility
+            # Integer coordinates would truncate on assignment. Both calls return a copy of the caller's tensor.
+            keypoints = keypoints.clone() if keypoints.is_floating_point() else keypoints.float()
             keypoints[..., 0] = keypoints[..., 0] / w
             keypoints[..., 1] = keypoints[..., 1] / h
             target["keypoints"] = keypoints
