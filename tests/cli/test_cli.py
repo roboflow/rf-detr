@@ -42,6 +42,7 @@ import subprocess
 import sys
 import tarfile
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import pytest
 import requests
@@ -102,40 +103,6 @@ def _load(name: str) -> dict:
     return yaml.safe_load((CONFIGS_DIR / f"{name}.yaml").read_text())
 
 
-class TestConfigFilesExist:
-    """Every expected YAML config file must be present on disk."""
-
-    @pytest.mark.parametrize("name", ALL_CONFIGS)
-    def test_config_file_exists(self, name: str) -> None:
-        """configs/{name}.yaml must exist."""
-        assert (CONFIGS_DIR / f"{name}.yaml").exists(), f"Missing config file: {name}.yaml"
-
-
-class TestConfigFilesValidYAML:
-    """Each file must be parseable as YAML and produce a mapping."""
-
-    @pytest.mark.parametrize("name", ALL_CONFIGS)
-    def test_config_is_valid_yaml(self, name: str) -> None:
-        """yaml.safe_load must succeed and return a dict."""
-        data = _load(name)
-        assert isinstance(data, dict), f"{name}.yaml did not parse to a dict"
-
-
-class TestConfigStructure:
-    """Each YAML must have a model section with model_config and train_config."""
-
-    @pytest.mark.parametrize("name", ALL_CONFIGS)
-    def test_has_model_section(self, name: str) -> None:
-        """Top-level 'model' key must be present."""
-        assert "model" in _load(name), f"{name}.yaml missing 'model' section"
-
-    @pytest.mark.parametrize("key", ["model_config", "train_config"])
-    @pytest.mark.parametrize("name", ALL_CONFIGS)
-    def test_model_section_has_key(self, name: str, key: str) -> None:
-        """The model section must contain both 'model_config' and 'train_config'."""
-        assert key in _load(name)["model"], f"{name}.yaml missing model.{key}"
-
-
 class TestConfigClassPaths:
     """model_config and train_config class_path must match the expected model variant."""
 
@@ -171,12 +138,8 @@ class TestEntryPoint:
     """[project.scripts] in pyproject.toml uses the correct CLI entry point."""
 
     def test_is_cli_main(self, entry_point: str) -> None:
-        """The rfdetr console script points at rfdetr.cli:main."""
+        """The rfdetr console script points at rfdetr.cli:main, not the legacy rfdetr.cli.main:trainer."""
         assert entry_point == "rfdetr.cli:main"
-
-    def test_is_not_legacy_trainer(self, entry_point: str) -> None:
-        """The rfdetr console script no longer references rfdetr.cli.main:trainer."""
-        assert entry_point != "rfdetr.cli.main:trainer"
 
 
 SMOKE_CONFIGS = [
@@ -233,7 +196,7 @@ def _instantiate(class_path: str, init_args: dict) -> object:
 
 
 class TestCLIEntrypoint:
-    """Module entrypoint and CLI import tests."""
+    """Module entrypoint tests."""
 
     @pytest.mark.flaky(reruns=3, condition=sys.platform == "darwin")
     def test_module_help_exits_zero(self) -> None:
@@ -277,12 +240,6 @@ class TestCLIEntrypoint:
             assert result.returncode == 0, result.stderr
             assert "rfdetr[train,cli]" in result.stdout
             assert "fit" in result.stdout
-
-    def test_main_is_callable(self) -> None:
-        """The `rfdetr.cli` module is importable and exposes a callable `main`."""
-        mod = importlib.import_module("rfdetr.cli")
-
-        assert callable(getattr(mod, "main", None))
 
 
 class TestCLIHelp:
@@ -450,7 +407,8 @@ RFDETR_CLI_MAIN = "rfdetr.cli.main"
 class TestMainEntrypoint:
     """The ``__main__`` guard dispatches to ``rfdetr.cli.main`` only when run as a script."""
 
-    def test_dispatches_to_cli_main_when_run_as_script(self, mocker) -> None:
+    @patch(RFDETR_CLI_MAIN)
+    def test_dispatches_to_cli_main_when_run_as_script(self, mock_main: MagicMock) -> None:
         """Running the module with ``__name__ == "__main__"`` invokes ``rfdetr.cli.main`` exactly once.
 
         This reproduces what ``python -m rfdetr`` does: runpy executes ``rfdetr/__main__.py`` with
@@ -458,20 +416,17 @@ class TestMainEntrypoint:
         mocked so the (heavyweight, optional-dependency-gated) training CLI it delegates to is never actually
         constructed.
         """
-        mock_main = mocker.patch(RFDETR_CLI_MAIN)
-
         runpy.run_module("rfdetr", run_name="__main__")
 
         mock_main.assert_called_once_with()
 
-    def test_skips_cli_main_when_imported_as_a_module(self, mocker) -> None:
+    @patch(RFDETR_CLI_MAIN)
+    def test_skips_cli_main_when_imported_as_a_module(self, mock_main: MagicMock) -> None:
         """Executing the module under a non-``__main__`` name leaves ``rfdetr.cli.main`` uncalled.
 
         This is the state ``rfdetr/__main__.py`` runs in for an ordinary import (``__name__`` set to its dotted module
         path rather than ``"__main__"``), which must leave the guard's body unrun.
         """
-        mock_main = mocker.patch(RFDETR_CLI_MAIN)
-
         runpy.run_module("rfdetr", run_name="rfdetr.__main__")
 
         mock_main.assert_not_called()

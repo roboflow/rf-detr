@@ -93,13 +93,11 @@ def test_commit_stages_the_created_scripts(sweep_steps: list[dict[str, Any]]) ->
     assert "git add -- '[0-9]*/javascripts/version-banner.js'" in step_named(sweep_steps, "Commit and push")["run"]
 
 
-def test_commit_never_stages_all_tracked_and_untracked(sweep_steps: list[dict[str, Any]]) -> None:
+@pytest.mark.parametrize("command", ["git add -A", "git add ."])
+def test_commit_never_stages_everything(sweep_steps: list[dict[str, Any]], command: str) -> None:
+    """The commit step never stages the whole working tree."""
     # `git add -A` would also commit the _source checkout into gh-pages.
-    assert "git add -A" not in command_lines(step_named(sweep_steps, "Commit and push")["run"])
-
-
-def test_commit_never_stages_the_working_directory(sweep_steps: list[dict[str, Any]]) -> None:
-    assert "git add ." not in command_lines(step_named(sweep_steps, "Commit and push")["run"])
+    assert command not in command_lines(step_named(sweep_steps, "Commit and push")["run"])
 
 
 def test_one_sweep_job_handles_both_triggers(core_workflow: dict[str, Any]) -> None:

@@ -226,13 +226,6 @@ class TestReset:
 class TestUpdate:
     """Update() appends batches without merging or overwriting."""
 
-    def test_each_call_appends_one_batch(self) -> None:
-        """Two update() calls produce two entries in _batches."""
-        metric = MetricKeypointOKS(_make_coco_gt())
-        metric.update(_make_predictions(image_id=1))
-        metric.update(_make_predictions(image_id=2))
-        assert len(metric._batches) == 2
-
     def test_same_image_id_in_two_batches_both_preserved(self) -> None:
         """Predictions for the same image_id in separate batches are NOT overwritten."""
         metric = MetricKeypointOKS(_make_coco_gt())

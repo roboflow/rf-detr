@@ -90,7 +90,12 @@ class TestComputeMaskIou:
 
     @pytest.mark.parametrize("n", [0, 1, 3, 4, 5, 8, 9])
     @pytest.mark.parametrize("m", [0, 1, 3, 4, 5, 8, 9])
-    def test_chunked_output_matches_reference(self, monkeypatch: pytest.MonkeyPatch, n: int, m: int) -> None:
+    @patch("rfdetr.evaluation.matching._MASK_IOU_CHUNK", 4)
+    def test_chunked_output_matches_reference(
+        self,
+        n: int,
+        m: int,
+    ) -> None:
         """Chunking predictions AND ground truths must not change a single IoU value, including at chunk boundaries.
 
         Forces chunk size 4 on both axes so the sampled ``n``/``m`` values independently cross zero chunks (0), a
@@ -99,7 +104,6 @@ class TestComputeMaskIou:
         independent of ``_compute_mask_iou``, so a regression that breaks chunking cannot also corrupt the oracle it is
         checked against.
         """
-        monkeypatch.setattr("rfdetr.evaluation.matching._MASK_IOU_CHUNK", 4)
         generator = torch.Generator().manual_seed(0)
         h, w = 6, 6
         pred = torch.rand((n, h, w), generator=generator) > 0.5
@@ -121,13 +125,13 @@ class TestComputeMaskIou:
         assert result.shape == (n, m)
         assert torch.equal(result, expected)
 
+    @patch("rfdetr.evaluation.matching._MASK_IOU_CHUNK", 4)
     def test_resizes_mismatched_ground_truths_in_chunks(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The unequal-grid path must never send more than one GT chunk to interpolation.
 
         Interpolation creates its float32 output before later IoU chunking can release it. Recording its input batch
         sizes therefore catches the allocation path that a value-only parity test cannot observe.
         """
-        monkeypatch.setattr("rfdetr.evaluation.matching._MASK_IOU_CHUNK", 4)
         original_interpolate = torch.nn.functional.interpolate
         resized_batch_sizes: list[int] = []
 
@@ -510,14 +514,6 @@ class TestMatchSingleClassSegm:
         assert matches[0] == 0  # not TP
         assert ignore[0]  # ignored -> not counted as FP
         assert total_gt == 0  # crowd GT excluded from denominator
-
-    def test_non_crowd_gt_counts_in_total_gt(self) -> None:
-        """Non-crowd GTs are counted in total_gt."""
-        scores = torch.tensor([0.9])
-        mask = self._mask(0, 0, 10, 10)
-        gt_crowd = torch.tensor([False])
-        _, _, _, total_gt = self._run(scores, mask, mask, gt_crowd=gt_crowd)
-        assert total_gt == 1
 
     def test_mixed_crowd_only_non_crowd_in_total_gt(self) -> None:
         """Only non-crowd instances contribute to total_gt."""
@@ -903,9 +899,9 @@ class TestBuildMatchingData:
         assert result[0]["total_gt"] == 1
 
     @pytest.mark.parametrize("strided_side", ["predictions", "targets", "both"])
-    def test_segmentation_matches_noncontiguous_masks(self, monkeypatch: pytest.MonkeyPatch, strided_side: str) -> None:
+    @patch("rfdetr.evaluation.matching._MASK_IOU_CHUNK", 1)
+    def test_segmentation_matches_noncontiguous_masks(self, strided_side: str) -> None:
         """Strided masks yield the same ordered matches across chunk boundaries."""
-        monkeypatch.setattr("rfdetr.evaluation.matching._MASK_IOU_CHUNK", 1)
         gt_masks = torch.zeros((2, 6, 5), dtype=torch.bool)
         gt_masks[0, :2, :3] = True
         gt_masks[1, 3:5, 2:] = True

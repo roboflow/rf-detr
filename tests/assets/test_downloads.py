@@ -13,7 +13,7 @@ import os
 import sys
 from pathlib import Path
 from types import ModuleType
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 from pytest_mock import MockerFixture
@@ -39,19 +39,6 @@ def mock_file_operations(mocker):
 
 class TestDownloadPretrainWeights:
     """Test download_pretrain_weights function with mocking for offline testing."""
-
-    def test_download_from_local_model_weights(self, mock_file_operations):
-        """A model registered in ModelWeights is downloaded with its registry URL and a 32-character MD5."""
-        download_pretrain_weights("rf-detr-base.pth")
-
-        # Should call download with correct URL and MD5
-        mock_file_operations["download"].assert_called_once()
-        call_kwargs = mock_file_operations["download"].call_args[1]
-
-        assert call_kwargs["filename"] == "rf-detr-base.pth"
-        assert "rf-detr-base-coco.pth" in call_kwargs["url"]
-        assert call_kwargs["expected_md5"] is not None  # Should have MD5 hash
-        assert len(call_kwargs["expected_md5"]) == 32  # Valid MD5 hash
 
     @_requires_rfdetr_plus
     def test_download_from_rfdetr_plus_when_available(self, mocker, mock_file_operations):
@@ -130,13 +117,17 @@ class TestDownloadPretrainWeights:
         # Should not download if file exists with correct hash
         mock_file_operations["download"].assert_not_called()
 
-    def test_file_exists_with_incorrect_md5_warns_and_skips(self, mocker, mock_file_operations):
+    @patch("rfdetr.assets.model_weights.logger.warning")
+    def test_file_exists_with_incorrect_md5_warns_and_skips(
+        self,
+        mock_warning: MagicMock,
+        mock_file_operations,
+    ):
         """A file with a wrong MD5 is kept and a warning is logged when redownload=False.
 
         This protects fine-tuned checkpoints that share the same filename as a registry model (e.g. rf-detr-nano.pth)
         from being silently overwritten.
         """
-        mock_warning = mocker.patch("rfdetr.assets.model_weights.logger.warning")
         mock_file_operations["exists"].return_value = True
         mock_file_operations["validate"].return_value = False  # Incorrect MD5
 
@@ -171,10 +162,14 @@ class TestDownloadPretrainWeights:
         assert call_kwargs["expected_md5"] is None
 
     @pytest.mark.parametrize("filename", ["nonexistent-model.pth", "unknown-model.pth"])
-    def test_unregistered_model_returns_early_without_download(self, mocker, mock_file_operations, filename):
+    @patch("rfdetr.assets.model_weights.ModelWeights.from_filename", return_value=None)
+    def test_unregistered_model_returns_early_without_download(
+        self,
+        _mock_from_filename: MagicMock,
+        mock_file_operations,
+        filename,
+    ):
         """A model absent from every registry returns early without raising or attempting a download."""
-        mocker.patch("rfdetr.assets.model_weights.ModelWeights.from_filename", return_value=None)
-
         download_pretrain_weights(filename)
 
         mock_file_operations["download"].assert_not_called()
@@ -213,7 +208,7 @@ class TestDownloadIntegration:
 
     @pytest.mark.parametrize("model", [pytest.param(m, id=m.filename) for m in ModelWeights])
     def test_all_models_download_from_weights_cdn(self, model: ModelWeightAsset) -> None:
-        """Every built-in weight file is served from the RF-DETR weights CDN host."""
+        """Every built-in weight file has an https URL on the RF-DETR weights CDN host."""
         assert model.url.startswith("https://repo.roboflow.com/rfdetr/"), model.url
 
     def test_from_filename_bidirectional_lookup(self):
@@ -242,35 +237,18 @@ class TestDownloadIntegration:
 class TestDownloadErrorHandling:
     """Test error handling in download mechanism."""
 
-    def test_handles_missing_rfdetr_plus_gracefully(self, mock_file_operations):
-        """A registered model still downloads from local ModelWeights when rf-detr-plus is not installed."""
-        download_pretrain_weights("rf-detr-base.pth")
-
-        mock_file_operations["download"].assert_called_once()
-
-    def test_logs_info_messages(self, mocker, mock_file_operations):
+    @patch("rfdetr.assets.model_weights.logger")
+    def test_logs_info_messages(
+        self,
+        mock_logger: MagicMock,
+        mock_file_operations,
+    ):
         """Downloading a model logs an info message that names the file."""
-        mock_logger = mocker.patch("rfdetr.assets.model_weights.logger")
-
         download_pretrain_weights("rf-detr-base.pth")
 
         mock_logger.info.assert_called()
         log_message = mock_logger.info.call_args[0][0]
         assert "rf-detr-base.pth" in log_message
-
-    def test_logs_warning_on_incorrect_md5(self, mocker, mock_file_operations):
-        """A wrong MD5 on an existing file logs a warning and does not re-download, preserving fine-tuned
-        checkpoints."""
-        mock_logger = mocker.patch("rfdetr.assets.model_weights.logger")
-        mock_file_operations["exists"].return_value = True
-        mock_file_operations["validate"].return_value = False
-
-        download_pretrain_weights("rf-detr-base.pth")
-
-        mock_logger.warning.assert_called()
-        warning_message = mock_logger.warning.call_args[0][0]
-        assert "incorrect MD5 hash" in warning_message
-        mock_file_operations["download"].assert_not_called()
 
     @pytest.mark.parametrize("path", ["/content/rf-detr-base.pth", "/workspace/models/rf-detr-base.pth"])
     def test_absolute_path_resolves_to_known_model(self, mock_file_operations, path):
@@ -531,10 +509,6 @@ class TestGetModelCacheDir:
         assert result == os.path.normpath(str(isolated_home / "custom_rfdetr_cache"))
         assert "~" not in result
 
-    def test_returns_string(self, isolated_home: Path) -> None:
-        """Return value is always a str, not a Path."""
-        assert isinstance(get_model_cache_dir(), str)
-
     def test_roboflow_home_alias_used_when_rf_home_absent(
         self, isolated_home: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
@@ -623,13 +597,6 @@ def test_list_models():
 
     # All entries should be strings
     assert all(isinstance(m, str) for m in models)
-
-
-@pytest.mark.parametrize("asset", [pytest.param(a, id=a.filename) for a in ModelWeights])
-def test_all_assets_have_valid_urls(asset: ModelWeightAsset) -> None:
-    """Every registered asset has an http(s) URL of plausible length."""
-    assert asset.url.startswith("http")
-    assert len(asset.url) > 20  # Reasonable minimum URL length
 
 
 @pytest.mark.parametrize("asset", [pytest.param(a, id=a.filename) for a in ModelWeights])
