@@ -7934,7 +7934,7 @@ applied in order:</p>
    rewritten in-place with the <code>"model."</code> prefix so PTL can apply it normally.  This does not make a
    pre-Lightning <code>*.pth</code> file resumable: with <code>ckpt_path=</code>, Lightning raises <code>KeyError</code> before this hook
    on a file without <code>"pytorch-lightning_version"</code>, and <code>fit</code> also needs <code>"optimizer_states"</code> and
-   <code>"lr_schedulers"</code>.  Pass such a file as <code>pretrain_weights</code> instead.</p>
+   <code>"lr_schedulers"</code>. Convert the file first or pass it as <code>pretrain_weights</code>.</p>
 </li>
 <li>
 <p><strong>Compiled-model keys</strong> — <code>torch.compile</code> nests every model key under <code>_orig_mod.</code>. The live and EMA
@@ -7962,10 +7962,10 @@ applied in order:</p>
    abort on them, mirroring :meth:<code>~rfdetr.training.callbacks.ema.RFDETREMACallback._without_extra_state</code>.</p>
 </li>
 <li>
-<p><strong>Converted format</strong> — a file produced by
-   :func:<code>~rfdetr.training.checkpoint.convert_legacy_checkpoint</code> that already has <code>"state_dict"</code> but also
-   carries <code>"legacy_ema_state_dict"</code>.  The EMA weights are stashed on <code>self._pending_legacy_ema_state</code> for
-   optional restoration by :class:<code>~rfdetr.training.callbacks.ema.RFDETREMACallback</code>.</p>
+<p><strong>Converted format</strong> — older files from :func:<code>~rfdetr.training.checkpoint.convert_legacy_checkpoint</code>
+   receive the empty optimizer and scheduler lists required by <code>fit</code>. Any <code>"legacy_ema_state_dict"</code> is
+   stashed on <code>self._pending_legacy_ema_state</code> for restoration by
+   :class:<code>~rfdetr.training.callbacks.ema.RFDETREMACallback</code>.</p>
 </li>
 <li>
 <p><strong>Optimizer fused eligibility</strong> — built-in AdamW parameter groups are reset to the live runtime's fused

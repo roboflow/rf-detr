@@ -101,7 +101,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-24T12:50:52">
+  <meta property="article:modified_time" content="2026-12-24T20:38:21">
   
   <script type="application/ld+json">
   {
@@ -116,7 +116,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-24T12:50:52",
+    "dateModified": "2026-12-24T20:38:21",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -5938,7 +5938,7 @@ artifacts: dict = {}</div>
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=faf25e5b">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=f8235d7c">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -6082,7 +6082,7 @@ print(f"Sample image: {image.size[0]}×{image.size[1]}")</div>
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=6e563a6d">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=c955d433">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -6093,7 +6093,7 @@ print(f"Sample image: {image.size[0]}×{image.size[1]}")</div>
 </div>
 </div>
 </div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs">
-<div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=0591656c">
+<div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=2a60ec08">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -6130,7 +6130,7 @@ visualize_detections(baseline_detections, image)</div>
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=777813c7">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=2a2036b8">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -6141,7 +6141,7 @@ visualize_detections(baseline_detections, image)</div>
 </div>
 </div>
 </div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs">
-<div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=478bb582">
+<div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=7756cb20">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -6198,7 +6198,7 @@ visualize_detections(baseline_detections, image)</div>
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=3cfed505">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=34839cc5">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -6209,7 +6209,7 @@ visualize_detections(baseline_detections, image)</div>
 </div>
 </div>
 </div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs">
-<div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=24758e76">
+<div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=a74407d8">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -6272,7 +6272,7 @@ visualize_detections(baseline_detections, image)</div>
 to it directly via <code>torch.export</code> (<code>litert-torch</code>) — no ONNX step, no TensorFlow step. <strong>Good
 for</strong> the same on-device deployment target as TFLite in Part A, with a more direct conversion
 path that tracks eager PyTorch more closely; the tradeoffs are fp32-only, a fixed batch size, and
-no keypoint model support on the current <code>litert-torch</code> version. See the
+keypoint models need <code>litert-torch</code> 0.12.0 or newer. See the
 <a href="https://rfdetr.roboflow.com/latest/exports/litert/">LiteRT export docs</a>.</p>
 <h4 id="export">Export<a class="anchor-link" href="#export">¶</a></h4><p><code>format="litert"</code> hands the model to <a href="https://github.com/google-ai-edge/litert-torch">litert-torch</a>, which captures it with <code>torch.export</code> and lowers straight to a <code>.tflite</code> — no ONNX, no TensorFlow. LiteRT bakes a fixed batch shape into the file, so each batch size gets its own export.</p>
 </div>
@@ -6314,7 +6314,7 @@ for batch in BATCH_SIZES:
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=03a9c338">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=d6963133">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -6325,7 +6325,7 @@ for batch in BATCH_SIZES:
 </div>
 </div>
 </div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs">
-<div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=29716289">
+<div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=29d5b8f0">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -6919,7 +6919,7 @@ option.</li>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 24, 2026 12:50:52 UTC">2026-12-24 12:50:52</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 24, 2026 20:38:21 UTC">2026-12-24 20:38:21</span>
   </span>
 
     

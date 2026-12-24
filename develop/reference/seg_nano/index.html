@@ -6775,8 +6775,8 @@ format (requires <code>pip install rfdetr[openvino]</code>). <code>"litert"</cod
 a LiteRT <code>.tflite</code> file via <code>litert-torch</code> (<code>torch.export</code> capture, no ONNX or TensorFlow
 step; requires <code>pip install rfdetr[litert]</code>) — the same file type as <code>"tflite"</code>, reached
 without <code>onnx2tf</code>. It writes a single float32 graph with the two-stage query selection
-inside, so it runs on LiteRT's CPU (XNNPACK) delegate; keypoint models are refused before
-conversion, because litert-torch cannot lower the keypoint head's rank-4 matmul.
+inside, so it runs on LiteRT's CPU (XNNPACK) delegate; keypoint models need litert-torch 0.12.0 or
+newer and are refused before conversion on an older release.
 When <code>"coreml"</code> is selected the model is exported via <code>torch.export</code> + <code>coremltools</code> to a
 native <code>.mlpackage</code> (no ONNX step; requires
 <code>pip install rfdetr[coreml]</code>). This is distinct from
@@ -7394,7 +7394,7 @@ paths require a fixed batch size — or with <code>format="openvino"</code>, who
 batch unless <code>openvino_static_shape=True</code>, so omit the keyword there; if <code>format="litert"</code> is
 combined with a <code>quantization</code>
 other than <code>None</code> / <code>"fp32"</code>; if <code>format="litert"</code> is asked to export a keypoint model
-(<code>backbone_only=True</code> still converts).</p>
+with litert-torch older than 0.12.0 (<code>backbone_only=True</code> still converts).</p>
               </div>
             </td>
           </tr>
@@ -8088,8 +8088,8 @@ model has been cleared; instantiate a new :class:<code>RFDETR</code> to export),
 </span><span id="rfdetr.variants.RFDETRSegNano.export--source--__span-0-286"><a id="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-286" name="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-286"></a><span class="sd">            a LiteRT ``.tflite`` file via ``litert-torch`` (``torch.export`` capture, no ONNX or TensorFlow</span>
 </span><span id="rfdetr.variants.RFDETRSegNano.export--source--__span-0-287"><a id="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-287" name="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-287"></a><span class="sd">            step; requires ``pip install rfdetr[litert]``) — the same file type as ``"tflite"``, reached</span>
 </span><span id="rfdetr.variants.RFDETRSegNano.export--source--__span-0-288"><a id="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-288" name="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-288"></a><span class="sd">            without ``onnx2tf``. It writes a single float32 graph with the two-stage query selection</span>
-</span><span id="rfdetr.variants.RFDETRSegNano.export--source--__span-0-289"><a id="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-289" name="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-289"></a><span class="sd">            inside, so it runs on LiteRT's CPU (XNNPACK) delegate; keypoint models are refused before</span>
-</span><span id="rfdetr.variants.RFDETRSegNano.export--source--__span-0-290"><a id="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-290" name="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-290"></a><span class="sd">            conversion, because litert-torch cannot lower the keypoint head's rank-4 matmul.</span>
+</span><span id="rfdetr.variants.RFDETRSegNano.export--source--__span-0-289"><a id="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-289" name="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-289"></a><span class="sd">            inside, so it runs on LiteRT's CPU (XNNPACK) delegate; keypoint models need litert-torch 0.12.0 or</span>
+</span><span id="rfdetr.variants.RFDETRSegNano.export--source--__span-0-290"><a id="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-290" name="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-290"></a><span class="sd">            newer and are refused before conversion on an older release.</span>
 </span><span id="rfdetr.variants.RFDETRSegNano.export--source--__span-0-291"><a id="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-291" name="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-291"></a><span class="sd">            When ``"coreml"`` is selected the model is exported via ``torch.export`` + ``coremltools`` to a</span>
 </span><span id="rfdetr.variants.RFDETRSegNano.export--source--__span-0-292"><a id="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-292" name="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-292"></a><span class="sd">            native ``.mlpackage`` (no ONNX step; requires</span>
 </span><span id="rfdetr.variants.RFDETRSegNano.export--source--__span-0-293"><a id="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-293" name="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-293"></a><span class="sd">            ``pip install rfdetr[coreml]``). This is distinct from</span>
@@ -8326,7 +8326,7 @@ model has been cleared; instantiate a new :class:<code>RFDETR</code> to export),
 </span><span id="rfdetr.variants.RFDETRSegNano.export--source--__span-0-524"><a id="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-524" name="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-524"></a><span class="sd">            batch unless ``openvino_static_shape=True``, so omit the keyword there; if ``format="litert"`` is</span>
 </span><span id="rfdetr.variants.RFDETRSegNano.export--source--__span-0-525"><a id="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-525" name="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-525"></a><span class="sd">            combined with a ``quantization``</span>
 </span><span id="rfdetr.variants.RFDETRSegNano.export--source--__span-0-526"><a id="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-526" name="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-526"></a><span class="sd">            other than ``None`` / ``"fp32"``; if ``format="litert"`` is asked to export a keypoint model</span>
-</span><span id="rfdetr.variants.RFDETRSegNano.export--source--__span-0-527"><a id="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-527" name="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-527"></a><span class="sd">            (``backbone_only=True`` still converts).</span>
+</span><span id="rfdetr.variants.RFDETRSegNano.export--source--__span-0-527"><a id="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-527" name="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-527"></a><span class="sd">            with litert-torch older than 0.12.0 (``backbone_only=True`` still converts).</span>
 </span><span id="rfdetr.variants.RFDETRSegNano.export--source--__span-0-528"><a id="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-528" name="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-528"></a><span class="sd">        ImportError: If the optional dependencies for the requested</span>
 </span><span id="rfdetr.variants.RFDETRSegNano.export--source--__span-0-529"><a id="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-529" name="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-529"></a><span class="sd">            ``format``/``backend`` are not installed (e.g.</span>
 </span><span id="rfdetr.variants.RFDETRSegNano.export--source--__span-0-530"><a id="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-530" name="rfdetr.variants.RFDETRSegNano.export--source--__codelineno-0-530"></a><span class="sd">            ``rfdetr[onnx]``, ``rfdetr[tensorrt]``, ``rfdetr[executorch]``,</span>

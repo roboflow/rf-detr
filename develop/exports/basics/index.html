@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-24T12:49:44">
+  <meta property="article:modified_time" content="2026-12-24T20:38:21">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-24T12:49:44",
+    "dateModified": "2026-12-24T20:38:21",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3745,7 +3745,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-10-4"><a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="n">model</span> <span class="o">=</span> <span class="n">RFDETRInference</span><span class="p">(</span><span class="n">native_model</span><span class="p">)</span>
 </span></code></pre></div>
 <p>This wraps the live model without copying its weights. Each prediction reads the model's current state, including changes from training or legacy inference optimization. Do not pass <code>device</code> with a live model. Configure the native model's device when you create it. When you pass a path, the <code>RFDETRInference</code> instance loads and owns the native model or exported runtime. For an independent native snapshot, call <code>native_model.inference()</code> and use the returned predictor; it keeps its own copy of the current base weights and prediction settings.</p>
-<p>The public constructor supports ONNX, TensorRT (<code>.trt</code> and <code>.engine</code>), TFLite, LiteRT, ExecuTorch, OpenVINO, native CoreML, Core AI, and native <code>.pth</code>/<code>.pt</code>/<code>.ckpt</code> checkpoints. Install the runtime package for the format on the target system. For ONNX, install <code>rfdetr[onnx]</code>: the loader reads the metadata embedded in the model with the <code>onnx</code> package and runs it with ONNX Runtime, and the extra installs both. LiteRT currently cannot export a full keypoint model. Backbone-only exports contain features rather than predictions and are not supported by this prediction API.</p>
+<p>The public constructor supports ONNX, TensorRT (<code>.trt</code> and <code>.engine</code>), TFLite, LiteRT, ExecuTorch, OpenVINO, native CoreML, Core AI, and native <code>.pth</code>/<code>.pt</code>/<code>.ckpt</code> checkpoints. Install the runtime package for the format on the target system. For ONNX, install <code>rfdetr[onnx]</code>: the loader reads the metadata embedded in the model with the <code>onnx</code> package and runs it with ONNX Runtime, and the extra installs both. LiteRT exports a full keypoint model only with <code>litert-torch</code> 0.12.0 or newer. Backbone-only exports contain features rather than predictions and are not supported by this prediction API.</p>
 <p>Pass an image-only list to <code>predict()</code> to return one result per image. With <code>stream=False</code>, the list runs as one batch. A fixed-shape export must accept that batch size and input shape. If it does not, <code>predict()</code> raises before runtime execution. It does not split or pad the list.</p>
 <p><code>RFDETRInference.predict()</code> also accepts video paths, HTTP video URLs, webcams, RTSP, YouTube, directories, globs, and manifests. <code>RFDETR.predict()</code> takes images only; wrap a loaded model with <code>RFDETRInference(model)</code> for these sources. Install <code>rfdetr[stream]</code> for the optional source dependencies.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRInference</span>
@@ -4041,7 +4041,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 24, 2026 12:49:44 UTC">2026-12-24 12:49:44</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 24, 2026 20:38:21 UTC">2026-12-24 20:38:21</span>
   </span>
 
     

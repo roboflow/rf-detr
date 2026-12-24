@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-24T12:47:58">
+  <meta property="article:modified_time" content="2026-12-24T20:38:21">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-24T12:47:58",
+    "dateModified": "2026-12-24T20:38:21",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4367,7 +4367,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-11-9"><a id="__codelineno-11-9" name="__codelineno-11-9" href="#__codelineno-11-9"></a>
 </span><span id="__span-11-10"><a id="__codelineno-11-10" name="__codelineno-11-10" href="#__codelineno-11-10"></a><span class="n">trainer</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">module</span><span class="p">,</span> <span class="n">datamodule</span><span class="p">,</span> <span class="n">ckpt_path</span><span class="o">=</span><span class="n">train_config</span><span class="o">.</span><span class="n">resume</span><span class="p">)</span>
 </span></code></pre></div>
-<p>The checkpoint can be a <code>.ckpt</code> file written during training or a <code>checkpoint_best_*.pth</code> file that RF-DETR's <code>BestModelCallback</code> wrote; the latter holds no optimizer or scheduler state, so the optimizer and scheduler start cold. A <code>.pth</code> file from before the PyTorch Lightning training loop cannot be resumed: <code>trainer.fit</code> raises <code>KeyError</code>, also after <code>convert_legacy_checkpoint</code>. Start a fresh run from its weights instead, with <code>pretrain_weights</code> in the model config:</p>
+<p>You can resume from a training <code>.ckpt</code> file or a <code>checkpoint_best_*.pth</code> file written by RF-DETR's <code>BestModelCallback</code>. The latter starts with a fresh optimizer and learning-rate scheduler.</p>
+<p>For a <code>.pth</code> file from before the PyTorch Lightning training loop, convert it before passing it to <code>trainer.fit</code> (see below). To start from the model weights alone, you can also use the original file directly as <code>pretrain_weights</code>:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="n">model_config</span> <span class="o">=</span> <span class="n">RFDETRMediumConfig</span><span class="p">(</span><span class="n">num_classes</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span> <span class="n">pretrain_weights</span><span class="o">=</span><span class="s2">"old_checkpoint.pth"</span><span class="p">)</span>
 </span></code></pre></div>
 <p>If the checkpoint has a 3-channel input stem and <code>num_channels != 3</code>, resuming raises <code>ValueError</code>. Start a fresh run with <code>pretrain_weights</code> set to the checkpoint path, as described in the migration guide under “Upgrade 1.12 → 1.13”.</p>
@@ -4378,13 +4379,15 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <blockquote>
 <p><strong>Note:</strong> When <code>checkpoint_interval=1</code>, no <code>last.ckpt</code> is written. Use <code>checkpoint_{epoch}.ckpt</code> (e.g. <code>output/checkpoint_4.ckpt</code>) to resume instead.</p>
 </blockquote>
-<p>To rewrite a pre-Lightning checkpoint in the PTL layout (for example to inspect or share it), convert it:</p>
+<p>To resume from a pre-Lightning checkpoint written by <code>engine.py</code>, convert it once and use the resulting path for both <code>TrainConfig.resume</code> and <code>ckpt_path</code> in the example above.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.training</span><span class="w"> </span><span class="kn">import</span> <span class="n">convert_legacy_checkpoint</span>
 </span><span id="__span-13-2"><a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>
 </span><span id="__span-13-3"><a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="n">convert_legacy_checkpoint</span><span class="p">(</span><span class="s2">"old_checkpoint.pth"</span><span class="p">,</span> <span class="s2">"new_checkpoint.ckpt"</span><span class="p">)</span>
 </span></code></pre></div>
 <p>Only convert checkpoints you trust. <code>convert_legacy_checkpoint</code> can fall back to full pickle loading, which can execute code from the file.</p>
-<p><code>convert_legacy_checkpoint</code> reads a pre-PTL <code>.pth</code> file produced by the legacy <code>engine.py</code> training loop and writes a PTL-layout <code>.ckpt</code> file. The result carries no optimizer or scheduler state, so use it as <code>pretrain_weights</code>, not as <code>ckpt_path</code> for <code>trainer.fit</code>.</p>
+<p>Training starts at <strong>epoch 0 and global step 0</strong> with a fresh optimizer and learning-rate scheduler. The original epoch is kept as metadata only.</p>
+<p>Lightning loads the model weights. When EMA is enabled, <code>RFDETREMACallback</code> also loads any saved EMA weights before training. The converted file carries no EMA update count, so the restored average counts as past the <code>ema_tau</code> warm-up: later updates average into it at the full <code>ema_decay</code>.</p>
+<p>Earlier conversions that omitted the optimizer and scheduler keys work the same way. If PyTorch rejects an older conversion because a saved argument such as a <code>Path</code> cannot be loaded in weights-only mode, convert the original <code>.pth</code> again. The converter warns and stores such arguments as text.</p>
 <h3 id="validation-only">Validation only<a class="headerlink" href="#validation-only" title="Permanent link">&para;</a></h3>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="n">trainer</span><span class="o">.</span><span class="n">validate</span><span class="p">(</span><span class="n">module</span><span class="p">,</span> <span class="n">datamodule</span><span class="p">)</span>
 </span></code></pre></div>
@@ -4706,7 +4709,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 24, 2026 12:47:58 UTC">2026-12-24 12:47:58</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 24, 2026 20:38:21 UTC">2026-12-24 20:38:21</span>
   </span>
 
     
