@@ -320,15 +320,13 @@ class TestLoadWithOrientation:
 
 
 class TestSwapsAxes:
-    @pytest.mark.parametrize(("orientation", "expected"), [(1, False), (2, False), (3, False), (4, False)])
-    def test_flips_and_half_turn_keep_the_axes(self, orientation: int, expected: bool) -> None:
-        """Orientations 1 to 4 keep width and height."""
+    @pytest.mark.parametrize(
+        ("orientation", "expected"),
+        [(1, False), (2, False), (3, False), (4, False), (5, True), (6, True), (7, True), (8, True)],
+    )
+    def test_only_quarter_turns_swap_axes(self, orientation: int, expected: bool) -> None:
+        """Orientations 1 to 4 keep width and height, and orientations 5 to 8 swap them."""
         assert swaps_axes(orientation) is expected
-
-    @pytest.mark.parametrize("orientation", [5, 6, 7, 8])
-    def test_quarter_turns_swap_the_axes(self, orientation: int) -> None:
-        """Orientations 5 to 8 swap width and height."""
-        assert swaps_axes(orientation) is True
 
 
 class TestUprightImage:

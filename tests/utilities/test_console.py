@@ -24,7 +24,7 @@ from __future__ import annotations
 import io
 import logging
 import sys
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -85,29 +85,33 @@ class TestRenderOverallMerged:
         assert isinstance(result, str)
         assert "\n" in result
 
-    def test_title_prefix_in_output(self) -> None:
-        """Title prefix appears in the rendered string."""
-        result = _render_overall_merged("Test", _minimal_overall(), 500)
-        assert "Test" in result
+    @pytest.mark.parametrize(
+        ("title", "max_dets", "expected"),
+        [
+            pytest.param("Test", 500, "Test", id="title-prefix"),
+            pytest.param("Val", 500, "0.4000", id="metric-value"),
+            pytest.param("Val", 100, "@100", id="mar-label-uses-max-dets"),
+        ],
+    )
+    def test_table_shows_title_metrics_and_mar_label(self, title: str, max_dets: int, expected: str) -> None:
+        """The title prefix, formatted metric values and the MAR ``max_dets`` label appear in the table."""
+        result = _render_overall_merged(title, _minimal_overall(max_dets), max_dets)
+        assert expected in result
 
-    def test_metric_values_in_output(self) -> None:
-        """Formatted metric values appear in the output."""
-        result = _render_overall_merged("Val", _minimal_overall(500), 500)
-        assert "0.4000" in result
-
-    def test_nan_renders_as_em_dash(self) -> None:
-        """NaN values render as '—' (em-dash)."""
+    @pytest.mark.parametrize(
+        ("metric", "value"),
+        [
+            pytest.param("mAP 50:95", float("nan"), id="nan"),
+            pytest.param("mAP 50", -1.0, id="pycocotools-sentinel"),
+        ],
+    )
+    def test_unavailable_value_renders_as_em_dash(self, metric: str, value: float) -> None:
+        """NaN and the pycocotools sentinel -1 render as '—' (em-dash) in the value row."""
         overall = _minimal_overall()
-        overall["mAP 50:95"] = float("nan")
+        overall[metric] = value
         result = _render_overall_merged("Val", overall, 500)
-        assert "—" in result
-
-    def test_negative_sentinel_renders_as_em_dash(self) -> None:
-        """Pycocotools sentinel -1 renders as '—'."""
-        overall = _minimal_overall()
-        overall["mAP 50"] = -1.0
-        result = _render_overall_merged("Val", overall, 500)
-        assert "—" in result
+        # The title holds an em-dash too, so only the value row (second to last) can show the formatting.
+        assert result.splitlines()[-2].count("—") == 1
 
     def test_segm_group_present_when_key_exists(self) -> None:
         """Segm mAP group rendered when segm keys present."""
@@ -121,11 +125,6 @@ class TestRenderOverallMerged:
         """Segm mAP group not rendered when keys absent."""
         result = _render_overall_merged("Val", _minimal_overall(), 500)
         assert "segm mAP" not in result
-
-    def test_mar_label_uses_max_dets(self) -> None:
-        """MAR column label contains the max_dets value."""
-        result = _render_overall_merged("Val", _minimal_overall(100), 100)
-        assert "@100" in result
 
     def test_optional_groups_absent_by_default(self) -> None:
         """Without gated or agnostic keys the table is the one rendered before those groups existed."""
@@ -180,8 +179,10 @@ class TestRenderOverallMerged:
     def test_gated_and_agnostic_groups(self, extra: dict, expected: list[str], unexpected: list[str]) -> None:
         """Gated and class-agnostic scores each render as their own column group, only when present."""
         result = _render_overall_merged("Val", {**_minimal_overall(), **extra}, 500, min_class_support=10)
-        assert all(text in result for text in expected)
-        assert not any(text in result for text in unexpected)
+        # The title holds an em-dash too, so search the table below it.
+        table = result.split("\n", 1)[1]
+        assert all(text in table for text in expected)
+        assert not any(text in table for text in unexpected)
         # Every box row keeps the same width, so the added groups did not break the merged-header layout.
         assert len({len(line) for line in result.splitlines()[1:]}) == 1
 
@@ -193,16 +194,11 @@ class TestHasProgressBar:
         """Returns False when trainer has no callbacks."""
         assert not _has_progress_bar(_make_trainer())
 
-    def test_returns_true_for_tqdm_progress_bar(self) -> None:
-        """Returns True when a TQDMProgressBar callback present."""
-        tqdm_bar_cls = type("TQDMProgressBar", (), {})
-        trainer = _make_trainer(callbacks=[tqdm_bar_cls()])
-        assert _has_progress_bar(trainer)
-
-    def test_returns_true_for_rich_progress_bar(self) -> None:
-        """Returns True when a RichProgressBar callback present."""
-        rich_bar_cls = type("RichProgressBar", (), {})
-        trainer = _make_trainer(callbacks=[rich_bar_cls()])
+    @pytest.mark.parametrize("class_name", ["TQDMProgressBar", "RichProgressBar"])
+    def test_returns_true_for_progress_bar_callback(self, class_name: str) -> None:
+        """Returns True when a TQDMProgressBar or RichProgressBar callback is present."""
+        bar_cls = type(class_name, (), {})
+        trainer = _make_trainer(callbacks=[bar_cls()])
         assert _has_progress_bar(trainer)
 
     def test_returns_false_for_non_progress_bar_callback(self) -> None:
@@ -269,18 +265,20 @@ class TestGetRichConsole:
 class TestBuildSummaryRenderable:
     """_build_summary_renderable returns a Rich Group for console.print()."""
 
-    def test_returns_group_without_per_class(self) -> None:
-        """Returns a Group renderable when per_class is empty."""
+    @pytest.mark.parametrize(
+        "per_class",
+        [
+            pytest.param([], id="without-per-class"),
+            pytest.param(
+                [{"name": "cat", "ap": 0.5, "ar": 0.6, "f1": 0.55, "precision": 0.6, "recall": 0.5}],
+                id="with-per-class",
+            ),
+        ],
+    )
+    def test_returns_group(self, per_class: list[dict]) -> None:
+        """Returns a Group renderable whether or not per_class rows are present."""
         from rich.console import Group
 
-        result = _build_summary_renderable("Val", "overall-text", [])
-        assert isinstance(result, Group)
-
-    def test_returns_group_with_per_class(self) -> None:
-        """Returns a Group renderable when per_class rows present."""
-        from rich.console import Group
-
-        per_class = [{"name": "cat", "ap": 0.5, "ar": 0.6, "f1": 0.55, "precision": 0.6, "recall": 0.5}]
         result = _build_summary_renderable("Val", "overall-text", per_class)
         assert isinstance(result, Group)
 
@@ -294,7 +292,9 @@ class TestBuildSummaryRenderable:
         console = Console(force_terminal=True)
         with console.capture() as capture:
             console.print(result)
-        assert "—" in capture.get()
+        # The table title holds an em-dash too, so only the class row can show the formatting of ap and ar.
+        class_row = next(line for line in capture.get().splitlines() if "cat" in line)
+        assert class_row.count("—") == 2
 
     @pytest.mark.parametrize(("support", "shown"), [(12, True), (None, False)])
     def test_support_column_only_when_rows_carry_it(self, support: int | None, shown: bool) -> None:
@@ -326,24 +326,16 @@ class TestBuildSummaryRenderable:
             "[",
             "]",
             "\\",
+            None,
+            1234,
         ],
     )
-    def test_class_name_renders_verbatim(self, name: str) -> None:
-        """A class name is data, not Rich markup or an emoji code, so it prints exactly as written."""
-        from rich.console import Console
-
-        per_class = [{"name": name, "ap": 0.5, "ar": 0.6, "f1": 0.55, "precision": 0.6, "recall": 0.5}]
-        console = Console(width=200, color_system=None)
-        with console.capture() as capture:
-            console.print(_build_summary_renderable("Val", "overall-text", per_class))
-        assert name in capture.get()
-
-    @pytest.mark.parametrize("name", [None, 1234])
-    def test_non_str_class_name_renders_as_text(self, name: object) -> None:
-        """A non-``str`` class name is coerced to text instead of aborting the table render.
+    def test_class_name_renders_verbatim(self, name: object) -> None:
+        """A class name is data, not Rich markup or an emoji code, so it prints as written, non-``str`` included.
 
         A COCO annotation file can carry ``"name": null`` or a number, and ``COCOEvalCallback`` passes it through
-        uncoerced, so ``Text`` must not be handed the raw value.
+        uncoerced, so it is coerced to text instead of aborting the table render: ``Text`` must not be handed the raw
+        value.
         """
         from rich.console import Console
 
@@ -386,9 +378,9 @@ class TestRenderSummaryTables:
         _render_summary_tables(console, "Val", "overall-text", [])
         console.print.assert_called_once()
 
-    def test_no_op_when_rich_unavailable(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    @patch("rfdetr.utilities.console._IS_RICH_AVAILABLE", False)
+    def test_no_op_when_rich_unavailable(self) -> None:
         """No call made when Rich not installed."""
-        monkeypatch.setattr("rfdetr.utilities.console._IS_RICH_AVAILABLE", False)
         console = MagicMock(name="console")
         _render_summary_tables(console, "Val", "overall-text", [])
         console.print.assert_not_called()

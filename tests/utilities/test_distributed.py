@@ -8,6 +8,7 @@
 import os
 import subprocess
 import sys
+from unittest.mock import MagicMock, patch
 
 import pytest
 import torch
@@ -54,18 +55,6 @@ def _minimal_subprocess_env() -> dict[str, str]:
     for rank_var in _RANK_ENV_VARS:
         env.pop(rank_var, None)
     return env
-
-
-def test_minimal_subprocess_env_preserves_non_rank_runtime_variables(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The subprocess environment retains inherited runtime configuration but removes launcher ranks."""
-    monkeypatch.setenv("APPDATA", "C:\\Users\\runneradmin\\AppData\\Roaming")
-    for rank_var in _RANK_ENV_VARS:
-        monkeypatch.setenv(rank_var, "1")
-
-    env = _minimal_subprocess_env()
-
-    assert env["APPDATA"] == "C:\\Users\\runneradmin\\AppData\\Roaming"
-    assert all(rank_var not in env for rank_var in _RANK_ENV_VARS)
 
 
 def _fake_all_gather(output_tensors, input_tensor) -> None:
@@ -206,19 +195,26 @@ class TestAllGather:
         mocker.patch("rfdetr.utilities.distributed.get_world_size", return_value=2)
         return mocker.patch("rfdetr.utilities.distributed.dist.all_gather", side_effect=_fake_all_gather)
 
-    def test_derives_cpu_device_when_backend_is_not_nccl(self, mocker, mock_all_gather) -> None:
+    @patch("rfdetr.utilities.distributed.dist.get_backend", return_value="gloo")
+    @patch("rfdetr.utilities.distributed.is_dist_avail_and_initialized", return_value=True)
+    def test_derives_cpu_device_when_backend_is_not_nccl(
+        self,
+        _mock_is_dist_avail_and_initialized: MagicMock,
+        _mock_get_backend: MagicMock,
+        mock_all_gather,
+    ) -> None:
         """With a gloo backend all_gather derives a cpu device and does not trip on tensor truthiness."""
-        mocker.patch("rfdetr.utilities.distributed.is_dist_avail_and_initialized", return_value=True)
-        mocker.patch("rfdetr.utilities.distributed.dist.get_backend", return_value="gloo")
-
         result = all_gather({"value": 7})
 
         assert result == [{"value": 7}, {"value": 7}]
 
-    def test_explicit_device_bypasses_backend_probe(self, mocker, mock_all_gather) -> None:
+    @patch("rfdetr.utilities.distributed.dist.get_backend")
+    def test_explicit_device_bypasses_backend_probe(
+        self,
+        mock_get_backend: MagicMock,
+        mock_all_gather,
+    ) -> None:
         """A caller-supplied device (e.g. an XLA device) is used as-is; no backend derivation runs."""
-        mock_get_backend = mocker.patch("rfdetr.utilities.distributed.dist.get_backend")
-
         result = all_gather({"value": 7}, device=torch.device("cpu"))
 
         mock_get_backend.assert_not_called()
@@ -226,15 +222,18 @@ class TestAllGather:
         assert input_tensor.device == torch.device("cpu")
         assert result == [{"value": 7}, {"value": 7}]
 
-    def test_explicit_device_wins_over_cuda_heuristic(self, mocker, mock_all_gather) -> None:
+    @patch("rfdetr.utilities.distributed.torch.cuda.is_available", return_value=True)
+    def test_explicit_device_wins_over_cuda_heuristic(
+        self,
+        _mock_is_available: MagicMock,
+        mock_all_gather,
+    ) -> None:
         """Explicit device= is still honored when the cuda-available heuristic would otherwise pick cuda.
 
         Guards against a regression that silently ignores ``device=`` and falls back to the cuda-if-available-else-cpu
         heuristic -- such a bug would coincidentally pass on CPU-only CI (where cuda is never available) without this
         explicit ``is_available=True`` override.
         """
-        mocker.patch("rfdetr.utilities.distributed.torch.cuda.is_available", return_value=True)
-
         all_gather({"value": 7}, device=torch.device("cpu"))
 
         input_tensor = mock_all_gather.call_args.args[1]

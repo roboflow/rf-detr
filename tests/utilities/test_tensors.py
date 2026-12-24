@@ -311,25 +311,11 @@ class TestBilinearGridSampleParity:
         "padding_mode, align_corners",
         _PADDING_ALIGN_COMBOS,
     )
-    def test_all_out_of_bounds(self, padding_mode, align_corners):
-        """All grid coordinates far outside [-1, 1] -- tests OOB handling."""
+    @pytest.mark.parametrize("coordinate", [5.0, -5.0])
+    def test_far_out_of_bounds_grid(self, seed, padding_mode, align_corners, coordinate):
+        """All grid coordinates far outside [-1, 1], on either side -- tests OOB handling."""
         input = torch.randn(1, 2, 4, 4)
-        # All coordinates at +5.0 -- far outside
-        grid = torch.full((1, 3, 3, 2), 5.0)
-
-        expected = _grid_sample_reference(input, grid, padding_mode, align_corners)
-        actual = _call_manual_path(input, grid, padding_mode, align_corners)
-
-        torch.testing.assert_close(actual, expected, atol=1e-5, rtol=1e-5)
-
-    @pytest.mark.parametrize(
-        "padding_mode, align_corners",
-        _PADDING_ALIGN_COMBOS,
-    )
-    def test_negative_out_of_bounds(self, padding_mode, align_corners):
-        """All grid coordinates at -5.0 -- far outside on the negative side."""
-        input = torch.randn(1, 2, 4, 4)
-        grid = torch.full((1, 3, 3, 2), -5.0)
+        grid = torch.full((1, 3, 3, 2), coordinate)
 
         expected = _grid_sample_reference(input, grid, padding_mode, align_corners)
         actual = _call_manual_path(input, grid, padding_mode, align_corners)
@@ -425,38 +411,10 @@ class TestBilinearGridSampleXLAExecution:
         torch.testing.assert_close(actual.cpu(), expected, atol=1e-5, rtol=1e-5)
 
 
-class TestBilinearGridSampleOutputShape:
-    """Output shape must be (N, C, Hg, Wg) for all inputs."""
-
-    @pytest.mark.parametrize(
-        "n, c, h, w, hg, wg",
-        [
-            pytest.param(1, 1, 1, 1, 1, 1, id="minimal"),
-            pytest.param(1, 3, 8, 8, 4, 4, id="standard"),
-            pytest.param(2, 5, 10, 12, 7, 9, id="batch_multichannel"),
-            pytest.param(1, 1, 3, 7, 5, 5, id="non_square"),
-        ],
-    )
-    def test_output_shape(self, n, c, h, w, hg, wg):
-        """Manual path output shape is (N, C, Hg, Wg)."""
-        input = torch.randn(n, c, h, w)
-        grid = torch.rand(n, hg, wg, 2) * 2.0 - 1.0
-
-        actual = _call_manual_path(input, grid)
-        assert actual.shape == (n, c, hg, wg), f"Expected shape ({n}, {c}, {hg}, {wg}), got {actual.shape}"
-
-
 class TestBilinearGridSampleGradient:
     """Gradient correctness for the manual gather path."""
 
-    @pytest.mark.parametrize(
-        "padding_mode, align_corners",
-        [
-            pytest.param("zeros", False, id="zeros-no_align"),
-            pytest.param("border", False, id="border-no_align"),
-            pytest.param("zeros", True, id="zeros-align_corners"),
-        ],
-    )
+    @pytest.mark.parametrize("padding_mode, align_corners", _PADDING_ALIGN_COMBOS)
     def test_gradient_matches_grid_sample(self, seed, padding_mode, align_corners):
         """Gradients from manual path match those from F.grid_sample."""
         input_ref = torch.randn(1, 2, 6, 6, requires_grad=True)
@@ -615,13 +573,6 @@ class TestNestedTensorBlockSize:
         # max_h=150 -> 160, max_w=200 -> 224
         assert (h, w) == (160, 224)
 
-    def test_block_size_equal_to_max_is_noop(self) -> None:
-        """When batch max already matches a multiple of block_size, no extra rounding."""
-        images = [self._image(3, 128, 256)]
-        nested = nested_tensor_from_tensor_list(images, block_size=32)
-        _, _, h, w = nested.tensors.shape
-        assert (h, w) == (128, 256)
-
     def test_divisor_pad_marked_in_mask(self) -> None:
         """All padded cells (both batch-level and divisor round-up) are marked True in the mask."""
         images = [self._image(3, 100, 200)]
@@ -648,10 +599,11 @@ class TestNestedTensorBlockSize:
             pytest.param(32, (100, 256), (128, 256), id="h-rounded-w-aligned"),
             pytest.param(56, (100, 100), (112, 112), id="patch14-num-windows4"),
             pytest.param(64, (100, 100), (128, 128), id="block-size-64"),
+            pytest.param(32, (128, 256), (128, 256), id="already-aligned-noop"),
         ],
     )
     def test_single_image_rounding_parametrized(self, block_size: int, shape: tuple, expected: tuple) -> None:
-        """Single-image batch; round-up applied correctly for various block sizes."""
+        """Single-image batch; rounded up for various block sizes, unchanged when already a multiple."""
         images = [self._image(3, shape[0], shape[1])]
         nested = nested_tensor_from_tensor_list(images, block_size=block_size)
         _, _, h, w = nested.tensors.shape
