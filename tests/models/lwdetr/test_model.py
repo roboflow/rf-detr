@@ -212,6 +212,29 @@ class _LockTrackingLiveModel(torch.nn.Module):
         return self
 
 
+@pytest.mark.parametrize(
+    ("class_names", "warns"),
+    [
+        pytest.param(["cat", "dog"], False, id="one-name-per-class"),
+        pytest.param(["", "cat", "dog"], False, id="unused-label-0"),
+        pytest.param(["bird", "cat", "dog"], True, id="one-class-too-many"),
+        pytest.param(["", "bird", "cat", "dog"], True, id="unused-label-0-and-one-class-too-many"),
+    ],
+)
+def test_evaluate_class_count_warning_allows_unused_label_zero(
+    mocked_training: SimpleNamespace, tmp_path: Path, class_names: list[str], warns: bool
+) -> None:
+    """Raw COCO category ids usually leave label 0 unused, which must not count as a class the model lacks."""
+    mocked_training.datamodule.return_value.class_names = class_names
+    model = RFDETRNano(pretrain_weights=None, num_classes=2, device="cpu")
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        model.evaluate(dataset_dir=str(tmp_path), output_dir=str(tmp_path / "o"))
+
+    assert any("classes but the model has" in str(w.message) for w in caught) is warns
+
+
 def test_evaluate_moves_the_live_model_under_the_device_move_lock(
     mocked_training: SimpleNamespace, tmp_path: Path
 ) -> None:

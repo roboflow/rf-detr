@@ -783,7 +783,13 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
         stage = "test" if split == "test" else "validate"
         datamodule.setup(stage)
         dataset_class_names = getattr(datamodule, "class_names", None)
-        if isinstance(dataset_class_names, list) and len(dataset_class_names) != self.model_config.num_classes:
+        num_classes = self.model_config.num_classes
+        # An unused label 0, as with raw COCO category ids, may be left out of num_classes: the head has one more slot.
+        unused_zero = isinstance(dataset_class_names, list) and dataset_class_names[:1] == [""]
+        if isinstance(dataset_class_names, list) and len(dataset_class_names) not in (
+            num_classes,
+            num_classes + unused_zero,
+        ):
             warnings.warn(
                 f"Dataset '{config.dataset_dir}' has {len(dataset_class_names)} classes but the model has "
                 f"num_classes={self.model_config.num_classes}. Evaluating with the model's head unchanged; "

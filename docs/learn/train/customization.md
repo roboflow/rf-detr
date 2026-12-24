@@ -185,7 +185,7 @@ datamodule.setup("fit")
 print(datamodule.class_names)  # e.g. ["cat", "dog", "person"]
 ```
 
-Returns names from the first split with category information (`train`, `val`, then `test`), or `None` if none is available. Remapped COCO datasets and WebDataset shards index names by label, with `""` for unused slots. COCO datasets without remapping list names in category ID order.
+Returns names from the first split with category information (`train`, `val`, then `test`), or `None` if none is available. Names are indexed by label, with `""` for unused slots. The labels of a COCO dataset without remapping (`dataset_file="coco"`) are its category IDs, so `class_names[0]` is usually `""`.
 
 ### Mixing datasets with a fixed per-batch ratio
 

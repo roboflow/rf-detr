@@ -10,6 +10,7 @@ Setup-time guards for training on the Kornia GPU augmentation path.
 """
 
 import builtins
+import json
 import logging
 import warnings
 from pathlib import Path
@@ -778,14 +779,14 @@ class TestClassNames:
         """class_names reads from _dataset_train.coco.cats when available."""
         dm = _build_datamodule(tmp_path=tmp_path)
         dm._dataset_train = _fake_dataset(50, with_coco=True)
-        assert dm.class_names == ["cat", "dog"]
+        assert dm.class_names == ["", "cat", "dog"]
 
     def test_returns_names_from_val_dataset_when_train_missing(self, tmp_path):
         """class_names falls back to _dataset_val when _dataset_train has no COCO."""
         dm = _build_datamodule(tmp_path=tmp_path)
         dm._dataset_train = _fake_dataset(50, with_coco=False)
         dm._dataset_val = _fake_dataset(20, with_coco=True)
-        assert dm.class_names == ["cat", "dog"]
+        assert dm.class_names == ["", "cat", "dog"]
 
     def test_returns_none_when_no_coco_attribute(self, tmp_path):
         """class_names returns None when no dataset has a coco attribute."""
@@ -794,16 +795,51 @@ class TestClassNames:
         dm._dataset_val = _fake_dataset(20, with_coco=False)
         assert dm.class_names is None
 
-    def test_class_names_sorted_by_category_id(self, tmp_path):
-        """class_names are sorted by COCO category ID."""
+    def test_class_names_indexed_by_raw_category_id(self, tmp_path):
+        """Labels of a COCO dataset without remapping are its category IDs, so they must index the names."""
         dm = _build_datamodule(tmp_path=tmp_path)
         dataset = _fake_dataset(50)
         coco = MagicMock()
         # Deliberately out of order IDs
-        coco.cats = {3: {"name": "zebra"}, 1: {"name": "ant"}, 2: {"name": "bee"}}
+        coco.cats = {5: {"name": "zebra"}, 1: {"name": "ant"}, 2: {"name": "bee"}}
         dataset.coco = coco
         dm._dataset_train = dataset
-        assert dm.class_names == ["ant", "bee", "zebra"]
+        assert dm.class_names == ["", "ant", "bee", "", "", "zebra"]
+
+    def test_class_names_accept_category_ids_stored_as_text(self, tmp_path):
+        """A COCO file whose category IDs are strings names the classes like one with integers."""
+        dm = _build_datamodule(tmp_path=tmp_path)
+        dataset = _fake_dataset(50)
+        dataset.coco = MagicMock(cats={"1": {"name": "ant"}, "2": {"name": "bee"}})
+        dm._dataset_train = dataset
+        assert dm.class_names == ["", "ant", "bee"]
+
+    def test_labels_of_coco_dataset_index_their_names(self, tmp_path: Path) -> None:
+        """With ``dataset_file="coco"`` every target label must index the name of its category."""
+        categories = {1: "cat", 2: "dog", 4: "horse"}
+        annotations = [
+            {"id": key, "image_id": 1, "category_id": key, "bbox": [8, 8, 16, 16], "area": 256, "iscrowd": 0}
+            for key in categories
+        ]
+        coco = {
+            "images": [{"id": 1, "file_name": "1.jpg", "width": 64, "height": 64}],
+            "annotations": annotations,
+            "categories": [{"id": key, "name": name} for key, name in categories.items()],
+        }
+        (tmp_path / "annotations").mkdir()
+        for split in ("train2017", "val2017"):
+            (tmp_path / split).mkdir()
+            Image.new("RGB", (64, 64)).save(tmp_path / split / "1.jpg")
+            (tmp_path / "annotations" / f"instances_{split}.json").write_text(json.dumps(coco))
+        dm = RFDETRDataModule(
+            _base_model_config(), _base_train_config(tmp_path, dataset_dir=str(tmp_path), dataset_file="coco")
+        )
+
+        dm.setup("fit")
+
+        labels = dm._dataset_train[0][1]["labels"].tolist()
+        assert labels == [1, 2, 4]
+        assert [dm.class_names[label] for label in labels] == ["cat", "dog", "horse"]
 
     def test_class_names_follow_label_slots_when_categories_are_remapped(self, tmp_path):
         """class_names should preserve empty label slots so prediction class IDs map to the right names."""
@@ -973,9 +1009,9 @@ class TestClassNamesMatchDataset:
         """A raw-id dataset labels objects by category id, so a class_names indexed by those ids must be accepted.
 
         ``dataset_file="coco"`` builds ``CocoDetection`` without remapping, leaving labels equal to the 1-based COCO
-        category ids while the names read back are ordered by id. The ``class_names`` that is correct for such a run
-        therefore carries a placeholder for the unused id 0, which the length/shift comparison used to mistake for a
-        Roboflow export's extra root category and reject with the off-by-one list as its remedy (#1572).
+        category ids. The ``class_names`` that is correct for such a run therefore carries a placeholder for the
+        unused id 0, which the length/shift comparison used to mistake for a Roboflow export's extra root category and
+        reject with the off-by-one list as its remedy (#1572).
         """
         dm = RFDETRDataModule(_base_model_config(), _base_train_config(tmp_path, class_names=["", "cat", "dog"]))
         datasets = {"train": _fake_dataset(10, with_coco=True), "val": _fake_dataset(4, with_coco=True)}
@@ -984,7 +1020,7 @@ class TestClassNamesMatchDataset:
 
         dm.setup("fit")
 
-        assert dm.class_names == ["cat", "dog"]
+        assert dm.class_names == ["", "cat", "dog"]
 
     def test_dataset_names_with_empty_slot_warn_without_raising(
         self, mocker, tmp_path: Path, caplog: pytest.LogCaptureFixture, propagate_rf_detr_logs: None
