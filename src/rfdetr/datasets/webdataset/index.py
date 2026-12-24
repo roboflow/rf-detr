@@ -15,6 +15,7 @@ indexes. Used by: webdataset pack, load, RF-DETR dataset construction and the CL
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -278,6 +279,26 @@ def _parse_seek_points(
     return stride, tuple(tuple(anchors) for anchors in offsets)
 
 
+def _entries_without_null(payload: dict[str, Any], field: str) -> list[Any]:
+    """Return the list *payload* records under *field*, or an empty list when the field is absent.
+
+    Raises:
+        ValueError: If the field is not a list or holds a null entry.
+
+    Examples:
+        >>> _entries_without_null({"annotated_category_ids": [3, 9]}, "annotated_category_ids")
+        [3, 9]
+        >>> _entries_without_null({"categories": None}, "categories")
+        Traceback (most recent call last):
+            ...
+        ValueError: Shard index categories must be a list without null entries; re-pack the split.
+    """
+    entries = payload.get(field, [])
+    if not isinstance(entries, list) or None in entries:
+        raise ValueError(f"Shard index {field} must be a list without null entries; re-pack the split.")
+    return entries
+
+
 @dataclass(frozen=True)
 class ShardIndex:
     """Everything a reader needs about one packed split without opening a shard.
@@ -352,11 +373,12 @@ class ShardIndex:
 
         Raises:
             ValueError: If *payload* is not a JSON object, the index was written by an incompatible schema version,
-                declares an unknown category policy, records shards that are not a list of distinct file names or a
-                total sample count that is not a non-negative integer, records per-shard sample counts that are not
-                a list of integers
-                or do not match its shard list or total (see :func:`_validate_samples_per_shard`), or records
-                malformed seek points (see :func:`_parse_seek_points`).
+                declares an unknown category policy, records shards that are not a list of distinct files (``a.tar``
+                and ``./a.tar`` are one file) or a total sample count that is not a non-negative integer, records
+                per-shard sample counts that are not a list of integers or do not match its shard list or total (see
+                :func:`_validate_samples_per_shard`), records malformed seek points (see
+                :func:`_parse_seek_points`), or records categories or annotated category ids that are not a list or
+                hold a null entry.
 
         Examples:
             >>> payload = {
@@ -387,12 +409,15 @@ class ShardIndex:
             raise ValueError("Shard index shards must be a list of shard file names; re-pack the split.")
         seen_shards: set[str] = set()
         for shard in raw_shards:
-            if shard in seen_shards:
+            # Compared as normalized text, so "./a.tar" repeats "a.tar" without touching the disk: "../a.tar" keeps
+            # its "..", stays a different file, and resolve_within refuses it where the shard is opened or deleted.
+            normalized = os.path.normcase(os.path.normpath(shard))
+            if normalized in seen_shards:
                 raise ValueError(
-                    f"Shard index lists {shard} more than once, so a reader would yield their samples "
+                    f"Shard index lists {normalized} more than once, so a reader would yield their samples "
                     "twice; re-pack the split."
                 )
-            seen_shards.add(shard)
+            seen_shards.add(normalized)
         shards = tuple(raw_shards)
         num_samples = payload.get("num_samples")
         if type(num_samples) is not int or num_samples < 0:
@@ -415,8 +440,8 @@ class ShardIndex:
             split=str(payload["split"]),
             shards=shards,
             num_samples=num_samples,
-            categories=tuple(payload.get("categories", ())),
-            annotated_category_ids=tuple(int(cid) for cid in payload.get("annotated_category_ids", ())),
+            categories=tuple(_entries_without_null(payload, "categories")),
+            annotated_category_ids=tuple(int(cid) for cid in _entries_without_null(payload, "annotated_category_ids")),
             category_ids=policy,
             samples_per_shard=samples_per_shard,
             seek_stride=seek_stride,

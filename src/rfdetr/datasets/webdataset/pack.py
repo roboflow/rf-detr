@@ -13,6 +13,7 @@ annotations and paths before publishing a partial index. Used by: rfdetr.cli.web
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import json
@@ -183,6 +184,22 @@ def _published_shard_names(destination: Path, split: str) -> set[str]:
             error,
         )
         return set()
+
+
+def _file_identity(path: Path) -> tuple[int, int]:
+    """Return the device and inode numbers of the file *path* reaches, equal for every spelling of its name.
+
+    Raises:
+        FileNotFoundError: If *path* does not exist.
+
+    Examples:
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     _ = (Path(tmp) / "a.tar").write_bytes(b"shard")
+        ...     _file_identity(Path(tmp) / "a.tar") == _file_identity(Path(tmp) / ".." / Path(tmp).name / "a.tar")
+        True
+    """
+    status = path.stat()
+    return status.st_dev, status.st_ino
 
 
 def pack_coco_to_shards(
@@ -404,8 +421,14 @@ def pack_coco_to_shards(
         staged_index.replace(destination / index_name(split))
         # The index now owns these shards; a later stale-generation cleanup failure must not remove them.
         unpublished.clear()
+        # Compared as files, not names: the previous index can spell a shard this run just published differently,
+        # such as "./<name>", and unlinking that alias would delete the published shard.
+        published_files = {_file_identity(destination / name) for name in shard_names}
         for name in previous - set(shard_names):
-            resolve_within(destination, name).unlink(missing_ok=True)
+            stale = resolve_within(destination, name)
+            with contextlib.suppress(FileNotFoundError):
+                if _file_identity(stale) not in published_files:
+                    stale.unlink()
     finally:
         # Roll back only files introduced by this attempt, never one that was on disk before it.
         if unpublished:

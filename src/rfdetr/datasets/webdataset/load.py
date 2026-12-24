@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import random
 from collections.abc import Callable, Iterator
+from copy import copy
 from functools import partial
 from itertools import accumulate
 from math import gcd
@@ -228,6 +229,8 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
         self._worker_samples: tuple[int, ...] | None = None
         # Set by build_webdataset_loader: True once a training loader reads this dataset, False for evaluation.
         self._loader_fixed_epoch: bool | None = None
+        # The copy of this dataset the latest loader streams, which holds the epochs iterated without workers.
+        self._loader_stream: WebDatasetDetection | None = None
         self._epoch_counter = -1
         self._rank: int | None = None
         self._world_size: int | None = None
@@ -286,6 +289,22 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
             self._epoch_counter = -1
         self._rank = rank
         self._world_size = world_size
+
+    def _detach_stream(self) -> WebDatasetDetection:
+        """Return the copy of this dataset one loader streams, with the plan recorded so far.
+
+        A later loader on this dataset records its own quotas, rank and world size here, which must not reach a loader
+        already built. The new copy continues the epochs of the previous loader's copy when both share the split between
+        as many ranks, so a loader rebuilt in the main process does not repeat a shuffle order.
+        """
+        previous = self._loader_stream
+        if previous is not None:
+            self._warned_stored_frame_labels |= previous._warned_stored_frame_labels
+            if previous._world_size == self._world_size:
+                self._epoch_counter = previous._epoch_counter
+        self._loader_stream = None
+        self._loader_stream = copy(self)
+        return self._loader_stream
 
     def __len__(self) -> int:
         """Return the planned per-epoch sample count for this rank.
@@ -592,7 +611,8 @@ def build_webdataset_loader(
         grad_accum_steps: Micro-batches accumulated per optimizer step. Only used for fixed training epochs.
 
     Returns:
-        A ``DataLoader`` over *dataset*.
+        A ``DataLoader`` over its own copy of *dataset*, so building another loader on *dataset* leaves this one's
+        length, rank and samples unchanged. *dataset* itself records the plan of the latest loader.
 
     Raises:
         ValueError: If ``rank`` is outside ``[0, world_size)``, *dataset* already backs a loader of the other mode
@@ -605,8 +625,8 @@ def build_webdataset_loader(
     if not 0 <= resolved_rank < ranks:
         raise ValueError(f"rank={resolved_rank} is outside world_size={ranks}.")
     if dataset._loader_fixed_epoch is not None and dataset._loader_fixed_epoch != fixed_epoch:
-        # Both loaders read the epoch plan from the dataset: an evaluation loader would unplan the training one,
-        # and a training loader would cut the evaluation stream to whole batches.
+        # The dataset records one epoch plan: an evaluation loader would unplan it, and a training loader would give
+        # an evaluation dataset a fixed length.
         modes = ("evaluation", "training")
         raise ValueError(
             f"WebDatasetDetection({dataset.index.split!r}) already backs a {modes[dataset._loader_fixed_epoch]} "
@@ -730,7 +750,7 @@ def build_webdataset_loader(
         loader_kwargs["persistent_workers"] = persistent_workers
         if prefetch_factor is not None:
             loader_kwargs["prefetch_factor"] = prefetch_factor
-    loader = DataLoader(dataset, **loader_kwargs)
+    loader = DataLoader(dataset._detach_stream(), **loader_kwargs)
     dataset._loader_fixed_epoch = fixed_epoch
     return loader
 

@@ -606,9 +606,9 @@ class TestPackCocoToShardsFailures:
         assert "Cannot read the previous shard index" in log
         assert "must be a JSON object" in log
 
-    @pytest.mark.parametrize("field", ["version", "num_samples", "shards"])
+    @pytest.mark.parametrize("field", ["version", "num_samples", "shards", "categories", "annotated_category_ids"])
     def test_repack_over_index_with_null_field_warns(self, tmp_path: Path, capsys: Any, field: str) -> None:
-        """A null version, total or shard list in the previous index is reported as unreadable, not a failed re-pack."""
+        """A null field in the previous index is reported as unreadable, not a failed re-pack."""
         image_dir, annotations = _build_coco_split(tmp_path, count=2)
         shard_dir = tmp_path / "shards"
         pack_coco_to_shards(image_dir, annotations, shard_dir)
@@ -801,6 +801,51 @@ class TestShardPathValidation:
         with pytest.raises(ValueError) as exc_info:
             pack_coco_to_shards(image_dir, annotations, shard_dir, split="train")
         assert "resolves outside" in str(exc_info.value)
+
+    @pytest.mark.parametrize("spelling", ["./{name}", "../shards/{name}", "{upper}"])
+    def test_repack_keeps_shard_previous_index_spells_differently(self, tmp_path: Path, spelling: str) -> None:
+        """Re-packing the same data keeps its shard when the previous index names that file through an alias.
+
+        The shard name follows from the data, so the new index names the file the alias reaches. Cleanup used to compare
+        names as text, took the alias for a stale shard and deleted the one it had just published. The upper-case
+        spelling reaches the file only where file names ignore case, such as macOS and Windows defaults.
+        """
+        image_dir, annotations = _build_coco_split(tmp_path, count=2)
+        shard_dir = tmp_path / "shards"
+        (name,) = pack_coco_to_shards(image_dir, annotations, shard_dir).shards
+        _list_only_shard(shard_dir, spelling.format(name=name, upper=name.upper()))
+
+        repacked = pack_coco_to_shards(image_dir, annotations, shard_dir)
+
+        assert repacked.shards == (name,)
+        assert (shard_dir / name).is_file()
+
+    def test_repack_removes_stale_shard_listed_through_an_alias(self, tmp_path: Path) -> None:
+        """Re-packing other data still deletes the older shard, even when the previous index lists ``./<name>``."""
+        shard_dir = tmp_path / "shards"
+        (stale,) = pack_coco_to_shards(*_build_coco_split(tmp_path, count=2), shard_dir).shards
+        _list_only_shard(shard_dir, f"./{stale}")
+
+        repacked = pack_coco_to_shards(*_build_coco_split(tmp_path, count=3, subdir="other"), shard_dir)
+
+        assert {path.name for path in shard_dir.glob("*.tar")} == set(repacked.shards)
+
+
+def _list_only_shard(shard_dir: Path, entry: str) -> None:
+    """Rewrite the ``train`` index in *shard_dir* so *entry* is its only shard name.
+
+    Examples:
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     _ = (Path(tmp) / index_name("train")).write_text('{"shards": ["a.tar"]}', encoding="utf-8")
+        ...     _list_only_shard(Path(tmp), "./a.tar")
+        ...     (Path(tmp) / index_name("train")).read_text(encoding="utf-8")
+        '{"shards": ["./a.tar"]}'
+    """
+    index_path = shard_dir / index_name("train")
+    payload = json.loads(index_path.read_text(encoding="utf-8"))
+    payload["shards"] = [entry]
+    index_path.write_text(json.dumps(payload), encoding="utf-8")
 
 
 def _pack(tmp_path: Path, **kwargs: Any) -> Path:
@@ -1344,9 +1389,58 @@ class TestBuildWebdatasetLoader:
         streamed = [image_id for batch in loader for image_id in batch]
         assert sorted(streamed) == list(range(1000, 1014))
 
-    @pytest.mark.parametrize("first_fixed_epoch", [True, False])
-    def test_one_dataset_refuses_loaders_of_both_modes(self, tmp_path: Path, first_fixed_epoch: bool) -> None:
-        """A second loader of the other mode raises and leaves the first loader's epoch plan as it was."""
+    @pytest.mark.parametrize("num_workers", [0, 1])
+    def test_training_loaders_on_one_dataset_keep_their_own_plan(self, tmp_path: Path, num_workers: int) -> None:
+        """A loader for rank 1 of 2 leaves the single-process loader built before it with its full epoch.
+
+        Both loaders are built before either is read, so the second plan is in place when the first one iterates.
+        """
+        dataset = WebDatasetDetection(_pack(tmp_path, count=20), "train", transforms=None)
+        build = partial(build_webdataset_loader, dataset, batch_size=3, collate_fn=_id_collate, num_workers=num_workers)
+
+        whole_split = build(world_size=1, rank=0)
+        second_rank = build(world_size=2, rank=1)
+
+        assert (len(whole_split), len(second_rank)) == (6, 3)
+        assert [image_id for batch in whole_split for image_id in batch] == list(range(1000, 1018))
+        assert [image_id for batch in second_rank for image_id in batch] == list(range(1009, 1018))
+
+    def test_training_ranks_built_on_one_dataset_split_the_shuffled_epoch(self, tmp_path: Path) -> None:
+        """Loaders for both ranks, built on one dataset, stream disjoint halves of the same shuffled epoch."""
+        dataset = WebDatasetDetection(_pack(tmp_path, count=40), "train", None, shard_shuffle=100, seed=42)
+        build = partial(build_webdataset_loader, dataset, batch_size=2, collate_fn=_id_collate, num_workers=0)
+
+        ranks = [build(world_size=2, rank=0), build(world_size=2, rank=1)]
+
+        assert sorted(image_id for loader in ranks for batch in loader for image_id in batch) == list(range(1000, 1040))
+
+    def test_rebuilt_main_process_loader_continues_the_shuffle_order(self, tmp_path: Path) -> None:
+        """Without workers, a loader rebuilt on the same dataset streams the next epoch, not the first one again."""
+        folder = _pack(tmp_path, count=40)
+        build = partial(build_webdataset_loader, batch_size=2, collate_fn=_id_collate, num_workers=0, world_size=1)
+        kept_loader = build(WebDatasetDetection(folder, "train", None, shard_shuffle=100, seed=42))
+        dataset = WebDatasetDetection(folder, "train", None, shard_shuffle=100, seed=42)
+
+        rebuilt_epochs = [list(build(dataset)), list(build(dataset)), list(build(dataset))]
+
+        assert rebuilt_epochs == [list(kept_loader), list(kept_loader), list(kept_loader)]
+        assert rebuilt_epochs[0] != rebuilt_epochs[1] != rebuilt_epochs[2]
+
+    @pytest.mark.parametrize(
+        ("first_fixed_epoch", "plan", "samples"),
+        [
+            pytest.param(True, (18,), 18, id="training-first"),
+            pytest.param(False, None, 20, id="evaluation-first"),
+        ],
+    )
+    def test_one_dataset_refuses_loaders_of_both_modes(
+        self, tmp_path: Path, first_fixed_epoch: bool, plan: tuple[int, ...] | None, samples: int
+    ) -> None:
+        """A second loader of the other mode raises and leaves the first loader's epoch plan as it was.
+
+        The plan is compared directly: ``drop_last`` cuts an unplanned stream of 20 samples to the same 18 a planned
+        training epoch yields, so the sample count alone would not show that the plan was cleared.
+        """
         dataset = WebDatasetDetection(_pack(tmp_path, count=20), "train", transforms=None)
         first = build_webdataset_loader(
             dataset, batch_size=3, collate_fn=_id_collate, num_workers=0, fixed_epoch=first_fixed_epoch, world_size=1
@@ -1360,8 +1454,8 @@ class TestBuildWebdatasetLoader:
                 fixed_epoch=not first_fixed_epoch,
                 world_size=1,
             )
-        streamed = [image_id for batch in first for image_id in batch]
-        assert len(streamed) == (18 if first_fixed_epoch else 20)
+        assert dataset._worker_samples == first.dataset._worker_samples == plan
+        assert [image_id for batch in first for image_id in batch] == list(range(1000, 1000 + samples))
 
     def test_evaluation_loader_reports_no_length(self, tmp_path: Path) -> None:
         """The evaluation loader is unsized: ``len`` raises TypeError."""
@@ -2017,6 +2111,61 @@ def _setup_datamodule(tmp_path: Path, split_counts: dict[str, int], stage: str =
     return module
 
 
+def _setup_rank_datamodules(tmp_path: Path, num_workers: int) -> tuple[Any, Any]:
+    """Return data modules for ranks 0 and 1 of 2, each with its own pack of the same 41 training images.
+
+    Batches of 2 without accumulation give optimizer windows of 4 samples across the ranks. Training batches collate
+    to image IDs.
+
+    Examples:
+        Skipped as a doctest: it needs the ``data`` and ``train`` extras and a real ``tmp_path``.
+
+        >>> rank_zero, rank_one = _setup_rank_datamodules(tmp_path, num_workers=0)  # doctest: +SKIP
+    """
+    rank_zero, rank_one = (
+        _setup_datamodule(
+            tmp_path / side,
+            {"train": 41, "val": 8},
+            batch_size=2 if num_workers else "auto",
+            save_dataset_grids=True,
+            num_workers=num_workers,
+            grad_accum_steps=1,
+            seed=42,
+            augmentation_backend="torchvision",
+        )
+        for side in ("zero", "one")
+    )
+    for rank, module in enumerate((rank_zero, rank_one)):
+        module.train_config.batch_size = 2
+        module._collate_fn_train = _id_collate
+        module.trainer = types.SimpleNamespace(
+            world_size=2,
+            global_rank=rank,
+            accumulate_grad_batches=1,
+            fit_loop=types.SimpleNamespace(
+                epoch_progress=types.SimpleNamespace(current=types.SimpleNamespace(processed=0))
+            ),
+        )
+    return rank_zero, rank_one
+
+
+def _training_order(modules: tuple[Any, Any], epoch: int) -> list[int]:
+    """Load the training loaders of *modules* for *epoch* and return the image IDs in order, rank 0 first.
+
+    Examples:
+        >>> def rank(image_ids):
+        ...     current = types.SimpleNamespace(processed=0)
+        ...     progress = types.SimpleNamespace(epoch_progress=types.SimpleNamespace(current=current))
+        ...     trainer = types.SimpleNamespace(fit_loop=progress)
+        ...     return types.SimpleNamespace(trainer=trainer, train_dataloader=lambda: [image_ids])
+        >>> _training_order((rank([7, 8]), rank([9])), epoch=0)
+        [7, 8, 9]
+    """
+    for module in modules:
+        module.trainer.fit_loop.epoch_progress.current.processed = epoch
+    return [image_id for module in modules for batch in module.train_dataloader() for image_id in batch]
+
+
 @_requires_webdataset
 @_requires_pytorch_lightning
 class TestDataModuleStreaming:
@@ -2029,59 +2178,56 @@ class TestDataModuleStreaming:
 
     @pytest.fixture
     def rank_datamodules(self, tmp_path: Path, request: pytest.FixtureRequest) -> tuple[Any, Any]:
-        """Build independent rank loaders for the same 41 IDs and a 40-sample optimizer window."""
-        num_workers = getattr(request, "param", 0)
-        batch_size = 2 if num_workers else "auto"
-        rank_zero, rank_one = (
-            _setup_datamodule(
-                tmp_path / side,
-                {"train": 41, "val": 8},
-                batch_size=batch_size,
-                save_dataset_grids=True,
-                num_workers=num_workers,
-                grad_accum_steps=1,
-                seed=42,
-                augmentation_backend="torchvision",
-            )
-            for side in ("zero", "one")
-        )
-        for rank, module in enumerate((rank_zero, rank_one)):
-            module.train_config.batch_size = 2
-            module._collate_fn_train = _id_collate
-            module.trainer = types.SimpleNamespace(
-                world_size=2,
-                global_rank=rank,
-                accumulate_grad_batches=1,
-                fit_loop=types.SimpleNamespace(
-                    epoch_progress=types.SimpleNamespace(current=types.SimpleNamespace(processed=0))
-                ),
-            )
-        return rank_zero, rank_one
+        """Data modules for ranks 0 and 1 of 2 over the same 41 IDs, in optimizer windows of 4 samples.
+
+        One window is a batch of 2 on each of the 2 ranks with no accumulation, so an epoch plans 40 of the 41 IDs.
+
+        Examples:
+            A pytest fixture, injected by name, so the example is skipped.
+
+            >>> rank_zero, rank_one = rank_datamodules  # doctest: +SKIP
+        """
+        return _setup_rank_datamodules(tmp_path, num_workers=getattr(request, "param", 0))
+
+    @pytest.fixture
+    def gridless_order(self, tmp_path: Path) -> tuple[list[int], list[int]]:
+        """Image IDs of both ranks in the first and the reloaded epoch of a run that never saves a grid.
+
+        Examples:
+            A pytest fixture, injected by name, so the example is skipped.
+
+            >>> first, reloaded = gridless_order  # doctest: +SKIP
+        """
+        modules = _setup_rank_datamodules(tmp_path / "gridless", num_workers=0)
+        return _training_order(modules, epoch=0), _training_order(modules, epoch=1)
 
     def test_skipped_grid_preserves_rank_partition_after_reload(
-        self, rank_datamodules: tuple[Any, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self,
+        rank_datamodules: tuple[Any, Any],
+        gridless_order: tuple[list[int], list[int]],
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
     ) -> None:
-        """A missing grid module leaves both rank streams in sync after a reload."""
+        """A missing grid module leaves both ranks in the order of a run without grids, also after a reload."""
         from rfdetr.detr._training import _save_dataset_grids
 
-        rank_zero, rank_one = rank_datamodules
         monkeypatch.setitem(sys.modules, "rfdetr.datasets.save_grids", None)
-        _save_dataset_grids(rank_zero, tmp_path)
-        first = [image_id for module in rank_datamodules for batch in module.train_dataloader() for image_id in batch]
-
-        rank_zero.trainer.fit_loop.epoch_progress.current.processed = 1
-        rank_one.trainer.fit_loop.epoch_progress.current.processed = 1
-        reloaded = [
-            image_id for module in rank_datamodules for batch in module.train_dataloader() for image_id in batch
-        ]
+        _save_dataset_grids(rank_datamodules[0], tmp_path)
+        first = _training_order(rank_datamodules, epoch=0)
+        reloaded = _training_order(rank_datamodules, epoch=1)
 
         assert len(first) == len(set(first)) == 40
         assert len(reloaded) == len(set(reloaded)) == 40
+        assert (first, reloaded) == gridless_order
 
     def test_rendered_grid_preserves_rank_partition(
-        self, rank_datamodules: tuple[Any, Any], mocker: MockerFixture, tmp_path: Path
+        self,
+        rank_datamodules: tuple[Any, Any],
+        gridless_order: tuple[list[int], list[int]],
+        mocker: MockerFixture,
+        tmp_path: Path,
     ) -> None:
-        """Iterating the real grid loaders leaves main-process training shuffles in sync."""
+        """Iterating the real grid loaders leaves both ranks in the order of a run without grids."""
         from rfdetr.detr._training import _save_dataset_grids
 
         renderer = mocker.patch(
@@ -2089,10 +2235,11 @@ class TestDataModuleStreaming:
             side_effect=lambda loader, *_args, **_kwargs: types.SimpleNamespace(save_grid=lambda: next(iter(loader))),
         )
         _save_dataset_grids(rank_datamodules[0], tmp_path)
-        before = [image_id for module in rank_datamodules for batch in module.train_dataloader() for image_id in batch]
+        order = _training_order(rank_datamodules, epoch=0)
 
         assert renderer.call_count == 2
-        assert len(before) == len(set(before)) == 40
+        assert len(order) == len(set(order)) == 40
+        assert order == gridless_order[0]
 
     @pytest.mark.parametrize("rank_datamodules", [1], indirect=True)
     def test_rebuilt_worker_loaders_vary_tail_without_rank_drift(self, rank_datamodules: tuple[Any, Any]) -> None:
