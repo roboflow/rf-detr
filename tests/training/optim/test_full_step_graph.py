@@ -84,21 +84,21 @@ class _Detector(nn.Module):
 
 
 class _GradientCallback(Callback):
-    """Halve the detector's gradients before each optimizer step.
+    """Reverse the detector's gradients before each optimizer step, which norm clipping cannot cancel.
 
     Examples:
         >>> detector = _Detector()
         >>> detector.queries.grad = torch.ones(12, 4)
         >>> _GradientCallback().on_after_backward(None, SimpleNamespace(model=detector))
         >>> detector.queries.grad.unique().tolist()
-        [0.5]
+        [-1.0]
     """
 
     def on_after_backward(self, trainer: Trainer, pl_module: RFDETRModelModule) -> None:
-        """Scale every gradient the backward pass produced."""
+        """Reverse every gradient the backward pass produced."""
         for parameter in pl_module.model.parameters():
             if parameter.grad is not None:
-                parameter.grad.mul_(0.5)
+                parameter.grad.neg_()
 
 
 def _two_group_adamw(detector: _Detector) -> torch.optim.AdamW:
@@ -149,36 +149,65 @@ def _assign_on_cpu(
 
 
 class _LateChange(Callback):
-    """Record two updates, then unfreeze a layer into a new optimizer group or add a gradient callback.
+    """Change training at the third batch, once the first two were warmed up and captured.
 
     Attributes:
         progress: For each batch, whether the module held a runner and whether that runner held a recorded graph.
 
     Examples:
-        >>> _LateChange("callback").progress
+        >>> _LateChange("callback", "callback").progress
         []
     """
 
-    def __init__(self, change: str) -> None:
-        """Choose the ``"callback"`` or ``"group"`` change."""
+    def __init__(self, change: str, where: str) -> None:
+        """Choose the change and whose batch-start hook makes it.
+
+        Args:
+            change: ``"callback"``, ``"group"``, ``"state"``, ``"hook"``, ``"freeze"`` or ``"accumulation"``.
+            where: ``"callback"`` acts before the module's hook checks the batch. ``"module"`` replaces that hook and
+                never calls it, and ``"strategy"`` acts after it.
+        """
         self.change = change
+        self.where = where
         self.progress: list[tuple[bool, bool]] = []
 
-    def on_train_batch_start(
-        self, trainer: Trainer, pl_module: RFDETRModelModule, batch: object, batch_idx: int
-    ) -> None:
-        """Make the change before the third batch."""
-        if batch_idx != 2:
-            return
+    def apply(self, trainer: Trainer, pl_module: RFDETRModelModule) -> None:
+        """Make the change."""
+        optimizer, class_weight = trainer.optimizers[0], pl_module.model.class_embed.weight
         if self.change == "callback":
             trainer.callbacks.append(_GradientCallback())
-        else:
-            weight = pl_module.model.class_embed.weight.requires_grad_(True)
-            trainer.optimizers[0].add_param_group({"params": [weight], "lr": 1e-3})
+        elif self.change == "group":
+            optimizer.add_param_group({"params": [class_weight.requires_grad_(True)], "lr": 1e-3})
             # PyTorch's schedule needs one entry per group.
             scheduler = trainer.lr_scheduler_configs[0].scheduler
             scheduler.base_lrs.append(1e-3)
             scheduler.lr_lambdas.append(lambda step: 1.0)
+        elif self.change == "state":
+            optimizer.load_state_dict(deepcopy(optimizer.state_dict()))
+        elif self.change == "hook":
+            pl_module.model.class_embed.register_forward_hook(lambda layer, inputs, logits: logits * 0.5)
+        elif self.change == "freeze":
+            class_weight.requires_grad_(False)
+        else:
+            trainer.accumulate_grad_batches = 2
+
+    def on_train_batch_start(
+        self, trainer: Trainer, pl_module: RFDETRModelModule, batch: object, batch_idx: int
+    ) -> None:
+        """Make the change at the third batch, or let the module's or strategy's hook make it there."""
+        if batch_idx != 2:
+            return
+        if self.where == "callback":
+            self.apply(trainer, pl_module)
+            return
+        owner = pl_module if self.where == "module" else trainer.strategy
+
+        def late_hook(batch: object, batch_idx: int) -> None:
+            """Make the change once."""
+            if batch_idx == 2:
+                self.apply(trainer, pl_module)
+
+        owner.on_train_batch_start = late_hook
 
     def on_train_batch_end(
         self, trainer: Trainer, pl_module: RFDETRModelModule, outputs: object, batch: object, batch_idx: int
@@ -189,15 +218,15 @@ class _LateChange(Callback):
 
 
 def _fit_with_late_change(
-    change: str, tmp_path: Path, accelerator: str, *, full_step: bool
+    change: str, where: str, tmp_path: Path, accelerator: str, *, full_step: bool
 ) -> tuple[RFDETRModelModule, torch.optim.Optimizer, AveragedModel, list[tuple[bool, bool]]]:
-    """Fit Nano for three batches in FP32 with EMA, changing the setup before the third.
+    """Fit Nano for four batches in FP32 with EMA, changing the setup at the third.
 
     Returns:
         The trained module, its optimizer, the averaged model and the progress noted by :class:`_LateChange`.
 
     Examples:
-        >>> _fit_with_late_change("callback", tmp_path, "cpu", full_step=False)  # doctest: +SKIP
+        >>> _fit_with_late_change("callback", "callback", tmp_path, "cpu", full_step=False)  # doctest: +SKIP
         # Fits a model for several seconds; the tests below run it.
     """
     torch.manual_seed(183)
@@ -210,11 +239,19 @@ def _fit_with_late_change(
         num_select=12,
         group_detr=1,
     )
-    train_config = TrainConfig(dataset_dir=str(tmp_path), batch_size=1, devices=1, epochs=1, multi_scale=False)
+    train_config = TrainConfig(
+        dataset_dir=str(tmp_path),
+        batch_size=1,
+        devices=1,
+        epochs=1,
+        multi_scale=False,
+        # Keeps AdamW from turning rounding in near-zero gradients into weight changes as large as real ones.
+        optimizer_kwargs={"eps": 1e-6},
+    )
     module = RFDETRModelModule(model_config, train_config, load_encoder_weights=False)
     # Left out of the optimizer until the late change adds it.
     module.model.class_embed.weight.requires_grad_(change != "group")
-    ema, late_change = RFDETREMACallback(decay=0.9, tau=3), _LateChange(change)
+    ema, late_change = RFDETREMACallback(decay=0.9, tau=3), _LateChange(change, where)
     trainer = Trainer(
         accelerator=accelerator,
         devices=1,
@@ -229,7 +266,7 @@ def _fit_with_late_change(
         enable_progress_bar=False,
         default_root_dir=tmp_path,
     )
-    trainer.fit(module, DataLoader([_make_batch(batch_size=1, h=96, w=96) for _ in range(3)], batch_size=None))
+    trainer.fit(module, DataLoader([_make_batch(batch_size=1, h=96, w=96) for _ in range(4)], batch_size=None))
     return module, trainer.optimizers[0], ema._average_model, late_change.progress
 
 
@@ -472,13 +509,38 @@ class TestFullStepGraph:
             ),
             pytest.param(
                 lambda module, optimizer, target: setattr(module.trainer, "optimizers", [deepcopy(optimizer)]),
-                "optimizer was replaced",
+                "the optimizer changed",
                 id="optimizer-replaced",
             ),
             pytest.param(
                 lambda module, optimizer, target: module.trainer.optimizers.append(deepcopy(optimizer)),
-                "optimizer was replaced",
+                "the optimizer changed",
                 id="optimizer-added",
+            ),
+            pytest.param(
+                lambda module, optimizer, target: setattr(module.trainer, "gradient_clip_val", 0.5),
+                "the clipping norm changed",
+                id="clipping-changed",
+            ),
+            pytest.param(
+                lambda module, optimizer, target: setattr(module.criterion, "matcher", HungarianMatcher(cost_class=1)),
+                "the matcher changed",
+                id="matcher-replaced",
+            ),
+            pytest.param(
+                lambda module, optimizer, target: setattr(module, "criterion", deepcopy(module.criterion)),
+                "the criterion changed",
+                id="criterion-replaced",
+            ),
+            pytest.param(
+                lambda module, optimizer, target: setattr(module, "model", deepcopy(module.model)),
+                "the detector changed",
+                id="detector-replaced",
+            ),
+            pytest.param(
+                lambda module, optimizer, target: module.trainer.callbacks.append(RFDETREMACallback()),
+                "the EMA changed",
+                id="ema-added",
             ),
             pytest.param(
                 lambda module, optimizer, target: module.trainer.callbacks.append(DropPathCallback(dropout=0.1)),
@@ -568,34 +630,6 @@ class TestFullStepGraph:
         eligible_module.__class__ = RegularizedModule
 
         assert "training_step" in eligible_module._full_step_unsupported_reason()
-
-    def test_overridden_batch_start_declines_capture(self, eligible_module: RFDETRModelModule) -> None:
-        """A subclass can register a detector hook after the native batch-start hook has already checked the batch."""
-
-        class LateHookModule(RFDETRModelModule):
-            """Hook the detector once the native batch start has returned."""
-
-            def on_train_batch_start(self, batch: tuple[NestedTensor, list[dict[str, Tensor]]], batch_idx: int) -> None:
-                """Run the native hook, then register the detector hook."""
-                super().on_train_batch_start(batch, batch_idx)
-                self.model.register_forward_hook(MagicMock())
-
-        eligible_module.__class__ = LateHookModule
-
-        assert "on_train_batch_start" in eligible_module._full_step_unsupported_reason()
-
-    def test_replaced_batch_start_hook_falls_back_at_optimizer_step(
-        self, captured_module: RFDETRModelModule, mocker: MockerFixture
-    ) -> None:
-        """A late batch-start hook that never calls the native one, and so its checks, still ends capture."""
-        ordinary_step = mocker.patch("pytorch_lightning.LightningModule.optimizer_step")
-        captured_module.on_train_batch_start = MagicMock()
-        captured_module.on_train_batch_start(self._native_batch(captured_module), 0)
-
-        captured_module.optimizer_step(0, 0, captured_module.trainer.optimizers[0], MagicMock())
-
-        assert captured_module._full_step_runner is None
-        ordinary_step.assert_called_once()
 
     @pytest.mark.parametrize(
         ("label_shape", "box_shapes", "message"),
@@ -1117,23 +1151,33 @@ class TestLeavingCapture:
     """A change after warm-up and capture hands the same weights, moments and averages to ordinary training."""
 
     @pytest.mark.usefixtures("cpu_capture")
-    @pytest.mark.parametrize("change", ["callback", "group"])
-    def test_first_ordinary_update_matches_eager_fit(self, tmp_path: Path, change: str) -> None:
-        """Leaving capture for the third update ends with the state of a fit that never captured."""
-        module, optimizer, ema, progress = _fit_with_late_change(change, tmp_path, "cpu", full_step=True)
+    @pytest.mark.parametrize(
+        ("change", "where", "updates"),
+        [
+            ("callback", "callback", 4),
+            ("group", "callback", 4),
+            ("state", "callback", 4),
+            ("hook", "module", 4),
+            ("accumulation", "module", 3),
+            ("freeze", "strategy", 4),
+        ],
+    )
+    def test_ordinary_updates_match_eager_fit(self, tmp_path: Path, change: str, where: str, updates: int) -> None:
+        """Leaving capture at the third batch ends with the state of a fit that never captured."""
+        module, optimizer, ema, progress = _fit_with_late_change(change, where, tmp_path, "cpu", full_step=True)
         reference, reference_optimizer, reference_ema, ordinary = _fit_with_late_change(
-            change, tmp_path, "cpu", full_step=False
+            change, where, tmp_path, "cpu", full_step=False
         )
 
-        assert progress == [(True, False), (True, True), (False, False)]
-        assert ordinary == [(False, False)] * 3
-        assert ema.n_averaged.item() == reference_ema.n_averaged.item() == 3
+        assert progress == [(True, False), (True, True), (False, False), (False, False)]
+        assert ordinary == [(False, False)] * 4
+        assert ema.n_averaged.item() == reference_ema.n_averaged.item() == updates
         assert len(optimizer.state) == len(reference_optimizer.state) > 0
         for actual, expected in zip(module.parameters(), reference.parameters(), strict=True):
             torch.testing.assert_close(actual, expected, rtol=0, atol=1e-6)
             assert (actual in optimizer.state) == (expected in reference_optimizer.state)
             for name, value in reference_optimizer.state.get(expected, {}).items():
-                torch.testing.assert_close(optimizer.state[actual][name], value, rtol=1e-3, atol=1e-6)
+                torch.testing.assert_close(optimizer.state[actual][name], value, rtol=1e-3, atol=1e-7)
         for actual, expected in zip(ema.module.parameters(), reference_ema.module.parameters(), strict=True):
             torch.testing.assert_close(actual, expected, rtol=0, atol=1e-6)
 
@@ -1141,14 +1185,23 @@ class TestLeavingCapture:
     @_requires_cuda
     @_requires_linux
     @_requires_full_step_backend
-    @pytest.mark.parametrize("change", ["callback", "group"])
-    def test_real_capture_hands_over_its_counters(self, tmp_path: Path, change: str) -> None:
-        """On CUDA the update after a recorded one is ordinary and advances AdamW and EMA exactly once."""
-        module, optimizer, ema, progress = _fit_with_late_change(change, tmp_path, "gpu", full_step=True)
+    @pytest.mark.parametrize(
+        ("change", "where", "steps"),
+        [
+            pytest.param("callback", "callback", {4}, id="callback"),
+            pytest.param("group", "callback", {2, 4}, id="group"),
+            pytest.param("freeze", "strategy", {2, 4}, id="freeze"),
+        ],
+    )
+    def test_real_capture_hands_over_its_counters(
+        self, tmp_path: Path, change: str, where: str, steps: set[int]
+    ) -> None:
+        """On CUDA the updates after a recorded one are ordinary and advance AdamW and EMA exactly once each."""
+        module, optimizer, ema, progress = _fit_with_late_change(change, where, tmp_path, "gpu", full_step=True)
 
-        assert progress == [(True, False), (True, True), (False, False)]
-        assert ema.n_averaged.item() == 3
-        assert {int(state["step"]) for state in optimizer.state.values()} == ({3} if change == "callback" else {1, 3})
+        assert progress == [(True, False), (True, True), (False, False), (False, False)]
+        assert ema.n_averaged.item() == 4
+        assert {int(state["step"]) for state in optimizer.state.values()} == steps
         assert all(torch.isfinite(parameter).all() for parameter in module.parameters())
 
 

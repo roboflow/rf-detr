@@ -772,12 +772,21 @@ Detection runs with any of these follow the ordinary training path:
 - training-set AP;
 - forward or backward hooks on the detector, criterion or matcher;
 - custom gradient callbacks;
-- a training module that overrides `training_step` or `on_train_batch_start`;
+- a training module that overrides `training_step`;
 - `pad_targets_to`.
 
-A crop or custom loader that supplies a different spatial grid, a gradient-accumulation schedule that raises accumulation, a hook registered on the detector, criterion, matcher, a trained parameter or the optimizer after training starts, a gradient callback, an active `DropPathCallback` or an optimizer parameter group added after training starts, a replaced optimizer, a parameter in its groups that is frozen or unfrozen, or targets that carry a `valid` padding mask switch the remainder of the fit to ordinary training before that batch is processed. The first batch for a new batch size or target capacity is an ordinary warm-up update. The next batch records and replays its graph.
+Any of these after training starts switches the remainder of the fit to ordinary training, before the batch updates the weights:
 
-The target buffer grows for unusually crowded images and retains every annotation. Capture storage is released when the fit ends. A CUDA error during graph recording requires restarting the process. Each replay reads the current learning rate. Weight decay, betas and eps are copied once when capture is set up, and loss weights are read when a graph is recorded, so changing them later does not alter an existing graph. The same holds for dropout rates that a callback other than `DropPathCallback` sets. Non-finite matching costs are replaced as in ordinary training, but without the warning ordinary training logs.
+- a crop or custom loader that supplies a different spatial grid, or targets that carry a `valid` padding mask;
+- a gradient-accumulation schedule that raises accumulation;
+- a hook registered on the detector, criterion, matcher, a trained parameter or the optimizer;
+- an added gradient callback or active `DropPathCallback`;
+- an optimizer parameter group added or removed, or a parameter in a group frozen or unfrozen;
+- a replaced detector, criterion, matcher, optimizer or precision plugin, reloaded optimizer state, or a changed clipping norm or EMA.
+
+The first batch for a new batch size or target capacity is an ordinary warm-up update. The next batch records and replays its graph.
+
+The target buffer grows for unusually crowded images and retains every annotation. Capture storage is released when the fit ends. A CUDA error during graph recording requires restarting the process. Each replay reads the current learning rate. Weight decay, betas and eps are copied once when capture is set up, and loss weights and matching costs are read when a graph is recorded, so changing them later does not alter an existing graph. The same holds for dropout rates that a callback other than `DropPathCallback` sets. Non-finite matching costs are replaced as in ordinary training, but without the warning ordinary training logs.
 
 Keep `multi_scale=False` as in the example: it defaults to `"per-batch"`, which never captures. These also keep a run on the ordinary path:
 

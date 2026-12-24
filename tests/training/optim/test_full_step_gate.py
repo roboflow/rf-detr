@@ -389,8 +389,8 @@ class TestOffGridFallback:
     def test_native_batch_keeps_runner(self, tmp_path: Path) -> None:
         """A batch at the model resolution keeps replaying the captured step."""
         module = _capture_eligible_module(tmp_path)
-        runner = MagicMock(optimizer=module.trainer.optimizers[0])
-        runner.optimizer_groups_changed.return_value = False
+        runner = MagicMock(optimizer=module.trainer.optimizers[0], bindings=module._full_step_bindings())
+        runner.optimizer_changed.return_value = False
         module._full_step_runner = runner
 
         module.on_train_batch_start(_square_batch(module.model_config.resolution), 0)
@@ -484,6 +484,7 @@ class TestLearningRateLogging:
         module = _capture_eligible_module(tmp_path)
         losses = {name: torch.tensor(1.0) for name in module.criterion.weight_dict}
         module._full_step_runner = MagicMock(return_value=losses, optimizer=module.trainer.optimizers[0])
+        mocker.patch.object(module, "_full_step_batch_reason", return_value=None)
         log = mocker.patch.object(module, "log")
         mocker.patch.object(module, "log_dict")
 

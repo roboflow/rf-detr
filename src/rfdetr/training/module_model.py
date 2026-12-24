@@ -608,9 +608,6 @@ class RFDETRModelModule(_OptimStateMixin):
             # A replay has already updated the weights from the native losses, and the backward that follows is a no-op,
             # so whatever an override adds to the returned loss would never reach them.
             return "the module overrides training_step, whose returned loss a captured update does not differentiate"
-        if not _is_native_hook(self, RFDETRModelModule, "on_train_batch_start"):
-            # The native hook checks each batch. An override can add a hook or change the batch after that check.
-            return "the module overrides on_train_batch_start, which can change training after the batch is checked"
         if any(
             # Only the native hooks defer backward, zeroing and the optimizer step to the graph.
             not _is_native_hook(self, RFDETRModelModule, hook)
@@ -662,7 +659,26 @@ class RFDETRModelModule(_OptimStateMixin):
                 trainer.precision
             ],
         )
+        self._full_step_runner.bindings = self._full_step_bindings()
         logger.info("Full-step CUDA capture enabled for fixed-resolution detection.")
+
+    def _full_step_bindings(self) -> dict[str, Any]:
+        """Collect the live objects and settings that a captured update is built from and does not look up again.
+
+        Returns:
+            Each of them by the name a fallback warning gives it.
+        """
+        trainer = self.trainer
+        callbacks: list[Callback] = getattr(trainer, "callbacks", [])
+        return {
+            "detector": self.model,
+            "criterion": self.criterion,
+            "matcher": getattr(self.criterion, "matcher", None),
+            "optimizer": list(trainer.optimizers),
+            "clipping norm": trainer.gradient_clip_val,
+            "precision": (trainer.precision_plugin, getattr(trainer.precision_plugin, "scaler", None)),
+            "EMA": [(cb._average_model, cb._decay, cb._tau) for cb in callbacks if isinstance(cb, RFDETREMACallback)],
+        }
 
     def _full_step_hook_reason(self, optimizer: torch.optim.Optimizer) -> str | None:
         """Name a registered hook that a captured update would skip, or return ``None``.
@@ -702,9 +718,9 @@ class RFDETRModelModule(_OptimStateMixin):
         """Name why this batch cannot replay the captured update, or return ``None``.
 
         Training can change after the runner is built: an augmentation or loader can change the grid, a callback can
-        raise gradient accumulation, register a hook, freeze a parameter, unfreeze parameters into a new optimizer group
-        or replace the optimizer, another callback can be added, and a custom collator can pad targets with a ``valid``
-        mask.
+        raise gradient accumulation, register a hook, freeze a parameter, unfreeze parameters into a new optimizer
+        group, reload the optimizer's state or replace the optimizer or matcher, another callback can be added, and a
+        custom collator can pad targets with a ``valid`` mask.
 
         Args:
             batch: Tuple of (NestedTensor samples, list of target dicts) on the training device.
@@ -739,15 +755,31 @@ class RFDETRModelModule(_OptimStateMixin):
             return f"gradient accumulation changed to {self.trainer.accumulate_grad_batches} batches"
         if any("valid" in target for target in targets):
             return "the targets carry a 'valid' padding mask"
-        optimizers = self.trainer.optimizers
-        if len(optimizers) != 1 or optimizers[0] is not runner.optimizer:
-            # The checks below read the captured optimizer, which a replay would keep updating.
-            return "the trainer's optimizer was replaced"
+        for name, live in self._full_step_bindings().items():
+            if live != runner.bindings[name]:
+                return f"the {name} changed after capture was set up"
         # Repeat the checks made at the start: a callback can add a dropout schedule or change the setup mid-fit.
         reason = self._full_step_hook_reason(runner.optimizer) or self._full_step_unsupported_reason()
-        if reason is None and runner.optimizer_groups_changed():
-            reason = "the optimizer's parameter groups changed or a parameter in them was frozen or unfrozen"
+        if reason is None and runner.optimizer_changed():
+            reason = (
+                "the optimizer's parameter groups changed, a parameter in them was frozen or unfrozen, "
+                "or its state was reloaded"
+            )
         return reason
+
+    def _leave_full_step_if_needed(self, batch: tuple[Any, Any]) -> None:
+        """Hand this batch and the rest of the fit to the ordinary path when a replay would not reproduce its update.
+
+        Args:
+            batch: Tuple of (NestedTensor samples, list of target dicts) on the training device.
+        """
+        reason = self._full_step_batch_reason(batch)
+        if reason is not None:
+            logger.warning(
+                "Full-step CUDA capture disabled: %s. Using the ordinary training path for the rest of the fit.",
+                reason,
+            )
+            self._full_step_runner = None
 
     def optimizer_step(
         self,
@@ -757,17 +789,13 @@ class RFDETRModelModule(_OptimStateMixin):
         optimizer_closure: Callable[[], Any] | None = None,
     ) -> None:
         """Let Lightning run its ordinary closure once; graph replay already includes its AdamW update."""
-        if self._full_step_runner is not None and not _is_native_hook(self, RFDETRModelModule, "on_train_batch_start"):
-            # A hook replaced after the start need not call the native one, so this batch may be unchecked.
-            logger.warning(
-                "Full-step CUDA capture disabled: %s. Using the ordinary training path for the rest of the fit.",
-                "on_train_batch_start was replaced",
-            )
-            self._full_step_runner = None
         if self._full_step_runner is None:
             super().optimizer_step(epoch, batch_idx, optimizer, optimizer_closure)
         elif optimizer_closure is not None:
-            optimizer_closure()
+            loss = optimizer_closure()
+            if self._full_step_runner is None:
+                # training_step left capture, so the closure only computed ordinary gradients. Apply them.
+                super().optimizer_step(epoch, batch_idx, optimizer, lambda: loss)
 
     def backward(self, loss: Tensor, *args: Any, **kwargs: Any) -> None:
         """Differentiate through Lightning unless the full-step graph already did so."""
@@ -809,14 +837,8 @@ class RFDETRModelModule(_OptimStateMixin):
         tc = self.train_config
         mc = self.model_config
 
-        full_step_reason = self._full_step_batch_reason(batch)
-        if full_step_reason is not None:
-            # Hand the whole batch to Lightning before it selects the optimizer closure, including this batch's update.
-            logger.warning(
-                "Full-step CUDA capture disabled: %s. Using the ordinary training path for the rest of the fit.",
-                full_step_reason,
-            )
-            self._full_step_runner = None
+        # Hand the whole batch to Lightning before it selects the optimizer closure, including this batch's update.
+        self._leave_full_step_if_needed(batch)
 
         if tc.multi_scale is MultiScale.PER_BATCH:
             samples, _ = batch
@@ -894,6 +916,8 @@ class RFDETRModelModule(_OptimStateMixin):
             returns a Lightning-compatible dict containing ``loss`` plus
             detached postprocessed predictions for train mAP logging.
         """
+        # A strategy, an overriding batch-start hook or raised accumulation can act after, or without, the first check.
+        self._leave_full_step_if_needed(batch)
         samples, targets = batch
         batch_size = len(targets)
         if self._inductor_cudagraphs:
