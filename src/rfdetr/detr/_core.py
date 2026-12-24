@@ -634,7 +634,15 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
         if is_main_process():
             _save_training_config(config, self.model_config, self.model.class_names)
 
-    def evaluate(self, *, split: Literal["test", "val"] = "test", **kwargs: Any) -> dict[str, float]:
+    def evaluate(
+        self,
+        *,
+        split: Literal["test", "val"] = "test",
+        save_fp_fn: bool = True,
+        conf_threshold: float = 0.5,
+        iou_threshold: float = 0.5,
+        **kwargs: Any,
+    ) -> dict[str, float]:
         """Evaluate the current model on a dataset split and return COCO metrics.
 
         Runs a single evaluation pass over the requested split via the PyTorch Lightning stack and returns the COCO
@@ -643,11 +651,17 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
         terminal. This works both directly after :meth:`train` and on a model loaded via :meth:`from_checkpoint` — the
         weights already held in memory are evaluated; no checkpoint file is re-loaded.
 
-        Apart from ``split``, this method accepts exactly the same keyword arguments as :meth:`train` (``dataset_dir``,
-        ``device``, ``resolution``, ``batch_size``, ``output_dir``, ``num_workers``, ...); they are handled identically
-        via the shared :func:`_prepare_run_config`. This parity is for convenience — the same kwargs dict used for
-        :meth:`train` can be reused here — not a guarantee every field has an effect. Training-only fields (``epochs``,
-        ``lr``, ``weight_decay``, ``ema``, ``early_stopping``, ``run``, ``project``, ``checkpoint_interval``,
+        When ``save_fp_fn=True`` (the default), side-by-side Ground Truth vs Prediction comparison PNGs are also saved
+        under ``<output_dir>/<split>/false_positive`` (left = Ground Truth, right = Prediction with FP boxes
+        highlighted) and ``<output_dir>/<split>/false_negative`` (left = Ground Truth with FN boxes highlighted,
+        right = Prediction).
+
+        Apart from ``split``, ``save_fp_fn``, ``conf_threshold``, and ``iou_threshold``, this method accepts the same
+        keyword arguments as :meth:`train` (``dataset_dir``, ``device``, ``resolution``, ``batch_size``,
+        ``output_dir``, ``num_workers``, ...); they are handled identically via the shared :func:`_prepare_run_config`.
+        This parity is for convenience — the same kwargs dict used for :meth:`train` can be reused here — not a
+        guarantee every field has an effect. Training-only fields (``epochs``, ``lr``, ``weight_decay``, ``ema``,
+        ``early_stopping``, ``run``, ``project``, ``checkpoint_interval``,
         ``tensorboard``/``wandb``/``mlflow``/``clearml``, and similar) are silently accepted and ignored: ``evaluate()``
         runs through an eval-only trainer (``include_training_callbacks=False``) that never builds EMA, drop-path,
         checkpointing, early-stopping, or logger callbacks, so those fields have nothing to attach to.
@@ -668,6 +682,10 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
                 no such fallback and still raises ``FileNotFoundError`` when its ``test`` split is missing;
                 COCO/Objects365 never attempt ``test`` and always evaluate ``valid/``) via ``trainer.test``;
                 ``"val"`` evaluates the ``valid/`` folder via ``trainer.validate``.
+            save_fp_fn: When ``True`` (default), save side-by-side FP and FN comparison images under
+                ``<output_dir>/<split>/false_positive`` and ``<output_dir>/<split>/false_negative``.
+            conf_threshold: Confidence threshold in ``[0.0, 1.0]`` used when matching predictions for FP/FN outputs.
+            iou_threshold: IoU threshold in ``[0.0, 1.0]`` used when matching predictions for FP/FN outputs.
             **kwargs: The same keyword arguments accepted by :meth:`train` — ``dataset_dir`` is required (here or
                 already on the config), and the rest are forwarded to :func:`_prepare_run_config` /
                 :meth:`get_train_config`.
@@ -680,8 +698,11 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
         Raises:
             ImportError: If training dependencies are not installed. Install with
                 ``pip install "rfdetr[train,loggers]"``.
-            ValueError: If ``split`` is not ``"test"`` or ``"val"``.
+            TypeError: If ``conf_threshold`` or ``iou_threshold`` is a boolean or not a real number.
+            ValueError: If ``split`` is not ``"test"`` or ``"val"``, or if ``conf_threshold`` / ``iou_threshold`` is
+                outside ``[0.0, 1.0]`` or non-finite.
         """
+        from rfdetr.evaluation.fp_fn import validate_fp_fn_thresholds
         from rfdetr.models.weights import _recorded_pe_grid, interpolate_position_embeddings
 
         # Training extras (pytorch_lightning et al.) are optional; mirror train()'s import guard.
@@ -697,6 +718,7 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
 
         if split not in ("test", "val"):
             raise ValueError(f"split must be 'test' or 'val', got {split!r}.")
+        validated_conf, validated_iou = validate_fp_fn_thresholds(conf_threshold, iou_threshold)
 
         # Same kwarg handling as train() (device, resolution, deprecated knobs, auto-batch).  A `resolution`
         # override mutates `model_config`/`model.args` in place inside `_prepare_run_config` — intentional and
@@ -788,6 +810,27 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
         if _devices is not None:
             trainer_kwargs["devices"] = _devices
         trainer = build_trainer(config, self.model_config, **trainer_kwargs)
+        trainer_callbacks = getattr(trainer, "callbacks", None)
+        if save_fp_fn and isinstance(trainer_callbacks, list):
+            from rfdetr.training.callbacks.fp_fn import FPFNVisualizationCallback
+
+            raw_model_names = getattr(self.model, "class_names", None)
+            config_class_names = getattr(config, "class_names", None)
+            fallback_names = (
+                list(raw_model_names)
+                if isinstance(raw_model_names, (list, tuple))
+                else (list(config_class_names) if isinstance(config_class_names, list) else None)
+            )
+            trainer_callbacks.append(
+                FPFNVisualizationCallback(
+                    output_dir=config.output_dir,
+                    split=split,
+                    conf_threshold=validated_conf,
+                    iou_threshold=validated_iou,
+                    segmentation=getattr(eval_model_config, "segmentation_head", False) is True,
+                    fallback_class_names=fallback_names,
+                )
+            )
 
         # The eval trainer intentionally has no logger; the metric callback still logs with
         # ``logger=True``, so PTL emits one "no logger configured" warning per metric.  Suppress

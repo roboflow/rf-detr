@@ -287,7 +287,14 @@ from rfdetr import RFDETRMedium
 
 model = RFDETRMedium(pretrain_weights="<CHECKPOINT_PATH>")
 
-metrics = model.evaluate(dataset_dir="<DATASET_PATH>", split="test")
+metrics = model.evaluate(
+    dataset_dir="<DATASET_PATH>",
+    split="test",
+    output_dir="output",
+    save_fp_fn=True,
+    conf_threshold=0.5,
+    iou_threshold=0.5,
+)
 print(metrics["test/mAP_50_95"])
 ```
 
@@ -296,8 +303,12 @@ print(metrics["test/mAP_50_95"])
     - A Roboflow export detected as COCO format has to ship `test/_annotations.coco.json`; without it `split="test"` raises `FileNotFoundError` rather than falling back.
     - For COCO and Objects365 there is no dedicated test split at all, so `split="test"` silently evaluates the `valid/` folder instead.
     - `split="val"` always evaluates `valid/` directly.
+- By default (`save_fp_fn=True`), `evaluate()` also saves side-by-side Ground Truth vs Prediction comparison PNGs under `<output_dir>/<split>/` using `conf_threshold` (default `0.5`) and `iou_threshold` (default `0.5`):
+    - `<output_dir>/<split>/false_positive/`: left panel shows Ground Truth; right panel shows model predictions with false-positive boxes highlighted in red.
+    - `<output_dir>/<split>/false_negative/`: left panel shows Ground Truth with false-negative boxes highlighted in orange; right panel shows model predictions.
+    - Boxes are drawn thin and semi-transparent with panel titles and color legends in the header. Pass `save_fp_fn=False` to disable writing comparison images.
 - The detection head is never adapted to the dataset — the model is evaluated exactly as configured. If the dataset's class count differs from the model's `num_classes`, a warning is emitted and evaluation proceeds unchanged.
-- Evaluation writes no checkpoints or logs to `output_dir`.
+- Evaluation writes no checkpoints or training logs to `output_dir`.
 - `evaluate()` accepts the same keyword arguments as `train()` for convenience, but training-only fields (`epochs`, `lr`, `ema`, `early_stopping`, logger flags, etc.) have no effect — evaluation runs through an eval-only trainer that never builds those callbacks.
 
 ## Next Steps

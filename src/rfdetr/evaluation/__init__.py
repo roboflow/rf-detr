@@ -5,6 +5,11 @@
 # ------------------------------------------------------------------------
 """Framework-agnostic evaluation utilities for RF-DETR."""
 
+from rfdetr.evaluation.fp_fn import (
+    ImageFPFNResult,
+    match_image_fp_fn,
+    validate_fp_fn_thresholds,
+)
 from rfdetr.evaluation.keypoint_oks import (
     DEFAULT_KEYPOINT_MAX_DETS,
     MetricKeypointOKS,
@@ -13,6 +18,9 @@ from rfdetr.evaluation.keypoint_oks import (
 
 __all__ = [
     "DEFAULT_KEYPOINT_MAX_DETS",
+    "ImageFPFNResult",
     "OKSKey",
     "MetricKeypointOKS",
+    "match_image_fp_fn",
+    "validate_fp_fn_thresholds",
 ]
