@@ -49,6 +49,9 @@ class TestAsPair:
             pytest.param(torch.tensor(True), id="torch-bool"),
             pytest.param(torch.tensor([True]), id="torch-one-element-bool"),
             pytest.param((torch.tensor(True), 448), id="torch-bool-item"),
+            # Before NumPy 2.3 operator.index reads a NumPy boolean as 0 or 1; from 2.3 it raises.
+            pytest.param(np.bool_(True), id="numpy-bool"),
+            pytest.param((320, np.bool_(True)), id="numpy-bool-item"),
         ],
     )
     def test_rejects_sides_that_are_not_integers(self, value: Any) -> None:

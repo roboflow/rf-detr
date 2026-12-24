@@ -9,9 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - `val/F1`, `val/precision` and `val/recall` ignore detections on COCO crowd regions (`iscrowd=1`) as pycocotools and `val/mAP` do. The F1 sweep compared a detection with a crowd region by IoU, so a detection fully inside a large region still counted as a false positive; it now uses the share of the detection inside the region, for boxes and masks. Only COCO data with crowd labels gets different numbers, and F1 on it is not directly comparable before and after.
-- `from_checkpoint()` keeps a custom positional grid when a config field is assigned later or `train(resolution=...)` is called. ([#1942](https://github.com/roboflow/rf-detr/pull/1942))
+- `from_checkpoint()` keeps a custom positional grid when a config field is assigned later or `train(resolution=...)` is called. `train(resolution=...)` and `evaluate(resolution=...)` also keep a `positional_encoding_size` you passed yourself when it equals the grid derived from the old resolution. ([#1942](https://github.com/roboflow/rf-detr/pull/1942))
 - `evaluate()` after reassigning `model_config.resolution` resizes positional embeddings from the live grid. ([#1942](https://github.com/roboflow/rf-detr/pull/1942))
-- A rejected config assignment no longer leaves the invalid value; boolean tensors are rejected as sizes. ([#1942](https://github.com/roboflow/rf-detr/pull/1942))
+- A rejected config assignment no longer leaves the invalid value; booleans, NumPy and PyTorch ones included, are rejected as sizes. ([#1942](https://github.com/roboflow/rf-detr/pull/1942))
 
 ## [1.14.0] — 2026-12-23
 

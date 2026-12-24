@@ -182,11 +182,16 @@ def _prepare_run_config(
         # Configs with a pretrained-specific PE (e.g. RFDETRBase uses DINOv2's
         # PE=37 at 518 px, training at 560 px) must not have PE silently changed
         # — doing so causes shape mismatches when loading pretrained checkpoints.
+        # A PE marked as set was passed explicitly or restored as custom to the checkpoint: it stays even when it
+        # happens to equal the derived value, as it does when model_config.resolution is assigned.
         _patch_size = detector.model_config.patch_size
         _current_pe = detector.model_config.positional_encoding_size
         _current_height, _current_width = as_pair(detector.model_config.resolution)
         new_pe: int | tuple[int, int]
-        if as_pair(_current_pe) == (_current_height // _patch_size, _current_width // _patch_size):
+        if "positional_encoding_size" not in detector.model_config.model_fields_set and as_pair(_current_pe) == (
+            _current_height // _patch_size,
+            _current_width // _patch_size,
+        ):
             # Formula-derived: update PE proportionally to the new resolution (an int while the grid is square).
             new_pe = (_height // _patch_size, _width // _patch_size)
             if new_pe[0] == new_pe[1]:
@@ -194,7 +199,7 @@ def _prepare_run_config(
             # The validated resolution and patch size determine this grid. Preserve the existing field provenance.
             object.__setattr__(detector.model_config, "positional_encoding_size", new_pe)
         else:
-            # Pretrained-specific PE; leave it unchanged.
+            # Explicit or pretrained-specific PE; leave it unchanged.
             new_pe = _current_pe
         detector.model_config.resolution = _resolution
 

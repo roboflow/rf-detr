@@ -335,7 +335,7 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
           variant; a :class:`ValueError` is raised otherwise.
           :attr:`model_config.positional_encoding_size` is also updated when the config derives it formulaically (``PE
           == resolution // patch_size``); configs with a pretrained-specific PE value (e.g. ``RFDETRBase`` uses DINOv2's
-          PE=37 at 560 px) are left unchanged to preserve checkpoint compatibility.
+          PE=37 at 560 px) are left unchanged to preserve checkpoint compatibility, and so is a PE passed explicitly.
         * ``device`` — normalized via :class:`torch.device` and mapped to PyTorch
           Lightning trainer arguments. ``"cpu"`` becomes ``accelerator="cpu"``; ``"cuda"`` and ``"cuda:N"`` become
           ``accelerator="gpu"`` and optionally ``devices=[N]``; ``"mps"`` becomes ``accelerator="mps"``; ``"xla"``

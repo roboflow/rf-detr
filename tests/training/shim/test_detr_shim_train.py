@@ -588,12 +588,12 @@ class TestResolutionKwarg:
     ) -> None:
         """A failed fit restores the original resolution and positional encoding metadata."""
         mock_self = _make_rfdetr_self(tmp_path)
+        # Use a formula-derived grid so the override changes the positional encoding size too.
+        mock_self.model_config = RFDETRSmallConfig(pretrain_weights=None, num_classes=3, device="cpu")
         block_size = mock_self.model_config.patch_size * mock_self.model_config.num_windows
         valid_resolution = block_size * 11
         original_resolution = mock_self.model_config.resolution
-        # Use a formula-derived grid so the override changes the positional encoding size too.
-        original_pe = original_resolution // mock_self.model_config.patch_size
-        mock_self.model_config.positional_encoding_size = original_pe
+        original_pe = mock_self.model_config.positional_encoding_size
         mock_self.model.resolution = original_resolution
         mock_self.model.args = SimpleNamespace(resolution=original_resolution, positional_encoding_size=original_pe)
         _, _, mock_bt = patch_lit

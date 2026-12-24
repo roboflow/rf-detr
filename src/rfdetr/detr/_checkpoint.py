@@ -78,7 +78,10 @@ _CHECKPOINT_PLUS_STEM_ENTRIES: tuple[tuple[str, str], ...] = (
 )
 
 
+#: The lax parsing ``ModelConfig`` applies to a patch size when a model is built.
 _PATCH_SIZE_ADAPTER: TypeAdapter[int] = TypeAdapter(int)
+#: The same for a positional grid. It also reads the float and string resolutions ``ModelConfig`` still converts.
+_SIZE_ADAPTER: TypeAdapter[int | tuple[int, int]] = TypeAdapter(int | tuple[int, int])
 
 
 def _grid_for_resolution_override(
@@ -103,17 +106,20 @@ def _grid_for_resolution_override(
         >>> saved = {"resolution": (320, 448), "positional_encoding_size": (20, 28), "patch_size": 16}
         >>> _grid_for_resolution_override(saved, (448, 320), 16), _grid_for_resolution_override(saved, 384, 16)
         ((28, 20), 24)
+        >>> legacy = {"resolution": "64", "positional_encoding_size": 4.0, "patch_size": 16}
+        >>> _grid_for_resolution_override(legacy, "128", 16)
+        8
         >>> pretrained = {"resolution": 560, "positional_encoding_size": 37, "patch_size": 14}
         >>> _grid_for_resolution_override(pretrained, 640, 14) is None
         True
     """
     try:
-        saved_height, saved_width = as_pair(saved_config["resolution"])
-        saved_grid = as_pair(saved_config["positional_encoding_size"])
-        # Match the lax integer parsing that ModelConfig applies when the model is built.
+        # A value the model is built from must not count as unreadable here, which would mark its grid as custom.
+        saved_height, saved_width = as_pair(_SIZE_ADAPTER.validate_python(saved_config["resolution"]))
+        saved_grid = as_pair(_SIZE_ADAPTER.validate_python(saved_config["positional_encoding_size"]))
         target_patch = _PATCH_SIZE_ADAPTER.validate_python(patch_size)
         saved_patch = _PATCH_SIZE_ADAPTER.validate_python(saved_config.get("patch_size", target_patch))
-        height, width = as_pair(resolution)
+        height, width = as_pair(_SIZE_ADAPTER.validate_python(resolution))
     except (KeyError, TypeError, ValueError):
         return None
     if min(saved_patch, target_patch) < 1:

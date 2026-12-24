@@ -45,7 +45,7 @@ from rfdetr._config_resolve import (
 from rfdetr._config_resolve import (
     SchedulerType as SchedulerType,
 )
-from rfdetr.utilities.shapes import as_pair
+from rfdetr.utilities.shapes import _is_bool, as_pair
 
 EncoderName: TypeAlias = Literal["dinov2_windowed_small", "dinov2_windowed_base", "dinov2_registers_windowed_small"]
 #: Dataset layout selectable via ``TrainConfig.dataset_file``. The builder registry that resolves each name lives
@@ -494,6 +494,30 @@ class ModelConfig(BaseConfig):
             "without inspecting ``pretrain_weights``."
         ),
     )
+
+    @field_validator("patch_size", "num_windows", "positional_encoding_size", mode="before")
+    @classmethod
+    def _reject_boolean_size(cls, value: Any, info: ValidationInfo) -> Any:
+        """Reject a boolean size, or a boolean side of a pair, before Pydantic coerces it to 0 or 1.
+
+        Args:
+            value: The raw size supplied to the config.
+            info: Pydantic's validation context, naming the field.
+
+        Returns:
+            The unchanged value.
+
+        Raises:
+            ValueError: If the value or one of its sides is a Python, NumPy or PyTorch boolean.
+
+        Examples:
+            >>> RFDETRNanoConfig(positional_encoding_size=(20, 28), pretrain_weights=None).positional_encoding_size
+            (20, 28)
+        """
+        sides = value if isinstance(value, (tuple, list)) else (value,)
+        if any(_is_bool(side) for side in sides):
+            raise ValueError(f"{info.field_name} must not be a boolean, got {value!r}.")
+        return value
 
     @field_validator("patch_size", "num_windows")
     @classmethod

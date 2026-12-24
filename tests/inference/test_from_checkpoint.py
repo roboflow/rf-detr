@@ -1810,3 +1810,53 @@ class TestFromCheckpointGridAfterLoad:
         loaded.model_config.resolution = 128
 
         assert loaded.model_config.positional_encoding_size == 8
+
+    @pytest.mark.parametrize(
+        ("field", "recorded"),
+        [("resolution", "64"), ("resolution", 64.0), ("positional_encoding_size", "4")],
+    )
+    def test_derived_grid_recorded_in_a_legacy_form_follows_a_later_resolution(
+        self, tmp_path: Path, field: str, recorded: str | float
+    ) -> None:
+        """A saved size the config still converts to an ``int`` does not turn the 4x4 grid into a custom one."""
+        path = tmp_path / "checkpoint.pth"
+        self._save(path)
+        checkpoint = torch.load(path, weights_only=True)
+        checkpoint["model_config"][field] = recorded
+        torch.save(checkpoint, path)
+        loaded = RFDETR.from_checkpoint(path, device="cpu")
+
+        loaded.model_config.resolution = 128
+
+        assert loaded.model_config.positional_encoding_size == 8
+
+    @pytest.mark.parametrize(
+        ("config", "grid"),
+        [pytest.param({"positional_encoding_size": 6}, 6, id="custom"), pytest.param({}, 8, id="derived")],
+    )
+    def test_train_resolution_replaces_only_a_derived_grid(
+        self,
+        tmp_path: Path,
+        synthetic_shape_dataset_dir: Path,
+        mocker: MockerFixture,
+        config: dict[str, int],
+        grid: int,
+    ) -> None:
+        """Loaded at 96 px, where the derived grid is 6x6 too, a 6x6 grid custom to the weights stays at 128 px."""
+        path = tmp_path / "checkpoint.pth"
+        self._save(path, **config)
+        loaded = RFDETR.from_checkpoint(path, device="cpu", resolution=96)
+        assert loaded.model_config.positional_encoding_size == 6
+        mocker.patch("rfdetr.training.build_trainer")
+
+        loaded.train(
+            dataset_dir=str(synthetic_shape_dataset_dir),
+            output_dir=str(tmp_path / "output"),
+            resolution=128,
+            batch_size=1,
+            save_dataset_grids=False,
+        )
+
+        assert loaded.model_config.positional_encoding_size == grid
+        assert loaded.model.args.positional_encoding_size == grid
+        assert loaded.model.model.backbone[0].encoder.encoder.embeddings.patch_grid_size == (grid, grid)

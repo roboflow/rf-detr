@@ -10,9 +10,26 @@ from __future__ import annotations
 import operator
 from typing import Any
 
+import numpy as np
 import torch
 
 __all__ = ["as_pair"]
+
+
+def _is_bool(side: Any) -> bool:
+    """Return whether *side* is a boolean: a Python, NumPy or PyTorch one, or an array or tensor of them.
+
+    Examples:
+        >>> _is_bool(True), _is_bool(np.bool_(True)), _is_bool(torch.tensor([True]))
+        (True, True, True)
+        >>> _is_bool(1), _is_bool(np.int64(1)), _is_bool(torch.tensor(1)), _is_bool(None)
+        (False, False, False, False)
+    """
+    if isinstance(side, torch.Tensor):
+        return side.dtype == torch.bool
+    if isinstance(side, (np.generic, np.ndarray)):
+        return side.dtype == np.bool_
+    return isinstance(side, bool)
 
 
 def _as_int(side: Any) -> int | None:
@@ -24,8 +41,8 @@ def _as_int(side: Any) -> int | None:
         >>> _as_int(torch.tensor(448)), _as_int(torch.tensor(True))
         (448, None)
     """
-    # ``operator.index`` reads a one-element boolean tensor as 0 or 1; a NumPy boolean raises there.
-    if isinstance(side, bool) or (isinstance(side, torch.Tensor) and side.dtype == torch.bool):
+    # ``operator.index`` reads a one-element boolean tensor, and before NumPy 2.3 a NumPy boolean, as 0 or 1.
+    if _is_bool(side):
         return None
     try:
         return operator.index(side)

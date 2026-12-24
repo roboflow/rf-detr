@@ -13,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import numpy as np
 import pytest
 import torch
 from pydantic import Field, ValidationError
@@ -1126,6 +1127,36 @@ class TestNonSquareResolution:
         """Resolution rejects floats and booleans before divisibility validation."""
         with pytest.raises(ValidationError, match="Expected an int or a"):
             RFDETRNanoConfig(resolution=resolution, pretrain_weights=None)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        pytest.param("positional_encoding_size", torch.tensor(True), id="grid-torch"),
+        pytest.param("positional_encoding_size", (4, torch.tensor(True)), id="grid-side-torch"),
+        pytest.param("positional_encoding_size", [np.bool_(True), 4], id="grid-side-numpy"),
+        pytest.param("positional_encoding_size", True, id="grid-python"),
+        pytest.param("patch_size", torch.tensor(True), id="patch-size-torch"),
+        pytest.param("num_windows", np.bool_(True), id="num-windows-numpy"),
+    ],
+)
+class TestBooleanSize:
+    """A Python, NumPy or PyTorch boolean is not a size, although Pydantic would read it as 1."""
+
+    def test_constructor_rejects_it(self, field: str, value: Any) -> None:
+        """Building a config with a boolean size raises an error that names the field."""
+        with pytest.raises(ValidationError, match=f"{field} must not be a boolean"):
+            RFDETRNanoConfig(pretrain_weights=None, **{field: value})
+
+    def test_assignment_rejects_it(self, field: str, value: Any) -> None:
+        """Assigning a boolean size raises an error that names the field, which keeps its value."""
+        config = RFDETRNanoConfig(pretrain_weights=None)
+        original = getattr(config, field)
+
+        with pytest.raises(ValidationError, match=f"{field} must not be a boolean"):
+            setattr(config, field, value)
+
+        assert getattr(config, field) == original
 
 
 class TestRejectedAssignment:
