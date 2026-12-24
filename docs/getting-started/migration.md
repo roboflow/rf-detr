@@ -525,7 +525,7 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
     | `PER_BATCH`      | `"per-batch"`     | `True` (the old default's behavior) |
     | `PER_SAMPLE`     | `"per-sample"`    | —                                   |
 
-    `do_random_resize_via_padding` is removed: its `True` setting is now `multi_scale="per-sample"`.
+    `do_random_resize_via_padding` is removed: its `True` setting, together with multi-scale training, is now `multi_scale="per-sample"`.
 
     ```python
     # Before
@@ -632,7 +632,7 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
     TrainConfig(dataset_dir="dataset", lr_scheduler="step", lr_scheduler_kwargs={"lr_drop": 80, "min_factor": 0.1})
     ```
 
-    `TrainConfig` rejects unknown fields, so a `training_config.json` written by v1.9 or v1.10 no longer loads as-is — its `train_config` section carries these two keys, and also `do_random_resize_via_padding` and `eval_ema_only`, which were removed too. Translate or drop all four before reloading:
+    `TrainConfig` rejects unknown fields, so a `training_config.json` written by v1.9 or v1.10 no longer loads as-is — its `train_config` section carries these two keys, `do_random_resize_via_padding` (also removed in this release) and `eval_ema_only` (removed in v1.13). Translate or drop all four before reloading, and use the config class that wrote the file: `TrainConfig` for detection, `SegmentationTrainConfig` or `KeypointTrainConfig` from `rfdetr.config` for the other two:
 
     ```python
     import json
@@ -642,10 +642,10 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
     fields = saved["train_config"]
     fields.pop("lr_drop", None)
     fields.pop("lr_min_factor", None)
-    if fields.pop("do_random_resize_via_padding", False):
+    if fields.pop("do_random_resize_via_padding", False) and fields.get("multi_scale"):
         fields["multi_scale"] = "per-sample"
     if fields.pop("eval_ema_only", None) is False:
-        fields["eval_base_model"] = True
+        fields.setdefault("eval_base_model", True)
     train_config = TrainConfig(**fields)
     ```
 
