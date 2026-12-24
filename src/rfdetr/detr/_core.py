@@ -705,11 +705,11 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
             ValueError: If ``split`` is not ``"test"`` or ``"val"``, or if ``conf_threshold`` / ``iou_threshold`` is
                 not in ``[0.0, 1.0]``.
         """
-        from rfdetr.evaluation.confusion_matrix import validate_confusion_matrix_thresholds
         from rfdetr.models.weights import _recorded_pe_grid, interpolate_position_embeddings
 
         # Training extras (pytorch_lightning et al.) are optional; mirror train()'s import guard.
         try:
+            from rfdetr.evaluation.confusion_matrix import validate_confusion_matrix_thresholds
             from rfdetr.training import ConfusionMatrixCallback, RFDETRDataModule, RFDETRModelModule, build_trainer
         except ModuleNotFoundError as exc:
             if exc.name and exc.name.startswith("rfdetr."):

@@ -455,6 +455,24 @@ class TestEvaluateImportGuard:
         assert "rfdetr[train,loggers]" in str(exc_info.value)
         assert exc_info.value.__cause__ is not None
 
+    def test_missing_evaluation_extra_raises_install_hint(
+        self, nano_model: RFDETRNano, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Missing ``faster_coco_eval`` during confusion-matrix import raises ``ImportError`` with the install hint."""
+        real_import = builtins.__import__
+
+        def _mock_import(name, globals=None, locals=None, fromlist=(), level=0):
+            if name == "rfdetr.evaluation.confusion_matrix":
+                raise ModuleNotFoundError("No module named 'faster_coco_eval'", name="faster_coco_eval")
+            return real_import(name, globals, locals, fromlist, level)
+
+        monkeypatch.setattr(builtins, "__import__", _mock_import)
+        with pytest.raises(ImportError) as exc_info:
+            nano_model.evaluate(dataset_dir=str(tmp_path), split="test", output_dir=str(tmp_path / "o"))
+        assert "rfdetr[train,loggers]" in str(exc_info.value)
+        assert isinstance(exc_info.value.__cause__, ModuleNotFoundError)
+        assert exc_info.value.__cause__.name == "faster_coco_eval"
+
     def test_internal_training_module_import_error_preserved(
         self, nano_model: RFDETRNano, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
