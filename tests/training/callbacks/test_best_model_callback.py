@@ -21,6 +21,7 @@ from torch.utils.data import DataLoader
 from rfdetr.config import TrainConfig
 from rfdetr.training.callbacks.best_model import BestModelCallback, RFDETREarlyStopping
 from rfdetr.training.callbacks.ema import RFDETREMACallback
+from rfdetr.training.trainer import _NotebookSpawnDDPStrategy
 from tests._markers import _requires_gloo_spawn
 from tests.training.callbacks.helpers import _REGULAR_AND_EMA_CASES, _EmaMetricModule, _make_test_step_module
 from tests.training.callbacks.helpers import _make_best_model_pl_module as _make_pl_module
@@ -1277,7 +1278,7 @@ class TestBestModelCallback:
         trainer = Trainer(
             accelerator="cpu",
             devices=2,
-            strategy="ddp_spawn",
+            strategy=_NotebookSpawnDDPStrategy(start_method="spawn"),
             callbacks=[callback],
             max_epochs=2,
             limit_train_batches=2,

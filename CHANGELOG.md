@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- `ddp_spawn` and `ddp_notebook` workers using the Gloo backend shut down the process group before exiting.
 - A checkpoint written by `convert_legacy_checkpoint` can be resumed with `trainer.fit(ckpt_path=...)`. Training starts at epoch 0 with a fresh optimizer and scheduler, and saved EMA weights are kept.
 - Directory calibration for static INT8 works for four-channel models with stored alpha. Other channel counts raise `ValueError`.
 - `full_step_cuda_graph=True` falls back to ordinary training when the strategy or precision plugin overrides `optimizer_step` or `backward`.
