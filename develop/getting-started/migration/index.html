@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-23T10:01:17">
+  <meta property="article:modified_time" content="2026-12-24T12:46:17">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-23T10:01:17",
+    "dateModified": "2026-12-24T12:46:17",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -886,10 +886,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
         
           <li class="md-nav__item">
-  <a href="#deprecated-float-and-string-resolution" class="md-nav__link">
+  <a href="#deprecated-in-v114-remove-in-v117" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Deprecated: float and string resolution
+        Deprecated in v1.14 → Remove in v1.17
       
     </span>
   </a>
@@ -912,6 +912,39 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-ellipsis">
       
         WebDataset epochs can have more batches
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#checkpoints-holding-custom-python-objects-are-refused" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Checkpoints holding custom Python objects are refused
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-resolution-override-now-resizes-the-positional-grid" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A resolution override now resizes the positional grid
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#stricter-dataset-checks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Stricter dataset checks
       
     </span>
   </a>
@@ -4016,10 +4049,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
         
           <li class="md-nav__item">
-  <a href="#deprecated-float-and-string-resolution" class="md-nav__link">
+  <a href="#deprecated-in-v114-remove-in-v117" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Deprecated: float and string resolution
+        Deprecated in v1.14 → Remove in v1.17
       
     </span>
   </a>
@@ -4042,6 +4075,39 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-ellipsis">
       
         WebDataset epochs can have more batches
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#checkpoints-holding-custom-python-objects-are-refused" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Checkpoints holding custom Python objects are refused
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-resolution-override-now-resizes-the-positional-grid" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A resolution override now resizes the positional grid
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#stricter-dataset-checks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Stricter dataset checks
       
     </span>
   </a>
@@ -4792,8 +4858,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li>A detection joins the group of its class whose running mean box it overlaps most, instead of being matched against the group's highest-scoring detection only, so some fused boxes and scores differ from 1.13.0. If you tuned <code>threshold</code> with <code>tta</code> on, check it again.</li>
 <li>Only a detection above <code>threshold</code> may start a group, so the result at one threshold need no longer equal the filtered result of a lower one.</li>
 </ul>
-<h3 id="deprecated-float-and-string-resolution">Deprecated: <code>float</code> and string <code>resolution</code><a class="headerlink" href="#deprecated-float-and-string-resolution" title="Permanent link">&para;</a></h3>
+<h3 id="deprecated-in-v114-remove-in-v117">Deprecated in v1.14 → Remove in v1.17<a class="headerlink" href="#deprecated-in-v114-remove-in-v117" title="Permanent link">&para;</a></h3>
 <p>An integral <code>float</code> or a numeric string <code>resolution</code>, such as <code>384.0</code> or <code>"384"</code>, is deprecated since v1.14.0: it is still converted to <code>int</code>, now with a <code>FutureWarning</code>, and raises from v1.17.0. A <code>bool</code>, a non-integral <code>float</code> and a non-numeric string raise <code>ValidationError</code>. Pass an <code>int</code> for a square input, or a <code>(height, width)</code> pair of <code>int</code>s.</p>
+<p>The conversion covers the model constructor, assignment on <code>model.model_config</code> and <code>RFDETR.from_checkpoint(..., resolution=...)</code>. The <code>resolution</code> override of <code>train()</code> and <code>evaluate()</code> does not convert: a <code>float</code> or a string, integral or not, raises <code>ValueError</code> there.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRSmall</span>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>
 </span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="c1"># Before (1.13)</span>
@@ -4804,10 +4871,20 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span></code></pre></div>
 <h3 id="training-needs-torch-hungarian020050">Training needs <code>torch-hungarian&gt;=0.2.0,&lt;0.5.0</code><a class="headerlink" href="#training-needs-torch-hungarian020050" title="Permanent link">&para;</a></h3>
 <p><code>rfdetr[train]</code> now requires <code>torch-hungarian&gt;=0.2.0,&lt;0.5.0</code>, up from <code>&gt;=0.1.0,&lt;0.2.0</code>. The matcher takes index pairs straight from the solver and skips the solver's input checks, while retaining its own finite-cost checks and fallback sanitization. Custom code calling the solver directly with <code>validate="off"</code> must keep costs finite: on its CUDA kernel, NaN or infinite costs yield unspecified indices instead of raising an error.</p>
-<p>On supported NVIDIA GPUs the first epoch compiles one solver kernel per padded target count. A 0.2.0 compile takes longer than a 0.1.0 one, so rounding the padded count up to a multiple of 8 lets nearby counts share a kernel. See the <a href="../../changelog/">changelog</a> for the measured compile times.</p>
+<p>On supported NVIDIA GPUs the first epoch compiles one solver kernel per padded target count. A 0.2.0 compile takes longer than a 0.1.0 one, so rounding the padded count up to a multiple of 8, but never above the number of queries per group (<code>num_queries</code>), lets nearby counts share a kernel. The solver handles very small batches with SciPy instead. See the <a href="../../changelog/">changelog</a> for the measured compile times.</p>
 <h3 id="webdataset-epochs-can-have-more-batches">WebDataset epochs can have more batches<a class="headerlink" href="#webdataset-epochs-can-have-more-batches" title="Permanent link">&para;</a></h3>
 <p>WebDataset training with per-shard sample counts now gives each worker and rank a disjoint range of images and drops only the images that cannot fill the final optimizer step. The same configuration can therefore yield more batches per epoch than in 1.13.1. With 100 images, one rank, eight workers, batch size 4 and no gradient accumulation, an epoch has 25 batches instead of 24. Check any schedule counted in steps rather than epochs.</p>
 <p><code>ShardIndex.from_json</code> now raises <code>ValueError</code> when <code>samples_per_shard</code> is nonempty and does not hold one positive count per shard summing to <code>num_samples</code>. Re-pack the split if its index fails this check. Existing packs with valid counts work without repacking.</p>
+<h3 id="checkpoints-holding-custom-python-objects-are-refused">Checkpoints holding custom Python objects are refused<a class="headerlink" href="#checkpoints-holding-custom-python-objects-are-refused" title="Permanent link">&para;</a></h3>
+<p><code>strip_checkpoint()</code> now loads a file with restricted deserialization only. <code>train(resume=...)</code> reads a file named <code>checkpoint_best_regular.pth</code>, <code>checkpoint_best_ema.pth</code>, <code>checkpoint_best_total.pth</code> or <code>last_ema.pth</code> the same way before training starts. A file that holds other Python objects, such as a <code>pathlib.Path</code> stored in <code>args</code>, raises <code>RuntimeError</code>, and <code>strip_checkpoint()</code> leaves it unchanged. Version 1.13 fell back to full unpickling in both places.</p>
+<p>Neither call has an option to trust the file. To load the weights of a file you trust, pass <code>trust_checkpoint=True</code> to the model constructor or to <code>RFDETR.from_checkpoint()</code>. To strip or resume it, first load it yourself with <code>torch.load(path, weights_only=False)</code>, replace those objects with plain values and save it again. Full unpickling can run arbitrary code, so do neither with a file from an untrusted source.</p>
+<h3 id="a-resolution-override-now-resizes-the-positional-grid">A <code>resolution</code> override now resizes the positional grid<a class="headerlink" href="#a-resolution-override-now-resizes-the-positional-grid" title="Permanent link">&para;</a></h3>
+<p><code>RFDETR.from_checkpoint(path, resolution=...)</code> and reassigning <code>resolution</code> on a model config now also update a positional grid that was derived from the old resolution. Predictions at an overridden resolution can therefore differ from 1.13. To keep a particular grid, pass <code>positional_encoding_size</code> explicitly.</p>
+<h3 id="stricter-dataset-checks">Stricter dataset checks<a class="headerlink" href="#stricter-dataset-checks" title="Permanent link">&para;</a></h3>
+<ul>
+<li>A COCO split in loose files that repeats an image, annotation or category ID is now rejected, where later records silently replaced earlier ones. Give every record of one kind a unique ID.</li>
+<li>A YOLO pose <code>data.yaml</code> whose <code>kpt_shape</code> or <code>flip_idx</code> holds a fractional, boolean or non-finite value raises <code>ValueError</code>. Use integers; integer-valued floats and integer strings are still accepted.</li>
+</ul>
 <hr />
 <h2 id="upgrade-112-113">Upgrade 1.12 → 1.13<a class="headerlink" href="#upgrade-112-113" title="Permanent link">&para;</a></h2>
 <h3 id="breaking-changes">Breaking changes<a class="headerlink" href="#breaking-changes" title="Permanent link">&para;</a></h3>
@@ -5068,7 +5145,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li>captured as a CUDA graph on CUDA,</li>
 <li>or compiled with inductor on Apple Silicon (MPS) when the installed PyTorch has its MPS code generator.</li>
 </ul>
-<p>Pass <code>compile_backend="torchscript"</code> on either to keep TorchScript alone. Pass <code>compile=False</code> for eager CPU inference. The removed <code>inplace</code> keyword is rejected. Each predictor owns one copy of the current base weights; deleting it releases its runtime when no other references remain.</p>
+<p>Pass <code>compile_backend="torchscript"</code> on either to keep TorchScript alone. Pass <code>compile=False</code> to skip compilation and run eagerly. It does not change the device: the predictor runs where the source model does, so build the model with <code>device="cpu"</code> for CPU inference. The removed <code>inplace</code> keyword is rejected. Each predictor owns one copy of the current base weights; deleting it releases its runtime when no other references remain.</p>
 <p>The legacy <code>remove_optimized_model()</code> and <code>is_optimized_inplace</code> APIs remain for legacy model state and do not manage predictor lifetime. Direct <code>RFDETRInference(live_model)</code> construction still borrows the live model; checkpoint and export paths keep their existing owned loading behavior.</p>
 </div>
 <h3 id="removed-in-v112">Removed in v1.12<a class="headerlink" href="#removed-in-v112" title="Permanent link">&para;</a></h3>
@@ -5223,14 +5300,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 </tbody>
 </table>
-<p><code>do_random_resize_via_padding</code> is removed: its <code>True</code> setting is now <code>multi_scale="per-sample"</code>.</p>
+<p><code>do_random_resize_via_padding</code> is removed: its <code>True</code> setting, together with multi-scale training, is now <code>multi_scale="per-sample"</code>.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-18-1"><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a><span class="c1"># Before</span>
-</span><span id="__span-18-2"><a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a><span class="n">TrainConfig</span><span class="p">(</span><span class="n">multi_scale</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">do_random_resize_via_padding</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="__span-18-2"><a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a><span class="n">TrainConfig</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"dataset"</span><span class="p">,</span> <span class="n">multi_scale</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">do_random_resize_via_padding</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </span><span id="__span-18-3"><a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a>
 </span><span id="__span-18-4"><a id="__codelineno-18-4" name="__codelineno-18-4" href="#__codelineno-18-4"></a><span class="c1"># After</span>
-</span><span id="__span-18-5"><a id="__codelineno-18-5" name="__codelineno-18-5" href="#__codelineno-18-5"></a><span class="n">TrainConfig</span><span class="p">(</span><span class="n">multi_scale</span><span class="o">=</span><span class="s2">"per-sample"</span><span class="p">)</span>
+</span><span id="__span-18-5"><a id="__codelineno-18-5" name="__codelineno-18-5" href="#__codelineno-18-5"></a><span class="n">TrainConfig</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"dataset"</span><span class="p">,</span> <span class="n">multi_scale</span><span class="o">=</span><span class="s2">"per-sample"</span><span class="p">)</span>
 </span></code></pre></div>
-<p>A <code>training_config.json</code> written by v1.10 or earlier carries <code>do_random_resize_via_padding</code> explicitly; <code>TrainConfig</code> rejects unknown fields, so drop it before reloading (same pattern as the <code>lr_drop</code>/<code>lr_min_factor</code> removal below).</p>
+<p>A <code>training_config.json</code> written by v1.10 or earlier carries <code>do_random_resize_via_padding</code> explicitly; <code>TrainConfig</code> rejects unknown fields, so remove it before reloading (the reload example below does it).</p>
 </div>
 <h3 id="deprecated">Deprecated<a class="headerlink" href="#deprecated" title="Permanent link">&para;</a></h3>
 <div class="admonition info">
@@ -5307,21 +5384,26 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p class="admonition-title">Removed: <code>TrainConfig.lr_drop</code> and <code>TrainConfig.lr_min_factor</code></p>
 <p>Both fields, deprecated in v1.9.0, are gone together with the shim that folded them into <code>lr_scheduler_kwargs</code>. Pass the values through <code>lr_scheduler_kwargs</code>; the managed <code>"step"</code> / <code>"cosine"</code> presets fall back to <code>lr_drop=100</code> and <code>min_factor=0.0</code> when a key is absent, the same defaults the removed fields carried.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-23-1"><a id="__codelineno-23-1" name="__codelineno-23-1" href="#__codelineno-23-1"></a><span class="c1"># Before (removed)</span>
-</span><span id="__span-23-2"><a id="__codelineno-23-2" name="__codelineno-23-2" href="#__codelineno-23-2"></a><span class="n">TrainConfig</span><span class="p">(</span><span class="n">lr_scheduler</span><span class="o">=</span><span class="s2">"step"</span><span class="p">,</span> <span class="n">lr_drop</span><span class="o">=</span><span class="mi">80</span><span class="p">,</span> <span class="n">lr_min_factor</span><span class="o">=</span><span class="mf">0.1</span><span class="p">)</span>
+</span><span id="__span-23-2"><a id="__codelineno-23-2" name="__codelineno-23-2" href="#__codelineno-23-2"></a><span class="n">TrainConfig</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"dataset"</span><span class="p">,</span> <span class="n">lr_scheduler</span><span class="o">=</span><span class="s2">"step"</span><span class="p">,</span> <span class="n">lr_drop</span><span class="o">=</span><span class="mi">80</span><span class="p">,</span> <span class="n">lr_min_factor</span><span class="o">=</span><span class="mf">0.1</span><span class="p">)</span>
 </span><span id="__span-23-3"><a id="__codelineno-23-3" name="__codelineno-23-3" href="#__codelineno-23-3"></a>
 </span><span id="__span-23-4"><a id="__codelineno-23-4" name="__codelineno-23-4" href="#__codelineno-23-4"></a><span class="c1"># After</span>
-</span><span id="__span-23-5"><a id="__codelineno-23-5" name="__codelineno-23-5" href="#__codelineno-23-5"></a><span class="n">TrainConfig</span><span class="p">(</span><span class="n">lr_scheduler</span><span class="o">=</span><span class="s2">"step"</span><span class="p">,</span> <span class="n">lr_scheduler_kwargs</span><span class="o">=</span><span class="p">{</span><span class="s2">"lr_drop"</span><span class="p">:</span> <span class="mi">80</span><span class="p">,</span> <span class="s2">"min_factor"</span><span class="p">:</span> <span class="mf">0.1</span><span class="p">})</span>
+</span><span id="__span-23-5"><a id="__codelineno-23-5" name="__codelineno-23-5" href="#__codelineno-23-5"></a><span class="n">TrainConfig</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"dataset"</span><span class="p">,</span> <span class="n">lr_scheduler</span><span class="o">=</span><span class="s2">"step"</span><span class="p">,</span> <span class="n">lr_scheduler_kwargs</span><span class="o">=</span><span class="p">{</span><span class="s2">"lr_drop"</span><span class="p">:</span> <span class="mi">80</span><span class="p">,</span> <span class="s2">"min_factor"</span><span class="p">:</span> <span class="mf">0.1</span><span class="p">})</span>
 </span></code></pre></div>
-<p><code>TrainConfig</code> rejects unknown fields, so a <code>training_config.json</code> written by v1.9 or v1.10 no longer loads as-is — its <code>train_config</code> section carries both keys explicitly. Drop them before reloading:</p>
+<p><code>TrainConfig</code> rejects unknown fields, so a <code>training_config.json</code> written by v1.9 or v1.10 no longer loads as-is — its <code>train_config</code> section carries these two keys, <code>do_random_resize_via_padding</code> (also removed in this release) and <code>eval_ema_only</code> (removed in v1.13). Translate or drop all four before reloading, and use the config class that wrote the file: <code>TrainConfig</code> for detection, <code>SegmentationTrainConfig</code> or <code>KeypointTrainConfig</code> from <code>rfdetr.config</code> for the other two:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-24-1"><a id="__codelineno-24-1" name="__codelineno-24-1" href="#__codelineno-24-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
 </span><span id="__span-24-2"><a id="__codelineno-24-2" name="__codelineno-24-2" href="#__codelineno-24-2"></a>
 </span><span id="__span-24-3"><a id="__codelineno-24-3" name="__codelineno-24-3" href="#__codelineno-24-3"></a><span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="s2">"training_config.json"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
 </span><span id="__span-24-4"><a id="__codelineno-24-4" name="__codelineno-24-4" href="#__codelineno-24-4"></a>    <span class="n">saved</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="n">f</span><span class="p">)</span>
-</span><span id="__span-24-5"><a id="__codelineno-24-5" name="__codelineno-24-5" href="#__codelineno-24-5"></a><span class="n">saved</span><span class="p">[</span><span class="s2">"train_config"</span><span class="p">]</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"lr_drop"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
-</span><span id="__span-24-6"><a id="__codelineno-24-6" name="__codelineno-24-6" href="#__codelineno-24-6"></a><span class="n">saved</span><span class="p">[</span><span class="s2">"train_config"</span><span class="p">]</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"lr_min_factor"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
-</span><span id="__span-24-7"><a id="__codelineno-24-7" name="__codelineno-24-7" href="#__codelineno-24-7"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span><span class="o">**</span><span class="n">saved</span><span class="p">[</span><span class="s2">"train_config"</span><span class="p">])</span>
+</span><span id="__span-24-5"><a id="__codelineno-24-5" name="__codelineno-24-5" href="#__codelineno-24-5"></a><span class="n">fields</span> <span class="o">=</span> <span class="n">saved</span><span class="p">[</span><span class="s2">"train_config"</span><span class="p">]</span>
+</span><span id="__span-24-6"><a id="__codelineno-24-6" name="__codelineno-24-6" href="#__codelineno-24-6"></a><span class="n">fields</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"lr_drop"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+</span><span id="__span-24-7"><a id="__codelineno-24-7" name="__codelineno-24-7" href="#__codelineno-24-7"></a><span class="n">fields</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"lr_min_factor"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+</span><span id="__span-24-8"><a id="__codelineno-24-8" name="__codelineno-24-8" href="#__codelineno-24-8"></a><span class="k">if</span> <span class="n">fields</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"do_random_resize_via_padding"</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span> <span class="ow">and</span> <span class="n">fields</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"multi_scale"</span><span class="p">):</span>
+</span><span id="__span-24-9"><a id="__codelineno-24-9" name="__codelineno-24-9" href="#__codelineno-24-9"></a>    <span class="n">fields</span><span class="p">[</span><span class="s2">"multi_scale"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"per-sample"</span>
+</span><span id="__span-24-10"><a id="__codelineno-24-10" name="__codelineno-24-10" href="#__codelineno-24-10"></a><span class="k">if</span> <span class="n">fields</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"eval_ema_only"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">False</span><span class="p">:</span>
+</span><span id="__span-24-11"><a id="__codelineno-24-11" name="__codelineno-24-11" href="#__codelineno-24-11"></a>    <span class="n">fields</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"eval_base_model"</span><span class="p">,</span> <span class="kc">True</span><span class="p">)</span>
+</span><span id="__span-24-12"><a id="__codelineno-24-12" name="__codelineno-24-12" href="#__codelineno-24-12"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span><span class="o">**</span><span class="n">fields</span><span class="p">)</span>
 </span></code></pre></div>
-<p><code>training_config.json</code>'s top level is <code>{"train_config": ..., "model_config": ..., "model_config_type": ..., "class_names": ..., "num_classes": ...}</code> (see <code>rfdetr.detr._training._save_training_config</code>); <code>TrainConfig</code>'s own fields live under the <code>train_config</code> key, not at the top level. A config saved by v1.9+ already carries the migrated values in <code>lr_scheduler_kwargs</code>, so nothing is lost by dropping the two keys.</p>
+<p><code>training_config.json</code>'s top level is <code>{"train_config": ..., "model_config": ..., "model_config_type": ..., "class_names": ..., "num_classes": ...}</code> (<code>RFDETR.train()</code> writes the file into <code>output_dir</code>); <code>TrainConfig</code>'s own fields live under the <code>train_config</code> key, not at the top level. A config saved by v1.9+ already carries the migrated values in <code>lr_scheduler_kwargs</code>, so nothing is lost by dropping the two learning-rate keys.</p>
 </div>
 <hr />
 <h2 id="upgrade-19-110">Upgrade 1.9 → 1.10<a class="headerlink" href="#upgrade-19-110" title="Permanent link">&para;</a></h2>
@@ -5329,13 +5411,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <div class="admonition warning">
 <p class="admonition-title">Breaking: <code>log_per_class_metrics</code> now defaults to <code>False</code></p>
 <p><code>TrainConfig.log_per_class_metrics</code> defaults to <code>False</code> (was <code>True</code>). Per-class AP keys (<code>test/AP/&lt;class&gt;</code>, <code>val/AP/&lt;class&gt;</code>) are no longer emitted by default — validation/test now skip that per-class computation. Set it explicitly to restore the old behavior:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-25-1"><a id="__codelineno-25-1" name="__codelineno-25-1" href="#__codelineno-25-1"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span><span class="n">log_per_class_metrics</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-25-1"><a id="__codelineno-25-1" name="__codelineno-25-1" href="#__codelineno-25-1"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"dataset"</span><span class="p">,</span> <span class="n">log_per_class_metrics</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </span></code></pre></div>
 </div>
 <div class="admonition warning">
 <p class="admonition-title">Breaking: <code>compute_val_loss</code> now defaults to <code>\"auto\"</code></p>
 <p><code>TrainConfig.compute_val_loss</code> defaults to <code>"auto"</code> (was <code>True</code>). In <code>"auto"</code> mode, validation loss is computed only when something actually consumes it — a <code>ReduceLROnPlateau</code> scheduler monitoring <code>val/loss</code>, or a callback (e.g. <code>ModelCheckpoint(monitor="val/loss")</code>, early stopping) that requires it — and is skipped otherwise. For a default run with no such consumer, <code>val/loss</code> no longer appears in <code>metrics.csv</code>, TensorBoard, or W&amp;B. Set it explicitly to restore the old unconditional behavior:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-26-1"><a id="__codelineno-26-1" name="__codelineno-26-1" href="#__codelineno-26-1"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span><span class="n">compute_val_loss</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-26-1"><a id="__codelineno-26-1" name="__codelineno-26-1" href="#__codelineno-26-1"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"dataset"</span><span class="p">,</span> <span class="n">compute_val_loss</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </span></code></pre></div>
 </div>
 <div class="admonition warning">
@@ -5345,17 +5427,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li>through the EMA weights when <code>use_ema=True</code> (the default),</li>
 <li>through the base weights otherwise.</li>
 </ul>
-<p><code>val/mAP_50_95</code>, <code>val/mAP_50</code>, <code>val/mAP_75</code>, <code>val/mAR</code>, and per-class <code>val/AP/&lt;class&gt;</code> therefore report the EMA model on a default run — they used to report the base model — while the matching <code>val/ema_*</code> namespace remains available.</p>
+<p><code>val/mAP_50_95</code>, <code>val/mAP_50</code>, <code>val/mAP_75</code>, <code>val/mAR</code>, and per-class <code>val/AP/&lt;class&gt;</code> (logged only with <code>log_per_class_metrics=True</code>) therefore report the EMA model on a default run — they used to report the base model — while the matching <code>val/ema_*</code> namespace remains available.</p>
 <p>Previously, the regular checkpoint won when its score matched or exceeded the EMA score. On a default run only EMA is now scored, so <code>checkpoint_best_total.pth</code> comes from the EMA checkpoint and no <code>checkpoint_best_regular.pth</code> is written.</p>
 <p><code>val/F1</code> and <code>val/loss</code> (when computed) follow the same single forward, so they now describe the EMA model too — consistent with the mAP under the primary key, but a change of meaning if you monitor <code>val/loss</code> with a <code>ReduceLROnPlateau</code> scheduler, <code>ModelCheckpoint</code>, or early stopping.</p>
 <p>Restore the previous two-forward behavior, both metric namespaces and both checkpoint tracks:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-27-1"><a id="__codelineno-27-1" name="__codelineno-27-1" href="#__codelineno-27-1"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span><span class="n">eval_base_model</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-27-1"><a id="__codelineno-27-1" name="__codelineno-27-1" href="#__codelineno-27-1"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"dataset"</span><span class="p">,</span> <span class="n">eval_base_model</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </span></code></pre></div>
 </div>
 <div class="admonition warning">
 <p class="admonition-title">Breaking: <code>grad_accum_steps</code> now defaults to <code>1</code></p>
 <p><code>TrainConfig.grad_accum_steps</code> defaults to <code>1</code> (was <code>4</code>), which changes the default effective batch size from 16 to 4 at the default <code>batch_size=4</code>. This is a training-semantics change, not just a throughput change — the optimization trajectory (and possibly convergence/final mAP) can differ from a run using the old default. <code>batch_size="auto"</code> runs are unaffected, since the auto-batch probe overwrites <code>grad_accum_steps</code> with its own recommendation. Restore the previous default:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-28-1"><a id="__codelineno-28-1" name="__codelineno-28-1" href="#__codelineno-28-1"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span><span class="n">grad_accum_steps</span><span class="o">=</span><span class="mi">4</span><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-28-1"><a id="__codelineno-28-1" name="__codelineno-28-1" href="#__codelineno-28-1"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"dataset"</span><span class="p">,</span> <span class="n">grad_accum_steps</span><span class="o">=</span><span class="mi">4</span><span class="p">)</span>
 </span></code></pre></div>
 </div>
 <div class="admonition warning">
@@ -5368,7 +5450,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><code>build_roboflow_from_coco</code>, <code>build_roboflow_from_yolo</code>, and <code>build_o365_raw</code> now raise instead of silently substituting a default when the config namespace passed to them is missing <code>square_resize_div_64</code>, <code>segmentation_head</code>, <code>multi_scale</code>, <code>expanded_scales</code>, <code>do_random_resize_via_padding</code>, <code>patch_size</code>, or <code>num_windows</code> (<code>build_o365_raw</code> doesn't take <code>segmentation_head</code> — detection-only).</p>
 <p>Calling these with a complete <code>TrainConfig</code>/<code>ModelConfig</code> (the normal <code>.train()</code>/<code>RFDETRDataModule</code> path) is unaffected — this only affects callers who assemble a partial config namespace by hand and pass it to these builders directly. Supply every field on that namespace to fix it:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-29-1"><a id="__codelineno-29-1" name="__codelineno-29-1" href="#__codelineno-29-1"></a><span class="c1"># Before — missing fields silently fell back to (sometimes wrong) defaults</span>
-</span><span id="__span-29-2"><a id="__codelineno-29-2" name="__codelineno-29-2" href="#__codelineno-29-2"></a><span class="n">build_roboflow_from_coco</span><span class="p">(</span><span class="n">args</span><span class="o">=</span><span class="n">partial_namespace</span><span class="p">)</span>
+</span><span id="__span-29-2"><a id="__codelineno-29-2" name="__codelineno-29-2" href="#__codelineno-29-2"></a><span class="n">build_roboflow_from_coco</span><span class="p">(</span><span class="s2">"train"</span><span class="p">,</span> <span class="n">partial_namespace</span><span class="p">,</span> <span class="n">model_config</span><span class="o">.</span><span class="n">resolution</span><span class="p">)</span>
 </span><span id="__span-29-3"><a id="__codelineno-29-3" name="__codelineno-29-3" href="#__codelineno-29-3"></a>
 </span><span id="__span-29-4"><a id="__codelineno-29-4" name="__codelineno-29-4" href="#__codelineno-29-4"></a><span class="c1"># After — supply every pipeline option the builder needs, matching your</span>
 </span><span id="__span-29-5"><a id="__codelineno-29-5" name="__codelineno-29-5" href="#__codelineno-29-5"></a><span class="c1"># model variant's ModelConfig (patch_size varies by variant — 12, 14, or</span>
@@ -5380,7 +5462,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-29-11"><a id="__codelineno-29-11" name="__codelineno-29-11" href="#__codelineno-29-11"></a><span class="n">partial_namespace</span><span class="o">.</span><span class="n">do_random_resize_via_padding</span> <span class="o">=</span> <span class="kc">False</span>
 </span><span id="__span-29-12"><a id="__codelineno-29-12" name="__codelineno-29-12" href="#__codelineno-29-12"></a><span class="n">partial_namespace</span><span class="o">.</span><span class="n">patch_size</span> <span class="o">=</span> <span class="n">model_config</span><span class="o">.</span><span class="n">patch_size</span>
 </span><span id="__span-29-13"><a id="__codelineno-29-13" name="__codelineno-29-13" href="#__codelineno-29-13"></a><span class="n">partial_namespace</span><span class="o">.</span><span class="n">num_windows</span> <span class="o">=</span> <span class="n">model_config</span><span class="o">.</span><span class="n">num_windows</span>
-</span><span id="__span-29-14"><a id="__codelineno-29-14" name="__codelineno-29-14" href="#__codelineno-29-14"></a><span class="n">build_roboflow_from_coco</span><span class="p">(</span><span class="n">args</span><span class="o">=</span><span class="n">partial_namespace</span><span class="p">)</span>
+</span><span id="__span-29-14"><a id="__codelineno-29-14" name="__codelineno-29-14" href="#__codelineno-29-14"></a><span class="n">build_roboflow_from_coco</span><span class="p">(</span><span class="s2">"train"</span><span class="p">,</span> <span class="n">partial_namespace</span><span class="p">,</span> <span class="n">model_config</span><span class="o">.</span><span class="n">resolution</span><span class="p">)</span>
 </span></code></pre></div>
 </div>
 <h3 id="deprecated-in-v110-removed-in-v113">Deprecated in v1.10 → Removed in v1.13<a class="headerlink" href="#deprecated-in-v110-removed-in-v113" title="Permanent link">&para;</a></h3>
@@ -5460,7 +5542,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-32-2"><a id="__codelineno-32-2" name="__codelineno-32-2" href="#__codelineno-32-2"></a>
 </span><span id="__span-32-3"><a id="__codelineno-32-3" name="__codelineno-32-3" href="#__codelineno-32-3"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"dataset"</span><span class="p">,</span> <span class="n">aug_config</span><span class="o">=</span><span class="n">AUG_CONFIG</span><span class="p">)</span>
 </span></code></pre></div>
-<p>Installing <code>rfdetr[augment]</code> alone is <strong>not</strong> sufficient to pin this behaviour — with Albumentations installed, <code>augmentation_backend="auto"</code>/<code>"cpu"</code> (the default) auto-selects Albumentations for you, but identical code on a machine without <code>[augment]</code> installed silently falls back to torchvision instead. To pin the default torchvision training pipeline regardless of what is installed, leave <code>aug_config</code> unset or empty and use the following setting. A non-empty CPU <code>aug_config</code> still uses Albumentations and requires <code>rfdetr[augment]</code>.</p>
+<p>Installing <code>rfdetr[augment]</code> alone is <strong>not</strong> sufficient to pin this behaviour, because the backend is picked from what the machine has. <code>augmentation_backend="cpu"</code> (the default) picks Albumentations when it is installed, else Kornia when CUDA and Kornia are both available (v1.9 did not check for CUDA here), else torchvision. <code>"auto"</code> picks Kornia first when CUDA and Kornia are available, then follows the same order. Identical code can therefore run a different training pipeline on another machine. To pin the default torchvision training pipeline regardless of what is installed, leave <code>aug_config</code> unset and use the following setting. <code>aug_config={}</code> also stays on torchvision, but turns off the default horizontal flip. A non-empty CPU <code>aug_config</code> still uses Albumentations and requires <code>rfdetr[augment]</code>.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-33-1"><a id="__codelineno-33-1" name="__codelineno-33-1" href="#__codelineno-33-1"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"dataset"</span><span class="p">,</span> <span class="n">augmentation_backend</span><span class="o">=</span><span class="s2">"torchvision"</span><span class="p">)</span>
 </span></code></pre></div>
 <p>No setting restores Albumentations for validation/test/predict/export — that path is torchvision-only by design, not a configurable default.</p>
@@ -5572,10 +5654,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li>An explicit scheduler: the fields are inert and warn.</li>
 </ul>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-37-1"><a id="__codelineno-37-1" name="__codelineno-37-1" href="#__codelineno-37-1"></a><span class="c1"># Before (deprecated)</span>
-</span><span id="__span-37-2"><a id="__codelineno-37-2" name="__codelineno-37-2" href="#__codelineno-37-2"></a><span class="n">TrainConfig</span><span class="p">(</span><span class="n">lr_scheduler</span><span class="o">=</span><span class="s2">"step"</span><span class="p">,</span> <span class="n">lr_drop</span><span class="o">=</span><span class="mi">80</span><span class="p">,</span> <span class="n">lr_min_factor</span><span class="o">=</span><span class="mf">0.1</span><span class="p">)</span>
+</span><span id="__span-37-2"><a id="__codelineno-37-2" name="__codelineno-37-2" href="#__codelineno-37-2"></a><span class="n">TrainConfig</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"dataset"</span><span class="p">,</span> <span class="n">lr_scheduler</span><span class="o">=</span><span class="s2">"step"</span><span class="p">,</span> <span class="n">lr_drop</span><span class="o">=</span><span class="mi">80</span><span class="p">,</span> <span class="n">lr_min_factor</span><span class="o">=</span><span class="mf">0.1</span><span class="p">)</span>
 </span><span id="__span-37-3"><a id="__codelineno-37-3" name="__codelineno-37-3" href="#__codelineno-37-3"></a>
 </span><span id="__span-37-4"><a id="__codelineno-37-4" name="__codelineno-37-4" href="#__codelineno-37-4"></a><span class="c1"># After</span>
-</span><span id="__span-37-5"><a id="__codelineno-37-5" name="__codelineno-37-5" href="#__codelineno-37-5"></a><span class="n">TrainConfig</span><span class="p">(</span><span class="n">lr_scheduler</span><span class="o">=</span><span class="s2">"step"</span><span class="p">,</span> <span class="n">lr_scheduler_kwargs</span><span class="o">=</span><span class="p">{</span><span class="s2">"lr_drop"</span><span class="p">:</span> <span class="mi">80</span><span class="p">,</span> <span class="s2">"min_factor"</span><span class="p">:</span> <span class="mf">0.1</span><span class="p">})</span>
+</span><span id="__span-37-5"><a id="__codelineno-37-5" name="__codelineno-37-5" href="#__codelineno-37-5"></a><span class="n">TrainConfig</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"dataset"</span><span class="p">,</span> <span class="n">lr_scheduler</span><span class="o">=</span><span class="s2">"step"</span><span class="p">,</span> <span class="n">lr_scheduler_kwargs</span><span class="o">=</span><span class="p">{</span><span class="s2">"lr_drop"</span><span class="p">:</span> <span class="mi">80</span><span class="p">,</span> <span class="s2">"min_factor"</span><span class="p">:</span> <span class="mf">0.1</span><span class="p">})</span>
 </span></code></pre></div>
 </div>
 <hr />
@@ -5713,11 +5795,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tbody>
 </table>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-46-1"><a id="__codelineno-46-1" name="__codelineno-46-1" href="#__codelineno-46-1"></a><span class="c1"># Before (deprecated)</span>
-</span><span id="__span-46-2"><a id="__codelineno-46-2" name="__codelineno-46-2" href="#__codelineno-46-2"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span><span class="n">group_detr</span><span class="o">=</span><span class="mi">13</span><span class="p">,</span> <span class="n">cls_loss_coef</span><span class="o">=</span><span class="mf">2.0</span><span class="p">)</span>
+</span><span id="__span-46-2"><a id="__codelineno-46-2" name="__codelineno-46-2" href="#__codelineno-46-2"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"dataset"</span><span class="p">,</span> <span class="n">group_detr</span><span class="o">=</span><span class="mi">13</span><span class="p">,</span> <span class="n">cls_loss_coef</span><span class="o">=</span><span class="mf">2.0</span><span class="p">)</span>
 </span><span id="__span-46-3"><a id="__codelineno-46-3" name="__codelineno-46-3" href="#__codelineno-46-3"></a>
 </span><span id="__span-46-4"><a id="__codelineno-46-4" name="__codelineno-46-4" href="#__codelineno-46-4"></a><span class="c1"># After</span>
-</span><span id="__span-46-5"><a id="__codelineno-46-5" name="__codelineno-46-5" href="#__codelineno-46-5"></a><span class="n">model_config</span> <span class="o">=</span> <span class="n">ModelConfig</span><span class="p">(</span><span class="n">group_detr</span><span class="o">=</span><span class="mi">13</span><span class="p">)</span>
-</span><span id="__span-46-6"><a id="__codelineno-46-6" name="__codelineno-46-6" href="#__codelineno-46-6"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span><span class="n">cls_loss_coef</span><span class="o">=</span><span class="mf">2.0</span><span class="p">)</span>
+</span><span id="__span-46-5"><a id="__codelineno-46-5" name="__codelineno-46-5" href="#__codelineno-46-5"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRSmallConfig</span>
+</span><span id="__span-46-6"><a id="__codelineno-46-6" name="__codelineno-46-6" href="#__codelineno-46-6"></a>
+</span><span id="__span-46-7"><a id="__codelineno-46-7" name="__codelineno-46-7" href="#__codelineno-46-7"></a><span class="n">model_config</span> <span class="o">=</span> <span class="n">RFDETRSmallConfig</span><span class="p">(</span><span class="n">group_detr</span><span class="o">=</span><span class="mi">13</span><span class="p">)</span>
+</span><span id="__span-46-8"><a id="__codelineno-46-8" name="__codelineno-46-8" href="#__codelineno-46-8"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"dataset"</span><span class="p">,</span> <span class="n">cls_loss_coef</span><span class="o">=</span><span class="mf">2.0</span><span class="p">)</span>
 </span></code></pre></div>
 </div>
 <h3 id="deprecated-in-v17-remove-in-v20">Deprecated in v1.7 → Remove in v2.0<a class="headerlink" href="#deprecated-in-v17-remove-in-v20" title="Permanent link">&para;</a></h3>
@@ -5939,7 +6023,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 23, 2026 10:01:17 UTC">2026-12-23 10:01:17</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 24, 2026 12:46:17 UTC">2026-12-24 12:46:17</span>
   </span>
 
     
