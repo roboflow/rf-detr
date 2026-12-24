@@ -27,7 +27,6 @@ import contextlib
 import hashlib
 import json
 import os
-import re
 import stat
 import sys
 from pathlib import Path
@@ -56,9 +55,9 @@ METADATA_SCHEMA_VERSION: Final[int] = 1
 _IO_DTYPE: Final[str] = "float32"
 
 #: Largest file :func:`_read_json_object` loads into memory. A description is a few kilobytes unless its ``notes`` are
-#: long; a bigger file with the same name is judged by how it begins (:data:`_DESCRIPTION_START`) and ends
-#: (:data:`_DESCRIPTION_END`).
-_MAX_DESCRIPTION_BYTES: Final[int] = 1 << 20
+#: long, and this leaves room for megabytes of them. A bigger file is not taken for a description, so it is kept:
+#: judging it by a part of it could overwrite a file of the user's own.
+_MAX_DESCRIPTION_BYTES: Final[int] = 16 << 20
 
 #: Key of the marker every description :func:`build_engine_metadata` produces carries, and its one value. A file is
 #: one this exporter wrote, and may be replaced, only when it holds exactly this pair: plain keys such as
@@ -66,16 +65,6 @@ _MAX_DESCRIPTION_BYTES: Final[int] = 1 << 20
 #: Descriptions written by rfdetr 1.12 and 1.13 have no marker, so they are not replaced either.
 _PRODUCER_KEY: Final[str] = "producer"
 _PRODUCER: Final[str] = "rfdetr-tensorrt-export"
-
-#: How a description with the marker begins: :func:`build_engine_metadata` puts ``schema_version`` and the marker first,
-#: and :func:`write_engine_metadata` keeps that order.
-_DESCRIPTION_START: Final[re.Pattern[bytes]] = re.compile(
-    rf'\{{\s*"schema_version":\s*\d+,\s*"{_PRODUCER_KEY}":\s*"{_PRODUCER}"'.encode()
-)
-
-#: How a description ends. :func:`write_engine_metadata` indents everything inside the document, and a JSON string holds
-#: no raw line break, so a brace at the start of a line closes the document and a truncated file never ends like this.
-_DESCRIPTION_END: Final[bytes] = b"\n}\n"
 
 #: The keys of a description written by rfdetr 1.12 or 1.13, which has no marker. Other tools version their JSON too, so
 #: a file without the marker counts as a description only with exactly these keys.
@@ -115,18 +104,15 @@ def _read_json_object(path: str | os.PathLike[str]) -> dict[str, Any] | None:
     """Read *path* as a JSON object, answering ``None`` rather than raising whatever sits there.
 
     The checks that call this run on an export, one of them after a build that can take minutes, so nothing at *path*
-    may crash or block them: only a regular file is opened, which keeps a named pipe from blocking the read, and at most
-    about 1 MiB of it is loaded. An export writes ``notes`` of any size and must recognize the result, so a larger file
-    that begins and ends as the export writes a description counts as one, without reading what lies between.
+    may crash or block them: only a regular file of at most 16 MiB is opened, which also keeps a named pipe from
+    blocking the read.
 
     Args:
         path: The file to read.
 
     Returns:
-        The parsed object, only its ``schema_version`` and ``producer`` for a description over 1 MiB, or ``None`` for a
-        file that cannot be read, is not a regular file, is larger than 1 MiB without beginning and ending like a
-        description with the marker, is not UTF-8 JSON, holds JSON nested too deeply to parse, or holds JSON that is
-        not an object.
+        The parsed object, or ``None`` for a file that cannot be read, is not a regular file, is larger than 16 MiB, is
+        not UTF-8 JSON, holds JSON nested too deeply to parse, or holds JSON that is not an object.
 
     Examples:
         >>> import tempfile
@@ -138,16 +124,14 @@ def _read_json_object(path: str | os.PathLike[str]) -> dict[str, Any] | None:
         ({'schema_version': 1}, None, None)
     """
     try:
-        if not stat.S_ISREG(os.stat(path).st_mode):
+        status = os.stat(path)
+        if not stat.S_ISREG(status.st_mode) or status.st_size > _MAX_DESCRIPTION_BYTES:
             return None
         with open(path, "rb") as stream:
+            # Bounded again: the file may have grown since the ``stat``.
             content = stream.read(_MAX_DESCRIPTION_BYTES + 1)
-            if len(content) > _MAX_DESCRIPTION_BYTES:
-                start = _DESCRIPTION_START.match(content)
-                stream.seek(-len(_DESCRIPTION_END), os.SEEK_END)
-                if start is None or stream.read(len(_DESCRIPTION_END)) != _DESCRIPTION_END:
-                    return None
-                content = start.group() + _DESCRIPTION_END
+        if len(content) > _MAX_DESCRIPTION_BYTES:
+            return None
         document = json.loads(content.decode("utf-8"))
     # ``UnicodeDecodeError`` is a ``ValueError``; ``RecursionError`` is what ``json`` raises on deeply nested arrays.
     except (OSError, ValueError, RecursionError):
@@ -193,8 +177,8 @@ def is_rfdetr_description(path: str | os.PathLike[str]) -> bool:
     Stricter than :func:`is_engine_description`, which only has to keep a warning from naming a file that is not a
     description: here the answer decides whether a file is overwritten, and ``.json`` is a generic extension, so no set
     of plain keys proves ownership. A file passes only when it holds a JSON object whose ``"producer"`` is
-    ``"rfdetr-tensorrt-export"``, the marker every description this exporter writes carries; one over 1 MiB must also
-    begin and end as the export wrote it. A description written by rfdetr 1.12 or 1.13 has no marker and does not pass.
+    ``"rfdetr-tensorrt-export"``, the marker every description this exporter writes carries. A description written by
+    rfdetr 1.12 or 1.13 has no marker and does not pass, and neither does one over 16 MiB, which is not read.
 
     Args:
         path: The file to look at.
@@ -440,8 +424,8 @@ def write_engine_metadata(
             stream.write(text + "\n")
         if not replace_foreign and os.path.lexists(target) and not is_rfdetr_description(target):
             raise FileExistsError(
-                f'{target} appeared without the "producer": "rfdetr-tensorrt-export" marker while the engine was '
-                "built, so it is kept and was not replaced with the engine's description."
+                f'{target} appeared without the "producer": "rfdetr-tensorrt-export" marker, or larger than 16 MiB, '
+                "while the engine was built, so it is kept and was not replaced with the engine's description."
             )
         os.replace(temporary, target)
     # ``BaseException``, not ``Exception``: an interrupt in the middle of the write must not leave the temporary file.

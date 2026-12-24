@@ -646,8 +646,9 @@ class _ExportMixin:
         # Move the live model to CPU before deepcopying and keep it there during export. ``nn.Module.to(...)`` mutates
         # in place, so this frees GPU memory for the local export copy, ONNX tracing, TFLite conversion, and any
         # calibration tensors. The ``finally`` block restores the live model even if the copy, export or conversion
-        # raises. The copy runs on, and the live model returns to, the configured device, or the CPU when that is a CUDA
-        # device this host does not have; ``prepare_export_graph`` gets the configured one, so it reports the fallback.
+        # raises, or leaves it on the CPU with a warning when the device has no room for it. The copy runs on, and the
+        # live model returns to, the configured device, or the CPU when that is a CUDA device this host does not have;
+        # ``prepare_export_graph`` gets the configured one, so it reports the fallback.
         # Both moves go through ``_locked_move``: they rewrite the parameters a concurrent first ``predict()`` may be
         # moving to the accelerator at the same time. The span between them is not locked — a ``predict()`` arriving
         # mid-export can move the weights back onto the accelerator, costing this staging its freed memory.
@@ -706,4 +707,15 @@ class _ExportMixin:
                 model.to("cpu")
             raise
         finally:
-            self.model.model = _locked_move(self.model.model, run_device)
+            try:
+                self.model.model = _locked_move(self.model.model, run_device)
+            except RuntimeError:
+                # Out of memory: another process took it, or the traceback of a failed export still holds tensors.
+                # Raising here would replace that export's error, or lose the path of a finished artifact. On the CPU,
+                # where a new model starts too, the weights are whole and the next ``predict()`` moves them.
+                self.model.model = _locked_move(self.model.model, "cpu")
+                logger.warning(
+                    "Could not move the model back to %s after the export; the next predict() moves it from the CPU.",
+                    run_device,
+                    exc_info=True,
+                )

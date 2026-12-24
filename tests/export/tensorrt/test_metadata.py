@@ -490,12 +490,11 @@ class TestIsEngineDescription:
 
         assert is_engine_description(path) is False
 
-    @pytest.mark.parametrize(("size", "expected"), [(1 << 20, True), ((1 << 20) + 1, False)])
-    def test_a_file_is_read_only_up_to_one_mebibyte(self, tmp_path: Path, size: int, expected: bool) -> None:
-        """A larger file that does not begin with the marker is not loaded just to learn it is not a description.
+    @pytest.mark.parametrize(("size", "expected"), [(16 << 20, True), ((16 << 20) + 1, False)])
+    def test_file_is_read_only_up_to_sixteen_mebibytes(self, tmp_path: Path, size: int, expected: bool) -> None:
+        """A description is a few kilobytes unless its ``notes`` are long; a larger file is not loaded to be judged.
 
-        The pair pins the boundary: a description without the marker of exactly 1 MiB is still recognized, one byte more
-        is not read.
+        The pair pins the boundary: a description of exactly 16 MiB is still recognized, one byte more is not read.
         """
         path = tmp_path / "model.json"
         path.write_bytes(_padded_description(size))
@@ -530,7 +529,7 @@ class TestIsRfdetrDescription:
         assert is_rfdetr_description(write_engine_metadata(engine, _metadata())) is True
 
     def test_large_description_this_exporter_wrote_is_recognized(self, tmp_path: Path) -> None:
-        """``notes`` of any size are written, so a description larger than 1 MiB is still known as the export's own."""
+        """A description with 2 MiB of ``notes`` is still known as the export's own."""
         engine = tmp_path / "model.trt"
         engine.write_bytes(b"engine")
         path = write_engine_metadata(engine, _metadata(TensorRTConfig(notes="x" * (2 << 20))))
@@ -542,15 +541,22 @@ class TestIsRfdetrDescription:
         [
             pytest.param('{"labels": "' + "x" * (2 << 20) + '"}', id="no marker"),
             pytest.param(
-                '{"notes": "' + "x" * (2 << 20) + '", "producer": "rfdetr-tensorrt-export"}', id="marker last"
+                '{"schema_version": 1, "producer": "rfdetr-tensorrt-export", ' + " " * (2 << 20), id="cut off"
             ),
             pytest.param(
-                '{"schema_version": 1, "producer": "rfdetr-tensorrt-export", ' + " " * (2 << 20), id="cut off"
+                '{"schema_version": 1, "producer": "rfdetr-tensorrt-export",\n' + "x" * (2 << 20) + "\n}\n",
+                id="damaged between marker and end",
+            ),
+            pytest.param(
+                '{"schema_version": 1, "producer": "rfdetr-tensorrt-export",\n  "notes": "'
+                + "x" * (2 << 20)
+                + '",\n  "producer": "other-tool"\n}\n',
+                id="marker overridden later",
             ),
         ],
     )
     def test_large_file_that_does_not_read_as_description_is_not_ours(self, tmp_path: Path, content: str) -> None:
-        """A file over 1 MiB passes only when it begins and ends as the export writes it."""
+        """A large file is held to the rule of a small one: complete JSON whose ``producer`` is the marker."""
         path = tmp_path / "model.json"
         path.write_text(content)
 
@@ -564,34 +570,23 @@ class TestIsRfdetrDescription:
         tracemalloc.stop()
 
     @pytest.mark.usefixtures("_traced_memory")
-    @pytest.mark.parametrize(
-        ("missing_bytes", "expected"),
-        [
-            pytest.param(0, True, id="complete"),
-            pytest.param(2, False, id="last brace cut off"),
-            pytest.param(16 << 20, False, id="cut off halfway"),
-        ],
-    )
-    def test_large_description_is_judged_in_bounded_memory(
-        self, tmp_path: Path, missing_bytes: int, expected: bool
-    ) -> None:
-        """A 32 MiB description, whole or truncated, is judged without being loaded.
+    def test_description_too_large_to_check_is_kept_without_loading_it(self, tmp_path: Path) -> None:
+        """A 32 MiB description is not loaded, and since its body is not checked it is not known as the export's own.
 
         The check runs after every build that writes no description, so a file of many gigabytes there must not exhaust
-        the memory of an export that does not even use it.
+        the memory of an export that does not even use it. Refusing to replace the file is the safe answer.
         """
         engine = tmp_path / "model.trt"
         engine.write_bytes(b"engine")
         path = write_engine_metadata(engine, _metadata(TensorRTConfig(notes="x" * (32 << 20))))
-        os.truncate(path, path.stat().st_size - missing_bytes)
         tracemalloc.reset_peak()
         before, _ = tracemalloc.get_traced_memory()
 
         recognized = is_rfdetr_description(path)
 
         _, peak = tracemalloc.get_traced_memory()
-        assert recognized is expected
-        assert peak - before < 4 << 20
+        assert recognized is False
+        assert peak - before < 1 << 20
 
     @pytest.mark.parametrize(
         "content",

@@ -467,11 +467,33 @@ class TestInt8Host:
         assert (images / name).read_bytes() == b"pixels"
         assert sorted(path.name for path in images.iterdir()) == ["image.jpg", "second.PNG"]
 
-    def test_timing_cache_beside_calibration_images_is_accepted(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(
+        "check",
+        [
+            pytest.param(TensorRTExporter.check_environment, id="before the forward pass"),
+            pytest.param(TensorRTExporter._prepare_timing_cache, id="before the build"),
+        ],
+    )
+    def test_new_timing_cache_named_like_calibration_image_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, check: Callable[[TensorRTExporter], object]
+    ) -> None:
+        """A cache that does not exist yet is refused where the next calibration would read it as an image."""
+        monkeypatch.setattr(TensorRTExporter, "_require_int8_host", classmethod(lambda cls: None))
+        images = _calibration_dir(tmp_path)
+        exporter = TensorRTExporter(
+            TensorRTConfig(quantization="int8", calibration_data=images, timing_cache=images / "000.JPG")
+        )
+
+        with pytest.raises(ValueError, match="is the same file as calibration_data"):
+            check(exporter)
+
+        assert os.listdir(images) == ["image.jpg"]
+
+    @pytest.mark.parametrize("name", ["engine.cache", "._000.jpg", "nested/000.jpg"])
+    def test_timing_cache_beside_calibration_images_is_accepted(self, tmp_path: Path, name: str) -> None:
         """A file the calibration reader does not take for an image can hold the cache, inside its folder too."""
         images = _calibration_dir(tmp_path)
-        cache = images / "engine.cache"
-        cache.write_bytes(b"timings")
+        cache = images / name
         exporter = TensorRTExporter(TensorRTConfig(quantization="int8", calibration_data=images, timing_cache=cache))
 
         prepared = exporter._prepare_timing_cache()
@@ -899,11 +921,12 @@ class TestPlanInt8:
             quantize.plan_int8(model)
 
     @pytest.mark.parametrize("op", ["Shape", "Size"])
-    @pytest.mark.parametrize("tensor", ["c", "c1", "c2"])
-    def test_shape_reader_of_attention_output_leaves_plan_unchanged(self, tensor: str, op: str) -> None:
-        """An op that reads only the shape of an attention output is no second projection, so the plan stays whole.
+    @pytest.mark.parametrize("tensor", ["p", "c", "c1", "c2"])
+    def test_shape_reader_inside_attention_leaves_plan_unchanged(self, tensor: str, op: str) -> None:
+        """An op that reads only a tensor's shape is no second reader of its data, so the plan stays whole.
 
-        The tensor is the output of the context multiply, of its transpose or of the reshape that merges the heads.
+        The tensor is the attention probabilities, or the output of the context multiply, of its transpose or of the
+        reshape that merges the heads.
         """
         model = _attention_and_mlp(BACKBONE, sequence=8, head_size=16)
         expected = quantize.plan_int8(model)

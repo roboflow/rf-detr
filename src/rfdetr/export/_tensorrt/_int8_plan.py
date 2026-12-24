@@ -563,6 +563,8 @@ def _scores_matmul(softmax: Any, producers: Mapping[str, Any], initializers: Map
 def _context_matmul(softmax: Any, consumers: Mapping[str, list[Any]]) -> Any | None:
     """Return the ``MatMul`` that multiplies *softmax*'s probabilities by the values, through casts, or ``None``.
 
+    It must be the only reader of the probabilities besides the ops in :data:`_SHAPE_ONLY`, which read none of them.
+
     Examples:
         >>> from onnx import helper
         >>> nodes = [helper.make_node("Softmax", ["s"], ["p"], "softmax"),
@@ -572,14 +574,16 @@ def _context_matmul(softmax: Any, consumers: Mapping[str, list[Any]]) -> Any | N
         'context'
     """
     tensor = softmax.output[0]
-    while len(readers := consumers.get(tensor, [])) == 1:
+    while True:
+        readers = [reader for reader in consumers.get(tensor, []) if reader.op_type not in _SHAPE_ONLY]
+        if len(readers) != 1:
+            return None
         reader = readers[0]
         if reader.op_type == "MatMul" and reader.input[0] == tensor:
             return reader
         if reader.op_type not in _PROBABILITY_PASSTHROUGH:
             return None
         tensor = reader.output[0]
-    return None
 
 
 def _feeds_activation_matmul(softmax: Any, consumers: Mapping[str, list[Any]], initializers: Mapping[str, Any]) -> bool:
