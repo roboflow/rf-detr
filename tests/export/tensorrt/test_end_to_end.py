@@ -980,9 +980,9 @@ _MIN_MASK_IOU, _MAX_KEYPOINT_OFFSET = 0.8, 0.05
 _CONFIDENCE_THRESHOLD = {"masks": 0.5, "keypoints": 0.4}
 
 #: Largest score difference between an FP16 detection and its INT8 match, per extra output. The keypoint engine is
-#: calibrated on six crops of one photo here, so its low scores move from build to build: the person at 0.43 by -0.05 to
-#: +0.02 on an RTX 5070, and one of the four people by 0.128 on the CI Tesla T4. COCO val2017 is the accuracy check: that
-#: export loses 0.22 keypoint AP on a T4 (128 calibration images, TensorRT 11.4).
+#: calibrated on six crops of one photo here, so its low scores move from build to build: the person at 0.43 by -0.05
+#: to +0.02 on an RTX 5070, and one of the four people by 0.128 on the CI Tesla T4. COCO val2017 is the accuracy check:
+#: that export loses 0.22 keypoint AP on a T4 (128 calibration images, TensorRT 11.4).
 _SCORE_TOLERANCE = {"masks": 0.1, "keypoints": 0.2}
 
 
