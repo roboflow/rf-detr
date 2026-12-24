@@ -8,6 +8,7 @@
 from collections.abc import Generator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
@@ -515,11 +516,14 @@ class TestPredictSources:
     @_requires_opencv
     @pytest.mark.parametrize("option", ["batch", "vid_stride"])
     @pytest.mark.parametrize("value", [0, -1, True, 1.5])
+    @patch("cv2.VideoCapture")
     def test_invalid_source_options_fail_before_capture(
-        self, option: str, value: object, mocker: MockerFixture
+        self,
+        open_capture: MagicMock,
+        option: str,
+        value: object,
     ) -> None:
         """Invalid batching and stride options fail without opening a device."""
-        open_capture = mocker.patch("cv2.VideoCapture")
         with pytest.raises(ValueError, match=f"{option} must be a positive integer"):
             RFDETRInference(_DummyRFDETR()).predict(0, stream=True, **cast(Any, {option: value}))
         open_capture.assert_not_called()
@@ -596,9 +600,14 @@ class TestPredictSources:
             pytest.param(np.uint64(2**32), "no greater than 2147483647", id="numpy-above-int32"),
         ],
     )
-    def test_invalid_camera_index_does_not_open_capture(self, source: int, message: str, mocker: MockerFixture) -> None:
+    @patch("cv2.VideoCapture")
+    def test_invalid_camera_index_does_not_open_capture(
+        self,
+        open_capture: MagicMock,
+        source: int,
+        message: str,
+    ) -> None:
         """Boolean, negative, and out-of-range indexes cannot select a camera."""
-        open_capture = mocker.patch("cv2.VideoCapture")
         with pytest.raises(ValueError, match=message):
             next(RFDETRInference(_DummyRFDETR()).predict(source, stream=True))
         open_capture.assert_not_called()
@@ -632,9 +641,13 @@ class TestPredictSources:
 
     @_requires_opencv
     @pytest.mark.parametrize("source", ["2147483648", pytest.param("9" * 30, id="thirty-digits")])
-    def test_out_of_range_camera_string_raises_before_capture(self, source: str, mocker: MockerFixture) -> None:
+    @patch("cv2.VideoCapture")
+    def test_out_of_range_camera_string_raises_before_capture(
+        self,
+        open_capture: MagicMock,
+        source: str,
+    ) -> None:
         """A digit string beyond the 32-bit index range raises instead of opening a capture."""
-        open_capture = mocker.patch("cv2.VideoCapture")
         with pytest.raises(ValueError, match="no greater than 2147483647"):
             RFDETRInference(_DummyRFDETR()).predict(source)
         open_capture.assert_not_called()

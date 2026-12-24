@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F  # noqa: N812
-from pytest_mock import MockerFixture
 
 from rfdetr import RFDETR, RFDETRInference, RFDETRNano, TTAConfig
 from rfdetr.utilities.box_ops import box_cxcywh_to_xyxy
@@ -69,13 +69,9 @@ class TestNonSquareModel:
         assert embeddings.patch_grid_size == (20, 28)
         assert embeddings.position_embeddings.shape[1] == 20 * 28 + 1
 
-    def test_forward_uses_the_stored_position_embeddings(
-        self, non_square_model: RFDETRNano, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    @patch.object(F, "interpolate", lambda *args, **kwargs: pytest.fail("position embeddings were interpolated"))
+    def test_forward_uses_the_stored_position_embeddings(self, non_square_model: RFDETRNano) -> None:
         """A forward at the native shape adds the stored table: nothing is interpolated."""
-        monkeypatch.setattr(
-            F, "interpolate", lambda *args, **kwargs: pytest.fail("position embeddings were interpolated")
-        )
         embeddings = non_square_model.model.model.backbone[0].encoder.encoder.embeddings
         tokens = torch.zeros(1, 20 * 28 + 1, embeddings.position_embeddings.shape[-1])
 
@@ -386,11 +382,12 @@ class TestEvaluateNonSquare:
         ("resolution", "grid"),
         [pytest.param((448, 320), (28, 20), id="transposed"), pytest.param(384, (24, 24), id="square")],
     )
+    @patch("rfdetr.training.build_trainer")
     def test_evaluate_reads_the_source_grid_from_the_live_weights(
         self,
+        build_trainer: MagicMock,
         synthetic_shape_dataset_dir: Path,
         tmp_path: Path,
-        mocker: MockerFixture,
         resolution: int | tuple[int, int],
         grid: tuple[int, int],
     ) -> None:
@@ -399,7 +396,6 @@ class TestEvaluateNonSquare:
         The config then describes the new grid, not the one the live weights lie on. The transposed grid has the same
         token count, so a source grid read from the config would copy the table with the wrong layout.
         """
-        build_trainer = mocker.patch("rfdetr.training.build_trainer")
         build_trainer.return_value.test.return_value = []
         model = _build(_RESOLUTION)
         live_pe = model.model.model.state_dict()[_PE_KEY].clone()

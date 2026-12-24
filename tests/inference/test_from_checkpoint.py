@@ -187,10 +187,13 @@ class TestFromCheckpointDictArgs:
         pretrain_weights: str,
         patch_target: str,
     ) -> None:
-        """Dict-style args: correct subclass is called without AttributeError."""
-        _, mock_cls = _call_from_checkpoint(
-            _dict(pretrain_weights), tmp_path / "ckpt.pth", f"rfdetr.variants.{patch_target}"
-        )
+        """Dict-style args: correct subclass is called without AttributeError.
+
+        The checkpoint carries no ``model_name``, as old checkpoints do, so the class comes from ``pretrain_weights``.
+        """
+        ckpt = _dict(pretrain_weights)
+        assert "model_name" not in ckpt
+        _, mock_cls = _call_from_checkpoint(ckpt, tmp_path / "ckpt.pth", f"rfdetr.variants.{patch_target}")
 
         mock_cls.assert_called_once()
         call_kwargs = mock_cls.call_args.kwargs
@@ -313,8 +316,17 @@ class TestFromCheckpointEdgeCases:
         call_kwargs = mock_cls.call_args.kwargs
         assert call_kwargs.get("resolution") == 640
 
-    def test_trust_checkpoint_true_forwarded_to_constructor(self, tmp_path: Path) -> None:
-        """trust_checkpoint=True reaches the model constructor, not just the metadata read.
+    @pytest.mark.parametrize(
+        ("kwargs", "expected"),
+        [
+            pytest.param({"trust_checkpoint": True}, True, id="forwarded"),
+            pytest.param({}, False, id="default-false"),
+        ],
+    )
+    def test_trust_checkpoint_reaches_constructor(
+        self, tmp_path: Path, kwargs: dict[str, bool], expected: bool
+    ) -> None:
+        """trust_checkpoint reaches the model constructor, not just the metadata read, and defaults to False.
 
         Regression coverage: the constructor reloads the same checkpoint file via
         ``load_pretrain_weights`` — without forwarding ``trust_checkpoint`` into
@@ -325,20 +337,10 @@ class TestFromCheckpointEdgeCases:
             _ns("rf-detr-small.pth"),
             tmp_path / "ckpt.pth",
             "rfdetr.variants.RFDETRSmall",
-            trust_checkpoint=True,
+            **kwargs,
         )
         call_kwargs = mock_cls.call_args.kwargs
-        assert call_kwargs["trust_checkpoint"] is True
-
-    def test_trust_checkpoint_defaults_to_false_in_constructor(self, tmp_path: Path) -> None:
-        """trust_checkpoint defaults to False in the forwarded constructor kwargs."""
-        _, mock_cls = _call_from_checkpoint(
-            _ns("rf-detr-small.pth"),
-            tmp_path / "ckpt.pth",
-            "rfdetr.variants.RFDETRSmall",
-        )
-        call_kwargs = mock_cls.call_args.kwargs
-        assert call_kwargs["trust_checkpoint"] is False
+        assert call_kwargs["trust_checkpoint"] is expected
 
     def test_characterization_pretrain_weights_in_kwargs_is_overridden(self, tmp_path: Path) -> None:
         """pretrain_weights passed in **kwargs is silently overridden by the checkpoint path."""
@@ -511,13 +513,6 @@ class TestFromCheckpointModelName:
             "model_name": "RFDETRLarge",
         }
         _, mock_cls = _call_from_checkpoint(ckpt, tmp_path / "ckpt.pth", "rfdetr.variants.RFDETRLarge")
-        mock_cls.assert_called_once()
-
-    def test_falls_back_to_pretrain_weights_without_model_name(self, tmp_path: Path) -> None:
-        """Old checkpoints without model_name still work via pretrain_weights parsing."""
-        ckpt = _dict("rf-detr-small.pth")
-        assert "model_name" not in ckpt
-        _, mock_cls = _call_from_checkpoint(ckpt, tmp_path / "ckpt.pth", "rfdetr.variants.RFDETRSmall")
         mock_cls.assert_called_once()
 
     @pytest.mark.parametrize(

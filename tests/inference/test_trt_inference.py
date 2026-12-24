@@ -13,7 +13,7 @@ from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
-from unittest.mock import Mock, call
+from unittest.mock import MagicMock, Mock, call, patch
 
 import numpy as np
 import pytest
@@ -95,18 +95,18 @@ class TestTRTInference:
 
         mock_cuda_sync.assert_called_once_with(torch.device("cuda", 1))
 
-    def test_time_profiler_synchronizes_its_own_device(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    @patch("torch.cuda.synchronize")
+    @patch("torch.cuda.is_available", return_value=True)
+    def test_time_profiler_synchronizes_its_own_device(
+        self, _mock_is_available: MagicMock, mock_cuda_sync: MagicMock
+    ) -> None:
         """The profiler waits on the device it times, so work queued there is not charged to the next measurement."""
-        monkeypatch.setattr("torch.cuda.is_available", Mock(return_value=True))
-        mock_cuda_sync = Mock()
-        monkeypatch.setattr("torch.cuda.synchronize", mock_cuda_sync)
-
         TimeProfiler(device="cuda:1").time()
 
         mock_cuda_sync.assert_called_once_with(torch.device("cuda", 1))
 
     def test_infer_transforms_accepts_none_target(self) -> None:
-        """Benchmark inference preprocessing should support image-only input."""
+        """Benchmark inference preprocessing supports image-only input, at 640x640 when no size is passed."""
         image = Image.new("RGB", (320, 240))
 
         image_tensor, target = infer_transforms()(image, None)
@@ -1702,12 +1702,13 @@ class TestTRTInferenceCudaGraphConstruction:
 
         assert runtime._graph_stream is not None
 
+    @patch.object(trt_inference, "cuda", None)
     def test_cuda_graph_does_not_need_pycuda(
-        self, fake_tensorrt: _FakeTensorRTModule, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self,
+        fake_tensorrt: _FakeTensorRTModule,
+        tmp_path: Path,
     ) -> None:
         """The graph runs on a torch stream, so the ``tensorrt-bench`` extra is not required for it."""
-        monkeypatch.setattr(trt_inference, "cuda", None)
-
         runtime = TRTInference(self._engine_file(fake_tensorrt, tmp_path), cuda_graph=True)
 
         assert (runtime._graph_stream is not None, runtime.stream) == (True, None)
@@ -1720,12 +1721,13 @@ class TestTRTInferenceCudaGraphConstruction:
 
         assert fake_cuda_graphs.stream_kwargs == [{"device": torch.device("cuda", 1)}]
 
+    @patch.object(trt_inference, "cuda", None)
     def test_async_mode_without_a_graph_still_needs_pycuda(
-        self, fake_tensorrt: _FakeTensorRTModule, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self,
+        fake_tensorrt: _FakeTensorRTModule,
+        tmp_path: Path,
     ) -> None:
         """Only the graph option lifts the pycuda requirement; the default async path keeps it."""
-        monkeypatch.setattr(trt_inference, "cuda", None)
-
         with pytest.raises(ImportError, match="pycuda"):
             TRTInference(self._engine_file(fake_tensorrt, tmp_path))
 
@@ -1886,11 +1888,11 @@ class TestTRTInferenceDevice:
             pytest.param(torch.device("cuda", 2), "cuda:2", id="torch.device"),
         ],
     )
+    @patch.object(torch.cuda, "current_device", lambda: 3)
     def test_the_engine_is_loaded_on_the_requested_device(
         self,
         fake_tensorrt: _FakeTensorRTModule,
         cuda_device_recorder: _DeviceRecorder,
-        monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
         device: str | torch.device,
         expected: str,
@@ -1900,7 +1902,6 @@ class TestTRTInferenceDevice:
         A bare ``"cuda"`` is pinned to the device current at construction (3 here), since that is where TensorRT puts
         the engine. The engine has no outputs, so no buffer is allocated on a CUDA device a CPU-only CI does not have.
         """
-        monkeypatch.setattr(torch.cuda, "current_device", lambda: 3)
         engine = _FakeEngine({"input": ("input", (1, 3, 8, 8))})
         active: dict[str, torch.device | None] = {}
 
@@ -2071,14 +2072,19 @@ class TestBenchmarkMain:
         assert infer_onnx.call_args.kwargs["repeats"] == 1
 
     @pytest.mark.parametrize("device", [0, 7])
+    @patch.object(benchmark, "infer_engine")
+    @patch.object(benchmark, "_load_tensorrt_session")
+    @patch.object(benchmark, "get_image_list", side_effect=lambda *_, **__: [])
     def test_trt_benchmark_uses_requested_cuda_device(
-        self, monkeypatch: pytest.MonkeyPatch, mocker, device: int
+        self,
+        _mock_get_image_list: MagicMock,
+        load_session: MagicMock,
+        infer_engine: MagicMock,
+        monkeypatch: pytest.MonkeyPatch,
+        device: int,
     ) -> None:
         """The TensorRT branch hands the requested device to the runtime, the input pipeline and the latency timer."""
-        mocker.patch.object(benchmark, "get_image_list", return_value=[])
-        load_session = mocker.patch.object(benchmark, "_load_tensorrt_session")
         monkeypatch.delattr(trt_inference, "TRTInference")
-        infer_engine = mocker.patch.object(benchmark, "infer_engine")
 
         benchmark.main("model.trt", device=device, disable_eval=True)
 
@@ -2089,15 +2095,20 @@ class TestBenchmarkMain:
         assert infer_engine.call_args.args[2].device == torch.device(f"cuda:{device}")
 
     @pytest.mark.parametrize("engine_path", ["model.trt", "model.engine"])
-    def test_trt_benchmark_forwards_the_host_code_opt_in(self, mocker, engine_path: str) -> None:
+    @patch.object(benchmark, "infer_engine")
+    @patch.object(benchmark, "_load_tensorrt_session")
+    @patch.object(benchmark, "get_image_list", side_effect=lambda *_, **__: [])
+    def test_trt_benchmark_forwards_the_host_code_opt_in(
+        self,
+        _mock_get_image_list: MagicMock,
+        load_session: MagicMock,
+        _mock_infer_engine: MagicMock,
+        engine_path: str,
+    ) -> None:
         """A version-compatible engine can be benchmarked once the caller opts in, as with ``TRTInference`` itself.
 
         Both engine suffixes the benchmark routes to TensorRT carry the opt-in.
         """
-        mocker.patch.object(benchmark, "get_image_list", return_value=[])
-        load_session = mocker.patch.object(benchmark, "_load_tensorrt_session")
-        mocker.patch.object(benchmark, "infer_engine")
-
         benchmark.main(engine_path, disable_eval=True, engine_host_code_allowed=True)
 
         assert load_session.call_args.kwargs["engine_host_code_allowed"] is True
@@ -2132,14 +2143,6 @@ class TestBenchmarkShapeParameterization:
         image_tensor, _ = infer_transforms((512, 384))(image, None)
 
         assert image_tensor.shape == (3, 512, 384)
-
-    def test_infer_transforms_defaults_to_640(self) -> None:
-        """The default input size stays 640x640 for callers that do not pass a size."""
-        image = Image.new("RGB", (320, 240))
-
-        image_tensor, _ = infer_transforms()(image, None)
-
-        assert image_tensor.shape == (3, 640, 640)
 
     @pytest.mark.parametrize(("value", "expected"), [(384, 384), ("height", 640), (None, 640), (-1, 640)])
     def test_static_dim_keeps_concrete_size_and_defaults_dynamic_axis(self, value: object, expected: int) -> None:

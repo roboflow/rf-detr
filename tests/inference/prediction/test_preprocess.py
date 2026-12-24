@@ -13,6 +13,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import PIL.Image
@@ -1877,9 +1878,9 @@ class TestPredictPatchSize:
 class TestPredictMissingFourthChannelError:
     """The refusal of an image without a fourth channel names the input without leaking URL credentials."""
 
-    def test_url_error_omits_user_info_query_and_fragment(self, mocker: MockerFixture) -> None:
+    @patch.object(requests, "get", return_value=_FakeResponse(content=_png_bytes(), status_code=200))
+    def test_url_error_omits_user_info_query_and_fragment(self, _mock_get: MagicMock) -> None:
         """A signed basic-auth URL returning an RGB image is named by scheme, host, port and path only."""
-        mocker.patch.object(requests, "get", return_value=_FakeResponse(content=_png_bytes(), status_code=200))
         model = _DummyRFDETR()
         model.model_config.num_channels = 4
         model.means = [*model.means, model.means[0]]

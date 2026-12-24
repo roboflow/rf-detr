@@ -739,9 +739,6 @@ class TestViews:
         views = build_views(TTAConfig(shift=4), _PATCH, (_SIDE, _SIDE))
         assert [(v.scale, v.offset) for v in views] == [(1.0, o) for o in shift_offsets(_PATCH, 4)]
 
-    def test_empty_zoom_without_shift_is_the_plain_path(self) -> None:
-        assert len(build_views(TTAConfig(zoom=()), _PATCH, (_SIDE, _SIDE))) == 1
-
     def test_default_config_is_the_plain_image_and_the_default_zooms(self) -> None:
         config = TTAConfig()
         assert config.zoom == DEFAULT_ZOOM

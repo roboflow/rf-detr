@@ -183,22 +183,6 @@ class TestOptimizeForInferenceRemoved:
 class TestModelInferenceDtype:
     """Dtype coercion and validation tests."""
 
-    def test_string_dtype_float32_is_accepted(self) -> None:
-        """Passing dtype='float32' (str) should be coerced to torch.float32."""
-        rfdetr = _FakeRFDETR()
-
-        predictor = rfdetr.inference(compile=False, dtype="float32")
-
-        assert predictor._native_model._optimized_dtype == torch.float32
-
-    def test_string_dtype_float16_is_accepted(self) -> None:
-        """Passing dtype='float16' (str) should be coerced to torch.float16."""
-        rfdetr = _FakeRFDETR()
-
-        predictor = rfdetr.inference(compile=False, dtype="float16")
-
-        assert predictor._native_model._optimized_dtype == torch.float16
-
     def test_torch_dtype_is_passed_through(self) -> None:
         """Passing dtype=torch.float32 directly should work as before."""
         rfdetr = _FakeRFDETR()
@@ -207,26 +191,16 @@ class TestModelInferenceDtype:
 
         assert predictor._native_model._optimized_dtype == torch.float32
 
-    def test_invalid_dtype_type_raises_type_error(self) -> None:
-        """Passing an invalid dtype type (e.g. int) should raise TypeError."""
+    @pytest.mark.parametrize("dtype", [42, "not_a_dtype", "Tensor"])
+    def test_invalid_dtype_raises_type_error(self, dtype: object) -> None:
+        """A wrong type, an unknown string or a ``torch`` attribute that is no dtype raises TypeError.
+
+        ``"Tensor"`` is a real ``torch`` attribute, so looking the string up alone would accept it.
+        """
         rfdetr = _FakeRFDETR()
 
         with pytest.raises(TypeError, match="dtype must be a torch.dtype or a string name of a dtype"):
-            rfdetr.inference(compile=False, dtype=42)  # type: ignore[arg-type]
-
-    def test_invalid_dtype_string_raises_type_error(self) -> None:
-        """Passing a non-existent dtype string should raise TypeError with a descriptive message."""
-        rfdetr = _FakeRFDETR()
-
-        with pytest.raises(TypeError, match="dtype must be a torch.dtype or a string name of a dtype"):
-            rfdetr.inference(compile=False, dtype="not_a_dtype")
-
-    def test_valid_torch_attr_that_is_not_dtype_raises_type_error(self) -> None:
-        """'Tensor' is a valid torch attribute but not a torch.dtype — should raise TypeError."""
-        rfdetr = _FakeRFDETR()
-
-        with pytest.raises(TypeError, match="dtype must be a torch.dtype or a string name of a dtype"):
-            rfdetr.inference(compile=False, dtype="Tensor")  # type: ignore[arg-type]
+            rfdetr.inference(compile=False, dtype=dtype)  # type: ignore[arg-type]
 
     @pytest.mark.parametrize("dtype_str", ["float32", "float16", "bfloat16"])
     def test_string_dtype_variants_are_accepted(self, dtype_str: str) -> None:
@@ -1473,18 +1447,3 @@ def test_predict_default_detection_without_keypoints_unchanged() -> None:
     assert "class_name" in detections.data
     assert "source_shape" in detections.data
     assert detections.data["source_shape"].shape[1] == 2
-
-
-def test_rfdetr_keypoints_include_detection_details() -> None:
-    """RF-DETR-style keypoints preserve detection boxes and scores."""
-    key_points = sv.KeyPoints(
-        xy=np.array([[[1.0, 2.0], [3.0, 4.0]]], dtype=np.float32),
-        keypoint_confidence=np.array([[0.9, 0.8]], dtype=np.float32),
-        detection_confidence=np.array([0.95], dtype=np.float32),
-        class_id=np.array([1], dtype=int),
-        data={"xyxy": np.array([[0, 0, 10, 10]], dtype=np.float32)},
-    )
-
-    assert key_points.xy.shape == (1, 2, 2)
-    np.testing.assert_array_equal(key_points.data["xyxy"], np.array([[0, 0, 10, 10]], dtype=np.float32))
-    np.testing.assert_array_equal(key_points.detection_confidence, np.array([0.95], dtype=np.float32))
