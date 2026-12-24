@@ -21,7 +21,7 @@ model = RFDETR.from_checkpoint("runs/traffic/checkpoint_best_total.pth")
 
 ## Run a camera feed
 
-For a webcam, video file or RTSP stream, install the stream dependencies and wrap your model in `RFDETRInference`.
+For a webcam, video file or RTSP stream, wrap your model in `RFDETRInference`. If Ultralytics is installed in this environment, skip the install command below: Ultralytics already provides OpenCV, which is all that webcams, video files and RTSP streams need (screen capture also needs `mss`, and YouTube needs `yt-dlp`). Otherwise, install the stream dependencies.
 
 ```bash
 pip install "rfdetr[stream]"

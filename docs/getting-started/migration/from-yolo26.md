@@ -4,7 +4,9 @@ description: Compare Ultralytics YOLO26 and RF-DETR licensing, COCO accuracy and
 
 # Migrate from YOLO26 to RF-DETR
 
-**You can self-host RF-DETR Nano through Large in a closed-source product without a license fee.** [Apache 2.0](../../faq.md#can-i-use-rf-detr-in-a-commercial-product) covers the `rfdetr` package and all four RF-DETR models in the chart. For YOLO26, Ultralytics offers an [Enterprise license](https://www.ultralytics.com/license) if you need to keep your code private.
+**You can self-host RF-DETR Nano through Large in a closed-source product without a license fee.** [Apache 2.0](../../faq.md#can-i-use-rf-detr-in-a-commercial-product) covers the `rfdetr` package and all four RF-DETR models in the chart.
+
+--8<-- "docs/snippets/license-yolo-note.md"
 
 | Model          | License                | COCO AP<sub>50:95</sub> ↑ | Latency ↓ |
 | -------------- | ---------------------- | ------------------------: | --------: |

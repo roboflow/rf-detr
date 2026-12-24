@@ -24,6 +24,8 @@ For the separate [YOLOv8 and RT-DETR detection baselines](#yolov8-and-rt-detr-de
 
 In SAB, we measure accuracy and latency on the same TensorRT FP16 engine. We time one image per forward pass on an NVIDIA T4 with TensorRT 10.4 and CUDA 12.4. We pause for 200 ms between passes to limit thermal throttling. Use these timings to compare single-image latency.
 
+The YOLOv8 and YOLO11 AP values on this page are measured on the TensorRT FP16 engine and can be lower than the values Ultralytics publishes.
+
 ### Where each number comes from
 
 | Number                                                                                 | Source and conditions                                                                                                                                                                                                                    |

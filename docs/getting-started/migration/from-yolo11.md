@@ -4,7 +4,9 @@ description: Compare Ultralytics YOLO11 and RF-DETR licensing, COCO accuracy and
 
 # Migrate from YOLO11 to RF-DETR
 
-**You can self-host RF-DETR Nano through Large in a closed-source product without a license fee.** [Apache 2.0](../../faq.md#can-i-use-rf-detr-in-a-commercial-product) covers the `rfdetr` package and all four RF-DETR models in the chart. For YOLO11, Ultralytics offers an [Enterprise license](https://www.ultralytics.com/license) if you need to keep your code private.
+**You can self-host RF-DETR Nano through Large in a closed-source product without a license fee.** [Apache 2.0](../../faq.md#can-i-use-rf-detr-in-a-commercial-product) covers the `rfdetr` package and all four RF-DETR models in the chart.
+
+--8<-- "docs/snippets/license-yolo-note.md"
 
 | Model          | License                | COCO AP<sub>50:95</sub> ↑ | Latency ↓ |
 | -------------- | ---------------------- | ------------------------: | --------: |
@@ -18,7 +20,7 @@ description: Compare Ultralytics YOLO11 and RF-DETR licensing, COCO accuracy and
 | RF-DETR Large  | Apache 2.0             |                      56.5 |    6.8 ms |
 | YOLO11x        | AGPL-3.0 or Enterprise |                      50.9 |   10.5 ms |
 
-> All rows come from [SAB](../../learn/benchmarks.md#detection). NVIDIA T4, TensorRT 10.4 FP16, CUDA 12.4, batch size 1. The `rfdetr` and `torch` versions and UTC run dates were not recorded.
+> All rows come from [SAB](../../learn/benchmarks.md#detection). NVIDIA T4, TensorRT 10.4 FP16, CUDA 12.4, batch size 1. The `rfdetr` and `torch` versions and UTC run dates were not recorded. The YOLO11 AP values are measured on the TensorRT FP16 engine and can be lower than the values Ultralytics publishes.
 
 [![COCO AP50:95 versus latency for RF-DETR and YOLO11 on an NVIDIA T4. Circles show RF-DETR Nano, Small, Medium and Large under Apache 2.0. Squares show the comparison models.](../../assets/migration/yolo11.svg)](../../assets/migration/yolo11.svg)
 
