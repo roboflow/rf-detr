@@ -714,7 +714,7 @@ class _OptimStateMixin(LightningModule):
            rewritten in-place with the ``"model."`` prefix so PTL can apply it normally.  This does not make a
            pre-Lightning ``*.pth`` file resumable: with ``ckpt_path=``, Lightning raises ``KeyError`` before this hook
            on a file without ``"pytorch-lightning_version"``, and ``fit`` also needs ``"optimizer_states"`` and
-           ``"lr_schedulers"``.  Pass such a file as ``pretrain_weights`` instead.
+           ``"lr_schedulers"``. Convert the file first or pass it as ``pretrain_weights``.
 
         2. **Positional-embedding interpolation** — when the checkpoint was
            saved at a different image resolution than the current model, the DINOv2 ``position_embeddings`` tensor shape
@@ -734,10 +734,10 @@ class _OptimStateMixin(LightningModule):
            ``checkpoint["state_dict"]`` here so the full-checkpoint resume path (``Trainer(ckpt_path=...)``) cannot
            abort on them, mirroring :meth:`~rfdetr.training.callbacks.ema.RFDETREMACallback._without_extra_state`.
 
-        4. **Converted format** — a file produced by
-           :func:`~rfdetr.training.checkpoint.convert_legacy_checkpoint` that already has ``"state_dict"`` but also
-           carries ``"legacy_ema_state_dict"``.  The EMA weights are stashed on ``self._pending_legacy_ema_state`` for
-           optional restoration by :class:`~rfdetr.training.callbacks.ema.RFDETREMACallback`.
+        4. **Converted format** — older files from :func:`~rfdetr.training.checkpoint.convert_legacy_checkpoint`
+           receive the empty optimizer and scheduler lists required by ``fit``. Any ``"legacy_ema_state_dict"`` is
+           stashed on ``self._pending_legacy_ema_state`` for restoration by
+           :class:`~rfdetr.training.callbacks.ema.RFDETREMACallback`.
 
         5. **Optimizer fused eligibility** — built-in AdamW parameter groups are reset to the live runtime's fused
            eligibility before PyTorch loads saved group options. A combined-route checkpoint records ``fused=True``;
@@ -807,6 +807,15 @@ class _OptimStateMixin(LightningModule):
             for key in extra_state_keys:
                 del checkpoint["state_dict"][key]
 
+        # Older conversions omitted both lists. Leave incomplete native checkpoints for Lightning to reject.
+        if (
+            checkpoint.get("legacy_checkpoint_format") is True
+            and "optimizer_states" not in checkpoint
+            and "lr_schedulers" not in checkpoint
+        ):
+            checkpoint["optimizer_states"] = []
+            checkpoint["lr_schedulers"] = []
+
         # Optimizer/scheduler state saved before parameters were grouped by hyperparameters carries
         # one parameter group per parameter, a layout the optimizer no longer has. Regroup it so
         # resuming such a run keeps its momentum and LR schedule instead of failing to load.
@@ -824,8 +833,7 @@ class _OptimStateMixin(LightningModule):
                     if "fused" in group:
                         group["fused"] = destination_fused
 
-        # Stash legacy EMA weights for RFDETREMACallback.setup(), which restores
-        # them into AveragedModel when resuming from converted legacy checkpoints.
+        # RFDETREMACallback restores the weights once it has built the averaged model.
         if "legacy_ema_state_dict" in checkpoint:
             self._pending_legacy_ema_state = checkpoint["legacy_ema_state_dict"]
             warnings.warn(
