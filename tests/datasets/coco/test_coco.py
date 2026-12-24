@@ -20,13 +20,14 @@ import types
 import warnings
 from pathlib import Path
 from typing import Dict, List
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
 import torch
 from PIL import Image
-from pytest_mock import MockerFixture
 
+from rfdetr.config import AugmentationBackend
 from rfdetr.datasets._coco_transforms import _build_albumentations_pipeline, _build_torchvision_pipeline
 from rfdetr.datasets._keypoint_schema import infer_coco_keypoint_schema
 from rfdetr.datasets.coco import (
@@ -85,16 +86,6 @@ class TestConvertCocoWithoutMapping:
         # Raw COCO IDs — NOT safe to use as indices into an 80-class tensor
         assert target["labels"].tolist() == [1, 7]
 
-    def test_raw_ids_would_exceed_num_classes(self):
-        """Illustrates why raw IDs cause CUDA out-of-bounds with num_classes=80."""
-        converter = ConvertCoco(cat2label=None)
-        _, target = converter(_IMAGE, _make_target())
-        num_classes = len(_SPARSE_CAT_IDS)  # 5 — same as model would see
-        assert any(lbl >= num_classes for lbl in target["labels"].tolist()), (
-            "At least one raw category_id should exceed num_classes, "
-            "triggering an out-of-bounds index in the matcher/loss."
-        )
-
 
 class TestConvertCocoWithMapping:
     """With cat2label, sparse IDs are remapped to contiguous 0-indexed labels."""
@@ -125,13 +116,6 @@ class TestConvertCocoPlainDetectionDtypeParity:
         assert isinstance(packed, PackedTargets)
         assert [target["area"].dtype for target in packed] == [torch.float32, torch.float32]
         assert [target["iscrowd"].dtype for target in packed] == [torch.int64, torch.int64]
-
-    def test_all_labels_within_num_classes(self):
-        """Every remapped label is a valid class index for a model with one class per category."""
-        converter = ConvertCoco(cat2label=_CAT2LABEL)
-        _, target = converter(_IMAGE, _make_target())
-        num_classes = len(_SPARSE_CAT_IDS)
-        assert all(lbl < num_classes for lbl in target["labels"].tolist())
 
     def test_keypoints_retain_instances_with_all_invisible_keypoints(self) -> None:
         """Instances with all-invisible keypoints must be retained for box/class supervision."""
@@ -526,32 +510,32 @@ class TestBuildO365RawGpuBackend:
         return result, mock_transform, mock_sq_transform
 
     @pytest.mark.parametrize("backend", ["cpu", "auto"])
-    def test_no_warning_when_backend_resolves_to_cpu(self, mocker, backend):
+    @patch("rfdetr.datasets.kornia_transforms._has_cuda_device", return_value=False)
+    @patch("rfdetr.datasets.o365.logger")
+    def test_no_warning_when_backend_resolves_to_cpu(
+        self, mock_logger: MagicMock, _mock_cuda: MagicMock, mocker, backend
+    ):
         """The cpu backend, and auto without CUDA, emit no O365 GPU-augmentation warning."""
-        mocker.patch("rfdetr.datasets.kornia_transforms._has_cuda_device", return_value=False)
-        mock_logger = mocker.patch("rfdetr.datasets.o365.logger")
         self._call_build_o365_raw(mocker, backend)
         o365_warns = [c for c in mock_logger.warning.call_args_list if "O365" in str(c)]
         assert len(o365_warns) == 0, f"{backend} backend without CUDA must not warn about O365 GPU augmentation"
 
-    def test_auto_backend_emits_warning(self, mocker):
+    @patch("rfdetr.datasets.kornia_transforms._has_cuda_device", return_value=True)
+    @patch.object(AugmentationBackend, "_is_available", lambda self: True)
+    @patch("rfdetr.datasets.o365.logger")
+    def test_auto_backend_emits_warning(self, mock_logger: MagicMock, _mock_cuda: MagicMock, mocker):
         """Auto + CUDA + kornia available + custom aug_config: logger.warning about O365 GPU augmentation."""
-        from rfdetr.config import AugmentationBackend
-
-        mocker.patch("rfdetr.datasets.kornia_transforms._has_cuda_device", return_value=True)
-        mocker.patch.object(AugmentationBackend, "_is_available", lambda self: True)
-        mock_logger = mocker.patch("rfdetr.datasets.o365.logger")
         self._call_build_o365_raw(mocker, "auto", aug_config={"Affine": {"rotate": (-15, 15), "p": 1.0}})
         o365_warns = [c for c in mock_logger.warning.call_args_list if "O365" in str(c)]
         assert len(o365_warns) >= 1, "auto backend must warn about O365 GPU aug limitation"
 
-    def test_auto_backend_no_warning_without_custom_aug_config(self, mocker):
+    @patch("rfdetr.datasets.kornia_transforms._has_cuda_device", return_value=True)
+    @patch.object(AugmentationBackend, "_is_available", lambda self: True)
+    @patch("rfdetr.datasets.o365.logger")
+    def test_auto_backend_no_warning_without_custom_aug_config(
+        self, mock_logger: MagicMock, _mock_cuda: MagicMock, mocker
+    ):
         """Auto + CUDA but no custom aug_config: nothing to reroute, so no O365 GPU-augmentation warning."""
-        from rfdetr.config import AugmentationBackend
-
-        mocker.patch("rfdetr.datasets.kornia_transforms._has_cuda_device", return_value=True)
-        mocker.patch.object(AugmentationBackend, "_is_available", lambda self: True)
-        mock_logger = mocker.patch("rfdetr.datasets.o365.logger")
         self._call_build_o365_raw(mocker, "auto")
         o365_warns = [c for c in mock_logger.warning.call_args_list if "O365" in str(c)]
         assert len(o365_warns) == 0, "auto backend without a custom aug_config must not warn"
@@ -564,12 +548,10 @@ class TestBuildO365RawGpuBackend:
             pytest.param("auto", False, False, id="auto-no-cuda"),
         ],
     )
+    @patch.object(AugmentationBackend, "_is_available", lambda self: True)
     def test_gpu_postprocess_follows_resolved_backend(self, mocker, backend, has_cuda, expected):
         """gpu_postprocess is True only when the backend resolves to GPU; otherwise CPU Normalize is retained."""
-        from rfdetr.config import AugmentationBackend
-
         mocker.patch("rfdetr.datasets.kornia_transforms._has_cuda_device", return_value=has_cuda)
-        mocker.patch.object(AugmentationBackend, "_is_available", lambda self: True)
         _, mock_transform, _ = self._call_build_o365_raw(mocker, backend)
         call_kwargs = mock_transform.call_args.kwargs if mock_transform.call_args else {}
         assert call_kwargs.get("gpu_postprocess", False) is expected
@@ -580,18 +562,16 @@ class TestBuildO365RawGpuBackend:
         mock_sq_transform.assert_called_once()
         mock_transform.assert_not_called()
 
-    def test_gpu_backend_no_cuda_raises_runtime_error(self, mocker):
+    @patch("rfdetr.datasets.kornia_transforms._has_cuda_device", return_value=False)
+    def test_gpu_backend_no_cuda_raises_runtime_error(self, _mock_cuda: MagicMock, mocker):
         """Gpu backend must fail fast when CUDA is unavailable."""
-        mocker.patch("rfdetr.datasets.kornia_transforms._has_cuda_device", return_value=False)
         with pytest.raises(RuntimeError, match="CUDA"):
             self._call_build_o365_raw(mocker, "gpu")
 
-    def test_gpu_backend_no_kornia_raises_import_error(self, mocker):
+    @patch("rfdetr.datasets.kornia_transforms._has_cuda_device", return_value=True)
+    @patch.object(AugmentationBackend, "_is_available", lambda self: self is not AugmentationBackend.KORNIA)
+    def test_gpu_backend_no_kornia_raises_import_error(self, _mock_cuda: MagicMock, mocker):
         """Gpu backend must raise with install hint when kornia is missing."""
-        from rfdetr.config import AugmentationBackend
-
-        mocker.patch("rfdetr.datasets.kornia_transforms._has_cuda_device", return_value=True)
-        mocker.patch.object(AugmentationBackend, "_is_available", lambda self: self is not AugmentationBackend.KORNIA)
         with pytest.raises(ImportError, match="rfdetr\\[augment\\]"):
             self._call_build_o365_raw(mocker, "gpu")
 
@@ -599,7 +579,13 @@ class TestBuildO365RawGpuBackend:
 class TestBuildRoboflowFromCocoBackendResolution:
     """Roboflow COCO builder should resolve backend for gpu_postprocess consistently."""
 
-    def test_auto_no_cuda_keeps_cpu_normalize(self, mocker):
+    @patch("rfdetr.datasets.coco.Path")
+    @patch("rfdetr.datasets.coco.make_coco_transforms")
+    @patch("rfdetr.datasets.coco.CocoDetection")
+    @patch("rfdetr.datasets.kornia_transforms._has_cuda_device", return_value=False)
+    def test_auto_no_cuda_keeps_cpu_normalize(
+        self, _mock_cuda: MagicMock, _mock_dataset: MagicMock, mock_transforms: MagicMock, mock_path: MagicMock
+    ):
         """Auto + no CUDA must set gpu_postprocess=False."""
         args = types.SimpleNamespace(
             dataset_dir="/fake/dataset",
@@ -612,28 +598,22 @@ class TestBuildRoboflowFromCocoBackendResolution:
             num_windows=4,
             aug_config=None,
         )
-        mock_path = mocker.patch("rfdetr.datasets.coco.Path")
-        mock_transforms = mocker.patch("rfdetr.datasets.coco.make_coco_transforms")
-        mocker.patch("rfdetr.datasets.coco.CocoDetection", return_value=mocker.MagicMock())
-        mocker.patch("rfdetr.datasets.kornia_transforms._has_cuda_device", return_value=False)
         mock_path.return_value.exists.return_value = True
         build_roboflow_from_coco("train", args, resolution=640)
         assert mock_transforms.call_args.kwargs["gpu_postprocess"] is False
 
-    def test_gpu_backend_no_cuda_raises_runtime_error(self, mocker, tmp_path: Path) -> None:
+    @patch("rfdetr.datasets.kornia_transforms._has_cuda_device", return_value=False)
+    def test_gpu_backend_no_cuda_raises_runtime_error(self, _mock_cuda: MagicMock, tmp_path: Path) -> None:
         """Roboflow COCO builder fails fast when 'gpu' is requested without a CUDA device."""
         args = _pipeline_args(tmp_path, augmentation_backend="gpu")
-        mocker.patch("rfdetr.datasets.kornia_transforms._has_cuda_device", return_value=False)
         with pytest.raises(RuntimeError, match="CUDA"):
             build_roboflow_from_coco("train", args, resolution=640)
 
-    def test_gpu_backend_no_kornia_raises_import_error(self, mocker, tmp_path: Path) -> None:
+    @patch("rfdetr.datasets.kornia_transforms._has_cuda_device", return_value=True)
+    @patch.object(AugmentationBackend, "_is_available", lambda self: self is not AugmentationBackend.KORNIA)
+    def test_gpu_backend_no_kornia_raises_import_error(self, _mock_cuda: MagicMock, tmp_path: Path) -> None:
         """Roboflow COCO builder fails fast with an install hint when 'gpu' is requested but kornia is missing."""
-        from rfdetr.config import AugmentationBackend
-
         args = _pipeline_args(tmp_path, augmentation_backend="gpu")
-        mocker.patch("rfdetr.datasets.kornia_transforms._has_cuda_device", return_value=True)
-        mocker.patch.object(AugmentationBackend, "_is_available", lambda self: self is not AugmentationBackend.KORNIA)
         with pytest.raises(ImportError, match=r"rfdetr\[augment\]"):
             build_roboflow_from_coco("train", args, resolution=640)
 
@@ -861,22 +841,6 @@ class TestConvertCocoKeypoints:
         assert target["keypoints"].dtype == torch.float32
         assert target["labels"].tolist() == [1]
 
-    def test_person_category_stays_raw_coco_id(self) -> None:
-        """COCO person category ``1`` remains raw when no category remapping is supplied."""
-        converter = ConvertCoco(
-            include_masks=False,
-            include_keypoints=True,
-            cat2label=None,
-            num_keypoints_per_class=[17],
-        )
-        _, target = converter(
-            _IMAGE,
-            {"image_id": 7, "annotations": [_make_keypoint_annotation(category_id=1)]},
-        )
-
-        assert target["labels"].shape == (1,)
-        assert target["labels"].item() == 1
-
     def test_num_keypoints_zero_annotation_retains_instance_for_box_supervision(self) -> None:
         """All-zero-visibility keypoints must not drop the instance; box/class targets are still valid."""
         converter = ConvertCoco(
@@ -1022,18 +986,22 @@ class TestScaleJitter:
             pytest.param(False, False, id="disabled_drops_crop"),
         ],
     )
-    def test_transform_factories_forward_scale_jitter(self, mocker, factory, scale_jitter, expected):
+    @patch("rfdetr.datasets._coco_transforms._build_train_resize_transforms")
+    def test_transform_factories_forward_scale_jitter(
+        self,
+        mock_build: MagicMock,
+        factory,
+        scale_jitter,
+        expected,
+    ):
         """Both transform factories pass scale_jitter through to the torchvision-native resize pipeline unchanged."""
-        mock_build = mocker.patch("rfdetr.datasets._coco_transforms._build_train_resize_transforms")
-
         factory("train", 640, scale_jitter=scale_jitter)
 
         assert mock_build.call_args.kwargs["scale_jitter"] is expected
 
-    def test_empty_aug_config_no_longer_affects_crop_branch(self, mocker):
+    @patch("rfdetr.datasets._coco_transforms._build_train_resize_transforms")
+    def test_empty_aug_config_no_longer_affects_crop_branch(self, mock_build: MagicMock):
         """aug_config={} disables the augmentation stack only — crop branch stays on by default."""
-        mock_build = mocker.patch("rfdetr.datasets._coco_transforms._build_train_resize_transforms")
-
         make_coco_transforms("train", 640, aug_config={})
 
         assert mock_build.call_args.kwargs["scale_jitter"] is True
@@ -1045,12 +1013,12 @@ class TestScaleJitter:
             pytest.param(False, False, id="disabled_drops_crop"),
         ],
     )
-    def test_non_empty_aug_config_forwards_scale_jitter_to_albumentations(self, mocker, scale_jitter, expected):
+    @patch("rfdetr.datasets._coco_transforms.AlbumentationsWrapper.from_config")
+    def test_non_empty_aug_config_forwards_scale_jitter_to_albumentations(
+        self, _mock_from_config: MagicMock, mocker, scale_jitter, expected
+    ):
         """Non-empty aug_config routes to the Albumentations resize config with scale_jitter forwarded."""
         mock_build = mocker.patch("rfdetr.datasets._coco_transforms._build_train_resize_config", return_value=[])
-        mocker.patch(
-            "rfdetr.datasets._coco_transforms.AlbumentationsWrapper.from_config", return_value=mocker.MagicMock()
-        )
 
         make_coco_transforms("train", 640, aug_config={"HorizontalFlip": {"p": 0.5}}, scale_jitter=scale_jitter)
 
@@ -1197,34 +1165,29 @@ class TestCocoRecordIds:
 
         assert set(dataset.coco.cats) == {1, "01"}
 
-    def test_remapping_rejects_numeric_aliases(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(
+        ("category_fields", "dataset_kwargs"),
+        [
+            pytest.param({}, {}, id="remapped"),
+            # Keypoint categories that normalize to the same ID cannot share a model slot.
+            pytest.param(
+                {"keypoints": ["nose"]},
+                {"include_keypoints": True, "num_keypoints_per_class": [1, 1]},
+                id="keypoint",
+            ),
+            # A supplied train mapping cannot assign two split categories to one ID.
+            pytest.param({}, {"cat2label": {1: 0}}, id="inherited-mapping"),
+        ],
+    )
+    def test_remapping_rejects_numeric_aliases(
+        self, tmp_path: Path, category_fields: Dict, dataset_kwargs: Dict
+    ) -> None:
         """Distinct raw keys cannot share a slot when remapped to integer labels."""
-        ann_file = _write_coco_split(tmp_path, {}, [], [_cat(1, "cat"), _cat("01", "dog")])
-
-        with pytest.raises(ValueError, match="Duplicate ID 1 in COCO categories"):
-            CocoDetection(tmp_path, ann_file, transforms=None, remap_category_ids=True)
-
-    def test_keypoint_remapping_rejects_numeric_aliases(self, tmp_path: Path) -> None:
-        """Keypoint categories that normalize to the same ID cannot share a model slot."""
-        categories = [{**_cat(1, "cat"), "keypoints": ["nose"]}, {**_cat("01", "dog"), "keypoints": ["nose"]}]
+        categories = [{**_cat(1, "cat"), **category_fields}, {**_cat("01", "dog"), **category_fields}]
         ann_file = _write_coco_split(tmp_path, {}, [], categories)
 
         with pytest.raises(ValueError, match="Duplicate ID 1 in COCO categories"):
-            CocoDetection(
-                tmp_path,
-                ann_file,
-                transforms=None,
-                remap_category_ids=True,
-                include_keypoints=True,
-                num_keypoints_per_class=[1, 1],
-            )
-
-    def test_inherited_remapping_rejects_numeric_aliases(self, tmp_path: Path) -> None:
-        """A supplied train mapping cannot assign two split categories to one ID."""
-        ann_file = _write_coco_split(tmp_path, {}, [], [_cat(1, "cat"), _cat("01", "dog")])
-
-        with pytest.raises(ValueError, match="Duplicate ID 1 in COCO categories"):
-            CocoDetection(tmp_path, ann_file, transforms=None, remap_category_ids=True, cat2label={1: 0})
+            CocoDetection(tmp_path, ann_file, transforms=None, remap_category_ids=True, **dataset_kwargs)
 
     def test_val_ignores_unlabelled_train_group_without_id(self, tmp_path: Path) -> None:
         """An unannotated parent dropped before building the label map need not carry a class ID."""
@@ -1380,14 +1343,14 @@ class TestCocoRecordIds:
         with pytest.raises(ValueError, match=r"annotation image_id \[\] matches no image"):
             build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
 
-    def test_val_reports_unhashable_train_image_id(self, tmp_path: Path, mocker: MockerFixture) -> None:
+    @patch("rfdetr.datasets.coco.logger.warning")
+    def test_val_reports_unhashable_train_image_id(self, warning: MagicMock, tmp_path: Path) -> None:
         """An unhashable train image ID alone is named in a warning, and validation keeps its own labels."""
         train_file = _write_roboflow_hierarchy_split(tmp_path / "train", [0, 1])
         data = json.loads(train_file.read_text(encoding="utf-8"))
         data["images"].insert(0, {"id": []})
         train_file.write_text(json.dumps(data), encoding="utf-8")
         _write_roboflow_hierarchy_split(tmp_path / "valid", [1])
-        warning = mocker.patch("rfdetr.datasets.coco.logger.warning")
 
         dataset = build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
 

@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
@@ -66,9 +67,9 @@ class TestReadableImage:
         _read(reader, 3)
         assert reader.calls == [3]
 
-    def test_logs_nothing(self, mocker: Any) -> None:
+    @patch.object(io_utils, "logger")
+    def test_logs_nothing(self, log: MagicMock) -> None:
         """Reading a readable image writes no log message."""
-        log = mocker.patch.object(io_utils, "logger")
         _read(_Reader(), 3)
         assert log.method_calls == []
 
@@ -91,9 +92,9 @@ class TestTransientFailure:
         reader = _Reader(flaky={3: 2})
         assert (_read(reader, 3), reader.calls) == ((3, "image-3"), [3, 3, 3])
 
-    def test_logs_warning_naming_file_and_no_error(self, mocker: Any) -> None:
+    @patch.object(io_utils, "logger")
+    def test_logs_warning_naming_file_and_no_error(self, log: MagicMock) -> None:
         """A failed read that later recovers logs a warning with the file path and no error."""
-        log = mocker.patch.object(io_utils, "logger")
         failure = OSError("image file is truncated")
         _read(_Reader(flaky={3: 1}, exc=failure), 3)
         (warning,) = log.warning.call_args_list
@@ -134,9 +135,9 @@ class TestPersistentFailure:
         """A broken last image is replaced by the first image of the dataset."""
         assert _read(_Reader(failing={3}), 3, num_samples=4) == (0, "image-0")
 
-    def test_logs_one_error_naming_file(self, mocker: Any) -> None:
+    @patch.object(io_utils, "logger")
+    def test_logs_one_error_naming_file(self, log: MagicMock) -> None:
         """One error is logged that names the broken file and the image used in its place."""
-        log = mocker.patch.object(io_utils, "logger")
         failure = OSError("image file is truncated")
         _read(_Reader(failing={3}, exc=failure), 3)
         (error,) = log.error.call_args_list
@@ -650,10 +651,13 @@ class TestYoloDetectionUnreadableHeader:
         """With substitution on, a corrupt header does not shorten the dataset."""
         assert len(self._dataset(tmp_path, skip_unreadable=True)) == 3
 
-    def test_construction_logs_one_error_naming_file(self, tmp_path: Path, mocker: Any) -> None:
+    @patch.object(yolo.logger, "error")
+    def test_construction_logs_one_error_naming_file(
+        self,
+        error: MagicMock,
+        tmp_path: Path,
+    ) -> None:
         """Building the dataset logs one error that names the image with the corrupt header."""
-        error = mocker.patch.object(yolo.logger, "error")
-
         self._dataset(tmp_path, skip_unreadable=True)
 
         (call,) = error.call_args_list
