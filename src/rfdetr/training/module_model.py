@@ -517,7 +517,7 @@ class RFDETRModelModule(_OptimStateMixin):
         """Check eligibility before optimizer selection and after Lightning restores training state.
 
         Args:
-            check_step_hooks: Include Lightning callback and module step hooks in capture eligibility.
+            check_step_hooks: Include Lightning strategy, precision plugin, callback and module hooks in eligibility.
 
         Returns:
             The first reason the setup cannot use full-step capture, or None if eligible.
@@ -598,6 +598,14 @@ class RFDETRModelModule(_OptimStateMixin):
         Returns:
             Why the update needs the ordinary training path, or ``None``.
         """
+        strategy = self.trainer.strategy
+        precision = self.trainer.precision_plugin
+        for hook in ("optimizer_step", "backward"):
+            if not _is_native_hook(strategy, SingleDeviceStrategy, hook):
+                return f"the strategy overrides {hook}"
+            # The exact plugin type was checked above. MixedPrecision has its own native optimizer_step.
+            if not _is_native_hook(precision, type(precision), hook):
+                return f"the precision plugin overrides {hook}"
         if any(
             not _is_native_hook(callback, Callback, hook)
             for callback in getattr(self.trainer, "callbacks", [])
