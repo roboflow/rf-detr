@@ -809,6 +809,71 @@ class TestFromCheckpointNumClassesProvenance:
         )
         assert any("Using the model's configured value" in record.message for record in caplog.records)
 
+    @pytest.mark.parametrize("second_dataset_classes", [3, 5, 8])
+    def test_second_dataset_sizes_the_head_again(
+        self, two_class_checkpoint: Path, monkeypatch: pytest.MonkeyPatch, second_dataset_classes: int
+    ) -> None:
+        """A class count taken from the first training dataset is not kept as the user's own for the second one.
+
+        The checkpoint has fewer classes than either dataset, so the count must still win over the checkpoint's when the
+        weights are loaded again, also when both datasets have the same number of classes.
+        """
+        model = RFDETR.from_checkpoint(two_class_checkpoint)
+        for dataset_classes in (5, second_dataset_classes):
+            monkeypatch.setattr(
+                RFDETR, "_detect_num_classes_for_training", staticmethod(lambda *a, count=dataset_classes, **k: count)
+            )
+            model._align_num_classes_from_dataset("<dataset>")
+
+        assert model.get_model(model.model_config).model.class_embed.bias.shape[0] == second_dataset_classes + 1
+
+    @pytest.mark.parametrize("assigned_classes", [7, 5])
+    def test_num_classes_set_after_training_still_wins(
+        self, two_class_checkpoint: Path, monkeypatch: pytest.MonkeyPatch, assigned_classes: int
+    ) -> None:
+        """A class count the user assigns after a first training run is kept over the next dataset's.
+
+        The count stays the user's when it equals the one read from the first dataset.
+        """
+        model = RFDETR.from_checkpoint(two_class_checkpoint)
+        monkeypatch.setattr(RFDETR, "_detect_num_classes_for_training", staticmethod(lambda *a, **k: 5))
+        model._align_num_classes_from_dataset("<five-class-dataset>")
+        model.model_config.num_classes = assigned_classes
+        monkeypatch.setattr(RFDETR, "_detect_num_classes_for_training", staticmethod(lambda *a, **k: 4))
+
+        model._align_num_classes_from_dataset("<four-class-dataset>")
+
+        assert model.model_config.num_classes == assigned_classes
+
+    @pytest.mark.parametrize(
+        ("update", "expected_classes"),
+        [
+            pytest.param({"num_classes": 7}, 7, id="another-count"),
+            pytest.param({"num_classes": 5}, 5, id="equal-count"),
+            pytest.param({"model_name": "RFDETRSmall"}, 4, id="no-count"),
+        ],
+    )
+    def test_num_classes_copied_in_after_training_still_wins(
+        self,
+        two_class_checkpoint: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        update: dict[str, object],
+        expected_classes: int,
+    ) -> None:
+        """A class count given to ``model_copy`` is the user's, like an assigned one; a copy without one is not.
+
+        The count stays the user's when it equals the one read from the first dataset.
+        """
+        model = RFDETR.from_checkpoint(two_class_checkpoint)
+        monkeypatch.setattr(RFDETR, "_detect_num_classes_for_training", staticmethod(lambda *a, **k: 5))
+        model._align_num_classes_from_dataset("<five-class-dataset>")
+        model.model_config = model.model_config.model_copy(update=update)
+        monkeypatch.setattr(RFDETR, "_detect_num_classes_for_training", staticmethod(lambda *a, **k: 4))
+
+        model._align_num_classes_from_dataset("<four-class-dataset>")
+
+        assert model.model_config.num_classes == expected_classes
+
     def test_equal_class_count_does_not_rebuild_head(
         self, two_class_checkpoint: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -865,6 +930,30 @@ class TestFromCheckpointWeightInference:
     The authoritative schema is embedded in the checkpoint weights via the _kp_active_mask buffer; from_checkpoint now
     reads it directly.
     """
+
+    @pytest.mark.parametrize("entry_point", ["from_checkpoint", "pretrain_weights"])
+    def test_legacy_compiled_ema_restores_class_head(self, tmp_path: Path, entry_point: str) -> None:
+        """Earlier EMA checkpoints with compile prefixes restore the saved class head."""
+        path = tmp_path / "last_ema.pth"
+        bias = torch.tensor([0.25, 0.5, 0.75])
+        torch.save(
+            {
+                "model": {"_orig_mod.class_embed.bias": bias, "_orig_mod.class_embed.weight": torch.zeros(3, 256)},
+                "model_name": "RFDETRSmall",
+                "model_config": {"num_classes": 90},
+                "args": {"class_names": ["cat", "dog"]},
+            },
+            path,
+        )
+
+        model = (
+            RFDETR.from_checkpoint(path, device="cpu")
+            if entry_point == "from_checkpoint"
+            else RFDETRSmall(pretrain_weights=str(path), device="cpu")
+        )
+
+        assert model.model_config.num_classes == 2
+        torch.testing.assert_close(model.model.model.class_embed.bias, bias)
 
     def test_infers_keypoint_schema_from_kp_active_mask(self, tmp_path: Path) -> None:
         """Stale model_config kp schema [0, 17] is overridden by weight-inferred [0, 33]."""

@@ -125,6 +125,46 @@ class TestBestEmaStatePersistence:
             "load_state_dict() must restore _best_ema; without fix it stays 0.0"
         )
 
+    @pytest.mark.filterwarnings("ignore:The dirpath has changed")
+    def test_best_scores_restart_in_another_output_dir(self, tmp_path: Path) -> None:
+        """A resume into another ``output_dir`` keeps no best score there, only the running average of the metric.
+
+        Lightning drops ``best_model_score`` when the directory changes. A kept EMA score would refuse every weaker EMA
+        epoch of the new directory, and the final EMA weights would then be promoted under the old run's score.
+        """
+        trainer = _make_trainer({"val/mAP_50_95": 0.4, "val/ema_mAP_50_95": 0.75})
+        first = BestModelCallback(str(tmp_path / "first"), monitor_ema="val/ema_mAP_50_95", smooth_alpha=0.5)
+        first.on_validation_end(trainer, _make_pl_module())
+
+        resumed = BestModelCallback(str(tmp_path / "second"), monitor_ema="val/ema_mAP_50_95", smooth_alpha=0.5)
+        resumed.load_state_dict(first.state_dict())
+
+        assert (resumed._best_ema, resumed._eligible_ema_seen, resumed._best_raw_regular) == (0.0, False, 0.0)
+        assert resumed._smoothed_regular == first._smoothed_regular != 0.0
+
+    @pytest.mark.filterwarnings("ignore:The dirpath has changed")
+    def test_old_best_path_is_dropped_in_another_output_dir(self, tmp_path: Path) -> None:
+        """A resume into another ``output_dir`` keeps no path to the old best checkpoint for fit end to promote."""
+        first = BestModelCallback(str(tmp_path / "first"))
+        state = {**first.state_dict(), "best_model_path": str(tmp_path / "first" / "checkpoint_best_regular.pth")}
+        resumed = BestModelCallback(str(tmp_path / "second"))
+
+        resumed.load_state_dict(state)
+
+        assert resumed.best_model_path == ""
+
+    @pytest.mark.filterwarnings("ignore:The dirpath has changed")
+    def test_weaker_ema_epoch_is_saved_in_another_output_dir(self, tmp_path: Path) -> None:
+        """The first EMA epoch after a resume into another ``output_dir`` writes that directory's best EMA file."""
+        first = BestModelCallback(str(tmp_path / "first"), monitor_ema="val/ema_mAP_50_95")
+        first.on_validation_end(_make_trainer({"val/ema_mAP_50_95": 0.75}), _make_pl_module())
+        resumed = BestModelCallback(str(tmp_path / "second"), monitor_ema="val/ema_mAP_50_95")
+        resumed.load_state_dict(first.state_dict())
+
+        resumed.on_validation_end(_make_trainer({"val/ema_mAP_50_95": 0.5}), _make_pl_module())
+
+        assert (tmp_path / "second" / "checkpoint_best_ema.pth").exists()
+
     def test_resume_does_not_clobber_ema_checkpoint_with_inferior_weights(self, tmp_path: Path) -> None:
         """After resume, inferior post-resume EMA must not overwrite checkpoint_best_ema.pth.
 

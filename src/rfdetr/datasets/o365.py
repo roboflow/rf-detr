@@ -20,6 +20,8 @@ from rfdetr.utilities.logger import get_logger
 # disabling the guard entirely, so PIL still protects against decompression bombs.
 # Passed to the dataset rather than assigned to PIL.Image.MAX_IMAGE_PIXELS, which belongs to the application.
 O365_MAX_IMAGE_PIXELS = 2_000_000_000
+_O365_TRAIN_ANNOTATIONS = "zhiyuan_objv2_train_val_wo_5k.json"
+_O365_VAL_ANNOTATIONS = "zhiyuan_objv2_minival5k.json"
 
 logger = get_logger()
 
@@ -48,8 +50,8 @@ def build_o365_raw(image_set: str, args: Any, resolution: int | tuple[int, int])
     """
     root = Path(getattr(args, "dataset_dir", None) or args.coco_path)
     PATHS = {  # noqa: N806
-        "train": (root, root / "zhiyuan_objv2_train_val_wo_5k.json"),
-        "val": (root, root / "zhiyuan_objv2_minival5k.json"),
+        "train": (root, root / _O365_TRAIN_ANNOTATIONS),
+        "val": (root, root / _O365_VAL_ANNOTATIONS),
     }
     img_folder, ann_file = PATHS[image_set]
 

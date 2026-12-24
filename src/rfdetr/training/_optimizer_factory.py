@@ -105,15 +105,16 @@ def _instantiate_explicit_optimizer(
     """Instantiate an explicitly-selected optimizer from param groups and kwargs only.
 
     Explicit optimizers (dotted import paths and callables) receive the RF-DETR
-    parameter groups — which already carry per-group learning rates — plus the
-    user's ``optimizer_kwargs`` verbatim. RF-DETR injects no ``lr`` or
+    parameter groups, which already carry per-group learning rates. A dotted import
+    path also receives the user's ``optimizer_kwargs`` verbatim; a callable receives
+    none of them, so its arguments must be baked in. RF-DETR injects no ``lr`` or
     ``weight_decay`` of its own.
 
     Args:
         optimizer_class: Optimizer class or factory to instantiate.
         optimizer_name: Name used in error messages.
         param_dicts: RF-DETR parameter groups with layer-wise learning rates.
-        optimizer_kwargs: Keyword arguments forwarded verbatim to the constructor.
+        optimizer_kwargs: Keyword arguments forwarded verbatim to the constructor; empty for a callable.
 
     Returns:
         Instantiated optimizer.
@@ -235,15 +236,16 @@ def _instantiate_explicit_scheduler(
 ) -> LRScheduler | ReduceLROnPlateau:
     """Instantiate an explicitly-selected LR scheduler from the optimizer and kwargs only.
 
-    Explicit schedulers (dotted import paths and callables) receive the built optimizer plus the
-    user's ``lr_scheduler_kwargs`` verbatim. RF-DETR injects no ``total_steps`` / ``T_max`` of its
+    Explicit schedulers (dotted import paths and callables) receive the built optimizer. A dotted
+    import path also receives the user's ``lr_scheduler_kwargs`` verbatim; a callable receives none of
+    them, so its arguments must be baked in. RF-DETR injects no ``total_steps`` / ``T_max`` of its
     own — the managed ``"step"`` / ``"cosine"`` presets remain the runtime-aware option.
 
     Args:
         scheduler_factory: Scheduler class or factory to instantiate.
         scheduler_name: Name used in error messages.
         optimizer: The optimizer the scheduler drives.
-        scheduler_kwargs: Keyword arguments forwarded verbatim to the constructor.
+        scheduler_kwargs: Keyword arguments forwarded verbatim to the constructor; empty for a callable.
 
     Returns:
         Instantiated scheduler.
@@ -266,12 +268,11 @@ def _build_managed_scheduler(
     optimizer: torch.optim.Optimizer,
     train_config: TrainConfig,
     total_steps: int,
-    steps_per_epoch: int,
-    warmup_steps: int,
+    epoch_steps: Callable[[], int],
 ) -> torch.optim.lr_scheduler.LambdaLR:
     """Build the managed ``"step"`` / ``"cosine"`` scheduler as a warmup-aware ``LambdaLR``.
 
-    Preserves RF-DETR's built-in schedule: a linear warmup ramp over ``warmup_steps`` followed by
+    Preserves RF-DETR's built-in schedule: a linear warmup ramp followed by
     either cosine annealing down to ``min_factor`` or a 10x step decay after ``lr_drop`` epochs. The
     ``min_factor`` and ``lr_drop`` values are read from ``lr_scheduler_kwargs``, falling back to
     ``_MANAGED_SCHEDULER_DEFAULTS`` when a key is absent.
@@ -280,8 +281,7 @@ def _build_managed_scheduler(
         optimizer: The optimizer the scheduler drives.
         train_config: Training config carrying the preset name and schedule knobs.
         total_steps: Total optimizer steps over the whole run.
-        steps_per_epoch: Optimizer steps per epoch.
-        warmup_steps: Number of optimizer steps in the linear warmup ramp.
+        epoch_steps: Returns the optimizer steps per epoch, including a late-resolved loader length.
 
     Returns:
         A ``LambdaLR`` implementing the managed schedule.
@@ -291,8 +291,11 @@ def _build_managed_scheduler(
     preset = cast(str, train_config.lr_scheduler).strip().lower()
     min_factor = float(kwargs.get("min_factor", _MANAGED_SCHEDULER_DEFAULTS["min_factor"]))
     lr_drop = int(kwargs.get("lr_drop", _MANAGED_SCHEDULER_DEFAULTS["lr_drop"]))
+    warmup_epochs = train_config.warmup_epochs
 
     def lr_lambda(current_step: int) -> float:
+        steps_per_epoch = epoch_steps()
+        warmup_steps = int(steps_per_epoch * warmup_epochs)
         if current_step < warmup_steps:
             return float(current_step) / float(max(1, warmup_steps))
         if preset == "cosine":
