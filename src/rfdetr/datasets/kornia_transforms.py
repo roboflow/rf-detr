@@ -45,6 +45,7 @@ Usage::
 
 from __future__ import annotations
 
+import math
 import numbers
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, cast
@@ -915,15 +916,20 @@ def _limit_as_factor(value: Any) -> Any:
 def _make_random_brightness_contrast(params: dict[str, Any]) -> Any:
     """Build a ``K.ColorJiggle`` from ``RandomBrightnessContrast`` params.
 
-    Kornia raises ``ValueError`` for a pair that reaches below ``-1``, or above ``1`` for brightness.
+    Brightness pairs outside the ordinary range still sample before clipping. Contrast uses Kornia's factor bounds.
     """
     from kornia.augmentation import ColorJiggle
 
-    return ColorJiggle(
-        brightness=_limit_as_factor(params.get("brightness_limit", 0.2)),
-        contrast=_limit_as_factor(params.get("contrast_limit", 0.2)),
-        p=params.get("p", 0.5),
-    )
+    brightness = _limit_as_factor(params.get("brightness_limit", 0.2))
+    contrast = _limit_as_factor(params.get("contrast_limit", 0.2))
+    probability = params.get("p", 0.5)
+    if isinstance(brightness, tuple):
+        low, high = brightness
+        if math.isfinite(low) and math.isfinite(high) and low <= high and (low < 0.0 or high > 2.0):
+            from rfdetr.datasets._kornia_color_jiggle import WideBrightnessColorJiggle
+
+            return WideBrightnessColorJiggle(brightness, contrast=contrast, p=probability)
+    return ColorJiggle(brightness=brightness, contrast=contrast, p=probability)
 
 
 def _make_gaussian_blur(params: dict[str, Any]) -> Any:

@@ -1045,6 +1045,8 @@ class TestRandomBrightnessContrastMatchesAlbumentations:
         [
             pytest.param({"brightness_limit": (0.1, 0.1)}, id="brighter"),
             pytest.param({"brightness_limit": (-0.1, -0.1)}, id="darker"),
+            pytest.param({"brightness_limit": (1.1, 1.1)}, id="saturate-white"),
+            pytest.param({"brightness_limit": (-1.1, -1.1)}, id="saturate-black"),
             pytest.param({"contrast_limit": (0.1, 0.1)}, id="more-contrast"),
             pytest.param({"contrast_limit": (-0.1, -0.1)}, id="less-contrast"),
         ],
@@ -1087,7 +1089,27 @@ class TestRandomBrightnessContrastMatchesAlbumentations:
         assert lower - 1e-4 <= float(sampled.min()) <= lower + edge_tolerance
         assert upper - edge_tolerance <= float(sampled.max()) <= upper + 1e-4
 
-    def test_brightness_limit_above_one_is_rejected(self) -> None:
-        """A brightness pair above 1, which Kornia cannot sample, is refused instead of read as another range."""
-        with pytest.raises(ValueError, match="brightness out of bounds"):
-            kornia_transforms._make_random_brightness_contrast({"brightness_limit": (0.0, 1.5), "p": 1.0})
+    def test_wide_brightness_range_samples_before_saturation(self) -> None:
+        """A brightness range crossing 1 preserves the share of samples that saturate."""
+        config = {"RandomBrightnessContrast": {"brightness_limit": (0.5, 1.5), "contrast_limit": 0.0, "p": 1.0}}
+        pipeline = build_kornia_pipeline(config, 32)
+        torch.manual_seed(0)
+        images = torch.zeros(512, 3, 8, 8)
+        boxes = torch.tensor([[[1.0, 1.0, 6.0, 6.0]]]).expand(512, -1, -1).clone()
+
+        augmented, _ = pipeline(images, boxes)
+        output = augmented[:, 0, 0, 0]
+
+        assert 0.4 < (output == 1.0).float().mean().item() < 0.6
+        assert 0.15 < (output < 0.75).float().mean().item() < 0.35
+
+    @pytest.mark.parametrize("delta", [-1.5, 1.5])
+    def test_wide_brightness_draw_reaches_pixel_transform(self, delta: float) -> None:
+        """Kornia receives the full delta even when earlier augmentation puts pixels outside the unit interval."""
+        transform = kornia_transforms._make_random_brightness_contrast(
+            {"brightness_limit": (delta, delta), "contrast_limit": 0.0, "p": 1.0}
+        )
+
+        sampled = transform.forward_parameters(torch.Size([1, 3, 8, 8]))["brightness_factor"]
+
+        torch.testing.assert_close(sampled, torch.tensor([1.0 + delta]))
