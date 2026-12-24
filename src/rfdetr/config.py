@@ -45,7 +45,7 @@ from rfdetr._config_resolve import (
 from rfdetr._config_resolve import (
     SchedulerType as SchedulerType,
 )
-from rfdetr.utilities.shapes import as_pair
+from rfdetr.utilities.shapes import _is_bool, as_pair
 
 EncoderName: TypeAlias = Literal["dinov2_windowed_small", "dinov2_windowed_base", "dinov2_registers_windowed_small"]
 #: Dataset layout selectable via ``TrainConfig.dataset_file``. The builder registry that resolves each name lives
@@ -282,14 +282,46 @@ class BaseConfig(BaseModel):
         return values
 
     def __setattr__(self, name: str, value: Any) -> None:
-        if name.startswith("_") or name in type(self).model_fields:
+        """Validate and store a field, leaving the config unchanged when the value is rejected.
+
+        Pydantic stores the value before the ``mode="after"`` model validators run, so without the rollback a value
+        they reject would stay in the config.
+
+        Args:
+            name: Field or private attribute to assign.
+            value: Value to validate and store.
+
+        Raises:
+            ValueError: If *name* is not a field, or a validator rejects *value*.
+
+        Examples:
+            >>> config = RFDETRNanoConfig()
+            >>> try:
+            ...     config.resolution = (100, 384)
+            ... except ValueError:
+            ...     config.resolution
+            384
+        """
+        if name.startswith("_"):
             super().__setattr__(name, value)
             return
-        raise ValueError(f"Unknown attribute: '{name}'.")
+        if name not in type(self).model_fields:
+            raise ValueError(f"Unknown attribute: '{name}'.")
+        values, fields_set = dict(self.__dict__), set(self.model_fields_set)
+        try:
+            super().__setattr__(name, value)
+        except BaseException:
+            object.__setattr__(self, "__dict__", values)
+            # An assignment only adds names; the live set is kept because callers hold and edit it.
+            self.model_fields_set.intersection_update(fields_set)
+            raise
 
 
 #: Pydantic's lax ``int`` parsing, the conversion a ``resolution`` declared as ``int`` received up to v1.13.
 _LEGACY_RESOLUTION_ADAPTER: TypeAdapter[int] = TypeAdapter(int)
+#: Pydantic's lax parsing of a ``positional_encoding_size``, for reading the grid a checkpoint records as the config
+#: does. It also reads the ``float`` and string resolutions the config still converts, without their warning.
+_SIZE_ADAPTER: TypeAdapter[int | tuple[int, int]] = TypeAdapter(int | tuple[int, int])
 
 
 def _coerce_legacy_resolution(value: Any) -> Any:
@@ -358,9 +390,14 @@ class ModelConfig(BaseConfig):
             side of a ``(height, width)`` pair must be divisible by ``patch_size * num_windows``. A pair with equal
             sides is stored as a single side length. A ``float`` with an integral value (``384.0``) or a numeric
             string (``"384"``) is converted to an ``int`` with a ``FutureWarning``: this is deprecated since v1.14.0
-            and raises from v1.17.0. A ``bool`` is never a size and raises. Must be provided by concrete subclass.
+            and raises from v1.17.0. A ``bool`` is never a size and raises. Assigned on the config of a built model,
+            it applies to the next ``train()`` or ``evaluate()``; the live weights keep the grid they were built on,
+            and ``predict()`` its default shape, until ``train()`` replaces them. Must be provided by concrete
+            subclass.
         positional_encoding_size: Size (in patches) of the backbone's positional-embedding grid: a side length for
-            a square grid, or ``(height, width)``. Must be provided by concrete subclass.
+            a square grid, or ``(height, width)``. One passed explicitly, or restored from a checkpoint that did not
+            derive it from its resolution, stays when ``resolution`` is assigned later. Must be provided by concrete
+            subclass.
         num_queries: Number of object queries used during inference (and per group during
             training). Defaults to ``300``.
         num_classes: Number of output classes (background-free). Defaults to ``90`` (COCO).
@@ -368,7 +405,7 @@ class ModelConfig(BaseConfig):
             convergence acceleration. ``num_queries * group_detr`` predictions are produced in
             training mode; ``num_queries`` in eval mode. ``num_queries`` must be divisible by
             ``group_detr``. Defaults to ``13``.
-        amp: Deprecated, removal in v1.14: use ``TrainConfig.amp_dtype=None`` instead. Enable
+        amp: Deprecated, still accepted: use ``TrainConfig.amp_dtype=None`` instead. Enable
             automatic mixed precision (bfloat16/float16). Defaults to ``True``. An explicit
             ``TrainConfig.amp_dtype`` always overrides this field; it is only consulted when
             ``amp_dtype`` is left at its default and this field is set to ``False``.
@@ -422,7 +459,7 @@ class ModelConfig(BaseConfig):
     bbox_reparam: bool = True
     lite_refpoint_refine: bool = True
     layer_norm: bool = True
-    # Deprecated: use TrainConfig.amp_dtype=None instead (see _resolve_amp_dtype). Removal in v1.14.
+    # Deprecated: use TrainConfig.amp_dtype=None instead (see _resolve_amp_dtype). Still accepted.
     amp: bool = True
     num_channels: int = Field(default=3, ge=1)
     num_classes: int = 90
@@ -460,6 +497,30 @@ class ModelConfig(BaseConfig):
             "without inspecting ``pretrain_weights``."
         ),
     )
+
+    @field_validator("patch_size", "num_windows", "positional_encoding_size", mode="before")
+    @classmethod
+    def _reject_boolean_size(cls, value: Any, info: ValidationInfo) -> Any:
+        """Reject a boolean size, or a boolean side of a tuple or list, before Pydantic coerces it to 0 or 1.
+
+        Args:
+            value: The raw size supplied to the config.
+            info: Pydantic's validation context, naming the field.
+
+        Returns:
+            The unchanged value.
+
+        Raises:
+            ValueError: If the value or one of its sides is a Python, NumPy or PyTorch boolean.
+
+        Examples:
+            >>> RFDETRNanoConfig(positional_encoding_size=(20, 28), pretrain_weights=None).positional_encoding_size
+            (20, 28)
+        """
+        sides = value if isinstance(value, (tuple, list)) else (value,)
+        if any(_is_bool(side) for side in sides):
+            raise ValueError(f"{info.field_name} must not be a boolean, got {value!r}.")
+        return value
 
     @field_validator("patch_size", "num_windows")
     @classmethod
@@ -1330,7 +1391,7 @@ class TrainConfig(BaseConfig):
     # Single-machine DDP users should leave this at 1 (the default).
     num_nodes: int = 1
     # Deprecated: no runtime consumer since the PTL migration — eval precision follows amp_dtype
-    # (see _warn_deprecated_fp16_eval). Removal in v1.14.
+    # (see _warn_deprecated_fp16_eval). Still accepted so existing configs keep loading.
     fp16_eval: bool = False
     lr_scheduler: str | Callable[..., SchedulerType] = "step"
     lr_scheduler_kwargs: dict[str, Any] = Field(default_factory=dict)

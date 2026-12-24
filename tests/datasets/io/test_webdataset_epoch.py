@@ -52,7 +52,12 @@ def _epoch_samples(
 
 @pytest.mark.parametrize(
     ("total", "num_workers", "expected"),
-    [(70, 3, (12, 12, 8)), (16, 3, (4, 4, 0)), (16, 0, (8,)), (31, 2, (4, 4))],
+    [
+        pytest.param(70, 3, (12, 12, 8), id="uneven-batches-across-workers"),
+        pytest.param(16, 3, (4, 4, 0), id="more-workers-than-batches"),
+        pytest.param(16, 0, (8,), id="main-process"),
+        pytest.param(31, 2, (4, 4), id="incomplete-window-dropped"),
+    ],
 )
 def test_plan_floors_only_the_incomplete_global_window(total: int, num_workers: int, expected: tuple[int, ...]) -> None:
     """Each rank gets whole accumulation windows; workers split batches by quotient and remainder."""
@@ -63,11 +68,11 @@ def test_plan_floors_only_the_incomplete_global_window(total: int, num_workers: 
 @pytest.mark.parametrize(
     "kwargs",
     [
-        {"total_samples": 15},
-        {"batch_size": 0},
-        {"num_workers": -1},
-        {"world_size": 0},
-        {"grad_accum_steps": 0},
+        pytest.param({"total_samples": 15}, id="split-below-one-window"),
+        pytest.param({"batch_size": 0}, id="zero-batch-size"),
+        pytest.param({"num_workers": -1}, id="negative-workers"),
+        pytest.param({"world_size": 0}, id="zero-world-size"),
+        pytest.param({"grad_accum_steps": 0}, id="zero-accumulation"),
     ],
 )
 def test_plan_rejects_invalid_plans(kwargs: dict[str, int]) -> None:

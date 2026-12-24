@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="430" viewBox="0 0 1000 430" role="img" aria-labelledby="title desc">
   <!-- Source: docs/learn/train/training-parameters.md, Unreadable images. -->
   <title id="title">How skip_unreadable_images=True handles an unreadable training image</title>
-  <desc id="desc">The requested image is read three times, with pauses of 0.5 and 1 second. If all fail, the next readable sample is returned instead. If the 10 following samples also fail, the loader pauses 1 second, tries the requested image once and those samples again. Only then is a RuntimeError raised.</desc>
+  <desc id="desc">The requested image is read three times, with pauses of 0.5 and 1 second. If all fail, the next readable sample is returned instead. If the 10 following samples also fail, the loader pauses 1 second, tries the requested image once and those samples again. Only then is a RuntimeError raised. Files already known unreadable are not read again, and a process-resource error on a substitute ends the run at once.</desc>
   <style>
     text { font-family: "CMU Serif", "Latin Modern Roman", Georgia, "Times New Roman", serif; fill: #F5F0FF; }
     .h { font-size: 24px; }
@@ -33,7 +33,7 @@
   <defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#6C5A8C"/></marker></defs>
   <rect width="1000" height="430" rx="16" fill="#1A1224"/>
   <text class="h" x="40" y="46">One unreadable image, skip_unreadable_images=True</text>
-  <text class="s" x="40" y="70">the run stops only after every step fails: at most 24 reads and 2.5 s of pauses</text>
+  <text class="s" x="40" y="70">max 24 reads, 2.5 s pauses; known-bad files are not re-read; a resource error on a substitute ends the run at once</text>
   <g class="step0">
     <rect class="box" x="40" y="100" width="180" height="70" rx="10"/>
     <text class="t" x="130.0" y="130.0">read 1</text>

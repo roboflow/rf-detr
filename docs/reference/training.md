@@ -19,7 +19,6 @@ This page documents the training primitives that power RF-DETR. For a narrative 
         - __init__
         - on_fit_start
         - on_train_batch_start
-        - transfer_batch_to_device
         - training_step
         - validation_step
         - test_step
@@ -40,6 +39,7 @@ This page documents the training primitives that power RF-DETR. For a narrative 
         - __init__
         - setup
         - build_train_sampler
+        - transfer_batch_to_device
         - train_dataloader
         - val_dataloader
         - test_dataloader
@@ -144,7 +144,7 @@ This page documents the training primitives that power RF-DETR. For a narrative 
     pip install "rfdetr[train,cli]"
     ```
 
-    The `rfdetr` console script and its `--config` / `--print_config` flags are provided by `jsonargparse`, which is included in the `cli` extra.
+    `rfdetr` itself installs the `rfdetr` console script. Its subcommands and `--config` / `--print_config` flags need `jsonargparse`, which the `cli` extra includes; without it, `rfdetr --help` still prints the usage line and the install command.
 
 `RFDETRCli` is the command-line entry point for RF-DETR. It wraps `RFDETRModelModule` and `RFDETRDataModule` under a single `rfdetr` command and uses the PyTorch Lightning CLI to generate four subcommands.
 

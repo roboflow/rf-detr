@@ -15,7 +15,7 @@ The `export()` method accepts several parameters to customize the export process
 | `output_dir`                 | `"output"` | Directory where the exported model will be saved.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `format`                     | `"onnx"`   | Export format: `"onnx"`, `"tflite"`, `"tensorrt"` (alias: `"trt"`), `"executorch"`, `"openvino"`, `"coreml"`, `"coreai"` or `"litert"`, in any case.                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `quantization`               | `None`     | Quantization mode, per format. `format="tflite"`: `None`/`"fp32"`, `"fp16"`, or `"int8"` (dynamic-range). `format="onnx"` and `format="openvino"`: `None`/`"fp32"` or `"int8"` (static; requires `calibration_data`). `format="tensorrt"`: `None` (FP16/FP32 as `fp16` says) or `"int8"` (static INT8 calibrated on `calibration_data`; detection, segmentation and keypoint models, static batch, TensorRT 10+; see [TensorRT INT8](tensorrt.md#int8)); any other value raises `ValueError`. `format="litert"` accepts only `None`/`"fp32"` and raises `NotImplementedError` otherwise. |
-| `calibration_data`           | `None`     | Image directory, `.npy` file path, NumPy array, or `None`. **Required** for static INT8 (`format="onnx"`, `format="openvino"`, `format="tensorrt"` with `quantization="int8"`), where activation ranges are read from it (images are preprocessed as `predict()` does; arrays are `(N, C, H, W)`, already normalized). `format="tensorrt"` raises `ValueError` for it without `"int8"`. Ignored for `format="tflite"`: passing it warns, since `.tflite` INT8 is dynamic-range.                                                                                                          |
+| `calibration_data`           | `None`     | Image directory, `.npy` file path, NumPy array, or `None`. **Required** for static INT8 (`format="onnx"`, `format="openvino"`, `format="tensorrt"` with `quantization="int8"`), where activation ranges are read from it (images are preprocessed as `predict()` does; arrays are `(N, C, H, W)`, already normalized). A directory works only for 1- and 3-channel models; for another channel count, pass an array. `format="tensorrt"` raises `ValueError` for it without `"int8"`. Ignored for `format="tflite"`: passing it warns, since `.tflite` INT8 is dynamic-range.            |
 | `max_images`                 | `100`      | Must be a positive integer for static INT8, regardless of `calibration_data` input type. Limits the number of images read from a directory in filename order.                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `int8_keep_mlp_float`        | `False`    | Keep GELU-fed weighted projections in float. For ONNX, `True` requires `quantization="int8"`. Other formats ignore this setting.                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `infer_dir`                  | `None`     | Optional path to a single image file for RGB models (`num_channels=3`). The file is decoded as RGB. Omit it to use a random example input.                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -44,7 +44,10 @@ The `export()` method accepts several parameters to customize the export process
 
 ## Format Capabilities
 
-What each format supports, as declared by its exporter. Parameters a format does not use are ignored, some with a warning and others silently; see [Export Parameters](#export-parameters). Examples that emit a warning include `notes` on OpenVINO and `calibration_data` on TFLite. The exception is `dynamic_batch=True`: a format marked `no` below raises `NotImplementedError` instead of ignoring it (OpenVINO is dynamic by default, so omit the keyword).
+What each format supports, as declared by its exporter. Parameters a format does not use are ignored, some with a warning and others silently; see [Export Parameters](#export-parameters). Examples that emit a warning include `notes` on OpenVINO and `calibration_data` on TFLite. Two settings can raise `NotImplementedError` before export.
+
+- `dynamic_batch=True` raises for formats marked `no` below. OpenVINO is dynamic by default, so omit the keyword.
+- `format="litert"` accepts only `quantization=None` or `"fp32"`. It rejects `"fp16"` and `"int8"`. Use `format="tflite"` for those modes.
 
 | Format       | Extra                | `dynamic_batch`            | Embeds `notes` | Experimental |
 | ------------ | -------------------- | -------------------------- | -------------- | ------------ |
@@ -60,7 +63,8 @@ What each format supports, as declared by its exporter. Parameters a format does
 For ExecuTorch, the extra depends on the backend:
 
 - `backend="tensorrt"`: install `rfdetr[executorch-tensorrt]` on Linux with Python 3.11 to 3.14.
-- Other ExecuTorch backends: install `rfdetr[executorch]`.
+- `backend="xnnpack"` and `backend="coreml"`: install `rfdetr[executorch]`. CoreML also needs `coremltools`, which the extra brings only on [some platforms](executorch.md#coreml-backend-apple-neural-engine-fp16).
+- `backend="qnn"`: the `executorch` pip wheel does not include the QNN backend. Build ExecuTorch from source against the Qualcomm QNN SDK.
 
 The two extras need separate environments.
 
@@ -101,6 +105,9 @@ import json
 
 import onnx
 
+from rfdetr import RFDETRSmall
+
+model = RFDETRSmall()
 model.export(notes={"dataset": "v3", "run": "2026-10-01"})
 
 onnx_model = onnx.load("output/rfdetr-small.onnx")
@@ -115,8 +122,13 @@ import json
 
 import coremltools as ct
 
+from rfdetr import RFDETRSmall
+
+model = RFDETRSmall()
+model.export(format="coreml", notes={"dataset": "v3", "run": "2026-10-01"})
+
 metadata = ct.models.MLModel("output/rfdetr-small_fp32.mlpackage", skip_model_load=True).user_defined_metadata
-print(json.loads(metadata["rfdetr_notes"]), metadata["rfdetr_version"])
+print(json.loads(metadata["rfdetr_notes"]), metadata.get("rfdetr_version", "unknown"))
 ```
 
 The RF-DETR version is recorded as `rfdetr_version` by the CoreML and Core AI exports and in the TensorRT description file (see [TensorRT Export](tensorrt.md#engine-description-file)); the ONNX and TFLite exports do not record it.

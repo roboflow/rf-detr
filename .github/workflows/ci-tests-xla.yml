@@ -6,7 +6,7 @@ name: XLA tests Workflow
 # without a TPU. Real-TPU-only concerns (MXU/TFLOPS, bf16-MXU convergence parity) stay on Colab/Kaggle.
 #
 # torch_xla ships Linux x86_64 wheels only -> ubuntu runner. Its _XLAC extension is ABI-locked to
-# ONE torch minor, and torch_xla's latest (2.9) lags torch's latest in [2.5,3.0) (2.13) — so letting
+# ONE torch minor, and torch_xla's latest (2.9) lags the latest torch release — so letting
 # both float does NOT align them; the mismatch surfaces as an `undefined symbol` ImportError on
 # `import torch_xla`. We pin torch to torch_xla's minor (torch==2.9.* <-> torch_xla 2.9); uv then
 # resolves torchvision to the matching minor. Bump both together when a newer torch_xla ships.

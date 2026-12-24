@@ -81,6 +81,10 @@ _PROJECTION_PASSTHROUGH = frozenset(
 _DATA_INPUT_ONLY = frozenset({"Gather", "Reshape", "Slice", "Split", "Squeeze", "Unsqueeze"})
 
 
+#: Ops that read only the shape of their input and pass on none of its data.
+_SHAPE_ONLY = frozenset({"Shape", "Size"})
+
+
 #: Ops between a first MLP projection and its activation-path successor, including both GELU forms.
 _GELU_PATH = frozenset({"Add", "Div", "Erf", "Gelu", "Mul"})
 
@@ -480,8 +484,8 @@ def _weights_reaching(
     """Return the weight-bearing nodes whose output reaches *starts* without passing another weight-bearing node.
 
     Walks upstream through any op, unlike :func:`_trace_projection`, so a projection behind an op the trace does not
-    follow (a ``LayerNormalization`` on q, say) is still found. It ends at ``Shape`` and ``Size``, which pass on no
-    data, and follows only the data input of the ops in :data:`_DATA_INPUT_ONLY`.
+    follow (a ``LayerNormalization`` on q, say) is still found. It ends at the ops in :data:`_SHAPE_ONLY`, which pass on
+    no data, and follows only the data input of the ops in :data:`_DATA_INPUT_ONLY`.
 
     Examples:
         >>> from onnx import helper, numpy_helper
@@ -499,14 +503,14 @@ def _weights_reaching(
         seen.add(id(node))
         if _holds_weight(node, initializers):
             found.add(str(node.name))
-        elif node.op_type not in ("Shape", "Size"):
+        elif node.op_type not in _SHAPE_ONLY:
             data_inputs = node.input[:1] if node.op_type in _DATA_INPUT_ONLY else node.input
             frontier.extend(name for name in data_inputs if name and name not in initializers)
     return found
 
 
 def _output_projection(context: Any, consumers: Mapping[str, list[Any]], initializers: Mapping[str, Any]) -> str | None:
-    """Walk downstream from an attention block's output to the projection that reads it.
+    """Walk downstream from an attention block's output to the projection that is the only reader of its data.
 
     Examples:
         >>> from onnx import helper, numpy_helper
@@ -519,7 +523,7 @@ def _output_projection(context: Any, consumers: Mapping[str, list[Any]], initial
     """
     tensor = context.output[0]
     for _ in range(4):
-        readers = consumers.get(tensor, [])
+        readers = [reader for reader in consumers.get(tensor, []) if reader.op_type not in _SHAPE_ONLY]
         if len(readers) != 1:
             return None
         reader = readers[0]
@@ -559,6 +563,8 @@ def _scores_matmul(softmax: Any, producers: Mapping[str, Any], initializers: Map
 def _context_matmul(softmax: Any, consumers: Mapping[str, list[Any]]) -> Any | None:
     """Return the ``MatMul`` that multiplies *softmax*'s probabilities by the values, through casts, or ``None``.
 
+    It must be the only reader of the probabilities besides the ops in :data:`_SHAPE_ONLY`, which read none of them.
+
     Examples:
         >>> from onnx import helper
         >>> nodes = [helper.make_node("Softmax", ["s"], ["p"], "softmax"),
@@ -568,14 +574,16 @@ def _context_matmul(softmax: Any, consumers: Mapping[str, list[Any]]) -> Any | N
         'context'
     """
     tensor = softmax.output[0]
-    while len(readers := consumers.get(tensor, [])) == 1:
+    while True:
+        readers = [reader for reader in consumers.get(tensor, []) if reader.op_type not in _SHAPE_ONLY]
+        if len(readers) != 1:
+            return None
         reader = readers[0]
         if reader.op_type == "MatMul" and reader.input[0] == tensor:
             return reader
         if reader.op_type not in _PROBABILITY_PASSTHROUGH:
             return None
         tensor = reader.output[0]
-    return None
 
 
 def _feeds_activation_matmul(softmax: Any, consumers: Mapping[str, list[Any]], initializers: Mapping[str, Any]) -> bool:
@@ -761,7 +769,10 @@ def _refuse_mixed_precision_attention(
 
 
 def plan_int8(model: Any) -> Int8Plan:
-    """Decide which nodes of an FP32 RF-DETR graph get INT8 Q/DQ (see the module docstring for the rules).
+    """Decide which nodes of an FP32 RF-DETR graph get INT8 Q/DQ.
+
+    The placement rules, and the measurements behind them, are in the docstring of
+    :mod:`rfdetr.export._tensorrt.quantize`.
 
     Args:
         model: The FP32 ``ModelProto`` the engine is built from.
@@ -770,7 +781,7 @@ def plan_int8(model: Any) -> Int8Plan:
         The plan, in graph order.
 
     Raises:
-        ValueError: If the graph has nothing to quantize, which means it is not an RF-DETR model export; if an FP16
+        ValueError: If the graph has nothing to quantize, which means it is not an RF-DETR model export; if an
             attention block's output projection cannot be identified; if an attention block would mix INT8 and FP16
             with the layers feeding its q, k and v (see :func:`_refuse_mixed_precision_attention`); or if a top-level
             ``Softmax`` feeds a multiply of two activations without being a recognised attention block.
@@ -799,18 +810,19 @@ def plan_int8(model: Any) -> Int8Plan:
     while True:
         fused_blocks = []
         for block in pending:
+            if block.output_projection is None:
+                # An output projection must share its attention's precision, which an unknown one cannot be given.
+                # TensorRT 11 can compute an FP16 attention with an INT8 output projection incorrectly.
+                raise ValueError(
+                    f"Cannot place INT8 safely: the output projection of the attention at {block.scores.name!r} "
+                    "could not be identified. INT8 TensorRT export applies to RF-DETR model exports only (detection, "
+                    "segmentation or keypoint)."
+                )
             in_region = block.scores.name.startswith(_INT8_ATTENTION_REGION)
             unnamed = {block.scores.name, block.context.name} & duplicated
             if block.int8 and in_region and not unnamed and (block.projections | block.reaching) <= weighted:
                 fused_blocks.append(block)
                 continue
-            if block.output_projection is None:
-                # TensorRT 11 can compute an FP16 attention with an INT8 output projection incorrectly.
-                raise ValueError(
-                    f"Cannot place INT8 safely: the output projection of the FP16 attention at {block.scores.name!r} "
-                    "could not be identified. INT8 TensorRT export applies to RF-DETR model exports only (detection, "
-                    "segmentation or keypoint)."
-                )
             weighted -= block.projections
             float_blocks.append(block)
         if len(fused_blocks) == len(pending):

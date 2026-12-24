@@ -36,7 +36,8 @@ def pack_targets(targets: list[dict[str, Tensor]], capacity: int) -> PackedTarge
         Padded tensors on the input device and the exact per-image lengths.
 
     Raises:
-        ValueError: If ``targets`` is empty, ``capacity`` is below 1, or an image has more targets than ``capacity``.
+        ValueError: If ``targets`` is empty, ``capacity`` is below 1, an image has more targets than ``capacity``, or
+            its boxes are not one row of four coordinates per label.
         TypeError: If an image's labels are not int32 or int64 class indices.
 
     Examples:
@@ -51,9 +52,15 @@ def pack_targets(targets: list[dict[str, Tensor]], capacity: int) -> PackedTarge
     if max(sizes) > capacity:
         raise ValueError(f"Target capacity {capacity} is below the largest image count {max(sizes)}.")
     box_dtype = targets[0]["boxes"].dtype
-    for target in targets:
+    for index, (target, size) in enumerate(zip(targets, sizes, strict=True)):
         if target["labels"].dtype not in (torch.int32, torch.int64):
             raise TypeError("Detection labels must be integer class indices.")
+        # Check here because the copy below would broadcast a single coordinate or a single box.
+        if target["boxes"].shape != (size, 4):
+            raise ValueError(
+                f"Target {index} has boxes of shape {tuple(target['boxes'].shape)} for {size} labels. "
+                f"Expected ({size}, 4)."
+            )
         box_dtype = torch.promote_types(box_dtype, target["boxes"].dtype)
     boxes = targets[0]["boxes"].new_zeros((len(targets), capacity, 4), dtype=box_dtype)
     labels = targets[0]["labels"].new_zeros((len(targets), capacity), dtype=torch.int64)
@@ -129,11 +136,28 @@ class PackedDetectionLoss:
         self.alpha = criterion.focal_alpha
 
     def _check_assignment_offsets(self, outputs: dict[str, Any], targets: PackedTargets) -> None:
-        """Check each supervised assignment's indexing range using host shape metadata."""
+        """Check each supervised assignment's indexing range using host shape metadata.
+
+        Args:
+            outputs: Detector outputs for every supervised exit.
+            targets: Padded targets of the batch.
+
+        Raises:
+            ValueError: If an exit would make a matching kernel form a memory offset above ``2**31 - 1``.
+        """
         capacity = targets.labels.shape[1]
+        offset_limit = torch.iinfo(torch.int32).max
         for layer, _ in _supervised_layers(outputs):
-            batch, queries, _ = layer["pred_logits"].shape
+            batch, queries, classes = layer["pred_logits"].shape
             _check_captured_assignment_offsets(batch * self.groups, queries // self.groups, capacity)
+            # The scan that replaces non-finite costs indexes every query's class costs with 32-bit integers.
+            largest_offset = batch * queries * classes - 1
+            if largest_offset > offset_limit:
+                raise ValueError(
+                    f"Captured class costs would form memory offset {largest_offset}, above the kernel's 32-bit limit "
+                    f"{offset_limit}, for {batch} images of {queries} queries and {classes} classes. "
+                    "Use a smaller batch, or train with full_step_cuda_graph=False."
+                )
 
     def __call__(self, outputs: dict[str, Any], targets: PackedTargets) -> dict[str, Tensor]:
         """Return the eager criterion's loss and diagnostic keys for final, auxiliary and encoder outputs."""

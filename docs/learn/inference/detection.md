@@ -65,19 +65,19 @@ annotated_image = sv.LabelAnnotator().annotate(annotated_image, detections, labe
 
     COCO uses sparse category IDs (1–90, with gaps) for its 80 classes. `detections.data["class_name"]` resolves names for both COCO and fine-tuned models.
 
-`predict()` resizes without antialiasing by default (`antialias=False`), which matches checkpoints trained with the default CPU augmentation backend when `rfdetr[augment]` is installed (Albumentations). Antialiasing costs a little extra preprocessing time per image.
+`predict()` resizes without antialiasing by default (`antialias=False`), which matches checkpoints trained with the default CPU augmentation backend when `rfdetr[augment]` is installed (Albumentations), unless training set `aug_config={}`. Antialiasing costs a little extra preprocessing time per image.
 
-| Case                                                                                                                                                     | Antialiasing                                                                                                           |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Checkpoints trained with torchvision resizing: the Kornia/GPU augmentation backend, the CPU backend without `rfdetr[augment]`, or older RF-DETR releases | Pass `antialias=True`.                                                                                                 |
-| `RFDETRInference` with exported models                                                                                                                   | Uses the artifact metadata's `resize_antialias` by default; pass `antialias=True` or `antialias=False` to override it. |
-| The lower-level `rfdetr.export` runtime preprocessing helpers                                                                                            | Always resize without antialiasing.                                                                                    |
+| Case                                                                                                                                                                                                                                          | Antialiasing                                                                                                           |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Checkpoints trained with torchvision resizing: the Kornia/GPU augmentation backend, the CPU backend without `rfdetr[augment]`, `aug_config={}`, `augmentation_backend="torchvision"` without a custom `aug_config`, or older RF-DETR releases | Pass `antialias=True`.                                                                                                 |
+| `RFDETRInference` with exported models                                                                                                                                                                                                        | Uses the artifact metadata's `resize_antialias` by default; pass `antialias=True` or `antialias=False` to override it. |
+| The lower-level `rfdetr.export` runtime preprocessing helpers                                                                                                                                                                                 | Always resize without antialiasing.                                                                                    |
 
 On MPS with PyTorch older than 2.7, `antialias=True` resizes on the CPU because MPS has no antialiased resize kernel there.
 
 For repeated inference with the `rfdetr` package on CUDA, a fixed batch size, and a fixed resolution, the direct CUDA Graph backend records the TorchScript forward once and replays it. Capture allocates a graph-private memory pool holding the captured forward's intermediates plus the static input/output buffers; it persists for the graph's lifetime and scales with batch size, resolution and model, so this backend uses more device memory than the TorchScript backend.
 
-The [NVIDIA GPU tables](../speed/nvidia-gpu.md#detection) report its end-to-end latency at batch size 1 for every size; they do not measure memory, and replay/clone memory cost grows with masks and batch size. Outputs are cloned before they leave the graph, so predictions returned by an earlier call are not overwritten by the next one. It is the default on CUDA; pass `compile_backend="torchscript"` to trace without capturing:
+The [NVIDIA GPU tables](../speed/nvidia-gpu.md#detection) report its end-to-end latency at batch size 1 for every size; they do not measure memory, and replay/clone memory cost grows with masks and batch size. Outputs are cloned before they leave the graph, so predictions returned by an earlier call are not overwritten by the next one. To trace without capturing, pass `compile_backend="torchscript"`. The example below selects CUDA Graphs, the default on CUDA:
 
 ```python
 predictor = model.inference(compile_backend="cudagraph", batch_size=1, dtype="float16")
@@ -162,7 +162,7 @@ This example uses OpenCV for decoding and display. Replace `<SOURCE_VIDEO_PATH>`
 - For a webcam, pass the camera index instead, usually `0` for the default camera.
 - For an RTSP stream, pass its URL, for example `"rtsp://<HOST>/<PATH>"`.
 
-The rest of the loop does not change. OpenCV is not part of the core install: the `stream` extra (`pip install "rfdetr[stream]"`) brings `opencv-python-headless`, which has no window support: `cv2.imshow` raises `cv2.error` there. To see the window, install a GUI build of OpenCV (`opencv-python`) in an environment without the headless build, or replace the `cv2.imshow` and `cv2.waitKey` lines with `cv2.imwrite` or a `cv2.VideoWriter` that saves the frames.
+The rest of the loop does not change. OpenCV is not part of the core install: the `stream` extra (`pip install "rfdetr[stream]"`) brings `opencv-python-headless`, which has no window support: `cv2.imshow` raises `cv2.error` there. To see the window, install a GUI build of OpenCV (`opencv-python`) in an environment without the headless build, or replace `cv2.imshow` and the entire `cv2.waitKey` block with `cv2.imwrite` or a `cv2.VideoWriter` that saves the frames. In that case keep `video_capture.release()` and remove `cv2.destroyAllWindows()`.
 
 ```python
 import cv2
