@@ -20,8 +20,10 @@ import json
 import os
 import stat
 import sys
+import tracemalloc
 import types
 import warnings
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -548,11 +550,48 @@ class TestIsRfdetrDescription:
         ],
     )
     def test_large_file_that_does_not_read_as_description_is_not_ours(self, tmp_path: Path, content: str) -> None:
-        """A file over 1 MiB passes only when it begins as the export writes it and is complete JSON."""
+        """A file over 1 MiB passes only when it begins and ends as the export writes it."""
         path = tmp_path / "model.json"
         path.write_text(content)
 
         assert is_rfdetr_description(path) is False
+
+    @pytest.fixture
+    def _traced_memory(self) -> Iterator[None]:
+        """Trace Python's memory allocations while the test runs."""
+        tracemalloc.start()
+        yield
+        tracemalloc.stop()
+
+    @pytest.mark.usefixtures("_traced_memory")
+    @pytest.mark.parametrize(
+        ("missing_bytes", "expected"),
+        [
+            pytest.param(0, True, id="complete"),
+            pytest.param(2, False, id="last brace cut off"),
+            pytest.param(16 << 20, False, id="cut off halfway"),
+        ],
+    )
+    def test_large_description_is_judged_in_bounded_memory(
+        self, tmp_path: Path, missing_bytes: int, expected: bool
+    ) -> None:
+        """A 32 MiB description, whole or truncated, is judged without being loaded.
+
+        The check runs after every build that writes no description, so a file of many gigabytes there must not exhaust
+        the memory of an export that does not even use it.
+        """
+        engine = tmp_path / "model.trt"
+        engine.write_bytes(b"engine")
+        path = write_engine_metadata(engine, _metadata(TensorRTConfig(notes="x" * (32 << 20))))
+        os.truncate(path, path.stat().st_size - missing_bytes)
+        tracemalloc.reset_peak()
+        before, _ = tracemalloc.get_traced_memory()
+
+        recognized = is_rfdetr_description(path)
+
+        _, peak = tracemalloc.get_traced_memory()
+        assert recognized is expected
+        assert peak - before < 4 << 20
 
     @pytest.mark.parametrize(
         "content",
@@ -1024,6 +1063,28 @@ def _patch_build(
     return engines
 
 
+def _build_saving_timings(parsed: object, config: object, *, save_timing_cache: str) -> types.SimpleNamespace:
+    """Stand in for ``engine_from_network`` with a timing cache: save the timings as Polygraphy does.
+
+    Args:
+        parsed: The parsed network, not read.
+        config: The build configuration, not read.
+        save_timing_cache: The file the timings are written to, replacing what it holds.
+
+    Returns:
+        A stand-in engine.
+
+    Examples:
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as folder:
+        ...     cache = Path(folder, "engine.cache")
+        ...     _build_saving_timings(None, None, save_timing_cache=str(cache)).serialize(), cache.read_bytes()
+        (b'engine', b'timings')
+    """
+    Path(save_timing_cache).write_bytes(b"timings")
+    return types.SimpleNamespace(serialize=lambda: b"engine")
+
+
 class TestExporterWritesMetadata:
     """``TensorRTExporter._convert`` writes the sidecar only when asked, next to the engine it just built."""
 
@@ -1106,6 +1167,101 @@ class TestExporterWritesMetadata:
         assert os.listdir(tmp_path) == [cache.name]
 
     @pytest.mark.parametrize(
+        "build",
+        [
+            pytest.param(lambda exporter, folder: exporter._convert(_graph()), id="export"),
+            pytest.param(lambda exporter, folder: exporter.build_engine(str(folder / "model.onnx")), id="build_engine"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "description",
+        [
+            pytest.param(_EARLIER_DESCRIPTION, id="description with marker"),
+            pytest.param(_LEGACY_DESCRIPTION, id="description from rfdetr 1.12 or 1.13"),
+        ],
+    )
+    def test_timing_cache_over_existing_description_is_refused_without_metadata(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        description: str,
+        build: Callable[[TensorRTExporter, Path], str],
+    ) -> None:
+        """A build that writes no description refuses a cache that would replace the one an earlier export wrote."""
+        engines = _patch_build(monkeypatch, tmp_path, has_fp16_flag=True)
+        monkeypatch.setattr(tensorrt_export, "engine_from_network", _build_saving_timings)
+        cache = tmp_path / "model.json"
+        cache.write_text(description)
+        exporter = TensorRTExporter(
+            TensorRTConfig(fp16=False, output_dir=str(tmp_path), output_name="model", timing_cache=cache)
+        )
+
+        with pytest.raises(ValueError, match="trt_timing_cache .* is the same file as"):
+            build(exporter, tmp_path)
+
+        assert engines == []
+        assert cache.read_text() == description
+        assert os.listdir(tmp_path) == [cache.name]
+
+    def test_timing_cache_at_unused_description_path_is_reused_without_metadata(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """A cache at ``<engine>.json`` that holds timings, not a description, still works when none is written."""
+        _patch_build(monkeypatch, tmp_path, has_fp16_flag=True)
+        monkeypatch.setattr(tensorrt_export, "engine_from_network", _build_saving_timings)
+        cache = tmp_path / "model.json"
+        cache.write_bytes(b"previous timings")
+        config = TensorRTConfig(fp16=False, output_dir=str(tmp_path), output_name="model", timing_cache=cache)
+
+        engine = Path(TensorRTExporter(config)._convert(_graph()))
+
+        assert engine.is_file()
+        assert cache.read_bytes() == b"timings"
+
+    @pytest.mark.parametrize(
+        "artifact", ["model.onnx", "model.trt", "model.json", "model.onnx.rfdetr.json", "model.trt.rfdetr.json"]
+    )
+    def test_timing_cache_below_file_of_export_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, artifact: str
+    ) -> None:
+        """A cache below a path the export writes is refused before that path becomes a directory.
+
+        With a directory at the inference metadata path, say, the engine is built but its metadata cannot be published.
+        """
+        engines = _patch_build(monkeypatch, tmp_path, has_fp16_flag=True)
+        monkeypatch.setattr(tensorrt_export, "engine_from_network", _build_saving_timings)
+        onnx_export = MagicMock(return_value=str(tmp_path / "model.onnx"))
+        monkeypatch.setattr("rfdetr.export._onnx.exporter.OnnxExporter._convert", onnx_export)
+        cache = tmp_path / artifact / "nested" / "timings"
+        config = TensorRTConfig(
+            fp16=False, metadata=True, output_dir=str(tmp_path), output_name="model", timing_cache=cache
+        )
+
+        with pytest.raises(ValueError, match="trt_timing_cache .* lies below"):
+            TensorRTExporter(config)._convert(_graph())
+
+        onnx_export.assert_not_called()
+        assert engines == []
+        assert os.listdir(tmp_path) == []
+
+    def test_timing_cache_in_directory_left_at_inference_metadata_path_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """A directory an earlier build made of the engine's metadata path cannot keep holding the cache."""
+        engines = _patch_build(monkeypatch, tmp_path, has_fp16_flag=True)
+        monkeypatch.setattr(tensorrt_export, "engine_from_network", _build_saving_timings)
+        cache = tmp_path / "model.trt.rfdetr.json" / "timings"
+        cache.parent.mkdir()
+        cache.write_bytes(b"previous timings")
+        config = TensorRTConfig(fp16=False, output_name="model", timing_cache=cache)
+
+        with pytest.raises(ValueError, match="trt_timing_cache .* lies below"):
+            TensorRTExporter(config).build_engine(str(tmp_path / "model.onnx"))
+
+        assert engines == []
+        assert os.listdir(cache.parent) == [cache.name]
+
+    @pytest.mark.parametrize(
         ("output_dir_name", "cache_dir_name"),
         [
             pytest.param("", "", id="existing-directory"),
@@ -1150,12 +1306,7 @@ class TestExporterWritesMetadata:
             fp16=False, metadata=True, output_dir=str(tmp_path), output_name="model", timing_cache=cache
         )
 
-        def build_engine(parsed: object, config: object, *, save_timing_cache: str) -> types.SimpleNamespace:
-            """Save the timing cache as Polygraphy does and return a fake engine."""
-            Path(save_timing_cache).write_bytes(b"timings")
-            return types.SimpleNamespace(serialize=lambda: b"engine")
-
-        monkeypatch.setattr(tensorrt_export, "engine_from_network", build_engine)
+        monkeypatch.setattr(tensorrt_export, "engine_from_network", _build_saving_timings)
         engine = Path(TensorRTExporter(config)._convert(_graph()))
 
         assert engine.is_file()

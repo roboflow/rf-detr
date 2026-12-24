@@ -55,9 +55,9 @@ METADATA_SCHEMA_VERSION: Final[int] = 1
 #: FP32 at the boundary and only the layers in between change precision.
 _IO_DTYPE: Final[str] = "float32"
 
-#: Largest file :func:`_read_json_object` reads whatever it holds. A description is a few kilobytes unless its ``notes``
-#: are long; a bigger file with the same name is not loaded into memory just to learn that it is not one, so it is read
-#: only when it begins as this exporter writes a description (:data:`_DESCRIPTION_START`).
+#: Largest file :func:`_read_json_object` loads into memory. A description is a few kilobytes unless its ``notes`` are
+#: long; a bigger file with the same name is judged by how it begins (:data:`_DESCRIPTION_START`) and ends
+#: (:data:`_DESCRIPTION_END`).
 _MAX_DESCRIPTION_BYTES: Final[int] = 1 << 20
 
 #: Key of the marker every description :func:`build_engine_metadata` produces carries, and its one value. A file is
@@ -72,6 +72,10 @@ _PRODUCER: Final[str] = "rfdetr-tensorrt-export"
 _DESCRIPTION_START: Final[re.Pattern[bytes]] = re.compile(
     rf'\{{\s*"schema_version":\s*\d+,\s*"{_PRODUCER_KEY}":\s*"{_PRODUCER}"'.encode()
 )
+
+#: How a description ends. :func:`write_engine_metadata` indents everything inside the document, and a JSON string holds
+#: no raw line break, so a brace at the start of a line closes the document and a truncated file never ends like this.
+_DESCRIPTION_END: Final[bytes] = b"\n}\n"
 
 #: The keys of a description written by rfdetr 1.12 or 1.13, which has no marker. Other tools version their JSON too, so
 #: a file without the marker counts as a description only with exactly these keys.
@@ -111,17 +115,18 @@ def _read_json_object(path: str | os.PathLike[str]) -> dict[str, Any] | None:
     """Read *path* as a JSON object, answering ``None`` rather than raising whatever sits there.
 
     The checks that call this run on an export, one of them after a build that can take minutes, so nothing at *path*
-    may crash or block them: only a regular file is opened, which keeps a named pipe from blocking the read, and a file
-    over 1 MiB is read whole only if it begins like a description with the marker. That one has to be read, since an
-    export writes ``notes`` of any size and must recognize the result.
+    may crash or block them: only a regular file is opened, which keeps a named pipe from blocking the read, and at most
+    about 1 MiB of it is loaded. An export writes ``notes`` of any size and must recognize the result, so a larger file
+    that begins and ends as the export writes a description counts as one, without reading what lies between.
 
     Args:
         path: The file to read.
 
     Returns:
-        The parsed object, or ``None`` for a file that cannot be read, is not a regular file, is larger than 1 MiB
-        without beginning like a description with the marker, is not UTF-8 JSON, holds JSON nested too deeply to parse,
-        or holds JSON that is not an object.
+        The parsed object, only its ``schema_version`` and ``producer`` for a description over 1 MiB, or ``None`` for a
+        file that cannot be read, is not a regular file, is larger than 1 MiB without beginning and ending like a
+        description with the marker, is not UTF-8 JSON, holds JSON nested too deeply to parse, or holds JSON that is
+        not an object.
 
     Examples:
         >>> import tempfile
@@ -138,9 +143,11 @@ def _read_json_object(path: str | os.PathLike[str]) -> dict[str, Any] | None:
         with open(path, "rb") as stream:
             content = stream.read(_MAX_DESCRIPTION_BYTES + 1)
             if len(content) > _MAX_DESCRIPTION_BYTES:
-                if not _DESCRIPTION_START.match(content):
+                start = _DESCRIPTION_START.match(content)
+                stream.seek(-len(_DESCRIPTION_END), os.SEEK_END)
+                if start is None or stream.read(len(_DESCRIPTION_END)) != _DESCRIPTION_END:
                     return None
-                content += stream.read()
+                content = start.group() + _DESCRIPTION_END
         document = json.loads(content.decode("utf-8"))
     # ``UnicodeDecodeError`` is a ``ValueError``; ``RecursionError`` is what ``json`` raises on deeply nested arrays.
     except (OSError, ValueError, RecursionError):
@@ -187,7 +194,7 @@ def is_rfdetr_description(path: str | os.PathLike[str]) -> bool:
     description: here the answer decides whether a file is overwritten, and ``.json`` is a generic extension, so no set
     of plain keys proves ownership. A file passes only when it holds a JSON object whose ``"producer"`` is
     ``"rfdetr-tensorrt-export"``, the marker every description this exporter writes carries; one over 1 MiB must also
-    begin as the export wrote it. A description written by rfdetr 1.12 or 1.13 has no marker and does not pass.
+    begin and end as the export wrote it. A description written by rfdetr 1.12 or 1.13 has no marker and does not pass.
 
     Args:
         path: The file to look at.

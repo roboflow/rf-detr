@@ -513,7 +513,8 @@ class _ExportMixin:
                 ``bool``, when the installed TensorRT has no hardware compatibility level of the requested name, or
                 when ``trt_hardware_compatibility="ampere_plus"`` is asked of a CUDA device older than Ampere.
                 Also raised for ``format="tensorrt"`` when ``trt_timing_cache`` is not a non-empty file path, ends in
-                a path separator, or is a directory.
+                a path separator, is a directory, names a file of *calibration_data*, or names a file of the export
+                (its description from an earlier export included) or a path below one.
             TypeError: If ``notes`` holds a value JSON cannot encode, for a format that embeds it.
             OSError: If ``format="tensorrt"`` and the directory or files of ``trt_timing_cache`` cannot be created or
                 written, or it is a symbolic link to a missing file.
@@ -651,6 +652,7 @@ class _ExportMixin:
         # moving to the accelerator at the same time. The span between them is not locked — a ``predict()`` arriving
         # mid-export can move the weights back onto the accelerator, costing this staging its freed memory.
         run_device = "cpu" if cuda_is_missing(device) else device
+        model = None
         try:
             self.model.model = _locked_move(self.model.model, "cpu")
             model = deepcopy(self.model.model)
@@ -696,5 +698,12 @@ class _ExportMixin:
             # caller's current device.
             with _export_device_scope(device):
                 return exporter(graph)
+        except BaseException:
+            # The live model needs back the memory the copy may still hold: all of it after a failed forward pass, part
+            # of it after a failed move, which ``nn.Module.to()`` does not undo. The copy is moved rather than dropped,
+            # because the traceback of this error keeps it alive.
+            if model is not None:
+                model.to("cpu")
+            raise
         finally:
             self.model.model = _locked_move(self.model.model, run_device)

@@ -81,6 +81,10 @@ _PROJECTION_PASSTHROUGH = frozenset(
 _DATA_INPUT_ONLY = frozenset({"Gather", "Reshape", "Slice", "Split", "Squeeze", "Unsqueeze"})
 
 
+#: Ops that read only the shape of their input and pass on none of its data.
+_SHAPE_ONLY = frozenset({"Shape", "Size"})
+
+
 #: Ops between a first MLP projection and its activation-path successor, including both GELU forms.
 _GELU_PATH = frozenset({"Add", "Div", "Erf", "Gelu", "Mul"})
 
@@ -480,8 +484,8 @@ def _weights_reaching(
     """Return the weight-bearing nodes whose output reaches *starts* without passing another weight-bearing node.
 
     Walks upstream through any op, unlike :func:`_trace_projection`, so a projection behind an op the trace does not
-    follow (a ``LayerNormalization`` on q, say) is still found. It ends at ``Shape`` and ``Size``, which pass on no
-    data, and follows only the data input of the ops in :data:`_DATA_INPUT_ONLY`.
+    follow (a ``LayerNormalization`` on q, say) is still found. It ends at the ops in :data:`_SHAPE_ONLY`, which pass on
+    no data, and follows only the data input of the ops in :data:`_DATA_INPUT_ONLY`.
 
     Examples:
         >>> from onnx import helper, numpy_helper
@@ -499,14 +503,14 @@ def _weights_reaching(
         seen.add(id(node))
         if _holds_weight(node, initializers):
             found.add(str(node.name))
-        elif node.op_type not in ("Shape", "Size"):
+        elif node.op_type not in _SHAPE_ONLY:
             data_inputs = node.input[:1] if node.op_type in _DATA_INPUT_ONLY else node.input
             frontier.extend(name for name in data_inputs if name and name not in initializers)
     return found
 
 
 def _output_projection(context: Any, consumers: Mapping[str, list[Any]], initializers: Mapping[str, Any]) -> str | None:
-    """Walk downstream from an attention block's output to the projection that reads it.
+    """Walk downstream from an attention block's output to the projection that is the only reader of its data.
 
     Examples:
         >>> from onnx import helper, numpy_helper
@@ -519,7 +523,7 @@ def _output_projection(context: Any, consumers: Mapping[str, list[Any]], initial
     """
     tensor = context.output[0]
     for _ in range(4):
-        readers = consumers.get(tensor, [])
+        readers = [reader for reader in consumers.get(tensor, []) if reader.op_type not in _SHAPE_ONLY]
         if len(readers) != 1:
             return None
         reader = readers[0]

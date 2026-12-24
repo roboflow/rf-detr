@@ -339,7 +339,7 @@ All inputs and outputs are `float32`, also for an `fp16` engine. The normalizati
 
 ### Writing and replacing the description file
 
-With `trt_metadata=True`, `export()` checks the `.json` matching the final engine name before building. It replaces that file only when the file is a JSON object whose `producer` is `"rfdetr-tensorrt-export"`. A file over 1 MiB, which takes very long `notes`, must also still begin as the export wrote it, with `schema_version` and then `producer`. Anything else at that path (a file of your own, a directory, or a description written by rfdetr 1.12 or 1.13, which has no `producer` key) makes `export()` raise `FileExistsError` and leaves the file as it is. Rename or remove that file or choose another `output_name`.
+With `trt_metadata=True`, `export()` checks the `.json` matching the final engine name before building. It replaces that file only when the file is a JSON object whose `producer` is `"rfdetr-tensorrt-export"`. A file over 1 MiB, which takes very long `notes`, must also still begin and end as the export wrote it: `schema_version` and then `producer` first, and the closing brace alone on the last line. Anything else at that path (a file of your own, a directory, or a description written by rfdetr 1.12 or 1.13, which has no `producer` key) makes `export()` raise `FileExistsError` and leaves the file as it is. Rename or remove that file or choose another `output_name`.
 
 The generated name uses the precision that will be built and includes any portability suffixes. On TensorRT releases before 11 that lack the FP16 builder flag, a non-quantized `fp16=True` export falls back to FP32, so the generated default with portability options off is `<name>_fp32.json`. An explicit `output_name` overrides the generated name, so `output_name="my-engine"` checks `my-engine.json` for a full-model export.
 
@@ -416,7 +416,8 @@ A cache that can't be written does stop the export, though: Polygraphy writes th
 A bad path is refused before the engine is built:
 
 - A directory, or a path ending in a separator, raises `ValueError`.
-- One of the export's own files raises `ValueError`: the intermediate `.onnx`, the `.trt` engine, the `<file>.rfdetr.json` inference metadata of either, the `.json` description with `trt_metadata=True`, or a `calibration_data` file.
+- One of the export's own files, or a path below one, raises `ValueError`: the intermediate `.onnx`, the `.trt` engine, the `<file>.rfdetr.json` inference metadata of either, or the `.json` description, when `trt_metadata=True` writes it or an earlier export left one there.
+- The `calibration_data` file, or an image in the `calibration_data` folder, raises `ValueError`.
 - A location that can't be created or written raises `OSError`.
 
 `~` is expanded, and a relative path is relative to the working directory, not to `output_dir`.
