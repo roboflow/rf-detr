@@ -9,13 +9,15 @@ from typing import Any
 
 import pytest
 import torch
+from pytest_mock import MockerFixture
 from torch import Tensor
 
-from rfdetr.config import RFDETRNanoConfig, RFDETRSegNanoConfig, TrainConfig
+from rfdetr.config import RFDETRKeypointPreviewConfig, RFDETRNanoConfig, RFDETRSegNanoConfig, TrainConfig
 from rfdetr.models.criterion import SetCriterion
 from rfdetr.models.lwdetr import build_criterion_from_config
 from rfdetr.models.matcher import HungarianMatcher
 from rfdetr.models.multi_label import MultiLabelHungarianMatcher, MultiLabelSetCriterion, join_box_labels
+from rfdetr.utilities.box_ops import box_cxcywh_to_xyxy, generalized_box_iou
 
 NUM_CLASSES = 6
 BOX_A = [0.3, 0.3, 0.1, 0.1]
@@ -24,7 +26,12 @@ BOX_C = [0.5, 0.2, 0.2, 0.1]
 
 
 def _criterion(criterion_class: type[SetCriterion], group_detr: int = 3, ia_bce_loss: bool = True) -> SetCriterion:
-    """Build a detection criterion as the model builder does, with its matcher class to match."""
+    """Build a detection criterion as the model builder does, with its matcher class to match.
+
+    Examples:
+        >>> type(_criterion(MultiLabelSetCriterion).matcher).__name__
+        'MultiLabelHungarianMatcher'
+    """
     matcher_class = MultiLabelHungarianMatcher if criterion_class is MultiLabelSetCriterion else HungarianMatcher
     return criterion_class(
         num_classes=NUM_CLASSES,
@@ -38,10 +45,17 @@ def _criterion(criterion_class: type[SetCriterion], group_detr: int = 3, ia_bce_
 
 
 def _outputs(seed: int = 0, images: int = 2, queries: int = 30) -> dict[str, Any]:
-    """Random final, auxiliary and encoder outputs whose logits and boxes require gradients."""
+    """Random final, auxiliary and encoder outputs whose logits and boxes require gradients.
+
+    Examples:
+        >>> outputs = _outputs(images=1, queries=4)
+        >>> outputs["pred_logits"].shape, outputs["pred_boxes"].shape, len(outputs["aux_outputs"])
+        (torch.Size([1, 4, 6]), torch.Size([1, 4, 4]), 2)
+    """
     generator = torch.Generator().manual_seed(seed)
 
     def layer() -> dict[str, Tensor]:
+        """One layer's logits and boxes, drawn from the shared generator."""
         return {
             "pred_logits": (torch.randn(images, queries, NUM_CLASSES, generator=generator) - 2).requires_grad_(),
             "pred_boxes": (torch.rand(images, queries, 4, generator=generator) * 0.4 + 0.2).requires_grad_(),
@@ -51,7 +65,13 @@ def _outputs(seed: int = 0, images: int = 2, queries: int = 30) -> dict[str, Any
 
 
 def _target(*annotations: tuple[list[float], int]) -> dict[str, Tensor]:
-    """One image's target from ``(box, label)`` annotations."""
+    """One image's target from ``(box, label)`` annotations.
+
+    Examples:
+        >>> target = _target((BOX_A, 0), (BOX_A, 4))
+        >>> target["boxes"].shape, target["labels"].tolist()
+        (torch.Size([2, 4]), [0, 4])
+    """
     return {
         "boxes": torch.tensor([box for box, _ in annotations], dtype=torch.float32).reshape(-1, 4),
         "labels": torch.tensor([label for _, label in annotations], dtype=torch.long),
@@ -68,6 +88,12 @@ class TestJoinBoxLabels:
         assert joined["boxes"].tolist() == torch.tensor([BOX_A, BOX_B, BOX_C]).tolist()
         assert joined["labels"].tolist() == [0, 1, 0]
         assert [row.nonzero().flatten().tolist() for row in joined["label_sets"]] == [[0, 4], [1, 5], [0]]
+
+    def test_equal_boxes_of_different_images_stay_apart(self) -> None:
+        """The same box in two images is one object in each image, not one object for both."""
+        joined = join_box_labels([_target((BOX_A, 0)), _target((BOX_A, 4), (BOX_A, 1))], NUM_CLASSES)
+        assert [row.nonzero().flatten().tolist() for row in joined[0]["label_sets"]] == [[0]]
+        assert [row.nonzero().flatten().tolist() for row in joined[1]["label_sets"]] == [[1, 4]]
 
     def test_image_without_annotations_has_no_objects(self) -> None:
         """An empty target gives empty boxes and an empty label-set matrix of the right width."""
@@ -108,6 +134,41 @@ class TestSingleLabelParity:
             sum(value for key, value in losses.items() if key.startswith("loss")).backward()
         torch.testing.assert_close(multi_label_outputs["pred_logits"].grad, plain_outputs["pred_logits"].grad)
         torch.testing.assert_close(multi_label_outputs["pred_boxes"].grad, plain_outputs["pred_boxes"].grad)
+
+
+class TestBatchesWithoutSharedBoxes:
+    """A batch in which no two annotations of an image share a box takes RF-DETR's own path."""
+
+    def test_matcher_and_loss_see_the_targets_unchanged(self, mocker: MockerFixture) -> None:
+        """The targets reach the matcher without label sets, so HungarianMatcher matches them itself."""
+        criterion = _criterion(MultiLabelSetCriterion, group_detr=1)
+        matched = mocker.spy(HungarianMatcher, "forward")
+        criterion(_outputs(), [_target((BOX_A, 0), (BOX_B, 3)), _target((BOX_A, 5))])
+        assert matched.call_count == 4, "the final, two auxiliary and the encoder layers"
+        assert all("label_sets" not in target for call in matched.call_args_list for target in call.args[2])
+
+
+class TestMultiLabelMatcher:
+    """The batched multi-label matcher."""
+
+    def test_batched_costs_match_a_per_image_reference(self) -> None:
+        """For a batch with shared boxes, each image's match is the optimal assignment of its own cost matrix."""
+        from scipy.optimize import linear_sum_assignment
+
+        matcher = MultiLabelHungarianMatcher(cost_class=2, cost_bbox=5, cost_giou=2, focal_alpha=0.25)
+        outputs = {key: value.detach() for key, value in _outputs(seed=3, queries=12).items() if key.startswith("pred")}
+        targets = join_box_labels(
+            [_target((BOX_A, 0), (BOX_A, 4), (BOX_B, 1)), _target((BOX_C, 2), (BOX_C, 3))], NUM_CLASSES
+        )
+        for (queries, objects), logits, boxes, target in zip(
+            matcher(outputs, targets), outputs["pred_logits"], outputs["pred_boxes"], targets, strict=True
+        ):
+            label_sets = target["label_sets"].float()
+            class_cost = matcher._focal_classification_cost(logits) @ label_sets.T / label_sets.sum(1)
+            giou = generalized_box_iou(box_cxcywh_to_xyxy(boxes), box_cxcywh_to_xyxy(target["boxes"]))
+            cost = 5 * torch.cdist(boxes, target["boxes"], p=1) + 2 * class_cost - 2 * giou
+            expected_queries, expected_objects = linear_sum_assignment(cost.numpy())
+            assert (queries.tolist(), objects.tolist()) == (expected_queries.tolist(), expected_objects.tolist())
 
 
 class TestMultiLabelLoss:
@@ -201,6 +262,9 @@ class TestBuildCriterion:
         [
             pytest.param(RFDETRSegNanoConfig(num_classes=5, device="cpu"), {}, "segmentation_head", id="segmentation"),
             pytest.param(
+                RFDETRKeypointPreviewConfig(num_classes=1, device="cpu"), {}, "use_grouppose_keypoints", id="keypoints"
+            ),
+            pytest.param(
                 RFDETRNanoConfig(num_classes=5, device="cpu", ia_bce_loss=False), {}, "ia_bce_loss", id="no-ia-bce"
             ),
             pytest.param(
@@ -211,7 +275,8 @@ class TestBuildCriterion:
     def test_unsupported_options_raise(
         self, model_config: RFDETRNanoConfig, train_options: dict[str, Any], unsupported: str
     ) -> None:
-        """Multi-label training with a segmentation head, plain focal loss or padded targets names the option."""
+        """Multi-label training with a segmentation or keypoint head, plain focal loss or padded targets names the
+        option."""
         with pytest.raises(ValueError, match=unsupported):
             build_criterion_from_config(
                 model_config, TrainConfig(dataset_dir="data", multi_label=True, **train_options)

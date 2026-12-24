@@ -29,7 +29,9 @@ from typing import Any
 import torch
 import torch.nn.functional as F  # noqa: N812
 from torch import Tensor
+from torch.nn.utils.rnn import pad_sequence
 
+from rfdetr.models import _assignment
 from rfdetr.models.criterion import SetCriterion, _MatchedTargets
 from rfdetr.models.matcher import HungarianMatcher
 from rfdetr.utilities.box_ops import box_cxcywh_to_xyxy, elementwise_box_iou, generalized_box_iou
@@ -40,6 +42,9 @@ _UNSUPPORTED_TARGET_KEYS = ("masks", "keypoints", "valid")
 
 def join_box_labels(targets: list[dict[str, Tensor]], num_classes: int) -> list[dict[str, Tensor]]:
     """Join the annotations of each image whose boxes are exactly equal into one object with all their labels.
+
+    The grouping runs on the targets' device for the whole batch at once. It reads one number back, the object
+    count, which sets the shapes of the result.
 
     Args:
         targets: Per-image target dictionaries with ``boxes`` ``[annotations, 4]`` and ``labels`` ``[annotations]``.
@@ -54,33 +59,56 @@ def join_box_labels(targets: list[dict[str, Tensor]], num_classes: int) -> list[
         NotImplementedError: If a target carries masks, keypoints or fixed-size padding.
 
     Examples:
-        >>> box = [0.5, 0.5, 0.2, 0.2]
-        >>> target = {"boxes": torch.tensor([box, box]), "labels": torch.tensor([0, 2])}
+        >>> box, other = [0.5, 0.5, 0.2, 0.2], [0.1, 0.1, 0.1, 0.1]
+        >>> target = {"boxes": torch.tensor([box, other, box]), "labels": torch.tensor([2, 1, 0])}
         >>> joined = join_box_labels([target], num_classes=3)[0]
-        >>> joined["boxes"].tolist(), joined["labels"].tolist(), joined["label_sets"].tolist()
-        ([[0.5, 0.5, 0.20000000298023224, 0.20000000298023224]], [0], [[True, False, True]])
+        >>> joined["labels"].tolist(), joined["label_sets"].tolist()
+        ([2, 1], [[True, False, True], [False, True, False]])
     """
-    joined = []
     for target in targets:
         unsupported = [key for key in _UNSUPPORTED_TARGET_KEYS if key in target]
         if unsupported:
             raise NotImplementedError(f"Multi-label training does not support targets with {', '.join(unsupported)}.")
-        boxes, labels = target["boxes"], target["labels"]
-        object_of_box: dict[tuple[float, ...], int] = {}
-        object_indices = [object_of_box.setdefault(tuple(box), len(object_of_box)) for box in boxes.tolist()]
-        first_annotations = [object_indices.index(index) for index in range(len(object_of_box))]
-        label_sets = torch.zeros((len(object_of_box), num_classes), dtype=torch.bool, device=labels.device)
-        label_sets[torch.as_tensor(object_indices, dtype=torch.long, device=labels.device), labels] = True
-        rows = torch.as_tensor(first_annotations, dtype=torch.long, device=labels.device)
-        joined.append({**target, "boxes": boxes[rows], "labels": labels[rows], "label_sets": label_sets})
-    return joined
+    if not targets:
+        return []
+    boxes = torch.cat([target["boxes"] for target in targets])
+    labels = torch.cat([target["labels"] for target in targets])
+    annotations_per_image = torch.as_tensor([len(target["boxes"]) for target in targets], device=boxes.device)
+    image_indices = torch.repeat_interleave(torch.arange(len(targets), device=boxes.device), annotations_per_image)
+    # Equal boxes of different images stay apart: the image index is part of the key.
+    keys = torch.cat([image_indices[:, None].to(boxes.dtype), boxes], dim=1)
+    unique_keys, object_of_annotation = torch.unique(keys, dim=0, return_inverse=True)
+    num_objects = len(unique_keys)
+    annotation_indices = torch.arange(len(boxes), device=boxes.device)
+    first_annotations = torch.full((num_objects,), len(boxes), dtype=torch.long, device=boxes.device).scatter_reduce(
+        0, object_of_annotation, annotation_indices, reduce="amin"
+    )
+    # torch.unique sorts; renumber the objects in order of first appearance, which also keeps them grouped by image.
+    appearance_order = first_annotations.argsort()
+    object_numbers = torch.empty_like(appearance_order)
+    object_numbers[appearance_order] = torch.arange(num_objects, device=boxes.device)
+    rows = first_annotations[appearance_order]
+    label_sets = torch.zeros((num_objects, num_classes), dtype=torch.bool, device=boxes.device)
+    label_sets[object_numbers[object_of_annotation], labels] = True
+    # Where each image's objects start, after the first image's.
+    image_starts = torch.bincount(image_indices[rows], minlength=len(targets)).cumsum(0)[:-1].tolist()
+    return [
+        {**target, "boxes": image_boxes, "labels": image_labels, "label_sets": image_label_sets}
+        for target, image_boxes, image_labels, image_label_sets in zip(
+            targets,
+            torch.tensor_split(boxes[rows], image_starts),
+            torch.tensor_split(labels[rows], image_starts),
+            torch.tensor_split(label_sets, image_starts),
+            strict=True,
+        )
+    ]
 
 
 class MultiLabelHungarianMatcher(HungarianMatcher):
     """Hungarian matcher whose classification cost for an object is the mean cost of the object's labels.
 
-    The box costs are unchanged. A batch in which every object has one label is matched by
-    :class:`~rfdetr.models.matcher.HungarianMatcher` itself, and so is a batch without ``label_sets``.
+    The box costs are unchanged. Targets without ``label_sets`` are matched by
+    :class:`~rfdetr.models.matcher.HungarianMatcher` itself.
     """
 
     @torch.no_grad()
@@ -93,6 +121,10 @@ class MultiLabelHungarianMatcher(HungarianMatcher):
     ) -> list[tuple[Tensor, Tensor]]:
         """Match the objects of each image to detections.
 
+        The costs of the whole batch are computed at once on the outputs' device, padded to the largest object
+        count, and solved as :class:`~rfdetr.models.matcher.HungarianMatcher` solves its compact matrix: with the
+        batched solver on CUDA, and SciPy elsewhere.
+
         Args:
             outputs: Model outputs with ``pred_logits`` and ``pred_boxes``.
             targets: Per-image targets as returned by :func:`join_box_labels`.
@@ -103,22 +135,26 @@ class MultiLabelHungarianMatcher(HungarianMatcher):
             One ``(query_indices, object_indices)`` pair per image, as :class:`~rfdetr.models.matcher.HungarianMatcher`
             returns them.
         """
-        if any("label_sets" not in target for target in targets) or all(
-            int(target["label_sets"].sum()) == len(target["boxes"]) for target in targets
-        ):
+        if any("label_sets" not in target for target in targets):
             return super().forward(outputs, targets, group_detr, target_side_safety)
-        costs = []
-        for logits, boxes, target in zip(outputs["pred_logits"], outputs["pred_boxes"], targets, strict=True):
-            label_sets = target["label_sets"].to(logits.dtype)
-            class_cost = self._focal_classification_cost(logits) @ label_sets.T / label_sets.sum(1).clamp(min=1)
-            target_boxes = target["boxes"].to(boxes.dtype)
-            bbox_cost = torch.cdist(boxes, target_boxes, p=1)
-            giou_cost = -generalized_box_iou(box_cxcywh_to_xyxy(boxes), box_cxcywh_to_xyxy(target_boxes))
-            costs.append(self.cost_bbox * bbox_cost + self.cost_class * class_cost + self.cost_giou * giou_cost)
-        cost_matrix = torch.cat(costs, dim=-1).float().cpu()
+        logits, pred_boxes = outputs["pred_logits"], outputs["pred_boxes"]
+        sizes = [len(target["boxes"]) for target in targets]
+        label_sets = pad_sequence([target["label_sets"].to(logits.dtype) for target in targets], batch_first=True)
+        target_boxes = pad_sequence([target["boxes"].to(pred_boxes.dtype) for target in targets], batch_first=True)
+        label_counts = label_sets.sum(-1).clamp(min=1)
+        class_cost = torch.einsum("bqc,boc->bqo", self._focal_classification_cost(logits), label_sets)
+        class_cost = class_cost / label_counts[:, None, :]
+        bbox_cost = self._resolve_l1_cost()(pred_boxes, target_boxes)
+        giou_cost = -torch.vmap(generalized_box_iou)(box_cxcywh_to_xyxy(pred_boxes), box_cxcywh_to_xyxy(target_boxes))
+        padded_cost = self.cost_bbox * bbox_cost + self.cost_class * class_cost + self.cost_giou * giou_cost
+        cost_matrix = torch.cat([padded_cost[index, :, :size] for index, size in enumerate(sizes)], dim=-1).float()
+        if not cost_matrix.is_cuda:
+            cost_matrix = cost_matrix.cpu()
         if not torch.isfinite(cost_matrix).all():
-            cost_matrix = self._sanitize_cost_matrix(cost_matrix)
-        return self._assign_compact_cost_matrix(cost_matrix, [len(target["boxes"]) for target in targets], group_detr)
+            return self._assign_compact_cost_matrix(self._sanitize_cost_matrix(cost_matrix.cpu()), sizes, group_detr)
+        if cost_matrix.is_cuda:
+            return _assignment.assign_many_bucketed([cost_matrix], sizes, group_detr)[0]
+        return self._assign_compact_cost_matrix(cost_matrix, sizes, group_detr)
 
 
 class MultiLabelSetCriterion(SetCriterion):
@@ -140,10 +176,16 @@ class MultiLabelSetCriterion(SetCriterion):
             raise NotImplementedError("Multi-label training needs ia_bce_loss=True, the default.")
 
     def _joined(self, outputs: dict[str, Any], targets: list[dict[str, Tensor]]) -> list[dict[str, Tensor]]:
-        """Return the targets joined by box, unless they already are."""
+        """Return the targets joined by box, or unchanged when no two annotations of an image share a box.
+
+        Unchanged targets are matched and trained by RF-DETR's own matcher and classification loss.
+        """
         if all("label_sets" in target for target in targets):
             return targets
-        return join_box_labels(targets, outputs["pred_logits"].shape[-1])
+        joined = join_box_labels(targets, outputs["pred_logits"].shape[-1])
+        if sum(len(target["boxes"]) for target in joined) == sum(len(target["boxes"]) for target in targets):
+            return targets
+        return joined
 
     def num_boxes_for_targets(self, outputs: dict[str, Any], targets: list[dict[str, Tensor]]) -> Tensor:
         """Compute the loss denominator of :class:`~rfdetr.models.criterion.SetCriterion` over objects, not
@@ -183,6 +225,8 @@ class MultiLabelSetCriterion(SetCriterion):
         Returns:
             ``loss_ce``, and ``class_error`` when ``log`` is set.
         """
+        if any("label_sets" not in target for target in targets):
+            return super().loss_labels(outputs, targets, indices, num_boxes, log, matched_targets)
         logits = outputs["pred_logits"]
         source_indices = (
             self._get_src_permutation_idx(indices) if matched_targets is None else matched_targets.source_indices
