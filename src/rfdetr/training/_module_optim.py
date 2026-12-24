@@ -266,25 +266,29 @@ class _OptimStateMixin(LightningModule):
         the fit early and leaves the length of an epoch unchanged.
 
         Args:
-            estimated_steps: ``trainer.estimated_stepping_batches``, which must have been read first because it loads
-                the train dataloader. Used alone when the epochs or their batches cannot be counted: Lightning then
-                returns ``Trainer.max_steps``.
+            estimated_steps: ``trainer.estimated_stepping_batches``, read first because it loads the train dataloader
+                unless ``Trainer.max_epochs`` is -1. It is ``Trainer.max_steps``, and gives the length of the fit, when
+                the epochs or their batches cannot be counted.
 
         Returns:
             The optimizer steps of the whole fit and of one epoch, each at least 1.
         """
         accum_steps = max(1, int(self.train_config.grad_accum_steps))
-        batches_per_epoch = getattr(self.trainer, "num_training_batches", None)
         max_epochs = getattr(self.trainer, "max_epochs", None)
+        if max_epochs == -1 and self.trainer.train_dataloader is None:
+            # An epoch keeps its length when the epochs are unlimited; Lightning loads the dataloader once.
+            self.trainer.fit_loop.setup_data()
+        batches_per_epoch = getattr(self.trainer, "num_training_batches", None)
         if (
             not isinstance(batches_per_epoch, (int, float))
             or not math.isfinite(batches_per_epoch)
             or not isinstance(max_epochs, int)
-            or max_epochs < 0
         ):
             total_steps = max(1, estimated_steps)
             return total_steps, max(1, total_steps // self.train_config.epochs)
         steps_per_epoch = math.ceil(batches_per_epoch / accum_steps)
+        if max_epochs == -1:
+            return max(1, estimated_steps), max(1, steps_per_epoch)
         total_steps = steps_per_epoch * max_epochs
         if self.trainer.max_steps != -1:
             total_steps = min(total_steps, self.trainer.max_steps)
@@ -482,6 +486,10 @@ class _OptimStateMixin(LightningModule):
 
         Returns:
             PTL optimizer config dict with optimizer and step-interval scheduler.
+
+        Raises:
+            ValueError: If ``lr_scheduler`` is a managed preset and neither the length of the train dataloader nor
+                ``Trainer.max_steps`` bounds the run.
         """
         tc = self.train_config
         ns = _namespace_from_configs(self.model_config, tc)
@@ -553,6 +561,12 @@ class _OptimStateMixin(LightningModule):
         # still rely on Lightning's automatic optimization, where PTL already accounts
         # for ``accumulate_grad_batches`` inside ``estimated_stepping_batches``.
         total_steps = int(self.trainer.estimated_stepping_batches)
+        if total_steps < 0 and _is_managed_scheduler_name(tc.lr_scheduler):
+            raise ValueError(
+                f"The {tc.lr_scheduler!r} learning-rate schedule needs the length of the run, but the training "
+                "dataloader has no length and the trainer sets no max_steps. Pass max_steps to the trainer, or give "
+                "the dataloader's batch sampler or dataset a __len__."
+            )
         steps_per_epoch = max(1, total_steps // tc.epochs)
         if self._use_manual_optimization:
             total_steps, steps_per_epoch = self._manual_optimizer_steps(total_steps)

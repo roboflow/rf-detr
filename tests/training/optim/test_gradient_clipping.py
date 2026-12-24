@@ -548,10 +548,14 @@ def test_keypoint_cosine_spans_max_steps_when_the_epochs_cannot_be_counted(
     assert recorder.rates == pytest.approx([base_rate * 0.5 * (1 + math.cos(math.pi * step / 7)) for step in range(7)])
 
 
-def test_step_drop_waits_for_the_epoch_when_max_steps_ends_the_fit(tmp_path: Path, mocker: MockerFixture) -> None:
-    """A keypoint fit cut short by ``max_steps`` still drops the rate at the ``lr_drop`` epoch.
+@pytest.mark.parametrize("max_epochs", [4, -1])
+def test_step_drop_waits_for_the_epoch_when_max_steps_ends_the_fit(
+    tmp_path: Path, mocker: MockerFixture, max_epochs: int
+) -> None:
+    """A keypoint fit that ends at ``max_steps`` still drops the rate at the ``lr_drop`` epoch.
 
     10 batches accumulated by 4 make 3 optimizer steps an epoch, so ``lr_drop=1`` falls after step 3 of the 7 that run.
+    With ``max_epochs=-1`` Lightning estimates the run without loading the batches that set the length of an epoch.
     """
     mc, tc = _configs(
         tmp_path, True, grad_accum_steps=4, warmup_epochs=0, lr_scheduler="step", lr_scheduler_kwargs={"lr_drop": 1}
@@ -565,7 +569,7 @@ def test_step_drop_waits_for_the_epoch_when_max_steps_ends_the_fit(tmp_path: Pat
         tc,
         False,
         [recorder],
-        max_epochs=4,
+        max_epochs=max_epochs,
         max_steps=7,
         limit_train_batches=10,
         limit_val_batches=0,
@@ -574,3 +578,27 @@ def test_step_drop_waits_for_the_epoch_when_max_steps_ends_the_fit(tmp_path: Pat
 
     base_rate = recorder.rates[0]
     assert recorder.rates == pytest.approx([base_rate] * 3 + [base_rate * 0.1] * 4)
+
+
+@pytest.mark.parametrize("lr_scheduler", ["cosine", "step"])
+@pytest.mark.parametrize(
+    "keypoints", [pytest.param(False, id="automatic-detection"), pytest.param(True, id="manual-keypoint")]
+)
+def test_preset_schedule_needs_a_run_length(
+    tmp_path: Path, mocker: MockerFixture, keypoints: bool, lr_scheduler: str
+) -> None:
+    """A preset cannot be placed when neither the loader nor ``max_steps`` gives a length, so the fit stops at once.
+
+    Lightning then estimates the run at -1 steps. Planned over one step, the cosine swings between the base rate and its
+    floor at every update, and the step preset counts ``lr_drop`` in updates instead of epochs.
+    """
+    mc, tc = _configs(tmp_path, keypoints, warmup_epochs=0, lr_scheduler=lr_scheduler)
+    recorder = _RecordLearningRates()
+    _patch_tiny_training(mocker, _KeypointCriterion() if keypoints else _FakeCriterion())
+    build_loader = RFDETRDataModule.train_dataloader
+    mocker.patch.object(RFDETRDataModule, "train_dataloader", lambda self: _UnsizedLoader(build_loader(self)))
+
+    with pytest.raises(ValueError, match="max_steps"):
+        _fit(mc, tc, False, [recorder], max_epochs=2, limit_val_batches=0, enable_checkpointing=False)
+
+    assert recorder.rates == []

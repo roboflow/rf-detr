@@ -75,8 +75,8 @@ class _DatasetLabelsMixin:
         Args:
             cache: The owning detector's ``_coco_categories_cache``.
             dataset_dir: Path to the dataset root directory.
-            dataset_file: ``TrainConfig.dataset_file``. ``"webdataset"`` and ``"yolo"`` train from other files, so
-                nothing is parsed for them.
+            dataset_file: ``TrainConfig.dataset_file``. Only ``"roboflow"`` trains from this file, so nothing is
+                parsed for the other formats. ``None`` reads it.
 
         Returns:
             The kept categories, or ``None`` when *dataset_dir* is not a COCO-style layout and there is nothing to
@@ -89,7 +89,7 @@ class _DatasetLabelsMixin:
         """
         from rfdetr.detr._core import RFDETR  # local: detr imports this module
 
-        if dataset_file in ("webdataset", "yolo") or not is_valid_coco_dataset(dataset_dir):
+        if dataset_file not in (None, "roboflow") or not is_valid_coco_dataset(dataset_dir):
             return None
         key = str(Path(dataset_dir).resolve())
         if key in cache:
@@ -111,20 +111,22 @@ class _DatasetLabelsMixin:
         Args:
             dataset_dir: Path to the dataset root directory.
             dataset_file: ``TrainConfig.dataset_file``, which picks the builder and so the label convention: only
-                ``"webdataset"`` reads the train shard index, ``"yolo"`` reads no COCO file beside its labels, and only
-                ``"roboflow"`` reaches :func:`~rfdetr.datasets.coco.build_roboflow_from_coco`, the one COCO builder
-                passing ``remap_category_ids=True``; ``"coco"`` and ``"o365"`` keep the source ids.
+                ``"webdataset"`` reads the train shard index, and only ``"roboflow"`` reaches
+                :func:`~rfdetr.datasets.coco.build_roboflow_from_coco`, which reads ``train/_annotations.coco.json``
+                and always remaps its category ids.
             coco_categories: An already-parsed :meth:`_filtered_coco_categories` result for *dataset_dir* (see
                 :meth:`_memoized_coco_categories`); ``None`` reads the annotation file here.
 
         Returns:
             The class names, or ``None`` for a layout neither reader understands, and whether labels are remapped. A
-            YOLO layout returns ``(None, False)``: its ids are already 0-based, so nothing there can shift.
+            YOLO layout returns ``(None, False)``: its ids are already 0-based, so nothing there can shift. So do
+            ``"coco"`` and ``"o365"``: they keep the source ids for detection, and their annotation files are not read
+            here.
         """
         from rfdetr.detr._core import RFDETR  # local: detr imports this module
 
-        if dataset_file not in ("webdataset", "yolo") and is_valid_coco_dataset(dataset_dir):
-            return RFDETR._load_classes(dataset_dir, coco_categories=coco_categories), dataset_file == "roboflow"
+        if dataset_file == "roboflow" and is_valid_coco_dataset(dataset_dir):
+            return RFDETR._load_classes(dataset_dir, coco_categories=coco_categories), True
         if dataset_file == "webdataset" and (Path(dataset_dir) / index_name("train")).exists():
             train_index = read_shard_index(dataset_dir, "train")
             return train_index.class_names(), train_index.category_ids == "remap"
@@ -143,15 +145,16 @@ class _DatasetLabelsMixin:
         Args:
             dataset_dir: Path to the dataset root directory.
             dataset_file: ``TrainConfig.dataset_file``. A directory may hold several layouts, and only the files its
-                builder trains from are read: no COCO file for ``"yolo"`` and no YOLO data file for ``"coco"`` and
-                ``"o365"``. ``"roboflow"`` and ``None`` prefer the COCO file.
+                builder trains from are read. ``"roboflow"`` and ``None`` prefer ``train/_annotations.coco.json`` over
+                the YOLO data file, and ``"yolo"`` reads the YOLO data file alone. ``"coco"`` and ``"o365"`` train from
+                neither, so nothing is read for them.
             coco_categories: An already-parsed :meth:`_filtered_coco_categories` result for *dataset_dir*, so a
                 caller holding one (see :meth:`_memoized_coco_categories`) skips the second parse. ``None`` reads
                 the annotation file here. Only consulted for a COCO-style layout.
         """
         from rfdetr.detr._core import RFDETR  # local: detr imports this module
 
-        if dataset_file not in ("webdataset", "yolo") and is_valid_coco_dataset(dataset_dir):
+        if dataset_file in (None, "roboflow") and is_valid_coco_dataset(dataset_dir):
             if coco_categories is None:
                 coco_categories = RFDETR._filtered_coco_categories(dataset_dir)
             return [category["name"] for category in coco_categories]
@@ -204,7 +207,7 @@ class _DatasetLabelsMixin:
         """
         from rfdetr.detr._core import RFDETR  # local: detr imports this module
 
-        if dataset_file not in ("webdataset", "yolo") and is_valid_coco_dataset(dataset_dir):
+        if dataset_file in (None, "roboflow") and is_valid_coco_dataset(dataset_dir):
             if use_grouppose_keypoints:
                 coco_path = os.path.join(dataset_dir, "train", "_annotations.coco.json")
                 return len(infer_coco_keypoint_schema(coco_path).class_names)

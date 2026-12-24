@@ -1284,12 +1284,13 @@ class TestMixedLayoutDirectory:
 
         assert (mock_self.model_config.num_classes, pre_fit["class_names"]) == (3, self._YOLO_NAMES)
 
+    @pytest.mark.parametrize("loose_coco", [True, False])
     @pytest.mark.parametrize("dataset_file", ["coco", "o365"])
     def test_native_coco_layout_takes_no_count_from_other_layouts(
-        self, tmp_path: Path, patch_lit: tuple[Any, ...], dataset_file: str
+        self, tmp_path: Path, patch_lit: tuple[Any, ...], dataset_file: str, loose_coco: bool
     ) -> None:
-        """The native COCO and Objects365 builders read neither shards nor YOLO labels, so the head keeps its size."""
-        mock_self, pre_fit = self._train(tmp_path, patch_lit, loose_coco=False, dataset_file=dataset_file)
+        """The native COCO and Objects365 builders read none of the three layouts, so the head keeps its size."""
+        mock_self, pre_fit = self._train(tmp_path, patch_lit, loose_coco=loose_coco, dataset_file=dataset_file)
 
         assert (mock_self.model_config.num_classes, pre_fit["class_names"]) == (90, None)
 
