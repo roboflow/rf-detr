@@ -384,9 +384,10 @@ def _self_attention_graph(
 
 
 def _layer_scale_graph(
-    dtype: type = np.float32, batch: int = 1, *, int8: bool = True, gamma: Any = None, reshaped: bool = False
+    dtype: type = np.float32, batch: int = 1, *, int8: bool = True, gamma: Any = None, reshape: list[int] | None = None
 ) -> Any:
-    """Build one projection followed by its bias, an optional ``Reshape`` and a LayerScale ``Mul`` by *gamma*.
+    """Build one projection followed by its bias, an optional ``Reshape`` to *reshape* and a LayerScale ``Mul`` by
+    *gamma*.
 
     Examples:
         >>> [node.op_type for node in _layer_scale_graph(int8=False).graph.node]
@@ -394,8 +395,8 @@ def _layer_scale_graph(
     """
     build, name = _GraphBuilder(dtype, batch), f"{ENCODER}layer.0/"
     tokens = build.linear(build.input("x", [batch, 5, 8]), 8, 4, f"{name}mlp/fc2", int8=int8)
-    if reshaped:
-        tokens = build.reshape(tokens, [batch * 5, 1, 4], f"{name}Reshape")
+    if reshape is not None:
+        tokens = build.reshape(tokens, reshape, f"{name}Reshape")
     factors = np.array([0.5, -0.25, 1.5, -2.0]) if gamma is None else np.asarray(gamma, np.float64)
     return build.model({"y": build.node("Mul", [tokens, factors], f"{name}layer_scale1/Mul")})
 
@@ -594,6 +595,36 @@ def _patch_steps_per_row_graph() -> Any:
     return _with_change(_with_change(_patch_graph(), f"{rows}_Q", steps, axis=1), f"{rows}_DQ", steps, axis=1)
 
 
+def _map_normed_over_its_columns_graph() -> Any:
+    """Build a projector whose last norm reads the channels-first map, so it norms over the columns.
+
+    Examples:
+        >>> _outputs(_map_normed_over_its_columns_graph())["memory0"].shape
+        (1, 24, 8)
+    """
+    norm = "/backbone/backbone.0/projector_0/norm/LayerNormalization"
+    channels_first = "/backbone/backbone.0/projector_0/cv2/act/Mul_output_0"
+    model = _with_change(
+        _projector_graph(), norm, {0: channels_first, 1: np.ones(6, np.float32), 2: np.zeros(6, np.float32)}
+    )
+    for reader in ("/transformer/Reshape_0", "/segmentation_head/Relu_0"):
+        model = _with_change(model, reader, {0: f"{norm}_output_0"})
+    return model
+
+
+def _values_projected_over_queries_graph() -> Any:
+    """Build self-attentions where one value projection mixes the queries, and its split puts each element back.
+
+    Examples:
+        >>> _outputs(_values_projected_over_queries_graph())["decoded"].shape
+        (1, 8, 8)
+    """
+    stem = f"{DECODER}layers.1/self_attn/"
+    model = _with_change(_self_attention_graph(queries=8), f"{stem}Transpose_1", perm=[2, 0, 1])
+    model = _with_change(model, f"{stem}Reshape_2", {1: np.array([2, 4, 8], np.int64)})
+    return _with_change(model, f"{stem}T_2", perm=[0, 2, 1])
+
+
 @_requires_onnx_and_onnxruntime
 class TestEveryRewrite:
     """What holds for every rewrite: it applies, computes the same outputs, and is safe in a graph it does not own."""
@@ -756,6 +787,23 @@ class TestOtherPatterns:
                 0,
                 id="map-normed-on-its-side",
             ),
+            pytest.param(_map_normed_over_its_columns_graph, "projectors", 0, id="map-normed-over-its-columns"),
+            pytest.param(
+                lambda: _with_change(
+                    _projector_graph(),
+                    "/backbone/backbone.0/projector_0/cv2/act/Mul",
+                    {1: "/backbone/backbone.0/projector_0/cv1/act/Mul_output_0"},
+                ),
+                "projectors",
+                0,
+                id="window-order-map-times-raster-order-map",
+            ),
+            pytest.param(
+                lambda: _with_change(_patch_graph(), f"{EMBEDDINGS}Slice", {1: np.array([1]), 2: np.array([2])}),
+                "window_patches",
+                0,
+                id="patch-in-place-of-the-class-token",
+            ),
             pytest.param(
                 lambda: _with_change(
                     _cross_attention_graph(), f"{DECODER}layers.0/cross_attn/Transpose_1", perm=[0, 1, 2, 3]
@@ -801,6 +849,9 @@ class TestOtherPatterns:
                 id="value-of-another-tensor",
             ),
             pytest.param(
+                _values_projected_over_queries_graph, "self_attentions", 2, id="values-projected-over-queries"
+            ),
+            pytest.param(
                 lambda: _with_change(_self_attention_graph(), f"{DECODER}layers.1/self_attn/Softmax", axis=2),
                 "self_attentions",
                 2,
@@ -822,6 +873,17 @@ class TestOtherPatterns:
                 2,
                 id="weight-step-per-row",
             ),
+            pytest.param(
+                lambda: _with_change(
+                    _cross_attention_graph(),
+                    f"{DECODER}layers.0/cross_attn/value_proj/Add",
+                    {0: np.ones(1, np.float32)},
+                ),
+                "shared_projections",
+                2,
+                id="one-bias-for-all-channels",
+            ),
+            pytest.param(lambda: _layer_scale_graph(reshape=[1, 20, 1]), "layer_scales", 0, id="factors-on-a-new-axis"),
         ],
     )
     def test_a_part_that_differs_in_one_detail_is_left_alone(
@@ -1133,7 +1195,7 @@ class TestLayerScales:
     @pytest.mark.parametrize("int8", [False, True])
     def test_the_multiply_is_gone(self, int8: bool, reshaped: bool) -> None:
         """INT8 or FP16 weights, with or without a Reshape in between: no Mul, same outputs."""
-        model = _layer_scale_graph(batch=2, int8=int8, reshaped=reshaped)
+        model = _layer_scale_graph(batch=2, int8=int8, reshape=[10, 1, 4] if reshaped else None)
         fused, _ = _fused(model)
         assert _ops(fused)["Mul"] == 0
         _assert_same_function(model, fused, TOLERANCES[np.float32])
