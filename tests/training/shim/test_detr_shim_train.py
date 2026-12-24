@@ -12,7 +12,7 @@ import warnings
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 import torch
@@ -264,8 +264,14 @@ class TestRFDETRTrainPTL:
         ],
     )
     @pytest.mark.usefixtures("patch_lit")
+    @patch("torch.cuda.device")
+    @patch("torch.cuda.device_count", return_value=2)
+    @patch("torch.cuda.is_available", return_value=True)
     def test_batch_size_auto_calls_resolver_with_expected_context(
         self,
+        _mock_is_available: MagicMock,
+        _mock_device_count: MagicMock,
+        _mock_device: MagicMock,
         tmp_path,
         mocker,
         monkeypatch,
@@ -274,9 +280,6 @@ class TestRFDETRTrainPTL:
         expected_probe_index: int,
     ):
         """Auto-batch resolver receives model context, configs, the GPUs the run trains on and the GPU to probe."""
-        mocker.patch("torch.cuda.is_available", return_value=True)
-        mocker.patch("torch.cuda.device_count", return_value=2)
-        mocker.patch("torch.cuda.device")
         monkeypatch.delenv("LOCAL_RANK", raising=False)
         monkeypatch.delenv("SLURM_LOCALID", raising=False)
         mock_self = _make_rfdetr_self(tmp_path, batch_size="auto")

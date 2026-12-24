@@ -13,7 +13,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock, PropertyMock
+from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
 import torch
@@ -150,12 +150,12 @@ class TestKernelSupportGate:
             ),
         ],
     )
+    @patch.object(torch.version, "hip", None)
     def test_transitive_import_error_is_not_treated_as_missing_optional_triton(
         self, mocker: MockerFixture, error: ImportError
     ) -> None:
         """A broken dependency imported by libdevice must remain visible to the caller."""
         mocker.patch.object(optimizer_factory_module, "sys", SimpleNamespace(platform="linux"))
-        mocker.patch.object(torch.version, "hip", None)
         mocker.patch.object(optimizer_factory_module.importlib, "import_module", side_effect=error)
 
         with pytest.raises(ImportError) as exc_info:
@@ -355,9 +355,13 @@ class TestFusedAdamWEMARouting:
         assert optimizer.max_grad_norm == pytest.approx(module.train_config.clip_max_norm)
 
     @pytest.mark.usefixtures("cuda_bf16_runtime")
-    def test_falls_back_when_triton_api_is_unavailable(self, mocker: MockerFixture, tmp_path: Path) -> None:
+    @patch("rfdetr.training.module_model._has_fused_adamw_ema_kernel", return_value=False)
+    def test_falls_back_when_triton_api_is_unavailable(
+        self,
+        _mock_has_fused_adamw_ema_kernel: MagicMock,
+        tmp_path: Path,
+    ) -> None:
         """Older Triton keeps the existing fused AdamW path instead of failing at first step."""
-        mocker.patch("rfdetr.training.module_model._has_fused_adamw_ema_kernel", return_value=False)
         module, _ = _eligible_module(tmp_path)
 
         assert module._use_fused_adamw_ema is False

@@ -84,32 +84,25 @@ class TestConfigureOptimizers:
         param_dicts = [{"params": real_param, "lr": tc.lr}]
         return module, param_dicts
 
-    @pytest.mark.parametrize(
-        "key",
-        [
-            pytest.param("optimizer", id="optimizer-key"),
-            pytest.param("lr_scheduler", id="lr-scheduler-key"),
-        ],
-    )
-    def test_returns_required_key(self, mocker, key, tmp_path):
-        """Lightning requires both 'optimizer' and 'lr_scheduler' keys in the returned config dict."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
-        module, param_dicts = self._setup_module(tmp_path)
-        mock_get_param_dict.return_value = param_dicts
-
-        assert key in module.configure_optimizers()
-
-    def test_optimizer_is_adamw(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_optimizer_is_adamw(
+        self,
+        mock_get_param_dict: MagicMock,
+        tmp_path,
+    ):
         """RF-DETR must use AdamW for its decoupled weight decay behavior."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         module, param_dicts = self._setup_module(tmp_path)
         mock_get_param_dict.return_value = param_dicts
 
         assert isinstance(module.configure_optimizers()["optimizer"], torch.optim.AdamW)
 
-    def test_adamw_optimizer_kwargs_forwarded(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_adamw_optimizer_kwargs_forwarded(
+        self,
+        mock_get_param_dict: MagicMock,
+        tmp_path,
+    ):
         """optimizer_kwargs are forwarded to RF-DETR's default AdamW optimizer."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         optimizer_kwargs = {"betas": (0.8, 0.95), "eps": 1e-7}
         module, param_dicts = self._setup_module(tmp_path, optimizer_kwargs=optimizer_kwargs)
         mock_get_param_dict.return_value = param_dicts
@@ -119,9 +112,14 @@ class TestConfigureOptimizers:
         assert optimizer.defaults["betas"] == optimizer_kwargs["betas"]
         assert optimizer.defaults["eps"] == pytest.approx(optimizer_kwargs["eps"])
 
-    def test_managed_optimizer_resolves_native_class(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_managed_optimizer_resolves_native_class(
+        self,
+        mock_get_param_dict: MagicMock,
+        mocker,
+        tmp_path,
+    ):
         """Managed short names resolve to a native torch.optim class with lr/weight_decay injected."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         module, param_dicts = self._setup_module(tmp_path, optimizer="sgd")
         mock_get_param_dict.return_value = param_dicts
 
@@ -135,9 +133,14 @@ class TestConfigureOptimizers:
         assert optimizer.defaults["lr"] == pytest.approx(module.train_config.lr)
         assert optimizer.defaults["weight_decay"] == pytest.approx(module.train_config.weight_decay)
 
-    def test_managed_optimizer_preserves_rfdetr_param_groups(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_managed_optimizer_preserves_rfdetr_param_groups(
+        self,
+        mock_get_param_dict: MagicMock,
+        mocker,
+        tmp_path,
+    ):
         """Managed optimizers must receive RF-DETR param groups with layer-wise LR values."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         module, param_dicts = self._setup_module(tmp_path, optimizer="sgd")
         param_dicts[0]["lr"] = 2.5e-5
         mock_get_param_dict.return_value = param_dicts
@@ -147,9 +150,14 @@ class TestConfigureOptimizers:
 
         assert optimizer.param_groups[0]["initial_lr"] == pytest.approx(2.5e-5)
 
-    def test_managed_optimizer_kwargs_forwarded(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_managed_optimizer_kwargs_forwarded(
+        self,
+        mock_get_param_dict: MagicMock,
+        mocker,
+        tmp_path,
+    ):
         """optimizer_kwargs are forwarded to a managed optimizer constructor."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         optimizer_kwargs = {"momentum": 0.9, "nesterov": True}
         module, param_dicts = self._setup_module(tmp_path, optimizer="sgd", optimizer_kwargs=optimizer_kwargs)
         mock_get_param_dict.return_value = param_dicts
@@ -159,9 +167,13 @@ class TestConfigureOptimizers:
 
         assert optimizer.extra_kwargs == optimizer_kwargs
 
-    def test_callable_optimizer_called_with_param_groups_only(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_callable_optimizer_called_with_param_groups_only(
+        self,
+        mock_get_param_dict: MagicMock,
+        tmp_path,
+    ):
         """A non-reconstructable callable optimizer is invoked with the param groups and nothing else."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         module, param_dicts = self._setup_module(tmp_path, optimizer=lambda params: _RecordingOptimizer(params))
         mock_get_param_dict.return_value = param_dicts
 
@@ -170,9 +182,13 @@ class TestConfigureOptimizers:
         assert isinstance(optimizer, _RecordingOptimizer)
         assert optimizer.extra_kwargs == {}
 
-    def test_dotted_optimizer_built_from_kwargs_without_injection(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_dotted_optimizer_built_from_kwargs_without_injection(
+        self,
+        mock_get_param_dict: MagicMock,
+        tmp_path,
+    ):
         """A dotted-path optimizer is built from optimizer_kwargs only, with no lr/weight_decay injection."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         module, param_dicts = self._setup_module(
             tmp_path, optimizer="torch.optim.AdamW", optimizer_kwargs={"weight_decay": 0.5}
         )
@@ -185,9 +201,14 @@ class TestConfigureOptimizers:
         # Explicit mode must not inject the config lr as the optimizer-level default.
         assert optimizer.defaults["lr"] == pytest.approx(1e-3)
 
-    def test_uninstalled_import_path_optimizer_raises_value_error(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_uninstalled_import_path_optimizer_raises_value_error(
+        self,
+        mock_get_param_dict: MagicMock,
+        mocker,
+        tmp_path,
+    ):
         """A dotted import path that cannot be imported surfaces as a configuration error at train start."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         module, param_dicts = self._setup_module(tmp_path, optimizer="pytorch_optimizer.Lion")
         mock_get_param_dict.return_value = param_dicts
 
@@ -197,9 +218,13 @@ class TestConfigureOptimizers:
         assert "Could not import optimizer" in str(exc_info.value)
 
     @_requires_pytorch_optimizer
-    def test_real_import_path_optimizer_smoke(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_real_import_path_optimizer_smoke(
+        self,
+        mock_get_param_dict: MagicMock,
+        tmp_path,
+    ):
         """A real pytorch-optimizer optimizer can be built via its import path when installed."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         module, param_dicts = self._setup_module(tmp_path, optimizer="pytorch_optimizer.Lion")
         mock_get_param_dict.return_value = param_dicts
 
@@ -207,9 +232,14 @@ class TestConfigureOptimizers:
 
         assert optimizer.__class__.__name__ == "Lion"
 
-    def test_custom_optimizer_omits_weight_decay_when_unsupported(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_custom_optimizer_omits_weight_decay_when_unsupported(
+        self,
+        mock_get_param_dict: MagicMock,
+        mocker,
+        tmp_path,
+    ):
         """weight_decay must not be injected into optimizers whose constructor does not accept it."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         module, param_dicts = self._setup_module(tmp_path, optimizer="sgd")
         mock_get_param_dict.return_value = param_dicts
 
@@ -219,11 +249,18 @@ class TestConfigureOptimizers:
         assert isinstance(optimizer, _NoWeightDecayOptimizer)
         assert "weight_decay" not in optimizer.defaults
 
-    def test_fused_optimizer_warns_for_custom_optimizer_on_bf16(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    @patch("rfdetr.training.module_model.torch.cuda.is_available", return_value=True)
+    @patch("rfdetr.training.module_model.torch.cuda.is_bf16_supported", return_value=True)
+    def test_fused_optimizer_warns_for_custom_optimizer_on_bf16(
+        self,
+        _mock_is_bf16_supported: MagicMock,
+        _mock_is_available: MagicMock,
+        mock_get_param_dict: MagicMock,
+        mocker,
+        tmp_path,
+    ):
         """A custom optimizer on a fused-eligible BF16/CUDA run must warn that fused_optimizer is ignored."""
-        mocker.patch("rfdetr.training.module_model.torch.cuda.is_bf16_supported", return_value=True)
-        mocker.patch("rfdetr.training.module_model.torch.cuda.is_available", return_value=True)
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         module, param_dicts = self._setup_module(tmp_path, optimizer="sgd")
         mock_get_param_dict.return_value = param_dicts
         module._trainer.precision = "bf16-mixed"
@@ -234,11 +271,18 @@ class TestConfigureOptimizers:
 
         assert any("fused_optimizer=True is ignored" in str(call.args[0]) for call in mock_warning.call_args_list)
 
-    def test_no_fused_warning_for_adamw_on_bf16(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    @patch("rfdetr.training.module_model.torch.cuda.is_available", return_value=True)
+    @patch("rfdetr.training.module_model.torch.cuda.is_bf16_supported", return_value=True)
+    def test_no_fused_warning_for_adamw_on_bf16(
+        self,
+        _mock_is_bf16_supported: MagicMock,
+        _mock_is_available: MagicMock,
+        mock_get_param_dict: MagicMock,
+        mocker,
+        tmp_path,
+    ):
         """The built-in AdamW path uses fused and must not emit the fused-ignored warning."""
-        mocker.patch("rfdetr.training.module_model.torch.cuda.is_bf16_supported", return_value=True)
-        mocker.patch("rfdetr.training.module_model.torch.cuda.is_available", return_value=True)
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         module, param_dicts = self._setup_module(tmp_path)
         mock_get_param_dict.return_value = param_dicts
         module._trainer.precision = "bf16-mixed"
@@ -248,9 +292,13 @@ class TestConfigureOptimizers:
 
         assert not any("fused_optimizer=True is ignored" in str(call.args[0]) for call in mock_warning.call_args_list)
 
-    def test_adamw_construction_error_is_rewrapped(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_adamw_construction_error_is_rewrapped(
+        self,
+        mock_get_param_dict: MagicMock,
+        tmp_path,
+    ):
         """An unsupported AdamW kwarg must surface as an RF-DETR-specific initialization error."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         module, param_dicts = self._setup_module(tmp_path, optimizer_kwargs={"nonexistent_adamw_kwarg": True})
         mock_get_param_dict.return_value = param_dicts
 
@@ -258,9 +306,14 @@ class TestConfigureOptimizers:
             module.configure_optimizers()
         assert "Failed to initialize optimizer 'adamw'" in str(exc_info.value)
 
-    def test_pytorch_optimizer_construction_error_is_rewrapped(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_pytorch_optimizer_construction_error_is_rewrapped(
+        self,
+        mock_get_param_dict: MagicMock,
+        mocker,
+        tmp_path,
+    ):
         """A managed optimizer constructor failure must surface as an RF-DETR-specific initialization error."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         module, param_dicts = self._setup_module(tmp_path, optimizer="sgd")
         mock_get_param_dict.return_value = param_dicts
 
@@ -269,27 +322,41 @@ class TestConfigureOptimizers:
             module.configure_optimizers()
         assert "Failed to initialize optimizer 'sgd'" in str(exc_info.value)
 
-    def test_use_fused_optimizer_false_for_custom_optimizer(self, mocker, tmp_path):
+    @patch("rfdetr.training.module_model.torch.cuda.is_bf16_supported", return_value=True)
+    @patch("rfdetr.training.module_model.torch.cuda.is_available", return_value=True)
+    def test_use_fused_optimizer_false_for_custom_optimizer(
+        self,
+        _mock_is_available: MagicMock,
+        _mock_is_bf16_supported: MagicMock,
+        tmp_path,
+    ):
         """Fused AdamW lifecycle must not activate for custom optimizers, even on BF16/CUDA."""
-        mocker.patch("rfdetr.training.module_model.torch.cuda.is_available", return_value=True)
-        mocker.patch("rfdetr.training.module_model.torch.cuda.is_bf16_supported", return_value=True)
         module, _ = self._setup_module(tmp_path, optimizer="sgd")
         module._trainer.precision = "bf16-mixed"
 
         assert module._use_fused_optimizer is False
 
-    def test_use_fused_optimizer_true_for_adamw(self, mocker, tmp_path):
+    @patch("rfdetr.training.module_model.torch.cuda.is_bf16_supported", return_value=True)
+    @patch("rfdetr.training.module_model.torch.cuda.is_available", return_value=True)
+    def test_use_fused_optimizer_true_for_adamw(
+        self,
+        _mock_is_available: MagicMock,
+        _mock_is_bf16_supported: MagicMock,
+        tmp_path,
+    ):
         """Fused AdamW must activate for the built-in AdamW optimizer on BF16/CUDA."""
-        mocker.patch("rfdetr.training.module_model.torch.cuda.is_available", return_value=True)
-        mocker.patch("rfdetr.training.module_model.torch.cuda.is_bf16_supported", return_value=True)
         module, _ = self._setup_module(tmp_path)
         module._trainer.precision = "bf16-mixed"
 
         assert module._use_fused_optimizer is True
 
-    def test_scheduler_interval_is_step(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_scheduler_interval_is_step(
+        self,
+        mock_get_param_dict: MagicMock,
+        tmp_path,
+    ):
         """Scheduler must step per batch (not per epoch) for fine-grained warmup."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         module, param_dicts = self._setup_module(tmp_path)
         mock_get_param_dict.return_value = param_dicts
 
@@ -302,9 +369,15 @@ class TestConfigureOptimizers:
             pytest.param(50, "warmup_mid", id="warmup-midpoint"),
         ],
     )
-    def test_lr_lambda_warmup_phase(self, mocker, step, expected_behavior, tmp_path):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_lr_lambda_warmup_phase(
+        self,
+        mock_get_param_dict: MagicMock,
+        step,
+        expected_behavior,
+        tmp_path,
+    ):
         """LR lambda must produce a linear ramp during the warmup phase."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         module, param_dicts = self._setup_module(tmp_path, warmup_epochs=1.0, epochs=10)
         module._trainer.estimated_stepping_batches = 1000
         mock_get_param_dict.return_value = param_dicts
@@ -323,9 +396,15 @@ class TestConfigureOptimizers:
             pytest.param(900, 0.1, id="after-lr-drop-epoch-decays-to-0.1"),
         ],
     )
-    def test_lr_lambda_step_decay(self, mocker, tmp_path, step: int, expected_factor: float):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_lr_lambda_step_decay(
+        self,
+        mock_get_param_dict: MagicMock,
+        tmp_path,
+        step: int,
+        expected_factor: float,
+    ):
         """The step-decay LR multiplier stays at 1.0 before lr_drop and decays to 0.1 after it."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         module, param_dicts = self._setup_module(
             tmp_path, warmup_epochs=0.0, epochs=10, lr_scheduler_kwargs={"lr_drop": 8}
         )
@@ -337,9 +416,13 @@ class TestConfigureOptimizers:
 
         assert lr_lambda(step) == pytest.approx(expected_factor)
 
-    def test_lr_lambda_cosine_reads_train_config_fields(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_lr_lambda_cosine_reads_train_config_fields(
+        self,
+        mock_get_param_dict: MagicMock,
+        tmp_path,
+    ):
         """Cosine preset must read its floor from lr_scheduler_kwargs['min_factor']."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         module, param_dicts = self._setup_module(
             tmp_path,
             warmup_epochs=0.0,
@@ -356,9 +439,13 @@ class TestConfigureOptimizers:
         # At the final step, cosine schedule must end at min_factor.
         assert lr_lambda(1000) == pytest.approx(0.2)
 
-    def test_lr_lambda_step_default_drop_is_epoch_100(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_lr_lambda_step_default_drop_is_epoch_100(
+        self,
+        mock_get_param_dict: MagicMock,
+        tmp_path,
+    ):
         """With no ``lr_drop`` kwarg the step preset falls back to the managed default of 100 epochs."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         module, param_dicts = self._setup_module(tmp_path, warmup_epochs=0.0, epochs=200)
         module._trainer.estimated_stepping_batches = 20000
         mock_get_param_dict.return_value = param_dicts
@@ -370,9 +457,13 @@ class TestConfigureOptimizers:
         assert lr_lambda(9999) == pytest.approx(1.0)
         assert lr_lambda(10000) == pytest.approx(0.1)
 
-    def test_lr_lambda_cosine_default_floor_is_zero(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_lr_lambda_cosine_default_floor_is_zero(
+        self,
+        mock_get_param_dict: MagicMock,
+        tmp_path,
+    ):
         """With no ``min_factor`` kwarg the cosine preset anneals to the managed default floor of 0.0."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         module, param_dicts = self._setup_module(tmp_path, warmup_epochs=0.0, epochs=10, lr_scheduler="cosine")
         module._trainer.estimated_stepping_batches = 1000
         mock_get_param_dict.return_value = param_dicts
@@ -382,9 +473,13 @@ class TestConfigureOptimizers:
 
         assert lr_lambda(1000) == pytest.approx(0.0)
 
-    def test_explicit_dotted_scheduler_builds_from_kwargs(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_explicit_dotted_scheduler_builds_from_kwargs(
+        self,
+        mock_get_param_dict: MagicMock,
+        tmp_path,
+    ):
         """An explicit dotted-path lr_scheduler is built from lr_scheduler_kwargs verbatim."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         module, param_dicts = self._setup_module(
             tmp_path,
             warmup_epochs=0.0,
@@ -400,10 +495,15 @@ class TestConfigureOptimizers:
         assert scheduler.step_size == 30
         assert scheduler.gamma == pytest.approx(0.1)
 
-    def test_per_parameter_lr_lambda_list_is_collapsed_onto_merged_groups(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim._build_param_dicts")
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_per_parameter_lr_lambda_list_is_collapsed_onto_merged_groups(
+        self,
+        mock_get_param_dict: MagicMock,
+        mock_build_param_dicts: MagicMock,
+        tmp_path,
+    ):
         """A legacy per-parameter lr_lambda list is regrouped to one callback per merged group."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
-        mock_build_param_dicts = mocker.patch("rfdetr.training._module_optim._build_param_dicts")
 
         def shared_lambda(step: int) -> float:
             return 1.0
@@ -425,9 +525,13 @@ class TestConfigureOptimizers:
 
         assert scheduler.lr_lambdas == [shared_lambda]
 
-    def test_managed_preset_builds_lambda_lr(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_managed_preset_builds_lambda_lr(
+        self,
+        mock_get_param_dict: MagicMock,
+        tmp_path,
+    ):
         """A managed preset still builds a LambdaLR at step interval."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         module, param_dicts = self._setup_module(tmp_path, lr_scheduler="step")
         module._trainer.estimated_stepping_batches = 1000
         mock_get_param_dict.return_value = param_dicts
@@ -437,9 +541,13 @@ class TestConfigureOptimizers:
         assert isinstance(config["scheduler"], torch.optim.lr_scheduler.LambdaLR)
         assert config["interval"] == "step"
 
-    def test_callable_scheduler_built_from_optimizer_only(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_callable_scheduler_built_from_optimizer_only(
+        self,
+        mock_get_param_dict: MagicMock,
+        tmp_path,
+    ):
         """A non-reconstructable callable scheduler is invoked with the optimizer and nothing else."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         module, param_dicts = self._setup_module(
             tmp_path,
             warmup_epochs=0.0,
@@ -453,9 +561,13 @@ class TestConfigureOptimizers:
         assert isinstance(scheduler, torch.optim.lr_scheduler.StepLR)
         assert scheduler.step_size == 11
 
-    def test_explicit_scheduler_auto_wrapped_with_warmup(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_explicit_scheduler_auto_wrapped_with_warmup(
+        self,
+        mock_get_param_dict: MagicMock,
+        tmp_path,
+    ):
         """With warmup_epochs>0 an explicit scheduler is wrapped in a SequentialLR linear warmup."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         module, param_dicts = self._setup_module(
             tmp_path,
             warmup_epochs=1.0,
@@ -469,9 +581,13 @@ class TestConfigureOptimizers:
 
         assert isinstance(scheduler, torch.optim.lr_scheduler.SequentialLR)
 
-    def test_epoch_interval_warmup_ramps_over_multiple_epochs(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_epoch_interval_warmup_ramps_over_multiple_epochs(
+        self,
+        mock_get_param_dict: MagicMock,
+        tmp_path,
+    ):
         """An epoch-interval explicit scheduler gets a real warmup ramp sized in whole epochs (not optimizer steps)."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         module, param_dicts = self._setup_module(
             tmp_path,
             warmup_epochs=3.0,
@@ -491,10 +607,15 @@ class TestConfigureOptimizers:
         assert warmup.total_iters == 3
         assert warmup.start_factor < 1.0
 
-    def test_epoch_interval_single_epoch_warmup_warns_and_skips(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.logger")
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_epoch_interval_single_epoch_warmup_warns_and_skips(
+        self,
+        mock_get_param_dict: MagicMock,
+        mock_logger: MagicMock,
+        tmp_path,
+    ):
         """A single-epoch epoch-interval warmup cannot ramp; it warns and is skipped, not silently flat."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
-        mock_logger = mocker.patch("rfdetr.training._module_optim.logger")
         module, param_dicts = self._setup_module(
             tmp_path,
             warmup_epochs=1.0,
@@ -512,9 +633,13 @@ class TestConfigureOptimizers:
         assert not isinstance(scheduler, torch.optim.lr_scheduler.SequentialLR)
         mock_logger.warning.assert_called_once()
 
-    def test_explicit_scheduler_interval_propagates(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_explicit_scheduler_interval_propagates(
+        self,
+        mock_get_param_dict: MagicMock,
+        tmp_path,
+    ):
         """lr_scheduler_interval is forwarded to the Lightning scheduler config for explicit schedulers."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         module, param_dicts = self._setup_module(
             tmp_path,
             warmup_epochs=0.0,
@@ -527,9 +652,13 @@ class TestConfigureOptimizers:
 
         assert module.configure_optimizers()["lr_scheduler"]["interval"] == "epoch"
 
-    def test_reduce_on_plateau_sets_monitor_and_epoch_interval(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_reduce_on_plateau_sets_monitor_and_epoch_interval(
+        self,
+        mock_get_param_dict: MagicMock,
+        tmp_path,
+    ):
         """A plateau loss monitor makes automatic validation loss available each epoch."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         module, param_dicts = self._setup_module(
             tmp_path,
             warmup_epochs=0.0,
@@ -546,12 +675,16 @@ class TestConfigureOptimizers:
         assert config["interval"] == "epoch"
         assert module._should_compute_val_loss is True
 
-    def test_reduce_on_plateau_records_each_group_initial_lr(self, mocker, tmp_path: Path) -> None:
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_reduce_on_plateau_records_each_group_initial_lr(
+        self,
+        mock_get_param_dict: MagicMock,
+        tmp_path: Path,
+    ) -> None:
         """A resumed run rescales its reduced lr from the recorded initial lr when ``lr`` changes (#1613).
 
         Every other scheduler sets ``initial_lr`` itself.
         """
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         module, param_dicts = self._setup_module(
             tmp_path,
             warmup_epochs=0.0,
@@ -579,15 +712,19 @@ class TestConfigureOptimizers:
             ),
         ],
     )
+    @patch("rfdetr.training._module_optim.get_param_dict")
     def test_records_each_group_base_as_its_scheduler_set_it(
-        self, mocker, train_overrides: dict[str, Any], expected_base: float, tmp_path: Path
+        self,
+        mock_get_param_dict: MagicMock,
+        train_overrides: dict[str, Any],
+        expected_base: float,
+        tmp_path: Path,
     ) -> None:
         """A resumed run compares the recorded base with the restored one (#1613).
 
         The base is the scheduler's own: not the warmup-scaled current lr and, for a scheduler that sets its own rates
         (OneCycleLR starts at ``max_lr / 25``), not ``lr``.
         """
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         module, param_dicts = self._setup_module(tmp_path, **train_overrides)
         mock_get_param_dict.return_value = param_dicts
 
@@ -595,7 +732,12 @@ class TestConfigureOptimizers:
 
         assert module._configured_param_group_settings[0][0] == pytest.approx(expected_base)
 
-    def test_callable_plateau_scheduler_rejects_disabled_val_loss(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_callable_plateau_scheduler_rejects_disabled_val_loss(
+        self,
+        mock_get_param_dict: MagicMock,
+        tmp_path,
+    ):
         """A closure-built ReduceLROnPlateau monitoring val/loss is rejected when compute_val_loss=False.
 
         ``TrainConfig.validate_explicit_val_loss_disable`` only string-compares ``lr_scheduler`` against the
@@ -603,7 +745,6 @@ class TestConfigureOptimizers:
         to that path — never reaches the comparison. The runtime check in ``configure_optimizers`` is therefore the only
         guard left once the concrete scheduler exists.
         """
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         with warnings.catch_warnings():
             # A lambda lr_scheduler cannot round-trip through training_config.json; that reproducibility warning is
             # expected here and unrelated to the conflict under test.
@@ -621,9 +762,14 @@ class TestConfigureOptimizers:
             module.configure_optimizers()
         assert "incompatible with ReduceLROnPlateau" in str(exc_info.value)
 
-    def test_uninstalled_scheduler_path_raises_value_error(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_uninstalled_scheduler_path_raises_value_error(
+        self,
+        mock_get_param_dict: MagicMock,
+        mocker,
+        tmp_path,
+    ):
         """A dotted scheduler path that cannot be imported surfaces as a configuration error at train start."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         module, param_dicts = self._setup_module(tmp_path, lr_scheduler="nonexistent_pkg.MyScheduler")
         mock_get_param_dict.return_value = param_dicts
 
@@ -632,9 +778,13 @@ class TestConfigureOptimizers:
             module.configure_optimizers()
         assert "Could not import lr_scheduler" in str(exc_info.value)
 
-    def test_explicit_scheduler_construction_error_is_reraised(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_explicit_scheduler_construction_error_is_reraised(
+        self,
+        mock_get_param_dict: MagicMock,
+        tmp_path,
+    ):
         """A missing required scheduler kwarg surfaces as an RF-DETR configuration error, not a bare TypeError."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         module, param_dicts = self._setup_module(
             tmp_path,
             warmup_epochs=0.0,
@@ -648,10 +798,15 @@ class TestConfigureOptimizers:
             module.configure_optimizers()
         assert "Failed to initialize lr_scheduler" in str(exc_info.value)
 
-    def test_plateau_with_warmup_warns(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.logger")
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_plateau_with_warmup_warns(
+        self,
+        mock_get_param_dict: MagicMock,
+        mock_logger: MagicMock,
+        tmp_path,
+    ):
         """warmup_epochs>0 with ReduceLROnPlateau warns; a metric-driven scheduler cannot compose with a warmup ramp."""
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
-        mock_logger = mocker.patch("rfdetr.training._module_optim.logger")
         module, param_dicts = self._setup_module(
             tmp_path,
             warmup_epochs=1.0,
@@ -685,7 +840,18 @@ class TestConfigureOptimizers:
             ),
         ],
     )
-    def test_fused_optimizer_gating_by_precision(self, mocker, tmp_path, precision: str, expected_fused: bool):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    @patch("rfdetr.training.module_model.torch.cuda.is_bf16_supported", return_value=True)
+    @patch("rfdetr.training.module_model.torch.cuda.is_available", return_value=True)
+    def test_fused_optimizer_gating_by_precision(
+        self,
+        _mock_is_available: MagicMock,
+        _mock_is_bf16_supported: MagicMock,
+        mock_get_param_dict: MagicMock,
+        tmp_path,
+        precision: str,
+        expected_fused: bool,
+    ):
         """Fused AdamW is enabled only for the precisions whose params/grads/state all stay BF16-compatible.
 
         On Ampere+ GPUs ``torch.cuda.is_bf16_supported()`` is True even when the trainer is configured for 32-true
@@ -693,9 +859,6 @@ class TestConfigureOptimizers:
         exp_avgs, and exp_avg_sqs must have same dtype, device, and layout`` when DDP gradient bucket views had non-
         matching strides — the fix checks ``trainer.precision`` before enabling fused.
         """
-        mocker.patch("rfdetr.training.module_model.torch.cuda.is_available", return_value=True)
-        mocker.patch("rfdetr.training.module_model.torch.cuda.is_bf16_supported", return_value=True)
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         module, param_dicts = self._setup_module(tmp_path)
         mock_get_param_dict.return_value = param_dicts
         module._trainer.precision = precision
@@ -704,22 +867,30 @@ class TestConfigureOptimizers:
 
         assert bool(optimizer.defaults.get("fused")) is expected_fused
 
-    def test_fused_optimizer_disabled_when_cuda_unavailable(self, mocker, tmp_path):
+    @patch("rfdetr.training.module_model.torch.cuda.is_available", return_value=False)
+    def test_fused_optimizer_disabled_when_cuda_unavailable(
+        self,
+        _mock_is_available: MagicMock,
+        tmp_path,
+    ):
         """_use_fused_optimizer must return False when CUDA is not available, regardless of precision."""
-        mocker.patch("rfdetr.training.module_model.torch.cuda.is_available", return_value=False)
         module, _ = self._setup_module(tmp_path)
         module._trainer.precision = "bf16-mixed"
 
         assert not module._use_fused_optimizer
 
-    def test_total_steps_divided_by_grad_accum_for_keypoint_module(self, mocker, tmp_path):
+    @patch("rfdetr.training._module_optim.get_param_dict")
+    def test_total_steps_divided_by_grad_accum_for_keypoint_module(
+        self,
+        mock_get_param_dict: MagicMock,
+        tmp_path,
+    ):
         """Keypoint (manual-opt) path must divide the batches of an epoch by grad_accum_steps for LR scheduling.
 
         With microbatches=100, grad_accum_steps=4, epochs=1, warmup_epochs=0 the scheduler should span 25 optimizer
         steps (ceil(100/4)).  At step 24 (0-indexed last step) a cosine LR schedule should be nearly at min_factor; if
         total_steps were mistakenly 100 the LR would still be near its peak at step 24.
         """
-        mock_get_param_dict = mocker.patch("rfdetr.training._module_optim.get_param_dict")
         grad_accum_steps = 4
         microbatches = 100
         min_factor = 0.1

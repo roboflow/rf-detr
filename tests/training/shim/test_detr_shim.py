@@ -381,9 +381,9 @@ _PTL_EXPORTS = ["RFDETRModelModule", "RFDETRDataModule", "build_trainer"]
 class TestPublicAPIExports:
     """rfdetr.__init__ exposes PTL names via __getattr__ (rfdetr[train] extra)."""
 
-    @pytest.mark.parametrize("name", _PTL_EXPORTS)
+    @pytest.mark.parametrize("name", [*_PTL_EXPORTS, "RFDETRNano", "RFDETRSmall", "RFDETRMedium", "RFDETRLarge"])
     def test_symbol_importable_from_rfdetr(self, name):
-        """Each PTL export is accessible as rfdetr.<name> via lazy __getattr__."""
+        """Each PTL export, via lazy __getattr__, and each original RFDETR* class is accessible as rfdetr.<name>."""
         import rfdetr
 
         assert hasattr(rfdetr, name), f"rfdetr.{name} is missing"
@@ -423,13 +423,6 @@ class TestPublicAPIExports:
         original_all = list(rfdetr.__all__)
         assert rfdetr.RFDETRXLarge is sentinel
         assert rfdetr.__all__ == original_all
-
-    @pytest.mark.parametrize("name", ["RFDETRNano", "RFDETRSmall", "RFDETRMedium", "RFDETRLarge"])
-    def test_existing_export_still_present(self, name):
-        """Original RFDETR* class exports are unchanged."""
-        import rfdetr
-
-        assert hasattr(rfdetr, name), f"rfdetr.{name} unexpectedly missing"
 
     def test_convert_legacy_checkpoint_not_in_rfdetr_namespace(self):
         """convert_legacy_checkpoint is in rfdetr.training but not the top-level rfdetr namespace."""

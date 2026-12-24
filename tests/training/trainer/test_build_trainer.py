@@ -8,7 +8,7 @@
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
@@ -779,10 +779,13 @@ class TestBuildTrainerKwargs:
 class TestBuildTrainerSeed:
     """build_trainer() must not mutate global RNG state."""
 
-    def test_seed_is_not_applied_in_factory(self, mocker: MockerFixture, tmp_path):
+    @patch("pytorch_lightning.seed_everything")
+    def test_seed_is_not_applied_in_factory(
+        self,
+        mock_seed: MagicMock,
+        tmp_path,
+    ):
         """Seeding is deferred to RFDETRModule.on_fit_start (no factory side-effect)."""
-        mock_seed = mocker.patch("pytorch_lightning.seed_everything")
-
         build_trainer(_tc(tmp_path, use_ema=False, seed=42), _mc())
 
         mock_seed.assert_not_called()

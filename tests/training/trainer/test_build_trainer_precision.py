@@ -9,7 +9,7 @@ import warnings
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 import torch
@@ -102,17 +102,27 @@ class TestBuildTrainerPrecision:
         trainer = build_trainer(_tc(tmp_path, use_ema=False), _mc(amp=False))
         assert trainer.precision == "32-true"
 
-    def test_amp_true_cpu_gives_32_true(self, mocker: MockerFixture, tmp_path):
+    @patch("torch.backends.mps.is_available", return_value=False)
+    @patch("torch.cuda.is_available", return_value=False)
+    def test_amp_true_cpu_gives_32_true(
+        self,
+        _mock_cuda: MagicMock,
+        _mock_mps: MagicMock,
+        tmp_path,
+    ):
         """Amp=True on CPU (no CUDA, no MPS) must fall back to '32-true'."""
-        mocker.patch("torch.cuda.is_available", return_value=False)
-        mocker.patch("torch.backends.mps.is_available", return_value=False)
-
         trainer = build_trainer(_tc(tmp_path, use_ema=False), _mc(amp=True))
 
         assert trainer.precision == "32-true"
 
+    @patch("torch.backends.mps.is_available", return_value=True)
+    @patch("torch.cuda.is_available", return_value=False)
     def test_amp_true_explicit_cpu_accelerator_gives_32_true_even_with_mps(
-        self, captured_trainer_kwargs: dict[str, Any], mocker: MockerFixture, tmp_path
+        self,
+        _mock_cuda: MagicMock,
+        _mock_mps: MagicMock,
+        captured_trainer_kwargs: dict[str, Any],
+        tmp_path,
     ):
         """Amp=True with explicit accelerator='cpu' must produce '32-true' even when MPS is present.
 
@@ -120,9 +130,6 @@ class TestBuildTrainerPrecision:
         kernels causes software emulation.  When the caller explicitly opts into CPU (e.g. for test isolation), mixed
         precision must not be used.
         """
-        mocker.patch("torch.cuda.is_available", return_value=False)
-        mocker.patch("torch.backends.mps.is_available", return_value=True)
-
         build_trainer(_tc(tmp_path, use_ema=False), _mc(amp=True), accelerator="cpu")
 
         assert captured_trainer_kwargs["precision"] == "32-true"
@@ -152,11 +159,14 @@ class TestBuildTrainerPrecision:
         assert captured_trainer_kwargs["plugins"] == [mock_xla_precision.return_value]
 
     @pytest.mark.parametrize("amp_dtype", ["bf16", "auto"])
+    @patch("torch.backends.mps.is_available", return_value=False)
+    @patch("torch.cuda.is_available", return_value=False)
     def test_bf16_or_auto_on_tpu_uses_bf16_true(
         self,
+        _mock_cuda: MagicMock,
+        _mock_mps: MagicMock,
         captured_trainer_kwargs: dict[str, Any],
         mock_xla_precision: MagicMock,
-        mocker: MockerFixture,
         tmp_path: Path,
         amp_dtype: str,
     ) -> None:
@@ -166,41 +176,37 @@ class TestBuildTrainerPrecision:
         ``amp=True`` -- the exact recipe issue #1058 itself documents for TPU training -- and without CUDA/MPS on the
         host it used to fall through to the CPU-only "32-true" default, silently training in FP32 on TPU by default.
         """
-        mocker.patch("torch.cuda.is_available", return_value=False)
-        mocker.patch("torch.backends.mps.is_available", return_value=False)
-
         build_trainer(_tc(tmp_path, use_ema=False, amp_dtype=amp_dtype), _mc(amp=True), accelerator="tpu")
 
         assert "precision" not in captured_trainer_kwargs
         mock_xla_precision.assert_called_once_with("bf16-true")
         assert captured_trainer_kwargs["plugins"] == [mock_xla_precision.return_value]
 
+    @patch("torch.cuda.is_available", return_value=False)
+    @patch("pytorch_lightning.accelerators.XLAAccelerator.is_available", return_value=True)
     def test_auto_on_available_tpu_uses_bf16_true(
         self,
+        _mock_xla: MagicMock,
+        _mock_cuda: MagicMock,
         captured_trainer_kwargs: dict[str, Any],
         mock_xla_precision: MagicMock,
-        mocker: MockerFixture,
         tmp_path: Path,
     ) -> None:
         """Automatic accelerator selection retains TPU BF16 true precision."""
-        mocker.patch("pytorch_lightning.accelerators.XLAAccelerator.is_available", return_value=True)
-        mocker.patch("torch.cuda.is_available", return_value=False)
-
         build_trainer(_tc(tmp_path, use_ema=False), _mc(amp=True), accelerator="auto")
 
         mock_xla_precision.assert_called_once_with("bf16-true")
         assert captured_trainer_kwargs["plugins"] == [mock_xla_precision.return_value]
 
+    @patch("torch.cuda.is_available", return_value=True)
     def test_explicit_xla_bf16_stays_fp32_without_backend_evidence(
         self,
+        _mock_cuda: MagicMock,
         captured_trainer_kwargs: dict[str, Any],
         mock_xla_precision: MagicMock,
-        mocker: MockerFixture,
         tmp_path: Path,
     ) -> None:
         """Explicit XLA never assumes GPU PJRT can execute BF16 true precision."""
-        mocker.patch("torch.cuda.is_available", return_value=True)
-
         build_trainer(_tc(tmp_path, use_ema=False, amp_dtype="bf16"), _mc(amp=True), accelerator="xla")
 
         mock_xla_precision.assert_called_once_with("32-true")
@@ -257,8 +263,16 @@ class TestBuildTrainerPrecision:
         with pytest.raises(MisconfigurationException, match="XLAAccelerator"):
             build_trainer(_tc(tmp_path, use_ema=False), _mc(amp=False), accelerator="tpu")
 
+    @patch("torch.cuda.get_device_capability", return_value=(7, 5))
+    @patch("torch.cuda.is_bf16_supported", side_effect=lambda including_emulation=True: including_emulation)
+    @patch("torch.cuda.is_available", return_value=True)
     def test_amp_true_ddp_notebook_probes_bf16_normally(
-        self, captured_trainer_kwargs: dict[str, Any], mocker: MockerFixture, tmp_path
+        self,
+        _mock_is_available: MagicMock,
+        _mock_is_bf16_supported: MagicMock,
+        _mock_get_device_capability: MagicMock,
+        captured_trainer_kwargs: dict[str, Any],
+        tmp_path,
     ):
         """ddp_notebook uses standard precision probing (spawn makes CUDA init safe).
 
@@ -267,13 +281,13 @@ class TestBuildTrainerPrecision:
         bf16 emulation path.  Simulates a pre-Ampere GPU as real PyTorch reports it: CUDA available, bf16 supported only
         through emulation.
         """
-        mocker.patch("torch.cuda.is_available", return_value=True)
-        mocker.patch("torch.cuda.is_bf16_supported", side_effect=lambda including_emulation=True: including_emulation)
-        mocker.patch("torch.cuda.get_device_capability", return_value=(7, 5))
-
         build_trainer(_tc(tmp_path, use_ema=False, strategy="ddp_notebook"), _mc(amp=True))
 
         assert captured_trainer_kwargs["precision"] == "16-mixed"
+
+
+#: Compute capability by index on a host with a T4 (7.5) at index 0 and an A100 (8.0) at index 1.
+_T4_AT_0_A100_AT_1 = {0: (7, 5), 1: (8, 0)}
 
 
 class TestBuildTrainerAmpDtype:
@@ -337,10 +351,21 @@ class TestBuildTrainerAmpDtype:
             pytest.param([1], "bf16-mixed", id="a100-by-index-list"),
         ],
     )
+    @patch("torch.version.hip", None)
+    @patch(
+        "torch.cuda.get_device_capability",
+        side_effect=lambda device=None: _T4_AT_0_A100_AT_1[device or 0],
+    )
+    @patch("torch.cuda.is_bf16_supported", return_value=True)
+    @patch("torch.cuda.device_count", return_value=2)
+    @patch("torch.cuda.is_available", return_value=True)
     def test_auto_checks_the_gpus_the_run_trains_on(
         self,
+        _mock_cuda: MagicMock,
+        _mock_count: MagicMock,
+        _mock_bf16: MagicMock,
+        _mock_capability: MagicMock,
         captured_trainer_kwargs: dict[str, Any],
-        mocker: MockerFixture,
         tmp_path: Path,
         devices: int | str | list[int],
         expected: str,
@@ -351,21 +376,28 @@ class TestBuildTrainerAmpDtype:
         not change the current device, so checking only the current device would pick fp16 for the A100 run here, and
         bf16 for a T4 run on a host whose index 0 is an A100. A run across both GPUs uses fp16.
         """
-        capabilities = {0: (7, 5), 1: (8, 0)}
-        mocker.patch("torch.cuda.is_available", return_value=True)
-        mocker.patch("torch.cuda.device_count", return_value=2)
-        mocker.patch("torch.cuda.is_bf16_supported", return_value=True)
-        mocker.patch("torch.cuda.get_device_capability", side_effect=lambda device=None: capabilities[device or 0])
-        mocker.patch("torch.version.hip", None)
-
         build_trainer(_tc(tmp_path, use_ema=False), _mc(), devices=devices)
 
         assert captured_trainer_kwargs["precision"] == expected, (
             f"devices={devices!r} resolved to {captured_trainer_kwargs['precision']!r}"
         )
 
+    @patch("torch.version.hip", None)
+    @patch(
+        "torch.cuda.get_device_capability",
+        side_effect=lambda device=None: _T4_AT_0_A100_AT_1[device or 0],
+    )
+    @patch("torch.cuda.is_bf16_supported", return_value=False)
+    @patch("torch.cuda.device_count", return_value=2)
+    @patch("torch.cuda.is_available", return_value=True)
     def test_explicit_bf16_checks_the_gpus_the_run_trains_on(
-        self, captured_trainer_kwargs: dict[str, Any], mocker: MockerFixture, tmp_path: Path
+        self,
+        _mock_cuda: MagicMock,
+        _mock_count: MagicMock,
+        _mock_bf16: MagicMock,
+        _mock_capability: MagicMock,
+        captured_trainer_kwargs: dict[str, Any],
+        tmp_path: Path,
     ) -> None:
         """An explicit ``amp_dtype="bf16"`` is granted on the strength of the training GPU, not the current device.
 
@@ -373,13 +405,6 @@ class TestBuildTrainerAmpDtype:
         so ``torch.cuda.is_bf16_supported()`` — which only ever looks at the current device — says no. A run pinned to
         the A100 with ``devices=[1]`` must still get ``bf16-mixed``, and no emulation warning.
         """
-        capabilities = {0: (7, 5), 1: (8, 0)}
-        mocker.patch("torch.cuda.is_available", return_value=True)
-        mocker.patch("torch.cuda.device_count", return_value=2)
-        mocker.patch("torch.cuda.is_bf16_supported", return_value=False)
-        mocker.patch("torch.cuda.get_device_capability", side_effect=lambda device=None: capabilities[device or 0])
-        mocker.patch("torch.version.hip", None)
-
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             build_trainer(_tc(tmp_path, use_ema=False, amp_dtype="bf16"), _mc(), devices=[1])
@@ -426,28 +451,38 @@ class TestBuildTrainerAmpDtype:
             build_trainer(_tc(tmp_path, use_ema=False, amp_dtype="fp8"), _mc(amp=amp), accelerator="cpu")
 
     @pytest.mark.parametrize("accelerator", ["cpu", "mps", "xla", "tpu"])
+    @patch("torch.cuda.is_available", return_value=True)
     def test_fp8_rejects_non_cuda_with_cuda_visible(
-        self, tmp_path: Path, accelerator: str, mocker: MockerFixture, mock_xla_precision: MagicMock
+        self,
+        _mock_cuda: MagicMock,
+        tmp_path: Path,
+        accelerator: str,
+        mock_xla_precision: MagicMock,
     ) -> None:
         """Reject FP8 before an explicitly selected XLA backend loads its precision plugin."""
-        mocker.patch("torch.cuda.is_available", return_value=True)
-
         with pytest.raises(ValueError, match="FP8 training requires an NVIDIA CUDA GPU"):
             build_trainer(_tc(tmp_path, use_ema=False, amp_dtype="fp8"), _mc(amp=True), accelerator=accelerator)
         mock_xla_precision.assert_not_called()
 
-    def test_fp8_rejects_auto_resolving_to_xla(self, tmp_path: Path, mocker: MockerFixture) -> None:
+    @patch("torch.cuda.is_available", return_value=True)
+    @patch("pytorch_lightning.accelerators.XLAAccelerator.is_available", return_value=True)
+    def test_fp8_rejects_auto_resolving_to_xla(
+        self,
+        _mock_xla: MagicMock,
+        _mock_cuda: MagicMock,
+        tmp_path: Path,
+    ) -> None:
         """Lightning selects XLA before CUDA for auto; FP8 must honor that choice."""
-        mocker.patch("pytorch_lightning.accelerators.XLAAccelerator.is_available", return_value=True)
-        mocker.patch("torch.cuda.is_available", return_value=True)
-
         with pytest.raises(ValueError, match="FP8 training requires an NVIDIA CUDA GPU"):
             build_trainer(_tc(tmp_path, use_ema=False, amp_dtype="fp8"), _mc(amp=True), accelerator="auto")
 
-    def test_fp8_rejects_deepspeed_strategy(self, tmp_path, mocker: MockerFixture):
+    @patch("torch.cuda.is_available", return_value=True)
+    def test_fp8_rejects_deepspeed_strategy(
+        self,
+        _mock_cuda: MagicMock,
+        tmp_path,
+    ):
         """Lightning cannot combine its Transformer Engine precision plugin with DeepSpeed precision."""
-        mocker.patch("torch.cuda.is_available", return_value=True)
-
         with pytest.raises(ValueError, match="amp_dtype='fp8'.*DeepSpeed"):
             build_trainer(_tc(tmp_path, use_ema=False, amp_dtype="fp8", strategy="deepspeed_stage_2"), _mc(amp=True))
 
@@ -458,8 +493,16 @@ class TestBuildTrainerAmpDtype:
             pytest.param({0: (9, 0), 1: (7, 5)}, "NVIDIA T4", 2, "cuda:1 (NVIDIA T4)", id="hopper-plus-t4-uses-both"),
         ],
     )
+    @patch("torch.cuda.is_available", return_value=True)
     def test_fp8_rejects_unsupported_training_device(
-        self, tmp_path, mocker: MockerFixture, capabilities, device_names, devices, expected_label
+        self,
+        _mock_cuda: MagicMock,
+        tmp_path,
+        mocker: MockerFixture,
+        capabilities,
+        device_names,
+        devices,
+        expected_label,
     ):
         """FP8 must fail clearly if any training GPU is CUDA-visible but below Transformer Engine's compute capability.
 
@@ -467,7 +510,6 @@ class TestBuildTrainerAmpDtype:
         CUDA-visible but below the compute capability (8.9, Ada) Transformer Engine requires, and a multi-GPU run must
         validate every device it trains on, not just the first.
         """
-        mocker.patch("torch.cuda.is_available", return_value=True)
         mocker.patch("torch.cuda.device_count", return_value=len(capabilities))
         mocker.patch("torch.cuda.get_device_capability", side_effect=lambda index: capabilities[index])
         mocker.patch("torch.cuda.get_device_name", return_value=device_names)
@@ -486,8 +528,15 @@ class TestBuildTrainerAmpDtype:
             pytest.param({0: (9, 0), 1: (7, 5)}, [0], id="hopper-pinned-on-a-mixed-host"),
         ],
     )
+    @patch("torch.cuda.is_available", return_value=True)
     def test_fp8_accepts_capable_training_devices(
-        self, captured_trainer_kwargs: dict[str, Any], tmp_path, mocker: MockerFixture, capabilities, devices
+        self,
+        _mock_cuda: MagicMock,
+        captured_trainer_kwargs: dict[str, Any],
+        tmp_path,
+        mocker: MockerFixture,
+        capabilities,
+        devices,
     ):
         """An Ada-or-newer training device resolves to the Transformer Engine precision string, not an error.
 
@@ -496,7 +545,6 @@ class TestBuildTrainerAmpDtype:
         hardware Transformer Engine supports. The real ``Trainer`` is mocked, so only the capability gate is exercised,
         not Transformer Engine's plugin construction, which needs real hardware.
         """
-        mocker.patch("torch.cuda.is_available", return_value=True)
         mocker.patch("torch.cuda.device_count", return_value=len(capabilities))
         mocker.patch("torch.cuda.get_device_capability", side_effect=lambda index: capabilities[index])
         device_kwargs = {} if devices is None else {"devices": devices}

@@ -10,11 +10,10 @@ from __future__ import annotations
 import math
 import warnings
 from pathlib import Path
-from unittest.mock import MagicMock, PropertyMock
+from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
 import torch
-from pytest_mock import MockerFixture
 from pytorch_lightning import Callback, LightningModule, Trainer
 from pytorch_lightning.core.optimizer import LightningOptimizer
 from torch import Tensor, nn
@@ -221,9 +220,9 @@ class TestInit:
         cb._average_model.update_parameters(pl_module)
         assert int(cb._average_model.n_averaged) == 2
 
-    def test_xla_keeps_averaged_model_counter_on_cpu(self, mocker: MockerFixture) -> None:
+    @patch("rfdetr.training.callbacks.ema.AveragedModel")
+    def test_xla_keeps_averaged_model_counter_on_cpu(self, averaged_model: MagicMock) -> None:
         """XLA must not place AveragedModel's Python-control-flow counter on the lazy device."""
-        averaged_model = mocker.patch("rfdetr.training.callbacks.ema.AveragedModel")
         cb = RFDETREMACallback()
         pl_module = MagicMock(device=torch.device("xla"))
 

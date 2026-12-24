@@ -12,7 +12,7 @@
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 import torch
@@ -103,13 +103,18 @@ class TestValidationStep:
         assert "val/giou" not in direct_log_names
 
     @pytest.mark.parametrize("inductor_cudagraphs", [True, False])
-    def test_marks_cudagraph_step_only_on_inductor_path(self, mocker, inductor_cudagraphs, tmp_path):
+    @patch("rfdetr.training.module_model.torch.compiler.cudagraph_mark_step_begin")
+    def test_marks_cudagraph_step_only_on_inductor_path(
+        self,
+        mark_step: MagicMock,
+        inductor_cudagraphs,
+        tmp_path,
+    ):
         """Validation on the Inductor CUDA graph path marks each step, since the compiled model records an eval graph.
 
         With ``eval_base_model=True`` or ``use_ema=False`` the ``OptimizedModule`` itself runs validation; the results
         kept by ``COCOEvalCallback`` across the epoch must not alias a graph output the next batch rewrites.
         """
-        mark_step = mocker.patch("rfdetr.training.module_model.torch.compiler.cudagraph_mark_step_begin")
         tc = _base_train_config(tmp_path, compute_val_loss=False)
         module, fake_model, _, _ = _build_module(train_config=tc, tmp_path=tmp_path)
         module._inductor_cudagraphs = inductor_cudagraphs
@@ -326,13 +331,17 @@ class TestValidationLossSkipNotice:
         module.trainer = SimpleNamespace(**state)
         return module
 
-    def test_notice_is_emitted_once_across_validation_epochs(self, mocker, tmp_path):
+    @patch("rfdetr.training.module_model.logger")
+    def test_notice_is_emitted_once_across_validation_epochs(
+        self,
+        mock_logger: MagicMock,
+        tmp_path,
+    ):
         """The skip notice is logged on the first validation epoch only, not once per epoch.
 
         Every validation epoch re-enters the hook, so an unguarded notice would repeat for the whole run and drown the
         per-epoch metric lines it sits next to.
         """
-        mock_logger = mocker.patch("rfdetr.training.module_model.logger")
         module = self._build_module_with_trainer(tmp_path)
 
         module.on_validation_epoch_start()
@@ -340,22 +349,30 @@ class TestValidationLossSkipNotice:
 
         mock_logger.info.assert_called_once()
 
-    def test_no_notice_when_a_callback_consumes_val_loss(self, mocker, tmp_path):
+    @patch("rfdetr.training.module_model.logger")
+    def test_no_notice_when_a_callback_consumes_val_loss(
+        self,
+        mock_logger: MagicMock,
+        tmp_path,
+    ):
         """No notice is logged while a callback monitors val/loss, because the loss is still computed."""
-        mock_logger = mocker.patch("rfdetr.training.module_model.logger")
         module = self._build_module_with_trainer(tmp_path, callbacks=[SimpleNamespace(monitor="val/loss")])
 
         module.on_validation_epoch_start()
 
         mock_logger.info.assert_not_called()
 
-    def test_sanity_check_defers_notice(self, mocker, tmp_path):
+    @patch("rfdetr.training.module_model.logger")
+    def test_sanity_check_defers_notice(
+        self,
+        mock_logger: MagicMock,
+        tmp_path,
+    ):
         """The pre-training sanity-check validation pass does not consume the one-shot notice.
 
         Sanity checking runs before training starts and is invisible in most run logs; emitting the notice there would
         spend the single announcement on a pass the user is least likely to be watching.
         """
-        mock_logger = mocker.patch("rfdetr.training.module_model.logger")
         module = self._build_module_with_trainer(tmp_path, sanity_checking=True)
 
         module.on_validation_epoch_start()
@@ -520,14 +537,6 @@ class TestPredictStep:
         module.predict_step((samples, targets), batch_idx=0)
 
         fake_model.assert_called_once_with(samples)
-
-    def test_default_dataloader_idx_is_zero(self, build_module):
-        """predict_step must work with the default dataloader_idx without errors."""
-        module, fake_model, _, _ = build_module()
-        fake_model.return_value = {}
-
-        # Should not raise with default dataloader_idx.
-        module.predict_step(_make_batch(), batch_idx=0)
 
     @pytest.mark.parametrize(
         ("upsample", "mask_size"),

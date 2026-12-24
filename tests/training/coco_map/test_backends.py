@@ -309,8 +309,11 @@ def test_vernier_backend_survives_pickling() -> None:
         pytest.param("8", 1, id="oversized-world-size-clamps-to-one"),
     ],
 )
+@patch.object(torch, "get_num_threads", lambda: 4)
 def test_vernier_thread_budget_divides_by_local_world_size(
-    monkeypatch: pytest.MonkeyPatch, local_world_size: str | None, expected: int
+    monkeypatch: pytest.MonkeyPatch,
+    local_world_size: str | None,
+    expected: int,
 ) -> None:
     """The per-rank thread budget divides the process-wide pool by ``LOCAL_WORLD_SIZE``, never below one.
 
@@ -318,7 +321,6 @@ def test_vernier_thread_budget_divides_by_local_world_size(
     that whole budget on every rank oversubscribes the node's CPUs by a factor of ``LOCAL_WORLD_SIZE`` unless it is
     divided among the ranks running on that node, floored at one thread.
     """
-    monkeypatch.setattr(torch, "get_num_threads", lambda: 4)
     if local_world_size is None:
         monkeypatch.delenv("LOCAL_WORLD_SIZE", raising=False)
     else:

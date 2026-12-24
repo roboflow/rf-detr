@@ -9,7 +9,7 @@ import warnings
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 from pytest_mock import MockerFixture
@@ -329,11 +329,13 @@ class TestBuildTrainerDDPStrategy:
         assert strategy_obj._start_method == "spawn"
         assert strategy_obj._ddp_kwargs.get("find_unused_parameters") is True
 
+    @patch("rfdetr.training.trainer._InteractiveSpawnLauncher", None)
     def test_ddp_notebook_raises_clear_error_when_private_launcher_is_missing(
-        self, captured_trainer_kwargs: dict[str, Any], mocker: MockerFixture, tmp_path
+        self,
+        captured_trainer_kwargs: dict[str, Any],
+        tmp_path,
     ):
         """Missing private PTL launcher should raise a targeted compatibility error."""
-        mocker.patch("rfdetr.training.trainer._InteractiveSpawnLauncher", None)
         build_trainer(_tc(tmp_path, use_ema=False, strategy="ddp_notebook"), _mc(amp=True))
 
         strategy = captured_trainer_kwargs["strategy"]
@@ -565,8 +567,13 @@ class TestMultiDeviceXLAStrategy:
 
         assert isinstance(captured_trainer_kwargs["strategy"], DDPStrategy)
 
+    @patch("pytorch_lightning.accelerators.XLAAccelerator.is_available", return_value=True)
     def test_accelerator_auto_resolves_to_xla_strategy_when_xla_is_available(
-        self, captured_trainer_kwargs: dict[str, Any], mock_xla_precision: MagicMock, mocker: MockerFixture, tmp_path
+        self,
+        _mock_xla: MagicMock,
+        captured_trainer_kwargs: dict[str, Any],
+        mock_xla_precision: MagicMock,
+        tmp_path,
     ) -> None:
         """``accelerator="auto"`` -- TrainConfig's own default -- must be covered too, not just an explicit string.
 
@@ -576,8 +583,6 @@ class TestMultiDeviceXLAStrategy:
         ``xla``/``_requires_torch_xla``: it patches ``XLAPrecision`` and ``XLAAccelerator.is_available`` directly, so
         it runs on every CI lane rather than only the CPU-PJRT one.
         """
-        mocker.patch("pytorch_lightning.accelerators.XLAAccelerator.is_available", return_value=True)
-
         build_trainer(_tc(tmp_path, use_ema=False), _mc(amp=False), accelerator="auto", devices=4)
 
         assert captured_trainer_kwargs["strategy"] == "xla"

@@ -554,11 +554,15 @@ class TestFullStepGraph:
             ),
         ],
     )
+    @patch("rfdetr.training.module_model.logger.warning")
     def test_change_after_start_falls_back_before_optimizer_closure(
-        self, captured_module: RFDETRModelModule, mocker: MockerFixture, change: Callable[..., object], reason: str
+        self,
+        warning: MagicMock,
+        captured_module: RFDETRModelModule,
+        change: Callable[..., object],
+        reason: str,
     ) -> None:
         """A change made after the runner is built sends the batch, and the rest of the fit, to the ordinary path."""
-        warning = mocker.patch("rfdetr.training.module_model.logger.warning")
         samples, targets = self._native_batch(captured_module)
         change(captured_module, captured_module.trainer.optimizers[0], targets[0])
 
@@ -823,6 +827,7 @@ class TestFullStepGraph:
             ("win32", (8, 0), "with-range", False),
         ],
     )
+    @patch("rfdetr.training.full_step_graph.torch.version.hip", None)
     def test_backend_available_checks_host(
         self,
         mocker: MockerFixture,
@@ -833,7 +838,6 @@ class TestFullStepGraph:
     ) -> None:
         """Capture is offered only on Linux with an SM 7.0+ GPU and a Triton that provides ``triton.language.range``."""
         mocker.patch("rfdetr.training.full_step_graph.sys", SimpleNamespace(platform=platform))
-        mocker.patch("rfdetr.training.full_step_graph.torch.version.hip", None)
         mocker.patch("rfdetr.training.full_step_graph.torch.cuda.get_device_capability", return_value=capability)
         language = SimpleNamespace(range=range) if triton == "with-range" else SimpleNamespace()
         import_module = MagicMock(side_effect=ImportError if triton == "missing" else None, return_value=language)

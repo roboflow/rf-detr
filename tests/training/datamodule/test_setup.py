@@ -179,9 +179,13 @@ class TestInit:
         dm = _build_datamodule(train_config=tc, tmp_path=tmp_path)
         assert dm._pin_memory is False
 
-    def test_pin_memory_defaults_to_false_when_accelerator_is_cpu(self, mocker, tmp_path, base_train_config):
+    @patch("rfdetr.config.DEVICE", "cuda")
+    def test_pin_memory_defaults_to_false_when_accelerator_is_cpu(
+        self,
+        tmp_path,
+        base_train_config,
+    ):
         """Default pin_memory stays off when training is explicitly CPU-only."""
-        mocker.patch("rfdetr.config.DEVICE", "cuda")
         tc = base_train_config(pin_memory=None, accelerator="cpu")
         dm = _build_datamodule(train_config=tc, tmp_path=tmp_path)
         assert dm._pin_memory is False
@@ -305,39 +309,39 @@ class TestPrivateShowSamples:
         assert mock_mask_ann.return_value.annotate.call_count == expected_annotator_calls
         plt.close(figure)
 
-    def test_title_names_the_image_the_sample_was_read_from(self, fixture_training_setup, monkeypatch):
-        """A substituted sample is titled with the file it was read from, not with the unreadable file requested."""
+    @pytest.mark.parametrize(
+        "dataset_class, title",
+        [
+            # a substituted sample: not the unreadable file that was requested
+            pytest.param(_SubstitutedVisualDataset, "image7.jpg", id="substituted_sample"),
+            # no ``root`` and COCO API, as on a multi-source dataset
+            pytest.param(_VisualDataset, "train[0]", id="no_coco_api"),
+        ],
+    )
+    def test_title_names_where_the_sample_was_read_from(
+        self, fixture_training_setup, monkeypatch, dataset_class, title
+    ):
+        """A sample is titled with the file it was read from, or by split and index without a COCO API."""
         _, _, dm = fixture_training_setup
         import matplotlib
 
         matplotlib.use("Agg", force=True)
         from matplotlib import pyplot as plt
 
-        monkeypatch.setattr(dm, "_get_dataset_for_visualization", lambda split: _SubstitutedVisualDataset())
+        monkeypatch.setattr(dm, "_get_dataset_for_visualization", lambda split: dataset_class())
 
         figure = dm._show_samples(1, split="train", columns=1)
 
-        assert figure.axes[0].get_title() == "image7.jpg"
+        assert figure.axes[0].get_title() == title
         plt.close(figure)
 
-    def test_title_falls_back_to_split_and_index_without_a_coco_api(self, fixture_training_setup, monkeypatch):
-        """A dataset without ``root`` and a COCO API, such as a multi-source one, is titled by split and index."""
-        _, _, dm = fixture_training_setup
-        import matplotlib
-
-        matplotlib.use("Agg", force=True)
-        from matplotlib import pyplot as plt
-
-        monkeypatch.setattr(dm, "_get_dataset_for_visualization", lambda split: _VisualDataset())
-
-        figure = dm._show_samples(1, split="train", columns=1)
-
-        assert figure.axes[0].get_title() == "train[0]"
-        plt.close(figure)
-
-    def test_source_image_path_names_the_substitute_of_an_unreadable_coco_image(self, tmp_path, mocker):
+    @patch.object(io_utils.time, "sleep")
+    def test_source_image_path_names_the_substitute_of_an_unreadable_coco_image(
+        self,
+        _mock_sleep: MagicMock,
+        tmp_path,
+    ):
         """The path comes from the id ``CocoDetection`` returns, which names the substitute of an unreadable file."""
-        mocker.patch.object(io_utils.time, "sleep")
         annotation_file = _write_coco_dataset(tmp_path, "png")
         (tmp_path / "image1.png").write_bytes(b"not an image")
         dataset = CocoDetection(tmp_path, annotation_file, transforms=None, skip_unreadable=True)
@@ -345,9 +349,13 @@ class TestPrivateShowSamples:
 
         assert RFDETRDataModule._source_image_path(dataset, target) == tmp_path / "image2.png"
 
-    def test_source_image_path_names_the_substitute_of_an_unreadable_yolo_image(self, tmp_path, mocker):
+    @patch.object(io_utils.time, "sleep")
+    def test_source_image_path_names_the_substitute_of_an_unreadable_yolo_image(
+        self,
+        _mock_sleep: MagicMock,
+        tmp_path,
+    ):
         """``YoloDetection`` is no ``CocoDetection``, yet its ``root`` and COCO API resolve the substitute's path."""
-        mocker.patch.object(io_utils.time, "sleep")
         image_dir, label_dir, data_file = _write_yolo_dataset(tmp_path)
         (image_dir / "image1.png").write_bytes(b"not an image")
         dataset = YoloDetection(str(image_dir), str(label_dir), str(data_file), transforms=None, skip_unreadable=True)
@@ -514,9 +522,16 @@ class TestSetup:
         "dataset_file, dataset_label",
         [pytest.param("roboflow", "Roboflow", id="roboflow"), pytest.param("yolo", "YOLO", id="yolo")],
     )
-    def test_test_stage_warns_when_falling_back_to_val(self, mocker, tmp_path, dataset_file, dataset_label):
+    @patch("rfdetr.training.module_data.logger")
+    def test_test_stage_warns_when_falling_back_to_val(
+        self,
+        mock_logger: MagicMock,
+        mocker,
+        tmp_path,
+        dataset_file,
+        dataset_label,
+    ):
         """The test-to-val fallback is logged at WARNING rather than applied silently."""
-        mock_logger = mocker.patch("rfdetr.training.module_data.logger")
         dm = _build_datamodule(train_config=_base_train_config(tmp_path, dataset_file=dataset_file))
 
         def _build(image_set, args, resolution):
@@ -565,9 +580,13 @@ class TestSetup:
 
         assert dm._dataset_test is fake_val
 
-    def test_fit_does_not_rebuild_if_already_set(self, mocker, tmp_path):
+    @patch("rfdetr.training.module_data.build_dataset")
+    def test_fit_does_not_rebuild_if_already_set(
+        self,
+        mock_build: MagicMock,
+        tmp_path,
+    ):
         """Setup('fit') skips building if datasets are already populated."""
-        mock_build = mocker.patch("rfdetr.training.module_data.build_dataset")
         dm = _build_datamodule(tmp_path=tmp_path)
         existing_train = _fake_dataset(50)
         existing_val = _fake_dataset(10)
@@ -587,9 +606,13 @@ class TestSetup:
         assert dm._dataset_train is None
         assert dm._dataset_test is None
 
-    def test_predict_stage_does_not_rebuild_existing_val(self, mocker, tmp_path):
+    @patch("rfdetr.training.module_data.build_dataset")
+    def test_predict_stage_does_not_rebuild_existing_val(
+        self,
+        mock_build: MagicMock,
+        tmp_path,
+    ):
         """Setup('predict') skips building when _dataset_val is already set."""
-        mock_build = mocker.patch("rfdetr.training.module_data.build_dataset")
         dm = _build_datamodule(tmp_path=tmp_path)
         existing_val = _fake_dataset(20)
         dm._dataset_val = existing_val

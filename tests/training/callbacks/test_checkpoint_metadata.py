@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 import torch
@@ -254,11 +254,16 @@ class TestCheckpointRfdetrVersion:
     """Verify rfdetr_version is stored in checkpoint payloads."""
 
     @pytest.mark.parametrize(("cb_kwargs", "metrics", "checkpoint_filename"), _REGULAR_AND_EMA_CASES)
+    @patch("rfdetr.training.callbacks.best_model.get_version", return_value="test-version")
     def test_checkpoint_contains_rfdetr_version(
-        self, mocker: MockerFixture, tmp_path: Path, cb_kwargs: dict, metrics: dict, checkpoint_filename: str
+        self,
+        _mock_get_version: MagicMock,
+        tmp_path: Path,
+        cb_kwargs: dict,
+        metrics: dict,
+        checkpoint_filename: str,
     ) -> None:
         """Regular and EMA checkpoints include the rfdetr_version string."""
-        mocker.patch("rfdetr.training.callbacks.best_model.get_version", return_value="test-version")
         cb = BestModelCallback(output_dir=str(tmp_path), **cb_kwargs)
 
         cb.on_validation_end(_make_trainer(metrics), _make_pl_module())
@@ -266,9 +271,13 @@ class TestCheckpointRfdetrVersion:
         ckpt = torch.load(tmp_path / checkpoint_filename, weights_only=False)
         assert ckpt["rfdetr_version"] == "test-version"
 
-    def test_best_total_preserves_rfdetr_version_after_strip(self, mocker: MockerFixture, tmp_path: Path) -> None:
+    @patch("rfdetr.training.callbacks.best_model.get_version", return_value="test-version")
+    def test_best_total_preserves_rfdetr_version_after_strip(
+        self,
+        _mock_get_version: MagicMock,
+        tmp_path: Path,
+    ) -> None:
         """strip_checkpoint must preserve rfdetr_version in the final checkpoint."""
-        mocker.patch("rfdetr.training.callbacks.best_model.get_version", return_value="test-version")
         cb = BestModelCallback(output_dir=str(tmp_path), run_test=False)
         trainer = _make_trainer({"val/mAP_50_95": 0.5})
         pl_module = _make_pl_module()
@@ -279,9 +288,13 @@ class TestCheckpointRfdetrVersion:
         data = torch.load(tmp_path / "checkpoint_best_total.pth", map_location="cpu", weights_only=False)
         assert data["rfdetr_version"] == "test-version"
 
-    def test_rfdetr_version_absent_when_get_version_returns_none(self, mocker: MockerFixture, tmp_path: Path) -> None:
+    @patch("rfdetr.training.callbacks.best_model.get_version", return_value=None)
+    def test_rfdetr_version_absent_when_get_version_returns_none(
+        self,
+        _mock_get_version: MagicMock,
+        tmp_path: Path,
+    ) -> None:
         """rfdetr_version must be omitted when get_version() cannot resolve the version."""
-        mocker.patch("rfdetr.training.callbacks.best_model.get_version", return_value=None)
         cb = BestModelCallback(output_dir=str(tmp_path))
         trainer = _make_trainer({"val/mAP_50_95": 0.5})
         pl_module = _make_pl_module()

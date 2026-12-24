@@ -11,6 +11,7 @@ import pickle
 import warnings
 from collections.abc import Callable
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -724,11 +725,10 @@ class TestHotcocoStreaming:
         assert restored._streams is None
         _assert_same_metrics(restored.compute(), _metric_fed_per_image("hotcoco", predictions, targets).compute())
 
-    def test_distributed_run_does_not_stream(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    @patch("rfdetr.training.coco_map.get_world_size", lambda: 2)
+    @patch("rfdetr.training.coco_map.is_dist_avail_and_initialized", lambda: True)
+    def test_distributed_run_does_not_stream(self) -> None:
         """Under DDP each rank holds a shard that only ``merge_distributed_state()`` completes, so nothing streams."""
-        monkeypatch.setattr("rfdetr.training.coco_map.is_dist_avail_and_initialized", lambda: True)
-        monkeypatch.setattr("rfdetr.training.coco_map.get_world_size", lambda: 2)
-
         metric = _metric_fed_per_image("hotcoco_streaming", *multiclass_detection_state(), num_classes=90)
 
         assert metric._streams is None
