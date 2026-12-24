@@ -683,6 +683,19 @@ def _ranked_mask_outputs(kept_per_image: list[int], num_queries: int = 150) -> d
     }
 
 
+def test_kept_mask_rows_do_not_use_the_default_device_of_the_process() -> None:
+    """The kept rows are compared on their own device, whatever device the process creates tensors on by default."""
+    scores, labels = torch.tensor([[0.9, 0.8, 0.1]]), torch.zeros(1, 3, dtype=torch.int64)
+    queries, sizes = torch.tensor([[2, 0, 1]]), torch.tensor([[8, 8]])
+    masks, boxes = torch.randn(1, 3, 4, 4), torch.rand(1, 3, 4)
+
+    with torch.device("meta"):
+        results = PostProcess._postprocess_cuda_masks_above_threshold(masks, scores, labels, boxes, queries, sizes, 0.5)
+
+    assert results[0]["query_indices"].tolist() == [2, 0]
+    assert results[0]["masks"].shape == (2, 1, 8, 8)
+
+
 @pytest.mark.gpu
 @_requires_cuda
 class TestMasksAboveThresholdOnCuda:
@@ -690,11 +703,12 @@ class TestMasksAboveThresholdOnCuda:
 
     @pytest.mark.parametrize("kept_per_image", [[0], [3], [8], [9], [140], [2, 0, 20]])
     @pytest.mark.parametrize("sizes_on", ["cpu", "cuda"])
-    def test_matches_filtering_every_row(self, kept_per_image: list[int], sizes_on: str) -> None:
+    @pytest.mark.parametrize("upsample", [True, False])
+    def test_matches_filtering_every_row(self, kept_per_image: list[int], sizes_on: str, upsample: bool) -> None:
         """Few, many or no kept masks, in images of different sizes, equal the rows filtered from the full result."""
         outputs = _ranked_mask_outputs(kept_per_image)
         target_sizes = torch.tensor([[40, 60], [31, 17], [64, 64]][: len(kept_per_image)], device=sizes_on)
-        postprocess_masks = PostProcess(num_select=145)
+        postprocess_masks = PostProcess(num_select=145, upsample_masks_to_image_size=upsample)
 
         results = postprocess_masks(outputs, target_sizes, score_threshold=0.5)
 

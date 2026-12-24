@@ -485,7 +485,7 @@ class PostProcess(nn.Module):
             rows_i, k_idx = rows_i[kept], rows_i[kept, 6].to(topk_boxes.dtype)
             num_kept = len(kept)
             # A NaN score sorts first and passes no threshold, so the kept rows need not be the leading ones.
-            if num_kept <= len(leading_masks[i]) and torch.equal(kept, torch.arange(num_kept)):
+            if num_kept <= len(leading_masks[i]) and torch.equal(kept, torch.arange(num_kept, device=kept.device)):
                 masks_i = leading_masks[i][:num_kept]
             else:
                 h, w = sizes[i]
