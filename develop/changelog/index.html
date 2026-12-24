@@ -3171,6 +3171,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
 <li><code>val/F1</code>, <code>val/precision</code> and <code>val/recall</code> ignore detections on COCO crowd regions (<code>iscrowd=1</code>) as pycocotools and <code>val/mAP</code> do. The F1 sweep compared a detection with a crowd region by IoU, so a detection fully inside a large region still counted as a false positive; it now uses the share of the detection inside the region, for boxes and masks. Only COCO data with crowd labels gets different numbers, and F1 on it is not directly comparable before and after.</li>
+<li><code>from_checkpoint()</code> keeps a custom positional grid when a config field is assigned later or <code>train(resolution=...)</code> is called. <code>train(resolution=...)</code> and <code>evaluate(resolution=...)</code> also keep a <code>positional_encoding_size</code> you passed yourself when it equals the grid derived from the old resolution. (<a href="https://github.com/roboflow/rf-detr/pull/1942">#1942</a>)</li>
+<li><code>evaluate()</code> after reassigning <code>model_config.resolution</code> resizes positional embeddings from the live grid. (<a href="https://github.com/roboflow/rf-detr/pull/1942">#1942</a>)</li>
+<li>A rejected config assignment no longer leaves the invalid value; booleans, NumPy and PyTorch ones included, are rejected as sizes. (<a href="https://github.com/roboflow/rf-detr/pull/1942">#1942</a>)</li>
 <li><code>trainer.predict()</code> on a segmentation model no longer squeezes or shifts masks when a batch is padded. (<a href="https://github.com/roboflow/rf-detr/pull/1941">#1941</a>)</li>
 </ul>
 <h2 id="1140-2026-12-23">[1.14.0] — 2026-12-23<a class="headerlink" href="#1140-2026-12-23" title="Permanent link">&para;</a></h2>
