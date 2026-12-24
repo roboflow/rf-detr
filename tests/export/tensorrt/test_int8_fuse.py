@@ -748,6 +748,16 @@ class TestOtherPatterns:
             ),
             pytest.param(
                 lambda: _with_change(
+                    _with_change(_projector_graph(), "/backbone/backbone.0/projector_0/cv1/bn/T", perm=[0, 3, 2, 1]),
+                    "/backbone/backbone.0/projector_0/cv1/bn/T_1",
+                    perm=[0, 3, 2, 1],
+                ),
+                "projectors",
+                0,
+                id="map-normed-on-its-side",
+            ),
+            pytest.param(
+                lambda: _with_change(
                     _cross_attention_graph(), f"{DECODER}layers.0/cross_attn/Transpose_1", perm=[0, 1, 2, 3]
                 ),
                 "point_sums",
