@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - `val/F1`, `val/precision` and `val/recall` ignore detections on COCO crowd regions (`iscrowd=1`) as pycocotools and `val/mAP` do. The F1 sweep compared a detection with a crowd region by IoU, so a detection fully inside a large region still counted as a false positive; it now uses the share of the detection inside the region, for boxes and masks. Only COCO data with crowd labels gets different numbers, and F1 on it is not directly comparable before and after.
+- `trainer.predict()` on a segmentation model no longer squeezes or shifts masks when a batch is padded. ([#1941](https://github.com/roboflow/rf-detr/pull/1941))
 
 ## [1.14.0] — 2026-12-23
 
