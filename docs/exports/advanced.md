@@ -128,7 +128,7 @@ model = RFDETRSmall()
 model.export(format="coreml", notes={"dataset": "v3", "run": "2026-10-01"})
 
 metadata = ct.models.MLModel("output/rfdetr-small_fp32.mlpackage", skip_model_load=True).user_defined_metadata
-print(json.loads(metadata["rfdetr_notes"]), metadata["rfdetr_version"])
+print(json.loads(metadata["rfdetr_notes"]), metadata.get("rfdetr_version", "unknown"))
 ```
 
 The RF-DETR version is recorded as `rfdetr_version` by the CoreML and Core AI exports and in the TensorRT description file (see [TensorRT Export](tensorrt.md#engine-description-file)); the ONNX and TFLite exports do not record it.
