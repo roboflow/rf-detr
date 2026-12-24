@@ -71,7 +71,7 @@ module = RFDETRModelModule(model_config, train_config)
 | `test_step`                | Returns the same fields as `validation_step`, including the optional `mask_geometry`. Logs `test/loss` when `compute_test_loss=True`.                                                                                                                                   |
 | `predict_step`             | Runs inference-only forward pass and returns postprocessed detections.                                                                                                                                                                                                  |
 | `configure_optimizers`     | Builds the configured optimizer, preserves layer-wise LR decay, applies optional parameter-group kwargs, and attaches the configured LR scheduler (managed preset, import path, or callable).                                                                           |
-| `on_load_checkpoint`       | Auto-converts legacy `.pth` checkpoints to PTL format.                                                                                                                                                                                                                  |
+| `on_load_checkpoint`       | Adapts a checkpoint to the running model on resume.                                                                                                                                                                                                                     |
 
 `transfer_batch_to_device` also prepares the batch:
 
@@ -143,7 +143,7 @@ train_config = TrainConfig(..., lr_scheduler=functools.partial(torch.optim.lr_sc
 
 With `warmup_epochs > 0`, an explicit scheduler is automatically prepended with a linear warmup ramp via `SequentialLR` (managed presets bake warmup into their own schedule). The ramp steps at the scheduler's cadence: with `lr_scheduler_interval="epoch"` it lasts `warmup_epochs` rounded up to whole epochs and needs at least two, so a `warmup_epochs` of 1 or less is skipped with a warning.
 
-`ReduceLROnPlateau` is special: it cannot be warmup-wrapped, always steps once per epoch, and reads the metric named by `lr_scheduler_monitor` (default `"val/loss"`). The default `compute_val_loss="auto"` preserves `val/loss` when that monitor is used.
+`ReduceLROnPlateau` is special: it cannot be warmup-wrapped, steps once per epoch, so its monitored metric must be logged every epoch (keep `eval_interval=1` for `val/loss`; keypoint models step only after validated epochs), and reads the metric named by `lr_scheduler_monitor` (default `"val/loss"`). The default `compute_val_loss="auto"` preserves `val/loss` when that monitor is used.
 
 Use `lr_scheduler_interval="epoch"` to step other explicit schedulers per epoch instead of per optimizer step.
 
@@ -330,13 +330,28 @@ trainer.fit(module, datamodule)
 
 ### Resume from checkpoint
 
-Pass the checkpoint path to `trainer.fit` via `ckpt_path`. The path can be a PTL `.ckpt` file or a legacy RF-DETR `.pth` file — `RFDETRModelModule.on_load_checkpoint` converts either format automatically. If the checkpoint has a 3-channel input stem and `num_channels != 3`, resuming raises `ValueError`. Start a fresh run with `pretrain_weights` set to the checkpoint path, as described in the migration guide under “Upgrade 1.12 → 1.13”.
+Set `resume` in `TrainConfig` to the checkpoint path and pass the same path to `trainer.fit` as `ckpt_path`. With `ckpt_path` alone, `build_trainer` treats the run as a fresh one, and the CSV logger deletes the rows already in `metrics.csv` in `output_dir`.
 
 ```python
-trainer.fit(module, datamodule, ckpt_path="output/last.ckpt")
-# or a legacy checkpoint:
-trainer.fit(module, datamodule, ckpt_path="output/checkpoint.pth")
+train_config = TrainConfig(
+    dataset_dir="path/to/dataset",
+    output_dir="output",
+    resume="output/last.ckpt",
+)
+module = RFDETRModelModule(model_config, train_config)
+datamodule = RFDETRDataModule(model_config, train_config)
+trainer = build_trainer(train_config, model_config)
+
+trainer.fit(module, datamodule, ckpt_path=train_config.resume)
 ```
+
+The checkpoint can be a `.ckpt` file written during training or a `checkpoint_best_*.pth` file that RF-DETR's `BestModelCallback` wrote; the latter holds no optimizer or scheduler state, so the optimizer and scheduler start cold. A `.pth` file from before the PyTorch Lightning training loop cannot be resumed: `trainer.fit` raises `KeyError`, also after `convert_legacy_checkpoint`. Start a fresh run from its weights instead, with `pretrain_weights` in the model config:
+
+```python
+model_config = RFDETRMediumConfig(num_classes=10, pretrain_weights="old_checkpoint.pth")
+```
+
+If the checkpoint has a 3-channel input stem and `num_channels != 3`, resuming raises `ValueError`. Start a fresh run with `pretrain_weights` set to the checkpoint path, as described in the migration guide under “Upgrade 1.12 → 1.13”.
 
 When the checkpoint carries optimizer state, `on_load_checkpoint` orders the learning-rate and weight-decay settings (`lr`, `lr_encoder`, `lr_vit_layer_decay`, `lr_component_decay`, `weight_decay`) as `model.train(resume=...)` does: a value the module's `TrainConfig` sets explicitly wins, and one it leaves out takes the value recorded in the checkpoint.
 
@@ -348,18 +363,17 @@ When selecting checkpoints by box or mask mAP, changing `min_class_support` on r
 
 > **Note:** When `checkpoint_interval=1`, no `last.ckpt` is written. Use `checkpoint_{epoch}.ckpt` (e.g. `output/checkpoint_4.ckpt`) to resume instead.
 
-If you need to persist a converted checkpoint on disk (for example to inspect it, share it, or use it outside of PTL), convert it explicitly before passing it to `trainer.fit`:
+To rewrite a pre-Lightning checkpoint in the PTL layout (for example to inspect or share it), convert it:
 
 ```python
 from rfdetr.training import convert_legacy_checkpoint
 
 convert_legacy_checkpoint("old_checkpoint.pth", "new_checkpoint.ckpt")
-trainer.fit(module, datamodule, ckpt_path="new_checkpoint.ckpt")
 ```
 
 Only convert checkpoints you trust. `convert_legacy_checkpoint` can fall back to full pickle loading, which can execute code from the file.
 
-`convert_legacy_checkpoint` reads a pre-PTL `.pth` file produced by the legacy `engine.py` training loop and writes a PTL-compatible `.ckpt` file. Use it when migrating saved checkpoints to the PTL format rather than relying on on-the-fly conversion at load time.
+`convert_legacy_checkpoint` reads a pre-PTL `.pth` file produced by the legacy `engine.py` training loop and writes a PTL-layout `.ckpt` file. The result carries no optimizer or scheduler state, so use it as `pretrain_weights`, not as `ckpt_path` for `trainer.fit`.
 
 ### Validation only
 
@@ -480,13 +494,13 @@ They reach the `Trainer` together with the built-in callbacks, so Lightning chec
 
 ### Built-in callbacks
 
-| Class                 | Purpose                                                                                                                                 | Enabled when                                            |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `RFDETREMACallback`   | Maintains an EMA copy of model weights                                                                                                  | `train_config.use_ema=True` and strategy is not sharded |
-| `DropPathCallback`    | Anneals drop-path rate over training                                                                                                    | `train_config.drop_path > 0`                            |
-| `COCOEvalCallback`    | Computes task validation metrics after each validation epoch                                                                            | Always                                                  |
-| `BestModelCallback`   | Saves `checkpoint_best_ema.pth`, `checkpoint_best_total.pth`; `checkpoint_best_regular.pth` only with `eval_base_model=True` or EMA off | Always                                                  |
-| `RFDETREarlyStopping` | Stops training when the validation task metric stops improving                                                                          | `train_config.early_stopping=True`                      |
+| Class                 | Purpose                                                                                                                                                                                                                           | Enabled when                                    |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `RFDETREMACallback`   | Maintains an EMA copy of model weights                                                                                                                                                                                            | `use_ema=True`, no sharding or multi-device XLA |
+| `DropPathCallback`    | Applies the configured drop-path rate                                                                                                                                                                                             | `train_config.drop_path > 0`                    |
+| `COCOEvalCallback`    | Computes task validation metrics after each validation epoch                                                                                                                                                                      | Always                                          |
+| `BestModelCallback`   | Saves `checkpoint_best_total.pth` when a best checkpoint exists; `checkpoint_best_ema.pth` with EMA on; `checkpoint_best_regular.pth` once an eligible validation epoch scores the base model (`eval_base_model=True` or EMA off) | Always                                          |
+| `RFDETREarlyStopping` | Stops training when the validation task metric stops improving                                                                                                                                                                    | `train_config.early_stopping=True`              |
 
 `BestModelCallback` writes `checkpoint_best_regular.pth` only when validating the base model (`eval_base_model=True` or EMA disabled). With EMA active, it writes `checkpoint_best_ema.pth`. By default, `checkpoint_best_total.pth` uses the EMA checkpoint. When both models are evaluated, the better score wins.
 

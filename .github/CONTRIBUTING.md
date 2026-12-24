@@ -311,7 +311,7 @@ Tests marked with `@pytest.mark.gpu` are excluded from CPU CI workflows and run 
 
 **Use dedicated markers for integration-only CI jobs:**
 
-Mark tests that require an optional integration dependency with both the shared `@pytest.mark.integration` marker and a registered `e2e_<integration>` marker in `pyproject.toml`, named after the pip extra it needs (for example, `e2e_onnx` for the `[onnx]` extra). The dedicated workflow must select the specific marker (for example, `pytest -m e2e_onnx`) rather than a test-file path; generic CPU collection excludes only `integration`, keeping its marker expression short while dedicated jobs retain their precise contracts.
+Mark tests that require an optional integration dependency with both the shared `@pytest.mark.integration` marker and a registered `e2e_<integration>` marker in `pyproject.toml`, named after the pip extra it needs (for example, `e2e_onnx` for the `[onnx]` extra). The dedicated workflow must select the specific marker (for example, `pytest -m e2e_onnx`) rather than a test-file path; generic CPU collection excludes every integration job through the single `integration` marker, keeping its marker expression short while dedicated jobs retain their precise contracts.
 
 **ExecuTorch TensorRT (`e2e_executorch_tensorrt`):** the suite behind `format="executorch", backend="tensorrt"` exports real models through Torch-TensorRT and runs the `.pte` with ExecuTorch's TensorRT delegate, so it needs an NVIDIA Ampere or newer GPU (compute capability 8.0 or higher) and the `executorch-tensorrt` extra: TensorRT 11.4 builds attention with a layer that older GPUs reject. No CI job runs it: the only GPU runner is a Tesla T4 (compute capability 7.5), where every case would skip, so a job there would prove nothing, and `ci-tests-gpu.yml` deselects the marker. Validate this backend by hand on an Ampere or newer GPU before a release that touches it. The extra pins torch 2.15 and conflicts with `executorch`, so install it in an environment of its own. To run it locally, use a Linux machine with an NVIDIA Ampere or newer GPU and Python 3.11 to 3.14, install the extra into a fresh environment, and select the marker:
 
@@ -332,8 +332,8 @@ Our continuous integration tests run on:
 
 - **Operating Systems:** Ubuntu, Windows, macOS
 - **Python Versions:** 3.11, 3.12, 3.13, 3.14
-- **CPU Workflow:** `pytest -m "not gpu"` - Runs on Ubuntu for every Python version above, and on Windows and macOS for Python 3.11 and 3.13
-- **GPU Workflow:** `pytest -m gpu` - Runs separately on GPU infrastructure
+- **CPU Workflow:** `pytest -m "not gpu and not coco17 and not integration and not xla and not tpu"` (macOS also adds `and not ddp`) - Runs on Ubuntu for every Python version above, and on Windows and macOS for Python 3.11 and 3.13
+- **GPU Workflow:** `pytest -m "gpu and not e2e_tensorrt and not e2e_executorch_tensorrt"` - Runs separately on GPU infrastructure
 
 This ensures your changes work across all supported platforms and Python versions.
 

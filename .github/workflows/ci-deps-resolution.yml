@@ -136,7 +136,7 @@ jobs:
   deps-resolution-complete:
     name: Dependency resolution complete
     # Single aggregate gate for branch protection: require THIS one check instead of the ~70
-    # install-plan matrix contexts (5 interpreters × every extra) plus the two resolution jobs.
+    # install-plan matrix contexts (4 interpreters × every extra) plus the two resolution jobs.
     # `needs.<job>.result` collapses a whole matrix to one value — `success` only if every cell
     # passed. `if: always()` so the gate still runs (and fails) when an upstream job fails;
     # without it a failed dependency would skip this job and branch protection would see no signal.
