@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-24T12:47:58">
+  <meta property="article:modified_time" content="2026-12-24T12:58:55">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-24T12:47:58",
+    "dateModified": "2026-12-24T12:58:55",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4930,12 +4930,22 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li>distributed strategies;</li>
 <li>scheduled dropout or drop path;</li>
 <li>training-set AP;</li>
-<li>criterion or matcher forward hooks;</li>
+<li>forward or backward hooks on the detector, criterion or matcher;</li>
 <li>custom gradient callbacks;</li>
+<li>a training module that overrides <code>training_step</code>;</li>
 <li><code>pad_targets_to</code>.</li>
 </ul>
-<p>A crop or custom loader that supplies a different spatial grid, a gradient-accumulation schedule that raises accumulation, a criterion, matcher or optimizer hook registered after training starts, or targets that carry a <code>valid</code> padding mask switch the remainder of the fit to ordinary training before that batch is processed. The first batch for a new batch size or target capacity is an ordinary warm-up update. The next batch records and replays its graph.</p>
-<p>The target buffer grows for unusually crowded images and retains every annotation. Capture storage is released when the fit ends. A CUDA error during graph recording requires restarting the process. Each replay reads the current learning rate. Weight decay, betas and eps are copied once when capture is set up, and loss weights are read when a graph is recorded, so changing them later does not alter an existing graph. Non-finite matching costs are replaced as in ordinary training, but without the warning ordinary training logs.</p>
+<p>Any of these after training starts switches the remainder of the fit to ordinary training, before the batch updates the weights:</p>
+<ul>
+<li>a crop or custom loader that supplies a different spatial grid, or targets that carry a <code>valid</code> padding mask;</li>
+<li>a gradient-accumulation schedule that raises accumulation;</li>
+<li>a hook registered on the detector, criterion, matcher, a trained parameter or the optimizer;</li>
+<li>an added gradient callback or active <code>DropPathCallback</code>;</li>
+<li>an optimizer parameter group added or removed, or a parameter in a group frozen or unfrozen;</li>
+<li>a replaced detector, criterion, matcher, optimizer or precision plugin, reloaded optimizer state, or a changed clipping norm or EMA.</li>
+</ul>
+<p>The first batch for a new batch size or target capacity is an ordinary warm-up update. The next batch records and replays its graph.</p>
+<p>The target buffer grows for unusually crowded images and retains every annotation. Capture storage is released when the fit ends. A CUDA error during graph recording requires restarting the process. Each replay reads the current learning rate. Weight decay, betas and eps are copied once when capture is set up, and loss weights and matching costs are read when a graph is recorded, so changing them later does not alter an existing graph. The same holds for dropout rates that a callback other than <code>DropPathCallback</code> sets. Non-finite matching costs are replaced as in ordinary training, but without the warning ordinary training logs.</p>
 <p>Keep <code>multi_scale=False</code> as in the example: it defaults to <code>"per-batch"</code>, which never captures. These also keep a run on the ordinary path:</p>
 <ul>
 <li><code>cuda_graphs=True</code></li>
@@ -5081,7 +5091,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 24, 2026 12:47:58 UTC">2026-12-24 12:47:58</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 24, 2026 12:58:55 UTC">2026-12-24 12:58:55</span>
   </span>
 
     
