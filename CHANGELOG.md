@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - `val/F1`, `val/precision` and `val/recall` ignore detections on COCO crowd regions (`iscrowd=1`) as pycocotools and `val/mAP` do. The F1 sweep compared a detection with a crowd region by IoU, so a detection fully inside a large region still counted as a false positive; it now uses the share of the detection inside the region, for boxes and masks. Only COCO data with crowd labels gets different numbers, and F1 on it is not directly comparable before and after.
+- `full_step_cuda_graph=True` falls back to ordinary training for detector hooks, an overridden `training_step` and late callbacks or optimizer groups. ([#1944](https://github.com/roboflow/rf-detr/pull/1944))
+- `full_step_cuda_graph=True` raises `ValueError` for malformed boxes, target counts and oversized class tables. ([#1944](https://github.com/roboflow/rf-detr/pull/1944))
 
 ## [1.14.0] — 2026-12-23
 
