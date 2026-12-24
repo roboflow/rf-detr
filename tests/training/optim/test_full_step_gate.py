@@ -385,10 +385,11 @@ class TestOffGridFallback:
         assert module._full_step_runner is None
         assert str((1, 3, side, side)) in warning.call_args.args[1]
 
+    @_requires_bf16_compiled_loss
     def test_native_batch_keeps_runner(self, tmp_path: Path) -> None:
         """A batch at the model resolution keeps replaying the captured step."""
         module = _capture_eligible_module(tmp_path)
-        runner = MagicMock(optimizer=torch.optim.AdamW([nn.Parameter(torch.zeros(1))]))
+        runner = MagicMock(optimizer=module.trainer.optimizers[0])
         runner.optimizer_groups_changed.return_value = False
         module._full_step_runner = runner
 

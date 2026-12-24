@@ -608,6 +608,9 @@ class RFDETRModelModule(_OptimStateMixin):
             # A replay has already updated the weights from the native losses, and the backward that follows is a no-op,
             # so whatever an override adds to the returned loss would never reach them.
             return "the module overrides training_step, whose returned loss a captured update does not differentiate"
+        if not _is_native_hook(self, RFDETRModelModule, "on_train_batch_start"):
+            # The native hook checks each batch. An override can add a hook or change the batch after that check.
+            return "the module overrides on_train_batch_start, which can change training after the batch is checked"
         if any(
             # Only the native hooks defer backward, zeroing and the optimizer step to the graph.
             not _is_native_hook(self, RFDETRModelModule, hook)
@@ -699,8 +702,9 @@ class RFDETRModelModule(_OptimStateMixin):
         """Name why this batch cannot replay the captured update, or return ``None``.
 
         Training can change after the runner is built: an augmentation or loader can change the grid, a callback can
-        raise gradient accumulation, register a hook or unfreeze parameters into a new optimizer group, another callback
-        can be added, and a custom collator can pad targets with a ``valid`` mask.
+        raise gradient accumulation, register a hook, freeze a parameter, unfreeze parameters into a new optimizer group
+        or replace the optimizer, another callback can be added, and a custom collator can pad targets with a ``valid``
+        mask.
 
         Args:
             batch: Tuple of (NestedTensor samples, list of target dicts) on the training device.
@@ -709,7 +713,8 @@ class RFDETRModelModule(_OptimStateMixin):
             Why the batch needs the ordinary training path, or ``None``.
 
         Raises:
-            ValueError: If an image has different numbers of labels and boxes.
+            ValueError: If the batch does not have one target per image, or a target does not have one row of four box
+                coordinates per label.
         """
         runner = self._full_step_runner
         if runner is None:
@@ -717,11 +722,16 @@ class RFDETRModelModule(_OptimStateMixin):
         resolution = self.model_config.resolution
         samples, targets = batch
         # Check before any fallback. Eager matching uses box counts while the loss normalizes by label counts.
+        if len(targets) != len(samples.tensors):
+            raise ValueError(
+                f"Received {len(targets)} targets for {len(samples.tensors)} images. Expected one per image."
+            )
         for index, target in enumerate(targets):
-            label_count, box_count = len(target["labels"]), len(target["boxes"])
-            if label_count != box_count:
+            label_shape, box_shape = tuple(target["labels"].shape), tuple(target["boxes"].shape)
+            if len(label_shape) != 1 or box_shape != (*label_shape, 4):
                 raise ValueError(
-                    f"Target {index} has {label_count} labels and {box_count} boxes. Expected one label per box."
+                    f"Target {index} has boxes of shape {box_shape} for labels of shape {label_shape}. "
+                    "Expected one row of four coordinates per label."
                 )
         if samples.tensors.shape[-2:] != (resolution, resolution):
             return f"a non-native batch shape {tuple(samples.tensors.shape)}"
@@ -729,9 +739,14 @@ class RFDETRModelModule(_OptimStateMixin):
             return f"gradient accumulation changed to {self.trainer.accumulate_grad_batches} batches"
         if any("valid" in target for target in targets):
             return "the targets carry a 'valid' padding mask"
-        reason = self._full_step_override_reason() or self._full_step_hook_reason(runner.optimizer)
+        optimizers = self.trainer.optimizers
+        if len(optimizers) != 1 or optimizers[0] is not runner.optimizer:
+            # The checks below read the captured optimizer, which a replay would keep updating.
+            return "the trainer's optimizer was replaced"
+        # Repeat the checks made at the start: a callback can add a dropout schedule or change the setup mid-fit.
+        reason = self._full_step_hook_reason(runner.optimizer) or self._full_step_unsupported_reason()
         if reason is None and runner.optimizer_groups_changed():
-            reason = "the optimizer's parameter groups changed"
+            reason = "the optimizer's parameter groups changed or a parameter in them was frozen or unfrozen"
         return reason
 
     def optimizer_step(
@@ -742,6 +757,13 @@ class RFDETRModelModule(_OptimStateMixin):
         optimizer_closure: Callable[[], Any] | None = None,
     ) -> None:
         """Let Lightning run its ordinary closure once; graph replay already includes its AdamW update."""
+        if self._full_step_runner is not None and not _is_native_hook(self, RFDETRModelModule, "on_train_batch_start"):
+            # A hook replaced after the start need not call the native one, so this batch may be unchecked.
+            logger.warning(
+                "Full-step CUDA capture disabled: %s. Using the ordinary training path for the rest of the fit.",
+                "on_train_batch_start was replaced",
+            )
+            self._full_step_runner = None
         if self._full_step_runner is None:
             super().optimizer_step(epoch, batch_idx, optimizer, optimizer_closure)
         elif optimizer_closure is not None:

@@ -144,19 +144,22 @@ class FullStepGraph:
         self._metrics: dict[str, Tensor] = {}
 
     @staticmethod
-    def _parameter_layout(optimizer: torch.optim.Optimizer) -> list[list[int]]:
-        """List the identities of the parameters in each group.
+    def _parameter_layout(optimizer: torch.optim.Optimizer) -> list[list[tuple[int, bool]]]:
+        """List the identity of each parameter in each group and whether it is trained.
 
         Examples:
             >>> parameter = nn.Parameter(torch.zeros(1))
             >>> layout = FullStepGraph._parameter_layout(torch.optim.AdamW([parameter]))
-            >>> layout == [[id(parameter)]]
+            >>> layout == [[(id(parameter), True)]]
             True
         """
-        return [[id(parameter) for parameter in group["params"]] for group in optimizer.param_groups]
+        return [
+            [(id(parameter), parameter.requires_grad) for parameter in group["params"]]
+            for group in optimizer.param_groups
+        ]
 
     def optimizer_groups_changed(self) -> bool:
-        """Report whether the optimizer now groups other parameters than the update this runner captures."""
+        """Report whether the optimizer now groups or trains other parameters than the update this runner captures."""
         return self._parameter_layout(self.optimizer) != self._group_layout
 
     @torch.no_grad()
