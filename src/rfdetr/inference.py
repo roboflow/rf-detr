@@ -282,7 +282,8 @@ class RFDETRInference:
                 a ``dict``.
             ValueError: If shape, batch, stride, buffer, capture, or runtime limits are violated, if ``threshold`` is
                 NaN, or if a ``ClassThresholds`` does not fit the model: the model has no classes, a mapping names an
-                unknown class, or a sequence has a different number of entries than ``class_names``.
+                unknown class, a sequence has a different number of entries than ``class_names``, or an export's
+                class-id map does not match ``class_names`` or the model's class logits.
             FileNotFoundError: If a local file is missing or a directory/glob contains no supported media.
             ImportError: If a source needs the optional ``rfdetr[stream]`` dependencies and they are not installed.
 

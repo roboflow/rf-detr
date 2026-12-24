@@ -105,6 +105,9 @@ import json
 
 import onnx
 
+from rfdetr import RFDETRSmall
+
+model = RFDETRSmall()
 model.export(notes={"dataset": "v3", "run": "2026-10-01"})
 
 onnx_model = onnx.load("output/rfdetr-small.onnx")
@@ -119,6 +122,9 @@ import json
 
 import coremltools as ct
 
+from rfdetr import RFDETRSmall
+
+model = RFDETRSmall()
 model.export(format="coreml", notes={"dataset": "v3", "run": "2026-10-01"})
 
 metadata = ct.models.MLModel("output/rfdetr-small_fp32.mlpackage", skip_model_load=True).user_defined_metadata
