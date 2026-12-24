@@ -319,6 +319,9 @@ class BaseConfig(BaseModel):
 
 #: Pydantic's lax ``int`` parsing, the conversion a ``resolution`` declared as ``int`` received up to v1.13.
 _LEGACY_RESOLUTION_ADAPTER: TypeAdapter[int] = TypeAdapter(int)
+#: Pydantic's lax parsing of a ``positional_encoding_size``, for reading the grid a checkpoint records as the config
+#: does. It also reads the ``float`` and string resolutions the config still converts, without their warning.
+_SIZE_ADAPTER: TypeAdapter[int | tuple[int, int]] = TypeAdapter(int | tuple[int, int])
 
 
 def _coerce_legacy_resolution(value: Any) -> Any:
@@ -498,7 +501,7 @@ class ModelConfig(BaseConfig):
     @field_validator("patch_size", "num_windows", "positional_encoding_size", mode="before")
     @classmethod
     def _reject_boolean_size(cls, value: Any, info: ValidationInfo) -> Any:
-        """Reject a boolean size, or a boolean side of a pair, before Pydantic coerces it to 0 or 1.
+        """Reject a boolean size, or a boolean side of a tuple or list, before Pydantic coerces it to 0 or 1.
 
         Args:
             value: The raw size supplied to the config.

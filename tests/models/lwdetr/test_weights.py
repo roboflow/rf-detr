@@ -1830,6 +1830,7 @@ class TestRecordedPeGrid:
         [
             pytest.param({"model_config": {"positional_encoding_size": (2, 6)}}, (2, 6), id="model-config-pair"),
             pytest.param({"model_config": {"positional_encoding_size": [6, 2]}}, (6, 2), id="model-config-list"),
+            pytest.param({"model_config": {"positional_encoding_size": ["2", "6"]}}, (2, 6), id="string-sides"),
             pytest.param({"args": SimpleNamespace(positional_encoding_size=(2, 6))}, (2, 6), id="args-namespace"),
             pytest.param({"args": {"positional_encoding_size": (2, 6)}}, (2, 6), id="args-dict"),
             pytest.param({"args": {"lr": 1e-4}}, None, id="not-recorded"),

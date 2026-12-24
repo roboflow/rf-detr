@@ -28,7 +28,7 @@ import torch.nn.functional as F  # noqa: N812
 from torch import Tensor
 
 from rfdetr.assets.model_weights import ModelWeights, download_pretrain_weights, validate_pretrain_weights
-from rfdetr.config import ModelConfig
+from rfdetr.config import _SIZE_ADAPTER, ModelConfig
 from rfdetr.models.backbone.backbone import Backbone
 from rfdetr.models.backbone.dinov2 import DinoV2
 from rfdetr.models.lwdetr import LWDETR
@@ -344,7 +344,7 @@ def _recorded_pe_grid(checkpoint: Mapping[str, Any], state: Mapping[str, Any]) -
         if recorded is None:
             continue
         try:
-            height, width = as_pair(recorded)
+            height, width = as_pair(_SIZE_ADAPTER.validate_python(recorded))
         except (TypeError, ValueError):
             continue
         if token_counts == {height * width}:

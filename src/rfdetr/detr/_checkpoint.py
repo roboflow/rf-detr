@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 import torch
 from pydantic import TypeAdapter
 
-from rfdetr.config import _coerce_legacy_resolution
+from rfdetr.config import _SIZE_ADAPTER, _coerce_legacy_resolution
 from rfdetr.platform import _PLUS_EXPORTS
 from rfdetr.utilities.logger import get_logger
 from rfdetr.utilities.shapes import as_pair
@@ -80,8 +80,6 @@ _CHECKPOINT_PLUS_STEM_ENTRIES: tuple[tuple[str, str], ...] = (
 
 #: The lax parsing ``ModelConfig`` applies to a patch size when a model is built.
 _PATCH_SIZE_ADAPTER: TypeAdapter[int] = TypeAdapter(int)
-#: The same for a positional grid. It also reads the float and string resolutions ``ModelConfig`` still converts.
-_SIZE_ADAPTER: TypeAdapter[int | tuple[int, int]] = TypeAdapter(int | tuple[int, int])
 
 
 def _grid_for_resolution_override(
@@ -487,9 +485,11 @@ def load_from_checkpoint(
         kwargs["resolution"] = _coerce_legacy_resolution(kwargs["resolution"])
     constructor_kwargs.update(kwargs)
     if isinstance(saved_model_config, dict) and "positional_encoding_size" not in kwargs:
-        patch_size = constructor_kwargs.get("patch_size", getattr(_mc_fields.get("patch_size"), "default", None))
+        # A size that neither the checkpoint nor the caller gives is the class default, as in the constructor.
+        defaults = {name: getattr(_mc_fields.get(name), "default", None) for name in ("resolution", "patch_size")}
+        built = defaults | constructor_kwargs
         derived_grid = _grid_for_resolution_override(
-            saved_model_config, constructor_kwargs.get("resolution"), patch_size
+            defaults | saved_model_config, built["resolution"], built["patch_size"]
         )
         if derived_grid is None:
             # A custom grid belongs to the saved weights, not to a resolution. Left marked as set, like one passed to
