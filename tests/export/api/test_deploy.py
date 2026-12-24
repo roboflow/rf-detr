@@ -38,7 +38,6 @@ Public export, load, and predict round trips on real runtime artifacts.
 from __future__ import annotations
 
 import os
-import re
 import sys
 import time
 from pathlib import Path
@@ -67,6 +66,7 @@ from tests._markers import (
     _requires_onnx_and_onnxruntime,
     _requires_openvino,
 )
+from tests.export import conftest as export_conftest
 from tests.export.conftest import _prediction_image, _prediction_model_for_task, assert_prediction_roundtrip
 
 
@@ -374,13 +374,7 @@ class TestExportRoundTrip:
     @_requires_tflite_runtime
     def test_tflite(self, task: str, tmp_path: Path) -> None:
         """ONNX-converted TFLite preserves all three public prediction tasks."""
-        try:
-            assert_prediction_roundtrip("tflite", task, tmp_path)
-        except pytest.fail.Exception as exc:
-            # Expected failure applies only to the experimental converter exceeding its budget.
-            if not re.fullmatch(r"Timeout \(>[0-9.]+s\) from pytest-timeout\.", str(exc)):
-                raise
-            pytest.xfail("Experimental onnx2tf conversion exceeded the per-test time budget.")
+        assert_prediction_roundtrip("tflite", task, tmp_path, xfail_export_timeout=True)
 
     @pytest.mark.parametrize("task", ["detect", "segment", pytest.param("keypoints", marks=_requires_litert_keypoints)])
     @pytest.mark.e2e_litert
@@ -409,3 +403,54 @@ class TestExportRoundTrip:
     def test_coreai(self, task: str, tmp_path: Path) -> None:
         """Core AI float32 CPU execution preserves all three prediction tasks."""
         assert_prediction_roundtrip("coreai", task, tmp_path)
+
+
+class TestRoundTripTimeoutScope:
+    """The TFLite round-trip test only xfails timeouts inside ``native.export()``."""
+
+    def test_export_timeout_is_xfailed(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A pytest-timeout raised inside ``native.export()`` converts to xfail."""
+
+        class _NativeStub:
+            def predict(self, *_args: Any, **_kwargs: Any) -> object:
+                return object()
+
+            def export(self, **_kwargs: Any) -> Path:
+                raise pytest.fail.Exception("Timeout (>300.0s) from pytest-timeout.")
+
+        monkeypatch.setattr(export_conftest, "_prediction_model_for_task", lambda _task: _NativeStub())
+        with pytest.raises(pytest.xfail.Exception, match="onnx2tf conversion exceeded"):
+            TestExportRoundTrip().test_tflite("detect", tmp_path)
+
+    @pytest.mark.parametrize("failing_stage", ["native_predict", "load_exported", "exported_predict"])
+    def test_non_export_timeout_fails_normally(
+        self, failing_stage: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Timeouts outside ``native.export()`` must not be swallowed as converter xfails."""
+        timeout_exc = pytest.fail.Exception("Timeout (>300.0s) from pytest-timeout.")
+
+        class _NativeStub:
+            def predict(self, *_args: Any, **_kwargs: Any) -> object:
+                if failing_stage == "native_predict":
+                    raise timeout_exc
+                return object()
+
+            def export(self, **_kwargs: Any) -> Path:
+                return tmp_path / "model.tflite"
+
+        class _ExportedStub:
+            def __init__(self, _artifact: Path, *, device: str) -> None:
+                if failing_stage == "load_exported":
+                    raise timeout_exc
+
+            def predict(self, *_args: Any, **_kwargs: Any) -> object:
+                if failing_stage == "exported_predict":
+                    raise timeout_exc
+                return object()
+
+        monkeypatch.setattr(export_conftest, "_prediction_model_for_task", lambda _task: _NativeStub())
+        monkeypatch.setattr(export_conftest, "RFDETRInference", _ExportedStub)
+
+        with pytest.raises(pytest.fail.Exception) as failure:
+            TestExportRoundTrip().test_tflite("detect", tmp_path)
+        assert failure.value is timeout_exc
