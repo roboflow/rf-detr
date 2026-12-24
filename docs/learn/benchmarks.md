@@ -155,10 +155,13 @@ The diagram pools people and dogs into one curve with an area of about 0.69. COC
 
 ## Reproduce the COCO Accuracy
 
-The tables above are the official numbers, from SAB on an NVIDIA T4 with TensorRT 10.4 in FP16, using the same artifact for accuracy and latency, except for the author-reported rows marked †. The [COCO accuracy cookbook](../../cookbooks/coco-accuracy/) rescores every pretrained checkpoint on all 5000 val2017 images through `RFDETRInference.predict` at a 0.001 score floor, batch 1 and default preprocessing. It scores two backends:
+The tables above are the official numbers, from SAB on an NVIDIA T4 with TensorRT 10.4 in FP16, using the same artifact for accuracy and latency, except for the author-reported rows marked †. The [COCO accuracy cookbook](../../cookbooks/coco-accuracy/) rescores every pretrained checkpoint on all 5000 val2017 images through `RFDETRInference.predict` at a 0.001 score floor, batch 1 and default preprocessing. Its default arms are:
 
 - Eager PyTorch FP32, on any device.
 - Static TensorRT FP16 and INT8 engines, on a CUDA GPU.
+- The compact ONNX export of Atto, Femto and Pico, on the CPU.
+
+On a Mac, it can also score Core ML FP32 and FP16 packages, which are not in the default arms.
 
 Plus models need `rfdetr[plus]` and `ACCEPT_PLATFORM_MODEL_LICENSE = True` in the notebook.
 

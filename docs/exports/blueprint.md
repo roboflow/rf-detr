@@ -123,6 +123,8 @@ class MyFormatConfig(ExportConfig):
 
 Keep it `frozen=True, slots=True` like the others: a configuration is a value, and nothing downstream should mutate it.
 
+A setting that users pass to `RFDETR.export()` under a new keyword, such as `myformat_precision` below, also needs that keyword in `src/rfdetr/detr/_export.py`: add `myformat_precision: str | None = None` to the signature of `export()`, pass `myformat_precision=myformat_precision` to its `exporter_class.build_config(...)` call, and document it in the docstring. `export()` takes no `**kwargs`, so without the signature entry the call raises `TypeError`.
+
 ### 2. Write the exporter class
 
 Subclass `Exporter[MyFormatConfig]`, declare your capabilities as class attributes, and implement `_convert`.
@@ -254,7 +256,6 @@ Supply these to `ExportRuntime`:
 - `metadata`.
 - `session`: the loaded session.
 - `device_policy`: a description of the device policy.
-- `input_name`.
 - `execute(batch)`: a callable returning raw outputs keyed by graph name or ordered by output index to match `metadata.outputs`.
 - `device`: set it for the returned tensors (CPU by default).
 - `borrowed_outputs=True`: keep it when the runtime reuses output buffers so the shared adapter copies them before the next call; ONNX returns owned arrays and uses `False`.

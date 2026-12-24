@@ -134,13 +134,13 @@ class COCOEvalCallback(_CocoReportingMixin, Callback):
     For segmentation models (``segmentation=True``) additional metrics ``val/segm_mAP_50_95`` and ``val/segm_mAP_50``
     are logged.
 
-    In mAP, crowd regions (``iscrowd=1``) are scored as in pycocotools: a detection on one is ignored, not counted as a
-    false positive. ``ConvertCoco`` drops them from the dataset targets so training never matches them; for validation
-    and test the callback reads them back from the split's COCO API (by ``image_id``) and appends them to the metric
-    ground truth as ``iscrowd=1`` rows. The macro-F1 sweep sees the same rows but matches them by union IoU, so it
-    ignores a detection only when its IoU with the crowd is at least 0.5. Datasets without a COCO API (webdataset
-    shards) get no crowd rows. Train-split metrics (``compute_train_metrics``) are computed on augmented images, where
-    annotation-file geometry no longer applies, and get none either.
+    In mAP and the macro-F1 sweep, crowd regions (``iscrowd=1``) are scored as in pycocotools: a detection on one is
+    ignored, not counted as a false positive. The overlap is the share of the detection inside the region, not IoU.
+    ``ConvertCoco`` drops them from the dataset targets so training never matches them; for validation and test the
+    callback reads them back from the split's COCO API (by ``image_id``) and appends them to the metric ground truth as
+    ``iscrowd=1`` rows. Datasets without a COCO API (webdataset shards) get no crowd rows. Train-split metrics
+    (``compute_train_metrics``) are computed on augmented images, where annotation-file geometry no longer applies, and
+    get none either.
 
     Args:
         max_dets: Maximum detections per image passed to
@@ -514,7 +514,9 @@ class COCOEvalCallback(_CocoReportingMixin, Callback):
         """Accumulate predictions and matching data for one validation batch.
 
         Expects ``outputs`` to be the dict returned by ``RFDETRModelModule.validation_step``: ``{"results": list[dict],
-        "targets": list[dict]}``.
+        "targets": list[dict]}``, plus ``"mask_geometry"`` for a padded segmentation batch scored by the built-in
+        postprocessor. An override that rebuilds this dict has to keep that entry: the predicted masks of such a batch
+        cover each image's own content, and without it the target masks keep the padding.
 
         When an EMA callback is present the EMA model is run on the same batch in a separate ``torch.no_grad()`` forward
         pass so that base and EMA metrics are computed from independent predictions.

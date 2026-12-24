@@ -589,12 +589,12 @@ class TestResolutionKwarg:
     ) -> None:
         """A failed fit restores the original resolution and positional encoding metadata."""
         mock_self = _make_rfdetr_self(tmp_path)
+        # Use a formula-derived grid so the override changes the positional encoding size too.
+        mock_self.model_config = RFDETRSmallConfig(pretrain_weights=None, num_classes=3, device="cpu")
         block_size = mock_self.model_config.patch_size * mock_self.model_config.num_windows
         valid_resolution = block_size * 11
         original_resolution = mock_self.model_config.resolution
-        # Use a formula-derived grid so the override changes the positional encoding size too.
-        original_pe = original_resolution // mock_self.model_config.patch_size
-        mock_self.model_config.positional_encoding_size = original_pe
+        original_pe = mock_self.model_config.positional_encoding_size
         mock_self.model.resolution = original_resolution
         mock_self.model.args = SimpleNamespace(resolution=original_resolution, positional_encoding_size=original_pe)
         _, _, mock_bt = patch_lit
@@ -625,6 +625,36 @@ class TestResolutionKwarg:
 
         detector.model_config.resolution = 672
         assert detector.model_config.positional_encoding_size == 42
+
+    @pytest.mark.usefixtures("patch_lit")
+    def test_assigned_resolution_becomes_the_default_shape(self, tmp_path: Path) -> None:
+        """Weights trained at a resolution assigned to ``model_config`` predict at it, as with ``resolution=``."""
+        detector = _make_rfdetr_self(tmp_path)
+        detector.model_config = RFDETRSmallConfig(pretrain_weights=None, num_classes=3, device="cpu")
+        detector.model.resolution = 512
+        detector.model_config.resolution = (512, 672)
+
+        RFDETR.train(detector)
+
+        assert detector.model.resolution == (512, 672)
+        assert detector.model.args.resolution == (512, 672)
+        assert detector.model.args.positional_encoding_size == (32, 42)
+
+    def test_failed_fit_keeps_the_default_shape_of_the_live_weights(
+        self, tmp_path: Path, patch_lit: tuple[MagicMock, MagicMock, MagicMock], mocker: MockerFixture
+    ) -> None:
+        """When a fit at an assigned resolution fails, the untouched live weights keep their own default shape."""
+        detector = _make_rfdetr_self(tmp_path)
+        detector.model_config = RFDETRSmallConfig(pretrain_weights=None, num_classes=3, device="cpu")
+        detector.model.resolution = 512
+        detector.model_config.resolution = (512, 672)
+        _, _, mock_trainer = patch_lit
+        mock_trainer.return_value.fit = mocker.Mock(side_effect=RuntimeError("fit failed"))
+
+        with pytest.raises(RuntimeError, match="fit failed"):
+            RFDETR.train(detector)
+
+        assert detector.model.resolution == 512
 
     @pytest.mark.usefixtures("patch_lit")
     def test_keeps_new_resolution_when_failure_follows_weight_sync(self, tmp_path: Path, mocker: MockerFixture) -> None:
