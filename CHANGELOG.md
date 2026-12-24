@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Added migration guides for YOLOv8, YOLO11, YOLO26 and RT-DETR. Each guide compares licensing, charts COCO accuracy against latency and shows how to switch to RF-DETR in Python. ([#1919](https://github.com/roboflow/rf-detr/pull/1919))
+
 ### Fixed
 
 - YOLO dataset loading skips image files with dot-prefixed names, including macOS AppleDouble sidecars such as `._image.jpg`. Images in hidden directories still load when their own names do not start with a dot. ([#1936](https://github.com/roboflow/rf-detr/pull/1936))
