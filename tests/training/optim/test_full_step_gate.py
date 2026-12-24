@@ -338,6 +338,37 @@ class TestGlobalOptimizerHooks:
         assert warning.call_args.args[1] == "global optimizer step hooks need to run on the host for every update"
 
 
+@_requires_bf16_compiled_loss
+@pytest.mark.usefixtures("capture_backend")
+class TestGlobalModuleHooks:
+    """A hook registered for every module would run while recording but never on replay."""
+
+    @pytest.mark.parametrize(
+        "register",
+        [
+            "register_module_forward_pre_hook",
+            "register_module_forward_hook",
+            "register_module_full_backward_pre_hook",
+            "register_module_full_backward_hook",
+        ],
+    )
+    def test_global_module_hook_declines_capture(
+        self, mocker: MockerFixture, request: pytest.FixtureRequest, tmp_path: Path, register: str
+    ) -> None:
+        """A global forward or backward hook leaves the runner unbuilt and is named in the warning."""
+        module = _capture_eligible_module(tmp_path)
+        runner_class = mocker.patch.object(module_model, "FullStepGraph")
+        runner_class.backend_available.return_value = True
+        warning = mocker.patch.object(module_model.logger, "warning")
+        handle = getattr(nn.modules.module, register)(lambda *args: None)
+        request.addfinalizer(handle.remove)
+
+        module._configure_full_step_runner()
+
+        assert module._full_step_runner is None
+        assert warning.call_args.args[1] == "the detector, criterion or matcher has a forward or backward hook"
+
+
 @pytest.mark.usefixtures("capture_backend")
 class TestOffGridFallback:
     """A training batch off the native input grid hands the rest of the fit to the ordinary training path."""
