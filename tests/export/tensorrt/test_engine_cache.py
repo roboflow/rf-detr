@@ -953,6 +953,8 @@ class TestTimingCacheSafety:
             pytest.param("model.onnx", True, id="onnx-model"),
             pytest.param("model_fp16.trt", True, id="fp16-engine"),
             pytest.param("model_fp32.trt", False, id="fp32-fallback-engine"),
+            pytest.param("model.onnx.rfdetr.json", True, id="onnx-inference-metadata"),
+            pytest.param("model_fp16.trt.rfdetr.json", True, id="engine-inference-metadata"),
         ],
     )
     def test_a_cache_that_is_the_model_or_the_engine_is_refused_before_anything_is_created(
@@ -961,7 +963,8 @@ class TestTimingCacheSafety:
         """A cache aliasing the build's ONNX model or its engine is refused before the build, and before its lock.
 
         Saved over the ONNX model, the cache would destroy the export's own input; saved where the engine goes, it would
-        be overwritten by the engine on every run. A TensorRT without the FP16 builder flag falls back to an FP32
+        be overwritten by the engine on every run. Saved as ``<file>.rfdetr.json``, it would be read as the inference
+        metadata of that file when a predictor loads it. A TensorRT without the FP16 builder flag falls back to an FP32
         engine, so the comparison has to use the engine's final name, not the requested one.
         """
         captured = _patch_polygraphy_chain_recording(monkeypatch)

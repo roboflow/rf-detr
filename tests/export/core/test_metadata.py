@@ -260,6 +260,27 @@ class TestWriteExportMetadata:
         assert error.value.args == (artifact,)
         assert not artifact.with_name("missing.xml.rfdetr.json").exists()
 
+    def test_unknown_setting_is_refused_by_name(self, tmp_path: Path, metadata_source: RFDETR) -> None:
+        """A misspelled precision keyword is refused by name, and no sidecar records the float32 default."""
+        artifact = tmp_path / "model.aimodel"
+        artifact.write_bytes(b"model")
+
+        with pytest.raises(ValueError, match="coreai_precison"):
+            metadata_source.write_export_metadata(artifact, format="coreai", coreai_precison="float16")
+
+        assert list(tmp_path.iterdir()) == [artifact]
+
+    def test_keywords_of_export_are_accepted(self, tmp_path: Path, metadata_source: RFDETR) -> None:
+        """Keywords ``export()`` takes pass, including those the format does not read, and the precision is kept."""
+        artifact = tmp_path / "model.aimodel"
+        artifact.write_bytes(b"model")
+
+        metadata_source.write_export_metadata(
+            artifact, format="coreai", coreai_precision="float16", output_dir="output", trt_metadata=False
+        )
+
+        assert read_metadata(artifact).input_dtype == "float16"
+
 
 class _TinyDetector(torch.nn.Module):
     """Provide deterministic linear layers for real ONNX export and calibration.
