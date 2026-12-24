@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - `format="litert"` exports keypoint models with `litert-torch` 0.12.0 or newer. Older releases still refuse them before converting. `litert-converter` 0.7, which 0.12 needs, has no Linux arm64 wheel.
+- Added migration guides for YOLOv8, YOLO11, YOLO26 and RT-DETR. Each guide compares licensing, charts COCO accuracy against latency and shows how to switch to RF-DETR in Python. ([#1919](https://github.com/roboflow/rf-detr/pull/1919))
 
 ### Fixed
 
