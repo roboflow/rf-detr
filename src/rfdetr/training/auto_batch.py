@@ -6,9 +6,8 @@
 """Auto-batch probing: find a safe micro-batch size before training.
 
 Probe assumptions (worst-case so training does not OOM):
-- Resolution: When multi_scale is True we use the maximum of the multi-scale
-  augmentation scales (same as compute_multi_scale_scales). Otherwise we use model resolution. This ensures the step
-  uses the max resolution seen in training.
+- Resolution: Use the model resolution or the largest multi-scale size for fixed-shape resizing. For aspect-preserving
+  resizing, use the largest padded batch unless a later per-batch resize can produce a larger area.
 - Targets: Memory grows with number of targets per image. We use
   auto_batch_max_targets_per_image (config) to synthesize that many targets per image so the probe reflects worst-case
   matcher and loss memory. Keypoint models get fully visible keypoints on every target, in the criterion's schema.
@@ -43,14 +42,14 @@ from rfdetr._config_resolve import (
     _cuda_training_device_indices,
 )
 from rfdetr.config import ModelConfig, MultiScale, TrainConfig, _resolve_amp_dtype
-from rfdetr.datasets.coco import compute_multi_scale_scales
+from rfdetr.datasets._coco_transforms import _COCO_MAX_SIZE, compute_multi_scale_scales
 from rfdetr.models import build_criterion_from_config
 from rfdetr.training._optimizer_factory import _is_builtin_fused_adamw
 from rfdetr.training.trainer import _accelerator_resolves_to_xla
 from rfdetr.utilities.distributed import _launcher_local_rank
 from rfdetr.utilities.logger import get_logger
 from rfdetr.utilities.shapes import as_pair
-from rfdetr.utilities.tensors import NestedTensor
+from rfdetr.utilities.tensors import NestedTensor, _round_up_to_multiple
 
 if TYPE_CHECKING:
     from rfdetr.training.module_model import RFDETRModelModule
@@ -713,16 +712,11 @@ def resolve_auto_batch_config(
     if not torch.cuda.is_available() or device.type != "cuda":
         raise RuntimeError("batch_size='auto' requires a CUDA device for probing in v1.")
 
-    # Use max multi-scale resolution when multi_scale is True so probe reflects worst-case.
-    # Both "batch" and "sample" modes can hit the largest scale, so probe it for either.
-    # The probe has the model resolution's shape; with square_resize_div_64=False the aspect-preserving resize lets
-    # the long side reach 1333 px and collate pads per axis, so a mixed portrait/landscape batch can exceed this
-    # probe's footprint.
+    patch_size = getattr(model_config, "patch_size", 14)
+    num_windows = getattr(model_config, "num_windows", 4)
     multi_scale = MultiScale.from_value(getattr(train_config, "multi_scale", False))
     if multi_scale is not MultiScale.OFF:
         expanded_scales = getattr(train_config, "expanded_scales", True)
-        patch_size = getattr(model_config, "patch_size", 14)
-        num_windows = getattr(model_config, "num_windows", 4)
         scales = compute_multi_scale_scales(
             model_config.resolution,
             expanded_scales,
@@ -735,6 +729,13 @@ def resolve_auto_batch_config(
         )
     else:
         probe_resolution = model_config.resolution
+
+    if not getattr(train_config, "square_resize_div_64", True):
+        # At any short-side scale, portrait and landscape images can reach the long-side cap on opposite axes.
+        # Collate rounds each maximum up to a full block. Only per-batch interpolation can exceed that area.
+        padded_side = _round_up_to_multiple(_COCO_MAX_SIZE, patch_size * num_windows)
+        if multi_scale is not MultiScale.PER_BATCH or math.prod(as_pair(probe_resolution)) <= padded_side**2:
+            probe_resolution = (padded_side, padded_side)
 
     max_targets_per_image = getattr(train_config, "auto_batch_max_targets_per_image", 100)
     pad_targets_to = getattr(train_config, "pad_targets_to", None)
