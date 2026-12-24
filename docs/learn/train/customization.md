@@ -143,7 +143,7 @@ train_config = TrainConfig(..., lr_scheduler=functools.partial(torch.optim.lr_sc
 
 With `warmup_epochs > 0`, an explicit scheduler is automatically prepended with a linear warmup ramp via `SequentialLR` (managed presets bake warmup into their own schedule). The ramp steps at the scheduler's cadence: with `lr_scheduler_interval="epoch"` it lasts `warmup_epochs` rounded up to whole epochs and needs at least two, so a `warmup_epochs` of 1 or less is skipped with a warning.
 
-`ReduceLROnPlateau` is special: it cannot be warmup-wrapped, always steps once per epoch, and reads the metric named by `lr_scheduler_monitor` (default `"val/loss"`). The default `compute_val_loss="auto"` preserves `val/loss` when that monitor is used.
+`ReduceLROnPlateau` is special: it cannot be warmup-wrapped, steps once per epoch (keypoint models only after validated epochs), and reads the metric named by `lr_scheduler_monitor` (default `"val/loss"`). The default `compute_val_loss="auto"` preserves `val/loss` when that monitor is used.
 
 Use `lr_scheduler_interval="epoch"` to step other explicit schedulers per epoch instead of per optimizer step.
 
@@ -494,13 +494,13 @@ They reach the `Trainer` together with the built-in callbacks, so Lightning chec
 
 ### Built-in callbacks
 
-| Class                 | Purpose                                                                                                                                        | Enabled when                                    |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| `RFDETREMACallback`   | Maintains an EMA copy of model weights                                                                                                         | `use_ema=True`, no sharding or multi-device XLA |
-| `DropPathCallback`    | Anneals drop-path rate over training                                                                                                           | `train_config.drop_path > 0`                    |
-| `COCOEvalCallback`    | Computes task validation metrics after each validation epoch                                                                                   | Always                                          |
-| `BestModelCallback`   | Saves `checkpoint_best_total.pth`; `checkpoint_best_ema.pth` with EMA on; `checkpoint_best_regular.pth` with `eval_base_model=True` or EMA off | Always                                          |
-| `RFDETREarlyStopping` | Stops training when the validation task metric stops improving                                                                                 | `train_config.early_stopping=True`              |
+| Class                 | Purpose                                                                                                                                                                      | Enabled when                                    |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `RFDETREMACallback`   | Maintains an EMA copy of model weights                                                                                                                                       | `use_ema=True`, no sharding or multi-device XLA |
+| `DropPathCallback`    | Anneals drop-path rate over training                                                                                                                                         | `train_config.drop_path > 0`                    |
+| `COCOEvalCallback`    | Computes task validation metrics after each validation epoch                                                                                                                 | Always                                          |
+| `BestModelCallback`   | Saves `checkpoint_best_total.pth` when a best checkpoint exists; `checkpoint_best_ema.pth` with EMA on; `checkpoint_best_regular.pth` with `eval_base_model=True` or EMA off | Always                                          |
+| `RFDETREarlyStopping` | Stops training when the validation task metric stops improving                                                                                                               | `train_config.early_stopping=True`              |
 
 `BestModelCallback` writes `checkpoint_best_regular.pth` only when validating the base model (`eval_base_model=True` or EMA disabled). With EMA active, it writes `checkpoint_best_ema.pth`. By default, `checkpoint_best_total.pth` uses the EMA checkpoint. When both models are evaluated, the better score wins.
 

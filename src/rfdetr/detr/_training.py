@@ -316,9 +316,9 @@ def _save_training_config(config: TrainConfig, model_config: ModelConfig, class_
     Called once before training starts, so a run stopped with Ctrl-C or killed by a crash still leaves a record of how
     it was configured, and once after it finishes, which overwrites the first copy with the dataset-resolved class
     names. Both copies carry the same keys; the start-of-run one may hold ``class_names: null`` where the label space
-    could not be read ahead of training. A distributed ``batch_size="auto"`` run calls it a third time, on rank 0
-    during ``trainer.fit`` setup: its start-of-run copy holds ``batch_size: "auto"`` and the unresolved
-    ``grad_accum_steps``, and this write records the values the ranks agreed on.
+    could not be read ahead of training. A distributed ``batch_size="auto"`` run whose strategy coordinates the ranks
+    calls it a third time, on rank 0 during ``trainer.fit`` setup: its start-of-run copy holds ``batch_size: "auto"``
+    and the unresolved ``grad_accum_steps``, and this write records the values the ranks agreed on.
 
     The serialized payload goes to a temporary file in the same directory and is moved over the final path with
     :func:`os.replace`, so a kill or a full disk mid-write leaves the previous complete copy in place instead of a

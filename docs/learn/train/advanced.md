@@ -677,7 +677,7 @@ The default single-GPU compiled BF16 detection path combines global-norm gradien
 - The built-in `optimizer="adamw"` is used.
 - Training runs on one NVIDIA CUDA device with the default `devices=1`, `num_nodes=1`, and `strategy="auto"`.
 
-Other values, including equivalent spellings such as `devices="1"` or `devices="auto"`, keep the existing PyTorch update. With `batch_size="auto"`, however, `train()` first converts an integer string to an integer, so `devices="1"` then selects the combined update.
+Other values, including equivalent spellings such as `devices="1"` or `devices="auto"`, keep the existing PyTorch update. With `batch_size="auto"` and no indexed `device` argument (such as `"cuda:1"`), however, `train()` first converts an integer string to an integer, so `devices="1"` then selects the combined update.
 
 These also keep the existing PyTorch update:
 

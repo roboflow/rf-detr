@@ -424,7 +424,8 @@ class _OptimStateMixin(LightningModule):
         Returns:
             PTL optimizer config dict with the optimizer and the learning-rate scheduler. The managed ``"step"`` and
             ``"cosine"`` schedulers step every optimizer step, another scheduler steps at ``lr_scheduler_interval``,
-            and ``ReduceLROnPlateau`` steps every epoch on ``lr_scheduler_monitor``.
+            and ``ReduceLROnPlateau`` steps every epoch on ``lr_scheduler_monitor`` (keypoint models:
+            only after validated epochs).
         """
         tc = self.train_config
         ns = _namespace_from_configs(self.model_config, tc)
