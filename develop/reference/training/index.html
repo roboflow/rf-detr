@@ -7886,6 +7886,30 @@ other names can be loaded from <code>pytorch-optimizer</code>.</p>
     </table>
 
 
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="ValueError">ValueError</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If <code>lr_scheduler</code> is a managed preset and neither the length of the train dataloader nor
+<code>Trainer.max_steps</code> bounds the run.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
     </div>
 
 </div>
@@ -7902,7 +7926,7 @@ other names can be loaded from <code>pytorch-optimizer</code>.</p>
     <div class="doc doc-contents ">
 
         <p>Auto-detect legacy formats and reconcile PE shapes at checkpoint load time.</p>
-<p>PTL calls this hook before applying <code>checkpoint["state_dict"]</code> to the module.  Five normalisation steps are
+<p>PTL calls this hook before applying <code>checkpoint["state_dict"]</code> to the module.  Six normalisation steps are
 applied in order:</p>
 <ol>
 <li>
@@ -7911,6 +7935,11 @@ applied in order:</p>
    pre-Lightning <code>*.pth</code> file resumable: with <code>ckpt_path=</code>, Lightning raises <code>KeyError</code> before this hook
    on a file without <code>"pytorch-lightning_version"</code>, and <code>fit</code> also needs <code>"optimizer_states"</code> and
    <code>"lr_schedulers"</code>.  Pass such a file as <code>pretrain_weights</code> instead.</p>
+</li>
+<li>
+<p><strong>Compiled-model keys</strong> — <code>torch.compile</code> nests every model key under <code>_orig_mod.</code>. The live and EMA
+   weights take the layout of this module's model, so a run may resume with <code>compile</code> changed. Without it
+   no weight would match, and <code>strict_loading</code> being disabled would hide that.</p>
 </li>
 <li>
 <p><strong>Positional-embedding interpolation</strong> — when the checkpoint was
@@ -9889,7 +9918,8 @@ absent and the callback is a full no-op.  When validation evaluates only the EMA
 score onto it so external monitors keep working — but it reports the EMA weights, so <code>evaluates_base_model</code>
 disables the regular track and the EMA track becomes the only one that updates.</p>
 <p><code>state_dict()</code> and <code>load_state_dict()</code> are overridden to persist <code>_best_ema</code> in the Lightning callback state,
-ensuring that <code>trainer.fit(ckpt_path=...)</code> resumes EMA high-water-mark tracking from the correct value.</p>
+ensuring that <code>trainer.fit(ckpt_path=...)</code> resumes EMA high-water-mark tracking from the correct value. Like
+<code>best_model_score</code>, it restarts when <code>output_dir</code> is not the directory the checkpoint was written for.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>

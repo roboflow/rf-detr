@@ -3346,6 +3346,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </ul>
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
+<li>Training keeps epoch-based learning-rate changes at the configured epoch when <code>max_steps</code> caps the fit. Capped keypoint resumes with no epoch limit restore the data loader cursor, and managed schedules distinguish skipped training from an unbounded run.</li>
+<li>Repeated training uses the active dataset's class IDs and inferred keypoint slots while preserving explicit model overrides. Inference and pretraining also load older compiled EMA checkpoints.</li>
 <li>YOLO dataset loading skips image files with dot-prefixed names, including macOS AppleDouble sidecars such as <code>._image.jpg</code>. Images in hidden directories still load when their own names do not start with a dot. (<a href="https://github.com/roboflow/rf-detr/pull/1936">#1936</a>)</li>
 <li>Prediction manifests resolve relative globs in directories containing glob characters and report missing literal entries at the intended path.</li>
 <li><code>val/F1</code>, <code>val/precision</code> and <code>val/recall</code> ignore detections on COCO crowd regions (<code>iscrowd=1</code>) as pycocotools and <code>val/mAP</code> do. The F1 sweep compared a detection with a crowd region by IoU, so a detection fully inside a large region still counted as a false positive; it now uses the share of the detection inside the region, for boxes and masks. Only COCO data with crowd labels gets different numbers, and F1 on it is not directly comparable before and after.</li>
