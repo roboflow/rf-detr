@@ -65,7 +65,7 @@ Those ranges decide the engine's accuracy, so use images from the deployment dom
 
 ### Results
 
-The numbers come from [Section 8.1 of the CUDA cookbook](../../cookbooks/export-cuda/#81-benchmark-for-the-docs-tables), run on two GPUs with TensorRT 11.4.0.106: an NVIDIA RTX 5070 and an NVIDIA T4 (Colab). Each table holds every model.
+The numbers come from [Section 8.1 of the CUDA cookbook](../../cookbooks/export-cuda/#81-benchmark-for-the-docs-tables), run on two GPUs with TensorRT 11.4.0.106: an NVIDIA RTX 5070 and an NVIDIA T4 (Colab). The three tabs of each GPU hold every model.
 
 <!-- COPIES: these tables come from Section 8.1 of docs/cookbooks/export-cuda.ipynb. Any range quoted from it elsewhere (INT8 summary text) must match it. Update them together. -->
 
