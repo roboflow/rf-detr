@@ -83,7 +83,7 @@ WebDataset training with per-shard sample counts now gives each worker and rank 
 
 ### Checkpoints holding custom Python objects are refused
 
-`strip_checkpoint()` now loads a file with restricted deserialization only. So does `train(resume=...)` when the file is named `checkpoint_best_regular.pth`, `checkpoint_best_ema.pth`, `checkpoint_best_total.pth` or `last_ema.pth`. A file that holds other Python objects, such as a `pathlib.Path` stored in `args`, raises `RuntimeError`, and `strip_checkpoint()` leaves it unchanged. Version 1.13 fell back to full unpickling in both places.
+`strip_checkpoint()` now loads a file with restricted deserialization only. `train(resume=...)` reads a file named `checkpoint_best_regular.pth`, `checkpoint_best_ema.pth`, `checkpoint_best_total.pth` or `last_ema.pth` the same way before training starts. A file that holds other Python objects, such as a `pathlib.Path` stored in `args`, raises `RuntimeError`, and `strip_checkpoint()` leaves it unchanged. Version 1.13 fell back to full unpickling in both places.
 
 Neither call has an option to trust the file. To load the weights of a file you trust, pass `trust_checkpoint=True` to the model constructor or to `RFDETR.from_checkpoint()`. To strip or resume it, first load it yourself with `torch.load(path, weights_only=False)`, replace those objects with plain values and save it again. Full unpickling can run arbitrary code, so do neither with a file from an untrusted source.
 
@@ -535,7 +535,7 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
     TrainConfig(dataset_dir="dataset", multi_scale="per-sample")
     ```
 
-    A `training_config.json` written by v1.10 or earlier carries `do_random_resize_via_padding` explicitly; `TrainConfig` rejects unknown fields, so drop it before reloading (same pattern as the `lr_drop`/`lr_min_factor` removal below).
+    A `training_config.json` written by v1.10 or earlier carries `do_random_resize_via_padding` explicitly; `TrainConfig` rejects unknown fields, so remove it before reloading (the reload example below does it).
 
 ### Deprecated
 
@@ -632,19 +632,24 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
     TrainConfig(dataset_dir="dataset", lr_scheduler="step", lr_scheduler_kwargs={"lr_drop": 80, "min_factor": 0.1})
     ```
 
-    `TrainConfig` rejects unknown fields, so a `training_config.json` written by v1.9 or v1.10 no longer loads as-is — its `train_config` section carries both keys explicitly. Drop them before reloading:
+    `TrainConfig` rejects unknown fields, so a `training_config.json` written by v1.9 or v1.10 no longer loads as-is — its `train_config` section carries these two keys, and also `do_random_resize_via_padding` and `eval_ema_only`, which were removed too. Translate or drop all four before reloading:
 
     ```python
     import json
 
     with open("training_config.json") as f:
         saved = json.load(f)
-    saved["train_config"].pop("lr_drop", None)
-    saved["train_config"].pop("lr_min_factor", None)
-    train_config = TrainConfig(**saved["train_config"])
+    fields = saved["train_config"]
+    fields.pop("lr_drop", None)
+    fields.pop("lr_min_factor", None)
+    if fields.pop("do_random_resize_via_padding", False):
+        fields["multi_scale"] = "per-sample"
+    if fields.pop("eval_ema_only", None) is False:
+        fields["eval_base_model"] = True
+    train_config = TrainConfig(**fields)
     ```
 
-    `training_config.json`'s top level is `{"train_config": ..., "model_config": ..., "model_config_type": ..., "class_names": ..., "num_classes": ...}` (`RFDETR.train()` writes the file into `output_dir`); `TrainConfig`'s own fields live under the `train_config` key, not at the top level. A config saved by v1.9+ already carries the migrated values in `lr_scheduler_kwargs`, so nothing is lost by dropping the two keys.
+    `training_config.json`'s top level is `{"train_config": ..., "model_config": ..., "model_config_type": ..., "class_names": ..., "num_classes": ...}` (`RFDETR.train()` writes the file into `output_dir`); `TrainConfig`'s own fields live under the `train_config` key, not at the top level. A config saved by v1.9+ already carries the migrated values in `lr_scheduler_kwargs`, so nothing is lost by dropping the two learning-rate keys.
 
 ---
 
@@ -789,7 +794,7 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
     train_config = TrainConfig(dataset_dir="dataset", aug_config=AUG_CONFIG)
     ```
 
-    Installing `rfdetr[augment]` alone is **not** sufficient to pin this behaviour, because the backend is picked from what the machine has. `augmentation_backend="cpu"` (the default) picks Albumentations when it is installed, else Kornia when CUDA and Kornia are both available, else torchvision. `"auto"` picks Kornia first when CUDA and Kornia are available, then follows the same order. Identical code can therefore run a different training pipeline on another machine. To pin the default torchvision training pipeline regardless of what is installed, leave `aug_config` unset or empty and use the following setting. A non-empty CPU `aug_config` still uses Albumentations and requires `rfdetr[augment]`.
+    Installing `rfdetr[augment]` alone is **not** sufficient to pin this behaviour, because the backend is picked from what the machine has. `augmentation_backend="cpu"` (the default) picks Albumentations when it is installed, else Kornia when CUDA and Kornia are both available (v1.9 did not check for CUDA here), else torchvision. `"auto"` picks Kornia first when CUDA and Kornia are available, then follows the same order. Identical code can therefore run a different training pipeline on another machine. To pin the default torchvision training pipeline regardless of what is installed, leave `aug_config` unset and use the following setting. `aug_config={}` also stays on torchvision, but turns off the default horizontal flip. A non-empty CPU `aug_config` still uses Albumentations and requires `rfdetr[augment]`.
 
     ```python
     train_config = TrainConfig(dataset_dir="dataset", augmentation_backend="torchvision")
@@ -1030,7 +1035,9 @@ The following APIs were deprecated in earlier releases and are removed as of v1.
     train_config = TrainConfig(dataset_dir="dataset", group_detr=13, cls_loss_coef=2.0)
 
     # After
-    model_config = ModelConfig(group_detr=13)
+    from rfdetr.config import RFDETRSmallConfig
+
+    model_config = RFDETRSmallConfig(group_detr=13)
     train_config = TrainConfig(dataset_dir="dataset", cls_loss_coef=2.0)
     ```
 
