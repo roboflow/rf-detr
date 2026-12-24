@@ -350,7 +350,8 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
         schedule's progress carry over, and the learning-rate and weight-decay settings (``lr``, ``lr_encoder``,
         ``lr_vit_layer_decay``, ``lr_component_decay``, ``weight_decay``) follow the order defaults, then the
         checkpoint, then the keyword arguments: one passed here wins, and one left out takes the value recorded in the
-        checkpoint (#1613).
+        checkpoint (#1613). Positional embeddings resized because the model's grid differs from the checkpoint's are
+        the exception for the moments: they restart with fresh optimizer state.
 
         After training completes the underlying ``nn.Module`` is synced back onto ``self.model.model`` so that
         :meth:`predict` and :meth:`export` continue to work without reloading the checkpoint. When a best checkpoint was
