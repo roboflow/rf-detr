@@ -91,7 +91,10 @@ class TestInferenceFacade:
         assert getattr(public_inference, name) is getattr(importlib.import_module(private_module), name)
 
     def test_all_lists_every_public_name(self) -> None:
-        """``__all__`` names exactly the lazily resolved objects, and ``dir()`` shows them for tab completion."""
+        """``__all__`` names exactly the lazily resolved objects, and ``dir()`` shows them for tab completion.
+
+        The names are not module globals until first access, so without a module ``__dir__`` they were invisible.
+        """
         assert set(public_inference.__all__) == set(_LAZY_EXPORTS)
         assert set(public_inference.__all__) <= set(dir(public_inference))
 
@@ -226,10 +229,3 @@ class TestInferenceFacadeDir:
     def test_all_is_derived_from_lazy_exports(self) -> None:
         """``__all__`` is the sorted key set of the lazy-import table, so the two cannot drift apart."""
         assert inference.__all__ == sorted(inference._LAZY_EXPORTS)
-
-    def test_dir_lists_every_lazy_name(self) -> None:
-        """``dir()`` includes every lazily resolved name, so tab-completion offers what the cookbooks import.
-
-        The names are not module globals until first access, so without a module ``__dir__`` they were invisible.
-        """
-        assert set(inference.__all__) <= set(dir(inference))

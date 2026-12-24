@@ -16,6 +16,7 @@ import os
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
@@ -1809,9 +1810,10 @@ class TestBiasCorrectionInInt8Source:
             pytest.param(("dets", "labels", "keypoints"), True, [True], id="keypoints"),
         ],
     )
+    @patch.object(calibration, "calibration_batches", wraps=calibration.calibration_batches)
     def test_only_the_first_pass_reports_the_calibration_images(
         self,
-        mocker: MockerFixture,
+        reads: MagicMock,
         tmp_path: Path,
         outputs: tuple[str, ...],
         norm: bool,
@@ -1823,7 +1825,6 @@ class TestBiasCorrectionInInt8Source:
         logged three times; a model whose images are read once keeps its warnings. With no norm to smooth, the smoothing
         pass reads no image, so the calibration pass is the first to read them and keeps the warnings.
         """
-        reads = mocker.patch.object(calibration, "calibration_batches", wraps=calibration.calibration_batches)
         _int8_source(tmp_path, outputs=outputs, norm=norm)
         assert [call.kwargs.get("verbose", True) for call in reads.call_args_list] == verbose
 
@@ -1831,11 +1832,15 @@ class TestBiasCorrectionInInt8Source:
         ("outputs", "passes"),
         [(("dets", "labels"), 3), (("dets", "labels", "masks"), 1), (("dets", "labels", "keypoints"), 1)],
     )
+    @patch.object(calibration, "calibration_batches", wraps=calibration.calibration_batches)
     def test_a_detector_reads_the_calibration_images_once_per_step(
-        self, mocker: MockerFixture, tmp_path: Path, outputs: tuple[str, ...], passes: int
+        self,
+        reads: MagicMock,
+        tmp_path: Path,
+        outputs: tuple[str, ...],
+        passes: int,
     ) -> None:
         """A detector reads the calibration images three times, other models once."""
-        reads = mocker.patch.object(calibration, "calibration_batches", wraps=calibration.calibration_batches)
         _int8_source(tmp_path, outputs=outputs, norm=True)
         assert reads.call_count == passes
 

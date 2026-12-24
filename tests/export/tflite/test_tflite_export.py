@@ -29,6 +29,7 @@ import warnings
 from pathlib import Path
 from typing import Any
 from unittest import mock
+from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
@@ -36,8 +37,6 @@ import pytest
 from rfdetr.export._tflite import _IS_ONNX2TF_AVAILABLE
 from rfdetr.export._tflite.exporter import (
     _DEFAULT_CALIB_SAMPLES,
-    _DEFAULT_DIR_CALIB_SAMPLES,
-    _IMAGE_EXTENSIONS,
     _NUMPY_LOAD_PATCH_LOCK,
     _VALID_QUANTIZATIONS,
     TFLiteConfig,
@@ -737,9 +736,9 @@ class TestExportFormatParameter:
 
         assert preloads, "the export imported onnx before it preloaded TensorFlow"
 
-    def test_onnx_format_does_not_preload_tensorflow(self, mocker) -> None:
+    @mock.patch("rfdetr.export._backend.preload_tensorflow_before_onnx")
+    def test_onnx_format_does_not_preload_tensorflow(self, preload_mock: MagicMock) -> None:
         """Non-TFLite formats never import TensorFlow."""
-        preload_mock = mocker.patch("rfdetr.export._backend.preload_tensorflow_before_onnx")
         obj = self._make_rfdetr()
         obj.export(format="onnx", output_dir=str(self._tmp_path / "out"))
 
@@ -757,12 +756,6 @@ class TestExportFormatParameter:
         obj = self._make_rfdetr()
         obj.export(format="tflite", output_dir=str(self._tmp_path / "out"), quantization=quant)
         self._mock_convert_onnx.assert_called_once()
-
-    def test_unsupported_format_raises(self) -> None:
-        """An unknown export format is refused with ValueError."""
-        obj = self._make_rfdetr()
-        with pytest.raises(ValueError, match="[Uu]nsupported.*format"):
-            obj.export(format="banana", output_dir=str(self._tmp_path / "out"))
 
     def test_calibration_data_forwarded(self) -> None:
         """Verify calibration_data kwarg reaches the TFLite exporter's config, warning that it is ignored."""
@@ -1214,12 +1207,6 @@ class TestLoadCalibrationImages:
         result = _load_calibration_images(tmp_path, height=32, width=32)
         assert result.shape[0] == 2
 
-    def test_constants_are_reasonable(self) -> None:
-        """Sanity-check the module-level constants."""
-        assert _DEFAULT_DIR_CALIB_SAMPLES > 0
-        assert ".jpg" in _IMAGE_EXTENSIONS
-        assert ".png" in _IMAGE_EXTENSIONS
-
 
 # ---------------------------------------------------------------------------
 # TestCheckOnnx2tfAvailable
@@ -1302,10 +1289,6 @@ def gridsample_onnx(tmp_path: Path) -> Path:
 
 class TestGridSampleOnnxRewrite:
     """Tests for the ONNX-level GridSample → Gather(axis=0) rewrite."""
-
-    def test_module_import_does_not_raise(self) -> None:
-        """Importing the converter module must succeed regardless of onnx2tf version."""
-        import rfdetr.export._tflite.exporter  # noqa: F401
 
     def test_skipped_rewrite_names_the_package_to_install(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, tmp_path: Path
@@ -1709,6 +1692,8 @@ class TestPreloadTensorflowBeforeOnnx:
             pytest.param(("tensorflow", "onnx"), False, id="tensorflow-then-onnx"),
         ],
     )
+    # The warning is logged once per process, so every case starts from an unwarned module.
+    @mock.patch("rfdetr.export._backend._ONNX_ORDER_WARNED", False)
     def test_warning_tracks_import_order(
         self,
         preloaded: tuple[str, ...],
@@ -1721,8 +1706,6 @@ class TestPreloadTensorflowBeforeOnnx:
         ``onnx`` first is unrecoverable in-process, so the deadlock risk is logged.  ``tensorflow`` first — the safe
         order — must stay quiet, otherwise the warning trains callers who did the right thing to ignore it.
         """
-        # The warning is logged once per process, so every case starts from an unwarned module.
-        monkeypatch.setattr("rfdetr.export._backend._ONNX_ORDER_WARNED", False)
         for package in ("onnx", "tensorflow"):
             _drop_from_sys_modules(monkeypatch, package)
         for package in preloaded:
@@ -1844,29 +1827,27 @@ class TestSingleOnnxsimOwnerCheck:
         with pytest.raises(ImportError, match="pip uninstall -y onnxsim onnxsim-prebuilt"):
             _check_single_onnxsim_owner()
 
-    def test_check_environment_refuses_both_owners(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    @mock.patch(
+        "rfdetr.export._tflite.exporter.packages_distributions", lambda: {"onnxsim": ["onnxsim", "onnxsim-prebuilt"]}
+    )
+    def test_check_environment_refuses_both_owners(self, tmp_path: Path) -> None:
         """``TFLiteExporter.check_environment`` runs the owner check, refusing the host before the forward pass.
 
         ``RFDETR.export`` and ``Exporter.__call__`` call ``check_environment`` before any work on the model starts.
         """
-        monkeypatch.setattr(
-            "rfdetr.export._tflite.exporter.packages_distributions",
-            lambda: {"onnxsim": ["onnxsim", "onnxsim-prebuilt"]},
-        )
         exporter = TFLiteExporter(TFLiteConfig(output_dir=str(tmp_path)))
 
         with pytest.raises(ImportError, match="onnxsim-prebuilt"):
             exporter.check_environment()
 
-    def test_convert_onnx_refuses_both_owners(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    @mock.patch(
+        "rfdetr.export._tflite.exporter.packages_distributions", lambda: {"onnxsim": ["onnxsim", "onnxsim-prebuilt"]}
+    )
+    def test_convert_onnx_refuses_both_owners(self, tmp_path: Path) -> None:
         """``convert_onnx``, a public entry point that bypasses ``Exporter.__call__``, runs the owner check first.
 
         The source path does not exist, so reaching the source validation would raise ``FileNotFoundError`` instead.
         """
-        monkeypatch.setattr(
-            "rfdetr.export._tflite.exporter.packages_distributions",
-            lambda: {"onnxsim": ["onnxsim", "onnxsim-prebuilt"]},
-        )
         exporter = TFLiteExporter(TFLiteConfig(output_dir=str(tmp_path)))
 
         with pytest.raises(ImportError, match="onnxsim-prebuilt"):

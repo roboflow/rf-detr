@@ -16,7 +16,7 @@ import pytest
 import torch
 
 from rfdetr.export._openvino.exporter import OpenVINOConfig, OpenVINOExporter
-from rfdetr.export._openvino.quantize import VALID_QUANTIZATIONS, quantize_int8
+from rfdetr.export._openvino.quantize import quantize_int8
 from rfdetr.export.imports import _IS_NNCF_INSTALLED, _IS_OPENVINO_INSTALLED
 from tests.export.conftest import _export_graph, _stub_openvino_module
 
@@ -56,14 +56,6 @@ def fake_nncf(monkeypatch: pytest.MonkeyPatch) -> types.ModuleType:
 class TestConfigValidation:
     """Refusals that happen before the model is traced."""
 
-    def test_int8_in_valid_quantizations(self) -> None:
-        """``"int8"`` is accepted by this format's mode list.
-
-        Guards against the mode being wired into the exporter while the list it is validated against still rejects it,
-        which would make every INT8 request fail at construction.
-        """
-        assert "int8" in VALID_QUANTIZATIONS
-
     @pytest.mark.parametrize(
         ("quantization", "message"),
         [("fp16", "Unsupported quantization mode"), ("int8", "requires calibration_data")],
@@ -82,7 +74,9 @@ class TestConfigValidation:
     def test_accepts_int8_with_calibration_data(self, tmp_path: Path) -> None:
         """INT8 with calibration data constructs successfully.
 
-        The positive case for the refusal above: a caller who supplies data reaches the conversion.
+        The positive case for the refusal above: a caller who supplies data reaches the conversion. It also guards
+        against the mode being wired into the exporter while the list it is validated against still rejects it,
+        which would make every INT8 request fail at construction.
         """
         samples = np.zeros((1, 3, 8, 8), dtype=np.float32)
         exporter = OpenVINOExporter(OpenVINOConfig(output_dir=tmp_path, quantization="int8", calibration_data=samples))

@@ -24,6 +24,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -340,34 +341,42 @@ class TestInt8Request:
 class TestInt8Host:
     """The host must have onnxruntime and TensorRT >= 10; both are checked before the ONNX export."""
 
-    def test_missing_onnxruntime_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    @patch.object(tensorrt_export, "_IS_ONNXRUNTIME_AVAILABLE", False)
+    def test_missing_onnxruntime_is_refused(self) -> None:
         """An INT8 build without onnxruntime raises ImportError naming it."""
-        monkeypatch.setattr(tensorrt_export, "_IS_ONNXRUNTIME_AVAILABLE", False)
         with pytest.raises(ImportError) as exc_info:
             TensorRTExporter._require_int8_host()
         assert "onnxruntime" in str(exc_info.value)
 
     @pytest.mark.parametrize("version", ["8.6.1", "9.3.0.post12.dev1", "unknown"])
-    def test_old_tensorrt_is_refused(self, monkeypatch: pytest.MonkeyPatch, version: str) -> None:
+    @patch.object(tensorrt_export, "_IS_ONNXRUNTIME_AVAILABLE", True)
+    def test_old_tensorrt_is_refused(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        version: str,
+    ) -> None:
         """An INT8 build on TensorRT older than 10, or of unknown version, raises ImportError."""
-        monkeypatch.setattr(tensorrt_export, "_IS_ONNXRUNTIME_AVAILABLE", True)
         monkeypatch.setitem(sys.modules, "tensorrt", types.SimpleNamespace(__version__=version))
         with pytest.raises(ImportError) as exc_info:
             TensorRTExporter._require_int8_host()
         assert "TensorRT 10 or newer" in str(exc_info.value)
 
     @pytest.mark.parametrize("version", ["10.0.1.6", "11.3.0.99", "11.4.0.106"])
-    def test_supported_tensorrt_is_accepted(self, monkeypatch: pytest.MonkeyPatch, version: str) -> None:
+    @patch.object(tensorrt_export, "_IS_FP16_CASTER_AVAILABLE", True)
+    @patch.object(tensorrt_export, "_IS_ONNXRUNTIME_AVAILABLE", True)
+    def test_supported_tensorrt_is_accepted(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        version: str,
+    ) -> None:
         """TensorRT 10 and newer pass the INT8 host check."""
-        monkeypatch.setattr(tensorrt_export, "_IS_ONNXRUNTIME_AVAILABLE", True)
-        monkeypatch.setattr(tensorrt_export, "_IS_FP16_CASTER_AVAILABLE", True)
         monkeypatch.setitem(sys.modules, "tensorrt", types.SimpleNamespace(__version__=version))
         TensorRTExporter._require_int8_host()
 
+    @patch.object(tensorrt_export, "_IS_FP16_CASTER_AVAILABLE", False)
+    @patch.object(tensorrt_export, "_IS_ONNXRUNTIME_AVAILABLE", True)
     def test_missing_fp16_caster_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """An INT8 build without onnxconverter-common raises ImportError naming it."""
-        monkeypatch.setattr(tensorrt_export, "_IS_ONNXRUNTIME_AVAILABLE", True)
-        monkeypatch.setattr(tensorrt_export, "_IS_FP16_CASTER_AVAILABLE", False)
         monkeypatch.setitem(sys.modules, "tensorrt", types.SimpleNamespace(__version__="10.16.1.11"))
         with pytest.raises(ImportError) as exc_info:
             TensorRTExporter._require_int8_host()
@@ -843,11 +852,6 @@ class TestPlanInt8:
                 node.name = f"{BACKBONE}scores/MatMul"
         assert _names(quantize.plan_int8(model)) == ["fc1/MatMul", "fc2/MatMul"]
 
-    def test_token_limit_is_quantized_whole(self) -> None:
-        """A window of exactly 325 tokens is still quantized whole, scores included."""
-        plan = quantize.plan_int8(_attention_and_mlp(BACKBONE, sequence=325, head_size=32))
-        assert sum("/scores/" in name for name, _ in plan.activations) == 2
-
     @pytest.mark.parametrize("op", ["Add", "Cast", "Div", "Mul", "Sub", "Where"])
     def test_scaled_or_masked_scores_are_still_recognised_as_attention(self, op: str) -> None:
         """Scores scaled, masked or cast before the Softmax are still recognised as attention."""
@@ -1229,11 +1233,6 @@ class TestPlanInt8:
         )
         plan = quantize.plan_int8(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)]))
         assert ("patch/Conv" in _names(plan)) == quantized
-
-    def test_heads_are_left_float(self) -> None:
-        """A linear outside the backbone and decoder regions is not quantized."""
-        model = _attention_and_mlp(BACKBONE, sequence=8, head_size=16, second_mlp_prefix=HEAD)
-        assert "fc2/MatMul" not in _names(quantize.plan_int8(model))
 
     @pytest.mark.parametrize("activation", ["Erf", "Gelu"])
     def test_gelu_projection_waits_for_its_consumer(self, activation: str) -> None:

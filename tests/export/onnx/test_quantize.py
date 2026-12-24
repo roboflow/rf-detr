@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from rfdetr.export._onnx.exporter import OnnxConfig, OnnxExporter
-from rfdetr.export._onnx.quantize import VALID_QUANTIZATIONS, nodes_to_exclude, quantize_int8
+from rfdetr.export._onnx.quantize import nodes_to_exclude, quantize_int8
 from rfdetr.export._runtime.calibration import calibration_batches
 from rfdetr.export._tensorrt.exporter import TensorRTConfig
 from rfdetr.export._tflite.exporter import TFLiteConfig
@@ -329,25 +329,21 @@ class TestNodeSelection:
         """A projection reading a ReLU (a decoder feed-forward layer) is not held back."""
         assert "fc2" not in nodes_to_exclude(_mlp_graph("relu"), keep_mlp_float=True)
 
-    def test_excludes_matmul_feeding_softmax(self) -> None:
-        """A MatMul feeding a Softmax is excluded from INT8 quantization."""
-        assert "scores" in nodes_to_exclude(_attention_graph())
-
-    def test_excludes_head_producing_graph_output(self) -> None:
-        """The head layer producing a graph output is excluded from INT8 quantization."""
-        assert "head" in nodes_to_exclude(_attention_graph())
-
     def test_keeps_deep_projection_quantizable(self) -> None:
         """A deep projection that neither feeds a Softmax nor sits near an output stays quantizable."""
         # The point of the exclusion list is to be narrow: a layer that neither feeds a Softmax nor sits near an
         # output must still be quantized, or the mode buys nothing.
         assert "projection" not in nodes_to_exclude(_attention_graph())
 
-    def test_excludes_value_matmul_reading_the_softmax_output(self) -> None:
-        """The multiply that applies the Softmax weights to the values is excluded from INT8 quantization."""
+    @pytest.mark.parametrize("node", ["scores", "head", "values"])
+    def test_excludes_unsafe_node_of_attention_graph(self, node: str) -> None:
+        """Each unsafe node of the attention graph is excluded from INT8 quantization.
+
+        ``scores`` feeds the Softmax, ``head`` produces a graph output and ``values`` reads the Softmax output.
+        """
         # "values" reads the Softmax output and a second activation. An 8-bit range over [0, 1] rounds small attention
         # weights to zero, and a window with more tokens has more of them.
-        assert "values" in nodes_to_exclude(_attention_graph())
+        assert node in nodes_to_exclude(_attention_graph())
 
     def test_excludes_output_end_of_a_matmul_chain_but_not_its_start(self) -> None:
         """In a long chain of multiplies only a run at the output end is held back; the start stays quantizable."""
@@ -468,31 +464,18 @@ class TestCalibrationBatches:
         batches = list(calibration_batches(tmp_path, height=8, width=8))
         assert [batch.shape for batch in batches] == [(1, 3, 8, 8), (1, 3, 8, 8)]
 
-    def test_directory_reading_honours_max_images(self, tmp_path: Path) -> None:
-        """Reading a directory stops at max_images."""
-        from PIL import Image
-
-        for index in range(4):
-            Image.new("RGB", (32, 24)).save(tmp_path / f"{index}.jpg")
-        assert len(list(calibration_batches(tmp_path, height=8, width=8, max_images=2))) == 2
-
 
 class TestConfigValidation:
     """Refusals that happen before any work on the model."""
 
-    def test_int8_is_a_valid_mode(self) -> None:
-        """Int8 is a valid quantization mode."""
-        assert "int8" in VALID_QUANTIZATIONS
-
-    def test_rejects_unknown_quantization_mode(self, tmp_path: Path) -> None:
-        """An unknown quantization mode is refused when the exporter is built."""
-        with pytest.raises(ValueError, match="Unsupported quantization mode"):
-            OnnxExporter(OnnxConfig(output_dir=tmp_path, quantization="fp16"))
-
-    def test_rejects_int8_without_calibration_data(self, tmp_path: Path) -> None:
-        """Int8 without calibration_data is refused when the exporter is built."""
-        with pytest.raises(ValueError, match="requires calibration_data"):
-            OnnxExporter(OnnxConfig(output_dir=tmp_path, quantization="int8"))
+    @pytest.mark.parametrize(
+        ("quantization", "message"),
+        [("fp16", "Unsupported quantization mode"), ("int8", "requires calibration_data")],
+    )
+    def test_rejects_invalid_quantization_request(self, tmp_path: Path, quantization: str, message: str) -> None:
+        """An unknown mode, or int8 without calibration_data, is refused when the exporter is built."""
+        with pytest.raises(ValueError, match=message):
+            OnnxExporter(OnnxConfig(output_dir=tmp_path, quantization=quantization))
 
     def test_accepts_int8_with_calibration_data(self, tmp_path: Path) -> None:
         """Int8 with calibration_data constructs the exporter."""
@@ -670,15 +653,14 @@ class TestQuantizeInt8EndToEnd:
         _, _, _, model = run
         assert _dequantized_inputs(model, "projection") == [True, True]
 
-    def test_keeps_attention_score_matmul_in_float(self, run: tuple[Path, Path, np.ndarray, object]) -> None:
-        """The multiply feeding the ``Softmax`` is not quantized, even though both its inputs are dynamic."""
-        _, _, _, model = run
-        assert not any(_dequantized_inputs(model, "scores"))
+    @pytest.mark.parametrize("node", ["scores", "values"])
+    def test_keeps_attention_matmul_in_float(self, run: tuple[Path, Path, np.ndarray, object], node: str) -> None:
+        """Neither attention multiply is quantized in the saved artifact.
 
-    def test_keeps_attention_value_matmul_in_float(self, run: tuple[Path, Path, np.ndarray, object]) -> None:
-        """The multiply reading the ``Softmax`` output is not quantized in the saved artifact."""
+        One feeds the ``Softmax`` (even though both its inputs are dynamic), the other reads its output.
+        """
         _, _, _, model = run
-        assert not any(_dequantized_inputs(model, "values"))
+        assert not any(_dequantized_inputs(model, node))
 
     def test_keeps_head_matmul_in_float(self, run: tuple[Path, Path, np.ndarray, object]) -> None:
         """The multiply producing the graph output keeps its raw initializer weight (no ``DequantizeLinear``)."""

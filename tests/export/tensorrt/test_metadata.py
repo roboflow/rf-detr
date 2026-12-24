@@ -25,7 +25,7 @@ import types
 import warnings
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
@@ -409,19 +409,18 @@ class TestBuildEngineMetadata:
 class TestGpuFacts:
     """The building GPU is described by name and compute capability, or not at all without CUDA."""
 
+    @patch.object(torch.cuda, "current_device", lambda: 3)
+    @patch.object(torch.cuda, "is_available", lambda: True)
     def test_the_current_cuda_device_is_described(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Name and ``major.minor`` compute capability of the device TensorRT builds on."""
-        monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
-        monkeypatch.setattr(torch.cuda, "current_device", lambda: 3)
         properties = {3: types.SimpleNamespace(name="Test GPU", major=8, minor=6)}
         monkeypatch.setattr(torch.cuda, "get_device_properties", lambda index: properties[index])
 
         assert gpu_facts() == {"name": "Test GPU", "compute_capability": "8.6"}
 
-    def test_a_torch_without_cuda_gives_none(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    @patch.object(torch.cuda, "is_available", lambda: False)
+    def test_a_torch_without_cuda_gives_none(self) -> None:
         """TensorRT can still build, but nothing here can name the GPU, so the field is ``None``."""
-        monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
-
         assert gpu_facts() is None
 
 
@@ -521,18 +520,16 @@ class TestIsEngineDescription:
 class TestIsRfdetrDescription:
     """Only a file carrying the ``producer`` marker every description this exporter writes has may be replaced."""
 
-    def test_a_description_this_exporter_wrote_is_recognized(self, tmp_path: Path) -> None:
-        """What :func:`write_engine_metadata` writes passes the check, so a re-export replaces its own description."""
+    @pytest.mark.parametrize("notes", [pytest.param(None, id="no-notes"), pytest.param("x" * (2 << 20), id="2-mib")])
+    def test_a_description_this_exporter_wrote_is_recognized(self, tmp_path: Path, notes: str | None) -> None:
+        """What :func:`write_engine_metadata` writes passes the check, so a re-export replaces its own description.
+
+        That holds with 2 MiB of ``notes`` too: a large description is still known as the export's own.
+        """
         engine = tmp_path / "model.trt"
         engine.write_bytes(b"engine")
 
-        assert is_rfdetr_description(write_engine_metadata(engine, _metadata())) is True
-
-    def test_large_description_this_exporter_wrote_is_recognized(self, tmp_path: Path) -> None:
-        """A description with 2 MiB of ``notes`` is still known as the export's own."""
-        engine = tmp_path / "model.trt"
-        engine.write_bytes(b"engine")
-        path = write_engine_metadata(engine, _metadata(TensorRTConfig(notes="x" * (2 << 20))))
+        path = write_engine_metadata(engine, _metadata(TensorRTConfig(notes=notes)))
 
         assert is_rfdetr_description(path) is True
 

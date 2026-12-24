@@ -20,6 +20,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -583,13 +584,13 @@ def test_backbone_only_exports_features_without_detector(
     assert model.model.model is core
 
 
-def test_onnx_exporter_creates_a_missing_output_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@patch.object(torch.onnx, "export", lambda *_args, **_kwargs: None)
+def test_onnx_exporter_creates_a_missing_output_dir(tmp_path: Path) -> None:
     """The ONNX stage must create its own output directory.
 
     The composed TFLite and TensorRT exporters route their intermediate ONNX through ``OnnxExporter`` before creating
     their own output directory, so it cannot rely on a caller having made it.
     """
-    monkeypatch.setattr(torch.onnx, "export", lambda *_args, **_kwargs: None)
     output_dir = tmp_path / "missing" / "nested"
     graph = ExportGraph(
         model=torch.nn.Identity(),

@@ -84,7 +84,10 @@ class TestImagePaths:
         ],
     )
     def test_images_are_sorted_by_name_and_capped(self, directory: Path, max_images: int, expected: list[str]) -> None:
-        """Images are listed in name order and capped at max_images."""
+        """Images are listed in name order and capped at max_images.
+
+        A stable choice makes two exports from the same folder calibrate on the same images.
+        """
         assert [p.name for p in _image_paths(directory, max_images)] == expected
 
     @pytest.mark.parametrize("suffix", sorted(IMAGE_SUFFIXES))
