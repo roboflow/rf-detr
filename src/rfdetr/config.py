@@ -12,7 +12,7 @@ import warnings
 from collections.abc import Callable, Mapping
 from enum import Enum
 from pathlib import Path
-from typing import Any, ClassVar, Dict, Literal, Optional, TypeAlias
+from typing import Any, ClassVar, Dict, Literal, Optional, Self, TypeAlias
 
 import torch
 from pydantic import (
@@ -470,6 +470,26 @@ class ModelConfig(BaseConfig):
         super().__setattr__(name, value)
         if name == "num_classes":
             self._num_classes_from_dataset = False
+
+    def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> Self:
+        """Copy the config; a ``num_classes`` in ``update`` is the caller's, as an assigned one is.
+
+        Args:
+            update: Field values to change in the copy, which are not validated.
+            deep: Whether to copy the field values too.
+
+        Returns:
+            The new config.
+
+        Examples:
+            >>> config = ModelConfig.model_construct(num_classes=2)
+            >>> config.model_copy(update={"num_classes": 7}).num_classes
+            7
+        """
+        copied = super().model_copy(update=update, deep=deep)
+        if update and "num_classes" in update:
+            copied._num_classes_from_dataset = False
+        return copied
 
     def _set_num_classes_from_dataset(self, num_classes: int) -> None:
         """Assign the class count of a training dataset, which the next dataset may replace."""

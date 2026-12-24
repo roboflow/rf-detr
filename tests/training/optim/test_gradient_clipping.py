@@ -35,6 +35,7 @@ return the loss unscaled; dividing it again scales every accumulated gradient by
 from __future__ import annotations
 
 import math
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -502,6 +503,49 @@ def test_cosine_schedule_spans_the_optimizer_steps_that_run(
     base_rate = recorder.rates[0]
     expected = [base_rate * 0.5 * (1 + math.cos(math.pi * step / expected_steps)) for step in range(expected_steps)]
     assert recorder.rates == pytest.approx(expected)
+
+
+class _UnsizedLoader:
+    """Iterate a loader anew every epoch without reporting its length, as a streaming dataset does."""
+
+    def __init__(self, loader: torch.utils.data.DataLoader[Any]) -> None:
+        """Store the loader to iterate."""
+        self._loader = loader
+
+    def __iter__(self) -> Iterator[Any]:
+        """Return a new iterator over the loader's batches.
+
+        Examples:
+            >>> loader = _UnsizedLoader(torch.utils.data.DataLoader([1, 2], batch_size=1))
+            >>> [batch.item() for batch in loader], hasattr(loader, "__len__")
+            ([1, 2], False)
+        """
+        return iter(self._loader)
+
+
+@pytest.mark.parametrize(
+    ("max_epochs", "unsized_loader"),
+    [pytest.param(-1, False, id="unlimited-epochs"), pytest.param(4, True, id="unsized-loader")],
+)
+def test_keypoint_cosine_spans_max_steps_when_the_epochs_cannot_be_counted(
+    tmp_path: Path, mocker: MockerFixture, max_epochs: int, unsized_loader: bool
+) -> None:
+    """A fit only ``max_steps`` can bound decays over all of its optimizer steps, not over a quarter of them.
+
+    Lightning then estimates the run at ``max_steps``, which already counts optimizer steps. Dividing 7 of them by the
+    accumulation of 4 plans 2, and the rate climbs again from step 2 on.
+    """
+    mc, tc = _configs(tmp_path, True, grad_accum_steps=4, warmup_epochs=0, lr_scheduler="cosine")
+    recorder = _RecordLearningRates()
+    _patch_tiny_training(mocker, _KeypointCriterion())
+    if unsized_loader:
+        build_loader = RFDETRDataModule.train_dataloader
+        mocker.patch.object(RFDETRDataModule, "train_dataloader", lambda self: _UnsizedLoader(build_loader(self)))
+
+    _fit(mc, tc, False, [recorder], max_epochs=max_epochs, max_steps=7, limit_val_batches=0, enable_checkpointing=False)
+
+    base_rate = recorder.rates[0]
+    assert recorder.rates == pytest.approx([base_rate * 0.5 * (1 + math.cos(math.pi * step / 7)) for step in range(7)])
 
 
 def test_step_drop_waits_for_the_epoch_when_max_steps_ends_the_fit(tmp_path: Path, mocker: MockerFixture) -> None:

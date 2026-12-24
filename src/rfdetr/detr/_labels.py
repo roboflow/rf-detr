@@ -60,20 +60,23 @@ class _DatasetLabelsMixin:
 
     @staticmethod
     def _memoized_coco_categories(
-        cache: dict[str, list[dict[str, Any]]], dataset_dir: str
+        cache: dict[str, list[dict[str, Any]]], dataset_dir: str, dataset_file: str | None = None
     ) -> list[dict[str, Any]] | None:
         """Return :meth:`_filtered_coco_categories` for *dataset_dir*, parsing the annotation file at most once.
 
         :meth:`train` needs the same category basis twice back to back — once to align ``num_classes``, once to
         record the label space in ``training_config.json`` — and the annotation file can be large. The memo holds
         one directory at a time, keyed on its resolved path, so pointing the same detector at a different dataset
-        replaces the entry rather than accumulating. The cache is passed in rather than read off ``self`` so the
+        replaces the entry rather than accumulating. Every :meth:`train` starts with an empty memo, because the dataset
+        at a path may have been replaced since the last run. The cache is passed in rather than read off ``self`` so the
         static readers this feeds stay callable without an instance; on a test double whose attribute is not a real
         dict, membership tests are false and assignment is a no-op, so it degrades to parsing every time.
 
         Args:
             cache: The owning detector's ``_coco_categories_cache``.
             dataset_dir: Path to the dataset root directory.
+            dataset_file: ``TrainConfig.dataset_file``. ``"webdataset"`` and ``"yolo"`` train from other files, so
+                nothing is parsed for them.
 
         Returns:
             The kept categories, or ``None`` when *dataset_dir* is not a COCO-style layout and there is nothing to
@@ -86,7 +89,7 @@ class _DatasetLabelsMixin:
         """
         from rfdetr.detr._core import RFDETR  # local: detr imports this module
 
-        if not is_valid_coco_dataset(dataset_dir):
+        if dataset_file in ("webdataset", "yolo") or not is_valid_coco_dataset(dataset_dir):
             return None
         key = str(Path(dataset_dir).resolve())
         if key in cache:
@@ -107,8 +110,8 @@ class _DatasetLabelsMixin:
 
         Args:
             dataset_dir: Path to the dataset root directory.
-            dataset_file: ``TrainConfig.dataset_file``, which picks the builder and so the label convention:
-                ``"webdataset"`` reads the train shard index even when loose COCO files lie beside it, and only
+            dataset_file: ``TrainConfig.dataset_file``, which picks the builder and so the label convention: only
+                ``"webdataset"`` reads the train shard index, ``"yolo"`` reads no COCO file beside its labels, and only
                 ``"roboflow"`` reaches :func:`~rfdetr.datasets.coco.build_roboflow_from_coco`, the one COCO builder
                 passing ``remap_category_ids=True``; ``"coco"`` and ``"o365"`` keep the source ids.
             coco_categories: An already-parsed :meth:`_filtered_coco_categories` result for *dataset_dir* (see
@@ -120,15 +123,17 @@ class _DatasetLabelsMixin:
         """
         from rfdetr.detr._core import RFDETR  # local: detr imports this module
 
-        if dataset_file != "webdataset" and is_valid_coco_dataset(dataset_dir):
+        if dataset_file not in ("webdataset", "yolo") and is_valid_coco_dataset(dataset_dir):
             return RFDETR._load_classes(dataset_dir, coco_categories=coco_categories), dataset_file == "roboflow"
-        if (Path(dataset_dir) / index_name("train")).exists():
+        if dataset_file == "webdataset" and (Path(dataset_dir) / index_name("train")).exists():
             train_index = read_shard_index(dataset_dir, "train")
             return train_index.class_names(), train_index.category_ids == "remap"
         return None, False
 
     @staticmethod
-    def _load_classes(dataset_dir: str, *, coco_categories: list[dict[str, Any]] | None = None) -> list[str]:
+    def _load_classes(
+        dataset_dir: str, *, dataset_file: str | None = None, coco_categories: list[dict[str, Any]] | None = None
+    ) -> list[str]:
         """Load class names from a COCO or YOLO dataset directory.
 
         Unannotated grouping categories are dropped by :func:`~rfdetr.datasets.coco.filter_parent_categories`, so the
@@ -137,18 +142,21 @@ class _DatasetLabelsMixin:
 
         Args:
             dataset_dir: Path to the dataset root directory.
+            dataset_file: ``TrainConfig.dataset_file``. A directory may hold several layouts, and only the files its
+                builder trains from are read: no COCO file for ``"yolo"`` and no YOLO data file for ``"coco"`` and
+                ``"o365"``. ``"roboflow"`` and ``None`` prefer the COCO file.
             coco_categories: An already-parsed :meth:`_filtered_coco_categories` result for *dataset_dir*, so a
                 caller holding one (see :meth:`_memoized_coco_categories`) skips the second parse. ``None`` reads
                 the annotation file here. Only consulted for a COCO-style layout.
         """
         from rfdetr.detr._core import RFDETR  # local: detr imports this module
 
-        if is_valid_coco_dataset(dataset_dir):
+        if dataset_file not in ("webdataset", "yolo") and is_valid_coco_dataset(dataset_dir):
             if coco_categories is None:
                 coco_categories = RFDETR._filtered_coco_categories(dataset_dir)
             return [category["name"] for category in coco_categories]
 
-        yaml_path = find_yolo_data_file(dataset_dir)
+        yaml_path = None if dataset_file in ("webdataset", "coco", "o365") else find_yolo_data_file(dataset_dir)
         if yaml_path is not None and is_valid_yolo_dataset(dataset_dir):
             return _extract_yolo_class_names(str(yaml_path))
         if yaml_path is not None:
@@ -187,8 +195,8 @@ class _DatasetLabelsMixin:
 
         Args:
             dataset_dir: Path to the dataset root directory.
-            dataset_file: ``TrainConfig.dataset_file``. ``"webdataset"`` reads the shard index even when loose COCO
-                files lie beside it; any other value, or ``None``, prefers the loose files.
+            dataset_file: ``TrainConfig.dataset_file``. Only ``"webdataset"`` reads the shard index, and the loose
+                files are read as :meth:`_load_classes` describes. ``None`` prefers a COCO file, then the shard index.
             use_grouppose_keypoints: Count keypoint label slots instead of detection categories.
             coco_categories: An already-parsed :meth:`_filtered_coco_categories` result for *dataset_dir* (see
                 :meth:`_memoized_coco_categories`); ``None`` reads the annotation file here. Only consulted on the
@@ -196,7 +204,7 @@ class _DatasetLabelsMixin:
         """
         from rfdetr.detr._core import RFDETR  # local: detr imports this module
 
-        if (use_grouppose_keypoints or dataset_file != "webdataset") and is_valid_coco_dataset(dataset_dir):
+        if dataset_file not in ("webdataset", "yolo") and is_valid_coco_dataset(dataset_dir):
             if use_grouppose_keypoints:
                 coco_path = os.path.join(dataset_dir, "train", "_annotations.coco.json")
                 return len(infer_coco_keypoint_schema(coco_path).class_names)
@@ -204,7 +212,11 @@ class _DatasetLabelsMixin:
                 coco_categories = RFDETR._filtered_coco_categories(dataset_dir)
             return len({category["id"] for category in coco_categories})
 
-        if not use_grouppose_keypoints and (Path(dataset_dir) / index_name("train")).exists():
+        if (
+            not use_grouppose_keypoints
+            and dataset_file in (None, "webdataset")
+            and (Path(dataset_dir) / index_name("train")).exists()
+        ):
             try:
                 train_index = read_shard_index(dataset_dir, "train")
             except WebDatasetSplitUnavailableError:
@@ -214,7 +226,7 @@ class _DatasetLabelsMixin:
                     return max((int(category["id"]) for category in train_index.categories), default=-1) + 1
                 return len(train_index.cat2label() or {})
 
-        return len(RFDETR._load_classes(dataset_dir))
+        return len(RFDETR._load_classes(dataset_dir, dataset_file=dataset_file))
 
     def _align_num_classes_from_dataset(self, dataset_dir: str, dataset_file: str | None = None) -> None:
         """Auto-detect the dataset class count and align ``model_config.num_classes`` in-place.
@@ -247,12 +259,12 @@ class _DatasetLabelsMixin:
         if not hasattr(self, "_coco_categories_cache"):
             self._coco_categories_cache = {}
         try:
-            # The keypoint branch parses its own schema and packed shards carry an index, so only the loose-file
-            # detection branch has a parse worth sharing with the start-of-run training_config.json write in train().
+            # The keypoint branch parses its own schema, so only the detection branch has a parse worth sharing
+            # with the start-of-run training_config.json write in train().
             coco_categories = (
                 None
-                if self.model_config.use_grouppose_keypoints or dataset_file == "webdataset"
-                else RFDETR._memoized_coco_categories(self._coco_categories_cache, dataset_dir)
+                if self.model_config.use_grouppose_keypoints
+                else RFDETR._memoized_coco_categories(self._coco_categories_cache, dataset_dir, dataset_file)
             )
             dataset_num_classes = RFDETR._detect_num_classes_for_training(
                 dataset_dir,

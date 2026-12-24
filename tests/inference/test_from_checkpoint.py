@@ -845,6 +845,35 @@ class TestFromCheckpointNumClassesProvenance:
 
         assert model.model_config.num_classes == assigned_classes
 
+    @pytest.mark.parametrize(
+        ("update", "expected_classes"),
+        [
+            pytest.param({"num_classes": 7}, 7, id="another-count"),
+            pytest.param({"num_classes": 5}, 5, id="equal-count"),
+            pytest.param({"model_name": "RFDETRSmall"}, 4, id="no-count"),
+        ],
+    )
+    def test_num_classes_copied_in_after_training_still_wins(
+        self,
+        two_class_checkpoint: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        update: dict[str, object],
+        expected_classes: int,
+    ) -> None:
+        """A class count given to ``model_copy`` is the user's, like an assigned one; a copy without one is not.
+
+        The count stays the user's when it equals the one read from the first dataset.
+        """
+        model = RFDETR.from_checkpoint(two_class_checkpoint)
+        monkeypatch.setattr(RFDETR, "_detect_num_classes_for_training", staticmethod(lambda *a, **k: 5))
+        model._align_num_classes_from_dataset("<five-class-dataset>")
+        model.model_config = model.model_config.model_copy(update=update)
+        monkeypatch.setattr(RFDETR, "_detect_num_classes_for_training", staticmethod(lambda *a, **k: 4))
+
+        model._align_num_classes_from_dataset("<four-class-dataset>")
+
+        assert model.model_config.num_classes == expected_classes
+
     def test_equal_class_count_does_not_rebuild_head(
         self, two_class_checkpoint: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

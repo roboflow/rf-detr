@@ -22,6 +22,7 @@ import torch
 from pytest_mock import MockerFixture
 from pytorch_lightning import Callback, Trainer
 
+from rfdetr.training.callbacks.best_model import BestModelCallback
 from rfdetr.training.callbacks.ema import RFDETREMACallback
 from rfdetr.training.module_data import RFDETRDataModule
 from rfdetr.training.module_model import RFDETRModelModule
@@ -40,12 +41,13 @@ _INITIAL_WEIGHT = 5.0
 
 
 class _RecordStartAndSaveEpochs(Callback):
-    """Keep the live and the EMA weight a run starts training with, and save a checkpoint after every epoch."""
+    """Keep the weights a run starts training with and the one it ends with, and save a checkpoint every epoch."""
 
     def __init__(self, checkpoint_path: Path) -> None:
         """Start with no recorded weights."""
         self.live: float | None = None
         self.ema: float | None = None
+        self.final: float | None = None
         self._checkpoint_path = checkpoint_path
 
     def on_train_start(self, trainer: Trainer, pl_module: RFDETRModelModule) -> None:
@@ -72,8 +74,46 @@ class _RecordStartAndSaveEpochs(Callback):
         """
         trainer.save_checkpoint(self._checkpoint_path)
 
+    def teardown(self, trainer: Trainer, pl_module: RFDETRModelModule, stage: str) -> None:
+        """Read the weight ``on_fit_end`` left in the module, the one ``RFDETR.train()`` hands on.
 
-def _fit(tmp_path: Path, epochs: int, compiled: bool, ckpt_path: Path | None = None) -> _RecordStartAndSaveEpochs:
+        Examples:
+            >>> from types import SimpleNamespace
+            >>> recorder = _RecordStartAndSaveEpochs(Path("last.ckpt"))
+            >>> recorder.teardown(None, SimpleNamespace(model=_TinyModel()), "fit")
+            >>> recorder.final
+            0.0
+        """
+        self.final = pl_module.model.dummy.item()
+
+
+class _LogEmaScore(Callback):
+    """Log a fixed EMA score per epoch, which decides whether the best EMA checkpoint is replaced."""
+
+    def __init__(self, scores: tuple[float, ...]) -> None:
+        """Store the score of every epoch, by epoch index."""
+        self._scores = scores
+
+    def on_validation_epoch_end(self, trainer: Trainer, pl_module: RFDETRModelModule) -> None:
+        """Log the score of the epoch that is ending.
+
+        Examples:
+            >>> from unittest.mock import MagicMock
+            >>> module = MagicMock()
+            >>> _LogEmaScore((0.1, 0.5)).on_validation_epoch_end(MagicMock(current_epoch=1), module)
+            >>> module.log.call_args.args
+            ('val/ema_mAP_50_95', 0.5)
+        """
+        pl_module.log("val/ema_mAP_50_95", self._scores[trainer.current_epoch])
+
+
+def _fit(
+    tmp_path: Path,
+    epochs: int,
+    compiled: bool,
+    ckpt_path: Path | None = None,
+    ema_scores: tuple[float, ...] = (),
+) -> _RecordStartAndSaveEpochs:
     """Train a one-weight module for real, saving ``last.ckpt`` in ``tmp_path`` after every epoch.
 
     Args:
@@ -81,9 +121,11 @@ def _fit(tmp_path: Path, epochs: int, compiled: bool, ckpt_path: Path | None = N
         epochs: Number of epochs the trainer runs in total, including those a resumed checkpoint completed.
         compiled: Whether the model is wrapped by ``torch.compile``.
         ckpt_path: Checkpoint to resume from, or ``None`` to start a run at ``_INITIAL_WEIGHT``.
+        ema_scores: EMA score of every epoch. When given, the run validates and a ``BestModelCallback`` tracks the
+            best EMA weights in ``tmp_path``.
 
     Returns:
-        The weights the run started training with.
+        The weights the run started training with and the one it ended with.
 
     Examples:
         Needs the training parts patched by the ``tiny_training`` fixture.
@@ -97,16 +139,25 @@ def _fit(tmp_path: Path, epochs: int, compiled: bool, ckpt_path: Path | None = N
     if compiled:
         module.model = torch.compile(module.model, backend="eager")
     recorder = _RecordStartAndSaveEpochs(tmp_path / "last.ckpt")
+    callbacks: list[Callback] = [RFDETREMACallback(decay=0.5, tau=0), recorder]
+    if ema_scores:
+        callbacks += [
+            _LogEmaScore(ema_scores),
+            BestModelCallback(
+                str(tmp_path), monitor_ema="val/ema_mAP_50_95", evaluates_base_model=False, run_test=False
+            ),
+        ]
     trainer = Trainer(
         max_epochs=epochs,
         limit_train_batches=2,
-        limit_val_batches=0,
+        limit_val_batches=1 if ema_scores else 0,
+        num_sanity_val_steps=0,
         accelerator="cpu",
         enable_progress_bar=False,
         enable_model_summary=False,
         logger=False,
-        enable_checkpointing=False,
-        callbacks=[RFDETREMACallback(decay=0.5, tau=0), recorder],
+        enable_checkpointing=bool(ema_scores),
+        callbacks=callbacks,
     )
     trainer.fit(module, RFDETRDataModule(model_config, train_config), ckpt_path=ckpt_path)
     return recorder
@@ -198,3 +249,50 @@ class TestResumeAcrossCompile:
         resumed = _fit(tmp_path, 2, compiled=resumed_compiled, ckpt_path=tmp_path / "converted.ckpt")
 
         assert resumed.ema == 7.0
+
+
+@pytest.mark.usefixtures("tiny_training")
+class TestBestEmaCheckpointAcrossCompile:
+    """The best EMA files hold plain model keys, and fit end loads them, whether or not the model is compiled."""
+
+    @pytest.mark.parametrize("resumed_compiled", [False, True])
+    def test_fit_end_loads_an_improved_best_ema(self, tmp_path: Path, resumed_compiled: bool) -> None:
+        """A resumed run whose second epoch scores best ends with the EMA weights of that epoch, not of its last one."""
+        _fit(tmp_path, 1, compiled=False, ema_scores=(0.1,))
+
+        resumed = _fit(
+            tmp_path, 3, compiled=resumed_compiled, ckpt_path=tmp_path / "last.ckpt", ema_scores=(0.1, 0.5, 0.2)
+        )
+
+        best, last = (
+            torch.load(tmp_path / name, weights_only=False)["model"]["dummy"].item()
+            for name in ("checkpoint_best_total.pth", "last_ema.pth")
+        )
+        assert resumed.final == best != last
+
+    @pytest.mark.parametrize("resumed_compiled", [False, True])
+    def test_fit_end_loads_a_kept_best_ema_with_compiled_keys(self, tmp_path: Path, resumed_compiled: bool) -> None:
+        """A best EMA file an earlier compiled run wrote under ``_orig_mod.`` is promoted when no epoch beats it."""
+        _fit(tmp_path, 1, compiled=True, ema_scores=(0.5,))
+        best_path = tmp_path / "checkpoint_best_ema.pth"
+        checkpoint = torch.load(best_path, weights_only=False)
+        checkpoint["model"] = {"_orig_mod.dummy": torch.tensor([7.0])}
+        torch.save(checkpoint, best_path)
+
+        resumed = _fit(tmp_path, 2, compiled=resumed_compiled, ckpt_path=tmp_path / "last.ckpt", ema_scores=(0.5, 0.1))
+
+        total = torch.load(tmp_path / "checkpoint_best_total.pth", weights_only=False)
+        assert (resumed.final, list(total["model"])) == (7.0, ["dummy"])
+
+    def test_compiled_ema_weights_are_stored_once(self, tmp_path: Path) -> None:
+        """The model weights and the averaged callback state of ``last_ema.pth`` share storage in a compiled run."""
+        _fit(tmp_path, 1, compiled=True, ema_scores=(0.5,))
+
+        checkpoint = torch.load(tmp_path / "last_ema.pth", weights_only=False)
+
+        averaged = next(
+            state["average_model_state_dict"]["module.model._orig_mod.dummy"]
+            for state in checkpoint["callbacks"].values()
+            if "average_model_state_dict" in state
+        )
+        assert checkpoint["model"]["dummy"].untyped_storage().data_ptr() == averaged.untyped_storage().data_ptr()

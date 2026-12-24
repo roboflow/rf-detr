@@ -258,7 +258,7 @@ class _OptimStateMixin(LightningModule):
             and batch_idx + 1 >= num_training_batches
         )
 
-    def _manual_optimizer_steps(self, microbatches: int) -> tuple[int, int]:
+    def _manual_optimizer_steps(self, estimated_steps: int) -> tuple[int, int]:
         """Return the optimizer steps of the manual-optimization (keypoint) path, over the fit and per epoch.
 
         :meth:`_should_step_optimizer` closes a partial accumulation window at the end of every epoch, so the count is
@@ -266,8 +266,9 @@ class _OptimStateMixin(LightningModule):
         the fit early and leaves the length of an epoch unchanged.
 
         Args:
-            microbatches: ``trainer.estimated_stepping_batches``, which must have been read first because it loads the
-                train dataloader. Used alone when the epoch length is unknown.
+            estimated_steps: ``trainer.estimated_stepping_batches``, which must have been read first because it loads
+                the train dataloader. Used alone when the epochs or their batches cannot be counted: Lightning then
+                returns ``Trainer.max_steps``.
 
         Returns:
             The optimizer steps of the whole fit and of one epoch, each at least 1.
@@ -281,7 +282,7 @@ class _OptimStateMixin(LightningModule):
             or not isinstance(max_epochs, int)
             or max_epochs < 0
         ):
-            total_steps = max(1, math.ceil(microbatches / accum_steps))
+            total_steps = max(1, estimated_steps)
             return total_steps, max(1, total_steps // self.train_config.epochs)
         steps_per_epoch = math.ceil(batches_per_epoch / accum_steps)
         total_steps = steps_per_epoch * max_epochs

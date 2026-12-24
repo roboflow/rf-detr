@@ -268,7 +268,7 @@ class BestModelCallback(ModelCheckpoint):
                     continue
                 for key in average_state:
                     if key.startswith("module.model."):
-                        model_key = key.removeprefix("module.model.")
+                        model_key = key.removeprefix("module.model.").removeprefix("_orig_mod.")
                         if model_key in model_state_dict:
                             average_state[key] = model_state_dict[model_key]
         payload: dict[str, object] = {
@@ -910,11 +910,11 @@ class BestModelCallback(ModelCheckpoint):
             # Record the winning source in the payload so anyone reloading
             # checkpoint_best_total.pth can tell EMA from regular weights.
             # Callback state may include trusted objects written by the training workflow.
-            _write_stripped_checkpoint(
-                total_path,
-                _safe_torch_load(total_path, trust=True),
-                {"best_total_source": "ema" if chose_ema else "regular"},
-            )
+            checkpoint = _safe_torch_load(total_path, trust=True)
+            # A resumed run may keep a best EMA file of an earlier version, which left compiled weights under _orig_mod.
+            for key in [key for key in checkpoint["model"] if key.startswith("_orig_mod.")]:
+                checkpoint["model"][key.removeprefix("_orig_mod.")] = checkpoint["model"].pop(key)
+            _write_stripped_checkpoint(total_path, checkpoint, {"best_total_source": "ema" if chose_ema else "regular"})
             promoted = True
             logger.info(
                 "Best total checkpoint saved from %s (regular=%.4f, ema=%.4f)",
