@@ -409,7 +409,7 @@ class TestExportRoundTrip:
 
 
 class TestRoundTripTimeoutScope:
-    """``xfail_export_timeout`` must only catch timeouts inside ``native.export()``."""
+    """The TFLite round-trip test only xfails timeouts inside ``native.export()``."""
 
     def test_export_timeout_is_xfailed(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """A pytest-timeout raised inside ``native.export()`` converts to xfail."""
@@ -423,7 +423,7 @@ class TestRoundTripTimeoutScope:
 
         monkeypatch.setattr(export_conftest, "_prediction_model_for_task", lambda _task: _NativeStub())
         with pytest.raises(pytest.xfail.Exception, match="onnx2tf conversion exceeded"):
-            assert_prediction_roundtrip("tflite", "detect", tmp_path, xfail_export_timeout=True)
+            TestExportRoundTrip().test_tflite("detect", tmp_path)
 
     @pytest.mark.parametrize("failing_stage", ["native_predict", "load_exported", "exported_predict"])
     def test_non_export_timeout_fails_normally(
@@ -454,5 +454,6 @@ class TestRoundTripTimeoutScope:
         monkeypatch.setattr(export_conftest, "_prediction_model_for_task", lambda _task: _NativeStub())
         monkeypatch.setattr(export_conftest, "RFDETRInference", _ExportedStub)
 
-        with pytest.raises(pytest.fail.Exception, match="Timeout"):
-            assert_prediction_roundtrip("tflite", "detect", tmp_path, xfail_export_timeout=True)
+        with pytest.raises(pytest.fail.Exception) as failure:
+            TestExportRoundTrip().test_tflite("detect", tmp_path)
+        assert failure.value is timeout_exc
