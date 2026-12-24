@@ -26,7 +26,8 @@ _MASK_CHUNK = 32
 #: Masks per image that a CUDA prediction resizes before it knows how many pass the threshold. At a threshold of 0.5 a
 #: COCO val2017 image keeps 4 on average.
 _LEADING_MASKS = 8
-#: Pixels those masks may have together (128 MiB in float32), so that a large image with few detections resizes fewer.
+#: Pixels those masks of one image may have together (128 MiB in float32), so that a large image with few detections
+#: resizes fewer.
 _LEADING_MASK_PIXELS = 2**25
 
 
@@ -137,7 +138,8 @@ class PostProcess(nn.Module):
             ``masks``. Keypoint outputs also contain ``keypoints`` and ``keypoint_precision_cholesky``. With
             ``score_threshold`` set, segmentation dictionaries, and box-only dictionaries computed on the CPU, hold
             only the detections above it — fewer rows, never different ones. Those of a segmentation model on CUDA
-            hold their masks on the device and every other tensor on the CPU.
+            hold their masks on the device and every other tensor on the CPU, unless ``upsample_masks_to_image_size``
+            is off: then every tensor is on the device.
         """
         out_logits, out_bbox = outputs["pred_logits"], outputs["pred_boxes"]
         out_masks = outputs.get("pred_masks")

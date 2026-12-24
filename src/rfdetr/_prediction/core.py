@@ -1587,7 +1587,7 @@ def _decode_batch(prepared: _PreparedBatch, predictions: dict[str, torch.Tensor]
         # derived from `boxes` alone, applies identically to each of them. The masks are the one
         # field that may be elsewhere (on CUDA, with every row already on the CPU), so they decide
         # for themselves, and the single stream sync a few lines down covers both devices' copies,
-        # because at most one of the two is CUDA while the other is the CPU. Not enforced here
+        # because when the two differ, one of them is the CPU. Not enforced here
         # (would be hot-loop validation for a condition that can't happen with today's callers).
         is_cuda = boxes.is_cuda
         if boxes.device.type in ("cuda", "cpu"):
