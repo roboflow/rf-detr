@@ -761,7 +761,6 @@ Requirements:
 - The input grid must match the native positional embedding table.
 - Choose the built-in AdamW, a managed step or cosine LR schedule, and FP32 or native mixed precision.
 - With EMA, choose the standard callback and update every optimizer step.
-- BF16 capture requires PyTorch 2.5 or newer to preserve eager rounding in the Hungarian costs.
 - Deterministic algorithms require PyTorch 2.9 or newer for capture.
 
 Detection runs with any of these follow the ordinary training path:

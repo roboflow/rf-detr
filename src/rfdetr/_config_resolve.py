@@ -21,7 +21,7 @@ def _detect_device() -> str:
     ``torch.cuda.is_available()`` creates a CUDA driver context that makes ``_is_in_bad_fork()`` return ``True`` in
     child processes.  This breaks fork-based DDP strategies (e.g. ``ddp_notebook``) in notebook environments.
 
-    We defer to :func:`torch.accelerator.current_accelerator` (PyTorch ≥ 2.4) when available — it queries the driver
+    We defer to :func:`torch.accelerator.current_accelerator` (PyTorch ≥ 2.6) when available — it queries the driver
     through NVML without creating a primary context.  On older builds we fall back to ``torch.cuda.is_available()``.
 
     ``check_available=True`` is required: without it ``current_accelerator()`` only reports the *compile-time*
@@ -45,7 +45,7 @@ def _detect_device() -> str:
             return "cpu"
         except RuntimeError:
             return "cpu"
-    # Fallback for PyTorch < 2.4 — this DOES create a CUDA driver context.
+    # Fallback for PyTorch 2.5, which has no ``torch.accelerator`` — this DOES create a CUDA driver context.
     if torch.cuda.is_available():
         return "cuda"
     if torch.backends.mps.is_available():

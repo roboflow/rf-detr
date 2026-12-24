@@ -35,7 +35,7 @@ from rfdetr.training.full_step_graph import FullStepGraph
 from rfdetr.training.module_model import RFDETRModelModule
 from rfdetr.utilities.imports import _IS_TRITON_INSTALLED
 from rfdetr.utilities.tensors import NestedTensor
-from tests._markers import _requires_bf16_compiled_loss, _requires_cuda, _requires_linux, _requires_native_cuda_bf16
+from tests._markers import _requires_cuda, _requires_linux, _requires_native_cuda_bf16
 from tests.training.helpers import _base_train_config, _build_module, _make_batch
 
 #: Capture needs an NVIDIA GPU of SM 7.0 or newer with Triton (Linux is ``_requires_linux``). Decided here without
@@ -307,19 +307,11 @@ class TestFullStepGraph:
         else:
             assert reason is not None and "deterministic CUDA scatter" in reason
 
-    @pytest.mark.parametrize(("version", "can_capture"), [("2.4.0", False), ("2.5.0", True)])
-    def test_bf16_falls_back_without_eager_precision_casts(
-        self, eligible_module: RFDETRModelModule, monkeypatch: pytest.MonkeyPatch, version: str, can_capture: bool
-    ) -> None:
-        """Only enable BF16 capture on compilers that preserve rounding when costs are near a tie."""
-        monkeypatch.setattr(torch, "__version__", TorchVersion(version))
+    def test_bf16_precision_is_eligible(self, eligible_module: RFDETRModelModule) -> None:
+        """An otherwise eligible run in BF16 mixed precision is captured instead of falling back."""
         eligible_module.trainer.precision = "bf16-mixed"
         eligible_module.trainer.precision_plugin = MixedPrecision("bf16-mixed", device="cpu")
-        reason = eligible_module._full_step_unsupported_reason()
-        if can_capture:
-            assert reason is None
-        else:
-            assert reason is not None and "eager precision casts" in reason
+        assert eligible_module._full_step_unsupported_reason() is None
 
     def test_cpu_fallback(self, eligible_module: RFDETRModelModule, monkeypatch: pytest.MonkeyPatch) -> None:
         """An otherwise eligible run on a CPU device keeps ordinary training because it needs one CUDA device."""
@@ -419,7 +411,7 @@ class TestFullStepGraph:
         [
             pytest.param(torch.float32, id="fp32"),
             pytest.param(torch.float16, id="fp16"),
-            pytest.param(torch.bfloat16, marks=[_requires_native_cuda_bf16, _requires_bf16_compiled_loss], id="bf16"),
+            pytest.param(torch.bfloat16, marks=_requires_native_cuda_bf16, id="bf16"),
         ],
     )
     def test_gradients_scheduler_ema_and_shape_change(self, dtype: torch.dtype) -> None:
@@ -570,7 +562,7 @@ class TestFullStepGraph:
         assert FullStepGraph.backend_available(torch.device("cuda"))
         # Start in FP16 and resume in BF16 with the same FP32 detector inputs. A graph cache that
         # loses the autocast dtype can otherwise return FP16 detections in the BF16 run.
-        fp16_then_bf16 = torch.cuda.get_device_capability()[0] >= 8 and torch.__version__ >= "2.5"
+        fp16_then_bf16 = torch.cuda.get_device_capability()[0] >= 8
         previous_mode = torch.get_deterministic_debug_mode()
         request.addfinalizer(lambda: torch.set_deterministic_debug_mode(previous_mode))
         model_config = RFDETRNanoConfig(
