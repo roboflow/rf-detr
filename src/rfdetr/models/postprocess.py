@@ -344,6 +344,13 @@ class PostProcess(nn.Module):
                 canvas_height, canvas_width = mask_geometry.canvas_size
                 content_height, content_width = mask_geometry.content_sizes[i]
                 head_height, head_width = head_masks.shape[-2:]
+                if mask_geometry.native_grid not in (None, (head_height, head_width)):
+                    # Callers sample their targets on the recorded grid, so masks on another one would not line up.
+                    raise ValueError(
+                        f"A forward pre-hook changed the mask grid from {mask_geometry.native_grid} to "
+                        f"{(head_height, head_width)}, which a padded batch with masks at head resolution does not "
+                        "support."
+                    )
                 extent_y = content_height * head_height
                 extent_x = content_width * head_width
                 # Keep cells centered inside content, or the first overlapping cell at very coarse resolution.

@@ -561,6 +561,22 @@ class TestPredictStep:
         expected[..., :4] = True
         torch.testing.assert_close(results[0]["masks"], expected)
 
+    def test_pre_hook_that_resizes_the_masks_of_a_padded_batch_is_rejected(self, build_module):
+        """A pre-hook that changes the mask grid raises, because native-grid targets are sampled on the old grid."""
+        module, fake_model, _, _ = build_module()
+        module.postprocess = PostProcess(num_select=1, upsample_masks_to_image_size=False)
+
+        def _double_mask_grid(_module, args):
+            outputs, target_sizes = args
+            doubled = outputs["pred_masks"].repeat_interleave(2, dim=-1).repeat_interleave(2, dim=-2)
+            return {**outputs, "pred_masks": doubled}, target_sizes
+
+        module.postprocess.register_forward_pre_hook(_double_mask_grid)
+        batch, fake_model.return_value = _padded_seg_batch()
+
+        with pytest.raises(ValueError, match="changed the mask grid"):
+            module.predict_step(batch, batch_idx=0)
+
     def test_padded_batch_with_masks_and_keypoints_is_rejected(self, build_module):
         """Outputs holding both masks and keypoints raise for a padded batch instead of losing the keypoints."""
         module, fake_model, _, _ = build_module()
