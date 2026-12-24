@@ -111,6 +111,22 @@ class ExportGraph:
     metadata: ExportMetadata | None = None
 
 
+def cuda_is_missing(device: str | torch.device) -> bool:
+    """Tell whether *device* is a CUDA device on a host where CUDA is not available, so an export uses the CPU.
+
+    Args:
+        device: The device asked for, as a :class:`torch.device` or any string ``torch.device()`` accepts.
+
+    Returns:
+        ``True`` only for a CUDA device with no usable CUDA.
+
+    Examples:
+        >>> cuda_is_missing("cpu")
+        False
+    """
+    return torch.device(device).type == "cuda" and not torch.cuda.is_available()
+
+
 def validate_batch_size(batch_size: object) -> int:
     """Validate the ``batch_size`` argument of :meth:`rfdetr.detr.RFDETR.export` and return it as a plain ``int``.
 
@@ -388,7 +404,7 @@ def prepare_export_graph(
     # land on the same one, and a CUDA request on a machine without CUDA has to degrade here rather than surface as
     # a bare "Torch not compiled with CUDA enabled" from the first allocation.
     run_device = torch.device(device)
-    if run_device.type == "cuda" and not torch.cuda.is_available():
+    if cuda_is_missing(run_device):
         logger.warning("CUDA requested but not available; falling back to CPU for the export preparation.")
         run_device = torch.device("cpu")
 

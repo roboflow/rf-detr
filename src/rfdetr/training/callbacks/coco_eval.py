@@ -514,7 +514,9 @@ class COCOEvalCallback(_CocoReportingMixin, Callback):
         """Accumulate predictions and matching data for one validation batch.
 
         Expects ``outputs`` to be the dict returned by ``RFDETRModelModule.validation_step``: ``{"results": list[dict],
-        "targets": list[dict]}``.
+        "targets": list[dict]}``, plus ``"mask_geometry"`` for a padded segmentation batch scored by the built-in
+        postprocessor. An override that rebuilds this dict has to keep that entry: the predicted masks of such a batch
+        cover each image's own content, and without it the target masks keep the padding.
 
         When an EMA callback is present the EMA model is run on the same batch in a separate ``torch.no_grad()`` forward
         pass so that base and EMA metrics are computed from independent predictions.

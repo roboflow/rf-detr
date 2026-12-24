@@ -53,9 +53,11 @@ Test-time augmentation, `RFDETRInference.predict(..., tta=TTAConfig(...))`, now 
 - A detection joins the group of its class whose running mean box it overlaps most, instead of being matched against the group's highest-scoring detection only, so some fused boxes and scores differ from 1.13.0. If you tuned `threshold` with `tta` on, check it again.
 - Only a detection above `threshold` may start a group, so the result at one threshold need no longer equal the filtered result of a lower one.
 
-### Deprecated: `float` and string `resolution`
+### Deprecated in v1.14 → Remove in v1.17
 
 An integral `float` or a numeric string `resolution`, such as `384.0` or `"384"`, is deprecated since v1.14.0: it is still converted to `int`, now with a `FutureWarning`, and raises from v1.17.0. A `bool`, a non-integral `float` and a non-numeric string raise `ValidationError`. Pass an `int` for a square input, or a `(height, width)` pair of `int`s.
+
+The conversion covers the model constructor, assignment on `model.model_config` and `RFDETR.from_checkpoint(..., resolution=...)`. The `resolution` override of `train()` and `evaluate()` does not convert: a `float` or a string, integral or not, raises `ValueError` there.
 
 ```python
 from rfdetr import RFDETRSmall
@@ -71,13 +73,28 @@ model = RFDETRSmall(resolution=512)
 
 `rfdetr[train]` now requires `torch-hungarian>=0.2.0,<0.5.0`, up from `>=0.1.0,<0.2.0`. The matcher takes index pairs straight from the solver and skips the solver's input checks, while retaining its own finite-cost checks and fallback sanitization. Custom code calling the solver directly with `validate="off"` must keep costs finite: on its CUDA kernel, NaN or infinite costs yield unspecified indices instead of raising an error.
 
-On supported NVIDIA GPUs the first epoch compiles one solver kernel per padded target count. A 0.2.0 compile takes longer than a 0.1.0 one, so rounding the padded count up to a multiple of 8 lets nearby counts share a kernel. See the [changelog](../changelog.md) for the measured compile times.
+On supported NVIDIA GPUs the first epoch compiles one solver kernel per padded target count. A 0.2.0 compile takes longer than a 0.1.0 one, so rounding the padded count up to a multiple of 8, but never above the number of queries per group (`num_queries`), lets nearby counts share a kernel. The solver handles very small batches with SciPy instead. See the [changelog](../changelog.md) for the measured compile times.
 
 ### WebDataset epochs can have more batches
 
 WebDataset training with per-shard sample counts now gives each worker and rank a disjoint range of images and drops only the images that cannot fill the final optimizer step. The same configuration can therefore yield more batches per epoch than in 1.13.1. With 100 images, one rank, eight workers, batch size 4 and no gradient accumulation, an epoch has 25 batches instead of 24. Check any schedule counted in steps rather than epochs.
 
 `ShardIndex.from_json` now raises `ValueError` when `samples_per_shard` is nonempty and does not hold one positive count per shard summing to `num_samples`. Re-pack the split if its index fails this check. Existing packs with valid counts work without repacking.
+
+### Checkpoints holding custom Python objects are refused
+
+`strip_checkpoint()` now loads a file with restricted deserialization only. `train(resume=...)` reads a file named `checkpoint_best_regular.pth`, `checkpoint_best_ema.pth`, `checkpoint_best_total.pth` or `last_ema.pth` the same way before training starts. A file that holds other Python objects, such as a `pathlib.Path` stored in `args`, raises `RuntimeError`, and `strip_checkpoint()` leaves it unchanged. Version 1.13 fell back to full unpickling in both places.
+
+Neither call has an option to trust the file. To load the weights of a file you trust, pass `trust_checkpoint=True` to the model constructor or to `RFDETR.from_checkpoint()`. To strip or resume it, first load it yourself with `torch.load(path, weights_only=False)`, replace those objects with plain values and save it again. Full unpickling can run arbitrary code, so do neither with a file from an untrusted source.
+
+### A `resolution` override now resizes the positional grid
+
+`RFDETR.from_checkpoint(path, resolution=...)` and reassigning `resolution` on a model config now also update a positional grid that was derived from the old resolution. Predictions at an overridden resolution can therefore differ from 1.13. To keep a particular grid, pass `positional_encoding_size` explicitly.
+
+### Stricter dataset checks
+
+- A COCO split in loose files that repeats an image, annotation or category ID is now rejected, where later records silently replaced earlier ones. Give every record of one kind a unique ID.
+- A YOLO pose `data.yaml` whose `kpt_shape` or `flip_idx` holds a fractional, boolean or non-finite value raises `ValueError`. Use integers; integer-valued floats and integer strings are still accepted.
 
 ---
 
@@ -405,7 +422,7 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
     - captured as a CUDA graph on CUDA,
     - or compiled with inductor on Apple Silicon (MPS) when the installed PyTorch has its MPS code generator.
 
-    Pass `compile_backend="torchscript"` on either to keep TorchScript alone. Pass `compile=False` for eager CPU inference. The removed `inplace` keyword is rejected. Each predictor owns one copy of the current base weights; deleting it releases its runtime when no other references remain.
+    Pass `compile_backend="torchscript"` on either to keep TorchScript alone. Pass `compile=False` to skip compilation and run eagerly. It does not change the device: the predictor runs where the source model does, so build the model with `device="cpu"` for CPU inference. The removed `inplace` keyword is rejected. Each predictor owns one copy of the current base weights; deleting it releases its runtime when no other references remain.
 
     The legacy `remove_optimized_model()` and `is_optimized_inplace` APIs remain for legacy model state and do not manage predictor lifetime. Direct `RFDETRInference(live_model)` construction still borrows the live model; checkpoint and export paths keep their existing owned loading behavior.
 
@@ -508,17 +525,17 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
     | `PER_BATCH`      | `"per-batch"`     | `True` (the old default's behavior) |
     | `PER_SAMPLE`     | `"per-sample"`    | —                                   |
 
-    `do_random_resize_via_padding` is removed: its `True` setting is now `multi_scale="per-sample"`.
+    `do_random_resize_via_padding` is removed: its `True` setting, together with multi-scale training, is now `multi_scale="per-sample"`.
 
     ```python
     # Before
-    TrainConfig(multi_scale=True, do_random_resize_via_padding=True)
+    TrainConfig(dataset_dir="dataset", multi_scale=True, do_random_resize_via_padding=True)
 
     # After
-    TrainConfig(multi_scale="per-sample")
+    TrainConfig(dataset_dir="dataset", multi_scale="per-sample")
     ```
 
-    A `training_config.json` written by v1.10 or earlier carries `do_random_resize_via_padding` explicitly; `TrainConfig` rejects unknown fields, so drop it before reloading (same pattern as the `lr_drop`/`lr_min_factor` removal below).
+    A `training_config.json` written by v1.10 or earlier carries `do_random_resize_via_padding` explicitly; `TrainConfig` rejects unknown fields, so remove it before reloading (the reload example below does it).
 
 ### Deprecated
 
@@ -609,25 +626,30 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
 
     ```python
     # Before (removed)
-    TrainConfig(lr_scheduler="step", lr_drop=80, lr_min_factor=0.1)
+    TrainConfig(dataset_dir="dataset", lr_scheduler="step", lr_drop=80, lr_min_factor=0.1)
 
     # After
-    TrainConfig(lr_scheduler="step", lr_scheduler_kwargs={"lr_drop": 80, "min_factor": 0.1})
+    TrainConfig(dataset_dir="dataset", lr_scheduler="step", lr_scheduler_kwargs={"lr_drop": 80, "min_factor": 0.1})
     ```
 
-    `TrainConfig` rejects unknown fields, so a `training_config.json` written by v1.9 or v1.10 no longer loads as-is — its `train_config` section carries both keys explicitly. Drop them before reloading:
+    `TrainConfig` rejects unknown fields, so a `training_config.json` written by v1.9 or v1.10 no longer loads as-is — its `train_config` section carries these two keys, `do_random_resize_via_padding` (also removed in this release) and `eval_ema_only` (removed in v1.13). Translate or drop all four before reloading, and use the config class that wrote the file: `TrainConfig` for detection, `SegmentationTrainConfig` or `KeypointTrainConfig` from `rfdetr.config` for the other two:
 
     ```python
     import json
 
     with open("training_config.json") as f:
         saved = json.load(f)
-    saved["train_config"].pop("lr_drop", None)
-    saved["train_config"].pop("lr_min_factor", None)
-    train_config = TrainConfig(**saved["train_config"])
+    fields = saved["train_config"]
+    fields.pop("lr_drop", None)
+    fields.pop("lr_min_factor", None)
+    if fields.pop("do_random_resize_via_padding", False) and fields.get("multi_scale"):
+        fields["multi_scale"] = "per-sample"
+    if fields.pop("eval_ema_only", None) is False:
+        fields.setdefault("eval_base_model", True)
+    train_config = TrainConfig(**fields)
     ```
 
-    `training_config.json`'s top level is `{"train_config": ..., "model_config": ..., "model_config_type": ..., "class_names": ..., "num_classes": ...}` (see `rfdetr.detr._training._save_training_config`); `TrainConfig`'s own fields live under the `train_config` key, not at the top level. A config saved by v1.9+ already carries the migrated values in `lr_scheduler_kwargs`, so nothing is lost by dropping the two keys.
+    `training_config.json`'s top level is `{"train_config": ..., "model_config": ..., "model_config_type": ..., "class_names": ..., "num_classes": ...}` (`RFDETR.train()` writes the file into `output_dir`); `TrainConfig`'s own fields live under the `train_config` key, not at the top level. A config saved by v1.9+ already carries the migrated values in `lr_scheduler_kwargs`, so nothing is lost by dropping the two learning-rate keys.
 
 ---
 
@@ -640,7 +662,7 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
     `TrainConfig.log_per_class_metrics` defaults to `False` (was `True`). Per-class AP keys (`test/AP/<class>`, `val/AP/<class>`) are no longer emitted by default — validation/test now skip that per-class computation. Set it explicitly to restore the old behavior:
 
     ```python
-    train_config = TrainConfig(log_per_class_metrics=True)
+    train_config = TrainConfig(dataset_dir="dataset", log_per_class_metrics=True)
     ```
 
 !!! warning "Breaking: `compute_val_loss` now defaults to `\"auto\"`"
@@ -648,7 +670,7 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
     `TrainConfig.compute_val_loss` defaults to `"auto"` (was `True`). In `"auto"` mode, validation loss is computed only when something actually consumes it — a `ReduceLROnPlateau` scheduler monitoring `val/loss`, or a callback (e.g. `ModelCheckpoint(monitor="val/loss")`, early stopping) that requires it — and is skipped otherwise. For a default run with no such consumer, `val/loss` no longer appears in `metrics.csv`, TensorBoard, or W&B. Set it explicitly to restore the old unconditional behavior:
 
     ```python
-    train_config = TrainConfig(compute_val_loss=True)
+    train_config = TrainConfig(dataset_dir="dataset", compute_val_loss=True)
     ```
 
 !!! warning "Breaking: validation evaluates one model, and `val/mAP_*` follows it"
@@ -658,7 +680,7 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
     - through the EMA weights when `use_ema=True` (the default),
     - through the base weights otherwise.
 
-    `val/mAP_50_95`, `val/mAP_50`, `val/mAP_75`, `val/mAR`, and per-class `val/AP/<class>` therefore report the EMA model on a default run — they used to report the base model — while the matching `val/ema_*` namespace remains available.
+    `val/mAP_50_95`, `val/mAP_50`, `val/mAP_75`, `val/mAR`, and per-class `val/AP/<class>` (logged only with `log_per_class_metrics=True`) therefore report the EMA model on a default run — they used to report the base model — while the matching `val/ema_*` namespace remains available.
 
     Previously, the regular checkpoint won when its score matched or exceeded the EMA score. On a default run only EMA is now scored, so `checkpoint_best_total.pth` comes from the EMA checkpoint and no `checkpoint_best_regular.pth` is written.
 
@@ -667,7 +689,7 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
     Restore the previous two-forward behavior, both metric namespaces and both checkpoint tracks:
 
     ```python
-    train_config = TrainConfig(eval_base_model=True)
+    train_config = TrainConfig(dataset_dir="dataset", eval_base_model=True)
     ```
 
 !!! warning "Breaking: `grad_accum_steps` now defaults to `1`"
@@ -675,7 +697,7 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
     `TrainConfig.grad_accum_steps` defaults to `1` (was `4`), which changes the default effective batch size from 16 to 4 at the default `batch_size=4`. This is a training-semantics change, not just a throughput change — the optimization trajectory (and possibly convergence/final mAP) can differ from a run using the old default. `batch_size="auto"` runs are unaffected, since the auto-batch probe overwrites `grad_accum_steps` with its own recommendation. Restore the previous default:
 
     ```python
-    train_config = TrainConfig(grad_accum_steps=4)
+    train_config = TrainConfig(dataset_dir="dataset", grad_accum_steps=4)
     ```
 
 !!! warning "Breaking: optimizer parameter groups are now merged by hyperparameter"
@@ -692,7 +714,7 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
 
     ```python
     # Before — missing fields silently fell back to (sometimes wrong) defaults
-    build_roboflow_from_coco(args=partial_namespace)
+    build_roboflow_from_coco("train", partial_namespace, model_config.resolution)
 
     # After — supply every pipeline option the builder needs, matching your
     # model variant's ModelConfig (patch_size varies by variant — 12, 14, or
@@ -704,7 +726,7 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
     partial_namespace.do_random_resize_via_padding = False
     partial_namespace.patch_size = model_config.patch_size
     partial_namespace.num_windows = model_config.num_windows
-    build_roboflow_from_coco(args=partial_namespace)
+    build_roboflow_from_coco("train", partial_namespace, model_config.resolution)
     ```
 
 ### Deprecated in v1.10 → Removed in v1.13
@@ -772,7 +794,7 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
     train_config = TrainConfig(dataset_dir="dataset", aug_config=AUG_CONFIG)
     ```
 
-    Installing `rfdetr[augment]` alone is **not** sufficient to pin this behaviour — with Albumentations installed, `augmentation_backend="auto"`/`"cpu"` (the default) auto-selects Albumentations for you, but identical code on a machine without `[augment]` installed silently falls back to torchvision instead. To pin the default torchvision training pipeline regardless of what is installed, leave `aug_config` unset or empty and use the following setting. A non-empty CPU `aug_config` still uses Albumentations and requires `rfdetr[augment]`.
+    Installing `rfdetr[augment]` alone is **not** sufficient to pin this behaviour, because the backend is picked from what the machine has. `augmentation_backend="cpu"` (the default) picks Albumentations when it is installed, else Kornia when CUDA and Kornia are both available (v1.9 did not check for CUDA here), else torchvision. `"auto"` picks Kornia first when CUDA and Kornia are available, then follows the same order. Identical code can therefore run a different training pipeline on another machine. To pin the default torchvision training pipeline regardless of what is installed, leave `aug_config` unset and use the following setting. `aug_config={}` also stays on torchvision, but turns off the default horizontal flip. A non-empty CPU `aug_config` still uses Albumentations and requires `rfdetr[augment]`.
 
     ```python
     train_config = TrainConfig(dataset_dir="dataset", augmentation_backend="torchvision")
@@ -869,10 +891,10 @@ The following APIs were deprecated in earlier releases and are removed as of v1.
 
     ```python
     # Before (deprecated)
-    TrainConfig(lr_scheduler="step", lr_drop=80, lr_min_factor=0.1)
+    TrainConfig(dataset_dir="dataset", lr_scheduler="step", lr_drop=80, lr_min_factor=0.1)
 
     # After
-    TrainConfig(lr_scheduler="step", lr_scheduler_kwargs={"lr_drop": 80, "min_factor": 0.1})
+    TrainConfig(dataset_dir="dataset", lr_scheduler="step", lr_scheduler_kwargs={"lr_drop": 80, "min_factor": 0.1})
     ```
 
 ---
@@ -1010,11 +1032,13 @@ The following APIs were deprecated in earlier releases and are removed as of v1.
 
     ```python
     # Before (deprecated)
-    train_config = TrainConfig(group_detr=13, cls_loss_coef=2.0)
+    train_config = TrainConfig(dataset_dir="dataset", group_detr=13, cls_loss_coef=2.0)
 
     # After
-    model_config = ModelConfig(group_detr=13)
-    train_config = TrainConfig(cls_loss_coef=2.0)
+    from rfdetr.config import RFDETRSmallConfig
+
+    model_config = RFDETRSmallConfig(group_detr=13)
+    train_config = TrainConfig(dataset_dir="dataset", cls_loss_coef=2.0)
     ```
 
 ### Deprecated in v1.7 → Remove in v2.0

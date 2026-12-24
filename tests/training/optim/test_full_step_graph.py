@@ -13,7 +13,7 @@ from functools import wraps
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 from weakref import ref as weakref_ref
 
 import pytest
@@ -28,7 +28,9 @@ from torch.torch_version import TorchVersion
 from torch.utils.data import DataLoader
 
 from rfdetr.config import RFDETRNanoConfig, TrainConfig
+from rfdetr.models import _captured_detection as captured_detection
 from rfdetr.models.lwdetr import build_criterion_from_config
+from rfdetr.models.matcher import HungarianMatcher
 from rfdetr.training.callbacks.drop_schedule import DropPathCallback
 from rfdetr.training.callbacks.ema import RFDETREMACallback
 from rfdetr.training.full_step_graph import FullStepGraph
@@ -81,6 +83,24 @@ class _Detector(nn.Module):
         return {"pred_boxes": predictions[..., :4].sigmoid(), "pred_logits": predictions[..., 4:]}
 
 
+class _GradientCallback(Callback):
+    """Reverse the detector's gradients before each optimizer step, which norm clipping cannot cancel.
+
+    Examples:
+        >>> detector = _Detector()
+        >>> detector.queries.grad = torch.ones(12, 4)
+        >>> _GradientCallback().on_after_backward(None, SimpleNamespace(model=detector))
+        >>> detector.queries.grad.unique().tolist()
+        [-1.0]
+    """
+
+    def on_after_backward(self, trainer: Trainer, pl_module: RFDETRModelModule) -> None:
+        """Reverse every gradient the backward pass produced."""
+        for parameter in pl_module.model.parameters():
+            if parameter.grad is not None:
+                parameter.grad.neg_()
+
+
 def _two_group_adamw(detector: _Detector) -> torch.optim.AdamW:
     """Build schedulable AdamW groups for the queries and the output projection.
 
@@ -103,6 +123,178 @@ def _batch_with_targets(count: int) -> tuple[NestedTensor, list[dict[str, Tensor
     samples = NestedTensor(torch.zeros(1, 3, 8, 8), torch.zeros(1, 8, 8, dtype=torch.bool))
     boxes = torch.linspace(0.1, 0.9, count)[:, None].expand(count, 4).contiguous()
     return samples, [{"labels": torch.arange(count), "boxes": boxes}]
+
+
+def _assign_on_cpu(
+    logits: Tensor, boxes: Tensor, targets: captured_detection.PackedTargets, groups: int, matcher: HungarianMatcher
+) -> Tensor:
+    """Give each query its target index, or -1, from the eager matcher in place of the CUDA-only solver.
+
+    Examples:
+        >>> target = {"boxes": torch.full((1, 4), 0.5), "labels": torch.tensor([1])}
+        >>> packed = captured_detection.pack_targets([target], capacity=2)
+        >>> boxes = torch.tensor([[[0.1] * 4, [0.5] * 4]])
+        >>> _assign_on_cpu(torch.zeros(1, 2, 3), boxes, packed, 1, HungarianMatcher()).tolist()
+        [[-1, 0]]
+    """
+    unpadded = [
+        {"boxes": image_boxes[:count], "labels": image_labels[:count]}
+        for image_boxes, image_labels, count in zip(targets.boxes, targets.labels, targets.counts.tolist(), strict=True)
+    ]
+    assigned = torch.full(logits.shape[:2], -1, dtype=torch.int64)
+    matches = matcher({"pred_logits": logits, "pred_boxes": boxes}, unpadded, group_detr=groups)
+    for row, (queries, matched_targets) in enumerate(matches):
+        assigned[row, queries] = matched_targets
+    return assigned
+
+
+class _LateChange(Callback):
+    """Change training at the third batch, once the first two were warmed up and captured.
+
+    Attributes:
+        progress: For each batch, whether the module held a runner and whether that runner held a recorded graph.
+
+    Examples:
+        >>> _LateChange("callback", "callback").progress
+        []
+    """
+
+    def __init__(self, change: str, where: str) -> None:
+        """Choose the change and whose batch-start hook makes it.
+
+        Args:
+            change: ``"callback"``, ``"group"``, ``"state"``, ``"hook"``, ``"freeze"`` or ``"accumulation"``.
+            where: ``"callback"`` acts before the module's hook checks the batch. ``"module"`` replaces that hook and
+                never calls it, and ``"strategy"`` acts after it.
+        """
+        self.change = change
+        self.where = where
+        self.progress: list[tuple[bool, bool]] = []
+
+    def apply(self, trainer: Trainer, pl_module: RFDETRModelModule) -> None:
+        """Make the change."""
+        optimizer, class_weight = trainer.optimizers[0], pl_module.model.class_embed.weight
+        if self.change == "callback":
+            trainer.callbacks.append(_GradientCallback())
+        elif self.change == "group":
+            optimizer.add_param_group({"params": [class_weight.requires_grad_(True)], "lr": 1e-3})
+            # PyTorch's schedule needs one entry per group.
+            scheduler = trainer.lr_scheduler_configs[0].scheduler
+            scheduler.base_lrs.append(1e-3)
+            scheduler.lr_lambdas.append(lambda step: 1.0)
+        elif self.change == "state":
+            optimizer.load_state_dict(deepcopy(optimizer.state_dict()))
+        elif self.change == "hook":
+            pl_module.model.class_embed.register_forward_hook(lambda layer, inputs, logits: logits * 0.5)
+        elif self.change == "freeze":
+            class_weight.requires_grad_(False)
+        else:
+            trainer.accumulate_grad_batches = 2
+
+    def on_train_batch_start(
+        self, trainer: Trainer, pl_module: RFDETRModelModule, batch: object, batch_idx: int
+    ) -> None:
+        """Make the change at the third batch, or let the module's or strategy's hook make it there."""
+        if batch_idx != 2:
+            return
+        if self.where == "callback":
+            self.apply(trainer, pl_module)
+            return
+        owner = pl_module if self.where == "module" else trainer.strategy
+
+        def late_hook(batch: object, batch_idx: int) -> None:
+            """Make the change once."""
+            if batch_idx == 2:
+                self.apply(trainer, pl_module)
+
+        owner.on_train_batch_start = late_hook
+
+    def on_train_batch_end(
+        self, trainer: Trainer, pl_module: RFDETRModelModule, outputs: object, batch: object, batch_idx: int
+    ) -> None:
+        """Note whether this batch's update was captured."""
+        runner = pl_module._full_step_runner
+        self.progress.append((runner is not None, runner is not None and runner._graph is not None))
+
+
+def _fit_with_late_change(
+    change: str, where: str, tmp_path: Path, accelerator: str, *, full_step: bool
+) -> tuple[RFDETRModelModule, torch.optim.Optimizer, AveragedModel, list[tuple[bool, bool]]]:
+    """Fit Nano for four batches in FP32 with EMA, changing the setup at the third.
+
+    Returns:
+        The trained module, its optimizer, the averaged model and the progress noted by :class:`_LateChange`.
+
+    Examples:
+        >>> _fit_with_late_change("callback", "callback", tmp_path, "cpu", full_step=False)  # doctest: +SKIP
+        # Fits a model for several seconds; the tests below run it.
+    """
+    torch.manual_seed(183)
+    model_config = RFDETRNanoConfig(
+        full_step_cuda_graph=full_step,
+        pretrain_weights=None,
+        resolution=96,
+        num_classes=3,
+        num_queries=12,
+        num_select=12,
+        group_detr=1,
+    )
+    train_config = TrainConfig(
+        dataset_dir=str(tmp_path),
+        batch_size=1,
+        devices=1,
+        epochs=1,
+        multi_scale=False,
+        # Keeps AdamW from turning rounding in near-zero gradients into weight changes as large as real ones.
+        optimizer_kwargs={"eps": 1e-6},
+    )
+    module = RFDETRModelModule(model_config, train_config, load_encoder_weights=False)
+    # Left out of the optimizer until the late change adds it.
+    module.model.class_embed.weight.requires_grad_(change != "group")
+    ema, late_change = RFDETREMACallback(decay=0.9, tau=3), _LateChange(change, where)
+    trainer = Trainer(
+        accelerator=accelerator,
+        devices=1,
+        deterministic=False,
+        plugins=[Precision()],
+        max_epochs=1,
+        callbacks=[ema, late_change],
+        gradient_clip_val=0.1,
+        logger=False,
+        enable_checkpointing=False,
+        enable_model_summary=False,
+        enable_progress_bar=False,
+        default_root_dir=tmp_path,
+    )
+    trainer.fit(module, DataLoader([_make_batch(batch_size=1, h=96, w=96) for _ in range(4)], batch_size=None))
+    return module, trainer.optimizers[0], ema._average_model, late_change.progress
+
+
+@pytest.fixture
+def cpu_capture(mocker: MockerFixture) -> None:
+    """Let a CPU fit take the captured path with the real runner, trainer, detector, optimizer and EMA.
+
+    The gate is told the module is on CUDA. Compilation is skipped, the eager matcher stands in for the Triton solver,
+    and recording runs the update once while its first replay does nothing, which adds up to one update as on CUDA. A
+    second replay would do nothing as well, so a test can use only one captured batch after the warm-up.
+
+    Examples:
+        >>> cpu_capture(mocker)  # doctest: +SKIP
+        # Needs pytest's mocker fixture; cannot run standalone.
+    """
+    for name in ("Stream", "CUDAGraph", "graph", "stream", "current_stream"):
+        mocker.patch(f"rfdetr.training.full_step_graph.torch.cuda.{name}")
+    mocker.patch("rfdetr.training.full_step_graph.torch.compile", side_effect=lambda function, **options: function)
+    mocker.patch.object(captured_detection, "_assign", _assign_on_cpu)
+    mocker.patch.object(FullStepGraph, "backend_available", return_value=True)
+    native_reason = RFDETRModelModule._full_step_unsupported_reason
+
+    def reason_on_cuda(module: RFDETRModelModule, **options: bool) -> str | None:
+        """Run the native check while the module reports a CUDA device."""
+        with patch.object(module, "_device", torch.device("cuda", 0)):
+            return native_reason(module, **options)
+
+    mocker.patch.object(RFDETRModelModule, "_full_step_unsupported_reason", reason_on_cuda)
 
 
 @pytest.fixture
@@ -159,6 +351,27 @@ def eligible_module(monkeypatch: pytest.MonkeyPatch) -> RFDETRModelModule:
     return module
 
 
+@pytest.fixture
+def captured_module(eligible_module: RFDETRModelModule, mocker: MockerFixture) -> RFDETRModelModule:
+    """Return an eligible module holding the runner its capture gate built, before any update is recorded.
+
+    The CUDA stream and the compiler are mocked. The runner, its two-group AdamW and the small detector are real and on
+    the CPU.
+
+    Examples:
+        >>> module = captured_module(eligible_module, mocker)  # doctest: +SKIP
+        # Needs pytest's fixtures; cannot run standalone.
+    """
+    mocker.patch("rfdetr.training.full_step_graph.torch.cuda.Stream")
+    mocker.patch("rfdetr.training.full_step_graph.torch.compile")
+    eligible_module.model = _Detector()
+    eligible_module.trainer.gradient_clip_val = 0.1
+    eligible_module.trainer.optimizers = [_two_group_adamw(eligible_module.model)]
+    eligible_module._configure_full_step_runner()
+    assert eligible_module._full_step_runner is not None
+    return eligible_module
+
+
 class TestFullStepGraph:
     """Full-step capture preserves ordinary optimizer, EMA, and Lightning behavior."""
 
@@ -185,7 +398,7 @@ class TestFullStepGraph:
         module, *_ = _build_module(train_config=_base_train_config(None, multi_scale=False))
         module._full_step_runner = MagicMock()
         samples = NestedTensor(torch.zeros(1, 3, 320, 320), torch.zeros(1, 320, 320, dtype=torch.bool))
-        module.on_train_batch_start((samples, []), 0)
+        module.on_train_batch_start((samples, self._native_batch(module)[1]), 0)
         assert module._full_step_runner is None
 
     @staticmethod
@@ -203,48 +416,250 @@ class TestFullStepGraph:
         return samples, [{"labels": torch.zeros(0, dtype=torch.int64), "boxes": torch.zeros(0, 4)}]
 
     @pytest.mark.parametrize(
-        "change",
+        ("change", "reason"),
         [
             pytest.param(
                 lambda module, optimizer, target: setattr(module.trainer, "accumulate_grad_batches", 2),
+                "gradient accumulation changed to 2 batches",
                 id="accumulation-raised",
             ),
             pytest.param(
                 lambda module, optimizer, target: target.update(valid=torch.ones(0, dtype=torch.bool)),
+                "'valid' padding mask",
                 id="valid-mask",
             ),
             pytest.param(
                 lambda module, optimizer, target: module.criterion.register_forward_hook(MagicMock()),
+                "forward or backward hook",
                 id="criterion-hook",
             ),
             pytest.param(
+                lambda module, optimizer, target: module.criterion.register_full_backward_hook(MagicMock()),
+                "forward or backward hook",
+                id="criterion-backward-hook",
+            ),
+            pytest.param(
+                lambda module, optimizer, target: module.criterion.matcher.register_full_backward_pre_hook(MagicMock()),
+                "forward or backward hook",
+                id="matcher-backward-pre-hook",
+            ),
+            pytest.param(
+                lambda module, optimizer, target: module.model.register_forward_hook(MagicMock()),
+                "forward or backward hook",
+                id="detector-hook",
+            ),
+            pytest.param(
+                lambda module, optimizer, target: module.model.out.register_forward_pre_hook(MagicMock()),
+                "forward or backward hook",
+                id="detector-submodule-pre-hook",
+            ),
+            pytest.param(
+                lambda module, optimizer, target: module.model.out.register_full_backward_hook(MagicMock()),
+                "forward or backward hook",
+                id="detector-submodule-backward-hook",
+            ),
+            pytest.param(
+                lambda module, optimizer, target: module.trainer.callbacks.append(_GradientCallback()),
+                "a callback needs an intermediate gradient or optimizer hook",
+                id="callback-added",
+            ),
+            pytest.param(
+                lambda module, optimizer, target: setattr(module, "on_after_backward", MagicMock()),
+                "the module overrides an intermediate gradient, clipping or optimizer hook",
+                id="module-hook-replaced",
+            ),
+            pytest.param(
                 lambda module, optimizer, target: optimizer.register_step_pre_hook(MagicMock()),
+                "optimizer hooks",
                 id="optimizer-hook",
             ),
             pytest.param(
                 lambda module, optimizer, target: optimizer.param_groups[0]["params"][0].register_hook(MagicMock()),
+                "parameter gradient hooks",
                 id="gradient-hook",
             ),
             pytest.param(
                 lambda module, optimizer, target: optimizer.param_groups[0]["params"][
                     0
                 ].register_post_accumulate_grad_hook(MagicMock()),
+                "parameter gradient hooks",
                 id="post-accumulate-grad-hook",
+            ),
+            pytest.param(
+                lambda module, optimizer, target: optimizer.add_param_group({"params": [nn.Parameter(torch.zeros(1))]}),
+                "parameter groups changed",
+                id="param-group-added",
+            ),
+            pytest.param(
+                lambda module, optimizer, target: optimizer.param_groups[0]["params"].append(
+                    nn.Parameter(torch.zeros(1))
+                ),
+                "parameter groups changed",
+                id="parameter-added-to-group",
+            ),
+            pytest.param(
+                lambda module, optimizer, target: optimizer.param_groups.pop(),
+                "parameter groups changed",
+                id="param-group-removed",
+            ),
+            pytest.param(
+                lambda module, optimizer, target: module.model.out.weight.requires_grad_(False),
+                "frozen or unfrozen",
+                id="parameter-frozen",
+            ),
+            pytest.param(
+                lambda module, optimizer, target: setattr(module.trainer, "optimizers", [deepcopy(optimizer)]),
+                "the optimizer changed",
+                id="optimizer-replaced",
+            ),
+            pytest.param(
+                lambda module, optimizer, target: module.trainer.optimizers.append(deepcopy(optimizer)),
+                "the optimizer changed",
+                id="optimizer-added",
+            ),
+            pytest.param(
+                lambda module, optimizer, target: setattr(module.trainer, "gradient_clip_val", 0.5),
+                "the clipping norm changed",
+                id="clipping-changed",
+            ),
+            pytest.param(
+                lambda module, optimizer, target: setattr(module.criterion, "matcher", HungarianMatcher(cost_class=1)),
+                "the matcher changed",
+                id="matcher-replaced",
+            ),
+            pytest.param(
+                lambda module, optimizer, target: setattr(module, "criterion", deepcopy(module.criterion)),
+                "the criterion changed",
+                id="criterion-replaced",
+            ),
+            pytest.param(
+                lambda module, optimizer, target: setattr(module, "model", deepcopy(module.model)),
+                "the detector changed",
+                id="detector-replaced",
+            ),
+            pytest.param(
+                lambda module, optimizer, target: module.trainer.callbacks.append(RFDETREMACallback()),
+                "the EMA changed",
+                id="ema-added",
+            ),
+            pytest.param(
+                lambda module, optimizer, target: module.trainer.callbacks.append(DropPathCallback(dropout=0.1)),
+                "updates dropout or drop path",
+                id="dropout-schedule-added",
+            ),
+            pytest.param(
+                lambda module, optimizer, target: module.trainer.callbacks.append(DropPathCallback(drop_path=0.1)),
+                "updates dropout or drop path",
+                id="drop-path-schedule-added",
             ),
         ],
     )
     def test_change_after_start_falls_back_before_optimizer_closure(
-        self, eligible_module: RFDETRModelModule, change: Callable[..., object]
+        self, captured_module: RFDETRModelModule, mocker: MockerFixture, change: Callable[..., object], reason: str
     ) -> None:
         """A change made after the runner is built sends the batch, and the rest of the fit, to the ordinary path."""
-        optimizer = torch.optim.AdamW([nn.Parameter(torch.zeros(1))])
-        eligible_module._full_step_runner = MagicMock(optimizer=optimizer)
-        samples, targets = self._native_batch(eligible_module)
-        change(eligible_module, optimizer, targets[0])
+        warning = mocker.patch("rfdetr.training.module_model.logger.warning")
+        samples, targets = self._native_batch(captured_module)
+        change(captured_module, captured_module.trainer.optimizers[0], targets[0])
 
-        eligible_module.on_train_batch_start((samples, targets), 0)
+        captured_module.on_train_batch_start((samples, targets), 0)
 
-        assert eligible_module._full_step_runner is None
+        assert captured_module._full_step_runner is None
+        assert reason in warning.call_args.args[1]
+
+    def test_unchanged_training_keeps_runner(self, captured_module: RFDETRModelModule) -> None:
+        """A native batch keeps the runner while hooks, callbacks and parameter groups stay as they were."""
+        captured_module.on_train_batch_start(self._native_batch(captured_module), 0)
+
+        assert captured_module._full_step_runner is not None
+
+    def test_global_module_hook_falls_back(
+        self, captured_module: RFDETRModelModule, request: pytest.FixtureRequest
+    ) -> None:
+        """A forward hook registered for every module after the start still runs for the detector's modules."""
+        request.addfinalizer(nn.modules.module.register_module_forward_hook(MagicMock()).remove)
+
+        captured_module.on_train_batch_start(self._native_batch(captured_module), 0)
+
+        assert captured_module._full_step_runner is None
+
+    @pytest.mark.parametrize("owner", ["detector", "criterion"])
+    def test_module_backward_hook_at_start_declines_capture(
+        self, captured_module: RFDETRModelModule, owner: str
+    ) -> None:
+        """A backward hook registered before training starts leaves the runner unbuilt."""
+        hooked = captured_module.model.out if owner == "detector" else captured_module.criterion
+        hooked.register_full_backward_hook(MagicMock())
+
+        captured_module._configure_full_step_runner()
+
+        assert captured_module._full_step_runner is None
+
+    @pytest.mark.parametrize(
+        ("grid", "eligible"),
+        [
+            pytest.param((24, 24), True, id="native-square-pair"),
+            pytest.param((32, 32), False, id="other-square-pair"),
+            pytest.param((24, 28), False, id="rectangular-pair"),
+        ],
+    )
+    def test_positional_grid_pair_is_compared_by_side(
+        self, eligible_module: RFDETRModelModule, grid: tuple[int, int], eligible: bool
+    ) -> None:
+        """A positional grid given as a pair allows capture exactly when both sides match the native input grid."""
+        eligible_module.model_config.positional_encoding_size = grid
+
+        reason = eligible_module._full_step_unsupported_reason()
+
+        if eligible:
+            assert reason is None
+        else:
+            assert reason == "full-step compilation requires a native-resolution positional embedding table"
+
+    def test_overridden_training_step_declines_capture(self, eligible_module: RFDETRModelModule) -> None:
+        """A subclass can add a loss to the returned one, which a replay's skipped backward would never apply."""
+
+        class RegularizedModule(RFDETRModelModule):
+            """Add a penalty on the detector's weights to the ordinary loss."""
+
+            def training_step(self, batch: tuple[NestedTensor, list[dict[str, Tensor]]], batch_idx: int) -> Tensor:
+                """Return the ordinary loss plus the penalty."""
+                penalty = sum(parameter.square().sum() for parameter in self.model.parameters())
+                return super().training_step(batch, batch_idx) + penalty
+
+        eligible_module.__class__ = RegularizedModule
+
+        assert "training_step" in eligible_module._full_step_unsupported_reason()
+
+    @pytest.mark.parametrize(
+        ("label_shape", "box_shapes", "message"),
+        [
+            pytest.param((1,), [], "0 targets for 1 images", id="no-target"),
+            pytest.param((1,), [(1, 4), (1, 4)], "2 targets for 1 images", id="extra-target"),
+            pytest.param((1,), [()], "Target 0 has boxes of shape", id="scalar-boxes"),
+            pytest.param((4,), [(4,)], "Target 0 has boxes of shape", id="flat-box"),
+            pytest.param((2,), [(2, 1)], "Target 0 has boxes of shape", id="one-coordinate-per-box"),
+            pytest.param((), [(4,)], "Target 0 has boxes of shape", id="scalar-label"),
+            pytest.param((1, 1), [(1, 1, 4)], "Target 0 has boxes of shape", id="nested-labels"),
+        ],
+    )
+    @pytest.mark.parametrize("cropped", [False, True])
+    def test_malformed_targets_raise_before_fallback(
+        self,
+        captured_module: RFDETRModelModule,
+        label_shape: tuple[int, ...],
+        box_shapes: list[tuple[int, ...]],
+        message: str,
+        cropped: bool,
+    ) -> None:
+        """A bad target raises the same error whether its image would replay or a crop would leave capture first."""
+        side = captured_module.model_config.resolution // (2 if cropped else 1)
+        samples = NestedTensor(torch.zeros(1, 3, side, side), torch.zeros(1, side, side, dtype=torch.bool))
+        labels = torch.zeros(label_shape, dtype=torch.int64)
+        targets = [{"labels": labels, "boxes": torch.zeros(shape)} for shape in box_shapes]
+
+        with pytest.raises(ValueError, match=message):
+            captured_module.on_train_batch_start((samples, targets), 0)
 
     @pytest.mark.parametrize(
         ("label_count", "box_count", "accumulation"),
@@ -265,7 +680,9 @@ class TestFullStepGraph:
         targets[0].update(labels=torch.arange(label_count), boxes=targets[0]["boxes"].repeat(box_count, 1))
         targets[1].update(labels=torch.arange(3), boxes=targets[1]["boxes"].repeat(3, 1))
 
-        with pytest.raises(ValueError, match=rf"Target 0 has {label_count} labels and {box_count} boxes"):
+        with pytest.raises(
+            ValueError, match=rf"boxes of shape \({box_count}, 4\) for labels of shape \({label_count},\)"
+        ):
             eligible_module.on_train_batch_start((samples, targets), 0)
 
     @pytest.mark.parametrize("component", ["criterion", "matcher"])
@@ -364,10 +781,11 @@ class TestFullStepGraph:
     @pytest.mark.parametrize(
         ("platform", "capability", "triton", "available"),
         [
-            ("linux", (7, 0), True, True),
-            ("linux", (6, 1), True, False),
-            ("linux", (8, 0), False, False),
-            ("win32", (8, 0), True, False),
+            ("linux", (7, 0), "with-range", True),
+            ("linux", (6, 1), "with-range", False),
+            ("linux", (8, 0), "without-range", False),
+            ("linux", (8, 0), "missing", False),
+            ("win32", (8, 0), "with-range", False),
         ],
     )
     def test_backend_available_checks_host(
@@ -375,16 +793,15 @@ class TestFullStepGraph:
         mocker: MockerFixture,
         platform: str,
         capability: tuple[int, int],
-        triton: bool,
+        triton: str,
         available: bool,
     ) -> None:
         """Capture is offered only on Linux with an SM 7.0+ GPU and a Triton that provides ``triton.language.range``."""
         mocker.patch("rfdetr.training.full_step_graph.sys", SimpleNamespace(platform=platform))
         mocker.patch("rfdetr.training.full_step_graph.torch.version.hip", None)
         mocker.patch("rfdetr.training.full_step_graph.torch.cuda.get_device_capability", return_value=capability)
-        import_module = (
-            MagicMock(return_value=SimpleNamespace(range=range)) if triton else MagicMock(side_effect=ImportError)
-        )
+        language = SimpleNamespace(range=range) if triton == "with-range" else SimpleNamespace()
+        import_module = MagicMock(side_effect=ImportError if triton == "missing" else None, return_value=language)
         mocker.patch("rfdetr.training.full_step_graph.importlib", SimpleNamespace(import_module=import_module))
 
         assert FullStepGraph.backend_available(torch.device("cuda")) is available
@@ -557,6 +974,63 @@ class TestFullStepGraph:
     @_requires_cuda
     @_requires_linux
     @_requires_full_step_backend
+    @pytest.mark.parametrize(
+        "dtype",
+        [
+            pytest.param(torch.float32, id="fp32"),
+            pytest.param(torch.float16, id="fp16"),
+            pytest.param(torch.bfloat16, marks=_requires_native_cuda_bf16, id="bf16"),
+        ],
+    )
+    def test_cached_replay_applies_current_learning_rates(self, dtype: torch.dtype) -> None:
+        """Replaying a graph after the rates change updates each group with its new rate, not the recorded one."""
+        assert FullStepGraph.backend_available(torch.device("cuda"))
+        model = _Detector().cuda()
+        reference = deepcopy(model)
+        model_config = RFDETRNanoConfig(pretrain_weights=None, num_classes=3, group_detr=1)
+        criterion, _ = build_criterion_from_config(model_config, TrainConfig(dataset_dir=".", multi_scale=False))
+        optimizer, reference_optimizer = _two_group_adamw(model), _two_group_adamw(reference)
+        runner = FullStepGraph(
+            model,
+            criterion.cuda(),
+            optimizer,
+            0.1,
+            torch.amp.GradScaler("cuda", init_scale=8) if dtype == torch.float16 else None,
+            None,
+            (),
+            (),
+            0.0,
+            0,
+            autocast_dtype=None if dtype == torch.float32 else dtype,
+        )
+        samples, targets = _make_batch(batch_size=2, channels=4)
+        samples = samples.to(torch.device("cuda"))
+        targets = [{name: value.cuda() for name, value in target.items()} for target in targets]
+        graphs = []
+        # The first call warms up, the second records its graph, and the last two only replay it.
+        for rates in ((1e-3, 2e-3), (1e-3, 2e-3), (0.0, 1e-2), (1e-2, 0.0)):
+            groups = zip(optimizer.param_groups, reference_optimizer.param_groups, rates, strict=True)
+            for group, reference_group, rate in groups:
+                group["lr"] = reference_group["lr"] = rate
+
+            # Lightning calls the runner inside its precision context, so the compiled loss sees it too.
+            with torch.autocast("cuda", dtype=dtype, enabled=dtype != torch.float32):
+                runner(samples, targets)
+
+            graphs.append(runner._graph)
+            # Ordinary AdamW steps on the update's own gradients, so mixed-precision rounding cannot hide a wrong rate.
+            for parameter, expected in zip(model.parameters(), reference.parameters(), strict=True):
+                expected.grad = parameter.grad.clone()
+            reference_optimizer.step()
+            for parameter, expected in zip(model.parameters(), reference.parameters(), strict=True):
+                torch.testing.assert_close(parameter, expected, rtol=0, atol=1e-6)
+        assert graphs[0] is None and graphs[1] is not None
+        assert graphs[2] is graphs[1] and graphs[3] is graphs[1]
+
+    @pytest.mark.gpu
+    @_requires_cuda
+    @_requires_linux
+    @_requires_full_step_backend
     def test_nano_trainer_fit_and_resume(self, tmp_path: Path, request: pytest.FixtureRequest) -> None:
         """Nano's public flag captures real Lightning updates, logs LR and validation, and resumes all counters."""
         assert FullStepGraph.backend_available(torch.device("cuda"))
@@ -589,9 +1063,28 @@ class TestFullStepGraph:
         val_loader = DataLoader(batches[:1], batch_size=None)
         progress = []
         precisions = []
+        logit_dtypes = []
 
         class RecordUpdates(Callback):
             """Snapshot training counters before Lightning tears down the graph after fit."""
+
+            def on_train_batch_start(
+                self, trainer: Trainer, pl_module: RFDETRModelModule, batch: object, batch_idx: int
+            ) -> None:
+                """Note the logits' dtype each time the fit runs its compiled detector: at warm-up and at recording."""
+                if batch_idx != 0:
+                    return
+                runner = pl_module._full_step_runner
+                assert runner is not None
+                compiled_forward = runner._forward
+
+                def recording_forward(images: Tensor, mask: Tensor) -> dict[str, Tensor]:
+                    """Run the compiled detector and note its logits' dtype."""
+                    outputs = compiled_forward(images, mask)
+                    logit_dtypes.append(outputs["pred_logits"].dtype)
+                    return outputs
+
+                runner._forward = recording_forward
 
             def on_train_batch_end(
                 self, trainer: Trainer, pl_module: RFDETRModelModule, outputs: object, batch: object, batch_idx: int
@@ -637,11 +1130,71 @@ class TestFullStepGraph:
             if epochs == 1:
                 trainer.save_checkpoint(checkpoint)
         assert progress == [(1, False), (2, True), (3, True), (4, False), (5, True), (6, True)]
-        # The resumed fit must really run BF16 without the FP16 scaler, or the cache check above proves nothing.
+        # Boxes are FP32 under both precisions, so only the logits show a detector reused from the FP16 fit.
+        assert logit_dtypes == ([torch.float16] * 2 + [torch.bfloat16] * 2 if fp16_then_bf16 else [torch.float32] * 4)
+        # The resumed fit must really run BF16 without the FP16 scaler, or the dtype check above proves nothing.
         expected = (
             [("16-mixed", True)] * 3 + [("bf16-mixed", False)] * 3 if fp16_then_bf16 else [("32-true", False)] * 6
         )
         assert precisions == expected
+
+
+class TestLeavingCapture:
+    """A change after warm-up and capture hands the same weights, moments and averages to ordinary training."""
+
+    @pytest.mark.usefixtures("cpu_capture")
+    @pytest.mark.parametrize(
+        ("change", "where", "updates"),
+        [
+            ("callback", "callback", 4),
+            ("group", "callback", 4),
+            ("state", "callback", 4),
+            ("hook", "module", 4),
+            ("accumulation", "module", 3),
+            ("freeze", "strategy", 4),
+        ],
+    )
+    def test_ordinary_updates_match_eager_fit(self, tmp_path: Path, change: str, where: str, updates: int) -> None:
+        """Leaving capture at the third batch ends with the state of a fit that never captured."""
+        module, optimizer, ema, progress = _fit_with_late_change(change, where, tmp_path, "cpu", full_step=True)
+        reference, reference_optimizer, reference_ema, ordinary = _fit_with_late_change(
+            change, where, tmp_path, "cpu", full_step=False
+        )
+
+        assert progress == [(True, False), (True, True), (False, False), (False, False)]
+        assert ordinary == [(False, False)] * 4
+        assert ema.n_averaged.item() == reference_ema.n_averaged.item() == updates
+        assert len(optimizer.state) == len(reference_optimizer.state) > 0
+        for actual, expected in zip(module.parameters(), reference.parameters(), strict=True):
+            torch.testing.assert_close(actual, expected, rtol=0, atol=1e-6)
+            assert (actual in optimizer.state) == (expected in reference_optimizer.state)
+            for name, value in reference_optimizer.state.get(expected, {}).items():
+                torch.testing.assert_close(optimizer.state[actual][name], value, rtol=1e-3, atol=1e-7)
+        for actual, expected in zip(ema.module.parameters(), reference_ema.module.parameters(), strict=True):
+            torch.testing.assert_close(actual, expected, rtol=0, atol=1e-6)
+
+    @pytest.mark.gpu
+    @_requires_cuda
+    @_requires_linux
+    @_requires_full_step_backend
+    @pytest.mark.parametrize(
+        ("change", "where", "steps"),
+        [
+            pytest.param("callback", "callback", {4}, id="callback"),
+            pytest.param("group", "callback", {2, 4}, id="group"),
+            pytest.param("freeze", "strategy", {2, 4}, id="freeze"),
+        ],
+    )
+    def test_real_capture_hands_over_its_counters(
+        self, tmp_path: Path, change: str, where: str, steps: set[int]
+    ) -> None:
+        """On CUDA the updates after a recorded one are ordinary and advance AdamW and EMA exactly once each."""
+        module, optimizer, ema, progress = _fit_with_late_change(change, where, tmp_path, "gpu", full_step=True)
+
+        assert progress == [(True, False), (True, True), (False, False), (False, False)]
+        assert ema.n_averaged.item() == 4
+        assert {int(state["step"]) for state in optimizer.state.values()} == steps
+        assert all(torch.isfinite(parameter).all() for parameter in module.parameters())
 
 
 class TestFullStepStaging:
@@ -670,6 +1223,17 @@ class TestFullStepStaging:
 
         assert staging_runner._capacity == 256 and staging_runner._signature[-1] == 256
         assert staging_runner._targets.counts.tolist() == [5]
+
+    @pytest.mark.parametrize("staged", [False, True])
+    @pytest.mark.parametrize("count", [0, 1, 3])
+    def test_target_count_must_match_images(self, staging_runner: FullStepGraph, staged: bool, count: int) -> None:
+        """Two images need two targets, on the first batch and once buffers for two images exist."""
+        samples, targets = _make_batch(batch_size=2)
+        if staged:
+            staging_runner(samples, targets)
+
+        with pytest.raises(ValueError, match=f"{count} targets for 2 images"):
+            staging_runner(samples, (targets * 2)[:count])
 
     def test_rates_follow_group_learning_rates(self, staging_runner: FullStepGraph) -> None:
         """Every step stages the learning rate each group holds at that step, also once the update is recorded."""
