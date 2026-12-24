@@ -169,10 +169,13 @@ For the [YOLOv8](../getting-started/migration/from-yolov8.md) and [RT-DETR](../g
 
 ## Reproduce the COCO Accuracy
 
-See [Where each number comes from](#where-each-number-comes-from) for the SAB measurements and results from published papers. The [COCO accuracy cookbook](../../cookbooks/coco-accuracy/) rescores every pretrained checkpoint on all 5000 val2017 images through `RFDETRInference.predict` at a 0.001 score floor, batch 1 and default preprocessing. It scores two backends:
+See [Where each number comes from](#where-each-number-comes-from) for the SAB measurements and results from published papers. The [COCO accuracy cookbook](../../cookbooks/coco-accuracy/) rescores every pretrained checkpoint on all 5000 val2017 images through `RFDETRInference.predict` at a 0.001 score floor, batch 1 and default preprocessing. Its default arms are:
 
 - Eager PyTorch FP32, on any device.
 - Static TensorRT FP16 and INT8 engines, on a CUDA GPU.
+- The compact ONNX export of Atto, Femto and Pico, on the CPU.
+
+On a Mac, it can also score Core ML FP32 and FP16 packages, which are not in the default arms.
 
 Plus models need `rfdetr[plus]` and `ACCEPT_PLATFORM_MODEL_LICENSE = True` in the notebook.
 

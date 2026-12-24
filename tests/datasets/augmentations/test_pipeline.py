@@ -1236,6 +1236,15 @@ class TestNormalize:
         assert callable(normalize), "Normalize instance must be callable"
         assert inspect.ismethod(normalize.__call__), "__call__ must be a bound method"
 
+    def test_integer_keypoints_are_promoted_before_normalization(self) -> None:
+        """Integer pixel keypoints divide by the image size as floats instead of truncating to zero."""
+        target = {"keypoints": torch.tensor([[[50, 25, 2]]], dtype=torch.int64)}
+
+        result = Normalize.targets(torch.zeros(3, 50, 100), target)
+
+        torch.testing.assert_close(result["keypoints"], torch.tensor([[[0.5, 0.5, 2.0]]]))
+        assert target["keypoints"].tolist() == [[[50, 25, 2]]]
+
     def test_call_image_only_returns_tensor_and_none(self) -> None:
         """Normalize(image, None) returns (tensor, None) without raising."""
         normalize = Normalize()

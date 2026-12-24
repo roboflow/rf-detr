@@ -270,5 +270,6 @@ def _drop_unread_initializers(graph: Any, names: Iterable[str]) -> None:
     """
     read = {name for nested in _iter_graphs(graph) for node in nested.node for name in node.input}
     read |= {value.name for value in (*graph.input, *graph.output)}
-    for initializer in [init for init in graph.initializer if init.name in set(names) - read]:
+    unread = set(names) - read
+    for initializer in [init for init in graph.initializer if init.name in unread]:
         graph.initializer.remove(initializer)

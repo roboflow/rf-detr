@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import contextlib
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from functools import wraps
+from itertools import chain
 from typing import Any, Concatenate, Literal, ParamSpec, TypeVar, cast
 from weakref import WeakKeyDictionary
 
@@ -367,13 +368,15 @@ def _move_model_context_to_device(model_ctx: Any) -> None:
             # ``_build_model_context`` keeps CUDA uninitialised during ``RFDETR.__init__`` (see above).
             target = torch.device(target.type, torch.cuda.current_device())
             model_ctx.device = target
-        # Every parameter is checked, not just the first: ``nn.Module.to()`` has no rollback, so a move that raises
-        # part-way (a CUDA OOM on a large variant, say) leaves the parameters it already rewrote on ``target`` and the
-        # rest behind. Reading only the first one would report that module as moved and run inference across two
-        # devices. Re-running the move instead is safe — a per-parameter ``.to()`` onto the device it already sits on
-        # is a no-op — and the reads are cheap next to the millisecond-scale call they guard. Also how a module moved
-        # back to CPU by ``export()`` / ``evaluate()`` is detected: the real devices are re-read on every call.
-        if all(param.device == target for param in inner.parameters()):
+        # Every parameter and buffer is checked, not just the first: ``nn.Module.to()`` has no rollback, so a move that
+        # raises part-way (a CUDA OOM on a large variant, say) leaves the tensors it already rewrote on ``target`` and
+        # the rest behind — buffers possibly alone, as each module moves its parameters first. Reading less would report
+        # that module as moved and run inference across two devices. Re-running the move instead is safe — a per-tensor
+        # ``.to()`` onto the device it already sits on is a no-op — and the reads are cheap next to the
+        # millisecond-scale call they guard. Also how a module moved back to CPU by ``export()`` / ``evaluate()`` is
+        # detected: the real devices are re-read on every call. A stand-in without ``buffers()`` has none to check.
+        buffers: Iterable[torch.Tensor] = getattr(inner, "buffers", tuple)()
+        if all(tensor.device == target for tensor in chain(inner.parameters(), buffers)):
             return
         # Prediction batches run under ``@torch.inference_mode()`` and call ``_prediction_context()``, which carries
         # ``@_ensure_model_on_device``, so the deferred move can run while inference mode is active.  Tensors

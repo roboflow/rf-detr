@@ -944,7 +944,8 @@ def _gradient_image(width: int, height: int) -> Image.Image:
 
 
 #: ``(width, height, boxes)`` of each image of :func:`_write_uint8_dataset`, with COCO ``[x, y, width, height]`` boxes.
-#: Box edges along an 84 px side are multiples of 3, so the square resize to 56 px keeps them on whole pixels.
+#: In the first two images, box edges along the 84 px side are multiples of 3, so the square resize to 56 px keeps
+#: them on whole pixels. The fourth image's edges at x = 40 and x = 70 land between pixels after that resize.
 _UINT8_IMAGES = [
     (84, 56, [[9, 8, 24, 16]]),
     (56, 84, [[4, 39, 20, 30], [30, 6, 16, 21]]),
@@ -1019,12 +1020,14 @@ def _first_batch(datamodule: RFDETRDataModule, loader_name: str) -> tuple[Any, A
     return next(iter(getattr(datamodule, loader_name)()))
 
 
+#: ``(augmentation_backend, aug_config)`` of each CPU transform backend that can emit bytes.
 _TRANSFER_AUG_CONFIGS = [
     pytest.param("torchvision", {}, id="torchvision"),
     # A certain flip keeps the Albumentations pixels deterministic between the two pipelines.
     pytest.param("albumentations", {"HorizontalFlip": {"p": 1.0}}, marks=_requires_albumentations, id="albumentations"),
 ]
 
+#: Both COCO transform builders: the aspect-preserving one and the square-resize one.
 _TRANSFORM_BUILDERS = [
     pytest.param(make_coco_transforms, id="aspect-ratio"),
     pytest.param(make_coco_transforms_square_div_64, id="square"),
@@ -1045,7 +1048,7 @@ class TestUint8Transfer:
     )
     def test_train_loader_from_config_emits_bytes(
         self,
-        mocker,
+        mocker: MockerFixture,
         tmp_path: Path,
         batch_size: int,
         custom_batches: list[list[int]] | None,
@@ -1067,7 +1070,7 @@ class TestUint8Transfer:
     @pytest.mark.parametrize("square, padded", [(False, True), (True, False)])
     @pytest.mark.parametrize("backend, aug_config", _TRANSFER_AUG_CONFIGS)
     def test_train_batch_matches_float_pipeline_after_transfer(
-        self, mocker, tmp_path: Path, backend: str, aug_config: dict, square: bool, padded: bool
+        self, mocker: MockerFixture, tmp_path: Path, backend: str, aug_config: dict, square: bool, padded: bool
     ) -> None:
         """Pixels, padding, boxes, instance masks and an empty target equal those of the float pipeline."""
         _write_uint8_dataset(tmp_path / "dataset")
@@ -1120,7 +1123,9 @@ class TestUint8Transfer:
         assert [len(target["masks"]) for target in targets] == [1, 2, 0]
 
     @_requires_kornia
-    def test_byte_batch_matches_float_batch_after_kornia_augmentation(self, mocker, tmp_path: Path) -> None:
+    def test_byte_batch_matches_float_batch_after_kornia_augmentation(
+        self, mocker: MockerFixture, tmp_path: Path
+    ) -> None:
         """A real Kornia flip and normalization give the same training batch from bytes as from floats."""
         _write_uint8_dataset(tmp_path / "dataset")
         # Kornia runs on CPU tensors; only the DataModule's and the dataset builder's CUDA probes need to pass.
