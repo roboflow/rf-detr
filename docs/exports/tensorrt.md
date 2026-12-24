@@ -65,50 +65,15 @@ Those ranges decide the engine's accuracy, so use images from the deployment dom
 
 ### Results
 
-The numbers come from [Section 8.1 of the CUDA cookbook](../../cookbooks/export-cuda/#81-benchmark-for-the-docs-tables), run on two GPUs with TensorRT 11.4.0.106: an NVIDIA RTX 5070 and an NVIDIA T4 (Colab). The three tabs of each GPU hold every model.
+The numbers come from [Section 8.1 of the CUDA cookbook](../../cookbooks/export-cuda/#81-benchmark-for-the-docs-tables), run on a NVIDIA T4 (Colab) with TensorRT 11.4.0.106. The three tabs hold every model.
 
 <!-- COPIES: these tables come from Section 8.1 of docs/cookbooks/export-cuda.ipynb. Any range quoted from it elsewhere (INT8 summary text) must match it. Update them together. -->
 
 - **AP** is scored at batch 1 on all 5000 `val2017` images, decoded the way `predict()` decodes. Detection uses box AP, segmentation mask AP, Keypoint Preview keypoint AP. Δ is INT8 minus FP16 in AP points.
 - **Latency** is GPU time per image at batch 1 with a CUDA graph (CUDA events, median of 15 rounds of 200 executions, FP16 and INT8 interleaved). It is engine-only time, not the end-to-end time of the [latency section](#latency-across-nvidia-gpus) below. Speedup is FP16 ÷ INT8.
-- **Not the Benchmarks page:** the T4 FP16 figures below (Nano 3.19 ms, Medium 6.71, Large 10.56) are 1.4× to 1.6× the model-only T4 figures of the [Benchmarks page](../learn/benchmarks.md) (2.3, 4.4, 6.8 ms). That page uses TensorRT 10.4 and a 200 ms pause between forward passes; these runs use TensorRT 11.4 and back-to-back executions on a Colab T4. Which of the two differences causes the gap was not isolated, so compare within a page.
-- **API:** these tables do **not** go through `RFDETRInference`. Latency calls the raw TensorRT engine (`execute_async_v3`, replayed as a CUDA graph) from Section 8.1 of the cookbook, so it excludes preprocessing, postprocessing and `RFDETRInference` overhead. Treat the speedup ratios and AP deltas as the finding, and the absolute milliseconds as engine-only figures for each machine. See [Latency Across NVIDIA GPUs](#latency-across-nvidia-gpus) for end-to-end FP16 and INT8 measurements with `RFDETRInference`.
+- **Not the Benchmarks page:** the T4 FP16 figures here (Nano 3.19 ms, Medium 6.71, Large 10.56) are 1.4× to 1.6× the model-only T4 figures of the [Benchmarks page](../learn/benchmarks.md) (2.3, 4.4, 6.8 ms). That page uses TensorRT 10.4 and a 200 ms pause between forward passes; these runs use TensorRT 11.4 and back-to-back executions on a Colab T4. Which of the two differences causes the gap was not isolated, so compare within a page.
+- **API:** these tables do **not** go through `RFDETRInference`. Latency calls the raw TensorRT engine (`execute_async_v3`, replayed as a CUDA graph) from Section 8.1 of the cookbook, so it excludes preprocessing, postprocessing and `RFDETRInference` overhead. Treat the speedup ratios and AP deltas as the finding, and the absolute milliseconds as engine-only figures for that machine. See [Latency Across NVIDIA GPUs](#latency-across-nvidia-gpus) for end-to-end FP16 and INT8 measurements with `RFDETRInference`.
 - **Size** is the engine file at batch 1. INT8 engines are calibrated on the first 128 `train2017` images by file name.
-- **Older end-to-end rows:** the rows [below](#latency-across-nvidia-gpus) predate the [graph rewrite](#placement-rules) of the INT8 export and running the engine on the caller's CUDA stream.
-
-#### NVIDIA RTX 5070
-
-=== "Detection"
-
-    | Model  | Box AP, FP16 | Box AP, INT8 | Δ AP  | FP16 [ms] | INT8 [ms] | Speedup | Size [MB], FP16 → INT8 |
-    | ------ | ------------ | ------------ | ----- | --------- | --------- | ------- | ---------------------- |
-    | Nano   | 48.03        | 47.53        | −0.49 | 0.883     | 0.597     | 1.48×   | 62 → 38                |
-    | Small  | 52.84        | 52.28        | −0.56 | 1.377     | 0.951     | 1.45×   | 66 → 41                |
-    | Medium | 54.65        | 53.98        | −0.67 | 1.580     | 1.150     | 1.37×   | 71 → 44                |
-    | Large  | 56.54        | 56.27        | −0.27 | 2.003     | 1.634     | 1.23×   | 68 → 49                |
-
-=== "Segmentation"
-
-    | Model  | Mask AP, FP16 | Mask AP, INT8 | Δ AP  | FP16 [ms] | INT8 [ms] | Speedup | Size [MB], FP16 → INT8 |
-    | ------ | ------------- | ------------- | ----- | --------- | --------- | ------- | ---------------------- |
-    | Nano   | 40.08         | 39.76         | −0.32 | 1.228     | 1.094     | 1.12×   | 69 → 51                |
-    | Small  | 42.94         | 42.28         | −0.66 | 1.576     | 1.214     | 1.30×   | 69 → 46                |
-    | Medium | 44.94         | 44.17         | −0.78 | 1.917     | 1.521     | 1.26×   | 72 → 49                |
-    | Large  | 46.44         | 46.20         | −0.24 | 2.367     | 2.016     | 1.17×   | 73 → 55                |
-
-=== "Keypoints"
-
-    | Model   | Keypoint AP, FP16 | Keypoint AP, INT8 | Δ AP  | FP16 [ms] | INT8 [ms] | Speedup | Size [MB], FP16 → INT8 |
-    | ------- | ----------------- | ----------------- | ----- | --------- | --------- | ------- | ---------------------- |
-    | Preview | 71.78             | 71.38             | −0.40 | 3.199     | 2.536     | 1.26×   | 81 → 62                |
-
-NVIDIA GeForce RTX 5070, TensorRT 11.4.0.106, 5000 scored images, calibration train2017 (128 images), 15 rounds of 200 executions, rfdetr 1.13.2 (development source with this export), torch 2.14.0+cu130, 2026-12-22 UTC.
-
-- INT8 is faster than FP16 for every model (1.12× to 1.48×), loses at most 0.78 AP points, and the engine is 0.62× to 0.77× the FP16 size.
-- The gain is largest for detection Nano, Small and Medium (1.37× to 1.48×), where the patch embedding and the backbone attention both run in INT8.
-- A plain call (no CUDA graph) gives speedups within 0.02× of these.
-
-#### NVIDIA T4
 
 === "Detection"
 
@@ -136,8 +101,12 @@ NVIDIA GeForce RTX 5070, TensorRT 11.4.0.106, 5000 scored images, calibration tr
 
 Tesla T4, TensorRT 11.4.0.106, 5000 scored images, calibration train2017 (128 images), 15 rounds of 200 executions, rfdetr 1.14.0 (development source with this export), torch 2.14.1+cu130, 2026-12-23 UTC.
 
-- INT8 is faster than FP16 for every model (1.12× to 1.33×), loses at most 0.71 AP points, and the engine is 0.62× to 0.74× the FP16 size.
-- The gain is largest for the detection models (1.24× to 1.33×) and Keypoint Preview (1.23×). Segmentation gains 1.12× to 1.17×.
+What the table supports:
+
+- INT8 is faster than FP16 for every model (1.12× to 1.33× at batch 1), loses at most 0.71 AP points, and the engine is 0.62× to 0.74× the FP16 size.
+- The gain is largest for the detection models (1.24× to 1.33×). Segmentation gains 1.12× to 1.17×; the cause of the weaker segmentation gain was not measured.
+- With an older INT8 export, batches 4 and 8 gave similar speedups (up to 1.41×), and a plain call (no CUDA graph) was within 0.05× of the graph figure. The cookbook prints all of them.
+- In that older run the FP16 engine grew with the batch on the T4 (Detection Large: 70 MB at batch 1, 111 MB at batch 8) while the INT8 engine stayed within a few MB. Engine size also depends on the GPU and TensorRT version, so use these as ratios.
 
 ### Placement rules
 
@@ -157,7 +126,7 @@ The INT8 placement follows what was measured, not "quantize every matrix multipl
 - Detection, segmentation and keypoint models. `RFDETRSegXLarge`, `RFDETRSeg2XLarge` and the `rfdetr_plus` detection models are accepted but were not measured. `backbone_only=True` is refused with `ValueError`.
 - A static batch (`dynamic_batch=True` is refused), `fp16=True`, and TensorRT 10 or newer. The batch is fixed when you build the engine.
 - All tables above were measured on TensorRT 11.4. The detection placement without the patch-embedding matrix multiply, smoothing, bias correction and graph rewrite was also checked on 10.16 and 11.3; the segmentation and keypoint models only on 11.4, and other releases from 10 on are accepted but untested. The `rfdetr[tensorrt]` extra installs only releases below 11.5 (`tensorrt>=8.6.1,<11.5`), so an environment that pins TensorRT 11.5 or newer cannot install it.
-- Only a NVIDIA T4 (sm_75) and an RTX 5070 (sm_120) were measured for engine-only speed (the end-to-end INT8 rows of [Latency Across NVIDIA GPUs](#latency-across-nvidia-gpus) also cover the L4, A100 and RTX PRO 6000), and only without `trt_hardware_compatibility`, `trt_version_compatible` or a shared `trt_timing_cache`. Those settings are accepted with `quantization="int8"`, but a portable engine may not get the fused INT8 attention kernel the speedup relies on.
+- Only a NVIDIA T4 (sm_75) was measured for engine-only speed (the end-to-end INT8 rows of [Latency Across NVIDIA GPUs](#latency-across-nvidia-gpus) also cover the L4, A100 and RTX PRO 6000), and only without `trt_hardware_compatibility`, `trt_version_compatible` or a shared `trt_timing_cache`. Those settings are accepted with `quantization="int8"`, but a portable engine may not get the fused INT8 attention kernel the speedup relies on.
 - The fused INT8 attention kernel is listed by NVIDIA for sm_75 to sm_90, sm_120 and sm_121. On other GPUs (for example sm_100, B200) attention would run unfused, so measure before deploying.
 
 !!! note "Who consumes the `.trt` engine?"
@@ -230,7 +199,7 @@ What the tables support:
 - **At batch 8 a `.trt` engine is the fastest route on 15 of 16 cells:** INT8 on 12, FP16 on 3 (A100 Nano, Small and Medium). The managed engine leads only T4 Large, 99 against 98 img/s.
 - **At batch 1 the routes are close and no route wins everywhere.** The fastest is the INT8 `.trt` engine on 9 of 16 cells, the CUDA graph on 4 (L4 Nano, A100 Nano, Medium and Large), the managed engine on 2 (T4 Small and Large) and the FP16 `.trt` engine on 1 (A100 Small). The CUDA graph is 1.2× to 1.3× slower than the FP16 `.trt` engine on T4 Small to Large.
 - **Batch 1 does not scale with GPU size.** The RTX PRO 6000 is 2.2× to 2.5× faster than the L4 for the FP16 `.trt` engine (Nano: 1.47 against 3.25 ms), yet the A100 is slower than the L4 for Nano (3.16 against 2.78 ms, both CUDA graph). The likely cause is the host share of the call, which was not measured.
-- **Static INT8 gains little end to end.** At **batch 1** the INT8 engine is within 11% of the FP16 one, and slower on A100 Nano and Small (3.40 against 3.29 ms, 3.69 against 3.44 ms) and on T4 Large (11.45 against 10.86 ms). On the T4, Nano to Medium gain 1.02× to 1.05×: host preprocessing and postprocessing are the same for both engines, and these rows use the older INT8 export, whose engine gained less than the one [above](#results). At **batch 8** the host share is smaller and INT8 improves throughput in 12 of 16 cases. It trails FP16 on T4 Large (80 vs 98 img/s) and on A100 Nano (924 vs 967 img/s), Small (760 vs 783 img/s) and Medium (674 vs 676 img/s). Large keeps its attention in FP16 (see [Placement rules](#placement-rules)) but still runs its patch embedding and MLPs in INT8: 4.72 against 5.14 ms on the L4 and 1.92 against 2.08 ms on the RTX PRO 6000.
+- **Static INT8 gains little end to end.** At **batch 1** the INT8 engine is within 11% of the FP16 one, and slower on A100 Nano and Small (3.40 against 3.29 ms, 3.69 against 3.44 ms) and on T4 Large (11.45 against 10.86 ms). The T4 engine-only gains above are 1.24× to 1.33× for Nano to Medium, against 1.02× to 1.05× end to end on the same GPU, because host preprocessing and postprocessing are the same for both engines and these rows use an older INT8 export. At **batch 8** the host share is smaller and INT8 improves throughput in 12 of 16 cases. It trails FP16 on T4 Large (80 vs 98 img/s) and on A100 Nano (924 vs 967 img/s), Small (760 vs 783 img/s) and Medium (674 vs 676 img/s). Large keeps its attention in FP16 (see [Placement rules](#placement-rules)) but still runs its patch embedding and MLPs in INT8: 4.72 against 5.14 ms on the L4 and 1.92 against 2.08 ms on the RTX PRO 6000.
 - **FP32 is not a serving option.** The FP32 `.trt` engine is 1.7× to 5.2× slower than FP16 at **batch 1** and 2.1× to 5.4× at **batch 8** across all four GPUs and sizes. Use it only as a numerical reference.
 - **Pass an array, not a PIL image.** `predict()` first copies a PIL image into a NumPy array, so pass `np.array(image)` or a file path when latency matters. Most of the time above the engine itself is host preprocessing and postprocessing.
 
