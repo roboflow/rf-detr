@@ -460,6 +460,28 @@ class TestEvalStepOutputs:
         assert "results" in run.result and "targets" in run.result
 
 
+def _padded_seg_batch() -> tuple[tuple[NestedTensor, tuple[dict[str, Tensor], ...]], dict[str, Tensor]]:
+    """Return an 8x8 and an 8x16 image collated on one canvas, and raw segmentation outputs for them.
+
+    Mask-head columns 2 and 3 cover the right half of the narrow image; on the whole canvas they sit left of it.
+
+    Examples:
+        >>> (samples, _), outputs = _padded_seg_batch()
+        >>> samples.tensors.shape, outputs["pred_masks"].shape
+        (torch.Size([2, 3, 8, 16]), torch.Size([2, 1, 4, 8]))
+    """
+    narrow_target, wide_target = {"orig_size": torch.tensor([8, 8])}, {"orig_size": torch.tensor([8, 16])}
+    batch = make_collate_fn()([(torch.zeros(3, 8, 8), narrow_target), (torch.zeros(3, 8, 16), wide_target)])
+    logits = torch.full((2, 1, 4, 8), -10.0)
+    logits[0, :, :, 2:4] = 10.0
+    outputs = {
+        "pred_logits": torch.zeros(2, 1, 1),
+        "pred_boxes": torch.full((2, 1, 4), 0.5),
+        "pred_masks": logits,
+    }
+    return batch, outputs
+
+
 class TestPredictStep:
     """Tests for predict_step().
 
@@ -515,22 +537,48 @@ class TestPredictStep:
         """The narrower image of a padded batch gets its mask from its own part of the canvas, not the whole canvas."""
         module, fake_model, _, _ = build_module()
         module.postprocess = PostProcess(num_select=1, upsample_masks_to_image_size=upsample)
-        narrow_target, wide_target = {"orig_size": torch.tensor([8, 8])}, {"orig_size": torch.tensor([8, 16])}
-        batch = make_collate_fn()([(torch.zeros(3, 8, 8), narrow_target), (torch.zeros(3, 8, 16), wide_target)])
-        logits = torch.full((2, 1, 4, 8), -10.0)
-        # Mask-head columns 2 and 3 cover the right half of the narrow image; on the whole canvas they sit left of it.
-        logits[0, :, :, 2:4] = 10.0
-        fake_model.return_value = {
-            "pred_logits": torch.zeros(2, 1, 1),
-            "pred_boxes": torch.full((2, 1, 4), 0.5),
-            "pred_masks": logits,
-        }
+        batch, fake_model.return_value = _padded_seg_batch()
 
         results = module.predict_step(batch, batch_idx=0)
 
         expected = torch.zeros(1, 1, mask_size, mask_size, dtype=torch.bool)
         expected[..., mask_size // 2 :] = True
         torch.testing.assert_close(results[0]["masks"], expected)
+
+    def test_forward_hook_changes_the_masks_of_a_padded_batch(self, build_module):
+        """A forward hook on the postprocessor sees the cropped masks of a padded batch and can replace them."""
+        module, fake_model, _, _ = build_module()
+        module.postprocess = PostProcess(num_select=1)
+        module.postprocess.register_forward_hook(
+            lambda _module, _inputs, results: [{**row, "masks": ~row["masks"]} for row in results]
+        )
+        batch, fake_model.return_value = _padded_seg_batch()
+
+        results = module.predict_step(batch, batch_idx=0)
+
+        # The mask covers the right half of the narrow image, so the inverted one covers its left half.
+        expected = torch.zeros(1, 1, 8, 8, dtype=torch.bool)
+        expected[..., :4] = True
+        torch.testing.assert_close(results[0]["masks"], expected)
+
+    def test_padded_batch_with_masks_and_keypoints_is_rejected(self, build_module):
+        """Outputs holding both masks and keypoints raise for a padded batch instead of losing the keypoints."""
+        module, fake_model, _, _ = build_module()
+        module.postprocess = PostProcess(num_select=1)
+        batch, raw = _padded_seg_batch()
+        fake_model.return_value = {**raw, "pred_keypoints": torch.zeros(2, 1, 1, 3)}
+
+        with pytest.raises(ValueError, match="masks and keypoints cannot be used together"):
+            module.predict_step(batch, batch_idx=0)
+
+    def test_padded_batch_with_a_target_missing_is_rejected(self, build_module):
+        """A padded batch with fewer original sizes than images fails the postprocessor's own size check."""
+        module, fake_model, _, _ = build_module()
+        module.postprocess = PostProcess(num_select=1)
+        (samples, targets), fake_model.return_value = _padded_seg_batch()
+
+        with pytest.raises(AssertionError):
+            module.predict_step((samples, targets[:1]), batch_idx=0)
 
     def test_masks_of_an_unpadded_batch_are_unchanged(self, build_module):
         """Images of one size leave no padding, so the step returns exactly what the postprocessor call returns."""

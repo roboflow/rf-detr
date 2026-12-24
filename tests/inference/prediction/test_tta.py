@@ -54,7 +54,7 @@ def _detections(xyxy: list[list[float]], confidence: list[float], class_id: list
     return sv.Detections(
         xyxy=np.array(xyxy, dtype=np.float32),
         confidence=np.array(confidence, dtype=np.float32),
-        class_id=np.array(class_id),
+        class_id=np.array(class_id, dtype=np.int64),
     )
 
 

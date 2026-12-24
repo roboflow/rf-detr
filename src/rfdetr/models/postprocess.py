@@ -57,7 +57,12 @@ class PostProcess(nn.Module):
 
     @torch.no_grad()
     def forward(
-        self, outputs: dict[str, torch.Tensor], target_sizes: torch.Tensor, score_threshold: float | None = None
+        self,
+        outputs: dict[str, torch.Tensor],
+        target_sizes: torch.Tensor,
+        score_threshold: float | None = None,
+        *,
+        mask_geometry: _EvalMaskGeometry | None = None,
     ) -> list[dict[str, torch.Tensor]]:
         """Convert raw model tensors into per-image detection dictionaries.
 
@@ -73,6 +78,7 @@ class PostProcess(nn.Module):
                 on it for CPU outputs, where it sorts only the scores above the threshold instead of every
                 query/class pair; on an accelerator the full sort is cheap and every selected row is kept. ``None``
                 (the default) keeps every selected detection, which is what evaluation relies on.
+            mask_geometry: Content extents for segmentation evaluation of a spatially padded batch. Only masks use it.
 
         Returns:
             One dictionary per image. Every dictionary contains ``scores``, ``labels``, and ``boxes`` in absolute
@@ -108,6 +114,7 @@ class PostProcess(nn.Module):
                 target_sizes,
                 self.upsample_masks_to_image_size,
                 score_threshold=score_threshold,
+                mask_geometry=mask_geometry,
             )
         if out_keypoints is not None:
             return self._postprocess_keypoints(out_keypoints, scores, labels, boxes, topk_boxes, target_sizes)
@@ -714,10 +721,9 @@ def _postprocess_eval_batch(
     On padded segmentation batches, the head's mask grid spans the full canvas. Crop to the grid cells whose centers
     fall inside each image before thresholding or upsampling. Boxes keep their original-size scaling.
 
-    That crop calls the postprocessor's query selection and mask decoding directly, so forward hooks and pre-hooks
-    registered on an exact :class:`PostProcess` do not run for a padded segmentation batch; they run for every other
-    batch. A :class:`PostProcess` subclass is always called through ``__call__``, without the crop, so its own
-    ``forward`` and hooks are kept.
+    Every postprocessor is called through ``__call__``, so its validation and forward hooks run for each batch. Only an
+    exact :class:`PostProcess` gets the crop: a subclass or a custom callable is called without it, because its own
+    ``forward`` need not accept ``mask_geometry``.
     """
     masks = outputs.get("pred_masks")
     if (
@@ -739,12 +745,7 @@ def _postprocess_eval_batch(
     if all(size == (canvas_height, canvas_width) for size in sizes):
         return postprocess(outputs, orig_sizes), None
 
-    upsample = postprocess.upsample_masks_to_image_size
     mask_height, mask_width = masks.shape[-2:]
-    native_grid = None if upsample else (mask_height, mask_width)
+    native_grid = None if postprocess.upsample_masks_to_image_size else (mask_height, mask_width)
     geometry = _EvalMaskGeometry((canvas_height, canvas_width), sizes, native_grid)
-    scores, labels, boxes, queries = postprocess.select_queries(outputs, orig_sizes)
-    results = postprocess._postprocess_masks(
-        masks, scores, labels, boxes, queries, orig_sizes, upsample, mask_geometry=geometry
-    )
-    return results, geometry
+    return postprocess(outputs, orig_sizes, mask_geometry=geometry), geometry

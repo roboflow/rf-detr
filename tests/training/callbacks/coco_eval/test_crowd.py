@@ -630,8 +630,9 @@ def test_crowd_row_matches_its_non_crowd_twin_in_a_padded_batch(tmp_path: Path) 
 def test_crowd_row_matches_its_non_crowd_twin_on_the_mask_head_grid_of_a_padded_batch(tmp_path: Path) -> None:
     """Masks scored at mask-head resolution keep a crowd region where its twin and its annotation put it.
 
-    The canvas is twice as tall as the image, so only the upper half of the mask-head grid covers it. The region lies
-    off centre in both directions, so a mirrored or shifted crowd mask cannot match.
+    The canvas is about twice as tall as the image, so only the upper half of the mask-head grid covers it. The image is
+    385 pixels tall, which the four-pixel grid does not divide, so resizing the crowd mask straight onto the kept rows
+    lands one row off. The region lies off centre in both directions, so a mirrored or shifted crowd mask cannot match.
     """
     from pycocotools import mask as pycocotools_mask
 
@@ -643,11 +644,11 @@ def test_crowd_row_matches_its_non_crowd_twin_on_the_mask_head_grid_of_a_padded_
         _annotation(1, 1, [128, 16, 96, 48], segmentation=rle),
         _annotation(2, 1, [128, 16, 96, 48], iscrowd=1, segmentation=rle),
     ]
-    transforms = make_coco_transforms_square_div_64("val", 384)
+    transforms = make_coco_transforms_square_div_64("val", (385, 384))
     dataset = _coco_dataset(tmp_path, annotations, transforms=transforms, include_masks=True)
     image, target = dataset[0]
     content_height, content_width = image.shape[-2:]
-    canvas_size = (content_height * 2, content_width)
+    canvas_size = (768, content_width)
     head_size = (canvas_size[0] // 4, canvas_size[1] // 4)
     taller = (torch.zeros(3, *canvas_size), {"masks": torch.zeros(0, *canvas_size)})
     _, collated = make_collate_fn()([(image, target), taller])
@@ -663,9 +664,10 @@ def test_crowd_row_matches_its_non_crowd_twin_on_the_mask_head_grid_of_a_padded_
         mask_geometry=_EvalMaskGeometry(canvas_size, [(content_height, content_width)], head_size),
     )
 
-    # The 128x256 annotation mask on the 96x96 grid: rows 16 to 64 and columns 128 to 224, scaled by 3/4 and 3/8.
+    # Grid row i reads image row 4 * i, which is annotation row 512 * i // 385. Annotation rows 16 to 64 are then grid
+    # rows 13 to 49, where a direct resize gives 12 to 48. Annotation columns 128 to 224 are scaled by 3/8.
     expected = torch.zeros(96, 96, dtype=torch.bool)
-    expected[12:48, 48:84] = True
+    expected[13:49, 48:84] = True
     assert scored[0]["iscrowd"].tolist() == [0, 1]
     torch.testing.assert_close(scored[0]["masks"], expected.expand(2, -1, -1))
 
