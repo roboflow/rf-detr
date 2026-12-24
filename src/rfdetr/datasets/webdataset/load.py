@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import random
 from collections.abc import Callable, Iterator
+from copy import copy
 from functools import partial
 from itertools import accumulate
 from math import gcd
@@ -228,9 +229,15 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
         self._worker_samples: tuple[int, ...] | None = None
         # Set by build_webdataset_loader: True once a training loader reads this dataset, False for evaluation.
         self._loader_fixed_epoch: bool | None = None
-        self._epoch_counter = -1
+        # The dataset a loader's copy was made from, or None on that dataset itself; see _source.
+        self._copied_from: WebDatasetDetection | None = None
         self._rank: int | None = None
         self._world_size: int | None = None
+        # Epochs iterated in this process, by (rank, world_size), so ranks sharing a dataset do not count for each other
+        # and a rank-zero preview with world size one leaves the distributed plan at its first epoch.
+        self._epochs_started: dict[tuple[int | None, int | None], int] = {}
+        # Loader generators by (rank, world_size). Starting an epoch draws the workers' seed from one in this process.
+        self._loader_generators: dict[tuple[int, int], torch.Generator] = {}
 
     @property
     def total_samples(self) -> int:
@@ -280,12 +287,37 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
             rank: This process's rank.
             world_size: Total ranks sharing the split.
         """
-        # A rank-zero grid can iterate the dataset before the trainer attaches, with world size one.
-        # Start the distributed plan from the same seed on every rank, including with zero workers.
-        if self._world_size != world_size:
-            self._epoch_counter = -1
         self._rank = rank
         self._world_size = world_size
+
+    def __getstate__(self) -> dict[str, Any]:
+        """Return the state of a copy() or pickle, which continues the epochs read so far on a count of its own.
+
+        Neither the link to the dataset a loader was built on nor the loader generators go along, so reading the copy
+        advances no other dataset.
+        """
+        return {
+            **self.__dict__,
+            "_copied_from": None,
+            "_epochs_started": self._source._epochs_started,
+            "_loader_generators": {},
+        }
+
+    @property
+    def _source(self) -> WebDatasetDetection:
+        """The dataset that records what every loader copy has read; a dataset that is no loader's copy is its own."""
+        return self if self._copied_from is None else self._copied_from
+
+    def _detach_stream(self) -> WebDatasetDetection:
+        """Return the copy of this dataset one loader streams, with the plan recorded so far.
+
+        A later loader on this dataset records its own quotas, rank and world size here, which must not reach a loader
+        already built. What the copy reads is counted on this dataset, so a rebuilt loader continues the epochs streamed
+        so far, whichever loader streamed them.
+        """
+        stream = copy(self)
+        stream._copied_from = self
+        return stream
 
     def __len__(self) -> int:
         """Return the planned per-epoch sample count for this rank.
@@ -315,15 +347,19 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
         Returns:
             Seed shared by every worker this epoch, and a seed unique to this worker.
         """
-        self._epoch_counter += 1
+        source = self._source
+        plan = (self._rank, self._world_size)
+        epoch = source._epochs_started.get(plan, 0)
+        # Replaced rather than updated in place: a copy() of the dataset, such as the one grids read, counts on its own.
+        source._epochs_started = {**source._epochs_started, plan: epoch + 1}
         worker_info = torch.utils.data.get_worker_info()
         if worker_info is None:
-            shared = (self._seed + self._epoch_counter) % (2**31)
+            shared = (self._seed + epoch) % (2**31)
             return shared, shared
         # WorkerInfo retains the loader seed even after the rank-specific augmentation initializer runs.
         base_seed = (worker_info.seed - worker_info.id) % (2**31)
-        shared = (base_seed + self._epoch_counter) % (2**31)
-        return shared, (torch.initial_seed() + self._epoch_counter) % (2**31)
+        shared = (base_seed + epoch) % (2**31)
+        return shared, (torch.initial_seed() + epoch) % (2**31)
 
     def _decode(self, sample: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
         """Turn one raw WebDataset sample into the ``(image, target)`` pair the transform pipeline expects.
@@ -365,10 +401,11 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
             ) from exc
         metadata = json.loads(sample["json"])
         annotations = metadata["annotations"]
-        if not self._warned_stored_frame_labels:
+        source = self._source
+        if not source._warned_stored_frame_labels:
             # Checked at full resolution, where the boxes were drawn: a draft rounds each axis up on its own, which can
             # push a box on the stored edge past what the turned frame allows once it is scaled.
-            self._warned_stored_frame_labels = _warn_if_labels_follow_stored_pixels(
+            source._warned_stored_frame_labels = _warn_if_labels_follow_stored_pixels(
                 sample[extension],
                 annotations,
                 (round(image.width / x_scale), round(image.height / y_scale)),
@@ -592,7 +629,12 @@ def build_webdataset_loader(
         grad_accum_steps: Micro-batches accumulated per optimizer step. Only used for fixed training epochs.
 
     Returns:
-        A ``DataLoader`` over *dataset*.
+        A ``DataLoader`` over its own copy of *dataset*, so building another loader on *dataset* leaves this one's
+        length, rank and samples unchanged. *dataset* itself records the plan of the latest loader. Building on the
+        ``dataset`` of a loader returned here is building on *dataset*. A loader rebuilt for the same rank and world
+        size continues the shuffled epochs already streamed, so every rank must stream the same number of them. With
+        *persistent_workers* the ranks must also rebuild after the same epoch: those workers count epochs themselves,
+        so a loader rebuilt on one rank alone cannot continue from them.
 
     Raises:
         ValueError: If ``rank`` is outside ``[0, world_size)``, *dataset* already backs a loader of the other mode
@@ -600,13 +642,15 @@ def build_webdataset_loader(
             a rank empty, or an index without sample counts cannot supply the requested whole-shard assignment.
     """
     _require_webdataset()
+    # A loader's own copy holds a live plan, so plan on the dataset it was made from.
+    dataset = dataset._source
     ranks = _distributed_world_size() if world_size is None else world_size
     resolved_rank = _distributed_rank() if rank is None else rank
     if not 0 <= resolved_rank < ranks:
         raise ValueError(f"rank={resolved_rank} is outside world_size={ranks}.")
     if dataset._loader_fixed_epoch is not None and dataset._loader_fixed_epoch != fixed_epoch:
-        # Both loaders read the epoch plan from the dataset: an evaluation loader would unplan the training one,
-        # and a training loader would cut the evaluation stream to whole batches.
+        # The dataset records one epoch plan: an evaluation loader would unplan it, and a training loader would give
+        # an evaluation dataset a fixed length.
         modes = ("evaluation", "training")
         raise ValueError(
             f"WebDatasetDetection({dataset.index.split!r}) already backs a {modes[dataset._loader_fixed_epoch]} "
@@ -723,14 +767,17 @@ def build_webdataset_loader(
         "worker_init_fn": partial(
             _seed_streaming_worker, rank=resolved_rank, workers=max(1, num_workers), initialize=worker_init_fn
         ),
-        # All ranks draw the same worker base seed even when their global RNG states differ.
-        "generator": torch.Generator().manual_seed(dataset._seed % (2**64)),
+        # All ranks draw the same worker base seed even when their global RNG states differ. Loaders rebuilt for one
+        # rank share the generator, so workers do not start again from the first epoch's seed.
+        "generator": dataset._loader_generators.setdefault(
+            (resolved_rank, ranks), torch.Generator().manual_seed(dataset._seed % (2**64))
+        ),
     }
     if num_workers > 0:
         loader_kwargs["persistent_workers"] = persistent_workers
         if prefetch_factor is not None:
             loader_kwargs["prefetch_factor"] = prefetch_factor
-    loader = DataLoader(dataset, **loader_kwargs)
+    loader = DataLoader(dataset._detach_stream(), **loader_kwargs)
     dataset._loader_fixed_epoch = fixed_epoch
     return loader
 

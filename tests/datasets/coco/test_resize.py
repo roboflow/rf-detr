@@ -22,6 +22,8 @@ from rfdetr.datasets._coco_transforms import (
     _build_train_resize_transforms,
 )
 from rfdetr.datasets._torchvision import RandomChoice, RandomResize, RandomSizedCrop
+from rfdetr.datasets.transforms import AlbumentationsWrapper
+from tests._markers import _requires_albumentations
 
 #: Every scale-count / squareness combination the builder distinguishes.
 _SCALE_SQUARE_CASES = [
@@ -315,6 +317,19 @@ class TestNonSquareCropBranch:
 
         assert transformed_image.size == (max_size, max_size)
         assert transformed_target["size"].tolist() == [max_size, max_size]
+
+    @_requires_albumentations
+    @pytest.mark.parametrize("scale, side", [(800, 800), (1333, 1333), (1536, 1333)])
+    def test_albumentations_crop_branch_honors_the_non_square_max_size(self, scale: int, side: int) -> None:
+        """The Albumentations crop output stops at the 1333 px maximum and keeps every scale up to it."""
+        (config,) = _build_train_resize_config([scale], square=False)
+        (crop_branch,) = AlbumentationsWrapper.from_config([config["OneOf"]["transforms"][1]], strict=True)
+        image = Image.new("RGB", (800, 600))
+        target = {"boxes": torch.tensor([[10.0, 10.0, 100.0, 100.0]]), "labels": torch.tensor([1])}
+
+        transformed_image, _ = crop_branch(image, target)
+
+        assert transformed_image.size == (side, side)
 
 
 class TestSquareCropBranchUnchanged:

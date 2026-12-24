@@ -15,12 +15,13 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import os
 import pickle
 import re
 import sys
 import types
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -441,6 +442,65 @@ class TestInt8Host:
         assert not (tmp_path / "calibration.npy.lock").exists()
 
     @pytest.mark.parametrize(
+        "check",
+        [
+            pytest.param(TensorRTExporter.check_environment, id="before the forward pass"),
+            pytest.param(TensorRTExporter._prepare_timing_cache, id="before the build"),
+        ],
+    )
+    @pytest.mark.parametrize("name", ["image.jpg", "second.PNG"])
+    def test_timing_cache_naming_calibration_image_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str, check: Callable[[TensorRTExporter], object]
+    ) -> None:
+        """A cache naming an image of the calibration folder is refused, one past ``max_images`` too, and kept."""
+        monkeypatch.setattr(TensorRTExporter, "_require_int8_host", classmethod(lambda cls: None))
+        images = _calibration_dir(tmp_path)
+        (images / "second.PNG").touch()
+        (images / name).write_bytes(b"pixels")
+        exporter = TensorRTExporter(
+            TensorRTConfig(quantization="int8", calibration_data=images, max_images=1, timing_cache=images / name)
+        )
+
+        with pytest.raises(ValueError, match="is the same file as calibration_data"):
+            check(exporter)
+
+        assert (images / name).read_bytes() == b"pixels"
+        assert sorted(path.name for path in images.iterdir()) == ["image.jpg", "second.PNG"]
+
+    @pytest.mark.parametrize(
+        "check",
+        [
+            pytest.param(TensorRTExporter.check_environment, id="before the forward pass"),
+            pytest.param(TensorRTExporter._prepare_timing_cache, id="before the build"),
+        ],
+    )
+    def test_new_timing_cache_named_like_calibration_image_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, check: Callable[[TensorRTExporter], object]
+    ) -> None:
+        """A cache that does not exist yet is refused where the next calibration would read it as an image."""
+        monkeypatch.setattr(TensorRTExporter, "_require_int8_host", classmethod(lambda cls: None))
+        images = _calibration_dir(tmp_path)
+        exporter = TensorRTExporter(
+            TensorRTConfig(quantization="int8", calibration_data=images, timing_cache=images / "000.JPG")
+        )
+
+        with pytest.raises(ValueError, match="is the same file as calibration_data"):
+            check(exporter)
+
+        assert os.listdir(images) == ["image.jpg"]
+
+    @pytest.mark.parametrize("name", ["engine.cache", "._000.jpg", "nested/000.jpg"])
+    def test_timing_cache_beside_calibration_images_is_accepted(self, tmp_path: Path, name: str) -> None:
+        """A file the calibration reader does not take for an image can hold the cache, inside its folder too."""
+        images = _calibration_dir(tmp_path)
+        cache = images / name
+        exporter = TensorRTExporter(TensorRTConfig(quantization="int8", calibration_data=images, timing_cache=cache))
+
+        prepared = exporter._prepare_timing_cache()
+
+        assert prepared == os.path.realpath(cache)
+
+    @pytest.mark.parametrize(
         ("version", "warned"),
         [
             pytest.param("10.8.0.43", True, id="10.x-before-10.16"),
@@ -850,6 +910,32 @@ class TestPlanInt8:
         with pytest.raises(ValueError) as exc_info:
             quantize.plan_int8(model)
         assert "output projection" in str(exc_info.value)
+
+    @pytest.mark.parametrize("cause", ["second reader", "unnamed projection"])
+    def test_fusable_attention_with_unidentified_output_projection_is_refused(self, cause: str) -> None:
+        """A block that fits INT8 attention is refused when its output projection, which must join it, is unknown."""
+        model = _attention_and_mlp(BACKBONE, sequence=8, head_size=16, second_reader=cause == "second reader")
+        if cause == "unnamed projection":
+            next(node for node in model.graph.node if node.name.endswith("o/MatMul")).name = ""
+        with pytest.raises(ValueError, match="output projection .* could not be identified"):
+            quantize.plan_int8(model)
+
+    @pytest.mark.parametrize("op", ["Shape", "Size"])
+    @pytest.mark.parametrize("tensor", ["p", "c", "c1", "c2"])
+    def test_shape_reader_inside_attention_leaves_plan_unchanged(self, tensor: str, op: str) -> None:
+        """An op that reads only a tensor's shape is no second reader of its data, so the plan stays whole.
+
+        The tensor is the attention probabilities, or the output of the context multiply, of its transpose or of the
+        reshape that merges the heads.
+        """
+        model = _attention_and_mlp(BACKBONE, sequence=8, head_size=16)
+        expected = quantize.plan_int8(model)
+        model.graph.node.append(helper.make_node(op, [tensor], ["attention_shape"], f"{BACKBONE}tap/{op}"))
+
+        plan = quantize.plan_int8(model)
+
+        assert plan == expected
+        assert _names(plan) == [f"{layer}/MatMul" for layer in ("q", "k", "v", "o", "fc1", "fc2")]
 
     def test_fusable_attention_with_a_projection_outside_the_regions_stays_float(self) -> None:
         """A fusable attention with its output projection outside the regions stays float whole."""

@@ -55,7 +55,7 @@ The outputs are the same to float32 rounding, and the median CPU latency is 33�
     model.export(format="executorch", backend="xnnpack")
     ```
 
-This produces `output/rfdetr-seg-medium_xnnpack.pte` — the file is named after the model variant plus the backend (`{variant}_{backend}.pte`, or `{variant}_qnn_{soc}.pte` for the SoC-locked `qnn` backend), not a generic `inference_model_{backend}.pte`. The backend is always encoded because it determines which hardware/runtime can load the file.
+This produces `output/rfdetr-seg-medium_xnnpack.pte` — the file is named after the model variant plus the backend (`{variant}_{backend}.pte`, or `{variant}_qnn_{soc}.pte` for the SoC-locked `qnn` backend), not a generic `inference_model_{backend}.pte`. The backend is encoded because it determines which hardware/runtime can load the file. A custom `output_name` is the exception: it names the file verbatim, without the backend or SoC, so give each backend its own `output_name`, or the later export overwrites the earlier `.pte`.
 
 ## CoreML Backend (Apple Neural Engine, fp16)
 

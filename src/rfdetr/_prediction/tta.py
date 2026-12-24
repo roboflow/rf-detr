@@ -108,8 +108,9 @@ class TTAConfig:
     recipe, the native-scale view plus two zoomed copies (``DEFAULT_ZOOM``), three views. With no explicit zoom
     scales, ``shift > 1`` suppresses the default zooms, so ``TTAConfig(shift=4)`` is four views.
     ``TTAConfig(zoom=())`` with the default shift runs one plain prediction. Every view
-    costs one forward pass over a canvas at least as large as the image, so the cost grows with the number of views
-    (see :func:`view_count`) and, for zoom, with the canvas area.
+    runs the model once on every image, over a canvas at least as large as the image, so the cost grows with the
+    number of views (see :func:`view_count`) and, for zoom, with the canvas area. On CUDA, views with the same
+    canvas size can share a forward pass under a pixel budget; other devices run one view per forward pass.
 
     Attributes:
         shift: Number of sub-patch shifted views, from 1 to the backbone patch size; 1 adds no shift.

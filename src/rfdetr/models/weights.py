@@ -28,7 +28,7 @@ import torch.nn.functional as F  # noqa: N812
 from torch import Tensor
 
 from rfdetr.assets.model_weights import ModelWeights, download_pretrain_weights, validate_pretrain_weights
-from rfdetr.config import ModelConfig
+from rfdetr.config import _SIZE_ADAPTER, ModelConfig
 from rfdetr.models.backbone.backbone import Backbone
 from rfdetr.models.backbone.dinov2 import DinoV2
 from rfdetr.models.lwdetr import LWDETR
@@ -344,11 +344,39 @@ def _recorded_pe_grid(checkpoint: Mapping[str, Any], state: Mapping[str, Any]) -
         if recorded is None:
             continue
         try:
-            height, width = as_pair(recorded)
+            height, width = as_pair(_SIZE_ADAPTER.validate_python(recorded))
         except (TypeError, ValueError):
             continue
         if token_counts == {height * width}:
             return height, width
+    return None
+
+
+def _live_pe_grid(model: torch.nn.Module) -> tuple[int, int] | None:
+    """Return the positional-embedding grid the weights of a built model lie on.
+
+    The windowed DINOv2 embeddings record their grid when they are built and when an export replaces the table. A
+    model's config cannot tell it: the config describes the next model to build and may have changed since.
+
+    Args:
+        model: The built model.
+
+    Returns:
+        The ``(height, width)`` grid, or ``None`` when no module records one, as in the non-windowed encoder, whose
+        grid is always square.
+
+    Examples:
+        >>> model = torch.nn.Sequential(torch.nn.Identity())
+        >>> _live_pe_grid(model) is None
+        True
+        >>> model[0].patch_grid_size = (2, 6)
+        >>> _live_pe_grid(model)
+        (2, 6)
+    """
+    for module in model.modules():
+        grid = getattr(module, "patch_grid_size", None)
+        if grid is not None:
+            return as_pair(grid)
     return None
 
 

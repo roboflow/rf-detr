@@ -609,7 +609,8 @@ class TestTrainDataloader:
 
         def _fake_build_webdataset_loader(dataset, *, collate_fn, **kwargs):
             captured["collate_fn"] = collate_fn
-            return MagicMock()
+            # The fixed-epoch loader is seeded from its generator's seed, so the fake needs a real one.
+            return MagicMock(generator=torch.Generator())
 
         mock_build_webdataset_loader.side_effect = _fake_build_webdataset_loader
 
