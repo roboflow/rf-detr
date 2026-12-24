@@ -1490,7 +1490,9 @@ def _decode_batch(prepared: _PreparedBatch, predictions: dict[str, torch.Tensor]
     # `score_floor` is the single threshold, or the lowest per-class one, the loosest bound: the pre-filter in
     # ``postprocess`` then never drops a row that the per-class filter below keeps.
     # The mask path needs the sizes as numbers, and reading them back from the device would wait for the forward pass.
-    target_sizes = torch.tensor(orig_sizes, device="cpu") if "pred_masks" in predictions else prepared.target_sizes
+    # Only the CUDA one uses them that way; elsewhere a copy to the device behind the forward pass costs time.
+    sizes_on_host = "pred_masks" in predictions and predictions["pred_masks"].is_cuda
+    target_sizes = torch.tensor(orig_sizes, device="cpu") if sizes_on_host else prepared.target_sizes
     results = context.postprocess(predictions, target_sizes=target_sizes, score_threshold=score_floor)
     # On an accelerator the filter below would wait for the device twice per image (MPS copies synchronously, and on
     # CUDA `nonzero` and the copy each sync); detection and keypoint rows are small enough to bring the whole batch to
