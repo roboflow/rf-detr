@@ -19,9 +19,9 @@
 
 ## Getting Started
 - [Install](https://rfdetr.roboflow.com/latest/getting-started/install/): pip install rfdetr
-- [Run Detection](https://rfdetr.roboflow.com/latest/learn/run/detection/): Run RF-DETR detection on images, video, webcam, and streams
-- [Run Segmentation](https://rfdetr.roboflow.com/latest/learn/run/segmentation/): Run RF-DETR Seg instance segmentation on images and video
-- [Run Keypoints](https://rfdetr.roboflow.com/latest/learn/run/keypoints/): Run RF-DETR Keypoint (preview) person keypoint detection on images, video, webcam, and streams
+- [Run Detection](https://rfdetr.roboflow.com/latest/learn/inference/detection/): Run RF-DETR detection on images, video, webcam, and streams
+- [Run Segmentation](https://rfdetr.roboflow.com/latest/learn/inference/segmentation/): Run RF-DETR Seg instance segmentation on images and video
+- [Run Keypoints](https://rfdetr.roboflow.com/latest/learn/inference/keypoints/): Run RF-DETR Keypoint (preview) person keypoint detection on images, video, webcam, and streams
 - [Pretrained Models](https://rfdetr.roboflow.com/latest/learn/pretrained/): choose and run COCO-pretrained detection, segmentation, and keypoint checkpoints
 
 ## Train
