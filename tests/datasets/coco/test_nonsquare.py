@@ -340,6 +340,34 @@ class TestNonSquareTransforms:
         assert len(shapes) > 1
 
     @pytest.mark.parametrize("aug_config", _BACKENDS)
+    @pytest.mark.parametrize(
+        "factory",
+        [
+            pytest.param(make_coco_transforms_square_div_64, id="square"),
+            pytest.param(make_coco_transforms, id="aspect-ratio"),
+        ],
+    )
+    def test_multi_scale_without_random_resize_uses_largest_pair(self, factory: Any, aug_config: Any) -> None:
+        """Per-batch scaling, which resizes the batch later, has every sample built at the largest pair scale."""
+        transforms = _build(
+            factory,
+            "train",
+            (128, 192),
+            multi_scale=True,
+            skip_random_resize=True,
+            patch_size=16,
+            num_windows=2,
+            aug_config=aug_config,
+            scale_jitter=False,
+        )
+
+        # The 240x160 source has the pair's 2:3 aspect, so both builders reach the same output shape.
+        image, _ = transforms(*_grid_sample(240, 160))
+
+        # The pair scales run from (64, 96) to (256, 384).
+        assert tuple(image.shape[-2:]) == (256, 384)
+
+    @pytest.mark.parametrize("aug_config", _BACKENDS)
     @pytest.mark.parametrize("image_set", ["train", "val", "test"])
     def test_aspect_preserving_pipeline_uses_short_side(self, image_set: str, aug_config: Any) -> None:
         """The aspect-preserving pipeline keeps the source aspect, with its short side at ``min(height, width)``."""

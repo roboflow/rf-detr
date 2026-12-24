@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
+
 import pytest
 import torch
 from pytest_mock import MockerFixture
@@ -47,6 +49,21 @@ def test_pack_targets_rejects_nonintegral_labels() -> None:
     _, targets = _random_detection_batch(seed=7, sizes=[1])
     with pytest.raises(TypeError, match="class indices"):
         captured.pack_targets([{**targets[0], "labels": targets[0]["labels"].float()}], capacity=4)
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        pytest.param((3, 1), id="one-coordinate-per-box"),
+        pytest.param((1, 4), id="one-box-for-three-labels"),
+        pytest.param((4,), id="flat-box"),
+    ],
+)
+def test_pack_targets_rejects_broadcastable_boxes(shape: tuple[int, ...]) -> None:
+    """Boxes that are not one row of four coordinates per label raise instead of being repeated to fit."""
+    target = {"boxes": torch.full(shape, 0.5), "labels": torch.tensor([0, 1, 2])}
+    with pytest.raises(ValueError, match="Target 0 has boxes of shape"):
+        captured.pack_targets([target], capacity=4)
 
 
 def test_pack_targets_rejects_insufficient_capacity() -> None:
@@ -177,6 +194,34 @@ class TestCapturedAssignmentOffsets:
         with pytest.raises(ValueError, match="32-bit.*full_step_cuda_graph=False"):
             _check_captured_assignment_offsets(problems, queries, capacity)
 
+    @pytest.mark.parametrize(
+        ("classes", "accepted"),
+        [pytest.param(8192, True, id="last-offset-at-int32-max"), pytest.param(8193, False, id="one-class-more")],
+    )
+    @pytest.mark.parametrize("exit_name", ["final", "auxiliary", "encoder"])
+    def test_class_cost_offsets_fit_int32(self, classes: int, accepted: bool, exit_name: str) -> None:
+        """The non-finite cost scan indexes queries by classes in 32 bits, so a larger class table is refused."""
+        criterion = SetCriterion(
+            num_classes=classes,
+            matcher=HungarianMatcher(),
+            weight_dict={},
+            focal_alpha=0.25,
+            losses=["labels", "boxes", "cardinality"],
+            ia_bce_loss=True,
+        )
+        ordinary = {"pred_logits": torch.empty((64, 4096, 3), device="meta")}
+        checked = {"pred_logits": torch.empty((64, 4096, classes), device="meta")}
+        exits = {"final": checked, "auxiliary": {"aux_outputs": [checked]}, "encoder": {"enc_outputs": checked}}
+        targets = captured.PackedTargets(
+            torch.empty((64, 128, 4), device="meta"),
+            torch.empty((64, 128), dtype=torch.long, device="meta"),
+            torch.empty(64, dtype=torch.long, device="meta"),
+        )
+        expected = nullcontext() if accepted else pytest.raises(ValueError, match="32-bit.*full_step_cuda_graph=False")
+
+        with expected:
+            captured.PackedDetectionLoss(criterion)._check_assignment_offsets({**ordinary, **exits[exit_name]}, targets)
+
     @pytest.mark.gpu
     @_requires_triton
     def test_batched_assignment_refuses_oversized_batch(self, mocker: MockerFixture) -> None:
@@ -208,7 +253,9 @@ def test_nonfinite_replacement_uses_cross_image_extrema(device: str) -> None:
     boxes[1, :, 0] = 10
     boxes[0, 0, 0] = float("nan")
     target_boxes = torch.zeros(2, 2, 4, device=device)
-    target_boxes[0, :, 0] = -20
+    target_boxes[0, 0, 0] = -20
+    # The first image has one real target. Its unused slot lies far enough out to raise the sentinel if it were read.
+    target_boxes[0, 1, 0] = -1000
     counts = torch.tensor([1, 2], device=device)
     labels = torch.zeros(2, 2, dtype=torch.long, device=device)
     focal = torch.zeros(2, 2, 1, device=device)
