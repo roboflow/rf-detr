@@ -713,7 +713,7 @@ class TestConfigureOptimizers:
         assert not module._use_fused_optimizer
 
     def test_total_steps_divided_by_grad_accum_for_keypoint_module(self, mocker, tmp_path):
-        """Keypoint (manual-opt) path must divide estimated_stepping_batches by grad_accum_steps for LR scheduling.
+        """Keypoint (manual-opt) path must divide the batches of an epoch by grad_accum_steps for LR scheduling.
 
         With microbatches=100, grad_accum_steps=4, epochs=1, warmup_epochs=0 the scheduler should span 25 optimizer
         steps (ceil(100/4)).  At step 24 (0-indexed last step) a cosine LR schedule should be nearly at min_factor; if
@@ -735,7 +735,13 @@ class TestConfigureOptimizers:
             model_config=_base_model_config(use_grouppose_keypoints=True, num_keypoints_per_class=[17]),
             train_config=tc,
         )
-        _attach_trainer(module, estimated_stepping_batches=microbatches)
+        _attach_trainer(
+            module,
+            estimated_stepping_batches=microbatches,
+            num_training_batches=microbatches,
+            max_epochs=1,
+            max_steps=-1,
+        )
         real_param = nn.Parameter(torch.randn(4, 4))
         mock_get_param_dict.return_value = [{"params": real_param, "lr": tc.lr}]
 

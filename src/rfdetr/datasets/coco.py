@@ -69,6 +69,8 @@ def is_valid_coco_dataset(dataset_dir: str) -> bool:
 
 # Values a COCO export uses to say "this category has no parent".
 _SUPERCATEGORY_PLACEHOLDERS: frozenset[str | None] = frozenset({"", "none", "null", None})
+_COCO_TRAIN_INSTANCE_ANNOTATIONS = Path("annotations") / "instances_train2017.json"
+_COCO_VAL_INSTANCE_ANNOTATIONS = Path("annotations") / "instances_val2017.json"
 
 
 def annotated_category_ids(coco_data: dict[str, Any]) -> set[int]:
@@ -1136,10 +1138,15 @@ def build_coco(image_set: str, args: Any, resolution: _Resolution) -> CocoDetect
 
     # Detection dataset args may omit keypoint fields; default to the detection annotation path.
     has_keypoints = getattr(args, "use_grouppose_keypoints", False)
-    mode = "person_keypoints" if has_keypoints else "instances"
+    train_annotations = (
+        Path("annotations") / "person_keypoints_train2017.json" if has_keypoints else _COCO_TRAIN_INSTANCE_ANNOTATIONS
+    )
+    val_annotations = (
+        Path("annotations") / "person_keypoints_val2017.json" if has_keypoints else _COCO_VAL_INSTANCE_ANNOTATIONS
+    )
     PATHS = {  # noqa: N806
-        "train": (root / "train2017", root / "annotations" / f"{mode}_train2017.json"),
-        "val": (root / "val2017", root / "annotations" / f"{mode}_val2017.json"),
+        "train": (root / "train2017", root / train_annotations),
+        "val": (root / "val2017", root / val_annotations),
         "test": (root / "test2017", root / "annotations" / "image_info_test-dev2017.json"),
     }
 
