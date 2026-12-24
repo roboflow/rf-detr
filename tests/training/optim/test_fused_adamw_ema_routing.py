@@ -26,7 +26,6 @@ from rfdetr.training import _optimizer_factory as optimizer_factory_module
 from rfdetr.training.full_step_graph import FullStepGraph
 from rfdetr.training.fused_adamw_ema import LIBDEVICE_FUNCTIONS, UNSUPPORTED_ADAMW_OPTIONS, FusedAdamWEMA
 from rfdetr.training.module_model import RFDETRModelModule
-from tests._markers import _requires_bf16_compiled_loss
 from tests.training.helpers import _base_train_config, _build_module
 
 
@@ -297,7 +296,6 @@ class TestFusedAdamWEMARouting:
         module.train_config.optimizer_kwargs = {option: False}
         assert module._use_fused_adamw_ema is True
 
-    @_requires_bf16_compiled_loss
     @pytest.mark.usefixtures("cuda_kernel_runtime")
     def test_multiscale_full_step_fallback_retains_combined_optimizer(
         self, mocker: MockerFixture, tmp_path: Path

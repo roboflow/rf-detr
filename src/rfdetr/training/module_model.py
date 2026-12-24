@@ -358,6 +358,7 @@ class RFDETRModelModule(_OptimStateMixin):
         layout that no longer matches the live parameters.  Recasting same-shaped floating-point tensors here keeps the
         resumed optimizer compatible without discarding the saved momentum state.
         """
+        self._initialize_managed_epoch_length()
         self._configure_cuda_graph_runner()
         if self._reapplied_param_group_settings:
             self._reapply_configured_param_group_settings()
@@ -533,8 +534,6 @@ class RFDETRModelModule(_OptimStateMixin):
             reason = "one CUDA device and one batch per optimizer step are required"
         elif not isinstance(trainer.strategy, SingleDeviceStrategy):
             reason = "only Lightning's single-device strategy supports full-step capture"
-        elif trainer.precision == "bf16-mixed" and torch.__version__ < "2.5":
-            reason = "BF16 matching requires PyTorch 2.5 or later to preserve eager precision casts"
         elif torch.are_deterministic_algorithms_enabled() and torch.__version__ < "2.9":
             # The deterministic CUDA scatter backward copies strides from the CPU and synchronizes before 2.9.
             reason = "deterministic CUDA scatter requires PyTorch 2.9 or later for full-step capture"

@@ -16,7 +16,7 @@ from pytorch_lightning import LightningModule
 from pytorch_lightning.core.optimizer import LightningOptimizer
 from pytorch_lightning.utilities.types import LRSchedulerConfigType, OptimizerLRSchedulerConfig
 from torch import Tensor
-from torch.optim.lr_scheduler import LRScheduler, ReduceLROnPlateau
+from torch.optim.lr_scheduler import LambdaLR, LRScheduler, ReduceLROnPlateau
 
 from rfdetr._config_resolve import (
     _is_managed_optimizer_name,
@@ -95,8 +95,40 @@ def _refuse_narrow_stem_checkpoint(state_dict: dict[str, Any], num_channels: int
         )
 
 
+def _match_compiled_keys(state_dict: dict[str, Any], model_prefix: str, compiled: bool) -> None:
+    """Give the model's keys the layout of the live model: under ``_orig_mod.`` when it is compiled, else without it.
+
+    Args:
+        state_dict: State dict whose model keys are renamed in-place. Keys outside ``model_prefix`` and keys that
+            already have the live layout are left alone.
+        model_prefix: Prefix the model's keys carry in ``state_dict``, such as ``"model."``.
+        compiled: Whether the live model is wrapped by ``torch.compile``.
+
+    Examples:
+        >>> state = {"model._orig_mod.weight": 1, "n_averaged": 2}
+        >>> _match_compiled_keys(state, "model.", compiled=False)
+        >>> state
+        {'n_averaged': 2, 'model.weight': 1}
+        >>> _match_compiled_keys(state, "model.", compiled=True)
+        >>> state
+        {'n_averaged': 2, 'model._orig_mod.weight': 1}
+    """
+    live_prefix = f"{model_prefix}_orig_mod." if compiled else model_prefix
+    for key in list(state_dict):
+        if not key.startswith(model_prefix):
+            continue
+        live_key = live_prefix + key.removeprefix(model_prefix).removeprefix("_orig_mod.")
+        if live_key != key:
+            state_dict[live_key] = state_dict.pop(key)
+
+
 class _OptimStateMixin(LightningModule):
     """Optimizer-state methods of :class:`~rfdetr.training.module_model.RFDETRModelModule`."""
+
+    _managed_epoch_steps: int | None = None
+    _restored_scheduler_state = False
+    _provisional_warmup_loader = False
+    _restore_train_loader_cursor = False
 
     if TYPE_CHECKING:
         model_config: ModelConfig
@@ -230,6 +262,95 @@ class _OptimStateMixin(LightningModule):
             and math.isfinite(num_training_batches)
             and batch_idx + 1 >= num_training_batches
         )
+
+    def _optimizer_steps_per_epoch(self) -> int | None:
+        """Count whole and partial accumulation windows once Lightning knows the epoch length."""
+        batches_per_epoch = getattr(self.trainer, "num_training_batches", None)
+        if not isinstance(batches_per_epoch, (int, float)) or not math.isfinite(batches_per_epoch):
+            return None
+        accum_steps = (
+            self.train_config.grad_accum_steps
+            if self._use_manual_optimization
+            else self.trainer.accumulate_grad_batches
+        )
+        return math.ceil(batches_per_epoch / max(1, int(accum_steps)))
+
+    def _schedule_step_counts(self, *, require_horizon: bool) -> tuple[int, int]:
+        """Return the fit's optimizer step budget and the independent length of a full epoch."""
+        if self.trainer.limit_train_batches == 0:
+            return 0, 0
+        estimate = self.trainer.estimated_stepping_batches
+        bounded = math.isfinite(estimate) and estimate >= 0
+        if require_horizon and not bounded:
+            raise ValueError(
+                f"The {self.train_config.lr_scheduler!r} learning-rate schedule needs a finite number of optimizer "
+                "steps. Set max_steps, or use a sized training dataloader with finite max_epochs."
+            )
+        total_steps = int(estimate) if bounded else 0
+        steps_per_epoch = self._optimizer_steps_per_epoch()
+        if steps_per_epoch is None:
+            return total_steps, max(1, total_steps // self.train_config.epochs)
+        max_epochs = getattr(self.trainer, "max_epochs", None)
+        if self._use_manual_optimization and bounded and isinstance(max_epochs, int) and max_epochs >= 0:
+            # Lightning counts microbatches in manual mode. max_steps already counts optimizer updates.
+            total_steps = steps_per_epoch * max_epochs
+            if self.trainer.max_steps >= 0:
+                total_steps = min(total_steps, self.trainer.max_steps)
+        return total_steps, steps_per_epoch
+
+    def _initialize_managed_epoch_length(self) -> None:
+        """Finalize late epoch sizing without advancing a scheduler or overwriting restored rates."""
+        self._provisional_warmup_loader = False
+        self._restore_train_loader_cursor = False
+        restored = self._restored_scheduler_state
+        self._restored_scheduler_state = False
+        if self._managed_epoch_steps is None:
+            return
+        steps_per_epoch = self._optimizer_steps_per_epoch()
+        if steps_per_epoch is None or steps_per_epoch == self._managed_epoch_steps:
+            return
+        self._managed_epoch_steps = steps_per_epoch
+        if restored:
+            return
+        scheduler = self._current_lr_scheduler()
+        if not isinstance(scheduler, LambdaLR):
+            return
+        # LambdaLR computes its first rate during construction, before the loader is available in an unlimited fit.
+        with torch.no_grad():
+            for group, base_lr, multiplier in zip(
+                scheduler.optimizer.param_groups, scheduler.base_lrs, scheduler.lr_lambdas, strict=True
+            ):
+                lr = base_lr * multiplier(scheduler.last_epoch)
+                if isinstance(group["lr"], Tensor):
+                    group["lr"].fill_(lr)
+                else:
+                    group["lr"] = lr
+        scheduler._last_lr = [
+            group["lr"].clone() if isinstance(group["lr"], Tensor) else group["lr"]
+            for group in scheduler.optimizer.param_groups
+        ]
+
+    def _discard_provisional_warmup_loader(self) -> None:
+        """Let Lightning rebuild its cached loader when a saved loader cursor must be applied."""
+        if self._provisional_warmup_loader and self._restore_train_loader_cursor:
+            fit_loop = self.trainer.fit_loop
+            fit_loop.teardown()
+            fit_loop._combined_loader = None
+            self._provisional_warmup_loader = False
+
+    def _explicit_step_warmup(self) -> int:
+        """Count warmup steps before constructing the explicit scheduler's SequentialLR."""
+        warmup_epochs = self.train_config.warmup_epochs
+        if not warmup_epochs or self.trainer.limit_train_batches == 0:
+            return 0
+        if getattr(self.trainer, "max_epochs", None) == -1 and self.trainer.train_dataloader is None:
+            # SequentialLR needs its milestone before checkpoint state can load. A loader built for sizing
+            # must be discarded on a stateful resume so Lightning's normal setup applies the saved cursor.
+            self.trainer.fit_loop.setup_data()
+            self._provisional_warmup_loader = True
+        _, steps_per_epoch = self._schedule_step_counts(require_horizon=False)
+        self._discard_provisional_warmup_loader()
+        return int(steps_per_epoch * warmup_epochs)
 
     def _log_learning_rates(self, optimizer: torch.optim.Optimizer | LightningOptimizer) -> None:
         """Log the learning-rate range used by an optimizer update.
@@ -426,6 +547,10 @@ class _OptimStateMixin(LightningModule):
             ``"cosine"`` schedulers step every optimizer step, another scheduler steps at ``lr_scheduler_interval``,
             and ``ReduceLROnPlateau`` steps every epoch on ``lr_scheduler_monitor``, which must be logged every
             epoch (keypoint models step it only after validated epochs).
+
+        Raises:
+            ValueError: If ``lr_scheduler`` is a managed preset and neither the length of the train dataloader nor
+                ``Trainer.max_steps`` bounds the run.
         """
         tc = self.train_config
         ns = _namespace_from_configs(self.model_config, tc)
@@ -488,34 +613,19 @@ class _OptimStateMixin(LightningModule):
                     optimizer_class, optimizer_cfg, param_dicts, tc.optimizer_kwargs
                 )
 
-        # ``trainer.estimated_stepping_batches`` is reported in *microbatch* units when
-        # the keypoint path runs with ``Trainer(accumulate_grad_batches=1)`` and manages
-        # accumulation manually. ``LambdaLR.step()`` is called once per optimizer-step
-        # (i.e. every ``grad_accum_steps`` microbatches), so the schedule must be sized
-        # in optimizer-step units rather than microbatches; otherwise warmup and cosine
-        # decay finish ``grad_accum_steps``× too early. Detection / segmentation models
-        # still rely on Lightning's automatic optimization, where PTL already accounts
-        # for ``accumulate_grad_batches`` inside ``estimated_stepping_batches`` and the
-        # division below is a no-op (``grad_accum_steps`` would be 1 in that path).
-        grad_accum_steps = max(1, int(tc.grad_accum_steps))
-        microbatches = int(self.trainer.estimated_stepping_batches)
-        # _should_step_optimizer steps the final partial window at epoch end, so the true
-        # number of optimizer steps is ceil(microbatches / grad_accum_steps).  Using floor
-        # would undercount when the epoch is not evenly divisible, causing warmup / cosine
-        # schedules to finish one step earlier than the last actual step fires.
-        total_steps = (
-            max(1, math.ceil(microbatches / grad_accum_steps)) if self._use_manual_optimization else microbatches
-        )
-        steps_per_epoch = max(1, total_steps // tc.epochs)
-        warmup_steps = int(steps_per_epoch * tc.warmup_epochs)
-
+        self._managed_epoch_steps = None
         scheduler_cfg = tc.lr_scheduler
         scheduler: LRScheduler | ReduceLROnPlateau
         interval = "step"
         monitor: str | None = None
         if _is_managed_scheduler_name(scheduler_cfg):
-            # Managed "step" / "cosine" preset — warmup + total-step sizing baked into a LambdaLR (unchanged behavior).
-            scheduler = _build_managed_scheduler(optimizer, tc, total_steps, steps_per_epoch, warmup_steps)
+            total_steps, steps_per_epoch = self._schedule_step_counts(require_horizon=True)
+            if getattr(self.trainer, "max_epochs", None) == -1 and total_steps:
+                # Let Lightning restore the fit loop before it initializes a stateful training loader.
+                self._managed_epoch_steps = steps_per_epoch
+            scheduler = _build_managed_scheduler(
+                optimizer, tc, total_steps, lambda: self._managed_epoch_steps or steps_per_epoch
+            )
         else:
             if not isinstance(scheduler_cfg, str):
                 # Explicit callable / functools.partial: built from the optimizer only (kwargs baked in).
@@ -545,7 +655,7 @@ class _OptimStateMixin(LightningModule):
                 # The monitored metric (e.g. val/loss) is only available per epoch, so plateau always steps
                 # on the epoch boundary regardless of the configured interval.
                 interval = "epoch"
-                if warmup_steps > 0:
+                if tc.warmup_epochs > 0:
                     logger.warning(
                         "warmup_epochs=%s is ignored for ReduceLROnPlateau; a metric-driven scheduler cannot "
                         "be composed with a linear warmup ramp.",
@@ -556,7 +666,7 @@ class _OptimStateMixin(LightningModule):
                 # the scheduler, so size it in the scheduler's own units: optimizer steps for "step", epochs for "epoch"
                 # (otherwise a step-sized ramp stepped once per epoch would stretch across the whole run).
                 if interval == "step":
-                    warmup_units = warmup_steps
+                    warmup_units = self._explicit_step_warmup()
                 else:
                     # Epoch cadence: the ramp is stepped once per epoch. ceil keeps a fractional warmup_epochs from
                     # truncating to zero (a silently dropped warmup). A single-epoch ramp has start_factor == 1.0,
@@ -604,37 +714,44 @@ class _OptimStateMixin(LightningModule):
         this hook instead (from the automatic-optimization closure and, on the manual path, from
         :meth:`_clip_manual_optimization_gradients`). PTL's AMP precision plugin refuses to clip gradients when the
         optimizer declares it handles unscaling internally (fused=True). When fused is active we are on BF16 (no
-        GradScaler) so ``clip_grad_norm_`` is correct. For the non-fused path (FP16 + GradScaler or FP32) we
-        delegate to :meth:`clip_gradients`, the un-overridden base implementation, which clips the gradients as they
-        are and does not unscale them. Under FP16 it must therefore only run after ``GradScaler.unscale_()``:
-        Lightning's own clipping on the automatic path, or :meth:`on_before_optimizer_step` on the manual path.
+        GradScaler) so clipping the gradients as they are, by norm or by value, is correct. For the non-fused path
+        (FP16 + GradScaler or FP32) we delegate to :meth:`clip_gradients`, the un-overridden base implementation, which
+        clips the gradients as they are and does not unscale them. Under FP16 it must therefore only run after
+        ``GradScaler.unscale_()``: Lightning's own clipping on the automatic path, or :meth:`on_before_optimizer_step`
+        on the manual path.
 
         Canonical clipped-parameter set: the non-fused path clips ``optimizer.param_groups`` (via the base
         ``clip_gradients``); the fused (non-EMA) branch below reads ``param_groups`` off the raw optimizer rather
         than ``self.parameters()``, so both paths agree on which parameters the norm covers. The fused+EMA branch
         delegates the norm to the fused kernel via ``set_max_grad_norm``, which tracks its own parameter set
         internally — that branch's canonical set is whatever the kernel was constructed with, not
-        ``self.parameters()`` or ``optimizer.param_groups``.
+        ``self.parameters()`` or ``optimizer.param_groups``. The kernel cannot clip by value, so value clipping turns
+        its norm limit off and runs on ``optimizer.param_groups`` like the fused (non-EMA) branch.
 
         Args:
             optimizer: The current optimizer.
-            gradient_clip_val: Maximum gradient norm.
-            gradient_clip_algorithm: Clipping algorithm; forwarded to :meth:`clip_gradients`
-                for the non-fused path.
+            gradient_clip_val: Maximum gradient norm, or maximum absolute gradient value when clipping by value.
+            gradient_clip_algorithm: ``"value"`` to clip each gradient element, ``"norm"`` or ``None`` to clip the
+                global norm.
         """
+        clips_by_value = gradient_clip_algorithm == "value"
+        raw_optimizer = getattr(optimizer, "optimizer", optimizer)
         if self._use_fused_adamw_ema:
-            raw_optimizer = getattr(optimizer, "optimizer", optimizer)
             set_max_grad_norm = getattr(raw_optimizer, "set_max_grad_norm", None)
             # The answer can change after the optimizer was built (an accumulation scheduler or a late hook rules
             # capture out); an optimizer that cannot clip for itself is clipped below.
             if callable(set_max_grad_norm):
-                set_max_grad_norm(gradient_clip_val)
-                return
+                set_max_grad_norm(None if clips_by_value else gradient_clip_val)
+                if not clips_by_value:
+                    return
         if self._use_fused_optimizer:
             if gradient_clip_val and gradient_clip_val > 0:
-                raw_optimizer = getattr(optimizer, "optimizer", optimizer)
                 fused_params = [param for group in raw_optimizer.param_groups for param in group["params"]]
-                torch.nn.utils.clip_grad_norm_(fused_params, gradient_clip_val)
+                if clips_by_value:
+                    if any(param.grad is not None for param in fused_params):
+                        torch.nn.utils.clip_grad_value_(fused_params, gradient_clip_val)
+                else:
+                    torch.nn.utils.clip_grad_norm_(fused_params, gradient_clip_val)
         else:
             # PTL's own type stub only declares Optimizer here, but LightningOptimizer dynamically
             # multiply-inherits from the wrapped optimizer's class, so it satisfies this at runtime too.
@@ -707,7 +824,7 @@ class _OptimStateMixin(LightningModule):
     def on_load_checkpoint(self, checkpoint: dict[str, Any]) -> None:
         """Auto-detect legacy formats and reconcile PE shapes at checkpoint load time.
 
-        PTL calls this hook before applying ``checkpoint["state_dict"]`` to the module.  Five normalisation steps are
+        PTL calls this hook before applying ``checkpoint["state_dict"]`` to the module.  Six normalisation steps are
         applied in order:
 
         1. **Raw legacy format** — a checkpoint dict with ``"model"`` and no ``"state_dict"``.  The state dict is
@@ -716,7 +833,11 @@ class _OptimStateMixin(LightningModule):
            on a file without ``"pytorch-lightning_version"``, and ``fit`` also needs ``"optimizer_states"`` and
            ``"lr_schedulers"``. Convert the file first or pass it as ``pretrain_weights``.
 
-        2. **Positional-embedding interpolation** — when the checkpoint was
+        2. **Compiled-model keys** — ``torch.compile`` nests every model key under ``_orig_mod.``. The live and EMA
+           weights take the layout of this module's model, so a run may resume with ``compile`` changed. Without it
+           no weight would match, and ``strict_loading`` being disabled would hide that.
+
+        3. **Positional-embedding interpolation** — when the checkpoint was
            saved at a different image resolution than the current model, the DINOv2 ``position_embeddings`` tensor shape
            will mismatch. :func:`~rfdetr.models.weights.interpolate_position_embeddings` is called to bicubic-resize the
            PE to ``model_config.positional_encoding_size`` before PTL applies the state dict.  Regression fix for
@@ -725,7 +846,7 @@ class _OptimStateMixin(LightningModule):
            resized is dropped, so they restart from fresh optimizer state; see
            :meth:`_reset_resized_pe_optimizer_state`.
 
-        3. **FP8 extra-state removal** — under Transformer Engine (``amp_dtype="fp8"``), the live module's
+        4. **FP8 extra-state removal** — under Transformer Engine (``amp_dtype="fp8"``), the live module's
            ``state_dict()`` carries ``_extra_state`` entries recording FP8 scaling history. Since ``strict_loading``
            is disabled on this module, ``load_state_dict()`` tolerates a missing or unexpected key afterward, but
            that does not stop it from calling ``set_extra_state()`` for any such key present in both the checkpoint
@@ -734,12 +855,12 @@ class _OptimStateMixin(LightningModule):
            ``checkpoint["state_dict"]`` here so the full-checkpoint resume path (``Trainer(ckpt_path=...)``) cannot
            abort on them, mirroring :meth:`~rfdetr.training.callbacks.ema.RFDETREMACallback._without_extra_state`.
 
-        4. **Converted format** — older files from :func:`~rfdetr.training.checkpoint.convert_legacy_checkpoint`
+        5. **Converted format** — older files from :func:`~rfdetr.training.checkpoint.convert_legacy_checkpoint`
            receive the empty optimizer and scheduler lists required by ``fit``. Any ``"legacy_ema_state_dict"`` is
            stashed on ``self._pending_legacy_ema_state`` for restoration by
            :class:`~rfdetr.training.callbacks.ema.RFDETREMACallback`.
 
-        5. **Optimizer fused eligibility** — built-in AdamW parameter groups are reset to the live runtime's fused
+        6. **Optimizer fused eligibility** — built-in AdamW parameter groups are reset to the live runtime's fused
            eligibility before PyTorch loads saved group options. A combined-route checkpoint records ``fused=True``;
            the destination's FP32 DDP route must keep ``fused=False``.
 
@@ -766,6 +887,28 @@ class _OptimStateMixin(LightningModule):
         if "model" in checkpoint and "state_dict" not in checkpoint:
             checkpoint["state_dict"] = {"model." + k: v for k, v in checkpoint["model"].items()}
 
+        self._restored_scheduler_state = bool(checkpoint.get("optimizer_states") and checkpoint.get("lr_schedulers"))
+        fit_loop = (checkpoint.get("loops") or {}).get("fit_loop") or {}
+        self._restore_train_loader_cursor = bool((fit_loop.get("state_dict") or {}).get("combined_loader"))
+        if self._restore_train_loader_cursor:
+            self._discard_provisional_warmup_loader()
+
+        # The live weights, the EMA callback's averaged module and the bare legacy EMA weights each nest the model
+        # under a prefix of their own. Lightning restores the callbacks after this hook, so both EMA forms still count.
+        ema_states = [
+            callback_state.get("average_model_state_dict")
+            for callback_state in (checkpoint.get("callbacks") or {}).values()
+            if isinstance(callback_state, dict)
+        ]
+        compiled = hasattr(self.model, "_orig_mod")
+        for state, model_prefix in (
+            (checkpoint.get("state_dict"), "model."),
+            *((ema_state, "module.model.") for ema_state in ema_states),
+            (checkpoint.get("legacy_ema_state_dict"), ""),
+        ):
+            if isinstance(state, dict):
+                _match_compiled_keys(state, model_prefix, compiled)
+
         # A 3-channel stem cannot load into a widened one; fail with the way out instead of a size mismatch.
         if "state_dict" in checkpoint:
             _refuse_narrow_stem_checkpoint(checkpoint["state_dict"], getattr(self.model_config, "num_channels", 3))
@@ -779,13 +922,7 @@ class _OptimStateMixin(LightningModule):
             saved_pe = {key: value for key, value in checkpoint["state_dict"].items() if key.endswith(_PE_KEY_SUFFIX)}
             # The EMA weights lie on the checkpoint's grid like the live ones. A grid with the same token count
             # (a transposed one) keeps their shape, so left alone they would load without an error.
-            ema_states = [
-                callback_state.get("average_model_state_dict")
-                for callback_state in (checkpoint.get("callbacks") or {}).values()
-                if isinstance(callback_state, dict)
-            ]
-            ema_states.append(checkpoint.get("legacy_ema_state_dict"))
-            for state in (checkpoint["state_dict"], *ema_states):
+            for state in (checkpoint["state_dict"], *ema_states, checkpoint.get("legacy_ema_state_dict")):
                 if isinstance(state, dict):
                     interpolate_position_embeddings(
                         state,

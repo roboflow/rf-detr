@@ -199,6 +199,7 @@ class TestConvertLegacyCheckpoint:
         ckpt = torch.load(dst, map_location="cpu", weights_only=False)
 
         class _FakeModule:
+            model = None
             model_config = SimpleNamespace(positional_encoding_size=36)
             train_config = SimpleNamespace(optimizer="torch.optim.AdamW")
 
@@ -245,6 +246,7 @@ class _FakeModule:
     reads ``train_config.model_fields_set`` and ``global_rank``.
     """
 
+    model = None
     model_config = SimpleNamespace(positional_encoding_size=36)
     train_config = TrainConfig(dataset_dir="data", optimizer="torch.optim.AdamW")
     global_rank = 0
