@@ -83,12 +83,23 @@ Pass the original image to RF-DETR. If you use Transformers, remove the image pr
 
 ## Update class filters
 
-With the Ultralytics checkpoint, you use ID 16 for `dog`. With pretrained RF-DETR, use 18. For Transformers, check `model.config.id2label`. Filter by name to keep the same code across checkpoints with different class orders.
+The Ultralytics checkpoint uses ID 16 for `dog` and pretrained RF-DETR uses 18. You can filter by name when the spelling matches across checkpoints.
 
 ```python
 dogs = detections[detections.data["class_name"] == "dog"]
 print(dogs.xyxy)
 ```
+
+If you use Transformers, check `model.config.id2label`. Six COCO names differ between `PekingU/rtdetr_r50vd` and pretrained RF-DETR. Update these filters to use the RF-DETR names. For example, filtering for `sofa` returns no matches even when RF-DETR detects a `couch`.
+
+| PekingU/rtdetr_r50vd | RF-DETR        |
+| -------------------- | -------------- |
+| `motorbike`          | `motorcycle`   |
+| `aeroplane`          | `airplane`     |
+| `sofa`               | `couch`        |
+| `pottedplant`        | `potted plant` |
+| `diningtable`        | `dining table` |
+| `tvmonitor`          | `tv`           |
 
 ## Reuse your dataset
 
