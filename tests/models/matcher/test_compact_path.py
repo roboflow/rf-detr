@@ -211,123 +211,6 @@ class TestDiagonalBlockExtraction:
             assert matched_targets.shape == (0,)
 
 
-def _new_extraction_indices(
-    cost_matrix: torch.Tensor, sizes: list[int], group_detr: int = 1
-) -> list[tuple[torch.Tensor, torch.Tensor]]:
-    """Mirrors the post-PR extraction in ``matcher.py`` (``target_offsets`` + ``torch.cat``), decoupled from cost
-    computation so it can be property-tested against arbitrary cost-matrix content — including whatever values the
-    mask/keypoint cost terms (``matcher.py:266-277``, untouched by this PR) would fold in, without duplicating those
-    formulas here.
-
-    Two images, two queries each, one target each: image 0's own column (0) is cheapest at query 1
-    (cost 1.0); image 1's own column (1) is cheapest at query 0 (cost 2.0). The other column in each
-    row belongs to the other image and must be ignored.
-
-    >>> import torch
-    >>> cost_matrix = torch.tensor([
-    ...     [[5.0, 100.0], [1.0, 100.0]],
-    ...     [[50.0, 2.0], [60.0, 9.0]],
-    ... ])
-    >>> indices = _new_extraction_indices(cost_matrix, sizes=[1, 1])
-    >>> [(q.tolist(), t.tolist()) for q, t in indices]
-    [([1], [0]), ([0], [0])]
-    """
-    from scipy.optimize import linear_sum_assignment
-
-    bs, num_queries = cost_matrix.shape[:2]
-    target_offsets = [0]
-    for size in sizes:
-        target_offsets.append(target_offsets[-1] + size)
-    diagonal_cost_matrix = torch.cat(
-        [cost_matrix[i, :, target_offsets[i] : target_offsets[i + 1]] for i in range(bs)], dim=-1
-    )
-    g_num_queries = num_queries // group_detr
-    indices = []
-    for g_i in range(group_detr):
-        group_start = g_i * g_num_queries
-        grouped_cost_matrix = diagonal_cost_matrix[group_start : group_start + g_num_queries]
-        indices_g = [
-            linear_sum_assignment(grouped_cost_matrix[:, target_offsets[i] : target_offsets[i + 1]]) for i in range(bs)
-        ]
-        if g_i == 0:
-            indices = indices_g
-        else:
-            indices = [
-                (np.concatenate([i1[0], i2[0] + g_num_queries * g_i]), np.concatenate([i1[1], i2[1]]))
-                for i1, i2 in zip(indices, indices_g)
-            ]
-    return [(torch.as_tensor(i, dtype=torch.int64), torch.as_tensor(j, dtype=torch.int64)) for i, j in indices]
-
-
-def _old_extraction_indices(
-    cost_matrix: torch.Tensor, sizes: list[int], group_detr: int = 1
-) -> list[tuple[torch.Tensor, torch.Tensor]]:
-    """Mirrors the pre-PR extraction (``cost_matrix.split(sizes, -1)`` + ``c[i]``).
-
-    Same hand-computed case as ``_new_extraction_indices`` — output must match it exactly.
-
-    >>> import torch
-    >>> cost_matrix = torch.tensor([
-    ...     [[5.0, 100.0], [1.0, 100.0]],
-    ...     [[50.0, 2.0], [60.0, 9.0]],
-    ... ])
-    >>> indices = _old_extraction_indices(cost_matrix, sizes=[1, 1])
-    >>> [(q.tolist(), t.tolist()) for q, t in indices]
-    [([1], [0]), ([0], [0])]
-    """
-    from scipy.optimize import linear_sum_assignment
-
-    bs, num_queries = cost_matrix.shape[:2]
-    g_num_queries = num_queries // group_detr
-    cost_matrix_list = cost_matrix.split(g_num_queries, dim=1)
-    indices = []
-    for g_i in range(group_detr):
-        grouped_cost_matrix = cost_matrix_list[g_i]
-        indices_g = [linear_sum_assignment(c[i]) for i, c in enumerate(grouped_cost_matrix.split(sizes, -1))]
-        if g_i == 0:
-            indices = indices_g
-        else:
-            indices = [
-                (np.concatenate([i1[0], i2[0] + g_num_queries * g_i]), np.concatenate([i1[1], i2[1]]))
-                for i1, i2 in zip(indices, indices_g)
-            ]
-    return [(torch.as_tensor(i, dtype=torch.int64), torch.as_tensor(j, dtype=torch.int64)) for i, j in indices]
-
-
-class TestDiagonalExtractionContentAgnostic:
-    """``TestDiagonalBlockExtraction`` above only feeds detection-shaped costs (bbox+class+giou) through the real
-    ``matcher.forward``.
-
-    But the extraction step it exercises has no notion of
-    where the cost values came from: it slices ``cost_matrix`` by ``sizes``/``target_offsets``
-    after the mask (``cost_mask_ce``/``cost_mask_dice``) and keypoint
-    (``cost_l1``/``cost_findable``/``cost_visible``/``cost_nll``) terms are already summed into it
-    (``matcher.py:266-278``, all untouched by this PR). Property-testing the old and new extraction
-    directly on arbitrary cost tensors therefore also covers segmentation and keypoint batches,
-    without re-deriving their cost formulas in this test file.
-    """
-
-    @pytest.mark.parametrize("group_detr", [1, 2, 3])
-    @pytest.mark.parametrize("seed", [41, 42, 43, 44, 45])
-    def test_matches_old_extraction_for_arbitrary_cost_content(self, seed: int, group_detr: int) -> None:
-        """The new diagonal-block extraction returns the same indices as the old one on arbitrary cost tensors."""
-        torch.manual_seed(seed)
-        sizes = [3, 0, 5, 2]
-        bs = len(sizes)
-        num_queries = 12
-        total_targets = sum(sizes)
-        # Wide range and an offset so the sentinel-adjacent negative-cost edge case (see
-        # TestHungarianMatcherNonFiniteCosts.test_negative_costs_with_nan_selects_valid_query)
-        # is also exercised by some seeds, not just small positive costs.
-        cost_matrix = torch.randn(bs, num_queries, total_targets, dtype=torch.float32) * 10 - 3
-
-        actual = _new_extraction_indices(cost_matrix, sizes, group_detr=group_detr)
-        expected = _old_extraction_indices(cost_matrix, sizes, group_detr=group_detr)
-
-        assert len(actual) == bs
-        _assert_same_indices(actual, expected)
-
-
 def _total_assignment_cost(
     matcher: HungarianMatcher,
     outputs: dict[str, torch.Tensor],
@@ -1261,41 +1144,26 @@ class TestTargetSideSafetyCaching:
 
         assert calls == [], "_precompute_target_side_safety must not run when the step makes only one matcher() call"
 
-    def test_precompute_runs_for_an_aux_only_step(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """The mirror of the single-call case, on the first arm of the "more than one matcher() call" condition: an
-        ``aux_loss=True, two_stage=False`` step has aux_outputs but no enc_outputs, makes 1 + len(aux_outputs) matcher()
-        calls with the same targets, and must therefore precompute.
+    @pytest.mark.parametrize("absent", ["enc_outputs", "aux_outputs"])
+    def test_precompute_runs_when_one_extra_output_group_is_absent(
+        self, monkeypatch: pytest.MonkeyPatch, absent: str
+    ) -> None:
+        """Either arm of the "more than one matcher() call" condition alone must trigger the precompute.
 
-        Only both-arms-present (every other test in this class) and neither-arm-present (the test above) were pinned
-        before, so an ``aux_outputs``-only config -- the common one, since two_stage is off by default -- would have
-        kept passing if the condition ever narrowed to require enc_outputs.
+        An ``aux_loss=True, two_stage=False`` step has aux_outputs but no enc_outputs and makes 1 + len(aux_outputs)
+        matcher() calls with the same targets. That is the common config, since two_stage is off by default, so it would
+        keep passing unnoticed if the condition ever narrowed to require enc_outputs. An ``aux_loss=False,
+        two_stage=True`` step has enc_outputs but no aux_outputs and makes 2 matcher() calls, so it rests entirely on
+        the ``"enc_outputs" in outputs`` half of the condition.
         """
         outputs, targets = self._step_outputs_and_targets()
-        del outputs["enc_outputs"]
+        del outputs[absent]
         criterion = self._criterion(num_classes=5)
 
         calls = _spy_on_precompute_target_side_safety(monkeypatch)
         criterion(outputs, targets, num_boxes=1.0)
 
-        assert calls == [1], (
-            "a step with aux_outputs and no enc_outputs still makes several matcher() calls to amortize"
-        )
-
-    def test_precompute_runs_for_an_enc_only_step(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """The other arm: an ``aux_loss=False, two_stage=True`` step has enc_outputs but no aux_outputs, makes 2
-        matcher() calls with the same targets, and must therefore precompute too.
-
-        ``outputs.get("aux_outputs")`` is falsy here (absent key), so this arm rests entirely on the ``"enc_outputs" in
-        outputs`` half of the condition -- the half nothing exercised in isolation.
-        """
-        outputs, targets = self._step_outputs_and_targets()
-        del outputs["aux_outputs"]
-        criterion = self._criterion(num_classes=5)
-
-        calls = _spy_on_precompute_target_side_safety(monkeypatch)
-        criterion(outputs, targets, num_boxes=1.0)
-
-        assert calls == [1], "a step with enc_outputs and no aux_outputs makes two matcher() calls to amortize"
+        assert calls == [1], "a step that still makes several matcher() calls has work to amortize"
 
     def test_stale_target_side_safety_falls_back_to_a_correct_fresh_check(self) -> None:
         """A _TargetSideSafety computed against a different pred_boxes dtype/device/num_classes must

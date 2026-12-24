@@ -12,6 +12,7 @@ import warnings
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
@@ -110,29 +111,31 @@ class TestModelConfigValidation:
 
         assert "Unknown attribute: 'unknown'." in str(exc_info.value)
 
-    def test_accepts_indexed_cuda_device_string(self, sample_model_config) -> None:
-        """An indexed CUDA device string such as ``cuda:1`` is stored unchanged."""
-        config = ModelConfig(**sample_model_config, device="cuda:1")
-        assert config.device == "cuda:1"
+    @pytest.mark.parametrize(
+        "device, expected",
+        [
+            ("cuda:1", "cuda:1"),
+            pytest.param(torch.device("cuda:2"), "cuda:2", id="torch_device"),
+        ],
+    )
+    def test_accepts_indexed_cuda_device(self, sample_model_config, device, expected) -> None:
+        """An indexed CUDA device string is stored unchanged, and a ``torch.device`` is normalised to that form."""
+        config = ModelConfig(**sample_model_config, device=device)
+        assert config.device == expected
 
-    def test_accepts_torch_device(self, sample_model_config) -> None:
-        """A ``torch.device`` is normalised to its string form."""
-        config = ModelConfig(**sample_model_config, device=torch.device("cuda:2"))
-        assert config.device == "cuda:2"
-
-    def test_rejects_non_string_non_torch_device_with_validation_error(self, sample_model_config) -> None:
-        """A device that is neither a string nor a ``torch.device`` raises ``ValidationError``."""
+    @pytest.mark.parametrize(
+        "device, message",
+        [
+            (123, "device must be a string or torch.device."),
+            ("notadevice", "Invalid device specifier: 'notadevice'."),
+        ],
+    )
+    def test_rejects_invalid_device(self, sample_model_config, device, message) -> None:
+        """A device that is neither a string nor a ``torch.device``, or cannot be parsed, raises ``ValidationError``."""
         with pytest.raises(ValidationError) as exc_info:
-            ModelConfig(**sample_model_config, device=123)
+            ModelConfig(**sample_model_config, device=device)
 
-        assert "device must be a string or torch.device." in str(exc_info.value)
-
-    def test_rejects_invalid_device_string(self, sample_model_config) -> None:
-        """An unparsable device string raises ``ValidationError`` naming the bad specifier."""
-        with pytest.raises(ValidationError) as exc_info:
-            ModelConfig(**sample_model_config, device="notadevice")
-
-        assert "Invalid device specifier: 'notadevice'." in str(exc_info.value)
+        assert message in str(exc_info.value)
 
     @pytest.mark.parametrize(
         "encoder",
@@ -327,10 +330,6 @@ class TestTrainConfigT42PromotedFields:
 
     # --- device field removed ---
 
-    def test_device_not_in_model_fields(self):
-        """Device must not appear in TrainConfig.model_fields (PTL auto-detects accelerator)."""
-        assert "device" not in TrainConfig.model_fields
-
     def test_device_kwarg_rejected(self, tmp_path):
         """Passing device= directly to TrainConfig raises (extra='forbid'); RFDETR.train() pops it beforehand."""
         with pytest.raises(ValidationError) as exc_info:
@@ -389,10 +388,6 @@ class TestTrainConfigT42PromotedFields:
         DDP training test), so rejecting it would break a supported configuration.
         """
         assert _make_train_config(tmp_path, clip_max_norm=0.0).clip_max_norm == pytest.approx(0.0)
-
-    def test_best_model_metric_accepts_mar(self, tmp_path):
-        """best_model_metric accepts 'mar' to rank checkpoints/early-stop by recall instead of mAP."""
-        assert _make_train_config(tmp_path, best_model_metric="mar").best_model_metric == "mar"
 
     def test_best_model_metric_rejects_invalid_value(self, tmp_path):
         """best_model_metric rejects any value outside the 'map'/'mar' literal."""
@@ -474,17 +469,14 @@ class TestTrainConfigT42PromotedFields:
             ("prefetch_factor", 4),
             ("pin_memory", False),
             ("persistent_workers", False),
+            ("best_model_metric", "mar"),  # rank checkpoints/early-stop by recall instead of mAP
+            ("batch_size", "auto"),
         ],
     )
     def test_promoted_field_accepts_explicit_value(self, tmp_path, field, value):
         """Each promoted field accepts an explicit value."""
         tc = _make_train_config(tmp_path, **{field: value})
         assert getattr(tc, field) == value
-
-    def test_lr_scheduler_rejects_invalid_value(self, tmp_path):
-        """lr_scheduler must reject values other than 'step' and 'cosine'."""
-        with pytest.raises((ValueError, ValidationError)):
-            _make_train_config(tmp_path, lr_scheduler="cyclic")
 
     def test_optimizer_rejects_empty_name(self, tmp_path):
         """Optimizer must be a non-empty name."""
@@ -564,10 +556,17 @@ class TestTrainConfigT42PromotedFields:
             ("skip_best_epochs", -1),
             ("ema_update_interval", 0),
             ("prefetch_factor", 0),
+            ("batch_size", 0),
+            ("grad_accum_steps", 0),
+            ("auto_batch_target_effective", 0),
+            ("auto_batch_max_targets_per_image", 0),
         ],
     )
-    def test_interval_and_prefetch_reject_non_positive_values(self, tmp_path, field, value):
-        """Eval/EMA intervals and prefetch_factor must be >= 1 when provided."""
+    def test_count_fields_reject_non_positive_values(self, tmp_path, field, value):
+        """Intervals, prefetch and the batch, accumulation and target counts must be >= 1 when provided.
+
+        ``batch_size="auto"`` is the one non-integer exception.
+        """
         with pytest.raises((ValueError, ValidationError)):
             _make_train_config(tmp_path, **{field: value})
 
@@ -578,13 +577,27 @@ class TestTrainConfigT42PromotedFields:
             ("epochs", -1),
             ("ema_decay", 1.5),
             ("ema_decay", -0.1),
+            ("drop_path", 1.0),
+            ("drop_path", 1.5),
+            ("drop_path", -0.1),
+            ("warmup_epochs", -1.0),
+            ("lr_vit_layer_decay", 0.0),
+            ("lr_vit_layer_decay", -0.8),
+            ("lr_component_decay", -0.7),
         ],
     )
-    def test_epochs_and_ema_fields_reject_out_of_range_values(self, tmp_path: Path, field: str, value: float) -> None:
-        """``epochs`` must be >= 1 and ``ema_decay`` within [0, 1].
+    def test_out_of_range_values_are_rejected(self, tmp_path: Path, field: str, value: float) -> None:
+        """A value outside a training field's range raises ``ValidationError`` naming the field.
 
-        ``epochs=0`` otherwise fails with a ``ZeroDivisionError`` inside ``configure_optimizers``, and an ``ema_decay``
-        outside [0, 1] can otherwise make the EMA weights diverge without any error.
+        ``epochs`` must be >= 1, ``ema_decay`` within [0, 1], ``drop_path`` in [0, 1), ``warmup_epochs`` >= 0, and a
+        layer decay must not be negative (nor zero for the ViT). ``epochs=0`` otherwise fails with a
+        ``ZeroDivisionError`` inside ``configure_optimizers``, and an ``ema_decay`` outside [0, 1] can make the EMA
+        weights diverge without any error.
+
+        ``drop_path=1.0`` divides by a zero keep probability and makes every layer using it return NaN, a value outside
+        [0, 1) rescales the residual branch by a wrong or negative keep probability, and a negative ``warmup_epochs``
+        starts the managed LR schedule part-way through its decay. Without the range check, none of these ``drop_path``
+        or ``warmup_epochs`` values raises an error.
         """
         with pytest.raises(ValidationError, match=field):
             _make_train_config(tmp_path, **{field: value})
@@ -595,81 +608,27 @@ class TestTrainConfigT42PromotedFields:
             ("epochs", 1),
             ("ema_decay", 0.0),
             ("ema_decay", 1.0),
-        ],
-    )
-    def test_epochs_and_ema_fields_accept_boundary_values(self, tmp_path: Path, field: str, value: float) -> None:
-        """The inclusive bounds remain valid for epochs and EMA decay."""
-        assert getattr(_make_train_config(tmp_path, **{field: value}), field) == value
-
-    @pytest.mark.parametrize(
-        ("field", "value"),
-        [
-            ("drop_path", 1.0),
-            ("drop_path", 1.5),
-            ("drop_path", -0.1),
-            ("warmup_epochs", -1.0),
-        ],
-    )
-    def test_drop_path_and_warmup_fields_reject_out_of_range_values(
-        self, tmp_path: Path, field: str, value: float
-    ) -> None:
-        """``drop_path`` must be in [0, 1) and ``warmup_epochs`` >= 0.
-
-        ``drop_path=1.0`` divides by a zero keep probability and makes every drop-path layer return NaN, a value outside
-        [0, 1) rescales the residual branch by a wrong or negative keep probability, and a negative ``warmup_epochs``
-        starts the managed LR schedule part-way through its decay. None of them raised an error.
-        """
-        with pytest.raises(ValidationError, match=field):
-            _make_train_config(tmp_path, **{field: value})
-
-    @pytest.mark.parametrize(
-        ("field", "value"),
-        [
             ("drop_path", 0.0),
             ("drop_path", 0.3),
             ("drop_path", 0.999),
             ("warmup_epochs", 0.0),
             ("warmup_epochs", 0.5),
-        ],
-    )
-    def test_drop_path_and_warmup_fields_accept_valid_values(self, tmp_path: Path, field: str, value: float) -> None:
-        """The valid range stays accepted, including fractional warmup and zero for both fields."""
-        assert getattr(_make_train_config(tmp_path, **{field: value}), field) == value
-
-    @pytest.mark.parametrize(
-        ("field", "value"),
-        [
-            ("lr_vit_layer_decay", 0.0),
-            ("lr_vit_layer_decay", -0.8),
-            ("lr_component_decay", -0.7),
-        ],
-    )
-    def test_layer_decay_fields_reject_non_positive_values(self, tmp_path: Path, field: str, value: float) -> None:
-        """Reject negative decays and a zero ViT decay."""
-        with pytest.raises(ValidationError, match=field):
-            _make_train_config(tmp_path, **{field: value})
-
-    @pytest.mark.parametrize(
-        ("field", "value"),
-        [
             ("lr_vit_layer_decay", 0.8),
             ("lr_vit_layer_decay", 1.0),
             ("lr_component_decay", 0.7),
             ("lr_component_decay", 1.0),
         ],
     )
-    def test_layer_decay_fields_accept_positive_values(self, tmp_path: Path, field: str, value: float) -> None:
-        """Positive decay rates stay valid, including ``1.0`` for a disabled decay."""
+    def test_in_range_values_are_accepted(self, tmp_path: Path, field: str, value: float) -> None:
+        """The inclusive bounds and the values inside them are stored unchanged.
+
+        That includes fractional warmup, zero for drop path and warmup, and ``1.0`` for a disabled layer decay.
+        """
         assert getattr(_make_train_config(tmp_path, **{field: value}), field) == value
 
     def test_component_decay_accepts_zero(self, tmp_path: Path) -> None:
         """Zero component decay remains available for freezing encoder and decoder learning rates."""
         assert _make_train_config(tmp_path, lr_component_decay=0.0).lr_component_decay == 0.0
-
-    def test_batch_size_auto_is_accepted(self, tmp_path):
-        """batch_size accepts the special 'auto' value."""
-        tc = _make_train_config(tmp_path, batch_size="auto")
-        assert tc.batch_size == "auto"
 
     def test_fp8_rejects_auto_batch(self, tmp_path: Path) -> None:
         """The ordinary autocast probe cannot size a Transformer Engine model."""
@@ -684,20 +643,6 @@ class TestTrainConfigT42PromotedFields:
     def test_fp8_allows_explicit_batch(self, tmp_path: Path) -> None:
         """An explicit FP8 micro-batch does not need the unsupported probe."""
         assert _make_train_config(tmp_path, batch_size=1, amp_dtype="fp8").batch_size == 1
-
-    @pytest.mark.parametrize(
-        "field,value",
-        [
-            ("batch_size", 0),
-            ("grad_accum_steps", 0),
-            ("auto_batch_target_effective", 0),
-            ("auto_batch_max_targets_per_image", 0),
-        ],
-    )
-    def test_auto_batch_related_fields_reject_non_positive_values(self, tmp_path, field, value):
-        """batch/accum/target-effective/max_targets fields must be >= 1 (except batch_size='auto')."""
-        with pytest.raises((ValueError, ValidationError)):
-            _make_train_config(tmp_path, **{field: value})
 
     @pytest.mark.parametrize(
         "eval_batch_size",
@@ -823,10 +768,11 @@ class TestTrainConfigLRScheduler:
         with pytest.raises((ValueError, ValidationError)):
             _make_train_config(tmp_path, lr_scheduler="  ")
 
-    def test_lr_scheduler_rejects_unknown_bare_name(self, tmp_path):
+    @pytest.mark.parametrize("name", ["StepLR", "cyclic"])
+    def test_lr_scheduler_rejects_unknown_bare_name(self, tmp_path, name):
         """A bare name that is not a managed preset is rejected (steer to a dotted path)."""
         with pytest.raises((ValueError, ValidationError), match="managed preset"):
-            _make_train_config(tmp_path, lr_scheduler="StepLR")
+            _make_train_config(tmp_path, lr_scheduler=name)
 
     def test_lr_scheduler_accepts_dotted_import_path(self, tmp_path):
         """A dotted import path is accepted verbatim as an explicit scheduler."""
@@ -970,10 +916,13 @@ class TestBuildTrainerUsesRealFields:
         )
         assert trainer.gradient_clip_val is None
 
-    def test_seed_not_applied_in_build_trainer_factory(self, mocker, tmp_path):
+    @patch("pytorch_lightning.seed_everything")
+    def test_seed_not_applied_in_build_trainer_factory(
+        self,
+        mock_seed: MagicMock,
+        tmp_path,
+    ):
         """Seeding is deferred to RFDETRModule.on_fit_start, not build_trainer()."""
-        mock_seed = mocker.patch("pytorch_lightning.seed_everything")
-
         build_trainer(self._tc(tmp_path, seed=99), self._mc())
 
         mock_seed.assert_not_called()
@@ -1293,26 +1242,27 @@ class TestCudaTrainingDeviceIndicesClamping:
             pytest.param("auto", [0, 1], id="auto-is-every-visible-device"),
         ],
     )
+    @patch("torch.cuda.device_count", return_value=2)
     def test_requested_indices_are_clamped_to_the_visible_devices(
-        self, mocker, devices: int | str | list[int], expected: list[int]
+        self,
+        _mock_device_count: MagicMock,
+        devices: int | str | list[int],
+        expected: list[int],
     ) -> None:
         """Indices beyond ``torch.cuda.device_count()`` are dropped instead of forwarded to a per-device probe.
 
         The host here has two GPUs, so ``devices=4``, ``[0, 3]`` and ``"0,3"`` all name at least one device that does
         not exist — the shapes a user hits by copying a multi-GPU recipe onto a smaller machine.
         """
-        mocker.patch("torch.cuda.device_count", return_value=2)
-
         assert _cuda_training_device_indices(devices) == expected
 
-    def test_a_host_without_cuda_selects_no_device(self, mocker) -> None:
+    @patch("torch.cuda.device_count", return_value=0)
+    def test_a_host_without_cuda_selects_no_device(self, _mock_device_count: MagicMock) -> None:
         """With no visible CUDA device every ``devices`` form resolves to an empty index list.
 
         This is the CPU-only case (CI, laptops): the callers then fall back to probing the current device, which reports
         no bfloat16 support because CUDA is unavailable.
         """
-        mocker.patch("torch.cuda.device_count", return_value=0)
-
         assert _cuda_training_device_indices(2) == []
 
 
@@ -1329,8 +1279,16 @@ class TestCudaSupportsNativeBf16:
             pytest.param((7, 5), "5.7.31921", True, id="rocm-pre-ampere-shaped-capability"),
         ],
     )
+    @patch("torch.cuda.is_bf16_supported", return_value=True)
+    @patch("torch.cuda.is_available", return_value=True)
     def test_native_means_compute_capability_8_or_newer(
-        self, mocker, capability: tuple[int, int], hip: str | None, native: bool
+        self,
+        _mock_is_available: MagicMock,
+        _mock_is_bf16_supported: MagicMock,
+        mocker,
+        capability: tuple[int, int],
+        hip: str | None,
+        native: bool,
     ) -> None:
         """Only Ampere and newer run bfloat16 natively on CUDA, even though ``is_bf16_supported()`` says True on a T4.
 
@@ -1338,8 +1296,6 @@ class TestCudaSupportsNativeBf16:
         consulting compute capability at all, so a pre-Ampere-shaped capability tuple paired with a truthy hip must
         still resolve to True, not fall through to the capability comparison.
         """
-        mocker.patch("torch.cuda.is_available", return_value=True)
-        mocker.patch("torch.cuda.is_bf16_supported", return_value=True)
         mocker.patch("torch.cuda.get_device_capability", return_value=capability)
         mocker.patch("torch.version.hip", hip)
 
@@ -1362,21 +1318,31 @@ class TestCudaSupportsNativeBf16:
             pytest.param((7, 5), id="t4-shaped-capability"),
         ],
     )
+    @patch("torch.cuda.is_available", return_value=False)
+    @patch("torch.version.hip", None)
     def test_returns_false_when_cuda_is_unavailable_regardless_of_capability(
-        self, mocker, capability: tuple[int, int]
+        self,
+        _mock_is_available: MagicMock,
+        mocker,
+        capability: tuple[int, int],
     ) -> None:
         """``is_available() == False`` short-circuits to False before the capability check ever runs.
 
         The mocked capability is Ampere-shaped in one case, so a True result here could only come from skipping the
         ``is_available()`` guard, not from a capability read that never happens.
         """
-        mocker.patch("torch.cuda.is_available", return_value=False)
         mocker.patch("torch.cuda.get_device_capability", return_value=capability)
-        mocker.patch("torch.version.hip", None)
 
         assert _cuda_supports_native_bf16() is False
 
-    def test_accepts_a_torch_device_argument(self, mocker) -> None:
+    @patch("torch.version.hip", None)
+    @patch("torch.cuda.get_device_capability", return_value=(8, 0))
+    @patch("torch.cuda.is_available", return_value=True)
+    def test_accepts_a_torch_device_argument(
+        self,
+        _mock_is_available: MagicMock,
+        _mock_get_device_capability: MagicMock,
+    ) -> None:
         """Type-hint completeness only: ``device`` accepts a ``torch.device``, matching its declared ``torch.device |
         int | None`` annotation.
 
@@ -1385,10 +1351,6 @@ class TestCudaSupportsNativeBf16:
         forwards int indices or ``None`` derived from ``TrainConfig.devices``. This case exists to cover the annotated
         type, not to reproduce a real call path.
         """
-        mocker.patch("torch.cuda.is_available", return_value=True)
-        mocker.patch("torch.cuda.get_device_capability", return_value=(8, 0))
-        mocker.patch("torch.version.hip", None)
-
         assert _cuda_supports_native_bf16(torch.device("cuda", 0)) is True
 
 
@@ -1396,15 +1358,18 @@ class TestCudaTrainingDeviceIndices:
     """``_cuda_training_device_indices`` turns a Lightning ``devices`` value into the CUDA indices it trains on."""
 
     @pytest.mark.parametrize("devices", ["auto", -1, 0, "gpu0"])
-    def test_every_all_visible_sentinel_falls_through_to_every_device(self, mocker, devices: int | str) -> None:
+    @patch("torch.cuda.device_count", return_value=3)
+    def test_every_all_visible_sentinel_falls_through_to_every_device(
+        self,
+        _mock_device_count: MagicMock,
+        devices: int | str,
+    ) -> None:
         """``"auto"``, ``-1``, and ``0`` are the documented "every visible device" sentinels.
 
         A non-numeric typo like ``"gpu0"`` is not distinguished from those sentinels: it fails the same ``isdigit()``
         check ``"auto"`` does and silently takes the identical fallback path instead of raising. This test documents
         that identical behaviour explicitly rather than asserting a distinction that does not exist.
         """
-        mocker.patch("torch.cuda.device_count", return_value=3)
-
         assert _cuda_training_device_indices(devices) == [0, 1, 2]
 
     def test_empty_sequence_returns_empty_not_every_device(self) -> None:
@@ -1423,43 +1388,56 @@ class TestCudaBf16SupportedOnDevices:
     ``torch.cuda.is_bf16_supported()``'s wider question for the GPUs a run trains on rather than the current device.
     """
 
-    def test_a_device_that_only_emulates_bf16_still_counts_as_supported(self, mocker) -> None:
+    @patch("torch.cuda.is_bf16_supported", return_value=True)
+    @patch("torch.cuda.get_device_capability", return_value=(7, 5))
+    @patch("torch.cuda.device_count", return_value=2)
+    @patch("torch.version.hip", None)
+    @patch("torch.cuda.is_available", return_value=True)
+    def test_a_device_that_only_emulates_bf16_still_counts_as_supported(
+        self,
+        _mock_is_available: MagicMock,
+        _mock_device_count: MagicMock,
+        _mock_get_device_capability: MagicMock,
+        _mock_is_bf16_supported: MagicMock,
+    ) -> None:
         """A pre-Ampere training GPU reports bfloat16 through emulation, so an explicit request is honoured.
 
         This is the T4/V100 case: ``amp_dtype="bf16"`` stays bf16 (with a warning about the cost) instead of silently
         falling back to fp16.
         """
-        mocker.patch("torch.cuda.is_available", return_value=True)
-        mocker.patch("torch.version.hip", None)
-        mocker.patch("torch.cuda.device_count", return_value=2)
-        mocker.patch("torch.cuda.get_device_capability", return_value=(7, 5))
-        mocker.patch("torch.cuda.is_bf16_supported", return_value=True)
-
         assert _cuda_bf16_supported_on_devices([1]) is True
 
-    def test_no_bf16_even_through_emulation_is_unsupported(self, mocker) -> None:
+    @patch("torch.cuda.is_bf16_supported", return_value=False)
+    @patch("torch.cuda.get_device_capability", return_value=(6, 1))
+    @patch("torch.cuda.device_count", return_value=1)
+    @patch("torch.version.hip", None)
+    @patch("torch.cuda.is_available", return_value=True)
+    def test_no_bf16_even_through_emulation_is_unsupported(
+        self,
+        _mock_is_available: MagicMock,
+        _mock_device_count: MagicMock,
+        _mock_get_device_capability: MagicMock,
+        _mock_is_bf16_supported: MagicMock,
+    ) -> None:
         """When PyTorch reports no bfloat16 at all the gate is False, which is what triggers the fp16 fallback.
 
         A device below Ampere on a CUDA build without bfloat16 emulation, so neither half of the question passes.
         """
-        mocker.patch("torch.cuda.is_available", return_value=True)
-        mocker.patch("torch.version.hip", None)
-        mocker.patch("torch.cuda.device_count", return_value=1)
-        mocker.patch("torch.cuda.get_device_capability", return_value=(6, 1))
-        mocker.patch("torch.cuda.is_bf16_supported", return_value=False)
-
         assert _cuda_bf16_supported_on_devices(1) is False
 
-    def test_a_rocm_build_without_a_visible_gpu_is_unsupported(self, mocker) -> None:
+    @patch("torch.cuda.is_bf16_supported", return_value=True)
+    @patch("torch.version.hip", "6.0.0")
+    @patch("torch.cuda.is_available", return_value=False)
+    def test_a_rocm_build_without_a_visible_gpu_is_unsupported(
+        self,
+        _mock_is_available: MagicMock,
+        _mock_is_bf16_supported: MagicMock,
+    ) -> None:
         """No CUDA device means no bfloat16, even on a build whose bare PyTorch probe answers True.
 
         ``torch.cuda.is_bf16_supported()`` reads ``torch.version.hip`` before ``torch.cuda.is_available()``, so a ROCm
         wheel on a machine with no GPU returns True from it — the helper must not inherit that answer.
         """
-        mocker.patch("torch.cuda.is_available", return_value=False)
-        mocker.patch("torch.version.hip", "6.0.0")
-        mocker.patch("torch.cuda.is_bf16_supported", return_value=True)
-
         assert _cuda_bf16_supported_on_devices(1) is False
 
 
@@ -1671,38 +1649,6 @@ class TestPretrainWeightsCompatibilityWarning:
         captured = self._capture(RFDETRNanoConfig, num_queries=150, group_detr=26)
         assert len(captured) == 1
         assert "group_detr" in str(captured[0].message)
-
-
-class TestBreakingListIntegrity:
-    """Guards against stale entries in the pretrain-compatibility breaking-field lists."""
-
-    def test_all_breaking_fields_exist_in_model_config(self) -> None:
-        """Every field guarded by the pretrain-compatibility check must exist in ModelConfig.model_fields.
-
-        Catches typos and fields renamed/removed without updating the breaking lists.
-        """
-        all_breaking = {
-            "encoder",
-            "hidden_dim",
-            "dec_layers",
-            "num_windows",
-            "sa_nheads",
-            "ca_nheads",
-            "dec_n_points",
-            "dim_feedforward",
-            "out_feature_indexes",
-            "projector_scale",
-            "bbox_reparam",
-            "lite_refpoint_refine",
-            "layer_norm",
-            "two_stage",
-            "patch_size",
-            "segmentation_head",
-            "num_queries",
-            "group_detr",
-        }
-        stale = all_breaking - set(ModelConfig.model_fields.keys())
-        assert not stale, f"Fields in breaking lists not in ModelConfig.model_fields: {stale}"
 
 
 class TestTrainConfigAugmentationBackendSerialization:

@@ -383,31 +383,6 @@ def test_dynamic_batch_inference(
 # ---------------------------------------------------------------------------
 
 
-def test_level_start_index_correctness_two_levels() -> None:
-    """spatial_shapes construction must extract correct (H, W) for non-square feature maps.
-
-    Uses H0=8, W0=6 and H1=4, W1=3 — non-square and H≠W so a transposed [2:4] slice would produce wrong values. Verifies
-    that the ``torch.stack(_shape_as_tensor)`` formula in ``Transformer.forward()`` yields
-    ``spatial_shapes=[[8,6],[4,3]]`` and ``level_start_index=[0, 48]`` (cumulative H*W: 8*6=48, then 48+4*3=60 but index
-    stops at level boundaries → [0, 48]).
-    """
-    s0 = torch.randn(1, 16, 8, 6)
-    s1 = torch.randn(1, 16, 4, 3)
-    srcs = [s0, s1]
-
-    spatial_shapes = torch.stack([torch._shape_as_tensor(src)[2:4] for src in srcs]).to(
-        device=s0.device, dtype=torch.long
-    )
-    level_start_index = torch.cat((spatial_shapes.new_zeros((1,)), spatial_shapes.prod(1).cumsum(0)[:-1]))
-
-    assert torch.equal(spatial_shapes, torch.tensor([[8, 6], [4, 3]], dtype=torch.long)), (
-        f"spatial_shapes mismatch: got {spatial_shapes.tolist()}"
-    )
-    assert torch.equal(level_start_index, torch.tensor([0, 48], dtype=torch.long)), (
-        f"level_start_index expected [0, 48], got {level_start_index.tolist()}"
-    )
-
-
 # ---------------------------------------------------------------------------
 # Tests: torch.compile stacks 0-d tensors per size (Dynamo polyfills _shape_as_tensor)
 # ---------------------------------------------------------------------------

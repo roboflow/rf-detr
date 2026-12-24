@@ -70,46 +70,26 @@ class TestValidateShapeDimsInvalidDim:
     """_validate_shape_dims rejects bool, float, and non-positive dimension values."""
 
     @pytest.mark.parametrize(
-        ("shape", "dim_name"),
+        ("shape", "message"),
         [
-            pytest.param((True, 56), "height", id="bool_height"),
-            pytest.param((56, False), "width", id="bool_width"),
+            # bool is an int subtype, so it needs its own rejection
+            pytest.param((True, 56), "height must be an integer", id="bool_height"),
+            pytest.param((56, False), "width must be an integer", id="bool_width"),
+            # operator.index rejects floats
+            pytest.param((56.0, 56.0), "must be an integer", id="both_float"),
+            pytest.param((56.0, 56), "must be an integer", id="float_height"),
+            pytest.param((56, 56.0), "must be an integer", id="float_width"),
+            pytest.param((0, 56), "positive integers", id="zero_height"),
+            pytest.param((56, 0), "positive integers", id="zero_width"),
+            pytest.param((-14, 56), "positive integers", id="negative_height"),
+            pytest.param((56, -14), "positive integers", id="negative_width"),
         ],
     )
-    def test_bool_dim_raises(self, shape: tuple, dim_name: str) -> None:
-        """Bool dims must raise ValueError even though bool is an int subtype."""
+    def test_invalid_dim_raises(self, shape: tuple, message: str) -> None:
+        """A bool, float, zero or negative dim raises ValueError saying what is wrong."""
         with pytest.raises(ValueError) as exc_info:
             _validate_shape_dims(shape, 14, 14, 1)  # type: ignore[arg-type]
-        assert f"{dim_name} must be an integer" in str(exc_info.value)
-
-    @pytest.mark.parametrize(
-        "shape",
-        [
-            pytest.param((56.0, 56.0), id="both_float"),
-            pytest.param((56.0, 56), id="float_height"),
-            pytest.param((56, 56.0), id="float_width"),
-        ],
-    )
-    def test_float_dim_raises(self, shape: tuple) -> None:
-        """Float dims must raise ValueError (operator.index rejects them)."""
-        with pytest.raises(ValueError) as exc_info:
-            _validate_shape_dims(shape, 14, 14, 1)
-        assert "must be an integer" in str(exc_info.value)
-
-    @pytest.mark.parametrize(
-        "shape",
-        [
-            pytest.param((0, 56), id="zero_height"),
-            pytest.param((56, 0), id="zero_width"),
-            pytest.param((-14, 56), id="negative_height"),
-            pytest.param((56, -14), id="negative_width"),
-        ],
-    )
-    def test_non_positive_dim_raises(self, shape: tuple[int, int]) -> None:
-        """Zero or negative dims must raise ValueError."""
-        with pytest.raises(ValueError) as exc_info:
-            _validate_shape_dims(shape, 14, 14, 1)
-        assert "positive integers" in str(exc_info.value)
+        assert message in str(exc_info.value)
 
 
 class TestValidateShapeDimsDivisibilityCheck:
@@ -152,27 +132,31 @@ class TestResolvePatchSize:
         """None resolves from model_config (default 14); an explicit value equal to the config is accepted."""
         assert _resolve_patch_size(patch_size, model_config, "export") == expected
 
-    def test_explicit_mismatch_raises(self) -> None:
-        """Providing patch_size != model_config.patch_size must raise ValueError."""
+    @pytest.mark.parametrize(
+        ("caller", "message"),
+        [
+            ("export", "does not match"),
+            ("predict", "predict"),  # the caller name gives the error its context
+        ],
+    )
+    def test_explicit_mismatch_raises(self, caller: str, message: str) -> None:
+        """Providing patch_size != model_config.patch_size raises ValueError naming the mismatch and the caller."""
         with pytest.raises(ValueError) as exc_info:
-            _resolve_patch_size(16, SimpleNamespace(patch_size=14), "export")
-        assert "does not match" in str(exc_info.value)
+            _resolve_patch_size(16, SimpleNamespace(patch_size=14), caller)
+        assert message in str(exc_info.value)
 
-    def test_mismatch_error_includes_caller_name(self) -> None:
-        """Mismatch error message includes the caller name for context."""
+    @pytest.mark.parametrize(
+        ("patch_size", "config_patch_size"),
+        [
+            (0, 0),
+            (-1, -1),
+            (True, True),
+            (False, False),
+            (None, 0),  # bad value read from model_config when the caller passes None
+        ],
+    )
+    def test_invalid_patch_size_raises(self, patch_size: int | None, config_patch_size: int) -> None:
+        """A patch_size that is not a positive integer raises ValueError before the mismatch check."""
         with pytest.raises(ValueError) as exc_info:
-            _resolve_patch_size(16, SimpleNamespace(patch_size=14), "predict")
-        assert "predict" in str(exc_info.value)
-
-    @pytest.mark.parametrize("bad", [0, -1, True, False])
-    def test_invalid_explicit_patch_size_raises(self, bad: int) -> None:
-        """Non-positive-int patch_size must raise ValueError before the mismatch check."""
-        with pytest.raises(ValueError) as exc_info:
-            _resolve_patch_size(bad, SimpleNamespace(patch_size=bad), "export")
-        assert "patch_size must be a positive integer" in str(exc_info.value)
-
-    def test_invalid_config_patch_size_raises(self) -> None:
-        """Bad patch_size in model_config (when caller passes None) must raise ValueError."""
-        with pytest.raises(ValueError) as exc_info:
-            _resolve_patch_size(None, SimpleNamespace(patch_size=0), "export")
+            _resolve_patch_size(patch_size, SimpleNamespace(patch_size=config_patch_size), "export")
         assert "patch_size must be a positive integer" in str(exc_info.value)

@@ -29,7 +29,7 @@ import warnings
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 import torch
@@ -155,13 +155,10 @@ class TestEvaluateClassNames:
 class TestEvaluateNoSideEffects:
     """Evaluation must not write checkpoints or training logs to the output directory."""
 
-    def test_no_checkpoint_files(self, evaluation_result: SimpleNamespace) -> None:
-        """No ``*.ckpt`` files are produced during evaluation."""
-        assert not list(Path(evaluation_result.output_dir).rglob("*.ckpt"))
-
-    def test_no_metrics_csv(self, evaluation_result: SimpleNamespace) -> None:
-        """No CSVLogger ``metrics.csv`` is produced during evaluation."""
-        assert not list(Path(evaluation_result.output_dir).rglob("metrics.csv"))
+    @pytest.mark.parametrize("pattern", ["*.ckpt", "metrics.csv"])
+    def test_no_artifact_files_are_written(self, evaluation_result: SimpleNamespace, pattern: str) -> None:
+        """Neither a checkpoint nor the CSVLogger ``metrics.csv`` is produced during evaluation."""
+        assert not list(Path(evaluation_result.output_dir).rglob(pattern))
 
 
 def _mock_trainer() -> Any:
@@ -475,15 +472,17 @@ class TestEvaluateResolutionOverride:
         )
 
 
+@patch("rfdetr.training.auto_batch.resolve_auto_batch_config")
 def test_auto_batch_probe_not_invoked(
-    mocked_training: SimpleNamespace, mocker: MockerFixture, nano_model: RFDETRNano, tmp_path: Path
+    mock_probe: MagicMock,
+    mocked_training: SimpleNamespace,
+    nano_model: RFDETRNano,
+    tmp_path: Path,
 ) -> None:
     """``evaluate(batch_size="auto")`` skips the forward+backward prober and uses the default micro-batch.
 
     ``batch_size="auto"`` is a train-only feature; evaluate() must not run the training-style probe.
     """
-    mock_probe = mocker.patch("rfdetr.training.auto_batch.resolve_auto_batch_config")
-
     nano_model.evaluate(dataset_dir=str(tmp_path), split="test", batch_size="auto", output_dir=str(tmp_path / "o"))
 
     mock_probe.assert_not_called()
@@ -491,8 +490,12 @@ def test_auto_batch_probe_not_invoked(
     assert passed_config.batch_size == TrainConfig.model_fields["batch_size"].default
 
 
+@patch("rfdetr.training.auto_batch.resolve_auto_batch_config")
 def test_evaluate_fp8_auto_batch_uses_default_micro_batch(
-    mocked_training: SimpleNamespace, mocker: MockerFixture, nano_model: RFDETRNano, tmp_path: Path
+    mock_probe: MagicMock,
+    mocked_training: SimpleNamespace,
+    nano_model: RFDETRNano,
+    tmp_path: Path,
 ) -> None:
     """``evaluate(amp_dtype="fp8", batch_size="auto")`` must not raise before ``for_eval`` is consulted.
 
@@ -502,8 +505,6 @@ def test_evaluate_fp8_auto_batch_uses_default_micro_batch(
     happily substitute the default micro-batch — is ever reached, so the combination must be resolved before
     ``TrainConfig`` is constructed, not after.
     """
-    mock_probe = mocker.patch("rfdetr.training.auto_batch.resolve_auto_batch_config")
-
     nano_model.evaluate(
         dataset_dir=str(tmp_path), split="test", amp_dtype="fp8", batch_size="auto", output_dir=str(tmp_path / "o")
     )
@@ -779,27 +780,29 @@ class TestModelChannelStats:
             pytest.param(4, [0.485, 0.456, 0.406, 0.485], [0.229, 0.224, 0.225, 0.229], id="four-channel"),
         ],
     )
+    # The statistics are set in ``__init__`` and do not depend on the network, so skip building it.
+    @patch.object(RFDETRNano, "get_model")
     def test_stats_cover_each_channel(
         self,
+        _mock_get_model: MagicMock,
         num_channels: int,
         expected_means: list[float],
         expected_stds: list[float],
-        mocker: MockerFixture,
     ) -> None:
         """Extra channels reuse the RGB values in order, and the statistics stay lists."""
-        # The statistics are set in ``__init__`` and do not depend on the network, so skip building it.
-        mocker.patch.object(RFDETRNano, "get_model")
-
         model = RFDETRNano(num_channels=num_channels, pretrain_weights=None, device="cpu")
 
         # A tuple of the same values compares unequal to a list, so this also pins the list type.
         assert (model.means, model.stds) == (expected_means, expected_stds)
 
     @pytest.mark.parametrize("num_channels", [1, 3, 4])
-    def test_stats_match_training_normalization(self, num_channels: int, mocker: MockerFixture) -> None:
+    @patch.object(RFDETRNano, "get_model")
+    def test_stats_match_training_normalization(
+        self,
+        _mock_get_model: MagicMock,
+        num_channels: int,
+    ) -> None:
         """Prediction normalizes every channel with the values the training pipelines compute."""
-        mocker.patch.object(RFDETRNano, "get_model")
-
         model = RFDETRNano(num_channels=num_channels, pretrain_weights=None, device="cpu")
 
         training_stats = (
