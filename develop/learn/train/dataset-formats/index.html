@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-24T12:47:58">
+  <meta property="article:modified_time" content="2026-12-25T22:09:17">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-24T12:47:58",
+    "dateModified": "2026-12-25T22:09:17",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4722,7 +4722,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li><code>freeze_encoder=True</code> or <code>backbone_lora=True</code>: RF-DETR freezes the patch embedding and warns that its filters will not be trained. The fourth-channel filters keep their RGB-derived or saved values.</li>
 <li>Without either option, layer-wise decay gives the patch embedding the lowest learning rate, about 2% of <code>lr_encoder</code> with the default <code>lr_vit_layer_decay=0.8</code> and <code>lr_component_decay=0.7</code>.</li>
 </ul>
-<p>Color augmentations that need RGB input, such as <code>HueSaturationValue</code>, <code>ColorJitter</code> and <code>ToGray</code>, do not accept four-channel images. Geometric augmentations work. Pixel augmentations that accept any channel count, such as <code>RandomBrightnessContrast</code>, change the fourth channel as well. An Albumentations transform that changes the channel count now raises an error instead of silently continuing. <code>predict()</code> reads image files and PIL images for the same three channel counts, and a four-channel model refuses an image without a fourth channel there too. Video, camera and screen sources supply RGB frames only, so pass four-channel frames as arrays or tensors.</p>
+<p>RGB-only augmentations such as <code>HueSaturationValue</code> and <code>ToGray</code> require three channels. Albumentations rejects four-channel <code>ColorJitter</code>. Kornia supports four-channel <code>ColorJitter</code> when saturation and hue are omitted or set to <code>0</code>. Its default contrast uses the mean of each image. Geometric augmentations work. Pixel augmentations that accept any channel count, such as <code>RandomBrightnessContrast</code>, change the fourth channel as well. An Albumentations transform that changes the channel count now raises an error instead of silently continuing. <code>predict()</code> reads image files and PIL images for the same three channel counts, and a four-channel model refuses an image without a fourth channel there too. Video, camera and screen sources supply RGB frames only, so pass four-channel frames as arrays or tensors.</p>
 <hr />
 <h2 id="converting-between-formats">Converting Between Formats<a class="headerlink" href="#converting-between-formats" title="Permanent link">&para;</a></h2>
 <h3 id="yolo-to-coco">YOLO to COCO<a class="headerlink" href="#yolo-to-coco" title="Permanent link">&para;</a></h3>
@@ -4847,7 +4847,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 24, 2026 12:47:58 UTC">2026-12-24 12:47:58</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 25, 2026 22:09:17 UTC">2026-12-25 22:09:17</span>
   </span>
 
     
