@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-24T20:38:21">
+  <meta property="article:modified_time" content="2026-12-25T22:11:43">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-24T20:38:21",
+    "dateModified": "2026-12-25T22:11:43",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4204,7 +4204,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">datamodule</span><span class="o">.</span><span class="n">setup</span><span class="p">(</span><span class="s2">"fit"</span><span class="p">)</span>
 </span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="nb">print</span><span class="p">(</span><span class="n">datamodule</span><span class="o">.</span><span class="n">class_names</span><span class="p">)</span>  <span class="c1"># e.g. ["cat", "dog", "person"]</span>
 </span></code></pre></div>
-<p>Returns names from the first split with category information (<code>train</code>, <code>val</code>, then <code>test</code>), or <code>None</code> if none is available. Remapped COCO datasets and WebDataset shards index names by label, with <code>""</code> for unused slots. COCO datasets without remapping list names in category ID order.</p>
+<p>Returns names from the first split with category information (<code>train</code>, <code>val</code>, then <code>test</code>), or <code>None</code> if none is available. Names are indexed by label, with <code>""</code> for unused slots. Native COCO detection and segmentation (<code>dataset_file="coco"</code>) and Objects365 detection use raw category IDs as labels. COCO keypoint training remaps category IDs to model slots.</p>
+<p>Training uses these inferred names when you omit <code>class_names</code>. For an explicit override on a raw-ID dataset, put each name at its category ID. For example, with category IDs 1 and 3, pass <code>class_names=["", "cat", "", "dog"]</code>. Existing checkpoints keep the names they saved.</p>
+<p>When training infers names from standard COCO, the list has 91 entries. A positional <code>ClassThresholds</code> sequence needs one value per entry. Give empty slots <code>float("inf")</code> to drop detections for unused IDs. For name-based thresholds, <code>ClassThresholds({"": float("inf")}, default=0.5)</code> drops those IDs and keeps the default threshold for named classes.</p>
 <h3 id="mixing-datasets-with-a-fixed-per-batch-ratio">Mixing datasets with a fixed per-batch ratio<a class="headerlink" href="#mixing-datasets-with-a-fixed-per-batch-ratio" title="Permanent link">&para;</a></h3>
 <p>Concatenating datasets samples each one in proportion to its size, so a large public dataset dominates every batch and a small hand-labelled set contributes almost nothing. <code>WeightedMultiSourceBatchSampler</code> fixes the composition of every batch instead: with <code>batch_size=16</code> and weights <code>[0.6, 0.3, 0.1]</code>, each batch holds 10 samples from the first source, 5 from the second, and 1 from the third — regardless of how the source sizes compare.</p>
 <p>A runnable walkthrough that downloads three <a href="https://github.com/roboflow/rf100-vl">RF100-VL</a> datasets 20x apart in size and trains with this sampler, computing weights automatically as the inverse of each source's measured size, is in the <a href="../../cookbooks/multi-source-rf100vl/">RF100-VL cookbook</a>.</p>
@@ -4709,7 +4711,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 24, 2026 20:38:21 UTC">2026-12-24 20:38:21</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 25, 2026 22:11:43 UTC">2026-12-25 22:11:43</span>
   </span>
 
     
