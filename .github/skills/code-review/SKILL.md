@@ -58,6 +58,8 @@ Earlier automated reviews of merged PRs raised these far less often than they oc
 - **Test conventions (`AGENTS.md`, `.github/CONTRIBUTING.md`)**
     - Use `@patch` decorators for static replacements and `mocker` for patches that need the test body. Use `monkeypatch` for environment variables, `sys.modules`, and attributes set from runtime values. Use `with patch` only where the patch must end before the test ends.
     - `pytest.param(..., id=...)` only where `AGENTS.md` allows it.
+    - No duplicate, subsumed, tautological or literal-echo test; tests that differ only in inputs and expected values are one `parametrize` test.
+    - No trailing comma that keeps an added or edited signature one parameter per line when it fits in 120 columns (`CONTRIBUTING.md`).
     - `_requires_<what>` skip markers.
     - Module-scope imports except the boundaries `AGENTS.md` allows (optional dependency, circular import, import-behavior test, material startup or side-effect constraint).
     - Absolute imports.

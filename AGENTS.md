@@ -124,6 +124,7 @@ pre-commit run --all-files
 
 - Mirror the package in `tests/`: a test for `src/rfdetr/<pkg>/_<fmt>/` lives in `tests/<pkg>/<fmt>/` (for example `tests/export/onnx/`, `tests/export/tensorrt/`), and tests for format-independent code stay in `tests/<pkg>/`. Use subfolders by topic within training (`model`, `datamodule`, `coco_map`, `optim`, `trainer`, `shim`), models (`transformer`, `matcher`, `config`, `lwdetr`), datasets (`augmentations`, `kornia`, `coco`, `yolo`, `io`), and export (`api`, `core`, `benchmark`, `parity`). Each test folder is a package (`__init__.py`), and fixtures shared by several formats go in the nearest common `conftest.py`.
 - Patch static replacements with `@patch` / `@patch.object` decorators: the patch opens the test, needs no fixture or local value, and shares no mutable object between cases. Patch in the body with the `mocker` fixture (`pytest-mock`, in the `tests` group) when it needs a runtime value or a fresh object, follows arrange code, is patched again later, or a fixture teardown relies on it (a decorator ends before fixture teardown). If a fixture needs the patch during teardown, have it depend on `mocker` at a compatible scope or have the fixture own the patch. Keep a `with` block only where a patch must end before the end of the test. Use `monkeypatch` for environment variables, `sys.modules` and attributes set from runtime values.
+- Add a test only when it can fail on its own: no duplicate, subsumed, tautological or literal-echo test; merge tests that differ only in inputs and expected values with `parametrize`; assert values, not only shapes or types, when the values are the behavior
 - Group related tests in classes
 - Give every test function and every test class a docstring whose first line says the case in plain English (what is set up and what must hold), for example `"""A blurred keypoint with a wide covariance barely moves the fitted pose."""`; a name alone is not enough
 - Use `pytest.param(..., id="name")` only for a function, object, compound setup passed as one case, a per-case mark, or when the raw value would produce an unclear/empty ID (e.g., `""`); use bare string/number/boolean/`None` values otherwise, and do not maintain a parallel `ids` list
@@ -161,6 +162,10 @@ pre-commit run --all-files
 **Naming:**
 
 - Name every variable, attribute and argument for what it holds: `rotation`, `translation`, `intrinsics`, `distortion`, not `R`, `t`, `K`, `dist`. No capital letters (outside constants and class names) and no single-letter names, apart from a loop counter in a one-line comprehension. A formula symbol belongs in the docstring, not in the name.
+
+**Signatures:**
+
+- In every function you add or edit, drop the trailing comma after the last parameter when the signature fits in 120 columns, then let `ruff-format` join or split it. The formatter keeps one parameter per line for as long as that comma is there - see [CONTRIBUTING.md](.github/CONTRIBUTING.md#function-signatures)
 
 **Abstraction Discipline:**
 
