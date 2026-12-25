@@ -200,7 +200,8 @@ class TestBuildKorniaPipeline:
         pipeline = build_kornia_pipeline({"GaussianBlur": {"blur_limit": blur_limit, "p": 1.0}}, 560)
 
         kernel_size = _only_child(pipeline, "RandomGaussianBlur").flags["kernel_size"]
-        assert (int(kernel_size[0]), int(kernel_size[1])) == expected
+        assert kernel_size == expected
+        assert all(isinstance(side, int) for side in kernel_size)
 
     @patch.object(kornia_transforms.logger, "warning")
     def test_scalar_std_range_is_used_verbatim(self, mock_warning: MagicMock) -> None:

@@ -1225,6 +1225,7 @@ class TestStoredFrameLabelWarning:
         image_dir, ann_file = _write_tagged_coco_split(tmp_path, 6, _UPRIGHT_BOX, extension=extension)
         dataset = CocoDetection(image_dir, ann_file, transforms=None, remap_category_ids=True)
 
+        assert len(dataset) == 2
         [dataset[index] for index in range(len(dataset))]
 
         assert not [warning for warning in recwarn if _STORED_FRAME_WARNING in str(warning.message)]

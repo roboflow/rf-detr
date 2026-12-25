@@ -56,7 +56,7 @@ Earlier automated reviews of merged PRs raised these far less often than they oc
     - A behavior-preserving change needs only the existing tests to stay green.
     - Look for: mocks that bypass the changed path; assertions on a constant read from the implementation; only one branch of a parametrization (for example `square_resize_div_64=True` only); the default configuration never built (default compile backend, default device); order or cache dependence (`lru_cache`, a warm versus a cold cache); a new test that CI never selects (marker not in any job, extra not installed, GPU-only gate that skips everywhere).
 - **Test conventions (`AGENTS.md`, `.github/CONTRIBUTING.md`)**
-    - Static patches as `@patch` decorators, other patches through `mocker`; `with patch` only where the patch must end before the test ends.
+    - Use `@patch` decorators for static replacements and `mocker` for patches that need the test body. Use `monkeypatch` for environment variables, `sys.modules`, and attributes set from runtime values. Use `with patch` only where the patch must end before the test ends.
     - `pytest.param(..., id=...)` only where `AGENTS.md` allows it.
     - `_requires_<what>` skip markers.
     - Module-scope imports except the boundaries `AGENTS.md` allows (optional dependency, circular import, import-behavior test, material startup or side-effect constraint).
