@@ -18,6 +18,7 @@ from torchvision.ops import masks_to_boxes
 
 from rfdetr.config import KeypointTrainConfig, RFDETRKeypointPreviewConfig
 from rfdetr.datasets import build_dataset, yolo
+from rfdetr.datasets.coco import convert_coco_poly_to_mask
 from rfdetr.datasets.io_utils import decode_image
 from rfdetr.datasets.yolo import (
     YoloDetection,
@@ -345,11 +346,12 @@ class TestSharedYoloLabels:
         assert dataset[0][1]["boxes"].tolist() == [[4, 3, 12, 9]]
         assert dataset[1][1]["boxes"].tolist() == [[2, 1.5, 6, 4.5]]
         if task == "segmentation":
-            # The mask covers the polygon's box in each image's own pixel grid.
+            # The mask covers the polygon's box in each image's own pixel grid. masks_to_boxes
+            # returns the last covered pixel, which is one less than the box's exclusive edge.
             assert dataset[0][1]["masks"].shape == (1, 12, 16)
             assert dataset[1][1]["masks"].shape == (1, 6, 8)
-            assert masks_to_boxes(dataset[0][1]["masks"]).tolist() == [[4, 3, 12, 9]]
-            assert masks_to_boxes(dataset[1][1]["masks"]).tolist() == [[2, 1, 6, 4]]
+            assert masks_to_boxes(dataset[0][1]["masks"]).tolist() == [[4, 3, 11, 8]]
+            assert masks_to_boxes(dataset[1][1]["masks"]).tolist() == [[2, 2, 5, 4]]
         if task == "pose":
             assert dataset[0][1]["keypoints"].tolist() == [[[4, 3, 2], [0, 0, 0]]]
             assert dataset[1][1]["keypoints"].tolist() == [[[2, 1.5, 2], [0, 0, 0]]]
@@ -676,6 +678,95 @@ class TestYoloDetectionLazyMasks:
 
         assert target["masks"].shape == (2, 6, 8), f"Expected (2, 6, 8), got {target['masks'].shape}"
         assert target["masks"].dtype == torch.bool
+
+    def test_segmentation_mask_fills_only_the_pixels_inside_the_polygon(self, tmp_path: Path) -> None:
+        """A 4 x 3 pixel rectangle fills 4 x 3 pixels, so a box taken from its mask equals the label's box."""
+        label_text = "0 0.25 0.0 0.75 0.0 0.75 0.5 0.25 0.5\n"
+        dataset = _build_yolo_dataset(_write_yolo_detection_dataset(tmp_path, label_text), include_masks=True)
+
+        _, target = dataset[0]
+
+        mask = target["masks"][0]
+        rows = torch.nonzero(mask.any(dim=1)).flatten()
+        cols = torch.nonzero(mask.any(dim=0)).flatten()
+        assert target["boxes"][0].tolist() == pytest.approx([2.0, 0.0, 6.0, 3.0])
+        assert int(mask.sum()) == 12
+        # Exclusive upper edge, as the crop and the Albumentations wrapper use when they re-derive a box from a mask.
+        assert [int(cols[0]), int(rows[0]), int(cols[-1]) + 1, int(rows[-1]) + 1] == [2, 0, 6, 3]
+
+    @pytest.mark.parametrize(
+        "label_text",
+        [
+            pytest.param("0 0.25 0.0 0.75 0.0 0.75 0.5 0.25 0.5\n", id="polygon"),
+            pytest.param("0 0.5 0.5 1.0 0.5 1.0 1.0 0.5 1.0\n", id="polygon-touching-far-edges"),
+            pytest.param("0 0.5 0.5 0.5 0.5\n", id="box-row"),
+        ],
+    )
+    def test_segmentation_mask_matches_coco_rasterization(self, tmp_path: Path, label_text: str) -> None:
+        """A YOLO polygon is filled the way the COCO loader fills the same polygon in pixel coordinates."""
+        dataset = _build_yolo_dataset(_write_yolo_detection_dataset(tmp_path, label_text), include_masks=True)
+
+        _, target = dataset[0]
+
+        x1, y1, x2, y2 = target["boxes"][0].tolist()
+        # Every case is an axis-aligned rectangle, so its box corners are its polygon.
+        expected = convert_coco_poly_to_mask([[[x1, y1, x2, y1, x2, y2, x1, y2]]], height=6, width=8).bool()
+        assert torch.equal(target["masks"], expected)
+
+    @pytest.mark.parametrize(
+        ("label_text", "vertices"),
+        [
+            pytest.param("0 0.5 0 1.5 0 0.5 1\n", [4, 0, 12, 0, 4, 6], id="crossing-right-edge"),
+            pytest.param(
+                "0 0.1875 0.125 0.8125 0.25 0.4375 0.875\n", [1.5, 0.75, 6.5, 1.5, 3.5, 5.25], id="fractional-triangle"
+            ),
+        ],
+    )
+    def test_segmentation_triangle_preserves_edges(
+        self, tmp_path: Path, label_text: str, vertices: list[float]
+    ) -> None:
+        """A slanted polygon keeps its original geometry through YOLO mask loading."""
+        dataset = _build_yolo_dataset(_write_yolo_detection_dataset(tmp_path, label_text), include_masks=True)
+
+        _, target = dataset[0]
+
+        expected = convert_coco_poly_to_mask([[vertices]], height=6, width=8).bool()
+        assert torch.equal(target["masks"], expected)
+
+    def test_extreme_polygon_preserves_separate_visible_lobes(self, tmp_path: Path) -> None:
+        """A polygon joined far above the frame retains both separate foreground regions."""
+        label_text = "0 0.125 -1e20 0.875 -1e20 0.875 0.5 0.625 0.5 0.625 -0.5 0.375 -0.5 0.375 0.5 0.125 0.5\n"
+        dataset = _build_yolo_dataset(_write_yolo_detection_dataset(tmp_path, label_text), include_masks=True)
+
+        _, target = dataset[0]
+
+        expected = torch.zeros((1, 6, 8), dtype=torch.bool)
+        expected[0, :3, 1:3] = True
+        expected[0, :3, 5:7] = True
+        assert torch.equal(target["masks"], expected)
+
+    def test_extreme_polygon_preserves_diagonal_intersections(self, tmp_path: Path) -> None:
+        """A diagonal crossing the frame keeps its intersections despite distant endpoints."""
+        horizontal = 3 * 2**67
+        vertical = 2**69
+        label_text = f"0 {-horizontal} {-vertical} {horizontal} {vertical} {horizontal} {-vertical}\n"
+        dataset = _build_yolo_dataset(_write_yolo_detection_dataset(tmp_path, label_text), include_masks=True)
+
+        _, target = dataset[0]
+
+        expected = convert_coco_poly_to_mask([[[-16, -16, 16, 16, 16, -16]]], height=6, width=8).bool()
+        assert torch.equal(target["masks"], expected)
+
+    def test_segmentation_mask_remains_on_cpu_under_meta_default(self, tmp_path: Path) -> None:
+        """Loading a labeled image keeps its mask on CPU with a meta default device."""
+        label_text = "0 0.25 0 0.75 0 0.75 0.5 0.25 0.5\n"
+        dataset = _build_yolo_dataset(_write_yolo_detection_dataset(tmp_path, label_text), include_masks=True)
+
+        with torch.device("meta"):
+            _, target = dataset[0]
+
+        assert target["masks"].device.type == "cpu"
+        assert int(target["masks"].sum()) == 12
 
     @pytest.mark.parametrize(
         ("label_text", "expected_message"),
