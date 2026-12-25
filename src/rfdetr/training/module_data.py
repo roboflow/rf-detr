@@ -25,7 +25,7 @@ from rfdetr.datasets import build_dataset
 from rfdetr.datasets._aug_utils import IMAGENET_MEAN, IMAGENET_STD, cycle_channel_stats
 from rfdetr.datasets.aug_configs import AUG_CONFIG
 from rfdetr.datasets.transforms import Normalize
-from rfdetr.datasets.webdataset.index import WebDatasetSplitUnavailableError
+from rfdetr.datasets.webdataset.index import WebDatasetSplitUnavailableError, category_names_by_label
 from rfdetr.datasets.webdataset.load import WebDatasetDetection, build_webdataset_loader
 from rfdetr.datasets.yolo import YoloSplitUnavailableError
 from rfdetr.utilities.box_ops import box_xyxy_to_cxcywh
@@ -135,10 +135,9 @@ def _check_class_names_match_dataset(
     Only a dataset that remaps its category ids to contiguous label indices is compared at all — a Roboflow COCO
     export (:func:`~rfdetr.datasets.coco.build_roboflow_from_coco`) or a webdataset packed with
     ``category_ids="remap"``. A raw-id dataset (``dataset_file="coco"`` or ``"o365"``, a ``"raw"``-packed webdataset)
-    labels every object by its source category id, so the names read from it are ordered by that id rather than
-    indexed by label, and positions do not line up: the ``class_names`` that is correct there carries a placeholder
+    labels every object by its source category id, so the ``class_names`` that is correct there carries a placeholder
     for every unused id — a leading one for the id ``0`` no COCO export uses — which is indistinguishable from the
-    Roboflow shift above. Comparing the two would reject a correct list and name the wrong remediation.
+    Roboflow shift above. Comparing the two could reject a correct list and name the wrong remediation.
 
     A remapped dataset that reserves label ``0`` as an unnamed background slot (keypoint models) is compared like any
     other: the slot makes the two lists differ in length, which warns. An empty name used to skip the comparison
@@ -148,8 +147,8 @@ def _check_class_names_match_dataset(
     Args:
         class_names: ``TrainConfig.class_names``, or ``None`` when not set.
         dataset_class_names: Label-indexed names read from the dataset, or ``None`` when unknown.
-        labels_remapped: Whether the dataset assigns labels by remapping category ids to contiguous indices, which
-            is what makes *dataset_class_names* indexed by label. ``False`` skips the comparison entirely.
+        labels_remapped: Whether the dataset assigns labels by remapping category ids to contiguous indices.
+            ``False`` skips the comparison entirely.
 
     Raises:
         ValueError: If ``class_names`` holds the dataset's names in order with one or more extra entries above them.
@@ -166,7 +165,7 @@ def _check_class_names_match_dataset(
 
         Raw category ids, where the correct list carries a placeholder for the unused id ``0``:
 
-        >>> _check_class_names_match_dataset(["", "cat", "dog"], ["cat", "dog"], labels_remapped=False)
+        >>> _check_class_names_match_dataset(["-", "cat", "dog"], ["", "cat", "dog"], labels_remapped=False)
 
         >>> names, dataset_names = ["animals", "cat", "dog"], ["cat", "dog"]
         >>> _check_class_names_match_dataset(names, dataset_names, labels_remapped=True)  # doctest: +ELLIPSIS
@@ -1414,8 +1413,8 @@ class RFDETRDataModule(LightningDataModule):
     def class_names(self) -> list[str] | None:
         """Return class names from the first split with category information (train, validation, then test).
 
-        Remapped COCO datasets and WebDataset shards index names by label, with an empty string for unused slots.
-        COCO datasets without remapping list names in category ID order.
+        Names are indexed by label, with an empty string for unused slots. The labels of a COCO dataset without
+        remapping are its category IDs.
 
         Returns:
             Class names, or ``None`` if no split provides category information.
@@ -1426,10 +1425,11 @@ class RFDETRDataModule(LightningDataModule):
         """Return the dataset's class names together with whether its labels are remapped category ids.
 
         Both answers come from the same dataset — the first of train, val and test that carries category information —
-        because they are only meaningful together: the names are indexed by label when the dataset remaps its category
-        ids to contiguous indices (a Roboflow COCO export, or a webdataset packed with ``category_ids="remap"``), and
-        ordered by category id when it does not. :func:`_check_class_names_match_dataset` compares positions, so it
-        needs to know which of the two it was handed.
+        because they are only meaningful together: the names are indexed by label, which is a contiguous index when the
+        dataset remaps its category ids (a Roboflow COCO export, or a webdataset packed with
+        ``category_ids="remap"``), and the category id itself when it does not.
+        :func:`_check_class_names_match_dataset` compares only the former, so it needs to know which of the two it was
+        handed.
 
         Returns:
             The class names of that dataset, or ``None`` when none exposes any, and whether its labels are remapped.
@@ -1457,8 +1457,13 @@ class RFDETRDataModule(LightningDataModule):
                             names[label] = category["name"]
                     # A label2cat mapping is what remapping produces: the label is the index, the category id the value.
                     return names, True
-                # No mapping — CocoDetection left labels as the raw category ids, so these names follow those ids.
-                return [coco.cats[k]["name"] for k in sorted(coco.cats.keys())], False
+                # Raw labels index logits directly. Negative metadata IDs have no slot in the head.
+                categories = (
+                    {"id": category_id, "name": category["name"]}
+                    for category_id, category in coco.cats.items()
+                    if int(category_id) >= 0
+                )
+                return category_names_by_label(categories, None), False
         return None, False
 
     def transfer_batch_to_device(

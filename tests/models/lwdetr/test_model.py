@@ -187,10 +187,12 @@ def mocked_training(mocker: MockerFixture) -> SimpleNamespace:
     Exposes the mocked ``trainer`` plus the patched ``module``, ``datamodule`` and ``build_trainer`` objects.
     """
     trainer = _mock_trainer()
+    datamodule = mocker.patch("rfdetr.training.RFDETRDataModule")
+    datamodule.return_value._dataset_label_space.return_value = (None, False)
     return SimpleNamespace(
         trainer=trainer,
         module=mocker.patch("rfdetr.training.RFDETRModelModule"),
-        datamodule=mocker.patch("rfdetr.training.RFDETRDataModule"),
+        datamodule=datamodule,
         build_trainer=mocker.patch("rfdetr.training.build_trainer", return_value=trainer),
     )
 
@@ -210,6 +212,54 @@ class _LockTrackingLiveModel(torch.nn.Module):
         """Record whether the device-move lock was held, without performing any move."""
         self.lock_held.append(_device_move_lock(self).locked())
         return self
+
+
+@pytest.mark.parametrize(
+    ("dataset_file", "labels_remapped", "class_names", "warns"),
+    [
+        pytest.param("roboflow", True, ["cat", "dog"], False, id="one-name-per-class"),
+        pytest.param("roboflow", True, ["bird", "cat", "dog"], True, id="remapped-extra-class"),
+        pytest.param("roboflow", True, ["", "cat", "dog"], True, id="remapped-unnamed-extra-class"),
+        pytest.param("coco", False, ["", "cat", "dog"], False, id="coco-unused-zero"),
+        pytest.param("coco", False, ["cat", "", "dog"], False, id="coco-named-zero"),
+        pytest.param("coco", False, ["", "bird", "cat", "dog"], True, id="coco-label-exceeds-head"),
+        pytest.param("o365", False, ["cat", "", "dog"], False, id="objects365-named-zero"),
+        pytest.param("webdataset", False, ["", "cat", "dog"], False, id="raw-webdataset-extra-slot"),
+        pytest.param("webdataset", True, ["", "cat", "dog"], True, id="remapped-webdataset-extra-class"),
+        pytest.param("yolo", False, ["", "cat", "dog"], True, id="yolo-unnamed-extra-class"),
+    ],
+)
+def test_evaluate_class_count_warning_follows_dataset_layout(
+    mocked_training: SimpleNamespace,
+    tmp_path: Path,
+    dataset_file: str,
+    labels_remapped: bool,
+    class_names: list[str],
+    warns: bool,
+) -> None:
+    """Raw IDs can use the final logit, and an unnamed remapped class still counts toward the dataset size."""
+    mocked_training.datamodule.return_value._dataset_label_space.return_value = (class_names, labels_remapped)
+    model = RFDETRNano(pretrain_weights=None, num_classes=2, device="cpu")
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        model.evaluate(dataset_dir=str(tmp_path), dataset_file=dataset_file, output_dir=str(tmp_path / "o"))
+
+    assert any("class indices may not line up with the dataset" in str(w.message) for w in caught) is warns
+
+
+def test_evaluate_accepts_legacy_keypoint_background_slot(mocked_training: SimpleNamespace, tmp_path: Path) -> None:
+    """A reserved background slot leaves room for the active class in a one-class keypoint head."""
+    mocked_training.datamodule.return_value._dataset_label_space.return_value = (["", "person"], True)
+    model = RFDETRNano(pretrain_weights=None, num_classes=1, device="cpu")
+    model.model_config.use_grouppose_keypoints = True
+    model.model_config.num_keypoints_per_class = [0, 17]
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        model.evaluate(dataset_dir=str(tmp_path), dataset_file="coco", output_dir=str(tmp_path / "o"))
+
+    assert not any("class indices may not line up with the dataset" in str(w.message) for w in caught)
 
 
 def test_evaluate_moves_the_live_model_under_the_device_move_lock(
@@ -297,7 +347,6 @@ class TestEvaluateClassCountMismatch:
         self, mocked_training: SimpleNamespace, nano_model: RFDETRNano, tmp_path: Path
     ) -> None:
         """No class-mismatch ``UserWarning`` is emitted when the datamodule cannot resolve class names (``None``)."""
-        mocked_training.datamodule.return_value.class_names = None
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             nano_model.evaluate(dataset_dir=str(tmp_path), split="test", output_dir=str(tmp_path / "o"))
