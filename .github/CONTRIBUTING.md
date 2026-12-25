@@ -398,6 +398,8 @@ pre-commit install
 pre-commit run --all-files
 ```
 
+**Configuration:** See `.pre-commit-config.yaml` for all hooks and `pyproject.toml` for tool-specific settings (e.g., `[tool.ruff]`).
+
 ### Function Signatures
 
 Do not keep a trailing comma after the last parameter when the signature fits in 120 columns. `ruff format` reads that comma as a request for one parameter per line. Remove it and run `pre-commit run ruff-format --files <path>`: the formatter joins the signature, or splits it and puts the comma back when it does not fit. This applies to every function you add or edit.
@@ -413,8 +415,6 @@ def load_labels(
 # Prefer
 def load_labels(path: Path, strict: bool = False) -> list[str]: ...
 ```
-
-**Configuration:** See `.pre-commit-config.yaml` for all hooks and `pyproject.toml` for tool-specific settings (e.g., `[tool.ruff]`).
 
 ## Deprecation Policy
 
