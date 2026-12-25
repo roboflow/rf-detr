@@ -20,9 +20,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 import torch
+from pytest_mock import MockerFixture
 from pytorch_lightning import Callback, LightningModule, Trainer
 from pytorch_lightning.callbacks import RichProgressBar, TQDMProgressBar
-from pytorch_lightning.strategies import DDPStrategy
 from torch import Tensor, nn
 from torch.distributed.algorithms.ddp_comm_hooks.default_hooks import allreduce_hook
 from torch.nn.parallel import DistributedDataParallel
@@ -36,8 +36,43 @@ from rfdetr.training import build_trainer
 from rfdetr.training.callbacks import GPUMemoryRichProgressBar, GPUMemoryTQDMProgressBar
 from rfdetr.training.module_data import RFDETRDataModule
 from rfdetr.training.module_model import RFDETRModelModule
+from rfdetr.training.trainer import _InteractiveSpawnLauncher, _MultiProcessingLauncher, _NotebookSpawnDDPStrategy
 from rfdetr.utilities.logger import get_logger
 from tests.training.helpers import _fake_postprocess, _FakeCriterion, _FakeDataset, _make_param_dicts, _TinyModel
+
+
+class TestInteractiveSpawnLauncher:
+    """Spawn workers release their process group only after Lightning finishes."""
+
+    @pytest.mark.parametrize("initialized", [True, False])
+    def test_worker_cleanup(self, mocker: MockerFixture, initialized: bool) -> None:
+        """The worker runs first and only an initialized process group is destroyed."""
+        launcher = _InteractiveSpawnLauncher(_NotebookSpawnDDPStrategy(start_method="spawn"))
+        worker = mocker.patch.object(_MultiProcessingLauncher, "_wrapping_function", autospec=True)
+        mocker.patch.object(torch.distributed, "is_available", return_value=True, autospec=True)
+        mocker.patch.object(torch.distributed, "is_initialized", return_value=initialized, autospec=True)
+        destroy = mocker.patch.object(torch.distributed, "destroy_process_group", autospec=True)
+        calls = mocker.Mock()
+        calls.attach_mock(worker, "worker")
+        calls.attach_mock(destroy, "destroy")
+
+        launcher._wrapping_function(0, None, int, (), {}, return_queue=None)
+
+        expected = [mocker.call.worker(launcher, 0, None, int, (), {}, return_queue=None)]
+        assert calls.mock_calls == expected + ([mocker.call.destroy()] if initialized else [])
+
+    def test_worker_error_propagates_without_cleanup(self, mocker: MockerFixture) -> None:
+        """A failing worker raises its original error without attempting cleanup."""
+        launcher = _InteractiveSpawnLauncher(_NotebookSpawnDDPStrategy(start_method="spawn"))
+        mocker.patch.object(
+            _MultiProcessingLauncher, "_wrapping_function", autospec=True, side_effect=ValueError("fit")
+        )
+        mocker.patch.object(torch.distributed, "is_initialized", return_value=True, autospec=True)
+        destroy = mocker.patch.object(torch.distributed, "destroy_process_group", autospec=True)
+
+        with pytest.raises(ValueError, match="fit"):
+            launcher._wrapping_function(0, None, int, (), {}, return_queue=None)
+        destroy.assert_not_called()
 
 
 class TestProgressBarCallbacks:
@@ -362,7 +397,9 @@ def test_keypoint_ddp_reduces_only_at_window_boundaries(tmp_path: Path, accumula
         accelerator="cpu",
         devices=2,
         precision="64-true",
-        strategy=DDPStrategy(start_method="spawn", process_group_backend="gloo", find_unused_parameters=True),
+        strategy=_NotebookSpawnDDPStrategy(
+            start_method="spawn", process_group_backend="gloo", find_unused_parameters=True
+        ),
         max_epochs=1,
         limit_val_batches=0,
         num_sanity_val_steps=0,

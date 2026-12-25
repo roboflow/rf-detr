@@ -196,6 +196,9 @@ class RFDETREMACallback(Callback):
                     UserWarning,
                     stacklevel=2,
                 )
+            # AveragedModel copies the live weights while its count is 0, which would drop the restored average on the
+            # first update. The file stores no count, so treat the average as past the tau warm-up.
+            self._average_model.n_averaged.fill_(max(1, 10 * self._tau))
         delattr(pl_module, "_pending_legacy_ema_state")
 
     @staticmethod

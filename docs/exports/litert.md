@@ -12,7 +12,7 @@ description: Export RF-DETR models to LiteRT (`.tflite`) straight from PyTorch u
 
     - Float32 only: `quantization` other than `None` / `"fp32"` raises `NotImplementedError` on this route (use `format="tflite"` for its FP16/INT8 modes, or quantize the exported file with [ai-edge-quantizer](https://github.com/google-ai-edge/ai-edge-quantizer)).
     - `dynamic_batch=True` is not supported: the `.tflite` bakes a fixed input shape, so export one file per batch size.
-    - Keypoint models are not supported: litert-torch rejects the rank-4 `batch_matmul` that the keypoint head's `nn.Linear` lowers to, so `format="litert"` refuses them with `NotImplementedError` before converting. A `backbone_only=True` export of a keypoint model still converts. Use `format="tflite"` or `format="onnx"` for keypoint models.
+    - Keypoint models need `litert-torch` 0.12.0 or newer. With an older release, `format="litert"` refuses them with `NotImplementedError` before converting; a `backbone_only=True` export still converts. The `litert-converter` 0.7 that `litert-torch` 0.12 needs has no Linux arm64 wheel, so use `format="tflite"` or `format="onnx"` for keypoint models there.
     - The single exported graph includes the two-stage query selection (`TOPK_V2` / `GATHER_ND`), which the LiteRT GPU delegate has no kernels for, so the file runs on the CPU (XNNPACK) delegate. Running the detector on a phone GPU needs further graph rewrites and a two-graph split that this route does not do yet.
 
 LiteRT (formerly TensorFlow Lite) is Google's on-device runtime.

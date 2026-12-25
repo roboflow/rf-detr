@@ -9,10 +9,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Detection training accepts `multi_label=True` to train several labels on one box. Annotations of an image whose boxes are exactly equal become one object with all their labels, matched to one detection, with each label a positive of the classification loss. An object with one label trains exactly as before. See [Several labels per box](https://rfdetr.roboflow.com/latest/learn/train/training-parameters/#several-labels-per-box).
+- `format="litert"` exports keypoint models with `litert-torch` 0.12.0 or newer. Older releases still refuse them before converting. `litert-converter` 0.7, which 0.12 needs, has no Linux arm64 wheel.
 - Added migration guides for YOLOv8, YOLO11, YOLO26 and RT-DETR. Each guide compares licensing, charts COCO accuracy against latency and shows how to switch to RF-DETR in Python. ([#1919](https://github.com/roboflow/rf-detr/pull/1919))
 
 ### Fixed
 
+- `ddp_spawn` and `ddp_notebook` workers using the Gloo backend shut down the process group before exiting.
+- A checkpoint written by `convert_legacy_checkpoint` can be resumed with `trainer.fit(ckpt_path=...)`. Training starts at epoch 0 with a fresh optimizer and scheduler, and saved EMA weights are kept.
+- Directory calibration for static INT8 works for four-channel models with stored alpha. Other channel counts raise `ValueError`.
+- `full_step_cuda_graph=True` falls back to ordinary training when the strategy or precision plugin overrides `optimizer_step` or `backward`.
+- `batch_size="auto"` with `square_resize_div_64=False` probes the padded shape of a batch mixing portrait and landscape images, so it can pick a smaller batch than before.
 - Training keeps epoch-based learning-rate changes at the configured epoch when `max_steps` caps the fit. Capped keypoint resumes with no epoch limit restore the data loader cursor, and managed schedules distinguish skipped training from an unbounded run.
 - Repeated training uses the active dataset's class IDs and inferred keypoint slots while preserving explicit model overrides. Inference and pretraining also load older compiled EMA checkpoints.
 - YOLO dataset loading skips image files with dot-prefixed names, including macOS AppleDouble sidecars such as `._image.jpg`. Images in hidden directories still load when their own names do not start with a dot. ([#1936](https://github.com/roboflow/rf-detr/pull/1936))
@@ -42,7 +48,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
     - Rectangular Albumentations sized crops keep keypoints aligned with boxes. ([#1917](https://github.com/roboflow/rf-detr/pull/1917))
 - New WebDataset packs record sparse byte offsets so workers can seek into a shard. ([#1806](https://github.com/roboflow/rf-detr/pull/1806))
     - Reads check the sample key at nonzero seek offsets and raise `tarfile.ReadError` on mismatch. ([#1899](https://github.com/roboflow/rf-detr/pull/1899))
-- The COCO accuracy cookbook can score FP32 and FP16 Core ML models on a Mac using `RFDETRInference` with `device="auto"` or `device="cpu_and_gpu"`. ([#1817](https://github.com/roboflow/rf-detr/pull/1817))
 
 ### Breaking Changes
 
@@ -60,7 +65,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The `train` extra raises the upper bounds for `torchmetrics[detection]` from `<1.9.0` to `<1.10.0` and `hotcoco` from `<1.3` to `<1.7`. ([#1873](https://github.com/roboflow/rf-detr/pull/1873), [#1871](https://github.com/roboflow/rf-detr/pull/1871))
 - Warn when multiple images in a YOLO split share a nonempty label file, without changing the loaded targets. ([#1864](https://github.com/roboflow/rf-detr/pull/1864))
 - `TTAConfig()` now runs three views, the native scale and zooms of 1.5 and 2.0. The maximum zoom rises from 1.5 to 2.0. On an NVIDIA L4, the new default improved box AP over the previous default by 0.61 to 1.20 points across Nano, Small, Medium and Large on COCO val2017. The larger canvases increased peak memory on all four sizes. Pass `zoom=(0.85, 1.25, 1.5)` to keep the previous four views. ([#1882](https://github.com/roboflow/rf-detr/pull/1882))
-- The COCO accuracy cookbook now uses the CPU brand and OS version when matching saved CPU and MPS results for reuse. It skips saved rows that identify the CPU brand as unknown. ([#1901](https://github.com/roboflow/rf-detr/pull/1901))
 - When Roboflow COCO and WebDataset detection or segmentation evaluation use the training label space, the loaders warn if a shared category ID has a different name. The warning leaves labels unchanged, and evaluation splits can omit or reorder categories. Roboflow COCO falls back to split-local labels when it cannot read the training annotations. Automatic format detection still needs `train/_annotations.coco.json` to exist for a COCO dataset. ([#1877](https://github.com/roboflow/rf-detr/pull/1877))
 - `[train]` requires `torch-hungarian>=0.2.0,<0.5.0` instead of `>=0.1.0,<0.2.0`. The matcher takes index pairs straight from the solver and skips the solver's input checks, which repeat the matcher's own finite-cost check. The matcher rounds the padded target count only on Linux with NVIDIA compute capability 8.0 or newer and Triton installed. ([#1798](https://github.com/roboflow/rf-detr/pull/1798), [#1870](https://github.com/roboflow/rf-detr/pull/1870), [#1896](https://github.com/roboflow/rf-detr/pull/1896))
     - On supported GPUs the solver compiles a kernel for each new padded target count, as 0.1.0 did, but a 0.2.0 compile takes longer and its time rises with the count up to 64 (on one L4: about 0.8 s at 1 target and 9.5 s at 64, under 1 s above 64, against about 0.5 s on 0.1.0). ([#1798](https://github.com/roboflow/rf-detr/pull/1798))

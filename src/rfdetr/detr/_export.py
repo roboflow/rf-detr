@@ -286,8 +286,8 @@ class _ExportMixin:
                 a LiteRT ``.tflite`` file via ``litert-torch`` (``torch.export`` capture, no ONNX or TensorFlow
                 step; requires ``pip install rfdetr[litert]``) — the same file type as ``"tflite"``, reached
                 without ``onnx2tf``. It writes a single float32 graph with the two-stage query selection
-                inside, so it runs on LiteRT's CPU (XNNPACK) delegate; keypoint models are refused before
-                conversion, because litert-torch cannot lower the keypoint head's rank-4 matmul.
+                inside, so it runs on LiteRT's CPU (XNNPACK) delegate; keypoint models need litert-torch 0.12.0 or
+                newer and are refused before conversion on an older release.
                 When ``"coreml"`` is selected the model is exported via ``torch.export`` + ``coremltools`` to a
                 native ``.mlpackage`` (no ONNX step; requires
                 ``pip install rfdetr[coreml]``). This is distinct from
@@ -524,7 +524,7 @@ class _ExportMixin:
                 batch unless ``openvino_static_shape=True``, so omit the keyword there; if ``format="litert"`` is
                 combined with a ``quantization``
                 other than ``None`` / ``"fp32"``; if ``format="litert"`` is asked to export a keypoint model
-                (``backbone_only=True`` still converts).
+                with litert-torch older than 0.12.0 (``backbone_only=True`` still converts).
             ImportError: If the optional dependencies for the requested
                 ``format``/``backend`` are not installed (e.g.
                 ``rfdetr[onnx]``, ``rfdetr[tensorrt]``, ``rfdetr[executorch]``,

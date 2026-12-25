@@ -194,6 +194,16 @@ class TestArraysFromSamples:
         assert caplog.records == []
 
 
+class TestPreprocessToNchw:
+    """Image preprocessing reports channel mismatches even without a file path."""
+
+    @pytest.mark.parametrize("channels", [4, 5])
+    def test_missing_channels_reports_both_counts(self, channels: int) -> None:
+        """A model requiring more bands than RGB gets an error naming both counts."""
+        with pytest.raises(ValueError, match=rf"3 channels.*num_channels={channels}"):
+            preprocess_to_nchw(Image.new("RGB", (8, 8)), height=8, width=8, channels=channels)
+
+
 class TestCalibrationBatches:
     """``calibration_batches`` accepts a directory, a ``.npy`` path or an array, and refuses what it cannot read."""
 
@@ -281,6 +291,31 @@ class TestCalibrationBatches:
 
         (batch,) = calibration_batches(tmp_path, height=28, width=28, channels=channels, verbose=False)
         np.testing.assert_array_equal(batch, inputs[0].numpy())
+
+    @pytest.mark.parametrize("bands", [4, 2])
+    def test_directory_stored_alpha_matches_prediction(self, tmp_path: Path, bands: int) -> None:
+        """RGBA and grayscale PNGs with alpha give four-channel models the same pixels as prediction."""
+        path = tmp_path / "alpha.png"
+        pixels = np.random.default_rng(42).integers(0, 256, (36, 40, bands), dtype=np.uint8)
+        Image.fromarray(pixels).save(path)
+
+        model = _DummyRFDETR()
+        model.model_config.num_channels = 4
+        model.means = [*model.means, model.means[0]]
+        model.stds = [*model.stds, model.stds[0]]
+        inputs = []
+        with model.model.model.register_forward_pre_hook(_record_model_inputs(inputs)):
+            model.predict(path, antialias=False, include_source_image=False)
+
+        (batch,) = calibration_batches(tmp_path, height=28, width=28, channels=4, verbose=False)
+        np.testing.assert_array_equal(batch, inputs[0].numpy())
+
+    @pytest.mark.parametrize("channels", [4, 5])
+    def test_directory_names_image_missing_channels(self, tmp_path: Path, channels: int) -> None:
+        """An RGB file cannot supply extra channels and the error identifies the file and model requirement."""
+        _save_image(tmp_path / "color.png")
+        with pytest.raises(ValueError, match=rf"color\.png.*num_channels={channels}"):
+            next(calibration_batches(tmp_path, height=8, width=8, channels=channels, verbose=False))
 
     def test_grayscale_graph_gets_one_channel(self, tmp_path: Path) -> None:
         """A single-channel graph gets one-channel batches."""
