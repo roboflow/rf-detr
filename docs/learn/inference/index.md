@@ -111,7 +111,7 @@ model = RFDETRSmall(pretrain_weights="checkpoint.pth")  # The source checkpoint 
 model.write_export_metadata("output/model.xml", format="openvino")
 ```
 
-Backbone-only artifacts contain features rather than predictions and cannot be loaded by this image-prediction API. LiteRT does not support full keypoint exports. The constructor accepts a `trust_checkpoint` option for checkpoints containing custom Python objects; enable it only for a checkpoint you trust.
+Backbone-only artifacts contain features rather than predictions and cannot be loaded by this image-prediction API. LiteRT keypoint exports need `litert-torch` 0.12.0 or newer. The constructor accepts a `trust_checkpoint` option for checkpoints containing custom Python objects; enable it only for a checkpoint you trust.
 
 ## Predict images
 

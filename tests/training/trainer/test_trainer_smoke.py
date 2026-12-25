@@ -12,6 +12,7 @@ real dataset or GPU is required.
 Chapter 1 gate: these must pass before Chapter 2 begins.
 """
 
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -19,10 +20,12 @@ import pytest
 import torch
 from pytest_mock import MockerFixture
 from pytorch_lightning import Trainer
+from pytorch_lightning.callbacks import LambdaCallback
 
-from rfdetr.config import SegmentationTrainConfig
-from rfdetr.training import build_trainer
+from rfdetr.config import RFDETRBaseConfig, SegmentationTrainConfig, TrainConfig
+from rfdetr.training import build_trainer, convert_legacy_checkpoint
 from rfdetr.training.callbacks.coco_eval import COCOEvalCallback
+from rfdetr.training.callbacks.ema import RFDETREMACallback
 from rfdetr.training.module_data import RFDETRDataModule
 from rfdetr.training.module_model import RFDETRModelModule
 from tests._markers import _requires_gloo_spawn
@@ -187,6 +190,32 @@ class TestSegmentationSmoke:
         assert isinstance(datamodule.train_config, SegmentationTrainConfig)
 
 
+@pytest.fixture(params=["current", "previous"])
+def converted_checkpoint(tmp_path: Path, request: pytest.FixtureRequest) -> Path:
+    """Convert distinct live and EMA weights, optionally reproducing the older file layout.
+
+    Examples:
+        >>> converted_checkpoint  # doctest: +SKIP
+        A parametrized fixture that requires a pytest request.
+    """
+    source = tmp_path / "legacy.pth"
+    converted = tmp_path / "converted.ckpt"
+    legacy = {
+        "model": {"dummy": torch.ones(1)},
+        "ema_model": {"dummy": torch.full((1,), 2.0)},
+        "epoch": 42,
+        "args": {"output_dir": tmp_path if request.param == "current" else str(tmp_path)},
+    }
+    torch.save(legacy, source)
+    convert_legacy_checkpoint(str(source), str(converted))
+    if request.param == "previous":
+        checkpoint = torch.load(converted, weights_only=True)
+        checkpoint.pop("optimizer_states", None)
+        checkpoint.pop("lr_schedulers", None)
+        torch.save(checkpoint, converted)
+    return converted
+
+
 class TestBuildTrainerSmoke:
     """Smoke tests for the ``build_trainer()`` public factory.
 
@@ -203,6 +232,67 @@ class TestBuildTrainerSmoke:
         trainer = build_trainer(tc, mc, accelerator="cpu", fast_dev_run=2)
 
         trainer.fit(module, datamodule=datamodule)
+
+    def test_fit_from_converted_checkpoint(
+        self,
+        patched_stack: None,
+        base_model_config: Callable[..., RFDETRBaseConfig],
+        base_train_config: Callable[..., TrainConfig],
+        converted_checkpoint: Path,
+    ) -> None:
+        """A converted checkpoint restores live and EMA weights and starts training at epoch and step zero."""
+        model_config = base_model_config()
+        train_config = base_train_config(use_ema=True, drop_path=0.1, run_test=False)
+        module = RFDETRModelModule(model_config, train_config)
+        datamodule = RFDETRDataModule(model_config, train_config)
+        trainer = build_trainer(train_config, model_config, accelerator="cpu", fast_dev_run=2)
+        ema = next(callback for callback in trainer.callbacks if isinstance(callback, RFDETREMACallback))
+
+        def check_start(trainer: Trainer, pl_module: RFDETRModelModule) -> None:
+            """Check restored weights before the first optimizer and EMA updates."""
+            assert trainer.current_epoch == trainer.global_step == 0
+            assert not trainer.optimizers[0].state
+            assert trainer.lr_scheduler_configs[0].scheduler.last_epoch == 0
+            assert pl_module.model.dummy.item() == 1.0
+            ema_state = ema.get_ema_model_state_dict()
+            assert ema_state is not None
+            assert ema_state["dummy"].item() == 2.0
+
+        def check_end(trainer: Trainer, pl_module: RFDETRModelModule) -> None:
+            """Check the first updates averaged into the saved EMA weights instead of replacing them."""
+            ema_state = ema.get_ema_model_state_dict()
+            assert ema_state is not None
+            assert ema_state["dummy"].item() > 1.9
+
+        trainer.callbacks.append(LambdaCallback(on_train_start=check_start, on_train_end=check_end))
+        with pytest.warns(UserWarning, match="legacy EMA weights"):
+            trainer.fit(module, datamodule=datamodule, ckpt_path=converted_checkpoint)
+        assert trainer.global_step == 2
+
+    @pytest.mark.parametrize("weights_only", [False, True])
+    def test_fit_rejects_native_checkpoint_missing_optimizer(
+        self,
+        patched_stack: None,
+        base_model_config: Callable[..., RFDETRBaseConfig],
+        base_train_config: Callable[..., TrainConfig],
+        tmp_path: Path,
+        weights_only: bool,
+    ) -> None:
+        """A native Lightning checkpoint that lost optimizer state still fails to resume."""
+        model_config = base_model_config()
+        train_config = base_train_config()
+        module = RFDETRModelModule(model_config, train_config)
+        datamodule = RFDETRDataModule(model_config, train_config)
+        trainer = _make_trainer()
+        trainer.fit(module, datamodule=datamodule)
+        path = tmp_path / "native.ckpt"
+        trainer.save_checkpoint(path, weights_only=weights_only)
+        checkpoint = torch.load(path, weights_only=True)
+        checkpoint.pop("optimizer_states", None)
+        torch.save(checkpoint, path)
+
+        with pytest.raises(KeyError, match="restore optimizer state"):
+            _make_trainer().fit(module, datamodule=datamodule, ckpt_path=path)
 
 
 class _DDPModule(RFDETRModelModule):

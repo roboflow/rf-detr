@@ -5,7 +5,8 @@ name: Update Weekly Metrics SVG
 
 on:
   schedule:
-    # Monday 06:17 UTC records the Mon-Sun week that just closed; Tuesday to Thursday retry it.
+    # Monday 06:17 UTC records the Mon-Sun week that just closed; Tuesday to Thursday retry it. A retry records
+    # again and may replace that week's Used by count with a newer one; that small drift is accepted.
     - cron: "17 6 * * 1-4"
   workflow_dispatch: {}
 

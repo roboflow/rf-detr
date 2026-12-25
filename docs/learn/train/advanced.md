@@ -771,6 +771,7 @@ Detection runs with any of these follow the ordinary training path:
 - training-set AP;
 - forward or backward hooks on the detector, criterion or matcher;
 - custom gradient callbacks;
+- a Lightning strategy or precision plugin that overrides `optimizer_step` or `backward`, including on the instance;
 - a training module that overrides `training_step`;
 - `pad_targets_to`.
 

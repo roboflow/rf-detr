@@ -5,10 +5,8 @@
 # ------------------------------------------------------------------------
 """Calibration data for the static-quantization export paths.
 
-Static post-training quantization derives activation ranges from data, so ONNX, OpenVINO and TensorRT all need the same
-thing: representative images, preprocessed exactly as inference preprocesses them. That is one job with one correct
-answer, so it lives here rather than once per format -- and it stays free of every format's heavy optional dependencies,
-which is what lets each import it without dragging in another's runtime.
+ONNX, OpenVINO and TensorRT derive activation ranges from representative inputs. They share the default prediction
+resize and normalization conventions here without importing each other's runtime dependencies.
 
 The accepted forms mirror ``RFDETR.export``'s *calibration_data* keyword: a directory of images, a ``.npy`` file, or an
 array. A directory is the normal case and the only one where preprocessing happens here; arrays are taken as already
@@ -216,8 +214,9 @@ def calibration_batches(
 ) -> Generator[NDArray[np.float32], None, None]:
     """Yield ``(1, C, H, W)`` float32 batches to calibrate activation ranges with.
 
-    A directory of images is the normal case: each is turned upright for its EXIF orientation and preprocessed exactly
-    as :meth:`~rfdetr.detr.RFDETR.predict` would for that file, so the ranges reflect what the model sees at inference.
+    Directory images are turned upright for EXIF orientation and resized and normalized using the defaults of
+    :meth:`~rfdetr.detr.RFDETR.predict`. Files support grayscale, RGB and RGBA models. For RGBA, each image must
+    store alpha. Use a preprocessed array for other channel counts.
     A ``.npy`` path or array is taken as already preprocessed and is passed through unchanged. A ``.npy`` file is
     memory-mapped rather than read up front, so only the samples being converted are paged in.
 
@@ -243,9 +242,9 @@ def calibration_batches(
     Raises:
         ValueError: If *calibration_data* names a path that does not exist or holds no usable image, if a ``.npy`` file
             holds pickled objects rather than a numeric array, or if a directory entry with an image suffix cannot be
-            identified as an image by Pillow (the message names the file). Being a generator, it raises when the first
-            batch is drawn, not at the call; an array or ``.npy`` file is also checked there for rank, dtype, channel
-            count and spatial size.
+            identified by Pillow or cannot supply the requested channels. Image errors name the file and are raised
+            when its batch is drawn. Arrays and ``.npy`` files are checked for rank, dtype, channel count and spatial
+            size when the first batch is drawn.
 
     Examples:
         >>> import numpy as np
@@ -285,4 +284,9 @@ def calibration_batches(
             # Read before the pixels load; the photo is then calibrated upright, as training and predict() see it.
             orientation = exif_orientation(image)
             image.load()
-            yield preprocess_to_nchw(upright_image(image, orientation), height=height, width=width, channels=channels)
+            upright = upright_image(image, orientation)
+            try:
+                batch = preprocess_to_nchw(upright, height=height, width=width, channels=channels)
+            except ValueError as exc:
+                raise ValueError(f"Calibration image {image_path}: {exc}") from exc
+        yield batch
