@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A rejected config assignment no longer leaves the invalid value; booleans, NumPy and PyTorch ones included, are rejected as sizes. ([#1942](https://github.com/roboflow/rf-detr/pull/1942))
 - `trainer.predict()` on a segmentation model no longer squeezes or shifts masks when a batch is padded. ([#1941](https://github.com/roboflow/rf-detr/pull/1941))
 - `RandomBrightnessContrast` on the Kornia augmentation backend treats `brightness_limit` and `contrast_limit` pairs as deltas around zero, matching Albumentations' range convention. Wide brightness ranges retain the chance of producing fully saturated images. Scalar limits retain their existing behavior. If you passed Kornia factors such as `(0.8, 1.2)` to work around the earlier behavior, pass the corresponding deltas such as `(-0.2, 0.2)`.
+- `Sharpen` on the Kornia (GPU) augmentation backend now matches the strength of Albumentations' kernel method at `lightness=1` for the same `alpha`, except along the one-pixel border. The previous Kornia mapping omitted the kernel normalization factor of 13, so positive `alpha` values now produce stronger sharpening. Divide `alpha` by 13 to retain the previous Kornia strength. Kornia still ignores `lightness` and `method`.
 
 ## [1.14.0] — 2026-12-23
 

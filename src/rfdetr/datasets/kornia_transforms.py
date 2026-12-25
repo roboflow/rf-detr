@@ -1012,19 +1012,30 @@ def _make_blur(params: dict[str, Any]) -> Any:
     return RandomBoxBlur(kernel_size=(kernel, kernel), p=params.get("p", 0.5))
 
 
+#: Weight sum of the 3x3 kernel (5 in the center, 1 around it) that ``K.RandomSharpness`` smooths with and divides by.
+_KORNIA_SHARPNESS_KERNEL_SUM: float = 13.0
+
+
 def _make_sharpen(params: dict[str, Any]) -> Any:
     """Build a ``K.RandomSharpness`` from aug_config ``Sharpen`` params.
 
-    The two libraries use different origins for the same effect, so ``alpha`` is shifted rather than passed through.
+    The two libraries use different origins and units for the same effect, so ``alpha`` is shifted and scaled rather
+    than passed through.
+
     Albumentations' ``alpha`` is the visibility of the sharpened image: ``0`` leaves the image unchanged and ``1``
     shows the fully sharpened version, so it never blurs. Kornia's ``sharpness`` factor is pivoted at ``1.0`` (the
     PIL ``ImageEnhance.Sharpness`` convention): it blends from a smoothed copy at ``0`` through the untouched image
     at ``1.0`` and sharpens only above ``1.0``. Passing ``alpha`` through unchanged would therefore blur the image
-    for every value below ``1``, so the resolved range is shifted with ``sharpness = 1.0 + alpha``, which keeps the
-    Albumentations no-op at ``alpha = 0`` mapped to Kornia's no-op at ``sharpness = 1.0``.
+    for every value below ``1``.
+
+    Both add a multiple of ``8 * pixel - sum(neighbors)`` to each pixel. Albumentations multiplies it by ``alpha``,
+    Kornia by ``(sharpness - 1) / 13``, because its smoothed copy is divided by the kernel sum. The range is therefore
+    converted with ``sharpness = 1 + 13 * alpha``, which gives the Albumentations result for ``lightness = 1`` except on
+    the one-pixel border, which Kornia leaves unchanged.
 
     ``lightness`` and ``method`` have no Kornia equivalent and are ignored here; the CPU (albumentations) path honors
-    both.
+    both, and its default ``lightness`` of ``(0.5, 1.0)`` also darkens the image, by up to 25% at
+    the default ``alpha``.
     """
     from kornia.augmentation import RandomSharpness
 
@@ -1036,7 +1047,10 @@ def _make_sharpen(params: dict[str, Any]) -> Any:
         )
     alpha_min, alpha_max = _as_range(params.get("alpha", (0.2, 0.5)))
     return RandomSharpness(
-        sharpness=(1.0 + alpha_min, 1.0 + alpha_max),
+        sharpness=(
+            1.0 + _KORNIA_SHARPNESS_KERNEL_SUM * alpha_min,
+            1.0 + _KORNIA_SHARPNESS_KERNEL_SUM * alpha_max,
+        ),
         p=params.get("p", 0.5),
     )
 
