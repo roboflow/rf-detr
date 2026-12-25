@@ -945,18 +945,21 @@ def _make_gaussian_blur(params: dict[str, Any]) -> Any:
     through as a real ``(min, max)`` range. A non-degenerate ``blur_limit`` pair therefore collapses to fixed maximum
     blur and logs a warning.
 
-    ``sigma_limit`` is the Albumentations name for the sigma range and takes precedence over ``sigma``, which only this
-    backend reads. As in Albumentations, a scalar ``sigma_limit`` of ``v`` is the range ``(0, v)``, and with a
-    ``blur_limit`` of ``0`` or none at all the kernel is sized to fit the largest sigma.
+    ``sigma_limit`` takes precedence over Kornia's ``sigma`` key. A scalar ``sigma_limit`` of ``v`` represents ``(0,
+    v)``. With ``sigma_limit`` and an omitted or zero ``blur_limit``, each draw sets the kernel size using the
+    Albumentations 2.x convention, regardless of the installed Albumentations version.
     """
     from kornia.augmentation import RandomGaussianBlur
 
-    default_kernel = 3
+    kernel_limit = params.get("blur_limit", 0)
+    automatic_kernel = kernel_limit in (0, (0, 0), [0, 0])
     sigma_limit = params.get("sigma_limit")
     if sigma_limit is not None:
         low, high = _as_range(sigma_limit) if isinstance(sigma_limit, (list, tuple)) else (0.0, float(sigma_limit))
-        # The size Albumentations 2.x computes from sigma when blur_limit is unset or 0.
-        default_kernel = int(high * 3.5) * 2 + 1
+        if automatic_kernel:
+            from rfdetr.datasets._kornia_gaussian_blur import _RandomGaussianBlurBySigma
+
+            return _RandomGaussianBlurBySigma((low, high), p=params.get("p", 0.5))
         sigma_range = (max(low, _MIN_BLUR_SIGMA), max(high, _MIN_BLUR_SIGMA))
     elif "sigma" in params:
         sigma_range = params["sigma"]
@@ -971,10 +974,7 @@ def _make_gaussian_blur(params: dict[str, Any]) -> Any:
         else:
             sigma_range = (0.1, 2.0)
     # Shared with Blur: a (min, max) pair collapses to its upper bound, forced odd and >= 3.
-    kernel_limit = params.get("blur_limit", default_kernel)
-    if kernel_limit in (0, (0, 0), [0, 0]):
-        kernel_limit = default_kernel
-    blur_limit = _as_odd_kernel(kernel_limit, "GaussianBlur")
+    blur_limit = _as_odd_kernel(3 if automatic_kernel else kernel_limit, "GaussianBlur")
     blur_sigma = _as_range(sigma_range)
     return RandomGaussianBlur(
         kernel_size=(blur_limit, blur_limit),

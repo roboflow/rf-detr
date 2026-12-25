@@ -939,19 +939,96 @@ class TestGaussianDefaultsMatchAlbumentations:
             pytest.param({"blur_limit": (0, 0)}, id="zero-pair"),
         ],
     )
-    @pytest.mark.parametrize("sigma", [0.5, 1.0, 3.0])
-    def test_blur_sigma_limit_matches_albumentations(self, sigma: float, blur_limit: dict[str, Any]) -> None:
-        """A fixed ``sigma_limit`` gives the Albumentations image when ``blur_limit`` leaves the kernel to sigma."""
+    @pytest.mark.parametrize(
+        ("sigma", "kernel_size"),
+        [
+            pytest.param(0.5, 3, id="three-taps"),
+            pytest.param(1.0, 7, id="seven-taps"),
+            pytest.param(3.0, 21, id="twenty-one-taps"),
+        ],
+    )
+    def test_blur_sigma_limit_matches_albumentations(
+        self, sigma: float, kernel_size: int, blur_limit: dict[str, Any]
+    ) -> None:
+        """Kornia chooses the 2.x kernel size from sigma even when the CPU library is 1.4.x."""
         import albumentations
 
         params = {"sigma_limit": (sigma, sigma), "p": 1.0, **blur_limit}
         generator = torch.Generator().manual_seed(0)
         image = torch.rand(1, 3, 32, 32, generator=generator)
 
-        cpu = albumentations.GaussianBlur(**params)(image=image[0].permute(1, 2, 0).numpy())["image"]
+        # Albumentations 1.4.x and 2.x use different implicit kernel limits. Pin the expected CPU support.
+        reference = albumentations.GaussianBlur(
+            blur_limit=(kernel_size, kernel_size), sigma_limit=(sigma, sigma), p=1.0
+        )
+        cpu = reference(image=image[0].permute(1, 2, 0).numpy())["image"]
         gpu = kornia_transforms._make_gaussian_blur(params)(image)
 
         torch.testing.assert_close(gpu[0], torch.from_numpy(cpu).permute(2, 0, 1), rtol=1e-4, atol=1e-5)
+
+    def test_blur_narrow_sigma_keeps_impulse(self) -> None:
+        """A positive sigma below the three-tap cutoff gives an exact one-tap identity."""
+        image = torch.zeros(1, 3, 32, 32)
+        image[..., 16, 16] = 1.0
+
+        blurred = kornia_transforms._make_gaussian_blur({"sigma_limit": (0.28, 0.28), "blur_limit": 0, "p": 1.0})(image)
+
+        torch.testing.assert_close(blurred, image, rtol=0, atol=0)
+
+    @_requires_albumentations
+    def test_blur_sampled_sigma_sets_kernel_per_image(self) -> None:
+        """Replaying two sigma draws applies the corresponding width to each image in the batch."""
+        import albumentations
+
+        image = torch.rand(2, 3, 32, 32, generator=torch.Generator().manual_seed(7))
+        blur = kornia_transforms._make_gaussian_blur({"sigma_limit": (0.5, 3.0), "p": 1.0})
+        params = blur.forward_parameters(image.shape)
+        params["sigma"] = torch.tensor([0.5, 3.0])
+        narrow = albumentations.GaussianBlur(blur_limit=(3, 3), sigma_limit=(0.5, 0.5), p=1.0)
+        wide = albumentations.GaussianBlur(blur_limit=(21, 21), sigma_limit=(3.0, 3.0), p=1.0)
+        expected = np.stack(
+            [
+                narrow(image=image[0].permute(1, 2, 0).numpy())["image"],
+                wide(image=image[1].permute(1, 2, 0).numpy())["image"],
+            ]
+        )
+
+        blurred = blur(image, params=params)
+
+        torch.testing.assert_close(blurred, torch.from_numpy(expected).permute(0, 3, 1, 2), rtol=1e-4, atol=1e-5)
+
+    @pytest.mark.parametrize(
+        "dtype", [pytest.param(torch.float32, id="float32"), pytest.param(torch.float64, id="float64")]
+    )
+    def test_blur_kernel_cutoff_uses_sample_precision(self, dtype: torch.dtype) -> None:
+        """A sigma just below the next support cutoff uses the same kernel for both image dtypes."""
+        # This representable float32 value is below the nine-pixel cutoff, but multiplying by 3.5 in float32 rounds up.
+        sigma = 2.5714285373687744
+        image = torch.zeros(1, 3, 32, 32, dtype=dtype)
+        image[..., 16, 16] = 1.0
+        blur = kornia_transforms._make_gaussian_blur({"sigma_limit": (sigma, sigma), "p": 1.0})
+
+        blurred = blur(image)
+
+        assert blurred[0, 0, 16, 24] > 0
+        assert blurred[0, 0, 16, 25] == 0
+
+    @_requires_albumentations
+    @pytest.mark.parametrize("height", [1, 16, 32])
+    def test_blur_large_kernel_matches_cpu_before_resize(self, height: int) -> None:
+        """The training prefix reflects the source image even when a kernel extends over its whole height."""
+        import albumentations
+
+        image = torch.rand(3, height, 32, generator=torch.Generator().manual_seed(7))
+        target = {"boxes": torch.empty(0, 4), "labels": torch.empty(0, dtype=torch.int64)}
+        config = {"GaussianBlur": {"sigma_limit": (5.0, 5.0), "p": 1.0}, "Rotate": {"limit": 0, "p": 0.0}}
+        prefix, _ = split_aug_config_for_gpu(config)
+        reference = albumentations.GaussianBlur(blur_limit=(35, 35), sigma_limit=(5.0, 5.0), p=1.0)
+        expected = reference(image=image.permute(1, 2, 0).numpy())["image"]
+
+        blurred, _ = KorniaPreResize(prefix, 384, None)(image, target)
+
+        torch.testing.assert_close(blurred, torch.from_numpy(expected).permute(2, 0, 1), rtol=1e-4, atol=1e-5)
 
     @_requires_albumentations
     def test_noise_std_default_matches_albumentations(self) -> None:
