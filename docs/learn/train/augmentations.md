@@ -71,7 +71,7 @@ The resize → crop → resize branch runs independently of `aug_config`. Set `s
 | `AUG_AERIAL`       | Satellite / overhead imagery      |
 | `AUG_INDUSTRIAL`   | Manufacturing / inspection data   |
 
-With `num_channels=4`, avoid `ColorJitter`, `HueSaturationValue` and `ToGray`. They reject four-channel images, so `AUG_AGGRESSIVE` fails when it samples `ColorJitter`.
+For `num_channels=4`, avoid `HueSaturationValue` and `ToGray`. Albumentations also rejects four-channel `ColorJitter`. On the Kornia backend, a custom `ColorJitter` configuration can adjust brightness and contrast when saturation and hue are omitted or set to `0`. Avoid `AUG_AGGRESSIVE` on four-channel inputs because it explicitly enables both RGB-only factors.
 
 All presets are Albumentations config dicts and require `rfdetr[augment]`. They are plain dicts, so you can inspect or extend them before passing:
 

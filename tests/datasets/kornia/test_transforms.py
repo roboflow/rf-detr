@@ -1158,6 +1158,96 @@ class TestColorJitterMatchesAlbumentations:
 
         torch.testing.assert_close(gpu[0], torch.from_numpy(cpu).permute(2, 0, 1), rtol=1e-4, atol=1e-5)
 
+    @pytest.mark.parametrize(
+        "params",
+        [pytest.param({}, id="no-factors"), pytest.param({"brightness": (0.5, 0.6)}, id="brightness-only")],
+    )
+    def test_unset_factors_use_the_albumentations_defaults(self, params: dict[str, tuple[float, float]]) -> None:
+        """A factor left out of the config samples from the Albumentations default range, not from no change."""
+        import albumentations
+
+        cpu = albumentations.ColorJitter(p=1.0, **params)
+        gpu = kornia_transforms._make_color_jitter({**params, "p": 1.0})
+
+        for name in ("brightness", "contrast", "saturation", "hue"):
+            assert tuple(getattr(gpu, name)) == pytest.approx(tuple(getattr(cpu, name))), name
+
+    @pytest.mark.parametrize("num_channels", [1, 4])
+    def test_default_saturation_and_hue_are_skipped_without_three_channels(self, num_channels: int) -> None:
+        """Saturation and hue need RGB, so their defaults must not stop a model with another channel count."""
+        image = torch.rand(2, num_channels, 16, 16, generator=torch.Generator().manual_seed(0))
+        transform = kornia_transforms._make_color_jitter({"brightness": (0.5, 0.5), "contrast": 0, "p": 1.0})
+
+        torch.testing.assert_close(transform(image), image * 0.5)
+
+    def test_zero_factors_leave_the_image_unchanged(self) -> None:
+        """Explicit zeros still switch every factor off."""
+        image = torch.rand(1, 3, 16, 16, generator=torch.Generator().manual_seed(0))
+        transform = kornia_transforms._make_color_jitter(
+            {"brightness": 0, "contrast": 0, "saturation": 0, "hue": 0, "p": 1.0}
+        )
+
+        torch.testing.assert_close(transform(image), image, rtol=0, atol=1e-5)
+
+
+@_requires_kornia
+class TestColorJitterDefaults:
+    """The Kornia pipeline applies ColorJitter defaults to the expected images."""
+
+    @pytest.mark.parametrize("num_channels", [1, 4])
+    @pytest.mark.parametrize("explicit_rgb_factors", [False, True])
+    def test_default_non_rgb_contrast_uses_per_image_mean(self, num_channels: int, explicit_rgb_factors: bool) -> None:
+        """A bright batch peer cannot change a constant image through the default contrast factor."""
+        rgb_factors = {"saturation": 0, "hue": 0} if explicit_rgb_factors else {}
+        config = {"ColorJitter": {"brightness": 0, "p": 1.0, **rgb_factors}}
+        pipeline = build_kornia_pipeline(config, resolution=16)
+        constant = torch.full((num_channels, 16, 16), 0.25)
+        spatial_gradient = torch.linspace(0.6, 0.9, 256).reshape(1, 16, 16)
+        channel_offsets = torch.linspace(0, 0.06, num_channels).reshape(num_channels, 1, 1)
+        gradient = spatial_gradient + channel_offsets
+        images = torch.stack((constant, gradient))
+        boxes = torch.tensor([[[1.0, 1.0, 8.0, 8.0]]]).repeat(2, 1, 1)
+
+        torch.manual_seed(0)
+        augmented, _ = pipeline(images, boxes)
+
+        torch.testing.assert_close(augmented[0], constant)
+        assert not torch.allclose(augmented[1], gradient)
+        contrast = (augmented[1, 0, -1, -1] - augmented[1, 0, 0, 0]) / (gradient[0, -1, -1] - gradient[0, 0, 0])
+        mean = gradient.mean()
+        torch.testing.assert_close(augmented[1], mean + contrast * (gradient - mean))
+
+    @pytest.mark.parametrize(
+        ("factor", "limits"),
+        [pytest.param("saturation", (0.8, 1.2), id="saturation"), pytest.param("hue", (-0.5, 0.5), id="hue")],
+    )
+    def test_omitted_rgb_factor_matches_explicit_range(self, factor: str, limits: tuple[float, float]) -> None:
+        """An omitted RGB factor changes pixels as the same explicitly configured range does."""
+        params = dict(brightness=0, contrast=0, saturation=0, hue=0, p=1.0)
+        del params[factor]
+        image = torch.tensor([0.6, 0.4, 0.15]).reshape(1, 3, 1, 1).expand(1, 3, 16, 16).contiguous()
+        boxes = torch.tensor([[[1.0, 1.0, 8.0, 8.0]]])
+        omitted = build_kornia_pipeline({"ColorJitter": params}, resolution=16)
+        explicit = build_kornia_pipeline({"ColorJitter": {**params, factor: limits}}, resolution=16)
+
+        torch.manual_seed(0)
+        omitted_output, _ = omitted(image, boxes)
+        torch.manual_seed(0)
+        explicit_output, _ = explicit(image, boxes)
+
+        assert not torch.allclose(omitted_output, image)
+        torch.testing.assert_close(omitted_output, explicit_output)
+
+    def test_zero_probability_disables_omitted_factors(self) -> None:
+        """Omitted factors leave pixels unchanged when the transform probability is zero."""
+        pipeline = build_kornia_pipeline({"ColorJitter": {"p": 0.0}}, resolution=16)
+        image = torch.tensor([0.6, 0.4, 0.15]).reshape(1, 3, 1, 1).expand(1, 3, 16, 16).contiguous()
+        boxes = torch.tensor([[[1.0, 1.0, 8.0, 8.0]]])
+
+        augmented, _ = pipeline(image, boxes)
+
+        torch.testing.assert_close(augmented, image)
+
 
 @_requires_kornia
 class TestRandomBrightnessContrastMatchesAlbumentations:
