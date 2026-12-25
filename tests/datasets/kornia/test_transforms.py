@@ -1034,6 +1034,29 @@ class TestColorJitterMatchesAlbumentations:
 
         torch.testing.assert_close(gpu[0], torch.from_numpy(cpu).permute(2, 0, 1), rtol=1e-4, atol=1e-5)
 
+    @pytest.mark.parametrize(
+        "params",
+        [pytest.param({}, id="no-factors"), pytest.param({"brightness": (0.5, 0.6)}, id="brightness-only")],
+    )
+    def test_unset_factors_use_the_albumentations_defaults(self, params: dict[str, tuple[float, float]]) -> None:
+        """A factor left out of the config samples from the Albumentations default range, not from no change."""
+        import albumentations
+
+        cpu = albumentations.ColorJitter(p=1.0, **params)
+        gpu = kornia_transforms._make_color_jitter({**params, "p": 1.0})
+
+        for name in ("brightness", "contrast", "saturation", "hue"):
+            assert tuple(getattr(gpu, name)) == pytest.approx(tuple(getattr(cpu, name))), name
+
+    def test_zero_factors_leave_the_image_unchanged(self) -> None:
+        """Explicit zeros still switch every factor off."""
+        image = torch.rand(1, 3, 16, 16, generator=torch.Generator().manual_seed(0))
+        transform = kornia_transforms._make_color_jitter(
+            {"brightness": 0, "contrast": 0, "saturation": 0, "hue": 0, "p": 1.0}
+        )
+
+        torch.testing.assert_close(transform(image), image, rtol=0, atol=1e-5)
+
 
 @_requires_kornia
 class TestRandomBrightnessContrastMatchesAlbumentations:

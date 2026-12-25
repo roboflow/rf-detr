@@ -88,7 +88,7 @@ or torchvision defaults. Install it with ``pip install 'rfdetr[augment]'``.
 | ``VerticalFlip`` | ``K.RandomVerticalFlip`` | Direct |
 | ``Rotate`` | ``K.RandomRotation`` | ``limit`` may be scalar or tuple |
 | ``Affine`` | ``K.RandomAffine`` / pixel translation | Pixel shifts or fractional translation; see below |
-| ``ColorJitter`` | ``K.ColorJitter`` | Same torchvision formulas as Albumentations |
+| ``ColorJitter`` | ``K.ColorJitter`` | Same torchvision formulas and default ranges as Albumentations |
 | ``ToGray`` | ``K.RandomGrayscale`` | Grayscale, 3 channels; only ``p`` honored, method/num_output_channels ignored |
 | ``RandomBrightnessContrast`` | ``K.ColorJiggle`` | Pair endpoints are deltas. Brightness clips after sampling. |
 | ``GaussianBlur`` | ``K.RandomGaussianBlur`` | ``blur_limit`` rounded up to odd; ``sigma`` mirrors Albumentations |

@@ -849,6 +849,15 @@ def _make_shift_scale_rotate(params: dict[str, Any]) -> Any:
     )
 
 
+#: Albumentations' own default factor ranges for ``A.ColorJitter``, used for the factors a config leaves out.
+_ALBUMENTATIONS_COLOR_JITTER_DEFAULTS: dict[str, tuple[float, float]] = {
+    "brightness": (0.8, 1.2),
+    "contrast": (0.8, 1.2),
+    "saturation": (0.8, 1.2),
+    "hue": (-0.5, 0.5),
+}
+
+
 def _make_color_jitter(params: dict[str, Any]) -> Any:
     """Build a ``K.ColorJitter`` from aug_config ``ColorJitter`` params.
 
@@ -856,16 +865,14 @@ def _make_color_jitter(params: dict[str, Any]) -> Any:
     grayscale mean, and saturation blends it with its grayscale copy. ``K.ColorJitter`` (available since Kornia 0.7)
     uses the same formulas. ``K.ColorJiggle`` does not: it shifts brightness additively, scales contrast without the
     mean, and scales the HSV saturation channel, so the same factors give a different image.
+
+    A factor missing from *params* uses the Albumentations default range, as on the CPU path. Kornia's own default is
+    ``0``, which switches the factor off.
     """
     from kornia.augmentation import ColorJitter
 
-    return ColorJitter(
-        brightness=params.get("brightness", 0.0),
-        contrast=params.get("contrast", 0.0),
-        saturation=params.get("saturation", 0.0),
-        hue=params.get("hue", 0.0),
-        p=params.get("p", 0.5),
-    )
+    factors = {name: params.get(name, default) for name, default in _ALBUMENTATIONS_COLOR_JITTER_DEFAULTS.items()}
+    return ColorJitter(**factors, p=params.get("p", 0.5))
 
 
 def _make_to_gray(params: dict[str, Any]) -> Any:
