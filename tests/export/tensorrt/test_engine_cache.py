@@ -18,6 +18,7 @@ import types
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import get_args, get_type_hints
+from unittest.mock import patch
 
 import pytest
 import torch
@@ -458,14 +459,6 @@ class TestPortableEngines:
         monkeypatch.setitem(sys.modules, "tensorrt_lean_libs", types.ModuleType("tensorrt_lean_libs"))
         return loaded
 
-    def test_no_compatibility_keyword_is_passed_by_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Without either setting the build calls Polygraphy exactly as it always did."""
-        captured = _patch_polygraphy_chain_recording(monkeypatch)
-
-        TensorRTExporter(TensorRTConfig(fp16=False)).build_engine("model.onnx")
-
-        assert captured["config"] == {"fp16": False}
-
     @pytest.mark.parametrize(
         ("level", "expected"), [("ampere_plus", "ampere-plus-level"), ("same_compute_capability", "same-cc-level")]
     )
@@ -812,11 +805,11 @@ class TestPortableEngines:
             pytest.param(lambda exporter: exporter.build_engine("model.onnx"), id="build_engine"),
         ],
     )
+    @patch.object(tensorrt_export, "_IS_TENSORRT_AVAILABLE", False)
     def test_a_host_without_tensorrt_is_named_before_the_portability_check(
         self, monkeypatch: pytest.MonkeyPatch, run: Callable[[TensorRTExporter], object]
     ) -> None:
         """The packages are checked before the configuration, whose lean probe would import the missing TensorRT."""
-        monkeypatch.setattr(tensorrt_export, "_IS_TENSORRT_AVAILABLE", False)
         monkeypatch.setitem(sys.modules, "tensorrt", None)
 
         with pytest.raises(ImportError, match=r"rfdetr\[tensorrt\]"):

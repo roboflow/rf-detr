@@ -13,7 +13,7 @@ from itertools import islice
 from pathlib import Path
 from threading import Event
 from typing import Any, cast
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
@@ -499,10 +499,9 @@ class TestLivePredictions:
         capture.open.assert_not_called()
         capture.release.assert_called_once()
 
-    def test_live_capture_reports_missing_opencv(self, mocker: MockerFixture) -> None:
+    @patch.dict("sys.modules", {"cv2": None})
+    def test_live_capture_reports_missing_opencv(self) -> None:
         """Image-only installations receive an actionable optional-dependency error."""
-        mocker.patch.dict("sys.modules", {"cv2": None})
-
         with pytest.raises(ImportError) as exc_info:
             next(RFDETRInference(_DummyRFDETR()).predict(0, stream=True))
 

@@ -308,24 +308,22 @@ class TestTrainDataloader:
 
         assert "not a multiple of grad_accum_steps" in caplog.text
 
-    def test_no_warning_when_custom_sampler_epoch_is_already_aligned(self, tmp_path, caplog, monkeypatch):
-        """An aligned epoch must stay quiet, so the warning keeps its signal."""
-        dm = self._setup_dm_with_train(tmp_path, dataset_length=96, batch_size=2, grad_accum_steps=4)
-        # 96 samples in batches of 4 is exactly 24 batches, and 24 % 4 == 0.
-        custom_sampler = torch.utils.data.BatchSampler(
-            torch.utils.data.SequentialSampler(dm._dataset_train), batch_size=4, drop_last=False
+    @pytest.mark.parametrize(
+        "dataset_length, grad_accum_steps",
+        [
+            # 96 samples in batches of 4 is exactly 24 batches, and 24 % 4 == 0.
+            pytest.param(96, 4, id="aligned_epoch"),
+            # With grad_accum_steps=1 every window is one micro-batch, so no epoch length can be short.
+            pytest.param(101, 1, id="no_accumulation"),
+        ],
+    )
+    def test_no_warning_when_no_accumulation_window_is_short(
+        self, tmp_path, caplog, monkeypatch, dataset_length, grad_accum_steps
+    ):
+        """An epoch with no short accumulation window must stay quiet, so the warning keeps its signal."""
+        dm = self._setup_dm_with_train(
+            tmp_path, dataset_length=dataset_length, batch_size=2, grad_accum_steps=grad_accum_steps
         )
-        dm.build_train_sampler = MagicMock(return_value=custom_sampler)
-        monkeypatch.setattr(logging.getLogger("rf-detr"), "propagate", True)
-
-        with caplog.at_level(logging.WARNING, logger="rf-detr"):
-            dm.train_dataloader()
-
-        assert "not a multiple of grad_accum_steps" not in caplog.text
-
-    def test_no_warning_without_gradient_accumulation(self, tmp_path, caplog, monkeypatch):
-        """With grad_accum_steps=1 every window is one micro-batch, so no epoch length can be short."""
-        dm = self._setup_dm_with_train(tmp_path, dataset_length=101, batch_size=2, grad_accum_steps=1)
         custom_sampler = torch.utils.data.BatchSampler(
             torch.utils.data.SequentialSampler(dm._dataset_train), batch_size=4, drop_last=False
         )
@@ -363,18 +361,19 @@ class TestTrainDataloader:
 
         assert len(loader) % 4 == 0
 
-    def test_check_custom_sampler_owns_ddp_noop_when_trainer_is_unset(self, tmp_path):
-        """No Trainer attached (e.g. the guard called standalone) never raises."""
+    @pytest.mark.parametrize(
+        "trainer",
+        [
+            # the guard called standalone
+            pytest.param(None, id="trainer_unset"),
+            # a non-distributed Trainer has no distributed_sampler_kwargs
+            pytest.param(MagicMock(distributed_sampler_kwargs=None), id="single_device"),
+        ],
+    )
+    def test_check_custom_sampler_owns_ddp_noop_without_distribution(self, tmp_path, trainer):
+        """Without a distributed Trainer the DDP guard never raises."""
         dm = self._setup_dm_with_train(tmp_path, dataset_length=200)
-        custom_sampler = torch.utils.data.BatchSampler(
-            torch.utils.data.SequentialSampler(dm._dataset_train), batch_size=4, drop_last=False
-        )
-        dm._check_custom_sampler_owns_ddp(custom_sampler)
-
-    def test_check_custom_sampler_owns_ddp_noop_for_single_device(self, tmp_path):
-        """A non-distributed Trainer (distributed_sampler_kwargs is None) never raises."""
-        dm = self._setup_dm_with_train(tmp_path, dataset_length=200)
-        dm.trainer = MagicMock(distributed_sampler_kwargs=None)
+        dm.trainer = trainer
         custom_sampler = torch.utils.data.BatchSampler(
             torch.utils.data.SequentialSampler(dm._dataset_train), batch_size=4, drop_last=False
         )
@@ -761,19 +760,25 @@ class TestEvalDataloaderSharding:
 
         assert shards == expected_shards
 
+    @pytest.mark.parametrize(
+        "use_distributed_sampler, world_size",
+        [
+            pytest.param(True, 2, id="lightning_injects_samplers"),
+            pytest.param(False, 1, id="single_process"),
+        ],
+    )
     @pytest.mark.parametrize("loader_name", _EVAL_LOADERS)
-    def test_leaves_sharding_to_lightning_when_it_injects_samplers(self, tmp_path: Path, loader_name: str) -> None:
-        """With use_distributed_sampler=True the loader keeps a sequential sampler for Lightning to replace."""
-        dm = self._datamodule_with_eval_data(tmp_path, use_distributed_sampler=True, world_size=2)
+    def test_keeps_sequential_sampler(
+        self, tmp_path: Path, loader_name: str, use_distributed_sampler: bool, world_size: int
+    ) -> None:
+        """The loader keeps a sequential sampler when Lightning will replace it, and when one process reads it all.
 
-        sampler = getattr(dm, loader_name)().sampler
-
-        assert isinstance(sampler, torch.utils.data.SequentialSampler)
-
-    @pytest.mark.parametrize("loader_name", _EVAL_LOADERS)
-    def test_single_process_keeps_sequential_sampler(self, tmp_path: Path, loader_name: str) -> None:
-        """One process reads the whole split, whatever use_distributed_sampler says."""
-        dm = self._datamodule_with_eval_data(tmp_path, use_distributed_sampler=False, world_size=1)
+        With use_distributed_sampler=True Lightning injects its own sampler. One process reads the whole split, whatever
+        use_distributed_sampler says.
+        """
+        dm = self._datamodule_with_eval_data(
+            tmp_path, use_distributed_sampler=use_distributed_sampler, world_size=world_size
+        )
 
         sampler = getattr(dm, loader_name)().sampler
 

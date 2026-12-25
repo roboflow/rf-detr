@@ -16,6 +16,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 from unittest import mock
+from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
@@ -231,7 +232,10 @@ class TestCreateInterpreter:
         return _install_fake_backend(monkeypatch, request.param)
 
     def test_uses_backend_interpreter(self, _mock_backend) -> None:
-        """The available backend's Interpreter is constructed with the model path."""
+        """The available backend's Interpreter is constructed with the model path.
+
+        Without a requested thread count no ``num_threads`` is passed, so the interpreter keeps its own default.
+        """
         interp_cls, _ = _mock_backend
         _create_interpreter("model.tflite")
         interp_cls.assert_called_once_with(model_path="model.tflite")
@@ -269,9 +273,9 @@ class TestCreateInterpreter:
         tf_interp_cls.assert_called_once_with(model_path="model.tflite")
         interp_instance.allocate_tensors.assert_called_once()
 
-    def test_logs_input_and_output_shapes(self, _mock_tflite_runtime, mocker) -> None:
+    @mock.patch("rfdetr.export._tflite.inference.logger")
+    def test_logs_input_and_output_shapes(self, mock_logger: MagicMock, _mock_tflite_runtime) -> None:
         """Logger.debug is called with 'Input' and 'Output' shape lines."""
-        mock_logger = mocker.patch("rfdetr.export._tflite.inference.logger")
         _create_interpreter("model.tflite")
         debug_msgs = [call.args[0] for call in mock_logger.debug.call_args_list]
         assert any("Input" in m for m in debug_msgs)
@@ -294,12 +298,6 @@ class TestCreateInterpreter:
         interp_cls, _ = _mock_tflite_runtime
         _create_interpreter("model.tflite", num_threads=4)
         interp_cls.assert_called_once_with(model_path="model.tflite", num_threads=4)
-
-    def test_leaves_default_threads_when_unset(self, _mock_tflite_runtime) -> None:
-        """Without a thread count the interpreter is built exactly as before, on its own default."""
-        interp_cls, _ = _mock_tflite_runtime
-        _create_interpreter("model.tflite")
-        interp_cls.assert_called_once_with(model_path="model.tflite")
 
     def test_raises_when_no_backend_available(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """ImportError with a helpful install message is raised when all backends are absent."""
@@ -353,7 +351,7 @@ class TestRunInference(_RgbImageFixture):
         assert len(dets) == 3
 
     def test_detections_below_threshold_filtered(self, rgb_image: Path) -> None:
-        """No detections survive when all logits are zero (uniform probs < 0.3)."""
+        """No detections survive when every logit is -10.0 (sigmoid scores near zero)."""
         interp = _make_interp(logits=_make_logits(high_conf_idx=None))
         dets, _ = _run_inference(interp, rgb_image, threshold=0.3)
         assert len(dets) == 0
@@ -478,13 +476,6 @@ class TestSigmoidScoring(_RgbImageFixture):
         interp = _make_interp(logits=logits)
         dets, _ = _run_inference(interp, rgb_image, threshold=0.3)
         assert dets.confidence[0] > 0.99
-
-    def test_low_logit_filtered_at_threshold(self, rgb_image: Path) -> None:
-        """Logit of -10.0 produces sigmoid ≈ 0.0001; detection filtered at threshold=0.3."""
-        logits = np.full((1, 10, 82), -10.0, dtype=np.float32)
-        interp = _make_interp(logits=logits)
-        dets, _ = _run_inference(interp, rgb_image, threshold=0.3)
-        assert len(dets) == 0
 
     def test_multiclass_query_reports_every_class_above_threshold(self, rgb_image: Path) -> None:
         """A query scoring above threshold on more than one class must produce one detection per class, not just the
@@ -709,9 +700,7 @@ class TestRank4OutputKind(_RgbImageFixture):
         [pytest.param("keypoints", id="declared-keypoints"), pytest.param(None, id="declared-unknown")],
     )
     def test_nameless_rank4_output_is_not_decoded_as_a_mask_when_declared_otherwise(
-        self,
-        rgb_image: Path,
-        rank4_output: str | None,
+        self, rgb_image: Path, rank4_output: str | None
     ) -> None:
         """A name-stripped keypoint export's ``pred_keypoints`` tensor never reaches the mask decoder."""
         keypoints = np.zeros((1, 10, 17, 8), dtype=np.float32)

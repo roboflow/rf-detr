@@ -12,7 +12,7 @@ import warnings
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 import torch
@@ -264,8 +264,14 @@ class TestRFDETRTrainPTL:
         ],
     )
     @pytest.mark.usefixtures("patch_lit")
+    @patch("torch.cuda.device")
+    @patch("torch.cuda.device_count", return_value=2)
+    @patch("torch.cuda.is_available", return_value=True)
     def test_batch_size_auto_calls_resolver_with_expected_context(
         self,
+        _mock_is_available: MagicMock,
+        _mock_device_count: MagicMock,
+        _mock_device: MagicMock,
         tmp_path,
         mocker,
         monkeypatch,
@@ -274,9 +280,6 @@ class TestRFDETRTrainPTL:
         expected_probe_index: int,
     ):
         """Auto-batch resolver receives model context, configs, the GPUs the run trains on and the GPU to probe."""
-        mocker.patch("torch.cuda.is_available", return_value=True)
-        mocker.patch("torch.cuda.device_count", return_value=2)
-        mocker.patch("torch.cuda.device")
         monkeypatch.delenv("LOCAL_RANK", raising=False)
         monkeypatch.delenv("SLURM_LOCALID", raising=False)
         mock_self = _make_rfdetr_self(tmp_path, batch_size="auto")
@@ -781,10 +784,7 @@ class TestRFDETRTrainNumClassesAutoDetect:
         return mock
 
     def _write_coco_categories(
-        self,
-        dataset_dir: Path,
-        categories: list[dict[str, Any]],
-        annotated_ids: list[int] | None = None,
+        self, dataset_dir: Path, categories: list[dict[str, Any]], annotated_ids: list[int] | None = None
     ) -> None:
         """Write a minimal COCO annotation file with provided categories and one annotation per annotated id."""
         (dataset_dir / "train").mkdir(parents=True, exist_ok=True)
@@ -894,11 +894,7 @@ class TestRFDETRTrainNumClassesAutoDetect:
 
     @pytest.mark.usefixtures("patch_lit")
     def test_preserves_explicit_default_num_classes_when_dataset_differs(
-        self,
-        caplog,
-        mock_self,
-        monkeypatch,
-        mocker: MockerFixture,
+        self, caplog, mock_self, monkeypatch, mocker: MockerFixture
     ):
         """An explicitly-passed num_classes is preserved even when it equals the default.
 
@@ -927,12 +923,7 @@ class TestRFDETRTrainNumClassesAutoDetect:
 
     @pytest.mark.usefixtures("patch_lit")
     def test_preserves_explicit_non_default_num_classes_when_dataset_differs(
-        self,
-        tmp_path,
-        caplog,
-        mock_self,
-        monkeypatch,
-        mocker: MockerFixture,
+        self, tmp_path, caplog, mock_self, monkeypatch, mocker: MockerFixture
     ):
         """When user explicitly set a non-default num_classes, it is preserved.
 

@@ -102,22 +102,19 @@ class TestPromotionAfterResolutionChange:
         peer.strategy.broadcast.assert_called_once()
         module.model.load_state_dict.assert_not_called()
 
-    def test_transposed_grid_is_resized_not_copied(self, tmp_path: Path) -> None:
-        """A 4x6 best file loads into a 6x4 module through interpolation, although the token counts match."""
-        source = _write_earlier_best(tmp_path / "source.pth", (4, 6))
+    @pytest.mark.parametrize("saved_grid", [(4, 6), (4, 4)])
+    def test_other_grid_is_resized_to_module_grid(self, tmp_path: Path, saved_grid: tuple[int, int]) -> None:
+        """A best file on another grid is interpolated onto the 6x4 grid of the module, never copied.
 
-        loaded = _promote(tmp_path, (4, 6), (96, 64))
+        A 4x6 file is transposed, so it must be resized although the token counts match. A 4x4 file has another token
+        count, so it must be resized instead of reaching ``load_state_dict`` at the wrong size.
+        """
+        source = _write_earlier_best(tmp_path / "source.pth", saved_grid)
 
-        torch.testing.assert_close(loaded[_PE_KEY], _resized(source, (4, 6), (6, 4)))
+        loaded = _promote(tmp_path, saved_grid, (96, 64))
+
+        torch.testing.assert_close(loaded[_PE_KEY], _resized(source, saved_grid, (6, 4)))
         assert not torch.equal(loaded[_PE_KEY], source)
-
-    def test_other_token_count_takes_module_shape(self, tmp_path: Path) -> None:
-        """A 4x4 best file is resized to the 6x4 grid instead of reaching ``load_state_dict`` at the wrong size."""
-        source = _write_earlier_best(tmp_path / "source.pth", (4, 4))
-
-        loaded = _promote(tmp_path, (4, 4), (96, 64))
-
-        torch.testing.assert_close(loaded[_PE_KEY], _resized(source, (4, 4), (6, 4)))
 
     @pytest.mark.parametrize("grid", [(4, 6), (4, 4)])
     def test_same_grid_loads_unchanged(self, tmp_path: Path, grid: tuple[int, int]) -> None:

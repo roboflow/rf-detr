@@ -28,6 +28,7 @@ import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -556,9 +557,8 @@ class TestExportOnnxNotes:
 
         assert "rfdetr_notes" in meta
 
-    def test_embedding_notes_does_not_read_a_module_level_onnx_binding(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-    ) -> None:
+    @patch("rfdetr.export._onnx.exporter.onnx", None, create=True)
+    def test_embedding_notes_does_not_read_a_module_level_onnx_binding(self, tmp_path: Path) -> None:
         """Notes still reach the file when the exporter module carries a stale ``onnx = None`` binding.
 
         The exporter module used to bind ``onnx`` at import, to ``None`` without the package, and ``_embed_notes`` read
@@ -567,8 +567,6 @@ class TestExportOnnxNotes:
         such a binding comes back. The late-install scenario itself is covered by
         ``test_onnx_installed_after_a_refused_check_is_found``.
         """
-        monkeypatch.setattr("rfdetr.export._onnx.exporter.onnx", None, raising=False)
-
         meta = _embedded_metadata(_export_tiny_model(tmp_path, notes={"run": 1}))
 
         assert meta["rfdetr_notes"] == '{"run": 1}'

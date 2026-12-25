@@ -55,12 +55,22 @@ def _layout(encoder: _Encoder) -> tuple[bool, list[bool]]:
 class TestInterleavedRope:
     """``interleaved_rope`` switches the table and every block together, and only where Core ML needs it."""
 
-    def test_windowed_encoder_switches_table_and_blocks_together(self) -> None:
-        """Inside the block a windowed encoder has neither the re-ordered table nor re-ordered channels."""
-        encoder = _Encoder(num_windows=2)
+    @pytest.mark.parametrize(
+        ("num_windows", "expected"),
+        [
+            pytest.param(2, (False, [False, False]), id="windowed"),
+            pytest.param(1, (True, [True, True]), id="no-windows"),
+        ],
+    )
+    def test_windows_decide_layout_inside_block(self, num_windows: int, expected: tuple[bool, list[bool]]) -> None:
+        """Inside the block only a windowed encoder drops the re-ordered table and re-ordered channels.
+
+        Atto has no windowed attention, loads in float16 and keeps the faster layout.
+        """
+        encoder = _Encoder(num_windows=num_windows)
 
         with interleaved_rope(encoder):
-            assert _layout(encoder) == (False, [False, False])
+            assert _layout(encoder) == expected
 
     def test_layout_returns_after_block_raises(self) -> None:
         """A failed conversion still leaves the model with the layout it came with."""
@@ -72,13 +82,6 @@ class TestInterleavedRope:
 
         assert encoder._half_rope
         assert all(block.half_rope_rows is row for block, row in zip(encoder.blocks, rows))
-
-    def test_encoder_without_windows_keeps_half_layout(self) -> None:
-        """Atto has no windowed attention, loads in float16 and keeps the faster layout."""
-        encoder = _Encoder(num_windows=1)
-
-        with interleaved_rope(encoder):
-            assert _layout(encoder) == (True, [True, True])
 
     def test_model_without_layout_is_untouched(self) -> None:
         """A backbone that never had the half layout, such as DINOv2, gets no new attributes."""

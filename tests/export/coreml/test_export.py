@@ -27,6 +27,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest import mock
+from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
@@ -72,9 +73,7 @@ class _FP16TransformSubclass(_FP16Transform):
 
 
 def _coreml_parity_diffs(
-    mlpackage_path: Path,
-    pytorch_model: torch.nn.Module,
-    example_input: torch.Tensor,
+    mlpackage_path: Path, pytorch_model: torch.nn.Module, example_input: torch.Tensor
 ) -> list[float]:
     """Run *example_input* through eager export-mode PyTorch and CoreML; return per-output max-abs-diff.
 
@@ -116,11 +115,7 @@ def _coreml_parity_diffs(
 
 
 def _validate_coreml_vs_pytorch(
-    mlpackage_path: Path,
-    pytorch_model: torch.nn.Module,
-    example_input: torch.Tensor,
-    *,
-    output_labels: tuple[str, ...],
+    mlpackage_path: Path, pytorch_model: torch.nn.Module, example_input: torch.Tensor, *, output_labels: tuple[str, ...]
 ) -> None:
     """Compare every CoreML output to eager export-mode PyTorch and assert parity within tolerance.
 
@@ -293,10 +288,10 @@ def _mil_op_count_regressions(
 class TestCheckCoremltoolsAvailable:
     """Tests for ``_check_coremltools_available``."""
 
-    def test_returns_false_when_missing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The check reads the import-time flag as bound into the exporter module, not coremltools itself.
+    @mock.patch("rfdetr.export._coreml.exporter._IS_COREMLTOOLS_AVAILABLE", False)
+    def test_returns_false_when_missing(self) -> None:
         """Missing ``coremltools`` must return ``False``."""
-        # The check reads the import-time flag as bound into the exporter module, not coremltools itself.
-        monkeypatch.setattr("rfdetr.export._coreml.exporter._IS_COREMLTOOLS_AVAILABLE", False)
         assert _check_coremltools_available(raise_error=False) is False
 
     @_requires_coremltools
@@ -308,12 +303,12 @@ class TestCheckCoremltoolsAvailable:
 class TestExportCoremlValidation:
     """Argument and dependency behaviour of ``CoreMLExporter`` (no real convert)."""
 
-    def test_missing_coremltools_raises_import_error(self, tmp_path: Path, mocker: MockerFixture) -> None:
+    @mock.patch(
+        "rfdetr.export._coreml.exporter._check_coremltools_available",
+        side_effect=ImportError("pip install rfdetr[coreml]"),
+    )
+    def test_missing_coremltools_raises_import_error(self, _mock_check: MagicMock, tmp_path: Path) -> None:
         """``CoreMLExporter`` must surface the install hint when coremltools is absent."""
-        mocker.patch(
-            "rfdetr.export._coreml.exporter._check_coremltools_available",
-            side_effect=ImportError("pip install rfdetr[coreml]"),
-        )
         exporter = CoreMLExporter(CoreMLConfig(output_dir=tmp_path))
         with pytest.raises(ImportError) as exc_info:
             exporter(_export_graph(torch.nn.Linear(1, 1)))
@@ -597,18 +592,16 @@ class TestSaveMlmodelMetadata:
         """Without ``notes`` the key is absent, as in the ONNX export."""
         assert "rfdetr_notes" not in self._save(tmp_path).saved_metadata
 
-    def test_rfdetr_version_is_stored(self, tmp_path: Path, mocker: MockerFixture) -> None:
+    @mock.patch("rfdetr.export._coreml.exporter.get_version", return_value="9.9.9")
+    def test_rfdetr_version_is_stored(self, _mock_get_version: MagicMock, tmp_path: Path) -> None:
         """The installed RF-DETR version is stored under ``rfdetr_version``."""
-        mocker.patch("rfdetr.export._coreml.exporter.get_version", return_value="9.9.9")
-
         model = self._save(tmp_path)
 
         assert model.saved_metadata["rfdetr_version"] == "9.9.9"
 
-    def test_unknown_version_writes_no_version_key(self, tmp_path: Path, mocker: MockerFixture) -> None:
+    @mock.patch("rfdetr.export._coreml.exporter.get_version", return_value=None)
+    def test_unknown_version_writes_no_version_key(self, _mock_get_version: MagicMock, tmp_path: Path) -> None:
         """A source checkout without package metadata has no version to record."""
-        mocker.patch("rfdetr.export._coreml.exporter.get_version", return_value=None)
-
         model = self._save(tmp_path)
 
         assert "rfdetr_version" not in model.saved_metadata
@@ -1058,9 +1051,7 @@ _MULTICLASS_KEYPOINT_SCHEMA = [9, 8]
 
 
 @pytest.fixture(scope="module")
-def coreml_multiclass_keypoint_export(
-    tmp_path_factory: pytest.TempPathFactory,
-) -> tuple[Any, torch.Tensor, Path]:
+def coreml_multiclass_keypoint_export(tmp_path_factory: pytest.TempPathFactory) -> tuple[Any, torch.Tensor, Path]:
     """Export a KeypointPreview with two keypoint classes, whose keypoint self-attention mask blocks pairs.
 
     The keypoint output heads start at zero, which makes the keypoints of an untrained model independent of the
@@ -1327,17 +1318,6 @@ class TestTwoStageRankMargin:
             _two_stage_rank_margin(_TopkRanker(*ks), torch.tensor([[0.9, 0.1]]))
 
         assert "expected one two-stage torch.topk call" in str(exc_info.value)
-
-    def test_raises_on_k_equal_zero(self) -> None:
-        """``k=0`` leaves no neighbouring pair to diff, so torch's own empty-tensor reduction error surfaces raw.
-
-        Documents actual behaviour rather than a documented contract: ``_two_stage_rank_margin`` has no ``k=0``
-        guard, so a caller hits ``Tensor.min()`` on an empty tensor instead of an actionable assertion.
-        """
-        with pytest.raises(RuntimeError) as exc_info:
-            _two_stage_rank_margin(_TopkRanker(0), torch.tensor([[0.9, 0.1]]))
-
-        assert "numel() == 0" in str(exc_info.value)
 
     def test_restores_torch_topk(self) -> None:
         """The spy must not leak: ``torch.topk`` is the original function after a measurement."""

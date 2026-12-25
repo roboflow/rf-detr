@@ -20,7 +20,7 @@ import types
 import warnings
 from collections.abc import Callable
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
@@ -196,22 +196,23 @@ class TestExportPatchSize:
         with pytest.raises(ValueError, match="num_windows must be a positive integer"):
             _detr_module.RFDETR.export(model, output_dir=str(tmp_path))
 
+    @pytest.mark.parametrize(
+        "resolution",
+        [
+            pytest.param(50, id="square"),
+            pytest.param((84, 50), id="bad-width"),
+            pytest.param((50, 84), id="bad-height"),
+        ],
+    )
     def test_default_resolution_not_divisible_by_block_size_raises(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, resolution: int | tuple[int, int]
     ) -> None:
-        """Export() with shape=None must raise ValueError when model.resolution % block_size != 0."""
-        # patch_size=14, num_windows=3 → block_size=42; scaffold sets resolution=84 (42*2) which is valid
-        # Override resolution to 50 (not divisible by 42) to trigger the check
-        model = self._scaffold(monkeypatch, tmp_path, patch_size=14, num_windows=3)
-        model.model.resolution = 50
-        with pytest.raises(ValueError, match="default resolution"):
-            _detr_module.RFDETR.export(model, output_dir=str(tmp_path))
+        """Export() with shape=None must raise ValueError when a resolution side does not divide by block_size.
 
-    @pytest.mark.parametrize("resolution", [(84, 50), (50, 84)])
-    def test_non_square_default_resolution_is_checked_on_both_sides(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, resolution: tuple[int, int]
-    ) -> None:
-        """Export() with shape=None checks the height and the width of a ``(height, width)`` resolution."""
+        The height and the width of a ``(height, width)`` resolution are both checked.
+        """
+        # patch_size=14, num_windows=3 → block_size=42; scaffold sets resolution=84 (42*2) which is valid
+        # Override resolution with a side of 50 (not divisible by 42) to trigger the check
         model = self._scaffold(monkeypatch, tmp_path, patch_size=14, num_windows=3)
         model.model.resolution = resolution
         with pytest.raises(ValueError, match="default resolution"):
@@ -634,8 +635,9 @@ class TestExportRejectsBeforeForwardPass:
                 notes=float("nan"),
             )
 
+    @patch("rfdetr.export.prepare.make_infer_image")
     def test_invalid_executorch_backend_never_reaches_the_forward_pass(
-        self, mocker: MockerFixture, tmp_path: Path
+        self, make_infer_image: MagicMock, tmp_path: Path
     ) -> None:
         """An unsupported ``backend`` for ``format='executorch'`` is refused before the forward pass input is built.
 
@@ -644,8 +646,6 @@ class TestExportRejectsBeforeForwardPass:
         row's format is backend-agnostic), which would silently discard the invalid ``backend`` this test needs to
         reach the real validation.
         """
-        make_infer_image = mocker.patch("rfdetr.export.prepare.make_infer_image")
-
         with pytest.raises(ValueError, match="Unsupported backend 'nonesuch'"):
             _detr_module.RFDETR.export(
                 _make_tensorrt_export_model(),
@@ -757,16 +757,15 @@ class TestExportFormatSpelling:
             pytest.param(["onnx"], "Unsupported export format ['onnx']", id="list"),
         ],
     )
+    @patch("rfdetr.export.registry.resolve_exporter")
     def test_non_string_format_is_refused(
-        self, mocker: MockerFixture, tmp_path: Path, export_format: object, message: str
+        self, resolve_exporter_stub: MagicMock, tmp_path: Path, export_format: object, message: str
     ) -> None:
         """A non-string ``format`` fails with the "unsupported format" message, and no exporter is resolved.
 
         Neither an int nor a list may surface as an opaque ``KeyError``/``TypeError`` from deep inside the registry
         (such as a set-membership ``TypeError``).
         """
-        resolve_exporter_stub = mocker.patch("rfdetr.export.registry.resolve_exporter")
-
         with pytest.raises(ValueError) as exc_info:
             _detr_module.RFDETR.export(
                 _make_tensorrt_export_model(), output_dir=str(tmp_path), format=export_format, shape=(14, 14)
@@ -803,12 +802,11 @@ class TestExportBatchSize:
                 _make_tensorrt_export_model(), output_dir=str(tmp_path), shape=(14, 14), batch_size=batch_size
             )
 
+    @patch("rfdetr.export.registry.resolve_exporter")
     def test_invalid_batch_size_is_refused_before_any_exporter_is_imported(
-        self, mocker: MockerFixture, tmp_path: Path
+        self, resolve_exporter_stub: MagicMock, tmp_path: Path
     ) -> None:
         """No exporter module, and with it no optional dependency, is imported for a batch size that cannot work."""
-        resolve_exporter_stub = mocker.patch("rfdetr.export.registry.resolve_exporter")
-
         with pytest.raises(ValueError, match="batch_size must be a positive integer"):
             _detr_module.RFDETR.export(_make_tensorrt_export_model(), output_dir=str(tmp_path), batch_size=0)
 
@@ -902,8 +900,10 @@ class TestExportDependencyCheck:
             pytest.param({"trt_hardware_compatibility": "ampere_plus"}, ValueError, id="missing-hardware-level"),
         ],
     )
+    @patch("rfdetr.export.prepare.make_infer_image", side_effect=lambda *_a, **_kw: _make_mock_infer_tensor())
     def test_a_configuration_the_host_cannot_build_never_reaches_the_forward_pass(
         self,
+        make_infer_image: MagicMock,
         mocker: MockerFixture,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
@@ -914,9 +914,6 @@ class TestExportDependencyCheck:
 
         The check needs the configuration, which the ``check_dependencies`` class method does not see.
         """
-        make_infer_image = mocker.patch(
-            "rfdetr.export.prepare.make_infer_image", side_effect=lambda *_a, **_kw: _make_mock_infer_tensor()
-        )
         monkeypatch.setattr(
             "rfdetr.export._onnx.exporter.OnnxExporter._convert", lambda *_a, **_kw: str(tmp_path / "model.onnx")
         )
@@ -939,6 +936,7 @@ class TestExportDependencyCheck:
 
         make_infer_image.assert_not_called()
 
+    @patch("rfdetr.export._tensorrt.exporter._IS_TENSORRT_AVAILABLE", False)
     def test_a_missing_tensorrt_is_named_before_the_configuration_is_checked(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
@@ -946,7 +944,6 @@ class TestExportDependencyCheck:
 
         A host without TensorRT is told which extra to install, not shown the import error of a portability probe.
         """
-        monkeypatch.setattr("rfdetr.export._tensorrt.exporter._IS_TENSORRT_AVAILABLE", False)
         monkeypatch.setitem(sys.modules, "tensorrt", None)
 
         with pytest.raises(ImportError) as exc_info:
@@ -974,11 +971,11 @@ class TestExportDependencyCheck:
 
         convert.assert_not_called()
 
+    @patch("rfdetr.export.prepare.make_infer_image")
     def test_missing_onnx_never_reaches_the_forward_pass(
-        self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, make_infer_image: MagicMock, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         """A base install without ``onnx`` learns which extra to install before the model runs, not after the trace."""
-        make_infer_image = mocker.patch("rfdetr.export.prepare.make_infer_image")
         monkeypatch.setitem(sys.modules, "onnx", None)
 
         with pytest.raises(ImportError) as exc_info:
@@ -1067,16 +1064,16 @@ class TestExportDependencyCheck:
         assert message in str(exc_info.value)
 
     @pytest.mark.parametrize("export_format", sorted(REGISTRY))
+    # TFLite's registry preimport would otherwise load the real TensorFlow.
+    @patch("rfdetr.export._backend.preload_tensorflow_before_onnx", lambda: None)
     def test_direct_conversion_checks_dependencies_first(
-        self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, export_format: str
+        self, mocker: MockerFixture, tmp_path: Path, export_format: str
     ) -> None:
         """An exporter handed a graph directly runs the same check before its conversion starts.
 
         ``Exporter.__call__`` runs it, so no format has to remember to: the hook's own error surfaces and ``_convert``
         never runs.
         """
-        # TFLite's registry preimport would otherwise load the real TensorFlow.
-        monkeypatch.setattr("rfdetr.export._backend.preload_tensorflow_before_onnx", lambda: None)
         exporter_class = resolve_exporter(export_format)
         mocker.patch.object(exporter_class, "check_dependencies", side_effect=ImportError("missing package"))
         convert = mocker.patch.object(exporter_class, "_convert")
@@ -1301,8 +1298,10 @@ class TestExportRefusalHasNoSideEffects:
             pytest.param((14, 14), ImportError("missing package"), ImportError, id="missing-package"),
         ],
     )
+    @patch("rfdetr.detr._export.deepcopy")
     def test_refused_request_leaves_the_model_and_the_disk_untouched(
         self,
+        deepcopy: MagicMock,
         mocker: MockerFixture,
         tmp_path: Path,
         shape: tuple[int, int],
@@ -1310,7 +1309,6 @@ class TestExportRefusalHasNoSideEffects:
         error: type[Exception],
     ) -> None:
         """The live model is neither moved to the CPU nor copied, and no output directory is created."""
-        deepcopy = mocker.patch("rfdetr.detr._export.deepcopy")
         mocker.patch.object(OnnxExporter, "check_dependencies", side_effect=dependency_error)
         model = _make_tensorrt_export_model(device="original-device")
         output_dir = tmp_path / "out"
@@ -1327,16 +1325,16 @@ class TestExportRefusalHasNoSideEffects:
             pytest.param(True, (14, 14), RuntimeError, id="inplace-optimized"),
         ],
     )
+    @patch("rfdetr.export.registry.resolve_exporter")
     def test_format_independent_refusal_imports_no_exporter(
         self,
-        mocker: MockerFixture,
+        resolve_exporter_stub: MagicMock,
         tmp_path: Path,
         optimized_inplace: bool,
         shape: tuple[int, int],
         error: type[Exception],
     ) -> None:
         """A request no format could export is refused before ``resolve_exporter`` imports the format's exporter."""
-        resolve_exporter_stub = mocker.patch("rfdetr.export.registry.resolve_exporter")
         model = _make_tensorrt_export_model()
         model._optimized_inplace = optimized_inplace
 

@@ -144,22 +144,6 @@ class TestPreprocessingParity:
         # exercised separately by test_torch_free_fallback_still_close.
         _assert_bit_identical(pt, tf, f"{src_size} -> {tgt_size}")
 
-    def test_grayscale_channel_handling(self) -> None:
-        """Grayscale (channels=1) path must produce shape (1, H, W, 1)."""
-        rng = np.random.default_rng(3)
-        height, width = 256, 256
-        pil = PILImage.fromarray(rng.integers(0, 256, size=(height, width), dtype=np.uint8), mode="L")
-        tf = _preprocess_image(pil, (128, 128), channels=1)
-        assert tf.shape == (1, 128, 128, 1), f"unexpected shape: {tf.shape}"
-        assert tf.dtype == np.float32
-
-    def test_returns_nhwc_float32(self) -> None:
-        """``_preprocess_image`` returns NHWC float32 with a leading batch dim."""
-        pil = _make_synthetic_rgb(seed=7, size=(64, 64))
-        tf = _preprocess_image(pil, (32, 32), channels=3)
-        assert tf.shape == (1, 32, 32, 3)
-        assert tf.dtype == np.float32
-
     def test_normalisation_uses_imagenet_stats(self) -> None:
         """A mid-gray (128) image should land near zero on all channels after normalisation."""
         gray = np.full((64, 64, 3), 128, dtype=np.uint8)

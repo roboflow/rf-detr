@@ -19,7 +19,7 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock, patch
 
 import numpy as np
 import pytest
@@ -232,12 +232,12 @@ class TestPreparedAhead:
         assert list(results) == ["a", "b"]
         assert events == ["prepare a", "run a", "prepare b", "decode a", "run b", "decode b"]
 
-    def test_error_preparing_next_batch_is_raised_after_current_results(self, mocker: MockerFixture) -> None:
+    @patch.object(pipelines, "_decode_batch", side_effect=lambda prepared, _: [prepared.batch_tensor])
+    def test_error_preparing_next_batch_is_raised_after_current_results(self, _mock_decode_batch: MagicMock) -> None:
         """An invalid image in the next batch still lets the current batch's results reach the caller first.
 
         The serial loop raised it when it reached that batch, after yielding every result before it.
         """
-        mocker.patch.object(pipelines, "_decode_batch", side_effect=lambda prepared, _: [prepared.batch_tensor])
         results = pipelines._predict_prepared_ahead(
             iter([["a"], ["b"]]), self._recording_prepare([], failing="b"), torch.device("cuda"), in_worker=False
         )
@@ -265,17 +265,25 @@ class TestPreparedAhead:
         debug.assert_called_once()
         assert str(debug.call_args.kwargs["exc_info"]) == "bad image b"
 
-    def test_batch_holding_cuda_tensor_is_prepared_on_the_caller_thread(self, mocker: MockerFixture) -> None:
+    @patch.object(pipelines, "_decode_batch", side_effect=lambda prepared, _: [prepared.label])
+    @patch.object(torch.cuda, "current_stream")
+    @patch.object(torch.cuda, "stream")
+    @patch.object(torch.cuda, "Event")
+    @patch.object(torch.cuda, "Stream")
+    def test_batch_holding_cuda_tensor_is_prepared_on_the_caller_thread(
+        self,
+        _mock_stream_class: MagicMock,
+        _mock_event: MagicMock,
+        _mock_stream: MagicMock,
+        _mock_current_stream: MagicMock,
+        _mock_decode_batch: MagicMock,
+        mocker: MockerFixture,
+    ) -> None:
         """An exported runtime's worker never prepares a batch holding a CUDA tensor; a host-only batch goes to it.
 
         The worker prepares on a CUDA stream that does not wait for the caller's, so it could read a CUDA input before
         the kernels writing it finish. The CUDA stream API is replaced, so this checks the routing alone on any host.
         """
-        mocker.patch.object(torch.cuda, "Stream")
-        mocker.patch.object(torch.cuda, "Event")
-        mocker.patch.object(torch.cuda, "stream")
-        mocker.patch.object(torch.cuda, "current_stream")
-        mocker.patch.object(pipelines, "_decode_batch", side_effect=lambda prepared, _: [prepared.label])
         cuda_image = mocker.Mock(spec=torch.Tensor, is_cuda=True)
         caller_thread = threading.current_thread().name
         prepare_threads: list[str] = []
@@ -528,13 +536,7 @@ class TestPreparedAhead:
         ],
     )
     def test_source_is_classified_at_most_once(
-        self,
-        tmp_path: Path,
-        mocker: MockerFixture,
-        device: str,
-        backend: str,
-        prepare_ahead: bool,
-        expected_calls: int,
+        self, tmp_path: Path, mocker: MockerFixture, device: str, backend: str, prepare_ahead: bool, expected_calls: int
     ) -> None:
         """Deciding to decode or prepare ahead checks the source on disk once, and never for a native CPU model.
 

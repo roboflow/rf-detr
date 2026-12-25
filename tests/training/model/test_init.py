@@ -153,10 +153,10 @@ class TestInit:
         assert mock_compile.call_args.kwargs["dynamic"] is True
         criterion.enable_compiled_detection_losses.assert_not_called()
 
-    def test_compile_does_not_enable_global_error_suppression(self, mocker, tmp_path: Path) -> None:
+    @patch("rfdetr.training.module_model.torch.compile", side_effect=lambda model, **_: model)
+    @patch("rfdetr.config.DEVICE", "cuda")
+    def test_compile_does_not_enable_global_error_suppression(self, _mock_compile: MagicMock, tmp_path: Path) -> None:
         """RF-DETR must not hide compiler failures or change unrelated models' fallback policy."""
-        mocker.patch("rfdetr.config.DEVICE", "cuda")
-        mocker.patch("rfdetr.training.module_model.torch.compile", side_effect=lambda model, **_: model)
         with torch._dynamo.config.patch(suppress_errors=False):
             _build_module(model_config=_base_model_config(compile=True), tmp_path=tmp_path)
             assert torch._dynamo.config.suppress_errors is False
@@ -299,14 +299,16 @@ class TestInit:
             optimizer.zero_grad(set_to_none=True)
 
     @pytest.mark.parametrize("accelerator", ["xla", "tpu"])
-    def test_compile_disabled_on_xla_accelerator_even_with_static_shapes(self, mocker, accelerator, tmp_path):
+    @patch("rfdetr.training.module_model.torch.compile")
+    @patch("rfdetr.config.DEVICE", "cuda")
+    def test_compile_disabled_on_xla_accelerator_even_with_static_shapes(
+        self, mock_compile: MagicMock, accelerator, tmp_path
+    ):
         """XLA/TPU never compiles, and that no longer depends on multi_scale being set.
 
         This is the invariant the removed ``not multi_scale`` clause was documented as protecting; the accelerator check
         is what actually enforces it.
         """
-        mocker.patch("rfdetr.config.DEVICE", "cuda")
-        mock_compile = mocker.patch("rfdetr.training.module_model.torch.compile")
         mc = _base_model_config(compile=True)
         tc = _base_train_config(tmp_path, multi_scale=False, accelerator=accelerator)
         _build_module(model_config=mc, train_config=tc, tmp_path=tmp_path)
@@ -375,13 +377,13 @@ class TestInit:
         assert mock_compile.call_args.kwargs["dynamic"] is True
         criterion.enable_compiled_detection_losses.assert_not_called()
 
+    @patch("rfdetr.config.DEVICE", "cuda")
     def test_compile_tolerates_criterion_without_matcher(self, mocker, tmp_path: Path) -> None:
         """A criterion that exposes no ``matcher`` attribute must not break compiled construction.
 
         ``_FakeCriterion`` is what the GPU compile regressions inject; reading ``self.criterion.matcher`` unguarded
         raised ``AttributeError`` there before the ``getattr`` probe.
         """
-        mocker.patch("rfdetr.config.DEVICE", "cuda")
         mocker.patch("rfdetr.training.module_model.build_model_from_config", return_value=_fake_model())
         mocker.patch(
             "rfdetr.training.module_model.build_criterion_from_config",
@@ -598,14 +600,14 @@ class TestInit:
         assert module._inductor_cudagraphs is False
         assert any("compile-only" in record.getMessage() for record in caplog.records)
 
-    def test_compile_disabled_when_train_accelerator_is_cpu(self, mocker, tmp_path):
+    @patch("rfdetr.training.module_model.torch.compile")
+    @patch("rfdetr.config.DEVICE", "cuda")
+    def test_compile_disabled_when_train_accelerator_is_cpu(self, mock_compile: MagicMock, tmp_path):
         """Compile stays disabled when training is explicitly forced to CPU."""
-        mocker.patch("rfdetr.config.DEVICE", "cuda")
-        _mock_compile = mocker.patch("rfdetr.training.module_model.torch.compile")
         mc = _base_model_config(compile=True)
         tc = _base_train_config(tmp_path, multi_scale=False, accelerator="cpu")
         _build_module(model_config=mc, train_config=tc, tmp_path=tmp_path)
-        _mock_compile.assert_not_called()
+        mock_compile.assert_not_called()
 
 
 class TestLoadPretrainWeights:
@@ -628,10 +630,12 @@ class TestLoadPretrainWeights:
             }
         }
 
-    def test_loads_valid_checkpoint(self, mocker, base_model_config, build_module):
+    @patch("rfdetr.models.weights.torch.load")
+    @patch("rfdetr.models.weights.validate_pretrain_weights")
+    def test_loads_valid_checkpoint(
+        self, mock_validate: MagicMock, mock_torch_load: MagicMock, base_model_config, build_module
+    ):
         """A valid checkpoint must be validated, loaded, and applied to the model."""
-        mock_validate = mocker.patch("rfdetr.models.weights.validate_pretrain_weights")
-        mock_torch_load = mocker.patch("rfdetr.models.weights.torch.load")
         mc = base_model_config(num_classes=90)
         checkpoint = self._make_checkpoint(num_classes_in_ckpt=91)
         mock_torch_load.return_value = checkpoint
@@ -643,10 +647,17 @@ class TestLoadPretrainWeights:
         mock_validate.assert_called_once_with("/fake/weights.pth", strict=False)
         module.model.load_state_dict.assert_called_once()
 
-    def test_class_count_mismatch_triggers_reinitialize(self, mocker, base_model_config, build_module):
+    @patch("rfdetr.models.weights.torch.load")
+    @patch("rfdetr.models.weights.validate_pretrain_weights")
+    def test_class_count_mismatch_triggers_reinitialize(
+        self,
+        _mock_validate_pretrain_weights: MagicMock,
+        mock_torch_load: MagicMock,
+        mocker,
+        base_model_config,
+        build_module,
+    ):
         """Detection head is expanded to checkpoint size, then trimmed back to config size."""
-        mocker.patch("rfdetr.models.weights.validate_pretrain_weights")
-        mock_torch_load = mocker.patch("rfdetr.models.weights.torch.load")
         mc = base_model_config(num_classes=5)
         checkpoint = self._make_checkpoint(num_classes_in_ckpt=91)
         mock_torch_load.return_value = checkpoint
@@ -660,10 +671,12 @@ class TestLoadPretrainWeights:
         fake_model.reinitialize_detection_head.assert_has_calls([mocker.call(91), mocker.call(6)])
         assert fake_model.reinitialize_detection_head.call_count == 2
 
-    def test_class_count_match_does_not_reinitialize(self, mocker, base_model_config, build_module):
+    @patch("rfdetr.models.weights.torch.load")
+    @patch("rfdetr.models.weights.validate_pretrain_weights")
+    def test_class_count_match_does_not_reinitialize(
+        self, _mock_validate_pretrain_weights: MagicMock, mock_torch_load: MagicMock, base_model_config, build_module
+    ):
         """Detection head must NOT be reinitialized when class counts match."""
-        mocker.patch("rfdetr.models.weights.validate_pretrain_weights")
-        mock_torch_load = mocker.patch("rfdetr.models.weights.torch.load")
         mc = base_model_config(num_classes=5)
         checkpoint = self._make_checkpoint(num_classes_in_ckpt=6)
         mock_torch_load.return_value = checkpoint
@@ -674,10 +687,12 @@ class TestLoadPretrainWeights:
 
         fake_model.reinitialize_detection_head.assert_not_called()
 
-    def test_query_embedding_trimmed_to_configured_count(self, mocker, base_model_config, build_module):
+    @patch("rfdetr.models.weights.torch.load")
+    @patch("rfdetr.models.weights.validate_pretrain_weights")
+    def test_query_embedding_trimmed_to_configured_count(
+        self, _mock_validate_pretrain_weights: MagicMock, mock_torch_load: MagicMock, base_model_config, build_module
+    ):
         """Oversized query embeddings in checkpoint must be trimmed to match config."""
-        mocker.patch("rfdetr.models.weights.validate_pretrain_weights")
-        mock_torch_load = mocker.patch("rfdetr.models.weights.torch.load")
         mc = base_model_config(num_classes=90)
         module, _, _, _ = build_module(model_config=mc)
 
@@ -702,11 +717,19 @@ class TestLoadPretrainWeights:
         assert checkpoint["model"]["refpoint_embed.weight"].shape[0] == desired
         assert checkpoint["model"]["query_feat.weight"].shape[0] == desired
 
-    def test_load_failure_does_not_redownload_existing_weights(self, mocker, base_model_config, build_module):
+    @patch("rfdetr.models.weights.os.path.isfile", return_value=True)
+    @patch("rfdetr.models.weights.download_pretrain_weights")
+    @patch("rfdetr.models.weights.validate_pretrain_weights")
+    def test_load_failure_does_not_redownload_existing_weights(
+        self,
+        _mock_validate_pretrain_weights: MagicMock,
+        mock_download: MagicMock,
+        _mock_isfile: MagicMock,
+        mocker,
+        base_model_config,
+        build_module,
+    ):
         """A checkpoint read failure propagates without replacing the existing file."""
-        mocker.patch("rfdetr.models.weights.validate_pretrain_weights")
-        mock_download = mocker.patch("rfdetr.models.weights.download_pretrain_weights")
-        mocker.patch("rfdetr.models.weights.os.path.isfile", return_value=True)
         mc = base_model_config(num_classes=90)
         module, _, _, _ = build_module(model_config=mc)
         module.model_config = module.model_config.model_copy(update={"pretrain_weights": "/fake/weights.pth"})
@@ -718,7 +741,19 @@ class TestLoadPretrainWeights:
         mock_download.assert_called_once_with("/fake/weights.pth")
         mock_load.assert_called_once()
 
-    def test_download_before_load_when_weights_absent(self, mocker, base_model_config, build_module):
+    @patch("rfdetr.models.weights.os.path.isfile", return_value=False)
+    @patch("rfdetr.models.weights.download_pretrain_weights")
+    @patch("rfdetr.models.weights.validate_pretrain_weights")
+    @patch("rfdetr.models.weights.torch.load")
+    def test_download_before_load_when_weights_absent(
+        self,
+        mock_torch_load: MagicMock,
+        _mock_validate_pretrain_weights: MagicMock,
+        mock_download: MagicMock,
+        _mock_isfile: MagicMock,
+        base_model_config,
+        build_module,
+    ):
         """download_pretrain_weights is called before torch.load when weights are absent.
 
         A fresh environment (e.g. Colab) then downloads weights automatically.
@@ -726,10 +761,6 @@ class TestLoadPretrainWeights:
         Regression test: previously download was only called as an except-block fallback, but ModelWeights.from_filename
         received the absolute path and returned None, causing a silent no-op and a FileNotFoundError.
         """
-        mock_torch_load = mocker.patch("rfdetr.models.weights.torch.load")
-        mocker.patch("rfdetr.models.weights.validate_pretrain_weights")
-        mock_download = mocker.patch("rfdetr.models.weights.download_pretrain_weights")
-        mocker.patch("rfdetr.models.weights.os.path.isfile", return_value=False)
         mc = base_model_config(num_classes=90)
         checkpoint = self._make_checkpoint(num_classes_in_ckpt=91)
         mock_torch_load.return_value = checkpoint
@@ -761,9 +792,12 @@ class TestLoadPretrainWeights:
             ),
         ],
     )
+    @patch("rfdetr.models.weights.torch.load")
+    @patch("rfdetr.models.weights.validate_pretrain_weights")
     def test_incompatible_checkpoint_raises(
         self,
-        mocker,
+        _mock_validate_pretrain_weights: MagicMock,
+        mock_torch_load: MagicMock,
         base_model_config,
         build_module,
         ckpt_segmentation_head: bool,
@@ -772,8 +806,6 @@ class TestLoadPretrainWeights:
         expected_match: str,
     ):
         """Loading a checkpoint whose segmentation_head/patch_size mismatch the model must raise ValueError."""
-        mocker.patch("rfdetr.models.weights.validate_pretrain_weights")
-        mock_torch_load = mocker.patch("rfdetr.models.weights.torch.load")
         mc = base_model_config(num_classes=90)
         ckpt_args = SimpleNamespace(segmentation_head=ckpt_segmentation_head, patch_size=ckpt_patch_size)
         checkpoint = self._make_checkpoint(num_classes_in_ckpt=91)
@@ -789,10 +821,12 @@ class TestLoadPretrainWeights:
             load_pretrain_weights(module.model, module.model_config)
         assert expected_match in str(exc_info.value)
 
-    def test_compatible_checkpoint_does_not_raise(self, mocker, base_model_config, build_module):
+    @patch("rfdetr.models.weights.torch.load")
+    @patch("rfdetr.models.weights.validate_pretrain_weights")
+    def test_compatible_checkpoint_does_not_raise(
+        self, _mock_validate_pretrain_weights: MagicMock, mock_torch_load: MagicMock, base_model_config, build_module
+    ):
         """A checkpoint matching segmentation_head and patch_size must load without error."""
-        mocker.patch("rfdetr.models.weights.validate_pretrain_weights")
-        mock_torch_load = mocker.patch("rfdetr.models.weights.torch.load")
         mc = base_model_config(num_classes=90)
         ckpt_args = SimpleNamespace(segmentation_head=False, patch_size=14, class_names=[])
         checkpoint = self._make_checkpoint(num_classes_in_ckpt=91)
@@ -840,10 +874,12 @@ class TestApplyLora:
 
         return module, fake_model, fake_backbone_0, fake_encoder
 
-    def test_calls_lora_config_with_correct_target_modules(self, mocker, tmp_path):
+    @patch("peft.get_peft_model")
+    @patch("peft.LoraConfig")
+    def test_calls_lora_config_with_correct_target_modules(
+        self, mock_lora_cfg_class: MagicMock, mock_get_peft: MagicMock, tmp_path
+    ):
         """LoRA must target the expected attention and token projection modules."""
-        mock_lora_cfg_class = mocker.patch("peft.LoraConfig")
-        mock_get_peft = mocker.patch("peft.get_peft_model")
         module, _, _, _ = self._build_module_with_backbone(tmp_path)
         mock_get_peft.return_value = MagicMock()
 
@@ -854,10 +890,10 @@ class TestApplyLora:
         expected = ["q_proj", "v_proj", "k_proj", "qkv", "query", "key", "value", "cls_token", "register_tokens"]
         assert target_modules == expected
 
-    def test_replaces_encoder_with_peft_model(self, mocker, tmp_path):
+    @patch("peft.get_peft_model")
+    @patch("peft.LoraConfig")
+    def test_replaces_encoder_with_peft_model(self, _mock_loraconfig: MagicMock, mock_get_peft: MagicMock, tmp_path):
         """The backbone encoder must be replaced in-place with the PEFT-wrapped model."""
-        mocker.patch("peft.LoraConfig")
-        mock_get_peft = mocker.patch("peft.get_peft_model")
         module, _, fake_backbone_0, fake_encoder = self._build_module_with_backbone(tmp_path)
         peft_wrapped = MagicMock()
         mock_get_peft.return_value = peft_wrapped
@@ -873,14 +909,6 @@ class TestReinitializeDetectionHead:
 
     Verifies that the module delegates to the underlying model and that arbitrary class counts are forwarded unchanged.
     """
-
-    def test_delegates_to_model(self, build_module):
-        """Module must delegate head reinitialization to the underlying model."""
-        module, fake_model, _, _ = build_module()
-
-        module.reinitialize_detection_head(num_classes=42)
-
-        fake_model.reinitialize_detection_head.assert_called_once_with(42)
 
     @pytest.mark.parametrize(
         "num_classes",
@@ -1154,12 +1182,11 @@ class TestStemChannels:
         ("num_channels", "freeze_encoder", "expected_warnings"),
         [(4, True, 1), (4, False, 0), (3, True, 0)],
     )
+    @patch("rfdetr.training.module_model.logger.warning")
     def test_frozen_stem_warning(
-        self, num_channels: int, freeze_encoder: bool, expected_warnings: int, tmp_path: Path, mocker
+        self, warning: MagicMock, num_channels: int, freeze_encoder: bool, expected_warnings: int, tmp_path: Path
     ) -> None:
         """Only a frozen stem of a multi-channel model is reported, and the text makes no RGB-initialization claim."""
-        warning = mocker.patch("rfdetr.training.module_model.logger.warning")
-
         _real_module(tmp_path, num_channels=num_channels, freeze_encoder=freeze_encoder)
 
         frozen = [call for call in warning.call_args_list if "patch embedding is frozen" in call.args[0]]

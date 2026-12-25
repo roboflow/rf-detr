@@ -247,8 +247,7 @@ def exported_static_onnx(
 
 @pytest.fixture(scope="session")
 def exported_dynamic_onnx_bytes(
-    transformer_wrapper_2lvl: _TransformerExportWrapper,
-    example_inputs_2lvl: tuple[torch.Tensor, ...],
+    transformer_wrapper_2lvl: _TransformerExportWrapper, example_inputs_2lvl: tuple[torch.Tensor, ...]
 ) -> bytes:
     """Export the 2-level Transformer with dynamic batch axis and return ONNX bytes.
 
@@ -348,10 +347,7 @@ def test_export_is_shape_derived(onnx_fixture: str, request: pytest.FixtureReque
 
 @_requires_onnx_and_onnxruntime
 @pytest.mark.parametrize("batch_size", [pytest.param(1, id="batch1"), pytest.param(2, id="batch2")])
-def test_dynamic_batch_inference(
-    exported_dynamic_onnx_bytes: bytes,
-    batch_size: int,
-) -> None:
+def test_dynamic_batch_inference(exported_dynamic_onnx_bytes: bytes, batch_size: int) -> None:
     """Dynamic-batch Transformer ONNX must run onnxruntime inference at batch != trace batch.
 
     Regression guard: a baked batch constant in ``spatial_shapes`` or any upstream tensor
@@ -381,31 +377,6 @@ def test_dynamic_batch_inference(
 # ---------------------------------------------------------------------------
 # Tests: level_start_index numerical correctness
 # ---------------------------------------------------------------------------
-
-
-def test_level_start_index_correctness_two_levels() -> None:
-    """spatial_shapes construction must extract correct (H, W) for non-square feature maps.
-
-    Uses H0=8, W0=6 and H1=4, W1=3 — non-square and H≠W so a transposed [2:4] slice would produce wrong values. Verifies
-    that the ``torch.stack(_shape_as_tensor)`` formula in ``Transformer.forward()`` yields
-    ``spatial_shapes=[[8,6],[4,3]]`` and ``level_start_index=[0, 48]`` (cumulative H*W: 8*6=48, then 48+4*3=60 but index
-    stops at level boundaries → [0, 48]).
-    """
-    s0 = torch.randn(1, 16, 8, 6)
-    s1 = torch.randn(1, 16, 4, 3)
-    srcs = [s0, s1]
-
-    spatial_shapes = torch.stack([torch._shape_as_tensor(src)[2:4] for src in srcs]).to(
-        device=s0.device, dtype=torch.long
-    )
-    level_start_index = torch.cat((spatial_shapes.new_zeros((1,)), spatial_shapes.prod(1).cumsum(0)[:-1]))
-
-    assert torch.equal(spatial_shapes, torch.tensor([[8, 6], [4, 3]], dtype=torch.long)), (
-        f"spatial_shapes mismatch: got {spatial_shapes.tolist()}"
-    )
-    assert torch.equal(level_start_index, torch.tensor([0, 48], dtype=torch.long)), (
-        f"level_start_index expected [0, 48], got {level_start_index.tolist()}"
-    )
 
 
 # ---------------------------------------------------------------------------

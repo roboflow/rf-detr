@@ -15,6 +15,7 @@ import threading
 import time
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from pytest_mock import MockerFixture
@@ -282,11 +283,11 @@ class TestPinnedDigest:
 
         assert (tmp_path / "member.txt").read_text() == "payload"
 
+    @patch.dict(_COCO_SHA256, {_URL: "0" * 64})
     def test_mismatch_raises_once_and_extracts_nothing(
         self, tmp_path: Path, mocker: MockerFixture, archive: bytes
     ) -> None:
         """A full-length archive with other bytes fails without a retry and leaves no member or archive behind."""
-        mocker.patch.dict(_COCO_SHA256, {self._URL: "0" * 64})
         urlretrieve = mocker.patch("rfdetr.datasets._develop.urlretrieve", side_effect=_urlretrieve_writing(archive))
 
         with pytest.raises(RuntimeError, match="SHA-256 mismatch"):

@@ -10,6 +10,7 @@ All tests in this module are CPU-compatible — Kornia operates on CPU tensors i
 """
 
 from typing import Any
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
@@ -189,19 +190,22 @@ class TestBuildKorniaPipeline:
     @pytest.mark.parametrize(
         ("blur_limit", "expected"),
         [
+            pytest.param(3, (3, 3), id="default-scalar-unchanged"),
             pytest.param((3, 7), (7, 7), id="odd-upper-bound"),
             pytest.param((3, 6), (7, 7), id="even-upper-bound-rounds-up"),
         ],
     )
-    def test_blur_limit_pair_uses_upper_bound(self, blur_limit, expected):
-        """A ``(min, max)`` ``blur_limit`` resolves to its upper bound, rounded up to an odd kernel size."""
+    def test_blur_limit_resolves_to_odd_kernel(self, blur_limit, expected):
+        """A scalar 3 passes through; a ``(min, max)`` ``blur_limit`` takes its upper bound, rounded up to odd."""
         pipeline = build_kornia_pipeline({"GaussianBlur": {"blur_limit": blur_limit, "p": 1.0}}, 560)
-        transform = next(iter(pipeline.children()))
-        assert transform.flags["kernel_size"] == expected
 
-    def test_scalar_std_range_is_used_verbatim(self, mocker) -> None:
+        kernel_size = _only_child(pipeline, "RandomGaussianBlur").flags["kernel_size"]
+        assert kernel_size == expected
+        assert all(isinstance(side, int) for side in kernel_size)
+
+    @patch.object(kornia_transforms.logger, "warning")
+    def test_scalar_std_range_is_used_verbatim(self, mock_warning: MagicMock) -> None:
         """A scalar ``std_range`` is used as-is, with no per-sample-drift warning emitted."""
-        mock_warning = mocker.patch.object(kornia_transforms.logger, "warning")
         pipeline = kornia_transforms.build_kornia_pipeline({"GaussNoise": {"std_range": 0.05, "p": 1.0}}, 560)
 
         transform = next(iter(pipeline.children()))
@@ -291,24 +295,23 @@ class TestBuildKorniaPipeline:
             pytest.param({"Equalize": {"by_channels": False}}, "by_channels", id="equalize-ignored-by_channels"),
         ],
     )
-    def test_dropped_or_collapsed_options_warn_with_the_option_name(self, mocker, config, expected_message):
+    @patch.object(kornia_transforms.logger, "warning")
+    def test_dropped_or_collapsed_options_warn_with_the_option_name(self, warning: MagicMock, config, expected_message):
         """Building a config that silently collapses a range or drops an option must warn, naming what changed."""
-        warning = mocker.patch.object(kornia_transforms.logger, "warning")
         kornia_transforms.build_kornia_pipeline(config, 560)
         assert warning.called
         assert expected_message in str(warning.call_args)
 
-    def test_blur_degenerate_pair_does_not_warn(self, mocker):
+    @patch.object(kornia_transforms.logger, "warning")
+    def test_blur_degenerate_pair_does_not_warn(self, warning: MagicMock):
         """(5, 5) loses nothing, so it should stay quiet."""
-        warning = mocker.patch.object(kornia_transforms.logger, "warning")
         kornia_transforms.build_kornia_pipeline({"Blur": {"blur_limit": (5, 5)}}, 560)
         warning.assert_not_called()
 
-    def test_blur_library_default_pair_logs_at_debug_not_warning(self, mocker):
+    @patch.object(kornia_transforms.logger, "debug")
+    @patch.object(kornia_transforms.logger, "warning")
+    def test_blur_library_default_pair_logs_at_debug_not_warning(self, warning: MagicMock, debug: MagicMock):
         """(3, 7) is Albumentations' own Blur default, an expected divergence, so it must stay off WARNING."""
-        warning = mocker.patch.object(kornia_transforms.logger, "warning")
-        debug = mocker.patch.object(kornia_transforms.logger, "debug")
-
         kornia_transforms.build_kornia_pipeline({"Blur": {"blur_limit": (3, 7)}}, 560)
 
         warning.assert_not_called()
@@ -524,13 +527,6 @@ class TestGaussianBlurMinKernel:
         assert int(ks[0]) >= 3, f"kernel_size[0]={int(ks[0])} must be >= 3"
         assert int(ks[1]) >= 3, f"kernel_size[1]={int(ks[1])} must be >= 3"
 
-    def test_blur_limit_3_unchanged(self):
-        """blur_limit=3 (default) passes through without modification."""
-        pipeline = build_kornia_pipeline({"GaussianBlur": {"blur_limit": 3, "p": 1.0}}, 560)
-
-        ks = _only_child(pipeline, "RandomGaussianBlur").flags["kernel_size"]
-        assert (int(ks[0]), int(ks[1])) == (3, 3)
-
 
 @_requires_kornia
 class TestKorniaPipelineForwardPass:
@@ -596,9 +592,9 @@ class TestGaussNoiseStdRangeWarning:
             pytest.param({"p": 0.3}, 1, id="default-range-warns"),
         ],
     )
-    def test_warns_only_for_non_degenerate_std_range(self, mocker, config, expected_calls):
+    @patch.object(kornia_transforms.logger, "warning")
+    def test_warns_only_for_non_degenerate_std_range(self, mock_warning: MagicMock, config, expected_calls):
         """A non-degenerate std_range emits one divergence warning at build time; an equal-bound range stays silent."""
-        mock_warning = mocker.patch.object(kornia_transforms.logger, "warning")
         kornia_transforms._make_gauss_noise(config)
 
         assert mock_warning.call_count == expected_calls
@@ -617,9 +613,9 @@ class TestToGrayDroppedParamsWarning:
             pytest.param({"p": 0.5}, 0, id="p-only"),
         ],
     )
-    def test_warns_only_when_dropped_params_are_set(self, mocker, config, expected_calls):
+    @patch.object(kornia_transforms.logger, "warning")
+    def test_warns_only_when_dropped_params_are_set(self, mock_warning: MagicMock, config, expected_calls):
         """_make_to_gray warns once per build exactly when method/num_output_channels diverge from Kornia's default."""
-        mock_warning = mocker.patch.object(kornia_transforms.logger, "warning")
         kornia_transforms._make_to_gray(config)
 
         assert mock_warning.call_count == expected_calls
@@ -629,10 +625,9 @@ class TestResolveAugmentationBackend:
     """resolve_augmentation_backend maps backend strings to concrete AugmentationBackend members."""
 
     @pytest.mark.parametrize("value", ["auto", "cpu"])
-    def test_falls_back_to_tv_when_no_optional_packages(self, value: str, mocker) -> None:
+    @patch.object(AugmentationBackend, "_is_available", lambda self: self is AugmentationBackend.TV)
+    def test_falls_back_to_tv_when_no_optional_packages(self, value: str) -> None:
         """'cpu'/'auto' resolve to torchvision when neither Albumentations nor Kornia is installed."""
-        mocker.patch.object(AugmentationBackend, "_is_available", lambda self: self is AugmentationBackend.TV)
-
         assert resolve_augmentation_backend(value, has_cuda=False) == AugmentationBackend.TV
 
     @pytest.mark.parametrize(
@@ -648,15 +643,14 @@ class TestResolveAugmentationBackend:
         """Explicit concrete backends and their legacy aliases ('gpu', 'tv') resolve regardless of CUDA."""
         assert resolve_augmentation_backend(value, has_cuda=False) == AugmentationBackend(expected)
 
-    def test_albu_passthrough_when_installed(self, mocker) -> None:
+    @patch.object(AugmentationBackend, "_is_available", lambda self: True)
+    def test_albu_passthrough_when_installed(self) -> None:
         """Explicit legacy 'albu' resolves to ALBU when Albumentations is installed."""
-        mocker.patch.object(AugmentationBackend, "_is_available", lambda self: True)
         assert resolve_augmentation_backend("albu", has_cuda=False) == AugmentationBackend.ALBU
 
-    def test_albu_missing_raises_import_error(self, mocker) -> None:
+    @patch.object(AugmentationBackend, "_is_available", lambda self: self is not AugmentationBackend.ALBU)
+    def test_albu_missing_raises_import_error(self) -> None:
         """Explicit 'albu' fails fast with an install hint when Albumentations is not installed."""
-        mocker.patch.object(AugmentationBackend, "_is_available", lambda self: self is not AugmentationBackend.ALBU)
-
         with pytest.raises(ImportError) as exc_info:
             resolve_augmentation_backend("albu", has_cuda=False)
 
@@ -677,10 +671,9 @@ class TestResolveBackendForBuild:
 
         assert "CUDA" in str(exc_info.value)
 
-    def test_gpu_without_kornia_raises_import_error(self, mocker) -> None:
+    @patch.object(AugmentationBackend, "_is_available", lambda self: self is not AugmentationBackend.KORNIA)
+    def test_gpu_without_kornia_raises_import_error(self) -> None:
         """An explicit GPU request with CUDA but no Kornia fails fast with an install hint."""
-        mocker.patch.object(AugmentationBackend, "_is_available", lambda self: self is not AugmentationBackend.KORNIA)
-
         with pytest.raises(ImportError) as exc_info:
             resolve_backend_for_build("gpu", has_cuda=True)
 
@@ -714,10 +707,16 @@ class TestSplitAugConfigForGpu:
         [
             {"rotate": (-15, 15), "p": 1.0},
             {"shear": (-5, 5), "p": 1.0},
+            {"translate_px": 4, "p": 1.0},
         ],
     )
-    def test_rotating_or_shearing_affine_runs_before_resize(self, params: dict[str, Any]) -> None:
-        """An Affine that rotates or shears runs before the resize."""
+    def test_geometry_affine_runs_before_resize(self, params: dict[str, Any]) -> None:
+        """An Affine that rotates, shears or shifts by whole pixels runs before the resize.
+
+        A ``translate_px`` offset is in source-image pixels. On the GPU path the same offset would be applied after the
+        resize, in resized-image pixels — for an 800-pixel-wide image resized to 576, a fixed 100-pixel shift would be
+        72 output pixels on the CPU path but 100 on the GPU path.
+        """
         config = {"Affine": params}
 
         assert split_aug_config_for_gpu(config) == (config, {})
@@ -734,17 +733,6 @@ class TestSplitAugConfigForGpu:
         config = {"Affine": params}
 
         assert split_aug_config_for_gpu(config) == ({}, config)
-
-    def test_translate_px_affine_runs_before_resize(self) -> None:
-        """A whole-pixel translate_px offset is in source-image pixels, so it runs before the resize.
-
-        On the GPU path the same offset would be applied after the resize, in resized-image pixels — for an 800-pixel-
-        wide image resized to 576, a fixed 100-pixel shift would be 72 output pixels on the CPU path but 100 on the GPU
-        path.
-        """
-        config = {"Affine": {"translate_px": 4, "p": 1.0}}
-
-        assert split_aug_config_for_gpu(config) == (config, {})
 
     def test_flip_before_rotation_keeps_configured_order(self) -> None:
         """A flip configured before a rotation stays before it on the GPU path.
@@ -819,13 +807,13 @@ class TestPerspectiveFactory:
         "scale",
         [pytest.param((0.05, 0.2), id="range"), 0.2],
     )
-    def test_distribution_divergence_is_always_reported(self, mocker, scale) -> None:
+    @patch.object(kornia_transforms.logger, "warning")
+    def test_distribution_divergence_is_always_reported(self, warn: MagicMock, scale) -> None:
         """The GPU path draws uniformly where the CPU path draws a half-normal, so every config diverges.
 
         This holds for a scalar too: albumentations reads ``0.2`` as ``sigma`` in ``(0, 0.2)`` and samples
         ``abs(N(0, sigma))``, so even an "exact" request is not the same distribution Kornia produces.
         """
-        warn = mocker.patch.object(kornia_transforms.logger, "warning")
         kornia_transforms.build_kornia_pipeline({"Perspective": {"scale": scale}}, 560)
 
         messages = _logged_messages(warn)
@@ -892,10 +880,9 @@ class TestGaussianDefaultsMatchAlbumentations:
             f"{cpu_default} on the CPU path, so the same config uses different default sigma bounds"
         )
 
-    def test_blur_uses_kornia_default_when_albu_backend_is_unavailable(self, mocker):
+    @patch.object(AugmentationBackend, "_is_available", lambda self: self is not AugmentationBackend.ALBU)
+    def test_blur_uses_kornia_default_when_albu_backend_is_unavailable(self):
         """A GPU-only install keeps Kornia's historic GaussianBlur default."""
-        mocker.patch.object(AugmentationBackend, "_is_available", lambda self: self is not AugmentationBackend.ALBU)
-
         transform = kornia_transforms._make_gaussian_blur({"blur_limit": 3, "p": 0.3})
 
         assert tuple(float(value) for value in transform._param_generator.sigma) == pytest.approx((0.1, 2.0))

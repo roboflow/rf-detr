@@ -128,29 +128,26 @@ class TestProgressBarCallbacks:
         assert not any(isinstance(cb, RichProgressBar) for cb in trainer.callbacks)
         assert not any(isinstance(cb, TQDMProgressBar) for cb in trainer.callbacks)
 
-    def test_disables_pre_training_sanity_validation(self, base_model_config, base_train_config):
-        """RF-DETR training should start directly with the first training epoch."""
-        trainer = build_trainer(base_train_config(), base_model_config(), accelerator="cpu")
+    @pytest.mark.parametrize(
+        ("tc_kwargs", "build_kwargs", "expected"),
+        [
+            pytest.param({}, {}, 0, id="default-disables-sanity-validation"),
+            pytest.param({"num_sanity_val_steps": 2}, {}, 2, id="train-config-value"),
+            pytest.param({}, {"num_sanity_val_steps": 2}, 2, id="trainer-kwarg-overrides-default"),
+        ],
+    )
+    def test_num_sanity_val_steps_reaches_trainer(
+        self, base_model_config, base_train_config, tc_kwargs, build_kwargs, expected
+    ):
+        """RF-DETR skips pre-training sanity validation unless TrainConfig or a trainer kwarg asks for it.
 
-        assert trainer.num_sanity_val_steps == 0
-
-    def test_num_sanity_val_steps_is_configurable(self, base_model_config, base_train_config):
-        """TrainConfig.num_sanity_val_steps should reach the underlying Trainer unchanged."""
-        tc = base_train_config(num_sanity_val_steps=2)
-        trainer = build_trainer(tc, base_model_config(), accelerator="cpu")
-
-        assert trainer.num_sanity_val_steps == 2
-
-    def test_num_sanity_val_steps_kwarg_overrides_default(self, base_model_config, base_train_config):
-        """A caller-supplied ``num_sanity_val_steps`` kwarg must survive the trainer_config.update() merge.
-
-        build_trainer() disables sanity validation by default (see the previous test). A caller that explicitly wants
-        sanity validation back must be able to re-enable it via ``**trainer_kwargs``, the same override mechanism used
-        for other PTL-native flags like ``fast_dev_run``.
+        Training should start directly with the first epoch. ``TrainConfig.num_sanity_val_steps`` reaches the underlying
+        Trainer unchanged, and a caller-supplied ``num_sanity_val_steps`` kwarg survives the ``trainer_config.update()``
+        merge, the same override mechanism used for flags such as ``fast_dev_run``.
         """
-        trainer = build_trainer(base_train_config(), base_model_config(), accelerator="cpu", num_sanity_val_steps=2)
+        trainer = build_trainer(base_train_config(**tc_kwargs), base_model_config(), accelerator="cpu", **build_kwargs)
 
-        assert trainer.num_sanity_val_steps == 2
+        assert trainer.num_sanity_val_steps == expected
 
 
 class TestRichProgressBarLoggerIntegration:
@@ -189,12 +186,7 @@ class TestRichProgressBarLoggerIntegration:
             """Log once at batch end and capture the active stdout stream."""
 
             def on_train_batch_end(
-                self,
-                trainer: Trainer,
-                pl_module: LightningModule,
-                outputs: Any,
-                batch: Any,
-                batch_idx: int,
+                self, trainer: Trainer, pl_module: LightningModule, outputs: Any, batch: Any, batch_idx: int
             ) -> None:
                 """Record the redirected stream after emitting a training-time log message."""
                 logger.info("checkpoint-style message mid-epoch")

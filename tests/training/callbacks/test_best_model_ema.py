@@ -8,11 +8,10 @@
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 import torch
-from pytest_mock import MockerFixture
 from pytorch_lightning import LightningModule
 
 from rfdetr.training.callbacks.best_model import BestModelCallback
@@ -505,12 +504,14 @@ class TestBestModelSmoothAlpha:
             "_smoothed_regular must be > 0.0 at epoch 2 because the skip-window epochs warmed the EMA"
         )
 
-    def test_callback_metrics_restored_when_super_raises(self, mocker: MockerFixture, tmp_path: Path) -> None:
+    @patch(
+        "rfdetr.training.callbacks.best_model.ModelCheckpoint.on_validation_end",
+        side_effect=RuntimeError("simulated failure"),
+    )
+    def test_callback_metrics_restored_when_super_raises(
+        self, _mock_on_validation_end: MagicMock, tmp_path: Path
+    ) -> None:
         """trainer.callback_metrics[monitor] is restored in the finally block even when super() raises."""
-        mocker.patch(
-            "rfdetr.training.callbacks.best_model.ModelCheckpoint.on_validation_end",
-            side_effect=RuntimeError("simulated failure"),
-        )
         cb = BestModelCallback(output_dir=str(tmp_path), smooth_alpha=0.5)
         pl_module = _make_pl_module()
         trainer = _make_trainer({"val/mAP_50_95": 0.8}, current_epoch=0)

@@ -42,28 +42,25 @@ def gh_pages(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def test_archived_page_gets_archived_wording(injector: ModuleType, gh_pages: Path) -> None:
+@pytest.mark.parametrize(
+    ("version", "fragment"),
+    [
+        pytest.param("1.3.0", "documentation for an older version of RF-DETR", id="archived-wording"),
+        pytest.param("develop", "in-development version", id="develop-wording"),
+        pytest.param("1.3.0", 'href="https://rfdetr.roboflow.com/latest/"', id="latest-link"),
+    ],
+)
+def test_patched_page_contains(injector: ModuleType, gh_pages: Path, version: str, fragment: str) -> None:
+    """A patched page carries the wording for its version and links to latest."""
     injector.patch_tree(gh_pages)
-    page = (gh_pages / "1.3.0" / "index.html").read_text(encoding="utf-8")
-    assert "documentation for an older version of RF-DETR" in page
-
-
-def test_develop_page_gets_develop_wording(injector: ModuleType, gh_pages: Path) -> None:
-    injector.patch_tree(gh_pages)
-    page = (gh_pages / "develop" / "index.html").read_text(encoding="utf-8")
-    assert "in-development version" in page
+    page = (gh_pages / version / "index.html").read_text(encoding="utf-8")
+    assert fragment in page
 
 
 def test_latest_page_is_never_patched(injector: ModuleType, gh_pages: Path) -> None:
     injector.patch_tree(gh_pages)
     page = (gh_pages / "latest" / "index.html").read_text(encoding="utf-8")
     assert page == EMPTY_PAGE
-
-
-def test_banner_link_points_at_latest(injector: ModuleType, gh_pages: Path) -> None:
-    injector.patch_tree(gh_pages)
-    page = (gh_pages / "1.3.0" / "index.html").read_text(encoding="utf-8")
-    assert 'href="https://rfdetr.roboflow.com/latest/"' in page
 
 
 def test_rerun_changes_nothing(injector: ModuleType, gh_pages: Path) -> None:
@@ -86,9 +83,13 @@ def test_genuine_rebuild_is_left_alone(injector: ModuleType, gh_pages: Path) -> 
     assert page.read_text(encoding="utf-8") == rebuilt
 
 
-def test_archived_stylesheet_gets_banner_rules(injector: ModuleType, gh_pages: Path) -> None:
+@pytest.mark.parametrize("version", ["1.3.0", "develop"])
+def test_stylesheet_gets_banner_rules(injector: ModuleType, gh_pages: Path, version: str) -> None:
+    """Archived and develop stylesheets both gain the banner rules."""
+    # develop is rebuilt on every push, but its published tree carries no banner rules until
+    # that next deploy - without them the injected banner renders in Material's default yellow.
     injector.patch_stylesheets(gh_pages)
-    stylesheet = (gh_pages / "1.3.0" / "stylesheets" / "rf.css").read_text(encoding="utf-8")
+    stylesheet = (gh_pages / version / "stylesheets" / "rf.css").read_text(encoding="utf-8")
     assert "--rf-banner-height" in stylesheet
 
 
@@ -127,36 +128,29 @@ def test_injected_banner_rules_are_scoped_to_the_outdated_component(injector: Mo
     assert '[data-md-component="outdated"] .md-banner' in injector.BANNER_CSS
 
 
-def test_develop_stylesheet_gets_banner_rules(injector: ModuleType, gh_pages: Path) -> None:
-    # develop is rebuilt on every push, but its published tree carries no banner rules until
-    # that next deploy - without them the injected banner renders in Material's default yellow.
-    injector.patch_stylesheets(gh_pages)
-    stylesheet = (gh_pages / "develop" / "stylesheets" / "rf.css").read_text(encoding="utf-8")
-    assert "--rf-banner-height" in stylesheet
-
-
-def test_archived_version_gets_offset_script(injector: ModuleType, gh_pages: Path) -> None:
+@pytest.mark.parametrize("version", ["1.3.0", "develop", "1.9.4"])
+def test_version_tree_gets_banner_script(injector: ModuleType, gh_pages: Path, version: str) -> None:
+    """Archived, develop and current release trees all receive the banner script."""
+    # The script is what keeps a natively built banner hidden on the newest release, so that
+    # tree (1.9.4) needs it even though it is never banner-ed or styled.
     injector.patch_scripts(gh_pages)
-    script = gh_pages / "1.3.0" / "javascripts" / "version-banner.js"
+    script = gh_pages / version / "javascripts" / "version-banner.js"
     assert script.read_text(encoding="utf-8") == injector.VERSION_BANNER_JS
 
 
-def test_nested_page_references_script_relatively(injector: ModuleType, gh_pages: Path) -> None:
+@pytest.mark.parametrize(
+    ("page_path", "script_src"),
+    [
+        pytest.param("1.3.0/learn/index.html", "../javascripts/version-banner.js", id="nested"),
+        pytest.param("1.3.0/index.html", "javascripts/version-banner.js", id="root"),
+        pytest.param("1.9.4/index.html", "javascripts/version-banner.js", id="current-release"),
+    ],
+)
+def test_page_references_banner_script(injector: ModuleType, gh_pages: Path, page_path: str, script_src: str) -> None:
+    """A page references the banner script by a path relative to its own depth."""
     injector.patch_scripts(gh_pages)
-    page = (gh_pages / "1.3.0" / "learn" / "index.html").read_text(encoding="utf-8")
-    assert '<script src="../javascripts/version-banner.js"></script>' in page
-
-
-def test_root_page_references_script_without_prefix(injector: ModuleType, gh_pages: Path) -> None:
-    injector.patch_scripts(gh_pages)
-    page = (gh_pages / "1.3.0" / "index.html").read_text(encoding="utf-8")
-    assert '<script src="javascripts/version-banner.js"></script>' in page
-
-
-def test_develop_gets_the_offset_script(injector: ModuleType, gh_pages: Path) -> None:
-    injector.patch_scripts(gh_pages)
-    script = gh_pages / "develop" / "javascripts" / "version-banner.js"
-    assert script.read_text(encoding="utf-8") == injector.VERSION_BANNER_JS
+    page = (gh_pages / page_path).read_text(encoding="utf-8")
+    assert f'<script src="{script_src}"></script>' in page
 
 
 def test_rebuilt_tree_keeps_its_native_script_reference(injector: ModuleType, gh_pages: Path) -> None:
@@ -183,20 +177,6 @@ def test_current_release_is_not_warned_about(injector: ModuleType, gh_pages: Pat
     assert (gh_pages / "1.9.4" / "index.html").read_text(encoding="utf-8") == EMPTY_PAGE
 
 
-def test_current_release_gets_the_banner_script(injector: ModuleType, gh_pages: Path) -> None:
-    # The script is what keeps a natively built banner hidden on the newest release, so that
-    # tree needs it even though it is never banner-ed or styled.
-    injector.patch_scripts(gh_pages)
-    script = gh_pages / "1.9.4" / "javascripts" / "version-banner.js"
-    assert script.read_text(encoding="utf-8") == injector.VERSION_BANNER_JS
-
-
-def test_current_release_page_references_the_banner_script(injector: ModuleType, gh_pages: Path) -> None:
-    injector.patch_scripts(gh_pages)
-    page = (gh_pages / "1.9.4" / "index.html").read_text(encoding="utf-8")
-    assert '<script src="javascripts/version-banner.js"></script>' in page
-
-
 def test_current_release_stylesheet_is_not_patched(injector: ModuleType, gh_pages: Path) -> None:
     injector.patch_stylesheets(gh_pages)
     stylesheet = (gh_pages / "1.9.4" / "stylesheets" / "rf.css").read_text(encoding="utf-8")
@@ -207,16 +187,17 @@ def test_current_release_is_the_highest_numbered_version(injector: ModuleType, g
     assert injector.current_release_dir(gh_pages).name == "1.9.4"
 
 
-def test_double_digit_minor_outranks_single_digit(injector: ModuleType, tmp_path: Path) -> None:
-    # String order would rank 1.9.4 above 1.10.0.
-    for version in ("1.9.4", "1.10.0"):
-        (tmp_path / version).mkdir()
-
-    assert injector.current_release_dir(tmp_path).name == "1.10.0"
-
-
-def test_prerelease_does_not_outrank_its_release(injector: ModuleType, tmp_path: Path) -> None:
-    for version in ("1.10.0", "1.10.0rc1"):
+@pytest.mark.parametrize(
+    "versions",
+    [
+        # String order would rank 1.9.4 above 1.10.0.
+        pytest.param(("1.9.4", "1.10.0"), id="double-digit-minor"),
+        pytest.param(("1.10.0", "1.10.0rc1"), id="prerelease"),
+    ],
+)
+def test_current_release_is_1_10_0(injector: ModuleType, tmp_path: Path, versions: tuple[str, str]) -> None:
+    """The newest final release wins by version order, not string order, and over its prerelease."""
+    for version in versions:
         (tmp_path / version).mkdir()
 
     assert injector.current_release_dir(tmp_path).name == "1.10.0"

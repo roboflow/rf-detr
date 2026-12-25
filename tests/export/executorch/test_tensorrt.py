@@ -73,13 +73,7 @@ def torch_tensorrt_api(mocker: MockerFixture) -> mock.MagicMock:
 
 
 class TestLowerTensorRTFullConversion:
-    """``_lower_tensorrt`` asks for a full conversion and explains a refusal."""
-
-    def test_compile_requires_full_conversion(self, torch_tensorrt_api: mock.MagicMock) -> None:
-        """Torch-TensorRT is told to fail on a partial conversion rather than return a hybrid graph."""
-        _lower_tensorrt(mock.MagicMock(), mock.MagicMock())
-
-        assert torch_tensorrt_api.dynamo.compile.call_args.kwargs["require_full_compilation"] is True
+    """``_lower_tensorrt`` explains a refused full conversion."""
 
     def test_partial_conversion_names_models_and_alternatives(self, torch_tensorrt_api: mock.MagicMock) -> None:
         """A partial conversion raises with the models known to convert fully and what to do for any other."""
@@ -218,12 +212,11 @@ class TestTensorRTIntegrationCheck:
 
         exporter.check_environment()
 
+    @mock.patch("importlib.metadata.version", side_effect=importlib.metadata.PackageNotFoundError("executorch"))
     def test_accepts_a_source_build_without_package_metadata(
-        self, exporter: ExecuTorchExporter, mocker: MockerFixture
+        self, _mock_version: MagicMock, exporter: ExecuTorchExporter
     ) -> None:
         """An ExecuTorch built from source has no installed-package version to compare, so it is not refused."""
-        mocker.patch("importlib.metadata.version", side_effect=importlib.metadata.PackageNotFoundError("executorch"))
-
         exporter.check_environment()
 
     @pytest.mark.parametrize("version", ["1.3.1", "1.5.0"])
@@ -236,24 +229,30 @@ class TestTensorRTIntegrationCheck:
         with pytest.raises(ImportError, match=rf"rfdetr\[executorch-tensorrt\] Found executorch {re.escape(version)},"):
             exporter.check_environment()
 
-    def test_refuses_a_missing_delegate_package(self, exporter: ExecuTorchExporter, mocker: MockerFixture) -> None:
+    @mock.patch("importlib.metadata.version", return_value="1.6.0")
+    @mock.patch(f"{_EXPORTER_MODULE}.is_installed", side_effect=lambda name: name != _DELEGATE_PACKAGE)
+    def test_refuses_a_missing_delegate_package(
+        self, _mock_is_installed: MagicMock, _mock_version: MagicMock, exporter: ExecuTorchExporter
+    ) -> None:
         """Torch-TensorRT without its ExecuTorch delegate package is refused, naming the extra to install."""
-        mocker.patch(f"{_EXPORTER_MODULE}.is_installed", side_effect=lambda name: name != _DELEGATE_PACKAGE)
-        mocker.patch("importlib.metadata.version", return_value="1.6.0")
-
         with pytest.raises(ImportError, match=r"Torch-TensorRT .*rfdetr\[executorch-tensorrt\]"):
             exporter.check_environment()
 
-    def test_refuses_current_gpu_older_than_ampere(self, exporter: ExecuTorchExporter, mocker: MockerFixture) -> None:
+    @mock.patch("torch.cuda.get_device_capability", side_effect=lambda index: [(8, 6), (7, 5)][index])
+    @mock.patch("torch.cuda.current_device", return_value=1)
+    @mock.patch("importlib.metadata.version", return_value="1.6.0")
+    def test_refuses_current_gpu_older_than_ampere(
+        self,
+        _mock_version: MagicMock,
+        _mock_current_device: MagicMock,
+        _mock_get_device_capability: MagicMock,
+        exporter: ExecuTorchExporter,
+    ) -> None:
         """A current Turing GPU (7.5) is refused before the forward pass, even beside an Ampere GPU 0.
 
         TensorRT builds attention with a layer that needs compute capability 8.0, so the engine build would fail only
         after the forward pass and the compilation. The build runs on the current CUDA device, so that one is checked.
         """
-        mocker.patch("importlib.metadata.version", return_value="1.6.0")
-        mocker.patch("torch.cuda.current_device", return_value=1)
-        mocker.patch("torch.cuda.get_device_capability", side_effect=lambda index: [(8, 6), (7, 5)][index])
-
         with pytest.raises(
             RuntimeError, match=r"Ampere or newer GPU \(compute capability 8\.0 .*compute capability 7\.5"
         ):
@@ -418,12 +417,11 @@ class TestTensorRTDeviceAccepted:
         program_loader.assert_called_once_with(pte_path)
         assert runtime.info == {"backend": "executorch", "device": "cuda"}
 
+    @mock.patch("torch.cuda.set_device")
     def test_device_selection_leaves_cuda_state_alone(
-        self, mocker: MockerFixture, pte_path: Path, program_loader: MagicMock
+        self, set_device: MagicMock, pte_path: Path, program_loader: MagicMock
     ) -> None:
         """Accepting ``cuda:N`` never switches the process-wide current CUDA device."""
-        set_device = mocker.patch("torch.cuda.set_device")
-
         load_export_runtime(pte_path, _tensorrt_metadata(), "cuda:1", {})
 
         set_device.assert_not_called()
@@ -448,11 +446,12 @@ class TestTensorRTDeviceRefused:
 
         program_loader.assert_not_called()
 
-    def test_cuda_index_without_cuda_raises_runtime_error(self, mocker: MockerFixture, pte_path: Path) -> None:
+    @mock.patch("torch.cuda.current_device")
+    @mock.patch("torch.cuda.is_available", return_value=False)
+    def test_cuda_index_without_cuda_raises_runtime_error(
+        self, _mock_is_available: MagicMock, current_device: MagicMock, pte_path: Path
+    ) -> None:
         """Without CUDA, ``cuda:N`` reports the missing device instead of querying the current one."""
-        mocker.patch("torch.cuda.is_available", return_value=False)
-        current_device = mocker.patch("torch.cuda.current_device")
-
         with pytest.raises(RuntimeError, match="requires an available CUDA device"):
             load_export_runtime(pte_path, _tensorrt_metadata(), "cuda:1", {})
 

@@ -6,6 +6,7 @@
 
 import types
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
@@ -236,24 +237,26 @@ class TestBuildRoboflowFromYoloAugConfig:
 class TestIsValidYoloDataset:
     """Tests for the is_valid_yolo_dataset function."""
 
-    def _create_valid_yolo_dataset(self, tmp_path: Path, yaml_filename: str) -> str:
+    def _create_valid_yolo_dataset(self, tmp_path: Path, yaml_filename: str, val_dir: str = "valid") -> str:
         """Create a minimal valid YOLO dataset directory structure."""
         (tmp_path / yaml_filename).touch()
-        for split in ["train", "valid"]:
+        for split in ["train", val_dir]:
             for subdir in ["images", "labels"]:
                 (tmp_path / split / subdir).mkdir(parents=True)
         return str(tmp_path)
 
     @pytest.mark.parametrize(
-        "yaml_filename",
+        ("yaml_filename", "val_dir"),
         [
-            pytest.param("data.yaml", id="data_yaml"),
-            pytest.param("data.yml", id="data_yml"),
+            pytest.param("data.yaml", "valid", id="data_yaml"),
+            pytest.param("data.yml", "valid", id="data_yml"),
+            pytest.param("data.yaml", "val", id="ultralytics_val_dir"),
         ],
     )
-    def test_valid_dataset_with_yaml_variants(self, tmp_path: Path, yaml_filename: str) -> None:
-        """Regression test: both data.yaml and data.yml are accepted as valid YOLO datasets."""
-        dataset_dir = self._create_valid_yolo_dataset(tmp_path, yaml_filename)
+    def test_valid_dataset_with_yaml_variants(self, tmp_path: Path, yaml_filename: str, val_dir: str) -> None:
+        """Regression test: ``data.yaml`` or ``data.yml``, with Roboflow ``valid/`` or Ultralytics ``val/``, is
+        valid."""
+        dataset_dir = self._create_valid_yolo_dataset(tmp_path, yaml_filename, val_dir)
         assert is_valid_yolo_dataset(dataset_dir) is True
 
     def test_invalid_dataset_missing_yaml(self, tmp_path: Path) -> None:
@@ -1144,19 +1147,6 @@ class TestResolveYoloSplitDirs:
         assert lb == root / "labels"
 
 
-class TestIsValidYoloDatasetUltralytics:
-    """is_valid_yolo_dataset must accept both val/ (Ultralytics) and valid/ (Roboflow) layouts."""
-
-    @pytest.mark.parametrize("val_dir", ["val", "valid"])
-    def test_validation_dir_name_accepted(self, tmp_path: Path, val_dir: str) -> None:
-        """Both the Ultralytics ``val/`` and the Roboflow ``valid/`` validation directory are recognized as valid."""
-        (tmp_path / "data.yaml").touch()
-        for split in ["train", val_dir]:
-            for subdir in ["images", "labels"]:
-                (tmp_path / split / subdir).mkdir(parents=True)
-        assert is_valid_yolo_dataset(str(tmp_path)) is True
-
-
 class TestBuildRoboflowFromYoloUltralytics:
     """build_roboflow_from_yolo must handle Ultralytics YOLO layout (#1177)."""
 
@@ -1320,11 +1310,11 @@ class TestBuildRoboflowFromYoloUltralytics:
         with pytest.raises(ValueError, match="test split declared"):
             build_roboflow_from_yolo("test", args, resolution=64)
 
+    @patch("rfdetr.datasets.yolo.make_coco_transforms", return_value=None)
     def test_roboflow_parent_relative_test_path_builds_conventional_split(
-        self, mocker: MockerFixture, tmp_path: Path
+        self, _mock_make_coco_transforms: MagicMock, tmp_path: Path
     ) -> None:
         """A Roboflow ``test: ../test/images`` declaration builds the dataset from ``test/images``, as val does."""
-        mocker.patch("rfdetr.datasets.yolo.make_coco_transforms", return_value=None)
         self._write_yolo_dataset(tmp_path, label_content="0 0.5 0.5 0.5 0.5\n")
         (tmp_path / "data.yaml").write_text(
             "train: ../train/images\nval: ../valid/images\ntest: ../test/images\nnames:\n  0: person\n",
@@ -1349,9 +1339,9 @@ class TestBuildRoboflowFromYoloUltralytics:
         with pytest.raises(YoloSplitUnavailableError, match="test images directory"):
             build_roboflow_from_yolo("test", args, resolution=64)
 
-    def test_valid_test_split_builds_real_dataset(self, mocker, tmp_path: Path) -> None:
+    @patch("rfdetr.datasets.yolo.make_coco_transforms", return_value=None)
+    def test_valid_test_split_builds_real_dataset(self, _mock_make_coco_transforms: MagicMock, tmp_path: Path) -> None:
         """A non-empty labelled test split builds and preserves its sample."""
-        mocker.patch("rfdetr.datasets.yolo.make_coco_transforms", return_value=None)
         self._write_yolo_dataset(tmp_path, label_content="0 0.5 0.5 0.5 0.5\n")
         args = self._make_args(str(tmp_path))
 
@@ -1361,9 +1351,11 @@ class TestBuildRoboflowFromYoloUltralytics:
         _, target = dataset[0]
         assert target["labels"].tolist() == [0]
 
-    def test_background_only_test_split_is_valid_with_labels_directory(self, mocker, tmp_path: Path) -> None:
+    @patch("rfdetr.datasets.yolo.make_coco_transforms", return_value=None)
+    def test_background_only_test_split_is_valid_with_labels_directory(
+        self, _mock_make_coco_transforms: MagicMock, tmp_path: Path
+    ) -> None:
         """A true-negative test image remains valid when its labels directory exists."""
-        mocker.patch("rfdetr.datasets.yolo.make_coco_transforms", return_value=None)
         self._write_yolo_dataset(tmp_path, image_name="background.png")
         args = self._make_args(str(tmp_path))
 
@@ -1668,47 +1660,31 @@ class TestYoloClassNamesEntryPoints:
         with pytest.raises(ValueError, match=r"names.*data\.yaml.*at least one class"):
             RFDETR._load_classes(str(tmp_path))
 
+    @pytest.mark.parametrize(
+        ("include_keypoints", "label_line"),
+        [
+            pytest.param(False, "10 0.5 0.5 0.5 0.5\n", id="detection"),
+            pytest.param(True, "10 0.5 0.5 0.5 0.5 0.25 0.25 2\n", id="pose"),
+        ],
+    )
     @pytest.mark.parametrize("names", _VALID_NUMERIC_NAMES_CASES)
-    def test_class_names_follow_numeric_ids_detection(
-        self, tmp_path: Path, names: list[str] | dict[int | str, str]
+    def test_class_names_follow_numeric_ids(
+        self, tmp_path: Path, names: list[str] | dict[int | str, str], include_keypoints: bool, label_line: str
     ) -> None:
-        """Numeric YAML keys retain label identity for a direct detection-mode dataset.
+        """Numeric YAML keys retain label identity for a direct detection-mode or pose-mode dataset.
 
-        Builds a ``YoloDetection`` without keypoints from each numeric ``names`` variant and checks that class 10's name
-        and the parsed label survive key type, ordering, and zero-padding differences.
+        Builds a ``YoloDetection`` from each numeric ``names`` variant and checks that class 10's name and the parsed
+        label survive key type, ordering, and zero-padding differences. Pose mode reads a label line carrying one
+        keypoint, so that entry point is verified independently of detection.
         """
         _write_minimal_roboflow_yolo_dataset(tmp_path)
         data_file = _write_yolo_names_data_file(tmp_path, names)
-        (tmp_path / "train" / "labels" / "sample.txt").write_text("10 0.5 0.5 0.5 0.5\n", encoding="utf-8")
+        (tmp_path / "train" / "labels" / "sample.txt").write_text(label_line, encoding="utf-8")
         dataset = YoloDetection(
             str(tmp_path / "train" / "images"),
             str(tmp_path / "train" / "labels"),
             str(data_file),
-            include_keypoints=False,
-        )
-
-        expected_names = [f"class_{idx}" for idx in range(12)]
-        assert dataset.classes == expected_names
-        _, target = dataset[0]
-        assert target is not None
-        assert target["labels"].tolist() == [10]
-        assert dataset.coco.cats[10]["name"] == "class_10"
-
-    @pytest.mark.parametrize("names", _VALID_NUMERIC_NAMES_CASES)
-    def test_class_names_follow_numeric_ids_pose(self, tmp_path: Path, names: list[str] | dict[int | str, str]) -> None:
-        """Numeric YAML keys retain label identity for a pose-mode dataset.
-
-        Same check as the detection case, but with keypoints enabled and a label line carrying one keypoint, so the pose
-        entry point is verified independently of detection.
-        """
-        _write_minimal_roboflow_yolo_dataset(tmp_path)
-        data_file = _write_yolo_names_data_file(tmp_path, names)
-        (tmp_path / "train" / "labels" / "sample.txt").write_text("10 0.5 0.5 0.5 0.5 0.25 0.25 2\n", encoding="utf-8")
-        dataset = YoloDetection(
-            str(tmp_path / "train" / "images"),
-            str(tmp_path / "train" / "labels"),
-            str(data_file),
-            include_keypoints=True,
+            include_keypoints=include_keypoints,
         )
 
         expected_names = [f"class_{idx}" for idx in range(12)]
@@ -1733,22 +1709,12 @@ class TestYoloClassNamesEntryPoints:
         expected_names = [f"class_{idx}" for idx in range(12)]
         assert RFDETR._load_classes(str(tmp_path)) == expected_names
 
+    @pytest.mark.parametrize("include_keypoints", [False, True])
     @pytest.mark.parametrize("names", _INVALID_CLASS_ID_CASES)
-    def test_invalid_class_ids_raise_detection(self, tmp_path: Path, names: dict[int | str, str]) -> None:
-        """Ambiguous or non-contiguous IDs raise for a direct detection-mode dataset."""
-        _write_minimal_roboflow_yolo_dataset(tmp_path)
-        data_file = _write_yolo_names_data_file(tmp_path, names)
-        with pytest.raises(ValueError, match="0..N-1"):
-            YoloDetection(
-                str(tmp_path / "train" / "images"),
-                str(tmp_path / "train" / "labels"),
-                str(data_file),
-                include_keypoints=False,
-            )
-
-    @pytest.mark.parametrize("names", _INVALID_CLASS_ID_CASES)
-    def test_invalid_class_ids_raise_pose(self, tmp_path: Path, names: dict[int | str, str]) -> None:
-        """Ambiguous or non-contiguous IDs raise for a pose-mode dataset.
+    def test_invalid_class_ids_raise(
+        self, tmp_path: Path, names: dict[int | str, str], include_keypoints: bool
+    ) -> None:
+        """Ambiguous or non-contiguous IDs raise for a direct detection-mode or pose-mode dataset.
 
         The real cause must appear directly in the raised message (not only in ``__cause__``), so pose must not report a
         different, misleading label space from detection/facade.
@@ -1760,7 +1726,7 @@ class TestYoloClassNamesEntryPoints:
                 str(tmp_path / "train" / "images"),
                 str(tmp_path / "train" / "labels"),
                 str(data_file),
-                include_keypoints=True,
+                include_keypoints=include_keypoints,
             )
 
     @pytest.mark.parametrize("names", _INVALID_CLASS_ID_CASES)

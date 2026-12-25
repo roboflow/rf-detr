@@ -22,12 +22,7 @@ from rfdetr.datasets._keypoint_schema import (
 )
 
 
-def _write_coco_annotations(
-    path: Path,
-    *,
-    categories: list[dict],
-    annotations: list[dict] | None = None,
-) -> None:
+def _write_coco_annotations(path: Path, *, categories: list[dict], annotations: list[dict] | None = None) -> None:
     """Write a minimal COCO annotation file.
 
     Args:
@@ -140,9 +135,7 @@ def test_infer_coco_keypoint_schema_drops_pairs_when_keypoint_categories_disagre
     assert schema.keypoint_flip_pairs == []
 
 
-def test_infer_coco_keypoint_schema_uses_annotation_keypoints_when_category_metadata_is_missing(
-    tmp_path: Path,
-) -> None:
+def test_infer_coco_keypoint_schema_uses_annotation_keypoints_when_category_metadata_is_missing(tmp_path: Path) -> None:
     """Annotation keypoint arrays should define the count when category metadata is absent."""
     annotation_path = tmp_path / "annotations.json"
     _write_coco_annotations(
@@ -404,32 +397,24 @@ def test_merge_category_keypoint_flip_pairs_returns_shared_pairs(
 # ---------------------------------------------------------------------------
 
 
-def test_infer_yolo_keypoint_schema_populates_keypoint_flip_pairs(tmp_path: Path) -> None:
-    """YOLO flip_idx should produce an equivalent keypoint_flip_pairs list on the schema."""
+@pytest.mark.parametrize(
+    ("yaml_text", "expected_flip_idx", "expected_pairs"),
+    [
+        pytest.param("names:\n  0: person\nkpt_shape: [3, 3]\nflip_idx: [0, 2, 1]\n", [0, 2, 1], [1, 2], id="flip_idx"),
+        pytest.param("names:\n  0: person\nkpt_shape: [2, 3]\n", [], [], id="missing-flip_idx"),
+    ],
+)
+def test_infer_yolo_keypoint_schema_populates_keypoint_flip_pairs(
+    tmp_path: Path, yaml_text: str, expected_flip_idx: list[int], expected_pairs: list[int]
+) -> None:
+    """YOLO flip_idx produces the equivalent keypoint_flip_pairs list, and a missing one produces none."""
     data_file = tmp_path / "data.yaml"
-    data_file.write_text(
-        "names:\n  0: person\nkpt_shape: [3, 3]\nflip_idx: [0, 2, 1]\n",
-        encoding="utf-8",
-    )
+    data_file.write_text(yaml_text, encoding="utf-8")
 
     schema = infer_yolo_keypoint_schema(data_file)
 
-    assert schema.flip_idx == [0, 2, 1]
-    assert schema.keypoint_flip_pairs == [1, 2]
-
-
-def test_infer_yolo_keypoint_schema_empty_flip_idx_gives_empty_pairs(tmp_path: Path) -> None:
-    """Missing flip_idx should result in an empty keypoint_flip_pairs list."""
-    data_file = tmp_path / "data.yaml"
-    data_file.write_text(
-        "names:\n  0: person\nkpt_shape: [2, 3]\n",
-        encoding="utf-8",
-    )
-
-    schema = infer_yolo_keypoint_schema(data_file)
-
-    assert schema.flip_idx == []
-    assert schema.keypoint_flip_pairs == []
+    assert schema.flip_idx == expected_flip_idx
+    assert schema.keypoint_flip_pairs == expected_pairs
 
 
 # ---------------------------------------------------------------------------

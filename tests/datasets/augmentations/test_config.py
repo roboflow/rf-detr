@@ -9,6 +9,8 @@ Also covers strict mode, the first-unlogged-container lookup and ``RandomSizedCr
 1.x and 2.x.
 """
 
+from unittest.mock import patch
+
 import numpy as np
 import pytest
 import torch
@@ -181,9 +183,9 @@ class TestRandomSizedCropCompat:
             ),
         ],
     )
-    def test_errors_on_partial_hw_with_v2_api(self, mocker, params, expected_missing):
+    @patch("rfdetr.datasets.transforms.alb.RandomSizedCrop", new=_FakeRandomSizedCropV2)
+    def test_errors_on_partial_hw_with_v2_api(self, params, expected_missing):
         """Passing only one of height/width with the v2 API raises naming the missing dimension."""
-        mocker.patch("rfdetr.datasets.transforms.alb.RandomSizedCrop", new=_FakeRandomSizedCropV2)
         with pytest.raises(ValueError) as exc_info:
             _build_albu_transform("RandomSizedCrop", params)
 
@@ -211,27 +213,26 @@ class TestRandomSizedCropCompat:
             ),
         ],
     )
-    def test_size_takes_precedence_over_hw_on_v2_api(self, mocker, params):
+    @patch("rfdetr.datasets.transforms.alb.RandomSizedCrop", new=_FakeRandomSizedCropV2)
+    def test_size_takes_precedence_over_hw_on_v2_api(self, params):
         """On the v2 API an explicit ``size`` wins and conflicting height/width are dropped before instantiation."""
-        mocker.patch("rfdetr.datasets.transforms.alb.RandomSizedCrop", new=_FakeRandomSizedCropV2)
         # No TypeError means height/width were correctly dropped before instantiation
         transform = _build_albu_transform("RandomSizedCrop", params)
         assert transform.size == (256, 256)
 
-    def test_scalar_size_passes_through_on_v1_legacy_path(self, mocker):
+    @patch("rfdetr.datasets.transforms.alb.RandomSizedCrop", new=_FakeRandomSizedCropV1)
+    def test_scalar_size_passes_through_on_v1_legacy_path(self):
         """A scalar ``size`` is left in the params on the v1 path, so the v1 constructor rejects it with TypeError.
 
         A scalar is not a ``Sequence``, so the normalizer cannot split it into height/width; it forwards ``size``
         unchanged and raises no ValueError of its own, which the height-only v2 errors do.
         """
-        mocker.patch("rfdetr.datasets.transforms.alb.RandomSizedCrop", new=_FakeRandomSizedCropV1)
-
         with pytest.raises(TypeError):
             _build_albu_transform("RandomSizedCrop", {"min_max_height": [100, 200], "size": 640})
 
-    def test_adapts_height_width_for_v2_api(self, mocker):
+    @patch("rfdetr.datasets.transforms.alb.RandomSizedCrop", new=_FakeRandomSizedCropV2)
+    def test_adapts_height_width_for_v2_api(self):
         """RandomSizedCrop config with height/width is adapted to the Albumentations 2.x size API."""
-        mocker.patch("rfdetr.datasets.transforms.alb.RandomSizedCrop", new=_FakeRandomSizedCropV2)
         transform = _build_albu_transform(
             "RandomSizedCrop",
             {"min_max_height": [384, 600], "height": 640, "width": 640},
@@ -241,9 +242,9 @@ class TestRandomSizedCropCompat:
         assert transform.min_max_height == [384, 600]
         assert transform.size == (640, 640)
 
-    def test_adapts_size_for_v1_api(self, mocker):
+    @patch("rfdetr.datasets.transforms.alb.RandomSizedCrop", new=_FakeRandomSizedCropV1)
+    def test_adapts_size_for_v1_api(self):
         """RandomSizedCrop config with size is adapted to the Albumentations 1.x height/width API."""
-        mocker.patch("rfdetr.datasets.transforms.alb.RandomSizedCrop", new=_FakeRandomSizedCropV1)
         transform = _build_albu_transform(
             "RandomSizedCrop",
             {"min_max_height": [384, 600], "size": (640, 640)},
@@ -254,13 +255,13 @@ class TestRandomSizedCropCompat:
         assert transform.height == 640
         assert transform.width == 640
 
-    def test_from_config_partial_height_is_silently_skipped(self, mocker):
+    @patch("rfdetr.datasets.transforms.alb.RandomSizedCrop", new=_FakeRandomSizedCropV2)
+    def test_from_config_partial_height_is_silently_skipped(self):
         """from_config swallows the ValueError for partial height-only config and skips the transform.
 
         This documents the intentional silent-skip behavior: from_config wraps _build_albu_transform in a broad except
         clause so bad configs produce a warning rather than an exception.
         """
-        mocker.patch("rfdetr.datasets.transforms.alb.RandomSizedCrop", new=_FakeRandomSizedCropV2)
         config = {
             "HorizontalFlip": {"p": 0.5},
             "RandomSizedCrop": {"min_max_height": [100, 200], "height": 256},

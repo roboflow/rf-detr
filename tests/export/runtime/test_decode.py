@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -138,9 +139,9 @@ class TestDecodeDetections:
         assert scores_call[1:] == (0.3, 0)
         assert decoded.confidence.shape == (0,)
 
+    @patch.object(decode_module.logger, "debug", lambda *args: None)
     def test_output_is_identical_with_debug_statistics_on_and_off(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Enabling DEBUG logs the statistics but changes no decoded field, dtype included."""
-        monkeypatch.setattr(decode_module.logger, "debug", lambda *args: None)
         logits = np.array([[2.0, -5.0]], dtype=np.float32)
         boxes = np.array([[0.5, 0.5, 0.2, 0.2]], dtype=np.float32)
         monkeypatch.setattr(decode_module.logger, "isEnabledFor", lambda level: False)

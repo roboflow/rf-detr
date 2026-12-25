@@ -89,7 +89,10 @@ class TestMetricsTablePrinting:
         assert render_tables.call_args_list[0].args[2] == "overall-1"
 
     @pytest.mark.parametrize("name", ["sign[/]", "helmet[red]", "price:dollar:"])
-    def test_terminal_prints_hostile_class_name_through_real_console(self, mocker: MockerFixture, name: str) -> None:
+    @patch("rfdetr.training.callbacks._coco_reporting._render_overall_merged", return_value="overall")
+    def test_terminal_prints_hostile_class_name_through_real_console(
+        self, _mock_render_overall_merged: MagicMock, mocker: MockerFixture, name: str
+    ) -> None:
         """A class name that looks like Rich markup prints verbatim through a real console without aborting.
 
         ``sign[/]`` used to raise ``MarkupError`` out of ``_print_metrics_tables``, which nothing between the callback
@@ -98,8 +101,6 @@ class TestMetricsTablePrinting:
         import io
 
         from rich.console import Console
-
-        mocker.patch("rfdetr.training.callbacks._coco_reporting._render_overall_merged", return_value="overall")
 
         console = Console(file=io.StringIO(), width=200, color_system=None)
         cb = COCOEvalCallback(in_notebook=False)
@@ -112,11 +113,11 @@ class TestMetricsTablePrinting:
 
         assert name in console.file.getvalue()
 
-    def test_missing_rich_warns_once_and_skips_metric_tables(self, mocker: MockerFixture) -> None:
+    @patch("rfdetr.training.callbacks._coco_reporting._IS_RICH_AVAILABLE", False)
+    @patch("rfdetr.training.callbacks._coco_reporting.logger.warning")
+    @patch("rfdetr.training.callbacks._coco_reporting._get_rich_console")
+    def test_missing_rich_warns_once_and_skips_metric_tables(self, get_console: MagicMock, warning: MagicMock) -> None:
         """Missing Rich emits one warning and skips noisy table rendering."""
-        get_console = mocker.patch("rfdetr.training.callbacks._coco_reporting._get_rich_console")
-        warning = mocker.patch("rfdetr.training.callbacks._coco_reporting.logger.warning")
-        mocker.patch("rfdetr.training.callbacks._coco_reporting._IS_RICH_AVAILABLE", False)
         cb = COCOEvalCallback(in_notebook=False)
         trainer = _make_trainer()
         trainer.is_global_zero = True
@@ -149,9 +150,9 @@ class TestMetricsTablePrinting:
 
         assert cb._output_widget is None
 
-    def test_terminal_prints_through_rich_progress_bar_console(self, mocker: MockerFixture) -> None:
+    @patch("rfdetr.training.callbacks._coco_reporting._render_overall_merged", return_value="overall")
+    def test_terminal_prints_through_rich_progress_bar_console(self, _mock_render_overall_merged: MagicMock) -> None:
         """Metric tables route through RichProgressBar._console when active."""
-        mocker.patch("rfdetr.training.callbacks._coco_reporting._render_overall_merged", return_value="overall")
         # Create a fake callback whose class name is RichProgressBar so
         # _get_rich_console picks it up without importing PTL.
         rich_progress_bar_fake = type("RichProgressBar", (), {})
@@ -458,11 +459,13 @@ class TestKeypointCocoEvalRouting:
 
         assert oks_metric_cls.call_args.args[0] is {"train": train_coco_api, "val": val_coco_api}[expected_dataset]
 
-    def test_mixed_keypoint_counts_create_keypoint_oks_metric(self, mocker: MockerFixture) -> None:
+    @patch("rfdetr.training.callbacks.coco_eval.logger.warning")
+    @patch("rfdetr.training.callbacks.coco_eval.MetricKeypointOKS")
+    @patch("rfdetr.training.callbacks.coco_eval.get_coco_api_from_dataset")
+    def test_mixed_keypoint_counts_create_keypoint_oks_metric(
+        self, _mock_get_coco_api: MagicMock, oks_metric_cls: MagicMock, warning: MagicMock
+    ) -> None:
         """Mixed keypoint counts should be handled by MetricKeypointOKS instead of being skipped."""
-        mocker.patch("rfdetr.training.callbacks.coco_eval.get_coco_api_from_dataset", return_value=MagicMock())
-        oks_metric_cls = mocker.patch("rfdetr.training.callbacks.coco_eval.MetricKeypointOKS")
-        warning = mocker.patch("rfdetr.training.callbacks.coco_eval.logger.warning")
         cb = COCOEvalCallback(max_dets=500)
         dataset = MagicMock(name="dataset")
         datamodule = MagicMock()
@@ -1021,9 +1024,9 @@ def _messages(warning: MagicMock) -> list[str]:
 class TestNoEligibleClassWarning:
     """An empty eligible set is warned about once per split per fit, on rank zero, naming mAP and F1."""
 
-    def test_warns_once_per_split_across_epochs(self, mocker: MockerFixture) -> None:
+    @patch(_WARNING)
+    def test_warns_once_per_split_across_epochs(self, warning: MagicMock) -> None:
         """Two evaluations of the same split produce one warning, not one per epoch and track."""
-        warning = mocker.patch(_WARNING)
         cb = COCOEvalCallback(min_class_support=10_000)
         merged = {0: _matching_entry(100), 1: _matching_entry(3)}
         metrics = _metrics_with_per_class({0: 0.6, 1: 0.0})
@@ -1033,9 +1036,9 @@ class TestNoEligibleClassWarning:
 
         assert len(_messages(warning)) == 1
 
-    def test_message_names_gated_map_and_f1_sweep(self, mocker: MockerFixture) -> None:
+    @patch(_WARNING)
+    def test_message_names_gated_map_and_f1_sweep(self, warning: MagicMock) -> None:
         """The single warning covers both quantities the floor gates."""
-        warning = mocker.patch(_WARNING)
         cb = COCOEvalCallback(min_class_support=10_000)
 
         _compute(cb, {0: _matching_entry(100)}, _metrics_with_per_class({0: 0.6}))
@@ -1044,9 +1047,9 @@ class TestNoEligibleClassWarning:
         assert "mAP_50_95_gated" in text
         assert "F1 sweep" in text
 
-    def test_on_fit_start_rearms_the_warning(self, mocker: MockerFixture) -> None:
+    @patch(_WARNING)
+    def test_on_fit_start_rearms_the_warning(self, warning: MagicMock) -> None:
         """A new fit warns again."""
-        warning = mocker.patch(_WARNING)
         cb = COCOEvalCallback(min_class_support=10_000)
         merged = {0: _matching_entry(100)}
         metrics = _metrics_with_per_class({0: 0.6})
@@ -1057,10 +1060,10 @@ class TestNoEligibleClassWarning:
 
         assert len(_messages(warning)) == 2
 
-    def test_silent_off_rank_zero(self, mocker: MockerFixture) -> None:
+    @patch("rfdetr.training.callbacks.coco_eval.is_main_process", return_value=False)
+    @patch(_WARNING)
+    def test_silent_off_rank_zero(self, warning: MagicMock, _mock_is_main_process: MagicMock) -> None:
         """A non-zero rank logs nothing for an empty eligible set."""
-        warning = mocker.patch(_WARNING)
-        mocker.patch("rfdetr.training.callbacks.coco_eval.is_main_process", return_value=False)
         trainer = _make_trainer()
         trainer.is_global_zero = False
         cb = COCOEvalCallback(min_class_support=10_000)
@@ -1069,9 +1072,9 @@ class TestNoEligibleClassWarning:
 
         assert not _messages(warning)
 
-    def test_no_warning_when_a_class_qualifies(self, mocker: MockerFixture) -> None:
+    @patch(_WARNING)
+    def test_no_warning_when_a_class_qualifies(self, warning: MagicMock) -> None:
         """An eligible class means neither fallback message fires."""
-        warning = mocker.patch(_WARNING)
         cb = COCOEvalCallback(min_class_support=10)
 
         _, print_tables = _compute(cb, {0: _matching_entry(100)}, _metrics_with_per_class({0: 0.6}))
@@ -1083,9 +1086,9 @@ class TestNoEligibleClassWarning:
 class TestNoValidPerClassAp:
     """Eligible classes without a valid AP (no detections) fall back with their own message and flag."""
 
-    def test_sentinel_aps_use_the_short_message_and_mark_gate_unapplied(self, mocker: MockerFixture) -> None:
+    @patch(_WARNING)
+    def test_sentinel_aps_use_the_short_message_and_mark_gate_unapplied(self, warning: MagicMock) -> None:
         """Zero detections give every class AP -1: not an 'empty eligible set', and the gate did not apply."""
-        warning = mocker.patch(_WARNING)
         cb = COCOEvalCallback(min_class_support=10)
         metrics = _metrics_with_per_class({0: -1.0, 1: -1.0})
 
@@ -1097,9 +1100,9 @@ class TestNoValidPerClassAp:
         assert print_tables.call_args.args[2]["gated applied"] == 0.0
         assert float(trainer.callback_metrics["val/mAP_50_95_gated"]) == pytest.approx(0.4)
 
-    def test_sentinel_aps_report_their_own_fallback_reason(self, mocker: MockerFixture) -> None:
+    @patch(_WARNING)
+    def test_sentinel_aps_report_their_own_fallback_reason(self, _mock_warning: MagicMock) -> None:
         """The table is told the fallback came from missing AP, so it does not claim the support floor was unmet."""
-        mocker.patch(_WARNING)
         cb = COCOEvalCallback(min_class_support=10)
         metrics = _metrics_with_per_class({0: -1.0, 1: -1.0})
 
@@ -1107,10 +1110,12 @@ class TestNoValidPerClassAp:
 
         assert print_tables.call_args.args[2]["gated no valid AP"] == 1.0
 
-    def test_sentinel_message_is_silent_off_rank_zero(self, mocker: MockerFixture) -> None:
+    @patch("rfdetr.training.callbacks.coco_eval.is_main_process", return_value=False)
+    @patch(_WARNING)
+    def test_sentinel_message_is_silent_off_rank_zero(
+        self, warning: MagicMock, _mock_is_main_process: MagicMock
+    ) -> None:
         """The all-sentinel message is rank-zero only."""
-        warning = mocker.patch(_WARNING)
-        mocker.patch("rfdetr.training.callbacks.coco_eval.is_main_process", return_value=False)
         cb = COCOEvalCallback(min_class_support=10)
 
         _compute(cb, {0: _matching_entry(100)}, _metrics_with_per_class({0: -1.0}))

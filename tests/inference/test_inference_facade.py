@@ -17,7 +17,7 @@ import importlib
 import logging
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock, patch
 
 import numpy as np
 import pytest
@@ -243,9 +243,7 @@ class TestLiveModelSource:
             results.close()
 
     def test_live_model_prediction_uses_current_model_and_labels(
-        self,
-        nano_model: RFDETRNano,
-        monkeypatch: pytest.MonkeyPatch,
+        self, nano_model: RFDETRNano, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Facade prediction and labels follow changes to the borrowed native model."""
         native_model = nano_model
@@ -314,10 +312,9 @@ class TestPrepareAheadOwnership:
     model, which the caller may change between batches, keeps its batches serial.
     """
 
-    def test_borrowed_live_model_does_not_prepare_ahead(self, nano_model: RFDETRNano, mocker: MockerFixture) -> None:
+    @patch("rfdetr.inference.predict", return_value=[])
+    def test_borrowed_live_model_does_not_prepare_ahead(self, pipeline: MagicMock, nano_model: RFDETRNano) -> None:
         """A live model passed to the constructor stays the caller's, who may change it between batches."""
-        pipeline = mocker.patch("rfdetr.inference.predict", return_value=[])
-
         RFDETRInference(nano_model).predict("image.jpg")
 
         assert pipeline.call_args.kwargs["prepare_ahead"] is False
@@ -331,20 +328,20 @@ class TestPrepareAheadOwnership:
 
         assert pipeline.call_args.kwargs["prepare_ahead"] is True
 
-    def test_checkpoint_prepares_ahead(self, mocker: MockerFixture, tmp_path: Path) -> None:
+    @patch.object(RFDETR, "from_checkpoint", classmethod(lambda cls, path, **kwargs: _DummyRFDETR()))
+    @patch("rfdetr.inference.predict", return_value=[])
+    def test_checkpoint_prepares_ahead(self, pipeline: MagicMock, tmp_path: Path) -> None:
         """A model loaded from a checkpoint path belongs to its predictor alone."""
-        mocker.patch.object(RFDETR, "from_checkpoint", classmethod(lambda cls, path, **kwargs: _DummyRFDETR()))
-        pipeline = mocker.patch("rfdetr.inference.predict", return_value=[])
-
         RFDETRInference(tmp_path / "model.ckpt").predict("image.jpg")
 
         assert pipeline.call_args.kwargs["prepare_ahead"] is True
 
-    def test_exported_artifact_prepares_ahead(self, mocker: MockerFixture, tmp_path: Path) -> None:
+    @patch("rfdetr.export._runtime.context.load_exported_context")
+    @patch("rfdetr.inference.predict", return_value=[])
+    def test_exported_artifact_prepares_ahead(
+        self, pipeline: MagicMock, _mock_load_context: MagicMock, tmp_path: Path
+    ) -> None:
         """A runtime loaded from an exported artifact belongs to its predictor alone."""
-        mocker.patch("rfdetr.export._runtime.context.load_exported_context", return_value=mocker.Mock())
-        pipeline = mocker.patch("rfdetr.inference.predict", return_value=[])
-
         RFDETRInference(tmp_path / "model.onnx").predict("image.jpg")
 
         assert pipeline.call_args.kwargs["prepare_ahead"] is True
@@ -355,10 +352,7 @@ class TestCheckpointSource:
 
     @pytest.mark.parametrize("suffix", [".pt", ".pth"])
     def test_native_checkpoint_path_loads_and_predicts(
-        self,
-        nano_model: RFDETRNano,
-        tmp_path: Path,
-        suffix: str,
+        self, nano_model: RFDETRNano, tmp_path: Path, suffix: str
     ) -> None:
         """The facade reloads native checkpoint weights through the standard checkpoint loader."""
         native_model = nano_model
@@ -407,11 +401,7 @@ class TestCheckpointSource:
             RFDETRInference(tmp_path / "model.pt", metadata={"task": "detect"})
 
     def test_checkpoint_optimization_recipe_predicts(
-        self,
-        nano_model: RFDETRNano,
-        tmp_path: Path,
-        caplog: pytest.LogCaptureFixture,
-        monkeypatch: pytest.MonkeyPatch,
+        self, nano_model: RFDETRNano, tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The documented owned-checkpoint warning and native optimization recipe run with real weights."""
         checkpoint = tmp_path / "model.pth"
@@ -442,10 +432,7 @@ class TestCheckpointSource:
         assert facade.runtime_info["batch_size"] is None
 
     def test_bare_checkpoint_name_loads_from_working_directory(
-        self,
-        nano_model: RFDETRNano,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
+        self, nano_model: RFDETRNano, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A bare checkpoint name means the working directory's file, even with a same-named file in the model cache."""
         local = {
@@ -799,10 +786,11 @@ class TestMpsSnapshotRewrites:
         np.testing.assert_allclose(actual.xyxy, expected.xyxy, atol=1e-3)
 
     @_requires_mps
-    def test_mps_inductor_snapshot_keeps_layer_scales(self, mps_nano_model: RFDETRNano, mocker: MockerFixture) -> None:
+    @patch.object(torch, "compile", side_effect=lambda module, **_: module)
+    def test_mps_inductor_snapshot_keeps_layer_scales(
+        self, compile_mock: MagicMock, mps_nano_model: RFDETRNano
+    ) -> None:
         """Inductor fuses the LayerScale multiply itself and folding measured no gain, so only the sampler changes."""
-        compile_mock = mocker.patch.object(torch, "compile", side_effect=lambda module, **_: module)
-
         mps_nano_model.inference(compile_backend="inductor")
 
         assert _snapshot_rewrites(compile_mock.call_args.args[0]) == (True, False)
@@ -938,11 +926,12 @@ class TestDefaultCompileBackend:
         assert isinstance(predictor._native_model.model.inference_model, torch.jit.ScriptModule)
 
     @_requires_mps
-    def test_mps_default_compiles_with_inductor(self, mps_nano_model: RFDETRNano, mocker: MockerFixture) -> None:
+    @patch("rfdetr.detr._runtime.is_installed", return_value=True)
+    @patch.object(torch, "compile", side_effect=lambda module, **_: module)
+    def test_mps_default_compiles_with_inductor(
+        self, compile_mock: MagicMock, _mock_is_installed: MagicMock, mps_nano_model: RFDETRNano
+    ) -> None:
         """The MPS default goes through ``torch.compile``; a TorchScript trace would bypass it."""
-        compile_mock = mocker.patch.object(torch, "compile", side_effect=lambda module, **_: module)
-        mocker.patch("rfdetr.detr._runtime.is_installed", return_value=True)
-
         mps_nano_model.inference()
 
         compile_mock.assert_called_once()
@@ -974,16 +963,15 @@ class TestDefaultCompileBackend:
         assert isinstance(predictor._native_model.model.inference_model, _CUDAGraphInferenceModel)
         assert isinstance(predictor.predict(np.zeros((96, 96, 3), dtype=np.uint8), threshold=0.0), result_type)
 
+    @patch.object(torch, "compile", side_effect=lambda module, **_: module)
     def test_inductor_off_cuda_compiles_without_cuda_graphs(
-        self, nano_model: RFDETRNano, mocker: MockerFixture
+        self, compile_mock: MagicMock, nano_model: RFDETRNano
     ) -> None:
         """Off CUDA, inductor compiles in the default mode, not ``reduce-overhead``.
 
         ``reduce-overhead`` only adds CUDA graph trees. On MPS, the default inductor device, it records nothing and logs
         a warning on every compile, so the mode is kept for CUDA alone.
         """
-        compile_mock = mocker.patch.object(torch, "compile", side_effect=lambda module, **_: module)
-
         nano_model.inference(compile_backend="inductor")
 
         assert [call.kwargs["mode"] for call in compile_mock.call_args_list] == ["default"]

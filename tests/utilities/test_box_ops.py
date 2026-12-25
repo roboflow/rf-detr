@@ -6,6 +6,8 @@
 
 """Tests for keypoint utility functions in rfdetr.utilities.keypoints."""
 
+from unittest.mock import MagicMock, patch
+
 import numpy as np
 import pytest
 import torch
@@ -223,9 +225,9 @@ def test_zero_area_boxes_are_finite(iou_fn) -> None:
     assert all(torch.isfinite(t).all() for t in tensors)
 
 
-def test_masks_to_boxes_passes_ij_indexing_to_meshgrid(mocker) -> None:
+@patch.object(torch, "meshgrid", wraps=torch.meshgrid)
+def test_masks_to_boxes_passes_ij_indexing_to_meshgrid(meshgrid: MagicMock) -> None:
     """`masks_to_boxes` should call `torch.meshgrid` once, with explicit ij indexing."""
-    meshgrid = mocker.patch.object(torch, "meshgrid", wraps=torch.meshgrid)
     masks = torch.zeros((1, 2, 3), dtype=torch.bool)
     masks[0, 0, 1] = True
     masks[0, 1, 2] = True
@@ -237,9 +239,9 @@ def test_masks_to_boxes_passes_ij_indexing_to_meshgrid(mocker) -> None:
     assert boxes.shape == (1, 4)
 
 
-def test_masks_to_boxes_builds_grid_on_masks_device(mocker) -> None:
+@patch.object(torch, "arange", wraps=torch.arange)
+def test_masks_to_boxes_builds_grid_on_masks_device(arange: MagicMock) -> None:
     """`masks_to_boxes` should construct arange tensors on the same device as masks."""
-    arange = mocker.patch.object(torch, "arange", wraps=torch.arange)
     masks = torch.zeros((1, 2, 3), dtype=torch.bool)
     masks[0, 1, 2] = True
 
@@ -317,21 +319,20 @@ class TestPairwiseBoxL1Cost:
 
         assert torch.equal(pairwise_box_l1_cost(boxes1, boxes2), torch.cdist(boxes1, boxes2, p=1))
 
-    def test_matches_cdist_when_chunking_is_required(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    @patch.object(box_ops, "_L1_COST_ELEMENT_BUDGET", 64)
+    def test_matches_cdist_when_chunking_is_required(self) -> None:
         """Chunking the target axis must not change any value.
 
         The budget is lowered so several chunks are needed for a small tensor, which is what makes this a test of the
         chunked branch rather than of the single-shot one.
         """
-        monkeypatch.setattr(box_ops, "_L1_COST_ELEMENT_BUDGET", 64)
         boxes1 = _random_xyxy_boxes(2 * 17, seed=5).reshape(2, 17, 4)
         boxes2 = _random_xyxy_boxes(2 * 23, seed=6).reshape(2, 23, 4)
 
         assert torch.equal(pairwise_box_l1_cost(boxes1, boxes2), torch.cdist(boxes1, boxes2, p=1))
 
-    def test_realized_chunk_width_matches_computed_formula_when_wider_than_one(
-        self, monkeypatch: pytest.MonkeyPatch, mocker
-    ) -> None:
+    @patch.object(box_ops, "_L1_COST_ELEMENT_BUDGET", 60)
+    def test_realized_chunk_width_matches_computed_formula_when_wider_than_one(self, mocker) -> None:
         """A chunk width greater than 1 pins the chunking formula, not just per-chunk correctness.
 
         `test_matches_cdist_when_chunking_is_required` only ever produces a chunk width of 1 (23
@@ -340,7 +341,6 @@ class TestPairwiseBoxL1Cost:
         four writes into the pre-allocated `cost` tensor. The realized chunk width is observed by spying on
         the module-global `range` name the loop resolves through, not by recomputing the formula.
         """
-        monkeypatch.setattr(box_ops, "_L1_COST_ELEMENT_BUDGET", 60)
         boxes1 = _random_xyxy_boxes(2, seed=13).reshape(2, 1, 4)
         boxes2 = _random_xyxy_boxes(2 * 23, seed=14).reshape(2, 23, 4)
 
@@ -512,16 +512,14 @@ class TestPairwiseBoxL1Cost:
         ],
     )
     @torch.no_grad()
-    def test_torch_compile_dynamic_avoids_eager_target_chunking(
-        self, monkeypatch: pytest.MonkeyPatch, device: str
-    ) -> None:
+    @patch.object(box_ops, "_L1_COST_ELEMENT_BUDGET", 64)
+    def test_torch_compile_dynamic_avoids_eager_target_chunking(self, device: str) -> None:
         """One dynamic full graph handles distinct positive batch/query/target sizes.
 
         The tiny eager budget makes each reference call traverse the target chunk loop. The compiled call must instead
         use the fused broadcast reduction, so changing all three dynamic dimensions should reuse its first graph rather
         than specialize per chunk count.
         """
-        monkeypatch.setattr(box_ops, "_L1_COST_ELEMENT_BUDGET", 64)
         torch.manual_seed(723)
         torch._dynamo.reset()
         graphs_before = torch._dynamo.utils.counters["stats"]["unique_graphs"]
@@ -540,9 +538,8 @@ class TestPairwiseBoxL1Cost:
 
     @_requires_cpu_inductor
     @torch.no_grad()
-    def test_torch_compile_graph_count_stays_bounded_across_specialization_traps(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    @patch.object(box_ops, "_L1_COST_ELEMENT_BUDGET", 64)
+    def test_torch_compile_graph_count_stays_bounded_across_specialization_traps(self) -> None:
         """Zero/one-target specialization and duck-size collisions do not blow up the graph cache.
 
         `test_torch_compile_dynamic_avoids_eager_target_chunking` only ever sees positive targets >= 11, so it is
@@ -554,7 +551,6 @@ class TestPairwiseBoxL1Cost:
         for the specialization-free regime -- and no `FailOnRecompileLimitHit` may escape, which would mean the
         limit was hit and eager fallback silently engaged.
         """
-        monkeypatch.setattr(box_ops, "_L1_COST_ELEMENT_BUDGET", 64)
         torch.manual_seed(726)
         torch._dynamo.reset()
         graphs_before = torch._dynamo.utils.counters["stats"]["unique_graphs"]
@@ -577,14 +573,14 @@ class TestPairwiseBoxL1Cost:
 
     @_requires_cpu_inductor
     @torch.no_grad()
-    def test_torch_compile_zero_targets_keeps_eager_shape_and_dtype(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    @patch.object(box_ops, "_L1_COST_ELEMENT_BUDGET", 64)
+    def test_torch_compile_zero_targets_keeps_eager_shape_and_dtype(self) -> None:
         """A compiled call with zero targets matches the eager zero-fill contract, not just a non-crash.
 
         `test_zero_width_feature_axis_returns_zeros` and `test_empty_side_gives_empty_cost_of_matching_shape` pin this
         shape and dtype contract for the eager function; the compiled callable must preserve it rather than tracing a
         graph that happens to avoid an exception while returning a mismatched shape or dtype.
         """
-        monkeypatch.setattr(box_ops, "_L1_COST_ELEMENT_BUDGET", 64)
         torch.manual_seed(727)
         compiled_cost = _compile_l1_cost()
         boxes1 = torch.rand(3, 5, 4)
@@ -609,15 +605,13 @@ class TestPairwiseBoxL1Cost:
         ],
     )
     @torch.no_grad()
-    def test_torch_compile_preserves_narrow_float_promotion_under_autocast(
-        self, monkeypatch: pytest.MonkeyPatch, device: str
-    ) -> None:
+    @patch.object(box_ops, "_L1_COST_ELEMENT_BUDGET", 64)
+    def test_torch_compile_preserves_narrow_float_promotion_under_autocast(self, device: str) -> None:
         """Compiled bfloat16 matcher inputs reduce in float32 under CUDA autocast.
 
         The eager reference uses a forced chunk loop. Its compiled counterpart must retain the public float32 promotion
         contract while bypassing the loop.
         """
-        monkeypatch.setattr(box_ops, "_L1_COST_ELEMENT_BUDGET", 64)
         torch.manual_seed(724)
         compiled_cost = _compile_l1_cost(fullgraph=True)
         boxes1 = torch.rand(2, 5, 4, device=device, dtype=torch.bfloat16)
@@ -632,9 +626,8 @@ class TestPairwiseBoxL1Cost:
 
     @_requires_cpu_inductor
     @torch.no_grad()
-    def test_torch_compile_matches_eager_for_bfloat16_pred_boxes_and_float32_targets_pair(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    @patch.object(box_ops, "_L1_COST_ELEMENT_BUDGET", 64)
+    def test_torch_compile_matches_eager_for_bfloat16_pred_boxes_and_float32_targets_pair(self) -> None:
         """The compiled call matches eager for the real matcher dtype pair, not just matched bfloat16.
 
         The matcher never hands ``pairwise_box_l1_cost`` two bfloat16 operands: only the encoder layer's ``pred_boxes``
@@ -643,7 +636,6 @@ class TestPairwiseBoxL1Cost:
         fix production recipe (``fullgraph=False``) must take the same route and agree with the eager result bit-for-
         bit-equivalent within tolerance.
         """
-        monkeypatch.setattr(box_ops, "_L1_COST_ELEMENT_BUDGET", 64)
         torch.manual_seed(725)
         compiled_cost = _compile_l1_cost()
         pred_boxes = torch.rand(2, 5, 4, dtype=torch.bfloat16)

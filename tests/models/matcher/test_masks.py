@@ -7,7 +7,7 @@
 compiled L1 matching callable."""
 
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 import torch
@@ -187,14 +187,14 @@ class TestMasksPresentCompactHybrid:
         monkeypatch.setattr(HungarianMatcher, "_mask_compact_device_supported", staticmethod(lambda o: True))
         monkeypatch.setattr(matcher_module, "_MASK_COMPACT_SAVED_ELEMENT_LIMIT", 1)
 
+    @patch.object(HungarianMatcher, "_mask_compact_device_supported", staticmethod(lambda o: True))
+    @patch.object(matcher_module, "_MASK_COMPACT_SAVED_ELEMENT_LIMIT", 10**9)
     def test_below_threshold_uses_fallback_path_regardless_of_batch_size(
         self, monkeypatch: pytest.MonkeyPatch, matcher: HungarianMatcher
     ) -> None:
         """A masks-present batch that has not reached ``_MASK_COMPACT_SAVED_ELEMENT_LIMIT`` must still skip the compact
         route, however large ``batch_size`` alone is — the gate measures avoided cross-image entries, not ``batch_size``
         by itself."""
-        monkeypatch.setattr(HungarianMatcher, "_mask_compact_device_supported", staticmethod(lambda o: True))
-        monkeypatch.setattr(matcher_module, "_MASK_COMPACT_SAVED_ELEMENT_LIMIT", 10**9)
         calls = _spy_on_compact_path(monkeypatch)
         outputs, targets = _random_segmentation_batch(seed=301, sizes=[2, 3, 1, 4])
 

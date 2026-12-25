@@ -20,6 +20,7 @@ import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any, Literal
+from unittest.mock import patch
 
 import pytest
 import pytorch_lightning as pl
@@ -876,16 +877,14 @@ def test_production_compiled_module_runs_combined_update(tmp_path: Path) -> None
 
 @pytest.mark.gpu
 @_requires_cuda
-def test_production_parameter_groups_match_torch_update_on_identical_gradients(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@patch.object(FusedAdamWEMA, "_standard_step", _fail_on_fallback)
+def test_production_parameter_groups_match_torch_update_on_identical_gradients(tmp_path: Path) -> None:
     """RF-DETR Nano's real parameter groups follow the existing clip, fused AdamW, and EMA path on identical gradients.
 
     Both arms run the production module and EMA callback hooks and differ only in the optimizer ``configure_optimizers``
     builds, so the comparison isolates the update arithmetic from the forward/backward noise that separates two full
     training runs.
     """
-    monkeypatch.setattr(FusedAdamWEMA, "_standard_step", _fail_on_fallback)
     model_config = _nano_config()
     train_config = _gpu_train_config(tmp_path)
 
@@ -925,11 +924,9 @@ def test_production_parameter_groups_match_torch_update_on_identical_gradients(
 
 @pytest.mark.gpu
 @_requires_cuda
-def test_trainer_resume_with_accumulation_continues_combined_update(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@patch.object(FusedAdamWEMA, "_standard_step", _fail_on_fallback)
+def test_trainer_resume_with_accumulation_continues_combined_update(tmp_path: Path) -> None:
     """A real fit with gradient accumulation, then a checkpoint resume, keeps the kernels, counters, and EMA in step."""
-    monkeypatch.setattr(FusedAdamWEMA, "_standard_step", _fail_on_fallback)
     model_config = _nano_config()
     train_config = _gpu_train_config(tmp_path)
     checkpoint_path = tmp_path / "resume.ckpt"

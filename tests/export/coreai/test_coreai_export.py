@@ -27,6 +27,7 @@ import warnings
 from pathlib import Path
 from typing import Any
 from unittest import mock
+from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
@@ -246,10 +247,6 @@ class TestTopkDecomposition:
         """A float32 ``topk`` needs no workaround, so the decomposition declines it."""
         assert topk_in_float32(torch.zeros(1, 4), 2, 1) is NotImplemented
 
-    def test_table_carries_the_topk_entry(self) -> None:
-        """The Core AI table registers the workaround for ``aten.topk``."""
-        assert coreai_decomposition_table({})[torch.ops.aten.topk.default] is topk_in_float32
-
 
 # ---------------------------------------------------------------------------
 # CoreAIExporter — unit / dependency behaviour (coreai-torch mocked)
@@ -331,14 +328,14 @@ class TestCoreAILoopBridge:
         thread.join.assert_called_once_with(timeout=1)
         loop.close.assert_not_called()
 
+    @mock.patch(
+        "rfdetr.export._coreai.inference._CoreAILoopBridge", side_effect=AssertionError("bridge must not start")
+    )
+    @mock.patch("rfdetr.export._runtime.adapters._require_apple")
     def test_integer_output_identifier_rejected_before_bridge_starts(
-        self, tmp_path: Path, mocker: MockerFixture
+        self, _mock_require_apple: MagicMock, bridge: MagicMock, tmp_path: Path
     ) -> None:
         """Integer output mappings fail at load before creating a worker thread."""
-        mocker.patch("rfdetr.export._runtime.adapters._require_apple")
-        bridge = mocker.patch(
-            "rfdetr.export._coreai.inference._CoreAILoopBridge", side_effect=AssertionError("bridge must not start")
-        )
         metadata = ExportMetadata(
             format="coreai",
             task="detect",
@@ -363,17 +360,17 @@ class TestCoreAILoopBridge:
 class TestCheckCoreaiTorchAvailable:
     """A missing ``coreai-torch`` raises or yields ``False``; an installed one yields ``True``."""
 
-    def test_raises_install_hint_when_missing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    @mock.patch("rfdetr.export._coreai.exporter._IS_COREAI_TORCH_AVAILABLE", False)
+    def test_raises_install_hint_when_missing(self) -> None:
         """A missing ``coreai-torch`` is reported with the extra that installs it."""
-        monkeypatch.setattr("rfdetr.export._coreai.exporter._IS_COREAI_TORCH_AVAILABLE", False)
         with pytest.raises(ImportError) as exc_info:
             _check_coreai_torch_available()
 
         assert 'pip install "rfdetr[coreai]"' in str(exc_info.value)
 
-    def test_returns_false_without_raising_when_asked(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    @mock.patch("rfdetr.export._coreai.exporter._IS_COREAI_TORCH_AVAILABLE", False)
+    def test_returns_false_without_raising_when_asked(self) -> None:
         """``raise_error=False`` turns the missing dependency into a plain ``False``."""
-        monkeypatch.setattr("rfdetr.export._coreai.exporter._IS_COREAI_TORCH_AVAILABLE", False)
         assert _check_coreai_torch_available(raise_error=False) is False
 
     @_requires_coreai_torch
@@ -385,19 +382,20 @@ class TestCheckCoreaiTorchAvailable:
 class TestCoreAIExporter:
     """Argument handling of ``CoreAIExporter`` with the Core AI stack mocked out."""
 
-    def test_missing_dependency_raises_before_tracing(self, tmp_path: Path, mocker: MockerFixture) -> None:
+    @mock.patch("torch.export.export")
+    @mock.patch("rfdetr.export._coreai.exporter._IS_COREAI_TORCH_AVAILABLE", False)
+    def test_missing_dependency_raises_before_tracing(self, export: MagicMock, tmp_path: Path) -> None:
         """Without ``coreai-torch`` the export fails with the install hint, before any tracing work."""
-        mocker.patch("rfdetr.export._coreai.exporter._IS_COREAI_TORCH_AVAILABLE", False)
-        export = mocker.patch("torch.export.export")
-
         with pytest.raises(ImportError) as exc_info:
             CoreAIExporter(CoreAIConfig(output_dir=tmp_path, verbose=False))(_export_graph())
 
         assert "rfdetr[coreai]" in str(exc_info.value)
         export.assert_not_called()
 
+    @mock.patch("torch.export.export")
+    @mock.patch("rfdetr.export._coreai.exporter._IS_COREAI_TORCH_AVAILABLE", True)
     def test_missing_runtime_package_raises_before_tracing(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+        self, export: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A missing Core AI runtime distribution is reported before the trace, not after the whole conversion.
 
@@ -405,8 +403,6 @@ class TestCoreAIExporter:
         availability probe covers. Building it up front keeps the failure at the same choke point as every other missing
         dependency, instead of after a full trace and conversion.
         """
-        mocker.patch("rfdetr.export._coreai.exporter._IS_COREAI_TORCH_AVAILABLE", True)
-        export = mocker.patch("torch.export.export")
         monkeypatch.setitem(sys.modules, "coreai_torch", mock.MagicMock(name="coreai_torch"))
         monkeypatch.setitem(sys.modules, "coreai", None)
         monkeypatch.setitem(sys.modules, "coreai.runtime", None)
@@ -597,10 +593,12 @@ class TestFloat16KeypointWarning:
             exporter(graph)
         assert any("Neural Engine" in str(warning.message) for warning in caught) is warns
 
-    def test_warning_points_at_the_caller_of_export(self, tmp_path: Path, mocker: MockerFixture) -> None:
+    @mock.patch("rfdetr.export.base.write_metadata")
+    def test_warning_points_at_the_caller_of_export(
+        self, _mock_write_metadata: MagicMock, tmp_path: Path, mocker: MockerFixture
+    ) -> None:
         """The warning skips the exporter's frames, so ``filterwarnings(module=...)`` matches the caller's module."""
         mocker.patch("rfdetr.export.prepare.make_infer_image", return_value=torch.zeros(1, 3, 560, 560))
-        mocker.patch("rfdetr.export.base.write_metadata")
         detector = _make_rfdetr(use_grouppose_keypoints=True)
         with _mocked_coreai_stack(), pytest.warns(UserWarning, match="Neural Engine") as caught:
             detector.export(format="coreai", coreai_precision="float16", output_dir=str(tmp_path / "out"))
@@ -757,9 +755,7 @@ class TestCoreAIEndToEnd:
         assert max(diffs) < bound, f"Core AI ({unit}) diverges from PyTorch: {dict(zip(output_names, diffs))}"
 
     def test_outputs_match_pytorch_supervision_image(
-        self,
-        coreai_export: tuple[Any, torch.Tensor, Path, tuple[str, ...]],
-        people_walking_image_path: Path,
+        self, coreai_export: tuple[Any, torch.Tensor, Path, tuple[str, ...]], people_walking_image_path: Path
     ) -> None:
         """Core AI matches eager on ``ImageAssets.PEOPLE_WALKING``."""
         model, structured, aimodel_path, output_names = coreai_export

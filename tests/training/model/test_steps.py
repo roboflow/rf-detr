@@ -141,9 +141,11 @@ class TestOnFitStart:
     """Tests for on_fit_start() seeding behavior."""
 
     @pytest.mark.parametrize("rank, expected_seed", [(0, 7), (2, 9)])
-    def test_seed_is_offset_by_rank(self, mocker, base_train_config, build_module, rank, expected_seed):
+    @patch("rfdetr.training.module_model.seed_everything")
+    def test_seed_is_offset_by_rank(
+        self, mock_seed: MagicMock, mocker, base_train_config, build_module, rank, expected_seed
+    ):
         """seed_everything(seed + global_rank) is called, so each DDP worker seeds uniquely (rank 0 keeps the seed)."""
-        mock_seed = mocker.patch("rfdetr.training.module_model.seed_everything")
         tc = base_train_config(seed=7)
         module, _, _, _ = build_module(train_config=tc)
 
@@ -152,9 +154,9 @@ class TestOnFitStart:
 
         mock_seed.assert_called_once_with(expected_seed, workers=True)
 
-    def test_seed_skipped_when_none(self, mocker, base_train_config, build_module):
+    @patch("rfdetr.training.module_model.seed_everything")
+    def test_seed_skipped_when_none(self, mock_seed: MagicMock, base_train_config, build_module):
         """No seed means on_fit_start should not call seed_everything."""
-        mock_seed = mocker.patch("rfdetr.training.module_model.seed_everything")
         tc = base_train_config(seed=None)
         module, _, _, _ = build_module(train_config=tc)
 
@@ -170,11 +172,7 @@ class TestOnTrainBatchStart:
     DropPathCallback.
     """
 
-    def _setup_module(
-        self,
-        tmp_path,
-        multi_scale=False,
-    ):
+    def _setup_module(self, tmp_path, multi_scale=False):
         tc = _base_train_config(tmp_path, multi_scale=multi_scale)
         module, fake_model, _, _ = _build_module(train_config=tc)
 
@@ -182,28 +180,19 @@ class TestOnTrainBatchStart:
 
         return module, fake_model
 
-    @pytest.mark.parametrize("method_name, step", [("update_drop_path", 1), ("update_dropout", 2)])
+    @pytest.mark.parametrize(
+        "method_name, step",
+        [("update_drop_path", 0), ("update_dropout", 0), ("update_drop_path", 1), ("update_dropout", 2)],
+    )
     def test_regularization_not_applied_in_module_hook(self, method_name, step, tmp_path):
-        """Drop-path and dropout scheduling belong to DropPathCallback, not the module hook."""
+        """Drop-path and dropout scheduling belong to DropPathCallback, not the module hook.
+
+        Neither update runs at step 0 or at a later step when no schedule is configured.
+        """
         module, fake_model = self._setup_module(tmp_path)
         module._trainer.global_step = step
 
         module.on_train_batch_start(_make_batch(), batch_idx=step)
-
-        getattr(fake_model, method_name).assert_not_called()
-
-    @pytest.mark.parametrize(
-        "method_name",
-        [
-            pytest.param("update_drop_path", id="drop-path"),
-            pytest.param("update_dropout", id="dropout"),
-        ],
-    )
-    def test_update_not_called_when_schedule_is_none(self, method_name, tmp_path):
-        """Without a schedule, neither update_drop_path nor update_dropout must be called."""
-        module, fake_model = self._setup_module(tmp_path)
-
-        module.on_train_batch_start(_make_batch(), batch_idx=0)
 
         getattr(fake_model, method_name).assert_not_called()
 
@@ -349,13 +338,13 @@ class TestTrainingStep:
         fake_model.assert_not_called()
 
     @pytest.mark.parametrize("inductor_cudagraphs", [True, False])
-    def test_marks_cudagraph_step_only_on_inductor_path(self, mocker, inductor_cudagraphs, tmp_path):
+    @patch("rfdetr.training.module_model.torch.compiler.cudagraph_mark_step_begin")
+    def test_marks_cudagraph_step_only_on_inductor_path(self, mark_step: MagicMock, inductor_cudagraphs, tmp_path):
         """Each step on the Inductor CUDA graph path begins with ``cudagraph_mark_step_begin``; other paths never do.
 
         Lightning keeps the logged loss tensors alive across steps. Without the mark, cudagraph trees raise "accessing
         tensor output of CUDAGraphs that has been overwritten by a subsequent run" on the next replay.
         """
-        mark_step = mocker.patch("rfdetr.training.module_model.torch.compiler.cudagraph_mark_step_begin")
         module, samples, targets, _, _ = self._run_step(tmp_path)
         module._inductor_cudagraphs = inductor_cudagraphs
 
@@ -1342,7 +1331,11 @@ class TestConfigureGradientClipping:
             pytest.param("16-mixed", id="fp16-mixed"),
         ],
     )
-    def test_delegates_to_clip_gradients_when_not_bf16(self, mocker, precision, tmp_path):
+    @patch("rfdetr.training.module_model.torch.cuda.is_bf16_supported", return_value=True)
+    @patch("rfdetr.training.module_model.torch.cuda.is_available", return_value=True)
+    def test_delegates_to_clip_gradients_when_not_bf16(
+        self, _mock_is_available: MagicMock, _mock_is_bf16_supported: MagicMock, mocker, precision, tmp_path
+    ):
         """configure_gradient_clipping must delegate to clip_gradients() when trainer precision is not a BF16 variant.
 
         On Ampere+ GPUs is_bf16_supported() is True regardless of actual precision. The method must check
@@ -1350,8 +1343,6 @@ class TestConfigureGradientClipping:
         silent divergence. ``clip_gradients`` itself is never overridden (PTL documents it as "do not override"), so the
         un-overridden base implementation on the module's own class is patched directly.
         """
-        mocker.patch("rfdetr.training.module_model.torch.cuda.is_available", return_value=True)
-        mocker.patch("rfdetr.training.module_model.torch.cuda.is_bf16_supported", return_value=True)
         module = self._setup_module(tmp_path, precision=precision)
 
         mock_clip_gradients = mocker.patch.object(type(module), "clip_gradients")
@@ -1359,15 +1350,21 @@ class TestConfigureGradientClipping:
 
         mock_clip_gradients.assert_called_once()
 
-    def test_configure_gradient_clipping_uses_clip_grad_norm_when_bf16_mixed(self, mocker, tmp_path):
+    @patch("rfdetr.training.module_model.torch.cuda.is_bf16_supported", return_value=True)
+    @patch("rfdetr.training.module_model.torch.cuda.is_available", return_value=True)
+    @patch("rfdetr.training.module_model.torch.nn.utils.clip_grad_norm_")
+    def test_configure_gradient_clipping_uses_clip_grad_norm_when_bf16_mixed(
+        self,
+        mock_clip_grad_norm: MagicMock,
+        _mock_is_available: MagicMock,
+        _mock_is_bf16_supported: MagicMock,
+        tmp_path,
+    ):
         """configure_gradient_clipping must call clip_grad_norm_ directly when precision is bf16-mixed.
 
         When fused AdamW is active (BF16, no GradScaler), the standard PTL AMP plugin refuses to clip gradients.
         clip_grad_norm_ is called directly instead, bypassing the scaler-aware path that would otherwise raise.
         """
-        mock_clip_grad_norm = mocker.patch("rfdetr.training.module_model.torch.nn.utils.clip_grad_norm_")
-        mocker.patch("rfdetr.training.module_model.torch.cuda.is_available", return_value=True)
-        mocker.patch("rfdetr.training.module_model.torch.cuda.is_bf16_supported", return_value=True)
         module = self._setup_module(tmp_path, precision="bf16-mixed")
 
         module.configure_gradient_clipping(MagicMock(), gradient_clip_val=0.5)
@@ -1378,15 +1375,20 @@ class TestConfigureGradientClipping:
         assert mock_clip_grad_norm.call_args[0][1] == pytest.approx(0.5)
 
     @pytest.mark.parametrize("combined_update", [False, True])
+    @patch("rfdetr.training.module_model.torch.cuda.is_bf16_supported", return_value=True)
+    @patch("rfdetr.training.module_model.torch.cuda.is_available", return_value=True)
     def test_value_clipping_caps_each_gradient_under_fused_adamw(
-        self, mocker: MockerFixture, tmp_path: Path, combined_update: bool
+        self,
+        _mock_is_available: MagicMock,
+        _mock_is_bf16_supported: MagicMock,
+        mocker: MockerFixture,
+        tmp_path: Path,
+        combined_update: bool,
     ) -> None:
         """``gradient_clip_algorithm="value"`` limits each element on both fused routes instead of the global norm.
 
         The combined AdamW and EMA kernel only clips by norm, so its own limit must be off, or it would clip again.
         """
-        mocker.patch("rfdetr.training.module_model.torch.cuda.is_available", return_value=True)
-        mocker.patch("rfdetr.training.module_model.torch.cuda.is_bf16_supported", return_value=True)
         module = self._setup_module(tmp_path, precision="bf16-mixed")
         mocker.patch.object(
             type(module), "_use_fused_adamw_ema", new_callable=mocker.PropertyMock, return_value=combined_update
@@ -1412,10 +1414,12 @@ class TestConfigureGradientClipping:
         torch.testing.assert_close(parameter.grad, torch.tensor([0.5, -0.5, 0.01]))
         assert getattr(optimizer, "max_grad_norm", math.inf) == math.inf
 
-    def test_fused_value_clipping_skips_empty_gradients(self, mocker: MockerFixture, tmp_path: Path) -> None:
+    @patch("rfdetr.training.module_model.torch.cuda.is_bf16_supported", return_value=True)
+    @patch("rfdetr.training.module_model.torch.cuda.is_available", return_value=True)
+    def test_fused_value_clipping_skips_empty_gradients(
+        self, _mock_is_available: MagicMock, _mock_is_bf16_supported: MagicMock, tmp_path: Path
+    ) -> None:
         """An update without an optimized gradient does not enter value clamping."""
-        mocker.patch("rfdetr.training.module_model.torch.cuda.is_available", return_value=True)
-        mocker.patch("rfdetr.training.module_model.torch.cuda.is_bf16_supported", return_value=True)
         module = self._setup_module(tmp_path, precision="bf16-mixed")
         parameter = nn.Parameter(torch.zeros(3))
         optimizer = torch.optim.AdamW([parameter])

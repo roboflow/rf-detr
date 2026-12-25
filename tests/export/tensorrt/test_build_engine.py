@@ -18,6 +18,7 @@ import sys
 import types
 import warnings
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -642,41 +643,37 @@ class TestTensorRTAvailability:
 
         assert (probe._IS_TENSORRT_AVAILABLE, probe._IS_POLYGRAPHY_AVAILABLE) == expected_flags
 
-    def test_missing_tensorrt_raises_the_install_hint(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    @patch.object(tensorrt_export, "_IS_TENSORRT_AVAILABLE", False)
+    def test_missing_tensorrt_raises_the_install_hint(self, tmp_path: Path) -> None:
         """Building from an existing ONNX file without TensorRT raises an actionable ImportError, not a polygraphy
         one."""
-        monkeypatch.setattr(tensorrt_export, "_IS_TENSORRT_AVAILABLE", False)
-
         with pytest.raises(ImportError, match=r"rfdetr\[tensorrt\]"):
             TensorRTExporter(TensorRTConfig()).build_engine(str(tmp_path / "model.onnx"))
 
-    def test_the_refusal_names_only_the_missing_package(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    @patch.object(tensorrt_export, "_IS_POLYGRAPHY_AVAILABLE", False)
+    @patch.object(tensorrt_export, "_IS_TENSORRT_AVAILABLE", True)
+    def test_the_refusal_names_only_the_missing_package(self, tmp_path: Path) -> None:
         """A host with TensorRT but no polygraphy is told about polygraphy alone.
 
         polygraphy installs without TensorRT, and a lean TensorRT install is the mirror case, so a message naming both
         packages sends the reader hunting for an install that is already there.
         """
-        monkeypatch.setattr(tensorrt_export, "_IS_TENSORRT_AVAILABLE", True)
-        monkeypatch.setattr(tensorrt_export, "_IS_POLYGRAPHY_AVAILABLE", False)
-
         with pytest.raises(ImportError, match=r"^TensorRT export requires 'polygraphy',"):
             TensorRTExporter(TensorRTConfig()).build_engine(str(tmp_path / "model.onnx"))
 
-    def test_check_dependencies_reports_a_missing_install(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    @patch.object(tensorrt_export, "_IS_TENSORRT_AVAILABLE", False)
+    def test_check_dependencies_reports_a_missing_install(self) -> None:
         """The hook ``RFDETR.export()`` calls before preparing the graph refuses the host without an exporter.
 
         It is a classmethod because the facade reaches it from the resolved exporter class, and it must answer without
         constructing anything or importing TensorRT.
         """
-        monkeypatch.setattr(tensorrt_export, "_IS_TENSORRT_AVAILABLE", False)
-
         with pytest.raises(ImportError, match=r"rfdetr\[tensorrt\]"):
             TensorRTExporter.check_dependencies()
 
-    def test_dry_run_needs_no_tensorrt(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    @patch.object(tensorrt_export, "_IS_TENSORRT_AVAILABLE", False)
+    def test_dry_run_needs_no_tensorrt(self, tmp_path: Path) -> None:
         """``dry_run`` is documented as needing no TensorRT, so the availability check stays behind it."""
-        monkeypatch.setattr(tensorrt_export, "_IS_TENSORRT_AVAILABLE", False)
-
         result = TensorRTExporter(TensorRTConfig()).build_engine(str(tmp_path / "model.onnx"), dry_run=True)
 
         assert result == str(tmp_path / "model_fp16.trt")
@@ -1411,10 +1408,9 @@ class TestCastOnnxToFp16:
 
         assert Path(cast_path).is_file()
 
-    def test_raises_without_caster(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    @patch.object(fp16_module, "_IS_FP16_CASTER_AVAILABLE", False)
+    def test_raises_without_caster(self) -> None:
         """The ImportError must name both remedies: install the extra, or pin an older TensorRT."""
-        monkeypatch.setattr(fp16_module, "_IS_FP16_CASTER_AVAILABLE", False)
-
         with pytest.raises(ImportError, match=r"rfdetr\[tensorrt\]"):
             fp16_module._cast_onnx_to_fp16("/tmp/model.onnx")
 
