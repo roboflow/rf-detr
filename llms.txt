@@ -19,9 +19,9 @@
 
 ## Getting Started
 - [Install](https://rfdetr.roboflow.com/latest/getting-started/install/): pip install rfdetr
-- [Run Detection](https://rfdetr.roboflow.com/latest/learn/run/detection/): Run RF-DETR detection on images, video, webcam, and streams
-- [Run Segmentation](https://rfdetr.roboflow.com/latest/learn/run/segmentation/): Run RF-DETR Seg instance segmentation on images and video
-- [Run Keypoints](https://rfdetr.roboflow.com/latest/learn/run/keypoints/): Run RF-DETR Keypoint (preview) person keypoint detection on images, video, webcam, and streams
+- [Run Detection](https://rfdetr.roboflow.com/latest/learn/inference/detection/): Run RF-DETR detection on images, video, webcam, and streams
+- [Run Segmentation](https://rfdetr.roboflow.com/latest/learn/inference/segmentation/): Run RF-DETR Seg instance segmentation on images and video
+- [Run Keypoints](https://rfdetr.roboflow.com/latest/learn/inference/keypoints/): Run RF-DETR Keypoint (preview) person keypoint detection on images, video, webcam, and streams
 - [Pretrained Models](https://rfdetr.roboflow.com/latest/learn/pretrained/): choose and run COCO-pretrained detection, segmentation, and keypoint checkpoints
 
 ## Train
@@ -64,7 +64,11 @@
 - [Lightning Training](https://rfdetr.roboflow.com/latest/reference/training/): PyTorch Lightning training module, datamodule, callbacks, and trainer builder
 
 ## Migration
-- [Migration Guide](https://rfdetr.roboflow.com/latest/getting-started/migration/): Update imports from deprecated module paths
+- [From YOLOv8](https://rfdetr.roboflow.com/latest/getting-started/migration/from-yolov8/): replace Ultralytics YOLOv8 with RF-DETR and reuse YOLO labels
+- [From YOLO11](https://rfdetr.roboflow.com/latest/getting-started/migration/from-yolo11/): replace Ultralytics YOLO11 with RF-DETR and reuse YOLO labels
+- [From YOLO26](https://rfdetr.roboflow.com/latest/getting-started/migration/from-yolo26/): replace Ultralytics YOLO26 with RF-DETR and reuse YOLO labels
+- [From RT-DETR](https://rfdetr.roboflow.com/latest/getting-started/migration/from-rt-detr/): switch from Transformers or Ultralytics RT-DETR to RF-DETR and reuse COCO annotations
+- [Upgrading RF-DETR](https://rfdetr.roboflow.com/latest/getting-started/migration/): review breaking changes, deprecations and replacement APIs by release
 
 ## Optional
 - [GitHub](https://github.com/roboflow/rf-detr): 6.4k stars, Apache 2.0
