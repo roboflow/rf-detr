@@ -3347,6 +3347,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </ul>
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
+<li><code>ddp_spawn</code> and <code>ddp_notebook</code> workers using the Gloo backend shut down the process group before exiting.</li>
 <li>A checkpoint written by <code>convert_legacy_checkpoint</code> can be resumed with <code>trainer.fit(ckpt_path=...)</code>. Training starts at epoch 0 with a fresh optimizer and scheduler, and saved EMA weights are kept.</li>
 <li>Directory calibration for static INT8 works for four-channel models with stored alpha. Other channel counts raise <code>ValueError</code>.</li>
 <li><code>full_step_cuda_graph=True</code> falls back to ordinary training when the strategy or precision plugin overrides <code>optimizer_step</code> or <code>backward</code>.</li>
