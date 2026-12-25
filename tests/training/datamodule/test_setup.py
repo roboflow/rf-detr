@@ -1009,9 +1009,9 @@ class TestClassNamesMatchDataset:
         """A raw-id dataset labels objects by category id, so a class_names indexed by those ids must be accepted.
 
         ``dataset_file="coco"`` builds ``CocoDetection`` without remapping, leaving labels equal to the 1-based COCO
-        category ids. The ``class_names`` that is correct for such a run therefore carries a placeholder for the
-        unused id 0, which the length/shift comparison used to mistake for a Roboflow export's extra root category and
-        reject with the off-by-one list as its remedy (#1572).
+        category ids. The ``class_names`` that is correct for such a run therefore carries a placeholder for the unused
+        id 0, which the length/shift comparison used to mistake for a Roboflow export's extra root category and reject
+        with the off-by-one list as its remedy (#1572).
         """
         dm = RFDETRDataModule(_base_model_config(), _base_train_config(tmp_path, class_names=["", "cat", "dog"]))
         datasets = {"train": _fake_dataset(10, with_coco=True), "val": _fake_dataset(4, with_coco=True)}
