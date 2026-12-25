@@ -380,10 +380,7 @@ class TestLiteRTKeypointRefusal:
 
     @mock.patch("rfdetr.export._litert.exporter.importlib.metadata.version", return_value="0.12.0")
     def test_keypoint_graph_is_converted_from_litert_torch_0_12(
-        self,
-        _mock_version: MagicMock,
-        mocker: MockerFixture,
-        tmp_path: Path,
+        self, _mock_version: MagicMock, mocker: MockerFixture, tmp_path: Path
     ) -> None:
         """A release that lowers the keypoint head gets the graph instead of a refusal."""
         fake = _stub_litert_torch_module()

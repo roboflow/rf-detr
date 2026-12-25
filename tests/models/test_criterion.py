@@ -295,12 +295,7 @@ class TestTargetMaskPointSampling:
         ],
     )
     def test_matches_grid_sample_bitwise_and_routes_by_cost_guard(
-        self,
-        mocker: MockerFixture,
-        height: int,
-        width: int,
-        groups: int,
-        expected_fallback_calls: int,
+        self, mocker: MockerFixture, height: int, width: int, groups: int, expected_fallback_calls: int
     ) -> None:
         """Direct and fallback paths match nearest ``grid_sample`` bit-for-bit."""
         num_targets = 8

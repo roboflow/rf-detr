@@ -357,9 +357,7 @@ class TestFusedAdamWEMARouting:
     @pytest.mark.usefixtures("cuda_bf16_runtime")
     @patch("rfdetr.training.module_model._has_fused_adamw_ema_kernel", return_value=False)
     def test_falls_back_when_triton_api_is_unavailable(
-        self,
-        _mock_has_fused_adamw_ema_kernel: MagicMock,
-        tmp_path: Path,
+        self, _mock_has_fused_adamw_ema_kernel: MagicMock, tmp_path: Path
     ) -> None:
         """Older Triton keeps the existing fused AdamW path instead of failing at first step."""
         module, _ = _eligible_module(tmp_path)

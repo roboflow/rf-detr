@@ -82,11 +82,7 @@ class TestIsLauncherMainProcess:
         ],
     )
     def test_combines_resolved_rank_with_node_rank(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        rank: int,
-        node_rank: str | None,
-        expected: bool,
+        self, monkeypatch: pytest.MonkeyPatch, rank: int, node_rank: str | None, expected: bool
     ) -> None:
         """The guard is True only when both the resolved rank and NODE_RANK say "main".
 
@@ -198,10 +194,7 @@ class TestAllGather:
     @patch("rfdetr.utilities.distributed.dist.get_backend", return_value="gloo")
     @patch("rfdetr.utilities.distributed.is_dist_avail_and_initialized", return_value=True)
     def test_derives_cpu_device_when_backend_is_not_nccl(
-        self,
-        _mock_is_dist_avail_and_initialized: MagicMock,
-        _mock_get_backend: MagicMock,
-        mock_all_gather,
+        self, _mock_is_dist_avail_and_initialized: MagicMock, _mock_get_backend: MagicMock, mock_all_gather
     ) -> None:
         """With a gloo backend all_gather derives a cpu device and does not trip on tensor truthiness."""
         result = all_gather({"value": 7})
@@ -209,11 +202,7 @@ class TestAllGather:
         assert result == [{"value": 7}, {"value": 7}]
 
     @patch("rfdetr.utilities.distributed.dist.get_backend")
-    def test_explicit_device_bypasses_backend_probe(
-        self,
-        mock_get_backend: MagicMock,
-        mock_all_gather,
-    ) -> None:
+    def test_explicit_device_bypasses_backend_probe(self, mock_get_backend: MagicMock, mock_all_gather) -> None:
         """A caller-supplied device (e.g. an XLA device) is used as-is; no backend derivation runs."""
         result = all_gather({"value": 7}, device=torch.device("cpu"))
 
@@ -223,11 +212,7 @@ class TestAllGather:
         assert result == [{"value": 7}, {"value": 7}]
 
     @patch("rfdetr.utilities.distributed.torch.cuda.is_available", return_value=True)
-    def test_explicit_device_wins_over_cuda_heuristic(
-        self,
-        _mock_is_available: MagicMock,
-        mock_all_gather,
-    ) -> None:
+    def test_explicit_device_wins_over_cuda_heuristic(self, _mock_is_available: MagicMock, mock_all_gather) -> None:
         """Explicit device= is still honored when the cuda-available heuristic would otherwise pick cuda.
 
         Guards against a regression that silently ignores ``device=`` and falls back to the cuda-if-available-else-cpu

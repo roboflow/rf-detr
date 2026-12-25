@@ -516,11 +516,7 @@ class TestCompactPathRouting:
         ],
     )
     def test_coordinate_limit_boundary_routes_by_magnitude(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        matcher: HungarianMatcher,
-        coordinate: float,
-        expected_calls: list[int],
+        self, monkeypatch: pytest.MonkeyPatch, matcher: HungarianMatcher, coordinate: float, expected_calls: list[int]
     ) -> None:
         """The gate's ``coordinate_limit`` is ``torch.finfo(dtype).max ** 0.5 / 16``, which is ``1.1529e18`` for
         float32. The committed unsafe case uses ``1e30``, twelve orders of magnitude above it, so neither the ``<=``
@@ -894,10 +890,7 @@ def _spy_on_target_side_precheck(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     original = HungarianMatcher._target_side_precheck
 
     def spy(
-        pred_boxes_dtype: torch.dtype,
-        pred_boxes_device: torch.device,
-        num_classes: int,
-        targets: list[dict[str, Any]],
+        pred_boxes_dtype: torch.dtype, pred_boxes_device: torch.device, num_classes: int, targets: list[dict[str, Any]]
     ) -> torch.Tensor:
         calls.append(1)
         return original(pred_boxes_dtype, pred_boxes_device, num_classes, targets)

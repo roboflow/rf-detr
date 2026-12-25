@@ -22,12 +22,7 @@ from rfdetr.datasets._keypoint_schema import (
 )
 
 
-def _write_coco_annotations(
-    path: Path,
-    *,
-    categories: list[dict],
-    annotations: list[dict] | None = None,
-) -> None:
+def _write_coco_annotations(path: Path, *, categories: list[dict], annotations: list[dict] | None = None) -> None:
     """Write a minimal COCO annotation file.
 
     Args:
@@ -140,9 +135,7 @@ def test_infer_coco_keypoint_schema_drops_pairs_when_keypoint_categories_disagre
     assert schema.keypoint_flip_pairs == []
 
 
-def test_infer_coco_keypoint_schema_uses_annotation_keypoints_when_category_metadata_is_missing(
-    tmp_path: Path,
-) -> None:
+def test_infer_coco_keypoint_schema_uses_annotation_keypoints_when_category_metadata_is_missing(tmp_path: Path) -> None:
     """Annotation keypoint arrays should define the count when category metadata is absent."""
     annotation_path = tmp_path / "annotations.json"
     _write_coco_annotations(

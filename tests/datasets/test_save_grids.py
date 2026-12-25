@@ -141,12 +141,7 @@ class TestExtractMasks:
         ],
     )
     @patch.object(save_grids.logger, "warning", side_effect=lambda msg, *args: msg % args)
-    def test_returns_none_and_logs_warning_on_invalid_input(
-        self,
-        warning: MagicMock,
-        masks,
-        num_instances,
-    ) -> None:
+    def test_returns_none_and_logs_warning_on_invalid_input(self, warning: MagicMock, masks, num_instances) -> None:
         """Malformed or insufficient masks fall back to None with a logged warning."""
         result = DatasetGridSaver._extract_masks({"masks": masks}, image_shape=(4, 4), num_instances=num_instances)
 

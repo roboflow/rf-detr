@@ -438,12 +438,7 @@ class TestBestModelCallback:
         ],
     )
     def test_skip_best_epochs_checkpoint_saved_on_first_eligible_epoch(
-        self,
-        tmp_path: Path,
-        monitor_ema: str | None,
-        skip_metrics: dict,
-        eligible_metrics: dict,
-        checkpoint_file: str,
+        self, tmp_path: Path, monitor_ema: str | None, skip_metrics: dict, eligible_metrics: dict, checkpoint_file: str
     ) -> None:
         """Checkpoint written on the first epoch at or after skip_best_epochs."""
         cb = BestModelCallback(output_dir=str(tmp_path), monitor_ema=monitor_ema, skip_best_epochs=2)

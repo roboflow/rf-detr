@@ -256,12 +256,7 @@ class TestCheckpointRfdetrVersion:
     @pytest.mark.parametrize(("cb_kwargs", "metrics", "checkpoint_filename"), _REGULAR_AND_EMA_CASES)
     @patch("rfdetr.training.callbacks.best_model.get_version", return_value="test-version")
     def test_checkpoint_contains_rfdetr_version(
-        self,
-        _mock_get_version: MagicMock,
-        tmp_path: Path,
-        cb_kwargs: dict,
-        metrics: dict,
-        checkpoint_filename: str,
+        self, _mock_get_version: MagicMock, tmp_path: Path, cb_kwargs: dict, metrics: dict, checkpoint_filename: str
     ) -> None:
         """Regular and EMA checkpoints include the rfdetr_version string."""
         cb = BestModelCallback(output_dir=str(tmp_path), **cb_kwargs)
@@ -273,9 +268,7 @@ class TestCheckpointRfdetrVersion:
 
     @patch("rfdetr.training.callbacks.best_model.get_version", return_value="test-version")
     def test_best_total_preserves_rfdetr_version_after_strip(
-        self,
-        _mock_get_version: MagicMock,
-        tmp_path: Path,
+        self, _mock_get_version: MagicMock, tmp_path: Path
     ) -> None:
         """strip_checkpoint must preserve rfdetr_version in the final checkpoint."""
         cb = BestModelCallback(output_dir=str(tmp_path), run_test=False)
@@ -290,9 +283,7 @@ class TestCheckpointRfdetrVersion:
 
     @patch("rfdetr.training.callbacks.best_model.get_version", return_value=None)
     def test_rfdetr_version_absent_when_get_version_returns_none(
-        self,
-        _mock_get_version: MagicMock,
-        tmp_path: Path,
+        self, _mock_get_version: MagicMock, tmp_path: Path
     ) -> None:
         """rfdetr_version must be omitted when get_version() cannot resolve the version."""
         cb = BestModelCallback(output_dir=str(tmp_path))
@@ -698,12 +689,7 @@ class TestRFDETREarlyStopping:
         ],
     )
     def test_trigger_epoch_matches_expected(
-        self,
-        use_ema: bool,
-        maps: list,
-        patience: int,
-        min_delta: float,
-        expected_stop_epoch: int,
+        self, use_ema: bool, maps: list, patience: int, min_delta: float, expected_stop_epoch: int
     ) -> None:
         """RFDETREarlyStopping stops at the expected epoch for a plateau sequence.
 

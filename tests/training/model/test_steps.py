@@ -143,13 +143,7 @@ class TestOnFitStart:
     @pytest.mark.parametrize("rank, expected_seed", [(0, 7), (2, 9)])
     @patch("rfdetr.training.module_model.seed_everything")
     def test_seed_is_offset_by_rank(
-        self,
-        mock_seed: MagicMock,
-        mocker,
-        base_train_config,
-        build_module,
-        rank,
-        expected_seed,
+        self, mock_seed: MagicMock, mocker, base_train_config, build_module, rank, expected_seed
     ):
         """seed_everything(seed + global_rank) is called, so each DDP worker seeds uniquely (rank 0 keeps the seed)."""
         tc = base_train_config(seed=7)
@@ -161,12 +155,7 @@ class TestOnFitStart:
         mock_seed.assert_called_once_with(expected_seed, workers=True)
 
     @patch("rfdetr.training.module_model.seed_everything")
-    def test_seed_skipped_when_none(
-        self,
-        mock_seed: MagicMock,
-        base_train_config,
-        build_module,
-    ):
+    def test_seed_skipped_when_none(self, mock_seed: MagicMock, base_train_config, build_module):
         """No seed means on_fit_start should not call seed_everything."""
         tc = base_train_config(seed=None)
         module, _, _, _ = build_module(train_config=tc)
@@ -183,11 +172,7 @@ class TestOnTrainBatchStart:
     DropPathCallback.
     """
 
-    def _setup_module(
-        self,
-        tmp_path,
-        multi_scale=False,
-    ):
+    def _setup_module(self, tmp_path, multi_scale=False):
         tc = _base_train_config(tmp_path, multi_scale=multi_scale)
         module, fake_model, _, _ = _build_module(train_config=tc)
 
@@ -354,12 +339,7 @@ class TestTrainingStep:
 
     @pytest.mark.parametrize("inductor_cudagraphs", [True, False])
     @patch("rfdetr.training.module_model.torch.compiler.cudagraph_mark_step_begin")
-    def test_marks_cudagraph_step_only_on_inductor_path(
-        self,
-        mark_step: MagicMock,
-        inductor_cudagraphs,
-        tmp_path,
-    ):
+    def test_marks_cudagraph_step_only_on_inductor_path(self, mark_step: MagicMock, inductor_cudagraphs, tmp_path):
         """Each step on the Inductor CUDA graph path begins with ``cudagraph_mark_step_begin``; other paths never do.
 
         Lightning keeps the logged loss tensors alive across steps. Without the mark, cudagraph trees raise "accessing
@@ -1354,12 +1334,7 @@ class TestConfigureGradientClipping:
     @patch("rfdetr.training.module_model.torch.cuda.is_bf16_supported", return_value=True)
     @patch("rfdetr.training.module_model.torch.cuda.is_available", return_value=True)
     def test_delegates_to_clip_gradients_when_not_bf16(
-        self,
-        _mock_is_available: MagicMock,
-        _mock_is_bf16_supported: MagicMock,
-        mocker,
-        precision,
-        tmp_path,
+        self, _mock_is_available: MagicMock, _mock_is_bf16_supported: MagicMock, mocker, precision, tmp_path
     ):
         """configure_gradient_clipping must delegate to clip_gradients() when trainer precision is not a BF16 variant.
 
@@ -1442,10 +1417,7 @@ class TestConfigureGradientClipping:
     @patch("rfdetr.training.module_model.torch.cuda.is_bf16_supported", return_value=True)
     @patch("rfdetr.training.module_model.torch.cuda.is_available", return_value=True)
     def test_fused_value_clipping_skips_empty_gradients(
-        self,
-        _mock_is_available: MagicMock,
-        _mock_is_bf16_supported: MagicMock,
-        tmp_path: Path,
+        self, _mock_is_available: MagicMock, _mock_is_bf16_supported: MagicMock, tmp_path: Path
     ) -> None:
         """An update without an optimized gradient does not enter value clamping."""
         module = self._setup_module(tmp_path, precision="bf16-mixed")

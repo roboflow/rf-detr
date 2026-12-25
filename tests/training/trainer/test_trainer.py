@@ -186,12 +186,7 @@ class TestRichProgressBarLoggerIntegration:
             """Log once at batch end and capture the active stdout stream."""
 
             def on_train_batch_end(
-                self,
-                trainer: Trainer,
-                pl_module: LightningModule,
-                outputs: Any,
-                batch: Any,
-                batch_idx: int,
+                self, trainer: Trainer, pl_module: LightningModule, outputs: Any, batch: Any, batch_idx: int
             ) -> None:
                 """Record the redirected stream after emitting a training-time log message."""
                 logger.info("checkpoint-style message mid-epoch")

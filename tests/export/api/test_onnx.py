@@ -344,10 +344,7 @@ def test_export_does_not_change_original_training_state(tmp_path: Path) -> None:
     ],
 )
 def test_rfdetr_export_dynamic_batch_forwards_dynamic_axes(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    dynamic_batch: bool,
-    segmentation_head: bool,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, dynamic_batch: bool, segmentation_head: bool
 ) -> None:
     """`dynamic_batch=True` forwards a batch-axis `dynamic_axes` dict to the converter; `False` forwards `None`."""
     model = _make_export_model(segmentation_head=segmentation_head)

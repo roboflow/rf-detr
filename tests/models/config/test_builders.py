@@ -612,11 +612,7 @@ class TestTrainingModelChannels:
     @pytest.mark.parametrize(("freeze_encoder", "warnings"), [(True, 1), (False, 0)])
     @patch("rfdetr.training.module_model.logger.warning")
     def test_training_module_reports_frozen_stem(
-        self,
-        warning: MagicMock,
-        freeze_encoder: bool,
-        warnings: int,
-        tmp_path: Path,
+        self, warning: MagicMock, freeze_encoder: bool, warnings: int, tmp_path: Path
     ) -> None:
         """A frozen stem of the training model warns, since its filters for the extra channels are not trained."""
         model_config = RFDETRNanoConfig(
@@ -710,9 +706,7 @@ _PE_SYMBOLS = frozenset({"RFDETRAtto", "RFDETRFemto", "RFDETRPico"})
 
 
 def _load_platform_models(
-    monkeypatch: pytest.MonkeyPatch,
-    plus_symbols: frozenset[str],
-    pe_error: ImportError | None = None,
+    monkeypatch: pytest.MonkeyPatch, plus_symbols: frozenset[str], pe_error: ImportError | None = None
 ) -> types.ModuleType:
     """Execute a fresh copy of ``rfdetr.platform.models`` against a fake ``rfdetr_plus``.
 

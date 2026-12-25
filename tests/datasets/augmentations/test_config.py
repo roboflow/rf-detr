@@ -184,11 +184,7 @@ class TestRandomSizedCropCompat:
         ],
     )
     @patch("rfdetr.datasets.transforms.alb.RandomSizedCrop", new=_FakeRandomSizedCropV2)
-    def test_errors_on_partial_hw_with_v2_api(
-        self,
-        params,
-        expected_missing,
-    ):
+    def test_errors_on_partial_hw_with_v2_api(self, params, expected_missing):
         """Passing only one of height/width with the v2 API raises naming the missing dimension."""
         with pytest.raises(ValueError) as exc_info:
             _build_albu_transform("RandomSizedCrop", params)

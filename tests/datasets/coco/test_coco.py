@@ -633,13 +633,7 @@ class TestBuilderGpuPostprocess:
         ],
     )
     def test_gpu_postprocess_flag(
-        self,
-        mocker,
-        tmp_path,
-        segmentation_head,
-        augmentation_backend,
-        resolved_backend,
-        expected_gpu_postprocess,
+        self, mocker, tmp_path, segmentation_head, augmentation_backend, resolved_backend, expected_gpu_postprocess
     ):
         """Build Roboflow COCO datasets and assert the GPU postprocess flag passed to transforms."""
         annotations_dir = tmp_path / "train"
@@ -783,11 +777,7 @@ class TestKeypointFlipPairsNoneForwarding:
 
 
 def _make_keypoint_annotation(
-    *,
-    category_id: int = 1,
-    bbox: List[float] | None = None,
-    area: float = 80.0,
-    keypoints: List[float] | None = None,
+    *, category_id: int = 1, bbox: List[float] | None = None, area: float = 80.0, keypoints: List[float] | None = None
 ) -> Dict[str, object]:
     """Build a minimal keypoint annotation used in keypoint conversion tests."""
     return {
@@ -987,13 +977,7 @@ class TestScaleJitter:
         ],
     )
     @patch("rfdetr.datasets._coco_transforms._build_train_resize_transforms")
-    def test_transform_factories_forward_scale_jitter(
-        self,
-        mock_build: MagicMock,
-        factory,
-        scale_jitter,
-        expected,
-    ):
+    def test_transform_factories_forward_scale_jitter(self, mock_build: MagicMock, factory, scale_jitter, expected):
         """Both transform factories pass scale_jitter through to the torchvision-native resize pipeline unchanged."""
         factory("train", 640, scale_jitter=scale_jitter)
 

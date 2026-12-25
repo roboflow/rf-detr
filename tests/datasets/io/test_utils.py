@@ -285,11 +285,7 @@ class TestDecodeImage:
 
     @pytest.mark.parametrize("draft_size", [None, 256])
     @patch.object(io_utils, "simplejpeg", None)
-    def test_bytes_without_simplejpeg_falls_back_to_pillow(
-        self,
-        tmp_path: Path,
-        draft_size: int | None,
-    ) -> None:
+    def test_bytes_without_simplejpeg_falls_back_to_pillow(self, tmp_path: Path, draft_size: int | None) -> None:
         """With ``simplejpeg`` unavailable, ``decode_image_bytes`` still drafts through Pillow.
 
         The ``test_without_simplejpeg_falls_back_to_pillow`` case above only exercises this fallback through
@@ -366,11 +362,7 @@ class TestDecodePilImage:
 
     @pytest.mark.parametrize("source_kind", ["path", "bytes"])
     @patch.object(io_utils, "simplejpeg", None)
-    def test_without_simplejpeg_drafts_through_pillow(
-        self,
-        tmp_path: Path,
-        source_kind: str,
-    ) -> None:
+    def test_without_simplejpeg_drafts_through_pillow(self, tmp_path: Path, source_kind: str) -> None:
         """With ``simplejpeg`` unavailable, a JPEG still gets Pillow's reduced-scale decode."""
         decode_pil, _ = _ENTRY_POINTS[source_kind]
         jpeg_path = tmp_path / "img.jpg"
@@ -537,12 +529,7 @@ class TestDecodePilImagePixelLimit:
     @pytest.mark.parametrize("source_kind", ["path", "bytes"])
     @pytest.mark.parametrize("extension", ["ico", "gbr"])
     def test_icon_and_gimp_brush_above_process_limit_decode_in_worker_process(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        mocker: MockerFixture,
-        extension: str,
-        source_kind: str,
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture, extension: str, source_kind: str
     ) -> None:
         """An icon or GIMP brush the process limit rejects on open decodes silently, pixels intact, in the worker."""
         decode_pil, _ = _ENTRY_POINTS[source_kind]
@@ -614,11 +601,7 @@ class TestDecodePilImagePixelLimit:
 
     @pytest.mark.parametrize("extension", ["jpg", "png", "tif"])
     @patch.object(Image, "MAX_IMAGE_PIXELS", 1000)
-    def test_process_limit_is_unchanged_after_decode(
-        self,
-        tmp_path: Path,
-        extension: str,
-    ) -> None:
+    def test_process_limit_is_unchanged_after_decode(self, tmp_path: Path, extension: str) -> None:
         """The process-wide limit is the application's once the decode returns."""
         image_path = tmp_path / f"img.{extension}"
         _write_test_image(image_path, 64, 32)
@@ -649,11 +632,7 @@ class TestDecodePilImagePixelLimit:
 
     @pytest.mark.parametrize("extension", ["jpg", "png", "tif"])
     @patch.object(Image, "MAX_IMAGE_PIXELS", 100)
-    def test_process_limit_is_restored_after_rejected_image(
-        self,
-        tmp_path: Path,
-        extension: str,
-    ) -> None:
+    def test_process_limit_is_restored_after_rejected_image(self, tmp_path: Path, extension: str) -> None:
         """A decode that raises leaves the process-wide limit as it found it."""
         image_path = tmp_path / f"img.{extension}"
         _write_test_image(image_path, 64, 32)
@@ -682,11 +661,7 @@ class TestDecodePilImagePixelLimit:
     @pytest.mark.parametrize("extension", ["jpg", "png", "tif"])
     @patch.object(Image, "MAX_IMAGE_PIXELS", 1000)
     @patch.object(io_utils, "simplejpeg", None)
-    def test_process_limit_is_never_changed_while_pillow_reads(
-        self,
-        tmp_path: Path,
-        extension: str,
-    ) -> None:
+    def test_process_limit_is_never_changed_while_pillow_reads(self, tmp_path: Path, extension: str) -> None:
         """Pillow's own path never raises the process-wide limit, so another thread's ``Image.open`` keeps it."""
         image_path = tmp_path / f"img.{extension}"
         _write_test_image(image_path, 64, 32)

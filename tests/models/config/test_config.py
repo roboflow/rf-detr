@@ -917,11 +917,7 @@ class TestBuildTrainerUsesRealFields:
         assert trainer.gradient_clip_val is None
 
     @patch("pytorch_lightning.seed_everything")
-    def test_seed_not_applied_in_build_trainer_factory(
-        self,
-        mock_seed: MagicMock,
-        tmp_path,
-    ):
+    def test_seed_not_applied_in_build_trainer_factory(self, mock_seed: MagicMock, tmp_path):
         """Seeding is deferred to RFDETRModule.on_fit_start, not build_trainer()."""
         build_trainer(self._tc(tmp_path, seed=99), self._mc())
 
@@ -969,10 +965,7 @@ class TestSyncPEWithResolutionAtConstruction:
         ],
     )
     def test_positional_encoding_size_updated_for_formula_derived_configs(
-        self,
-        config_cls: type,
-        new_resolution: int,
-        expected_pe: int,
+        self, config_cls: type, new_resolution: int, expected_pe: int
     ) -> None:
         """PE is auto-derived from the custom resolution for formula-derived model configs."""
         cfg = config_cls(resolution=new_resolution, pretrain_weights=None)
@@ -1244,10 +1237,7 @@ class TestCudaTrainingDeviceIndicesClamping:
     )
     @patch("torch.cuda.device_count", return_value=2)
     def test_requested_indices_are_clamped_to_the_visible_devices(
-        self,
-        _mock_device_count: MagicMock,
-        devices: int | str | list[int],
-        expected: list[int],
+        self, _mock_device_count: MagicMock, devices: int | str | list[int], expected: list[int]
     ) -> None:
         """Indices beyond ``torch.cuda.device_count()`` are dropped instead of forwarded to a per-device probe.
 
@@ -1321,10 +1311,7 @@ class TestCudaSupportsNativeBf16:
     @patch("torch.cuda.is_available", return_value=False)
     @patch("torch.version.hip", None)
     def test_returns_false_when_cuda_is_unavailable_regardless_of_capability(
-        self,
-        _mock_is_available: MagicMock,
-        mocker,
-        capability: tuple[int, int],
+        self, _mock_is_available: MagicMock, mocker, capability: tuple[int, int]
     ) -> None:
         """``is_available() == False`` short-circuits to False before the capability check ever runs.
 
@@ -1339,9 +1326,7 @@ class TestCudaSupportsNativeBf16:
     @patch("torch.cuda.get_device_capability", return_value=(8, 0))
     @patch("torch.cuda.is_available", return_value=True)
     def test_accepts_a_torch_device_argument(
-        self,
-        _mock_is_available: MagicMock,
-        _mock_get_device_capability: MagicMock,
+        self, _mock_is_available: MagicMock, _mock_get_device_capability: MagicMock
     ) -> None:
         """Type-hint completeness only: ``device`` accepts a ``torch.device``, matching its declared ``torch.device |
         int | None`` annotation.
@@ -1360,9 +1345,7 @@ class TestCudaTrainingDeviceIndices:
     @pytest.mark.parametrize("devices", ["auto", -1, 0, "gpu0"])
     @patch("torch.cuda.device_count", return_value=3)
     def test_every_all_visible_sentinel_falls_through_to_every_device(
-        self,
-        _mock_device_count: MagicMock,
-        devices: int | str,
+        self, _mock_device_count: MagicMock, devices: int | str
     ) -> None:
         """``"auto"``, ``-1``, and ``0`` are the documented "every visible device" sentinels.
 
@@ -1429,9 +1412,7 @@ class TestCudaBf16SupportedOnDevices:
     @patch("torch.version.hip", "6.0.0")
     @patch("torch.cuda.is_available", return_value=False)
     def test_a_rocm_build_without_a_visible_gpu_is_unsupported(
-        self,
-        _mock_is_available: MagicMock,
-        _mock_is_bf16_supported: MagicMock,
+        self, _mock_is_available: MagicMock, _mock_is_bf16_supported: MagicMock
     ) -> None:
         """No CUDA device means no bfloat16, even on a build whose bare PyTorch probe answers True.
 

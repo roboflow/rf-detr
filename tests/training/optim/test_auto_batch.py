@@ -393,10 +393,7 @@ class TestAutoBatchProbeDevice:
     @patch("pytorch_lightning.accelerators.XLAAccelerator.is_available", return_value=True)
     @patch("torch.cuda.is_available", return_value=True)
     def test_refuses_auto_when_xla_is_available(
-        self,
-        _mock_cuda: MagicMock,
-        _mock_xla: MagicMock,
-        _mock_device_count: MagicMock,
+        self, _mock_cuda: MagicMock, _mock_xla: MagicMock, _mock_device_count: MagicMock
     ) -> None:
         """Auto selection prioritizes XLA over CUDA and must not probe a different accelerator."""
         with pytest.raises(RuntimeError, match="requires a CUDA device"):
@@ -610,11 +607,7 @@ class TestProbeStep:
             auto_batch._probe_step(model, criterion, 1, 64, torch.device("cpu"), 5, False, [], None, [])
 
     @patch("rfdetr.training.auto_batch.logger.warning")
-    def test_warns_once_with_missing_grad_count_when_armed(
-        self,
-        mock_warning: MagicMock,
-        synthetic_batch: MagicMock,
-    ):
+    def test_warns_once_with_missing_grad_count_when_armed(self, mock_warning: MagicMock, synthetic_batch: MagicMock):
         """warn_missing_grads=True must report exactly the trainable params the synthetic forward pass never reached.
 
         Here 1 of 2: AdamW only allocates state for params that carry a gradient, so an unreported miss would silently
@@ -974,11 +967,7 @@ class TestResolveAutoBatchConfig:
     @pytest.mark.parametrize(("optimizer", "warned"), [("sgd", True), ("adamw", False)])
     @patch("rfdetr.training.auto_batch.logger.warning")
     def test_warns_only_when_optimizer_is_not_builtin_adamw(
-        self,
-        mock_warning: MagicMock,
-        mock_probe: MagicMock,
-        optimizer: str,
-        warned: bool,
+        self, mock_warning: MagicMock, mock_probe: MagicMock, optimizer: str, warned: bool
     ):
         """The shadow optimizer models AdamW's state memory, so any other train_config.optimizer must be surfaced.
 
@@ -1029,12 +1018,7 @@ class TestResolveAutoBatchConfig:
     )
     @patch("rfdetr.training.auto_batch.logger.warning")
     def test_forwards_optimizer_kwargs_only_for_adamw(
-        self,
-        _mock_warning: MagicMock,
-        mock_probe: MagicMock,
-        optimizer,
-        optimizer_kwargs,
-        expected_kwargs,
+        self, _mock_warning: MagicMock, mock_probe: MagicMock, optimizer, optimizer_kwargs, expected_kwargs
     ):
         """optimizer_kwargs reach the AdamW-shaped shadow optimizer for any AdamW spelling, but never for another
         optimizer.

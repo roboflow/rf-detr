@@ -243,9 +243,7 @@ class TestLiveModelSource:
             results.close()
 
     def test_live_model_prediction_uses_current_model_and_labels(
-        self,
-        nano_model: RFDETRNano,
-        monkeypatch: pytest.MonkeyPatch,
+        self, nano_model: RFDETRNano, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Facade prediction and labels follow changes to the borrowed native model."""
         native_model = nano_model
@@ -354,10 +352,7 @@ class TestCheckpointSource:
 
     @pytest.mark.parametrize("suffix", [".pt", ".pth"])
     def test_native_checkpoint_path_loads_and_predicts(
-        self,
-        nano_model: RFDETRNano,
-        tmp_path: Path,
-        suffix: str,
+        self, nano_model: RFDETRNano, tmp_path: Path, suffix: str
     ) -> None:
         """The facade reloads native checkpoint weights through the standard checkpoint loader."""
         native_model = nano_model
@@ -406,11 +401,7 @@ class TestCheckpointSource:
             RFDETRInference(tmp_path / "model.pt", metadata={"task": "detect"})
 
     def test_checkpoint_optimization_recipe_predicts(
-        self,
-        nano_model: RFDETRNano,
-        tmp_path: Path,
-        caplog: pytest.LogCaptureFixture,
-        monkeypatch: pytest.MonkeyPatch,
+        self, nano_model: RFDETRNano, tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The documented owned-checkpoint warning and native optimization recipe run with real weights."""
         checkpoint = tmp_path / "model.pth"
@@ -441,10 +432,7 @@ class TestCheckpointSource:
         assert facade.runtime_info["batch_size"] is None
 
     def test_bare_checkpoint_name_loads_from_working_directory(
-        self,
-        nano_model: RFDETRNano,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
+        self, nano_model: RFDETRNano, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A bare checkpoint name means the working directory's file, even with a same-named file in the model cache."""
         local = {
@@ -800,9 +788,7 @@ class TestMpsSnapshotRewrites:
     @_requires_mps
     @patch.object(torch, "compile", side_effect=lambda module, **_: module)
     def test_mps_inductor_snapshot_keeps_layer_scales(
-        self,
-        compile_mock: MagicMock,
-        mps_nano_model: RFDETRNano,
+        self, compile_mock: MagicMock, mps_nano_model: RFDETRNano
     ) -> None:
         """Inductor fuses the LayerScale multiply itself and folding measured no gain, so only the sampler changes."""
         mps_nano_model.inference(compile_backend="inductor")
@@ -943,10 +929,7 @@ class TestDefaultCompileBackend:
     @patch("rfdetr.detr._runtime.is_installed", return_value=True)
     @patch.object(torch, "compile", side_effect=lambda module, **_: module)
     def test_mps_default_compiles_with_inductor(
-        self,
-        compile_mock: MagicMock,
-        _mock_is_installed: MagicMock,
-        mps_nano_model: RFDETRNano,
+        self, compile_mock: MagicMock, _mock_is_installed: MagicMock, mps_nano_model: RFDETRNano
     ) -> None:
         """The MPS default goes through ``torch.compile``; a TorchScript trace would bypass it."""
         mps_nano_model.inference()
@@ -982,9 +965,7 @@ class TestDefaultCompileBackend:
 
     @patch.object(torch, "compile", side_effect=lambda module, **_: module)
     def test_inductor_off_cuda_compiles_without_cuda_graphs(
-        self,
-        compile_mock: MagicMock,
-        nano_model: RFDETRNano,
+        self, compile_mock: MagicMock, nano_model: RFDETRNano
     ) -> None:
         """Off CUDA, inductor compiles in the default mode, not ``reduce-overhead``.
 

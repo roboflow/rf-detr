@@ -128,10 +128,7 @@ class TestFromCheckpointNamespaceArgs:
         ],
     )
     def test_characterization_infers_correct_class_namespace(
-        self,
-        tmp_path: Path,
-        pretrain_weights: str,
-        patch_target: str,
+        self, tmp_path: Path, pretrain_weights: str, patch_target: str
     ) -> None:
         """Namespace-style args: correct subclass is called for each model size."""
         result, mock_cls = _call_from_checkpoint(
@@ -182,10 +179,7 @@ class TestFromCheckpointDictArgs:
         ],
     )
     def test_characterization_infers_correct_class_dict(
-        self,
-        tmp_path: Path,
-        pretrain_weights: str,
-        patch_target: str,
+        self, tmp_path: Path, pretrain_weights: str, patch_target: str
     ) -> None:
         """Dict-style args: correct subclass is called without AttributeError.
 
@@ -441,11 +435,7 @@ class TestDeprecatedClassInstantiation:
         assert model.__class__.__name__ == cls_name
 
     @pytest.mark.parametrize("pretrain_weights", ["rf-detr-base.pth", "rf-detr-seg-preview.pt"])
-    def test_from_checkpoint_resolves_deprecated_class(
-        self,
-        tmp_path: Path,
-        pretrain_weights: str,
-    ) -> None:
+    def test_from_checkpoint_resolves_deprecated_class(self, tmp_path: Path, pretrain_weights: str) -> None:
         """from_checkpoint still resolves deprecated classes without KeyError on minimal mocked checkpoints."""
         ckpt = _ns(pretrain_weights)
         with (
@@ -709,10 +699,7 @@ class TestFromCheckpointNumClassesProvenance:
         assert rebuilt.model.class_embed.bias.shape[0] == 6, "Rebuilt head must have 5 classes + background."
 
     def test_explicit_num_classes_kwarg_still_wins(
-        self,
-        two_class_checkpoint: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        caplog: pytest.LogCaptureFixture,
+        self, two_class_checkpoint: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
         """An explicit num_classes kwarg to from_checkpoint stays authoritative over the dataset."""
         model = RFDETR.from_checkpoint(two_class_checkpoint, num_classes=7)
@@ -740,10 +727,7 @@ class TestFromCheckpointNumClassesProvenance:
         )
 
     def test_explicit_default_num_classes_pins_head(
-        self,
-        two_class_checkpoint: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        caplog: pytest.LogCaptureFixture,
+        self, two_class_checkpoint: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
         """Passing num_classes equal to the ModelConfig default still pins the detection head.
 
@@ -772,10 +756,7 @@ class TestFromCheckpointNumClassesProvenance:
         assert any("Using the model's configured value" in record.message for record in caplog.records)
 
     def test_explicit_default_num_classes_via_from_checkpoint_integrated(
-        self,
-        two_class_checkpoint: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        caplog: pytest.LogCaptureFixture,
+        self, two_class_checkpoint: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
         """from_checkpoint(path, num_classes=<default>) pins head via the integrated code path.
 

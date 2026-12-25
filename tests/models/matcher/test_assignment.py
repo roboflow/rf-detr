@@ -304,9 +304,7 @@ class TestPaddedTargetCount:
 
     @patch.object(_assignment, "_solver_compiles_kernels", autospec=True, return_value=False)
     def test_keeps_the_real_width_where_nothing_compiles(
-        self,
-        _mock_solver_compiles_kernels: MagicMock,
-        mocker: MockerFixture,
+        self, _mock_solver_compiles_kernels: MagicMock, mocker: MockerFixture
     ) -> None:
         """On the SciPy route extra columns only add work, so the width stays at the largest target count."""
         spy = mocker.spy(_assignment, "_solve_to_indices")
@@ -325,9 +323,7 @@ class TestPaddedTargetCount:
     )
     @patch.object(_assignment, "_solver_compiles_kernels", autospec=True, return_value=True)
     def test_rounded_width_keeps_scipy_assignments(
-        self,
-        _mock_solver_compiles_kernels: MagicMock,
-        sizes: list[int],
+        self, _mock_solver_compiles_kernels: MagicMock, sizes: list[int]
     ) -> None:
         """Extra zero-cost columns leave every layer's assignment equal to SciPy's, with negative costs too.
 
@@ -425,12 +421,7 @@ class TestAssignManyBucketedRouting:
     @patch.object(_assignment, "_assign_bucketed_by_size", wraps=_assignment._assign_bucketed_by_size)
     @patch.object(_assignment, "_assign_padded", wraps=_assignment._assign_padded)
     def test_routes_to_padded_only_when_group_width_covers_targets(
-        self,
-        padded_spy: MagicMock,
-        bucketed_spy: MagicMock,
-        shape,
-        sizes,
-        uses_padded,
+        self, padded_spy: MagicMock, bucketed_spy: MagicMock, shape, sizes, uses_padded
     ) -> None:
         """A single shared group width covering ``max(sizes)`` takes the padding path; otherwise per-shape bucketing.
 
@@ -521,10 +512,7 @@ class TestBatchedDetectionMatching:
     @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=_cuda_marks)])
     @patch.object(_assignment, "assign_many_bucketed", side_effect=AssertionError)
     def test_match_many_never_solves_overflowing_cost(
-        self,
-        batched_solver: MagicMock,
-        mocker: MockerFixture,
-        device: str,
+        self, batched_solver: MagicMock, mocker: MockerFixture, device: str
     ) -> None:
         """A cost that overflows to infinity from finite, bounded inputs must reach neither solver.
 

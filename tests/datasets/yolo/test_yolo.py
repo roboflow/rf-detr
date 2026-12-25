@@ -1221,9 +1221,7 @@ class TestBuildRoboflowFromYoloUltralytics:
 
     @patch("rfdetr.datasets.yolo.make_coco_transforms", return_value=None)
     def test_roboflow_parent_relative_test_path_builds_conventional_split(
-        self,
-        _mock_make_coco_transforms: MagicMock,
-        tmp_path: Path,
+        self, _mock_make_coco_transforms: MagicMock, tmp_path: Path
     ) -> None:
         """A Roboflow ``test: ../test/images`` declaration builds the dataset from ``test/images``, as val does."""
         self._write_yolo_dataset(tmp_path, label_content="0 0.5 0.5 0.5 0.5\n")
@@ -1251,11 +1249,7 @@ class TestBuildRoboflowFromYoloUltralytics:
             build_roboflow_from_yolo("test", args, resolution=64)
 
     @patch("rfdetr.datasets.yolo.make_coco_transforms", return_value=None)
-    def test_valid_test_split_builds_real_dataset(
-        self,
-        _mock_make_coco_transforms: MagicMock,
-        tmp_path: Path,
-    ) -> None:
+    def test_valid_test_split_builds_real_dataset(self, _mock_make_coco_transforms: MagicMock, tmp_path: Path) -> None:
         """A non-empty labelled test split builds and preserves its sample."""
         self._write_yolo_dataset(tmp_path, label_content="0 0.5 0.5 0.5 0.5\n")
         args = self._make_args(str(tmp_path))
@@ -1268,9 +1262,7 @@ class TestBuildRoboflowFromYoloUltralytics:
 
     @patch("rfdetr.datasets.yolo.make_coco_transforms", return_value=None)
     def test_background_only_test_split_is_valid_with_labels_directory(
-        self,
-        _mock_make_coco_transforms: MagicMock,
-        tmp_path: Path,
+        self, _mock_make_coco_transforms: MagicMock, tmp_path: Path
     ) -> None:
         """A true-negative test image remains valid when its labels directory exists."""
         self._write_yolo_dataset(tmp_path, image_name="background.png")

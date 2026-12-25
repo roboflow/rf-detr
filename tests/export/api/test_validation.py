@@ -637,9 +637,7 @@ class TestExportRejectsBeforeForwardPass:
 
     @patch("rfdetr.export.prepare.make_infer_image")
     def test_invalid_executorch_backend_never_reaches_the_forward_pass(
-        self,
-        make_infer_image: MagicMock,
-        tmp_path: Path,
+        self, make_infer_image: MagicMock, tmp_path: Path
     ) -> None:
         """An unsupported ``backend`` for ``format='executorch'`` is refused before the forward pass input is built.
 
@@ -761,11 +759,7 @@ class TestExportFormatSpelling:
     )
     @patch("rfdetr.export.registry.resolve_exporter")
     def test_non_string_format_is_refused(
-        self,
-        resolve_exporter_stub: MagicMock,
-        tmp_path: Path,
-        export_format: object,
-        message: str,
+        self, resolve_exporter_stub: MagicMock, tmp_path: Path, export_format: object, message: str
     ) -> None:
         """A non-string ``format`` fails with the "unsupported format" message, and no exporter is resolved.
 
@@ -810,9 +804,7 @@ class TestExportBatchSize:
 
     @patch("rfdetr.export.registry.resolve_exporter")
     def test_invalid_batch_size_is_refused_before_any_exporter_is_imported(
-        self,
-        resolve_exporter_stub: MagicMock,
-        tmp_path: Path,
+        self, resolve_exporter_stub: MagicMock, tmp_path: Path
     ) -> None:
         """No exporter module, and with it no optional dependency, is imported for a batch size that cannot work."""
         with pytest.raises(ValueError, match="batch_size must be a positive integer"):
@@ -946,9 +938,7 @@ class TestExportDependencyCheck:
 
     @patch("rfdetr.export._tensorrt.exporter._IS_TENSORRT_AVAILABLE", False)
     def test_a_missing_tensorrt_is_named_before_the_configuration_is_checked(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: Path,
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         """``check_environment`` may import the format's packages, so it runs only once they were found installed.
 
@@ -983,10 +973,7 @@ class TestExportDependencyCheck:
 
     @patch("rfdetr.export.prepare.make_infer_image")
     def test_missing_onnx_never_reaches_the_forward_pass(
-        self,
-        make_infer_image: MagicMock,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: Path,
+        self, make_infer_image: MagicMock, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         """A base install without ``onnx`` learns which extra to install before the model runs, not after the trace."""
         monkeypatch.setitem(sys.modules, "onnx", None)
@@ -1080,10 +1067,7 @@ class TestExportDependencyCheck:
     # TFLite's registry preimport would otherwise load the real TensorFlow.
     @patch("rfdetr.export._backend.preload_tensorflow_before_onnx", lambda: None)
     def test_direct_conversion_checks_dependencies_first(
-        self,
-        mocker: MockerFixture,
-        tmp_path: Path,
-        export_format: str,
+        self, mocker: MockerFixture, tmp_path: Path, export_format: str
     ) -> None:
         """An exporter handed a graph directly runs the same check before its conversion starts.
 

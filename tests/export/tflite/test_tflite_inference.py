@@ -274,11 +274,7 @@ class TestCreateInterpreter:
         interp_instance.allocate_tensors.assert_called_once()
 
     @mock.patch("rfdetr.export._tflite.inference.logger")
-    def test_logs_input_and_output_shapes(
-        self,
-        mock_logger: MagicMock,
-        _mock_tflite_runtime,
-    ) -> None:
+    def test_logs_input_and_output_shapes(self, mock_logger: MagicMock, _mock_tflite_runtime) -> None:
         """Logger.debug is called with 'Input' and 'Output' shape lines."""
         _create_interpreter("model.tflite")
         debug_msgs = [call.args[0] for call in mock_logger.debug.call_args_list]
@@ -704,9 +700,7 @@ class TestRank4OutputKind(_RgbImageFixture):
         [pytest.param("keypoints", id="declared-keypoints"), pytest.param(None, id="declared-unknown")],
     )
     def test_nameless_rank4_output_is_not_decoded_as_a_mask_when_declared_otherwise(
-        self,
-        rgb_image: Path,
-        rank4_output: str | None,
+        self, rgb_image: Path, rank4_output: str | None
     ) -> None:
         """A name-stripped keypoint export's ``pred_keypoints`` tensor never reaches the mask decoder."""
         keypoints = np.zeros((1, 10, 17, 8), dtype=np.float32)

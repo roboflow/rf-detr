@@ -75,9 +75,7 @@ def nano_model(synthetic_shape_dataset_dir: Path) -> RFDETRNano:
 
 @pytest.fixture(scope="module")
 def evaluation_result(
-    nano_model: RFDETRNano,
-    synthetic_shape_dataset_dir: Path,
-    tmp_path_factory: pytest.TempPathFactory,
+    nano_model: RFDETRNano, synthetic_shape_dataset_dir: Path, tmp_path_factory: pytest.TempPathFactory
 ) -> SimpleNamespace:
     """Run ``evaluate()`` on the test split once and capture inputs/outputs for assertions."""
     output_dir = tmp_path_factory.mktemp("evaluate_output")
@@ -474,10 +472,7 @@ class TestEvaluateResolutionOverride:
 
 @patch("rfdetr.training.auto_batch.resolve_auto_batch_config")
 def test_auto_batch_probe_not_invoked(
-    mock_probe: MagicMock,
-    mocked_training: SimpleNamespace,
-    nano_model: RFDETRNano,
-    tmp_path: Path,
+    mock_probe: MagicMock, mocked_training: SimpleNamespace, nano_model: RFDETRNano, tmp_path: Path
 ) -> None:
     """``evaluate(batch_size="auto")`` skips the forward+backward prober and uses the default micro-batch.
 
@@ -492,10 +487,7 @@ def test_auto_batch_probe_not_invoked(
 
 @patch("rfdetr.training.auto_batch.resolve_auto_batch_config")
 def test_evaluate_fp8_auto_batch_uses_default_micro_batch(
-    mock_probe: MagicMock,
-    mocked_training: SimpleNamespace,
-    nano_model: RFDETRNano,
-    tmp_path: Path,
+    mock_probe: MagicMock, mocked_training: SimpleNamespace, nano_model: RFDETRNano, tmp_path: Path
 ) -> None:
     """``evaluate(amp_dtype="fp8", batch_size="auto")`` must not raise before ``for_eval`` is consulted.
 
@@ -783,11 +775,7 @@ class TestModelChannelStats:
     # The statistics are set in ``__init__`` and do not depend on the network, so skip building it.
     @patch.object(RFDETRNano, "get_model")
     def test_stats_cover_each_channel(
-        self,
-        _mock_get_model: MagicMock,
-        num_channels: int,
-        expected_means: list[float],
-        expected_stds: list[float],
+        self, _mock_get_model: MagicMock, num_channels: int, expected_means: list[float], expected_stds: list[float]
     ) -> None:
         """Extra channels reuse the RGB values in order, and the statistics stay lists."""
         model = RFDETRNano(num_channels=num_channels, pretrain_weights=None, device="cpu")
@@ -797,11 +785,7 @@ class TestModelChannelStats:
 
     @pytest.mark.parametrize("num_channels", [1, 3, 4])
     @patch.object(RFDETRNano, "get_model")
-    def test_stats_match_training_normalization(
-        self,
-        _mock_get_model: MagicMock,
-        num_channels: int,
-    ) -> None:
+    def test_stats_match_training_normalization(self, _mock_get_model: MagicMock, num_channels: int) -> None:
         """Prediction normalizes every channel with the values the training pipelines compute."""
         model = RFDETRNano(num_channels=num_channels, pretrain_weights=None, device="cpu")
 

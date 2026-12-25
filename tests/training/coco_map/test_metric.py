@@ -606,9 +606,7 @@ def test_crowd_annotations_do_not_reduce_class_metrics() -> None:
 @patch("rfdetr.training.coco_map.is_dist_avail_and_initialized", return_value=True)
 @patch("rfdetr.training.coco_map.get_world_size", return_value=2)
 def test_distributed_merge_concatenates_every_metric_state(
-    _mock_get_world_size: MagicMock,
-    _mock_is_dist_avail_and_initialized: MagicMock,
-    mocker: MockerFixture,
+    _mock_get_world_size: MagicMock, _mock_is_dist_avail_and_initialized: MagicMock, mocker: MockerFixture
 ) -> None:
     """The explicit DDP boundary must gather every list state once and mark empty ranks as updated."""
     metric = OnePassCocoMeanAveragePrecision()
@@ -641,9 +639,7 @@ def test_distributed_merge_is_noop_without_process_group(gather: MagicMock) -> N
 @patch("rfdetr.training.coco_map.is_dist_avail_and_initialized", return_value=True)
 @patch("rfdetr.training.coco_map.get_world_size", return_value=1)
 def test_distributed_merge_is_noop_for_world_size_one(
-    _mock_get_world_size: MagicMock,
-    _mock_is_dist_avail_and_initialized: MagicMock,
-    gather: MagicMock,
+    _mock_get_world_size: MagicMock, _mock_is_dist_avail_and_initialized: MagicMock, gather: MagicMock
 ) -> None:
     """An initialized one-rank group must not perform redundant object gathers."""
     metric = OnePassCocoMeanAveragePrecision()

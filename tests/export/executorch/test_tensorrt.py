@@ -419,10 +419,7 @@ class TestTensorRTDeviceAccepted:
 
     @mock.patch("torch.cuda.set_device")
     def test_device_selection_leaves_cuda_state_alone(
-        self,
-        set_device: MagicMock,
-        pte_path: Path,
-        program_loader: MagicMock,
+        self, set_device: MagicMock, pte_path: Path, program_loader: MagicMock
     ) -> None:
         """Accepting ``cuda:N`` never switches the process-wide current CUDA device."""
         load_export_runtime(pte_path, _tensorrt_metadata(), "cuda:1", {})
@@ -452,10 +449,7 @@ class TestTensorRTDeviceRefused:
     @mock.patch("torch.cuda.current_device")
     @mock.patch("torch.cuda.is_available", return_value=False)
     def test_cuda_index_without_cuda_raises_runtime_error(
-        self,
-        _mock_is_available: MagicMock,
-        current_device: MagicMock,
-        pte_path: Path,
+        self, _mock_is_available: MagicMock, current_device: MagicMock, pte_path: Path
     ) -> None:
         """Without CUDA, ``cuda:N`` reports the missing device instead of querying the current one."""
         with pytest.raises(RuntimeError, match="requires an available CUDA device"):

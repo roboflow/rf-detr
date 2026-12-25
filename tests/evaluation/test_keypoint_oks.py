@@ -80,10 +80,7 @@ def _make_evaluator_mock(stats: list[float]) -> MagicMock:
 
 
 def _build_coco_gt(
-    num_keypoints: int,
-    gt_keypoints: list[float],
-    area: float = 2500.0,
-    bbox: list[float] | None = None,
+    num_keypoints: int, gt_keypoints: list[float], area: float = 2500.0, bbox: list[float] | None = None
 ) -> COCO:
     """Build a minimal COCO GT object with a single annotation.
 
@@ -676,11 +673,7 @@ class TestGroupedKeypointStats:
         )
 
     def _stats(
-        self,
-        category_counts: dict[int, int],
-        annotations: list[dict],
-        predictions: list[dict],
-        image_ids: list[int],
+        self, category_counts: dict[int, int], annotations: list[dict], predictions: list[dict], image_ids: list[int]
     ) -> np.ndarray:
         """Return all keypoint stats from one ``CocoEvaluator`` over ``image_ids``.
 
@@ -698,11 +691,7 @@ class TestGroupedKeypointStats:
         return np.asarray(evaluator.coco_eval["keypoints"].stats, dtype=np.float64)
 
     def _pycocotools_mean(
-        self,
-        category_counts: dict[int, int],
-        annotations: list[dict],
-        predictions: list[dict],
-        image_ids: list[int],
+        self, category_counts: dict[int, int], annotations: list[dict], predictions: list[dict], image_ids: list[int]
     ) -> np.ndarray:
         """Return each stat's mean over per-category pycocotools evaluations, skipping the ``-1`` values they report.
 

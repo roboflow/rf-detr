@@ -46,10 +46,7 @@ class TestValidationStep:
     """
 
     def _run_val_step(
-        self,
-        tmp_path,
-        loss_dict: dict[str, torch.Tensor] | None = None,
-        weight_dict: dict[str, float] | None = None,
+        self, tmp_path, loss_dict: dict[str, torch.Tensor] | None = None, weight_dict: dict[str, float] | None = None
     ):
         tc = _base_train_config(tmp_path, compute_val_loss=True)
         module, fake_model, fake_criterion, fake_pp = _build_module(train_config=tc, tmp_path=tmp_path)
@@ -104,12 +101,7 @@ class TestValidationStep:
 
     @pytest.mark.parametrize("inductor_cudagraphs", [True, False])
     @patch("rfdetr.training.module_model.torch.compiler.cudagraph_mark_step_begin")
-    def test_marks_cudagraph_step_only_on_inductor_path(
-        self,
-        mark_step: MagicMock,
-        inductor_cudagraphs,
-        tmp_path,
-    ):
+    def test_marks_cudagraph_step_only_on_inductor_path(self, mark_step: MagicMock, inductor_cudagraphs, tmp_path):
         """Validation on the Inductor CUDA graph path marks each step, since the compiled model records an eval graph.
 
         With ``eval_base_model=True`` or ``use_ema=False`` the ``OptimizedModule`` itself runs validation; the results
@@ -332,11 +324,7 @@ class TestValidationLossSkipNotice:
         return module
 
     @patch("rfdetr.training.module_model.logger")
-    def test_notice_is_emitted_once_across_validation_epochs(
-        self,
-        mock_logger: MagicMock,
-        tmp_path,
-    ):
+    def test_notice_is_emitted_once_across_validation_epochs(self, mock_logger: MagicMock, tmp_path):
         """The skip notice is logged on the first validation epoch only, not once per epoch.
 
         Every validation epoch re-enters the hook, so an unguarded notice would repeat for the whole run and drown the
@@ -350,11 +338,7 @@ class TestValidationLossSkipNotice:
         mock_logger.info.assert_called_once()
 
     @patch("rfdetr.training.module_model.logger")
-    def test_no_notice_when_a_callback_consumes_val_loss(
-        self,
-        mock_logger: MagicMock,
-        tmp_path,
-    ):
+    def test_no_notice_when_a_callback_consumes_val_loss(self, mock_logger: MagicMock, tmp_path):
         """No notice is logged while a callback monitors val/loss, because the loss is still computed."""
         module = self._build_module_with_trainer(tmp_path, callbacks=[SimpleNamespace(monitor="val/loss")])
 
@@ -363,11 +347,7 @@ class TestValidationLossSkipNotice:
         mock_logger.info.assert_not_called()
 
     @patch("rfdetr.training.module_model.logger")
-    def test_sanity_check_defers_notice(
-        self,
-        mock_logger: MagicMock,
-        tmp_path,
-    ):
+    def test_sanity_check_defers_notice(self, mock_logger: MagicMock, tmp_path):
         """The pre-training sanity-check validation pass does not consume the one-shot notice.
 
         Sanity checking runs before training starts and is invisible in most run logs; emitting the notice there would

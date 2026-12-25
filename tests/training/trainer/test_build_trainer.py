@@ -780,11 +780,7 @@ class TestBuildTrainerSeed:
     """build_trainer() must not mutate global RNG state."""
 
     @patch("pytorch_lightning.seed_everything")
-    def test_seed_is_not_applied_in_factory(
-        self,
-        mock_seed: MagicMock,
-        tmp_path,
-    ):
+    def test_seed_is_not_applied_in_factory(self, mock_seed: MagicMock, tmp_path):
         """Seeding is deferred to RFDETRModule.on_fit_start (no factory side-effect)."""
         build_trainer(_tc(tmp_path, use_ema=False, seed=42), _mc())
 

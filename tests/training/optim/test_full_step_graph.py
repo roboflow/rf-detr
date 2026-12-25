@@ -556,11 +556,7 @@ class TestFullStepGraph:
     )
     @patch("rfdetr.training.module_model.logger.warning")
     def test_change_after_start_falls_back_before_optimizer_closure(
-        self,
-        warning: MagicMock,
-        captured_module: RFDETRModelModule,
-        change: Callable[..., object],
-        reason: str,
+        self, warning: MagicMock, captured_module: RFDETRModelModule, change: Callable[..., object], reason: str
     ) -> None:
         """A change made after the runner is built sends the batch, and the rest of the fit, to the ordinary path."""
         samples, targets = self._native_batch(captured_module)
@@ -829,12 +825,7 @@ class TestFullStepGraph:
     )
     @patch("rfdetr.training.full_step_graph.torch.version.hip", None)
     def test_backend_available_checks_host(
-        self,
-        mocker: MockerFixture,
-        platform: str,
-        capability: tuple[int, int],
-        triton: str,
-        available: bool,
+        self, mocker: MockerFixture, platform: str, capability: tuple[int, int], triton: str, available: bool
     ) -> None:
         """Capture is offered only on Linux with an SM 7.0+ GPU and a Triton that provides ``triton.language.range``."""
         mocker.patch("rfdetr.training.full_step_graph.sys", SimpleNamespace(platform=platform))

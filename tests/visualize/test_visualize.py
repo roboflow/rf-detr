@@ -625,10 +625,7 @@ class TestSaveGtPredictionsVisualization:
     @patch("rfdetr.visualize.data.LabelAnnotator")
     @patch("rfdetr.visualize.data.BoxAnnotator")
     def test_gt_and_pred_boxes_offset_by_top_padding(
-        self,
-        mock_box_annotator: MagicMock,
-        _mock_label_annotator: MagicMock,
-        tmp_path: Path,
+        self, mock_box_annotator: MagicMock, _mock_label_annotator: MagicMock, tmp_path: Path
     ) -> None:
         """Both GT and prediction boxes are shifted down by the 60px top padding before annotation.
 

@@ -485,8 +485,7 @@ class TestRemovedLegacyModuleAliases:
         assert "torchvision_ops" in str(exc_info.value)
 
     def test_removed_util_import_raises_migration_hint_when_shim_is_deleted(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
+        self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Dotted legacy imports get a migration hint once the util shim package is removed."""
         self._simulate_missing_removed_module_specs(monkeypatch, "rfdetr.util")
@@ -496,8 +495,7 @@ class TestRemovedLegacyModuleAliases:
         assert "rfdetr.util was removed in v1.9" in str(exc_info.value)
 
     def test_removed_deploy_submodule_import_raises_migration_hint_when_shim_is_deleted(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
+        self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Dotted legacy submodule imports get a migration hint once the deploy shim is removed."""
         self._simulate_missing_removed_module_specs(monkeypatch, "rfdetr.deploy", "rfdetr.deploy.benchmark")
@@ -532,13 +530,7 @@ class TestRemovedLegacyModuleAliases:
 # ---------------------------------------------------------------------------
 
 
-def _make_detr_checkpoint(
-    num_classes=91,
-    num_queries=300,
-    group_detr=13,
-    segmentation_head=False,
-    patch_size=14,
-):
+def _make_detr_checkpoint(num_classes=91, num_queries=300, group_detr=13, segmentation_head=False, patch_size=14):
     """Return a minimal checkpoint dict for _load_pretrain_weights_into tests.
 
     Examples:
@@ -751,13 +743,7 @@ class TestDeployToRoboflow:
     )
     @pytest.mark.usefixtures("roboflow_project")
     def test_checkpoint_args_class_names(
-        self,
-        tmp_path,
-        monkeypatch,
-        mocker,
-        mock_self,
-        args_overrides: dict[str, Any],
-        expected_class_names: list[str],
+        self, tmp_path, monkeypatch, mocker, mock_self, args_overrides: dict[str, Any], expected_class_names: list[str]
     ):
         """The saved checkpoint's args carry the model's class names unless args already holds a non-None list.
 

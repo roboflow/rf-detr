@@ -43,9 +43,7 @@ class TestConvertPreds:
         ],
     )
     def test_masks_remain_aligned_with_original_indices_after_degenerate_filtering(
-        self,
-        boxes: list[list[float]],
-        expected_kept_idxs: list[int],
+        self, boxes: list[list[float]], expected_kept_idxs: list[int]
     ) -> None:
         """Filtering degenerate boxes must preserve mask alignment via original indices.
 

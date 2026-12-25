@@ -180,11 +180,7 @@ class TestInit:
         assert dm._pin_memory is False
 
     @patch("rfdetr.config.DEVICE", "cuda")
-    def test_pin_memory_defaults_to_false_when_accelerator_is_cpu(
-        self,
-        tmp_path,
-        base_train_config,
-    ):
+    def test_pin_memory_defaults_to_false_when_accelerator_is_cpu(self, tmp_path, base_train_config):
         """Default pin_memory stays off when training is explicitly CPU-only."""
         tc = base_train_config(pin_memory=None, accelerator="cpu")
         dm = _build_datamodule(train_config=tc, tmp_path=tmp_path)
@@ -336,11 +332,7 @@ class TestPrivateShowSamples:
         plt.close(figure)
 
     @patch.object(io_utils.time, "sleep")
-    def test_source_image_path_names_the_substitute_of_an_unreadable_coco_image(
-        self,
-        _mock_sleep: MagicMock,
-        tmp_path,
-    ):
+    def test_source_image_path_names_the_substitute_of_an_unreadable_coco_image(self, _mock_sleep: MagicMock, tmp_path):
         """The path comes from the id ``CocoDetection`` returns, which names the substitute of an unreadable file."""
         annotation_file = _write_coco_dataset(tmp_path, "png")
         (tmp_path / "image1.png").write_bytes(b"not an image")
@@ -350,11 +342,7 @@ class TestPrivateShowSamples:
         assert RFDETRDataModule._source_image_path(dataset, target) == tmp_path / "image2.png"
 
     @patch.object(io_utils.time, "sleep")
-    def test_source_image_path_names_the_substitute_of_an_unreadable_yolo_image(
-        self,
-        _mock_sleep: MagicMock,
-        tmp_path,
-    ):
+    def test_source_image_path_names_the_substitute_of_an_unreadable_yolo_image(self, _mock_sleep: MagicMock, tmp_path):
         """``YoloDetection`` is no ``CocoDetection``, yet its ``root`` and COCO API resolve the substitute's path."""
         image_dir, label_dir, data_file = _write_yolo_dataset(tmp_path)
         (image_dir / "image1.png").write_bytes(b"not an image")
@@ -524,12 +512,7 @@ class TestSetup:
     )
     @patch("rfdetr.training.module_data.logger")
     def test_test_stage_warns_when_falling_back_to_val(
-        self,
-        mock_logger: MagicMock,
-        mocker,
-        tmp_path,
-        dataset_file,
-        dataset_label,
+        self, mock_logger: MagicMock, mocker, tmp_path, dataset_file, dataset_label
     ):
         """The test-to-val fallback is logged at WARNING rather than applied silently."""
         dm = _build_datamodule(train_config=_base_train_config(tmp_path, dataset_file=dataset_file))
@@ -581,11 +564,7 @@ class TestSetup:
         assert dm._dataset_test is fake_val
 
     @patch("rfdetr.training.module_data.build_dataset")
-    def test_fit_does_not_rebuild_if_already_set(
-        self,
-        mock_build: MagicMock,
-        tmp_path,
-    ):
+    def test_fit_does_not_rebuild_if_already_set(self, mock_build: MagicMock, tmp_path):
         """Setup('fit') skips building if datasets are already populated."""
         dm = _build_datamodule(tmp_path=tmp_path)
         existing_train = _fake_dataset(50)
@@ -607,11 +586,7 @@ class TestSetup:
         assert dm._dataset_test is None
 
     @patch("rfdetr.training.module_data.build_dataset")
-    def test_predict_stage_does_not_rebuild_existing_val(
-        self,
-        mock_build: MagicMock,
-        tmp_path,
-    ):
+    def test_predict_stage_does_not_rebuild_existing_val(self, mock_build: MagicMock, tmp_path):
         """Setup('predict') skips building when _dataset_val is already set."""
         dm = _build_datamodule(tmp_path=tmp_path)
         existing_val = _fake_dataset(20)

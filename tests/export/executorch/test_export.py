@@ -265,10 +265,7 @@ class TestExecuTorchExporterValidation:
     @pytest.mark.parametrize("backend", ["xnnpack", "coreml", "qnn"])
     @mock.patch("torch.cuda.is_available", return_value=False)
     def test_cpu_lowered_backends_do_not_need_cuda(
-        self,
-        _mock_is_available: MagicMock,
-        tmp_path: Path,
-        backend: str,
+        self, _mock_is_available: MagicMock, tmp_path: Path, backend: str
     ) -> None:
         """The backends that lower on the CPU pass the environment check on a host with no CUDA device."""
         exporter = ExecuTorchExporter(ExecutorchConfig(output_dir=tmp_path, backend=backend))
@@ -912,9 +909,7 @@ class TestExecuTorchExporterBody:
 
     @pytest.mark.parametrize("output_name", [None, "custom"])
     def test_backbone_only_does_not_collide_with_full_detector_export(
-        self,
-        tmp_path: Path,
-        output_name: str | None,
+        self, tmp_path: Path, output_name: str | None
     ) -> None:
         """Backbone export leaves the full detector artifact intact for variant and custom names."""
         exporter = ExecuTorchExporter(

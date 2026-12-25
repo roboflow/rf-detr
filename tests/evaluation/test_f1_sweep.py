@@ -14,9 +14,7 @@ from rfdetr.evaluation.f1_sweep import sweep_confidence_thresholds
 
 
 def _reference_sweep(
-    per_class_data: list[dict[str, Any]],
-    conf_thresholds: Iterable[float],
-    classes_with_gt: list[int],
+    per_class_data: list[dict[str, Any]], conf_thresholds: Iterable[float], classes_with_gt: list[int]
 ) -> list[dict[str, Any]]:
     """O(T*N) reference implementation: the exact algorithm sweep_confidence_thresholds used before
     this PR -- rescans every detection at every threshold instead of sorting once per class. Kept

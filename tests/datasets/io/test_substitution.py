@@ -172,10 +172,7 @@ class TestBrokenPngChunk:
     )
     @patch.object(Image, "MAX_IMAGE_PIXELS", _WORKER_PROCESS_LIMIT)
     def test_decoder_process_error_is_raised_as_os_error(
-        self,
-        mocker: MockerFixture,
-        error_name: str,
-        expected: type[OSError],
+        self, mocker: MockerFixture, error_name: str, expected: type[OSError]
     ) -> None:
         """A decoder-process error named after an OSError type is raised again as that type."""
         response = json.dumps({"error": error_name, "message": "worker failure"}).encode("utf-8") + b"\n"
@@ -191,9 +188,7 @@ class TestBrokenPngChunk:
     @pytest.mark.parametrize("error_name", ["KeyError", "MemoryError", "exit", "NoSuchError"])
     @patch.object(Image, "MAX_IMAGE_PIXELS", _WORKER_PROCESS_LIMIT)
     def test_decoder_process_error_of_another_type_is_runtime_error(
-        self,
-        mocker: MockerFixture,
-        error_name: str,
+        self, mocker: MockerFixture, error_name: str
     ) -> None:
         """Only ``OSError`` types are restored by name; any other name, built-in or not, stays a ``RuntimeError``."""
         response = json.dumps({"error": error_name, "message": "worker failure"}).encode("utf-8") + b"\n"
@@ -456,11 +451,7 @@ class TestShortPhysChunk:
 
     @pytest.mark.parametrize("after_idat", _PHYS_PLACEMENTS)
     @patch.object(Image, "MAX_IMAGE_PIXELS", _WORKER_PROCESS_LIMIT)
-    def test_decoder_process_raises_os_error(
-        self,
-        tmp_path: Path,
-        after_idat: bool,
-    ) -> None:
+    def test_decoder_process_raises_os_error(self, tmp_path: Path, after_idat: bool) -> None:
         """Under a raised pixel limit a too-short pHYs chunk raises OSError, from the header or the worker process."""
         path = tmp_path / "short-phys.png"
         path.write_bytes(_short_phys_png(after_idat))
@@ -481,11 +472,7 @@ class TestShortPhysChunk:
 
     @pytest.mark.parametrize("after_idat", _PHYS_PLACEMENTS)
     @patch.object(Image, "MAX_IMAGE_PIXELS", _WORKER_PROCESS_LIMIT)
-    def test_decoder_process_sample_is_substituted(
-        self,
-        tmp_path: Path,
-        after_idat: bool,
-    ) -> None:
+    def test_decoder_process_sample_is_substituted(self, tmp_path: Path, after_idat: bool) -> None:
         """In the separate decoder process, an image with a too-short pHYs chunk is replaced by the next image."""
         paths = [tmp_path / "short-phys.png", tmp_path / "image.png"]
         paths[0].write_bytes(_short_phys_png(after_idat))
@@ -563,11 +550,7 @@ class TestProcessResourceError:
         assert raised.value is error
 
     @patch.object(Image, "MAX_IMAGE_PIXELS", _WORKER_PROCESS_LIMIT)
-    def test_decoder_process_cannot_start_raises(
-        self,
-        tmp_path: Path,
-        mocker: MockerFixture,
-    ) -> None:
+    def test_decoder_process_cannot_start_raises(self, tmp_path: Path, mocker: MockerFixture) -> None:
         """If the decoder process cannot start because of a resource limit, that error is raised."""
         error = OSError(errno.EMFILE, "Too many open files")
         mocker.patch.object(io_utils.subprocess, "run", side_effect=error)

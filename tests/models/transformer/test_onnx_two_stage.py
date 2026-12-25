@@ -49,11 +49,7 @@ class _TwoStageExportWrapper(nn.Module):
         self.transformer = transformer
 
     def forward(
-        self,
-        src: torch.Tensor,
-        pos: torch.Tensor,
-        refpoint_embed: torch.Tensor,
-        query_feat: torch.Tensor,
+        self, src: torch.Tensor, pos: torch.Tensor, refpoint_embed: torch.Tensor, query_feat: torch.Tensor
     ) -> torch.Tensor:
         """Return the decoder hidden states.
 

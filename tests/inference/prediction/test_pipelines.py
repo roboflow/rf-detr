@@ -536,13 +536,7 @@ class TestPreparedAhead:
         ],
     )
     def test_source_is_classified_at_most_once(
-        self,
-        tmp_path: Path,
-        mocker: MockerFixture,
-        device: str,
-        backend: str,
-        prepare_ahead: bool,
-        expected_calls: int,
+        self, tmp_path: Path, mocker: MockerFixture, device: str, backend: str, prepare_ahead: bool, expected_calls: int
     ) -> None:
         """Deciding to decode or prepare ahead checks the source on disk once, and never for a native CPU model.
 

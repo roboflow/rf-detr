@@ -296,12 +296,7 @@ class TestBuildKorniaPipeline:
         ],
     )
     @patch.object(kornia_transforms.logger, "warning")
-    def test_dropped_or_collapsed_options_warn_with_the_option_name(
-        self,
-        warning: MagicMock,
-        config,
-        expected_message,
-    ):
+    def test_dropped_or_collapsed_options_warn_with_the_option_name(self, warning: MagicMock, config, expected_message):
         """Building a config that silently collapses a range or drops an option must warn, naming what changed."""
         kornia_transforms.build_kornia_pipeline(config, 560)
         assert warning.called
@@ -315,11 +310,7 @@ class TestBuildKorniaPipeline:
 
     @patch.object(kornia_transforms.logger, "debug")
     @patch.object(kornia_transforms.logger, "warning")
-    def test_blur_library_default_pair_logs_at_debug_not_warning(
-        self,
-        warning: MagicMock,
-        debug: MagicMock,
-    ):
+    def test_blur_library_default_pair_logs_at_debug_not_warning(self, warning: MagicMock, debug: MagicMock):
         """(3, 7) is Albumentations' own Blur default, an expected divergence, so it must stay off WARNING."""
         kornia_transforms.build_kornia_pipeline({"Blur": {"blur_limit": (3, 7)}}, 560)
 
@@ -602,12 +593,7 @@ class TestGaussNoiseStdRangeWarning:
         ],
     )
     @patch.object(kornia_transforms.logger, "warning")
-    def test_warns_only_for_non_degenerate_std_range(
-        self,
-        mock_warning: MagicMock,
-        config,
-        expected_calls,
-    ):
+    def test_warns_only_for_non_degenerate_std_range(self, mock_warning: MagicMock, config, expected_calls):
         """A non-degenerate std_range emits one divergence warning at build time; an equal-bound range stays silent."""
         kornia_transforms._make_gauss_noise(config)
 
@@ -628,12 +614,7 @@ class TestToGrayDroppedParamsWarning:
         ],
     )
     @patch.object(kornia_transforms.logger, "warning")
-    def test_warns_only_when_dropped_params_are_set(
-        self,
-        mock_warning: MagicMock,
-        config,
-        expected_calls,
-    ):
+    def test_warns_only_when_dropped_params_are_set(self, mock_warning: MagicMock, config, expected_calls):
         """_make_to_gray warns once per build exactly when method/num_output_channels diverge from Kornia's default."""
         kornia_transforms._make_to_gray(config)
 
@@ -827,11 +808,7 @@ class TestPerspectiveFactory:
         [pytest.param((0.05, 0.2), id="range"), 0.2],
     )
     @patch.object(kornia_transforms.logger, "warning")
-    def test_distribution_divergence_is_always_reported(
-        self,
-        warn: MagicMock,
-        scale,
-    ) -> None:
+    def test_distribution_divergence_is_always_reported(self, warn: MagicMock, scale) -> None:
         """The GPU path draws uniformly where the CPU path draws a half-normal, so every config diverges.
 
         This holds for a scalar too: albumentations reads ``0.2`` as ``sigma`` in ``(0, 0.2)`` and samples

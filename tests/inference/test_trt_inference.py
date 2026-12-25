@@ -1617,10 +1617,7 @@ class TestTRTInferenceCudaGraphConstruction:
         ],
     )
     def test_engine_whose_profile_lets_an_input_change_shape_is_refused(
-        self,
-        fake_tensorrt: _FakeTensorRTModule,
-        tmp_path: Path,
-        tensors: dict[str, tuple[str, tuple[int, ...]]],
+        self, fake_tensorrt: _FakeTensorRTModule, tmp_path: Path, tensors: dict[str, tuple[str, tuple[int, ...]]]
     ) -> None:
         """Every graph replays through one execution context, so an input that can change shape is refused, batch too.
 
@@ -1703,11 +1700,7 @@ class TestTRTInferenceCudaGraphConstruction:
         assert runtime._graph_stream is not None
 
     @patch.object(trt_inference, "cuda", None)
-    def test_cuda_graph_does_not_need_pycuda(
-        self,
-        fake_tensorrt: _FakeTensorRTModule,
-        tmp_path: Path,
-    ) -> None:
+    def test_cuda_graph_does_not_need_pycuda(self, fake_tensorrt: _FakeTensorRTModule, tmp_path: Path) -> None:
         """The graph runs on a torch stream, so the ``tensorrt-bench`` extra is not required for it."""
         runtime = TRTInference(self._engine_file(fake_tensorrt, tmp_path), cuda_graph=True)
 
@@ -1723,9 +1716,7 @@ class TestTRTInferenceCudaGraphConstruction:
 
     @patch.object(trt_inference, "cuda", None)
     def test_async_mode_without_a_graph_still_needs_pycuda(
-        self,
-        fake_tensorrt: _FakeTensorRTModule,
-        tmp_path: Path,
+        self, fake_tensorrt: _FakeTensorRTModule, tmp_path: Path
     ) -> None:
         """Only the graph option lifts the pycuda requirement; the default async path keeps it."""
         with pytest.raises(ImportError, match="pycuda"):
@@ -2099,11 +2090,7 @@ class TestBenchmarkMain:
     @patch.object(benchmark, "_load_tensorrt_session")
     @patch.object(benchmark, "get_image_list", side_effect=lambda *_, **__: [])
     def test_trt_benchmark_forwards_the_host_code_opt_in(
-        self,
-        _mock_get_image_list: MagicMock,
-        load_session: MagicMock,
-        _mock_infer_engine: MagicMock,
-        engine_path: str,
+        self, _mock_get_image_list: MagicMock, load_session: MagicMock, _mock_infer_engine: MagicMock, engine_path: str
     ) -> None:
         """A version-compatible engine can be benchmarked once the caller opts in, as with ``TRTInference`` itself.
 

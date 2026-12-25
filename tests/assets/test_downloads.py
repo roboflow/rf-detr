@@ -118,11 +118,7 @@ class TestDownloadPretrainWeights:
         mock_file_operations["download"].assert_not_called()
 
     @patch("rfdetr.assets.model_weights.logger.warning")
-    def test_file_exists_with_incorrect_md5_warns_and_skips(
-        self,
-        mock_warning: MagicMock,
-        mock_file_operations,
-    ):
+    def test_file_exists_with_incorrect_md5_warns_and_skips(self, mock_warning: MagicMock, mock_file_operations):
         """A file with a wrong MD5 is kept and a warning is logged when redownload=False.
 
         This protects fine-tuned checkpoints that share the same filename as a registry model (e.g. rf-detr-nano.pth)
@@ -164,10 +160,7 @@ class TestDownloadPretrainWeights:
     @pytest.mark.parametrize("filename", ["nonexistent-model.pth", "unknown-model.pth"])
     @patch("rfdetr.assets.model_weights.ModelWeights.from_filename", return_value=None)
     def test_unregistered_model_returns_early_without_download(
-        self,
-        _mock_from_filename: MagicMock,
-        mock_file_operations,
-        filename,
+        self, _mock_from_filename: MagicMock, mock_file_operations, filename
     ):
         """A model absent from every registry returns early without raising or attempting a download."""
         download_pretrain_weights(filename)
@@ -238,11 +231,7 @@ class TestDownloadErrorHandling:
     """Test error handling in download mechanism."""
 
     @patch("rfdetr.assets.model_weights.logger")
-    def test_logs_info_messages(
-        self,
-        mock_logger: MagicMock,
-        mock_file_operations,
-    ):
+    def test_logs_info_messages(self, mock_logger: MagicMock, mock_file_operations):
         """Downloading a model logs an info message that names the file."""
         download_pretrain_weights("rf-detr-base.pth")
 

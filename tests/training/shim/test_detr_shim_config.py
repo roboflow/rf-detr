@@ -295,10 +295,7 @@ class TestSaveTrainingConfig:
 
     @patch("rfdetr.detr._core._is_launcher_main_process", return_value=False)
     def test_pre_fit_write_skipped_off_rank_zero(
-        self,
-        _mock_is_launcher_main_process: MagicMock,
-        tmp_path: Path,
-        patch_lit: tuple[Any, ...],
+        self, _mock_is_launcher_main_process: MagicMock, tmp_path: Path, patch_lit: tuple[Any, ...]
     ) -> None:
         """Distributed workers must not race on the file before fit() initializes torch.distributed."""
         pre_fit, _ = self._run_train_capturing_pre_fit(tmp_path, patch_lit)
@@ -306,10 +303,7 @@ class TestSaveTrainingConfig:
 
     @patch("rfdetr.detr._core._is_launcher_main_process", return_value=False)
     def test_post_fit_write_keeps_its_own_rank_guard(
-        self,
-        _mock_is_launcher_main_process: MagicMock,
-        tmp_path: Path,
-        patch_lit: tuple[Any, ...],
+        self, _mock_is_launcher_main_process: MagicMock, tmp_path: Path, patch_lit: tuple[Any, ...]
     ) -> None:
         """The post-fit write guards on is_main_process() instead, so the launcher guard does not suppress it."""
         _, final = self._run_train_capturing_pre_fit(tmp_path, patch_lit)
@@ -317,10 +311,7 @@ class TestSaveTrainingConfig:
 
     @patch.object(detr_logger, "propagate", True)
     def test_write_failure_does_not_abort_training(
-        self,
-        tmp_path: Path,
-        patch_lit: tuple[Any, ...],
-        caplog: pytest.LogCaptureFixture,
+        self, tmp_path: Path, patch_lit: tuple[Any, ...], caplog: pytest.LogCaptureFixture
     ) -> None:
         """An output_dir that cannot be created warns from both writes and still lets training run."""
         blocked = tmp_path / "blocked"
@@ -338,11 +329,7 @@ class TestSaveTrainingConfig:
     )
     @patch.object(detr_logger, "propagate", True)
     def test_pre_fit_failure_does_not_abort_training(
-        self,
-        tmp_path: Path,
-        patch_lit: tuple[Any, ...],
-        caplog: pytest.LogCaptureFixture,
-        class_names: object,
+        self, tmp_path: Path, patch_lit: tuple[Any, ...], caplog: pytest.LogCaptureFixture, class_names: object
     ) -> None:
         """A value json refuses to serialize, or one that fails while the payload is assembled, only warns.
 
@@ -357,10 +344,7 @@ class TestSaveTrainingConfig:
 
     @patch.object(detr_logger, "propagate", True)
     def test_post_fit_serialization_failure_does_not_abort_training(
-        self,
-        tmp_path: Path,
-        patch_lit: tuple[Any, ...],
-        caplog: pytest.LogCaptureFixture,
+        self, tmp_path: Path, patch_lit: tuple[Any, ...], caplog: pytest.LogCaptureFixture
     ) -> None:
         """The post-fit write tolerates it too: before this it only caught OSError, and a completed run died here."""
         with caplog.at_level("WARNING", logger="rf-detr"):

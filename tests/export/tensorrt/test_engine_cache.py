@@ -807,9 +807,7 @@ class TestPortableEngines:
     )
     @patch.object(tensorrt_export, "_IS_TENSORRT_AVAILABLE", False)
     def test_a_host_without_tensorrt_is_named_before_the_portability_check(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        run: Callable[[TensorRTExporter], object],
+        self, monkeypatch: pytest.MonkeyPatch, run: Callable[[TensorRTExporter], object]
     ) -> None:
         """The packages are checked before the configuration, whose lean probe would import the missing TensorRT."""
         monkeypatch.setitem(sys.modules, "tensorrt", None)

@@ -740,9 +740,7 @@ class TestPredictPerClassThreshold:
 
     @patch.object(pipelines, "iter_source_batches", autospec=True)
     def test_bad_threshold_with_stream_never_opens_the_source(
-        self,
-        source_batches: MagicMock,
-        three_class_model: _DummyRFDETR,
+        self, source_batches: MagicMock, three_class_model: _DummyRFDETR
     ) -> None:
         """A NaN threshold with ``stream=True`` is refused before the source reader is created or a frame decoded."""
         with pytest.raises(ValueError, match="NaN"):

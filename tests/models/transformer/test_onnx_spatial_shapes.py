@@ -247,8 +247,7 @@ def exported_static_onnx(
 
 @pytest.fixture(scope="session")
 def exported_dynamic_onnx_bytes(
-    transformer_wrapper_2lvl: _TransformerExportWrapper,
-    example_inputs_2lvl: tuple[torch.Tensor, ...],
+    transformer_wrapper_2lvl: _TransformerExportWrapper, example_inputs_2lvl: tuple[torch.Tensor, ...]
 ) -> bytes:
     """Export the 2-level Transformer with dynamic batch axis and return ONNX bytes.
 
@@ -348,10 +347,7 @@ def test_export_is_shape_derived(onnx_fixture: str, request: pytest.FixtureReque
 
 @_requires_onnx_and_onnxruntime
 @pytest.mark.parametrize("batch_size", [pytest.param(1, id="batch1"), pytest.param(2, id="batch2")])
-def test_dynamic_batch_inference(
-    exported_dynamic_onnx_bytes: bytes,
-    batch_size: int,
-) -> None:
+def test_dynamic_batch_inference(exported_dynamic_onnx_bytes: bytes, batch_size: int) -> None:
     """Dynamic-batch Transformer ONNX must run onnxruntime inference at batch != trace batch.
 
     Regression guard: a baked batch constant in ``spatial_shapes`` or any upstream tensor

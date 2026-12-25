@@ -79,11 +79,7 @@ class TestPadTargetsToKorniaGuard:
         assert "does not support pad_targets_to" in str(exc_info.value)
 
     @patch("rfdetr.training.module_data.build_dataset", side_effect=lambda *a, **k: _fake_dataset(10))
-    def test_pad_targets_to_with_cpu_augmentation_no_raise(
-        self,
-        _mock_build_dataset: MagicMock,
-        tmp_path,
-    ):
+    def test_pad_targets_to_with_cpu_augmentation_no_raise(self, _mock_build_dataset: MagicMock, tmp_path):
         """Setup('fit') should not raise when pad_targets_to is combined with CPU augmentation."""
         dm = self._build_dm(tmp_path, pad_targets_to=12, augmentation_backend="cpu")
 
@@ -196,11 +192,7 @@ class TestBackendResolution:
         return RFDETRDataModule(mc, tc)
 
     @patch("rfdetr.training.module_data._has_cuda_device", return_value=False)
-    def test_auto_no_cuda_falls_back_to_cpu(
-        self,
-        _mock_has_cuda_device: MagicMock,
-        tmp_path,
-    ):
+    def test_auto_no_cuda_falls_back_to_cpu(self, _mock_has_cuda_device: MagicMock, tmp_path):
         """Auto + no CUDA: _kornia_pipeline stays None, no error."""
         dm = _setup_fit_with_fake_datasets(self._build_dm_with_backend(tmp_path, "auto"))
         assert getattr(dm, "_kornia_pipeline", None) is None, (
@@ -209,11 +201,7 @@ class TestBackendResolution:
 
     @patch.object(AugmentationBackend, "_is_available", lambda self: self is not AugmentationBackend.KORNIA)
     @patch("rfdetr.training.module_data._has_cuda_device", return_value=True)
-    def test_auto_no_kornia_falls_back_to_cpu(
-        self,
-        _mock_has_cuda_device: MagicMock,
-        tmp_path,
-    ):
+    def test_auto_no_kornia_falls_back_to_cpu(self, _mock_has_cuda_device: MagicMock, tmp_path):
         """Auto + CUDA available but kornia not installed: fallback to CPU."""
         dm = _setup_fit_with_fake_datasets(self._build_dm_with_backend(tmp_path, "auto"))
 
@@ -287,12 +275,7 @@ class TestBackendResolution:
         assert captured.get("with_masks") is True, "GPU path must transport the padding mask for detection batches"
 
     @patch("rfdetr.training.module_data._has_cuda_device", return_value=False)
-    def test_auto_no_cuda_does_not_strip_cpu_normalize(
-        self,
-        _mock_has_cuda_device: MagicMock,
-        mocker,
-        tmp_path,
-    ):
+    def test_auto_no_cuda_does_not_strip_cpu_normalize(self, _mock_has_cuda_device: MagicMock, mocker, tmp_path):
         """Auto + no CUDA: the backend resolves to cpu before dataset build so CPU Normalize is retained."""
         dm = self._build_dm_with_backend(tmp_path, "auto")
         resolved_backends = {}
@@ -927,22 +910,13 @@ class TestKorniaSetupDoneSentinel:
         assert dm._kornia_setup_done is False
 
     @patch("rfdetr.training.module_data._has_cuda_device", return_value=False)
-    def test_sentinel_set_after_fit(
-        self,
-        _mock_has_cuda_device: MagicMock,
-        tmp_path,
-    ):
+    def test_sentinel_set_after_fit(self, _mock_has_cuda_device: MagicMock, tmp_path):
         """_kornia_setup_done becomes True after the first setup('fit') (no CUDA falls back to CPU)."""
         dm = _setup_fit_with_fake_datasets(self._build_dm(tmp_path))
         assert dm._kornia_setup_done is True
 
     @patch("rfdetr.training.module_data._has_cuda_device", return_value=False)
-    def test_setup_kornia_pipeline_not_called_twice(
-        self,
-        _mock_has_cuda_device: MagicMock,
-        mocker,
-        tmp_path,
-    ):
+    def test_setup_kornia_pipeline_not_called_twice(self, _mock_has_cuda_device: MagicMock, mocker, tmp_path):
         """Calling setup('fit') twice only calls _setup_kornia_pipeline once."""
         dm = self._build_dm(tmp_path)
         setup_pipeline = mocker.patch.object(dm, "_setup_kornia_pipeline", wraps=dm._setup_kornia_pipeline)

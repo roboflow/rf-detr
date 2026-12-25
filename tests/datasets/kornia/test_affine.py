@@ -775,13 +775,7 @@ class TestResolutionPreservingGeometry:
         ],
     )
     @patch.object(kornia_transforms.logger, "warning")
-    def test_unmappable_options_are_reported_not_silently_dropped(
-        self,
-        warn: MagicMock,
-        name,
-        key,
-        value,
-    ) -> None:
+    def test_unmappable_options_are_reported_not_silently_dropped(self, warn: MagicMock, name, key, value) -> None:
         """Options Kornia's random warp cannot take (RandomPerspective: only distortion_scale and p) must warn."""
         build_kornia_pipeline({name: {key: value}}, 560)
 

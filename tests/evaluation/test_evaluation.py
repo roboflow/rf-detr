@@ -91,11 +91,7 @@ class TestComputeMaskIou:
     @pytest.mark.parametrize("n", [0, 1, 3, 4, 5, 8, 9])
     @pytest.mark.parametrize("m", [0, 1, 3, 4, 5, 8, 9])
     @patch("rfdetr.evaluation.matching._MASK_IOU_CHUNK", 4)
-    def test_chunked_output_matches_reference(
-        self,
-        n: int,
-        m: int,
-    ) -> None:
+    def test_chunked_output_matches_reference(self, n: int, m: int) -> None:
         """Chunking predictions AND ground truths must not change a single IoU value, including at chunk boundaries.
 
         Forces chunk size 4 on both axes so the sampled ``n``/``m`` values independently cross zero chunks (0), a
@@ -371,10 +367,7 @@ def _reference_overlap(pred_boxes: torch.Tensor, gt_boxes: torch.Tensor, gt_crow
 
 
 def _reference_greedy_match(
-    order: list[int],
-    iou_matrix: torch.Tensor,
-    gt_crowd: torch.Tensor,
-    iou_threshold: float,
+    order: list[int], iou_matrix: torch.Tensor, gt_crowd: torch.Tensor, iou_threshold: float
 ) -> tuple[np.ndarray, np.ndarray, int]:
     """Naive, independently-written greedy matcher used as a ground-truth oracle.
 
@@ -633,10 +626,7 @@ class TestBuildMatchingData:
 
     @staticmethod
     def _make_target(
-        boxes: list,
-        labels: list,
-        iscrowd: list | None = None,
-        masks: torch.Tensor | None = None,
+        boxes: list, labels: list, iscrowd: list | None = None, masks: torch.Tensor | None = None
     ) -> dict[str, torch.Tensor]:
         d: dict[str, torch.Tensor] = {
             "boxes": torch.tensor(boxes, dtype=torch.float32).reshape(-1, 4),
@@ -1010,12 +1000,7 @@ class TestBuildMatchingData:
         ],
     )
     def test_does_not_sync_a_tensor_per_class(
-        self,
-        num_classes: int,
-        with_preds: bool,
-        with_gts: bool,
-        expected_matches: list[int],
-        expected_total_gt: int,
+        self, num_classes: int, with_preds: bool, with_gts: bool, expected_matches: list[int], expected_total_gt: int
     ) -> None:
         """Regression test: the per-class loop must not force a scalar device-to-host read per class per image — that
         turns an O(1) per-image cost into O(num_classes), which dominates wall time on datasets with hundreds of classes
@@ -1082,11 +1067,7 @@ class TestBuildMatchingData:
 
 
 def _random_bbox_batch(
-    rng: np.random.Generator,
-    num_shared_preds: int,
-    num_shared_gts: int,
-    num_shared_classes: int,
-    canvas: int,
+    rng: np.random.Generator, num_shared_preds: int, num_shared_gts: int, num_shared_classes: int, canvas: int
 ) -> tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]]:
     """Build one random single-image bbox pred/target pair for the differential oracle.
 
@@ -1151,9 +1132,7 @@ def _random_bbox_batch(
 
 
 def _reference_bbox_matching(
-    pred: dict[str, torch.Tensor],
-    target: dict[str, torch.Tensor],
-    iou_threshold: float,
+    pred: dict[str, torch.Tensor], target: dict[str, torch.Tensor], iou_threshold: float
 ) -> dict[int, tuple[np.ndarray, np.ndarray, int]]:
     """Independently compute build_matching_data's bbox-path output, per class, as an oracle.
 
@@ -1220,8 +1199,7 @@ def _reference_bbox_matching(
 
 
 def _assert_matching_equals_reference(
-    result: dict[int, dict[str, np.ndarray | int]],
-    reference: dict[int, tuple[np.ndarray, np.ndarray, int]],
+    result: dict[int, dict[str, np.ndarray | int]], reference: dict[int, tuple[np.ndarray, np.ndarray, int]]
 ) -> None:
     """Assert build_matching_data's per-class output equals a (matches, ignore, total_gt) reference.
 
@@ -1304,12 +1282,7 @@ class TestBuildMatchingDataBboxDifferential:
 # ---------------------------------------------------------------------------
 
 
-def _make_matching_entry(
-    scores: list,
-    matches: list,
-    ignore: list,
-    total_gt: int,
-) -> dict:
+def _make_matching_entry(scores: list, matches: list, ignore: list, total_gt: int) -> dict:
     """Return a compact matching dict as produced by ``build_matching_data()``.
 
     Examples:

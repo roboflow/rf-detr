@@ -266,11 +266,7 @@ class TestUnreadableSummary:
     """Each unreadable header logs its own error; the builder then logs one line that totals them."""
 
     @patch.object(yolo, "logger")
-    def test_warning_counts_unreadable_samples_not_last_run(
-        self,
-        log: MagicMock,
-        tmp_path: Path,
-    ) -> None:
+    def test_warning_counts_unreadable_samples_not_last_run(self, log: MagicMock, tmp_path: Path) -> None:
         """The summary warning counts all unreadable samples, not just the last run."""
         _build(tmp_path, 4, corrupt={0, 2})
 
@@ -278,11 +274,7 @@ class TestUnreadableSummary:
         assert "2 of 4 samples" in _message(summary)
 
     @patch.object(yolo, "logger")
-    def test_warning_says_samples_stay_substituted_for_run(
-        self,
-        log: MagicMock,
-        tmp_path: Path,
-    ) -> None:
+    def test_warning_says_samples_stay_substituted_for_run(self, log: MagicMock, tmp_path: Path) -> None:
         """The summary warning says the unreadable samples stay substituted for the rest of the run."""
         _build(tmp_path, 3, corrupt={1})
 
@@ -290,33 +282,21 @@ class TestUnreadableSummary:
         assert "stay substituted for the rest of the run" in _message(summary)
 
     @patch.object(yolo, "logger")
-    def test_keeps_one_error_per_unreadable_header_and_logs_summary_last(
-        self,
-        log: MagicMock,
-        tmp_path: Path,
-    ) -> None:
+    def test_keeps_one_error_per_unreadable_header_and_logs_summary_last(self, log: MagicMock, tmp_path: Path) -> None:
         """Each unreadable header logs an error, and the summary warning comes last."""
         _build(tmp_path, 4, corrupt={0, 2})
 
         assert [name for name, _, _ in log.method_calls] == ["error", "error", "warning"]
 
     @patch.object(yolo, "logger")
-    def test_logs_nothing_when_every_header_is_readable(
-        self,
-        log: MagicMock,
-        tmp_path: Path,
-    ) -> None:
+    def test_logs_nothing_when_every_header_is_readable(self, log: MagicMock, tmp_path: Path) -> None:
         """A dataset with only readable headers logs nothing."""
         _build(tmp_path, 3)
 
         assert log.method_calls == []
 
     @patch.object(yolo, "logger")
-    def test_logs_no_summary_when_build_raises(
-        self,
-        log: MagicMock,
-        tmp_path: Path,
-    ) -> None:
+    def test_logs_no_summary_when_build_raises(self, log: MagicMock, tmp_path: Path) -> None:
         """A build that fails logs no summary warning."""
         with pytest.raises(RuntimeError):
             _build(tmp_path, 3, corrupt={0, 1, 2})
@@ -491,11 +471,7 @@ class TestRetryPauseBudget:
         ]
 
     @patch.object(yolo, "logger")
-    def test_logs_one_warning_when_budget_is_spent(
-        self,
-        log: MagicMock,
-        tmp_path: Path,
-    ) -> None:
+    def test_logs_one_warning_when_budget_is_spent(self, log: MagicMock, tmp_path: Path) -> None:
         """One warning is logged when the retry budget runs out."""
         _build(tmp_path, self.num_images, corrupt=self.scattered)
 
@@ -503,11 +479,7 @@ class TestRetryPauseBudget:
         assert len(spent) == 1
 
     @patch.object(yolo, "logger")
-    def test_logs_no_budget_warning_for_few_unreadable_headers(
-        self,
-        log: MagicMock,
-        tmp_path: Path,
-    ) -> None:
+    def test_logs_no_budget_warning_for_few_unreadable_headers(self, log: MagicMock, tmp_path: Path) -> None:
         """No budget warning is logged when only a few headers are unreadable."""
         _build(tmp_path, 10, corrupt={1, 5})
 

@@ -73,9 +73,7 @@ class _FP16TransformSubclass(_FP16Transform):
 
 
 def _coreml_parity_diffs(
-    mlpackage_path: Path,
-    pytorch_model: torch.nn.Module,
-    example_input: torch.Tensor,
+    mlpackage_path: Path, pytorch_model: torch.nn.Module, example_input: torch.Tensor
 ) -> list[float]:
     """Run *example_input* through eager export-mode PyTorch and CoreML; return per-output max-abs-diff.
 
@@ -117,11 +115,7 @@ def _coreml_parity_diffs(
 
 
 def _validate_coreml_vs_pytorch(
-    mlpackage_path: Path,
-    pytorch_model: torch.nn.Module,
-    example_input: torch.Tensor,
-    *,
-    output_labels: tuple[str, ...],
+    mlpackage_path: Path, pytorch_model: torch.nn.Module, example_input: torch.Tensor, *, output_labels: tuple[str, ...]
 ) -> None:
     """Compare every CoreML output to eager export-mode PyTorch and assert parity within tolerance.
 
@@ -599,22 +593,14 @@ class TestSaveMlmodelMetadata:
         assert "rfdetr_notes" not in self._save(tmp_path).saved_metadata
 
     @mock.patch("rfdetr.export._coreml.exporter.get_version", return_value="9.9.9")
-    def test_rfdetr_version_is_stored(
-        self,
-        _mock_get_version: MagicMock,
-        tmp_path: Path,
-    ) -> None:
+    def test_rfdetr_version_is_stored(self, _mock_get_version: MagicMock, tmp_path: Path) -> None:
         """The installed RF-DETR version is stored under ``rfdetr_version``."""
         model = self._save(tmp_path)
 
         assert model.saved_metadata["rfdetr_version"] == "9.9.9"
 
     @mock.patch("rfdetr.export._coreml.exporter.get_version", return_value=None)
-    def test_unknown_version_writes_no_version_key(
-        self,
-        _mock_get_version: MagicMock,
-        tmp_path: Path,
-    ) -> None:
+    def test_unknown_version_writes_no_version_key(self, _mock_get_version: MagicMock, tmp_path: Path) -> None:
         """A source checkout without package metadata has no version to record."""
         model = self._save(tmp_path)
 
@@ -1065,9 +1051,7 @@ _MULTICLASS_KEYPOINT_SCHEMA = [9, 8]
 
 
 @pytest.fixture(scope="module")
-def coreml_multiclass_keypoint_export(
-    tmp_path_factory: pytest.TempPathFactory,
-) -> tuple[Any, torch.Tensor, Path]:
+def coreml_multiclass_keypoint_export(tmp_path_factory: pytest.TempPathFactory) -> tuple[Any, torch.Tensor, Path]:
     """Export a KeypointPreview with two keypoint classes, whose keypoint self-attention mask blocks pairs.
 
     The keypoint output heads start at zero, which makes the keypoints of an untrained model independent of the

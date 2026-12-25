@@ -331,9 +331,7 @@ class TestBuildTrainerDDPStrategy:
 
     @patch("rfdetr.training.trainer._InteractiveSpawnLauncher", None)
     def test_ddp_notebook_raises_clear_error_when_private_launcher_is_missing(
-        self,
-        captured_trainer_kwargs: dict[str, Any],
-        tmp_path,
+        self, captured_trainer_kwargs: dict[str, Any], tmp_path
     ):
         """Missing private PTL launcher should raise a targeted compatibility error."""
         build_trainer(_tc(tmp_path, use_ema=False, strategy="ddp_notebook"), _mc(amp=True))
@@ -569,11 +567,7 @@ class TestMultiDeviceXLAStrategy:
 
     @patch("pytorch_lightning.accelerators.XLAAccelerator.is_available", return_value=True)
     def test_accelerator_auto_resolves_to_xla_strategy_when_xla_is_available(
-        self,
-        _mock_xla: MagicMock,
-        captured_trainer_kwargs: dict[str, Any],
-        mock_xla_precision: MagicMock,
-        tmp_path,
+        self, _mock_xla: MagicMock, captured_trainer_kwargs: dict[str, Any], mock_xla_precision: MagicMock, tmp_path
     ) -> None:
         """``accelerator="auto"`` -- TrainConfig's own default -- must be covered too, not just an explicit string.
 

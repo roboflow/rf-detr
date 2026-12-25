@@ -1143,10 +1143,7 @@ class TestExporterMetadataPublication:
         assert "metadata=<path to that file>" in warning_record.getMessage()
 
     def test_artifact_selection_failure_logs_traceback_and_metadata(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: Path,
-        caplog: pytest.LogCaptureFixture,
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         """A failing ``_metadata_artifacts`` override warns with its traceback and still returns the artifact.
 

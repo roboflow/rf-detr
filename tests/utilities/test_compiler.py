@@ -151,9 +151,7 @@ class TestScriptOrEager:
     )
     @patch.object(sys, "version_info", (3, 13, 0))
     def test_returns_eager_function_when_scripting_raises(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        error: Exception,
+        self, monkeypatch: pytest.MonkeyPatch, error: Exception
     ) -> None:
         """Any exception raised while scripting falls back to the eager function instead of propagating.
 

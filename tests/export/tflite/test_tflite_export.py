@@ -155,9 +155,7 @@ def _remove_fake_onnx2tf(saved: dict[str, object] | None = None) -> None:
 
 
 def _run_convert_onnx(
-    onnx_path: str | os.PathLike[str],
-    output_dir: str | os.PathLike[str],
-    **config_kwargs: Any,
+    onnx_path: str | os.PathLike[str], output_dir: str | os.PathLike[str], **config_kwargs: Any
 ) -> Path:
     """Convert *onnx_path* to TFLite through a freshly built ``TFLiteExporter``.
 
@@ -345,11 +343,7 @@ class TestExportTfliteConverter:
         assert "ONNX model not found" in str(exc_info.value)
 
     def test_default_quantization_calls_convert(
-        self,
-        onnx_model: Path,
-        tflite_output: Path,
-        fake_onnx2tf: Any,
-        mock_prepare_calib: Any,
+        self, onnx_model: Path, tflite_output: Path, fake_onnx2tf: Any, mock_prepare_calib: Any
     ) -> None:
         """Default quantization calls onnx2tf once with the ONNX input, output folder and signature defs."""
         _, convert_mock = fake_onnx2tf
@@ -365,11 +359,7 @@ class TestExportTfliteConverter:
         assert result == tflite_output / "model_fp32.tflite"
 
     def test_custom_input_not_passed_to_convert(
-        self,
-        onnx_model: Path,
-        tflite_output: Path,
-        fake_onnx2tf: Any,
-        mock_prepare_calib: Any,
+        self, onnx_model: Path, tflite_output: Path, fake_onnx2tf: Any, mock_prepare_calib: Any
     ) -> None:
         """custom_input_op_name_np_data_path must NOT be passed to convert().
 
@@ -382,11 +372,7 @@ class TestExportTfliteConverter:
         assert "custom_input_op_name_np_data_path" not in kwargs
 
     def test_output_signaturedefs_always_enabled(
-        self,
-        onnx_model: Path,
-        tflite_output: Path,
-        fake_onnx2tf: Any,
-        mock_prepare_calib: Any,
+        self, onnx_model: Path, tflite_output: Path, fake_onnx2tf: Any, mock_prepare_calib: Any
     ) -> None:
         """output_signaturedefs must always be True.
 
@@ -400,11 +386,7 @@ class TestExportTfliteConverter:
         assert kwargs["output_signaturedefs"] is True
 
     def test_tflite_backend_forced_to_tf_converter(
-        self,
-        onnx_model: Path,
-        tflite_output: Path,
-        fake_onnx2tf: Any,
-        mock_prepare_calib: Any,
+        self, onnx_model: Path, tflite_output: Path, fake_onnx2tf: Any, mock_prepare_calib: Any
     ) -> None:
         """tflite_backend must always be 'tf_converter' to avoid the TFLite TopK_V2 kernel check.
 
@@ -417,11 +399,7 @@ class TestExportTfliteConverter:
         assert convert_mock.call_args.kwargs["tflite_backend"] == "tf_converter"
 
     def test_replace_to_pseudo_operators_contains_erf_and_gelu(
-        self,
-        onnx_model: Path,
-        tflite_output: Path,
-        fake_onnx2tf: Any,
-        mock_prepare_calib: Any,
+        self, onnx_model: Path, tflite_output: Path, fake_onnx2tf: Any, mock_prepare_calib: Any
     ) -> None:
         """replace_to_pseudo_operators must include Erf and GeLU.
 
@@ -437,12 +415,7 @@ class TestExportTfliteConverter:
 
     @pytest.mark.parametrize("quantization", ["fp32", "fp16"])
     def test_float_quantization_has_no_int8_flag(
-        self,
-        onnx_model: Path,
-        tflite_output: Path,
-        fake_onnx2tf: Any,
-        mock_prepare_calib: Any,
-        quantization: str,
+        self, onnx_model: Path, tflite_output: Path, fake_onnx2tf: Any, mock_prepare_calib: Any, quantization: str
     ) -> None:
         """Float quantization modes never enable onnx2tf's integer-quantization output."""
         _, convert_mock = fake_onnx2tf
@@ -510,11 +483,7 @@ class TestExportTfliteConverter:
         assert convert_mock.call_args.kwargs["verbosity"] == expected_verbosity
 
     def test_convert_failure_raises_runtime_error(
-        self,
-        onnx_model: Path,
-        tmp_path: Path,
-        fake_onnx2tf: Any,
-        mock_prepare_calib: Any,
+        self, onnx_model: Path, tmp_path: Path, fake_onnx2tf: Any, mock_prepare_calib: Any
     ) -> None:
         """An onnx2tf failure is re-raised as RuntimeError naming the failed conversion."""
         _, convert_mock = fake_onnx2tf
@@ -524,11 +493,7 @@ class TestExportTfliteConverter:
         assert "onnx2tf conversion failed" in str(exc_info.value)
 
     def test_fallback_when_primary_tflite_missing(
-        self,
-        onnx_model: Path,
-        tmp_path: Path,
-        fake_onnx2tf: Any,
-        mock_prepare_calib: Any,
+        self, onnx_model: Path, tmp_path: Path, fake_onnx2tf: Any, mock_prepare_calib: Any
     ) -> None:
         """Fallback returns a stem-scoped file when the primary *_fp32.tflite is absent."""
         out = tmp_path / "out"
@@ -541,11 +506,7 @@ class TestExportTfliteConverter:
         assert result.name == "model_fp16.tflite"
 
     def test_fallback_does_not_return_unrelated_tflite(
-        self,
-        onnx_model: Path,
-        tmp_path: Path,
-        fake_onnx2tf: Any,
-        mock_prepare_calib: Any,
+        self, onnx_model: Path, tmp_path: Path, fake_onnx2tf: Any, mock_prepare_calib: Any
     ) -> None:
         """Stale artifacts from a different export are never returned as fallback."""
         out = tmp_path / "out"
@@ -557,11 +518,7 @@ class TestExportTfliteConverter:
         assert "no .tflite file matching" in str(exc_info.value)
 
     def test_no_tflite_output_raises_runtime_error(
-        self,
-        onnx_model: Path,
-        tmp_path: Path,
-        fake_onnx2tf: Any,
-        mock_prepare_calib: Any,
+        self, onnx_model: Path, tmp_path: Path, fake_onnx2tf: Any, mock_prepare_calib: Any
     ) -> None:
         """Empty output directory raises RuntimeError after conversion."""
         out = tmp_path / "empty_out"
@@ -571,11 +528,7 @@ class TestExportTfliteConverter:
         assert "no .tflite file matching" in str(exc_info.value)
 
     def test_returns_path_object(
-        self,
-        onnx_model: Path,
-        tflite_output: Path,
-        fake_onnx2tf: Any,
-        mock_prepare_calib: Any,
+        self, onnx_model: Path, tflite_output: Path, fake_onnx2tf: Any, mock_prepare_calib: Any
     ) -> None:
         """The converted artifact is returned as a ``Path``."""
         result = _run_convert_onnx(onnx_model, tflite_output)
@@ -603,11 +556,7 @@ class TestExportTfliteConverter:
         assert _VALID_QUANTIZATIONS == {None, "fp32", "fp16", "int8"}
 
     def test_output_name_end_to_end_filename_includes_gs_patched(
-        self,
-        tmp_path: Path,
-        fake_onnx2tf: Any,
-        mock_prepare_calib: Any,
-        monkeypatch: pytest.MonkeyPatch,
+        self, tmp_path: Path, fake_onnx2tf: Any, mock_prepare_calib: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A real RF-DETR export always contains GridSample nodes (module docstring), so
         ``_replace_gridsample_for_tflite`` always renames the ONNX stem with a ``_gs_patched`` infix before ``onnx2tf``
@@ -1243,14 +1192,7 @@ _requires_onnx_graphsurgeon = pytest.mark.skipif(
 
 
 def _build_gridsample_onnx(
-    path: Path,
-    *,
-    n: int = 1,
-    c: int = 4,
-    h: int = 8,
-    w: int = 8,
-    h_out: int = 4,
-    w_out: int = 4,
+    path: Path, *, n: int = 1, c: int = 4, h: int = 8, w: int = 8, h_out: int = 4, w_out: int = 4
 ) -> None:
     """Write a minimal ONNX model with one GridSample node to *path*.
 
@@ -1695,11 +1637,7 @@ class TestPreloadTensorflowBeforeOnnx:
     # The warning is logged once per process, so every case starts from an unwarned module.
     @mock.patch("rfdetr.export._backend._ONNX_ORDER_WARNED", False)
     def test_warning_tracks_import_order(
-        self,
-        preloaded: tuple[str, ...],
-        expect_warning: bool,
-        monkeypatch: pytest.MonkeyPatch,
-        caplog: Any,
+        self, preloaded: tuple[str, ...], expect_warning: bool, monkeypatch: pytest.MonkeyPatch, caplog: Any
     ) -> None:
         """Warn only when ``onnx`` entered ``sys.modules`` ahead of ``tensorflow``.
 
@@ -1732,12 +1670,7 @@ class TestExportTflitePreloadOrder:
     """
 
     def test_preload_runs_before_onnx2tf_check(
-        self,
-        onnx_model: Path,
-        tflite_output: Path,
-        fake_onnx2tf: Any,
-        mock_prepare_calib: Any,
-        mocker,
+        self, onnx_model: Path, tflite_output: Path, fake_onnx2tf: Any, mock_prepare_calib: Any, mocker
     ) -> None:
         """The preload is the first thing ``convert_onnx`` does, ahead of the onnx2tf availability check."""
         calls: list[str] = []
@@ -1985,10 +1918,7 @@ class TestInterpreterScriptsOnPath:
         ],
     )
     def test_restores_path_on_exception(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        original_path: str | None,
-        expected_path: str | None,
+        self, monkeypatch: pytest.MonkeyPatch, original_path: str | None, expected_path: str | None
     ) -> None:
         """PATH value and presence are restored even when the wrapped conversion raises."""
         if original_path is None:

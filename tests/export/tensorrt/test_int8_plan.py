@@ -350,11 +350,7 @@ class TestInt8Host:
 
     @pytest.mark.parametrize("version", ["8.6.1", "9.3.0.post12.dev1", "unknown"])
     @patch.object(tensorrt_export, "_IS_ONNXRUNTIME_AVAILABLE", True)
-    def test_old_tensorrt_is_refused(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        version: str,
-    ) -> None:
+    def test_old_tensorrt_is_refused(self, monkeypatch: pytest.MonkeyPatch, version: str) -> None:
         """An INT8 build on TensorRT older than 10, or of unknown version, raises ImportError."""
         monkeypatch.setitem(sys.modules, "tensorrt", types.SimpleNamespace(__version__=version))
         with pytest.raises(ImportError) as exc_info:
@@ -364,11 +360,7 @@ class TestInt8Host:
     @pytest.mark.parametrize("version", ["10.0.1.6", "11.3.0.99", "11.4.0.106"])
     @patch.object(tensorrt_export, "_IS_FP16_CASTER_AVAILABLE", True)
     @patch.object(tensorrt_export, "_IS_ONNXRUNTIME_AVAILABLE", True)
-    def test_supported_tensorrt_is_accepted(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        version: str,
-    ) -> None:
+    def test_supported_tensorrt_is_accepted(self, monkeypatch: pytest.MonkeyPatch, version: str) -> None:
         """TensorRT 10 and newer pass the INT8 host check."""
         monkeypatch.setitem(sys.modules, "tensorrt", types.SimpleNamespace(__version__=version))
         TensorRTExporter._require_int8_host()
@@ -1707,11 +1699,7 @@ class TestSegmentationAndKeypointInt8Plan:
     @_requires_onnxconverter_common
     @pytest.mark.parametrize("kind", ["segmentation", "keypoint"])
     def test_int8_source_graph_builds_from_the_real_export(
-        self,
-        kind: str,
-        exports: dict[str, Path],
-        plans: dict[str, quantize.Int8Plan],
-        quantized_graphs: dict[str, Any],
+        self, kind: str, exports: dict[str, Path], plans: dict[str, quantize.Int8Plan], quantized_graphs: dict[str, Any]
     ) -> None:
         """The INT8 source graph of a real export is valid opset 19 with the original outputs."""
         model, quantized = onnx.load(str(exports[kind])), quantized_graphs[kind]

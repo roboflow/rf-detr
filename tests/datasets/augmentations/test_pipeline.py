@@ -1249,10 +1249,7 @@ class TestNormalize:
         ],
     )
     def test_call_normalizes_boxes(
-        self,
-        boxes: torch.Tensor,
-        image_hw: tuple[int, int],
-        expected_cxcywh_norm: torch.Tensor,
+        self, boxes: torch.Tensor, image_hw: tuple[int, int], expected_cxcywh_norm: torch.Tensor
     ) -> None:
         """Normalize.__call__ converts boxes from xyxy pixel coords to normalized cxcywh."""
         height, width = image_hw

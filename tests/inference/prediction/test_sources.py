@@ -232,11 +232,7 @@ class TestPredictSources:
         [pytest.param(None, [3], id="default-one-pass"), pytest.param(2, [2, 1], id="explicit-bound")],
     )
     def test_bchw_tensor_batch_sizes(
-        self,
-        recorded_model: tuple[_DummyRFDETR, list[int]],
-        stream: bool,
-        batch: int | None,
-        expected_sizes: list[int],
+        self, recorded_model: tuple[_DummyRFDETR, list[int]], stream: bool, batch: int | None, expected_sizes: list[int]
     ) -> None:
         """A BCHW tensor runs as one forward pass by default and splits only at an explicit batch bound.
 
@@ -518,10 +514,7 @@ class TestPredictSources:
     @pytest.mark.parametrize("value", [0, -1, True, 1.5])
     @patch("cv2.VideoCapture")
     def test_invalid_source_options_fail_before_capture(
-        self,
-        open_capture: MagicMock,
-        option: str,
-        value: object,
+        self, open_capture: MagicMock, option: str, value: object
     ) -> None:
         """Invalid batching and stride options fail without opening a device."""
         with pytest.raises(ValueError, match=f"{option} must be a positive integer"):
@@ -602,10 +595,7 @@ class TestPredictSources:
     )
     @patch("cv2.VideoCapture")
     def test_invalid_camera_index_does_not_open_capture(
-        self,
-        open_capture: MagicMock,
-        source: int,
-        message: str,
+        self, open_capture: MagicMock, source: int, message: str
     ) -> None:
         """Boolean, negative, and out-of-range indexes cannot select a camera."""
         with pytest.raises(ValueError, match=message):
@@ -642,11 +632,7 @@ class TestPredictSources:
     @_requires_opencv
     @pytest.mark.parametrize("source", ["2147483648", pytest.param("9" * 30, id="thirty-digits")])
     @patch("cv2.VideoCapture")
-    def test_out_of_range_camera_string_raises_before_capture(
-        self,
-        open_capture: MagicMock,
-        source: str,
-    ) -> None:
+    def test_out_of_range_camera_string_raises_before_capture(self, open_capture: MagicMock, source: str) -> None:
         """A digit string beyond the 32-bit index range raises instead of opening a capture."""
         with pytest.raises(ValueError, match="no greater than 2147483647"):
             RFDETRInference(_DummyRFDETR()).predict(source)

@@ -155,11 +155,7 @@ class TestInit:
 
     @patch("rfdetr.training.module_model.torch.compile", side_effect=lambda model, **_: model)
     @patch("rfdetr.config.DEVICE", "cuda")
-    def test_compile_does_not_enable_global_error_suppression(
-        self,
-        _mock_compile: MagicMock,
-        tmp_path: Path,
-    ) -> None:
+    def test_compile_does_not_enable_global_error_suppression(self, _mock_compile: MagicMock, tmp_path: Path) -> None:
         """RF-DETR must not hide compiler failures or change unrelated models' fallback policy."""
         with torch._dynamo.config.patch(suppress_errors=False):
             _build_module(model_config=_base_model_config(compile=True), tmp_path=tmp_path)
@@ -306,10 +302,7 @@ class TestInit:
     @patch("rfdetr.training.module_model.torch.compile")
     @patch("rfdetr.config.DEVICE", "cuda")
     def test_compile_disabled_on_xla_accelerator_even_with_static_shapes(
-        self,
-        mock_compile: MagicMock,
-        accelerator,
-        tmp_path,
+        self, mock_compile: MagicMock, accelerator, tmp_path
     ):
         """XLA/TPU never compiles, and that no longer depends on multi_scale being set.
 
@@ -385,11 +378,7 @@ class TestInit:
         criterion.enable_compiled_detection_losses.assert_not_called()
 
     @patch("rfdetr.config.DEVICE", "cuda")
-    def test_compile_tolerates_criterion_without_matcher(
-        self,
-        mocker,
-        tmp_path: Path,
-    ) -> None:
+    def test_compile_tolerates_criterion_without_matcher(self, mocker, tmp_path: Path) -> None:
         """A criterion that exposes no ``matcher`` attribute must not break compiled construction.
 
         ``_FakeCriterion`` is what the GPU compile regressions inject; reading ``self.criterion.matcher`` unguarded
@@ -613,11 +602,7 @@ class TestInit:
 
     @patch("rfdetr.training.module_model.torch.compile")
     @patch("rfdetr.config.DEVICE", "cuda")
-    def test_compile_disabled_when_train_accelerator_is_cpu(
-        self,
-        mock_compile: MagicMock,
-        tmp_path,
-    ):
+    def test_compile_disabled_when_train_accelerator_is_cpu(self, mock_compile: MagicMock, tmp_path):
         """Compile stays disabled when training is explicitly forced to CPU."""
         mc = _base_model_config(compile=True)
         tc = _base_train_config(tmp_path, multi_scale=False, accelerator="cpu")
@@ -648,11 +633,7 @@ class TestLoadPretrainWeights:
     @patch("rfdetr.models.weights.torch.load")
     @patch("rfdetr.models.weights.validate_pretrain_weights")
     def test_loads_valid_checkpoint(
-        self,
-        mock_validate: MagicMock,
-        mock_torch_load: MagicMock,
-        base_model_config,
-        build_module,
+        self, mock_validate: MagicMock, mock_torch_load: MagicMock, base_model_config, build_module
     ):
         """A valid checkpoint must be validated, loaded, and applied to the model."""
         mc = base_model_config(num_classes=90)
@@ -693,11 +674,7 @@ class TestLoadPretrainWeights:
     @patch("rfdetr.models.weights.torch.load")
     @patch("rfdetr.models.weights.validate_pretrain_weights")
     def test_class_count_match_does_not_reinitialize(
-        self,
-        _mock_validate_pretrain_weights: MagicMock,
-        mock_torch_load: MagicMock,
-        base_model_config,
-        build_module,
+        self, _mock_validate_pretrain_weights: MagicMock, mock_torch_load: MagicMock, base_model_config, build_module
     ):
         """Detection head must NOT be reinitialized when class counts match."""
         mc = base_model_config(num_classes=5)
@@ -713,11 +690,7 @@ class TestLoadPretrainWeights:
     @patch("rfdetr.models.weights.torch.load")
     @patch("rfdetr.models.weights.validate_pretrain_weights")
     def test_query_embedding_trimmed_to_configured_count(
-        self,
-        _mock_validate_pretrain_weights: MagicMock,
-        mock_torch_load: MagicMock,
-        base_model_config,
-        build_module,
+        self, _mock_validate_pretrain_weights: MagicMock, mock_torch_load: MagicMock, base_model_config, build_module
     ):
         """Oversized query embeddings in checkpoint must be trimmed to match config."""
         mc = base_model_config(num_classes=90)
@@ -851,11 +824,7 @@ class TestLoadPretrainWeights:
     @patch("rfdetr.models.weights.torch.load")
     @patch("rfdetr.models.weights.validate_pretrain_weights")
     def test_compatible_checkpoint_does_not_raise(
-        self,
-        _mock_validate_pretrain_weights: MagicMock,
-        mock_torch_load: MagicMock,
-        base_model_config,
-        build_module,
+        self, _mock_validate_pretrain_weights: MagicMock, mock_torch_load: MagicMock, base_model_config, build_module
     ):
         """A checkpoint matching segmentation_head and patch_size must load without error."""
         mc = base_model_config(num_classes=90)
@@ -908,10 +877,7 @@ class TestApplyLora:
     @patch("peft.get_peft_model")
     @patch("peft.LoraConfig")
     def test_calls_lora_config_with_correct_target_modules(
-        self,
-        mock_lora_cfg_class: MagicMock,
-        mock_get_peft: MagicMock,
-        tmp_path,
+        self, mock_lora_cfg_class: MagicMock, mock_get_peft: MagicMock, tmp_path
     ):
         """LoRA must target the expected attention and token projection modules."""
         module, _, _, _ = self._build_module_with_backbone(tmp_path)
@@ -926,12 +892,7 @@ class TestApplyLora:
 
     @patch("peft.get_peft_model")
     @patch("peft.LoraConfig")
-    def test_replaces_encoder_with_peft_model(
-        self,
-        _mock_loraconfig: MagicMock,
-        mock_get_peft: MagicMock,
-        tmp_path,
-    ):
+    def test_replaces_encoder_with_peft_model(self, _mock_loraconfig: MagicMock, mock_get_peft: MagicMock, tmp_path):
         """The backbone encoder must be replaced in-place with the PEFT-wrapped model."""
         module, _, fake_backbone_0, fake_encoder = self._build_module_with_backbone(tmp_path)
         peft_wrapped = MagicMock()
@@ -1223,12 +1184,7 @@ class TestStemChannels:
     )
     @patch("rfdetr.training.module_model.logger.warning")
     def test_frozen_stem_warning(
-        self,
-        warning: MagicMock,
-        num_channels: int,
-        freeze_encoder: bool,
-        expected_warnings: int,
-        tmp_path: Path,
+        self, warning: MagicMock, num_channels: int, freeze_encoder: bool, expected_warnings: int, tmp_path: Path
     ) -> None:
         """Only a frozen stem of a multi-channel model is reported, and the text makes no RGB-initialization claim."""
         _real_module(tmp_path, num_channels=num_channels, freeze_encoder=freeze_encoder)

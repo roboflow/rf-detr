@@ -652,11 +652,7 @@ class TestYoloDetectionUnreadableHeader:
         assert len(self._dataset(tmp_path, skip_unreadable=True)) == 3
 
     @patch.object(yolo.logger, "error")
-    def test_construction_logs_one_error_naming_file(
-        self,
-        error: MagicMock,
-        tmp_path: Path,
-    ) -> None:
+    def test_construction_logs_one_error_naming_file(self, error: MagicMock, tmp_path: Path) -> None:
         """Building the dataset logs one error that names the image with the corrupt header."""
         self._dataset(tmp_path, skip_unreadable=True)
 

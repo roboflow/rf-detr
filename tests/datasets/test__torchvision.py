@@ -70,9 +70,7 @@ class TestDefaultTorchvisionTransforms:
     @pytest.mark.parametrize("builder", [make_coco_transforms, make_coco_transforms_square_div_64])
     @patch("rfdetr.datasets._coco_transforms.logger")
     def test_keypoint_pipeline_without_flip_pairs_warns(
-        self,
-        mock_logger: MagicMock,
-        builder: Callable[..., Compose],
+        self, mock_logger: MagicMock, builder: Callable[..., Compose]
     ) -> None:
         """Disabling the default flip for an unpaired keypoint pipeline logs a warning.
 
@@ -439,10 +437,7 @@ class TestRandomSizedCropBoundary:
         ],
     )
     def test_degenerate_size_returns_image(
-        self,
-        img_size: tuple[int, int],
-        crop_range: tuple[int, int],
-        output_size: tuple[int, int],
+        self, img_size: tuple[int, int], crop_range: tuple[int, int], output_size: tuple[int, int]
     ) -> None:
         """RandomSizedCrop still returns an image when min_crop >= image dimension after clamping."""
         image = Image.new("RGB", img_size)

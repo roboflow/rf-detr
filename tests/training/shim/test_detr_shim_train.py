@@ -784,10 +784,7 @@ class TestRFDETRTrainNumClassesAutoDetect:
         return mock
 
     def _write_coco_categories(
-        self,
-        dataset_dir: Path,
-        categories: list[dict[str, Any]],
-        annotated_ids: list[int] | None = None,
+        self, dataset_dir: Path, categories: list[dict[str, Any]], annotated_ids: list[int] | None = None
     ) -> None:
         """Write a minimal COCO annotation file with provided categories and one annotation per annotated id."""
         (dataset_dir / "train").mkdir(parents=True, exist_ok=True)
@@ -897,11 +894,7 @@ class TestRFDETRTrainNumClassesAutoDetect:
 
     @pytest.mark.usefixtures("patch_lit")
     def test_preserves_explicit_default_num_classes_when_dataset_differs(
-        self,
-        caplog,
-        mock_self,
-        monkeypatch,
-        mocker: MockerFixture,
+        self, caplog, mock_self, monkeypatch, mocker: MockerFixture
     ):
         """An explicitly-passed num_classes is preserved even when it equals the default.
 
@@ -930,12 +923,7 @@ class TestRFDETRTrainNumClassesAutoDetect:
 
     @pytest.mark.usefixtures("patch_lit")
     def test_preserves_explicit_non_default_num_classes_when_dataset_differs(
-        self,
-        tmp_path,
-        caplog,
-        mock_self,
-        monkeypatch,
-        mocker: MockerFixture,
+        self, tmp_path, caplog, mock_self, monkeypatch, mocker: MockerFixture
     ):
         """When user explicitly set a non-default num_classes, it is preserved.
 

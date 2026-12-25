@@ -1812,12 +1812,7 @@ class TestBiasCorrectionInInt8Source:
     )
     @patch.object(calibration, "calibration_batches", wraps=calibration.calibration_batches)
     def test_only_the_first_pass_reports_the_calibration_images(
-        self,
-        reads: MagicMock,
-        tmp_path: Path,
-        outputs: tuple[str, ...],
-        norm: bool,
-        verbose: list[bool],
+        self, reads: MagicMock, tmp_path: Path, outputs: tuple[str, ...], norm: bool, verbose: list[bool]
     ) -> None:
         """Only the first pass that reads the calibration images logs their per-sample range warnings.
 
@@ -1834,11 +1829,7 @@ class TestBiasCorrectionInInt8Source:
     )
     @patch.object(calibration, "calibration_batches", wraps=calibration.calibration_batches)
     def test_a_detector_reads_the_calibration_images_once_per_step(
-        self,
-        reads: MagicMock,
-        tmp_path: Path,
-        outputs: tuple[str, ...],
-        passes: int,
+        self, reads: MagicMock, tmp_path: Path, outputs: tuple[str, ...], passes: int
     ) -> None:
         """A detector reads the calibration images three times, other models once."""
         _int8_source(tmp_path, outputs=outputs, norm=True)

@@ -104,12 +104,7 @@ class TestBuildTrainerPrecision:
 
     @patch("torch.backends.mps.is_available", return_value=False)
     @patch("torch.cuda.is_available", return_value=False)
-    def test_amp_true_cpu_gives_32_true(
-        self,
-        _mock_cuda: MagicMock,
-        _mock_mps: MagicMock,
-        tmp_path,
-    ):
+    def test_amp_true_cpu_gives_32_true(self, _mock_cuda: MagicMock, _mock_mps: MagicMock, tmp_path):
         """Amp=True on CPU (no CUDA, no MPS) must fall back to '32-true'."""
         trainer = build_trainer(_tc(tmp_path, use_ema=False), _mc(amp=True))
 
@@ -118,11 +113,7 @@ class TestBuildTrainerPrecision:
     @patch("torch.backends.mps.is_available", return_value=True)
     @patch("torch.cuda.is_available", return_value=False)
     def test_amp_true_explicit_cpu_accelerator_gives_32_true_even_with_mps(
-        self,
-        _mock_cuda: MagicMock,
-        _mock_mps: MagicMock,
-        captured_trainer_kwargs: dict[str, Any],
-        tmp_path,
+        self, _mock_cuda: MagicMock, _mock_mps: MagicMock, captured_trainer_kwargs: dict[str, Any], tmp_path
     ):
         """Amp=True with explicit accelerator='cpu' must produce '32-true' even when MPS is present.
 
@@ -453,11 +444,7 @@ class TestBuildTrainerAmpDtype:
     @pytest.mark.parametrize("accelerator", ["cpu", "mps", "xla", "tpu"])
     @patch("torch.cuda.is_available", return_value=True)
     def test_fp8_rejects_non_cuda_with_cuda_visible(
-        self,
-        _mock_cuda: MagicMock,
-        tmp_path: Path,
-        accelerator: str,
-        mock_xla_precision: MagicMock,
+        self, _mock_cuda: MagicMock, tmp_path: Path, accelerator: str, mock_xla_precision: MagicMock
     ) -> None:
         """Reject FP8 before an explicitly selected XLA backend loads its precision plugin."""
         with pytest.raises(ValueError, match="FP8 training requires an NVIDIA CUDA GPU"):
@@ -467,21 +454,14 @@ class TestBuildTrainerAmpDtype:
     @patch("torch.cuda.is_available", return_value=True)
     @patch("pytorch_lightning.accelerators.XLAAccelerator.is_available", return_value=True)
     def test_fp8_rejects_auto_resolving_to_xla(
-        self,
-        _mock_xla: MagicMock,
-        _mock_cuda: MagicMock,
-        tmp_path: Path,
+        self, _mock_xla: MagicMock, _mock_cuda: MagicMock, tmp_path: Path
     ) -> None:
         """Lightning selects XLA before CUDA for auto; FP8 must honor that choice."""
         with pytest.raises(ValueError, match="FP8 training requires an NVIDIA CUDA GPU"):
             build_trainer(_tc(tmp_path, use_ema=False, amp_dtype="fp8"), _mc(amp=True), accelerator="auto")
 
     @patch("torch.cuda.is_available", return_value=True)
-    def test_fp8_rejects_deepspeed_strategy(
-        self,
-        _mock_cuda: MagicMock,
-        tmp_path,
-    ):
+    def test_fp8_rejects_deepspeed_strategy(self, _mock_cuda: MagicMock, tmp_path):
         """Lightning cannot combine its Transformer Engine precision plugin with DeepSpeed precision."""
         with pytest.raises(ValueError, match="amp_dtype='fp8'.*DeepSpeed"):
             build_trainer(_tc(tmp_path, use_ema=False, amp_dtype="fp8", strategy="deepspeed_stage_2"), _mc(amp=True))

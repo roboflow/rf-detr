@@ -384,11 +384,7 @@ class TestCoreAIExporter:
 
     @mock.patch("torch.export.export")
     @mock.patch("rfdetr.export._coreai.exporter._IS_COREAI_TORCH_AVAILABLE", False)
-    def test_missing_dependency_raises_before_tracing(
-        self,
-        export: MagicMock,
-        tmp_path: Path,
-    ) -> None:
+    def test_missing_dependency_raises_before_tracing(self, export: MagicMock, tmp_path: Path) -> None:
         """Without ``coreai-torch`` the export fails with the install hint, before any tracing work."""
         with pytest.raises(ImportError) as exc_info:
             CoreAIExporter(CoreAIConfig(output_dir=tmp_path, verbose=False))(_export_graph())
@@ -399,10 +395,7 @@ class TestCoreAIExporter:
     @mock.patch("torch.export.export")
     @mock.patch("rfdetr.export._coreai.exporter._IS_COREAI_TORCH_AVAILABLE", True)
     def test_missing_runtime_package_raises_before_tracing(
-        self,
-        export: MagicMock,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
+        self, export: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A missing Core AI runtime distribution is reported before the trace, not after the whole conversion.
 
@@ -762,9 +755,7 @@ class TestCoreAIEndToEnd:
         assert max(diffs) < bound, f"Core AI ({unit}) diverges from PyTorch: {dict(zip(output_names, diffs))}"
 
     def test_outputs_match_pytorch_supervision_image(
-        self,
-        coreai_export: tuple[Any, torch.Tensor, Path, tuple[str, ...]],
-        people_walking_image_path: Path,
+        self, coreai_export: tuple[Any, torch.Tensor, Path, tuple[str, ...]], people_walking_image_path: Path
     ) -> None:
         """Core AI matches eager on ``ImageAssets.PEOPLE_WALKING``."""
         model, structured, aimodel_path, output_names = coreai_export

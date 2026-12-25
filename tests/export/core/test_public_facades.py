@@ -158,9 +158,7 @@ def test_no_background_class_preserves_every_exported_slot() -> None:
     ],
 )
 def test_background_exclusion_preserves_original_class_ids(
-    background_class_id: int,
-    expected_scores: list[list[float]],
-    expected_class_ids: list[int],
+    background_class_id: int, expected_scores: list[list[float]], expected_class_ids: list[int]
 ) -> None:
     """Removing a slot does not renumber the remaining exported classes."""
     scores_all = np.array([[0.1, 0.2, 0.3]], dtype=np.float32)

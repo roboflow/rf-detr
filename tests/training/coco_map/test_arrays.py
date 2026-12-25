@@ -597,10 +597,7 @@ def test_autocast_dtypes_survive_the_round_trip_to_vernier(dtype: torch.dtype) -
 
 
 def _metric_fed_per_image(
-    backend: str,
-    predictions: list[dict[str, torch.Tensor]],
-    targets: list[dict[str, torch.Tensor]],
-    **kwargs: Any,
+    backend: str, predictions: list[dict[str, torch.Tensor]], targets: list[dict[str, torch.Tensor]], **kwargs: Any
 ) -> OnePassCocoMeanAveragePrecision:
     """Return a metric that received one ``update()`` per image, as a validation loop of batch size 1 would.
 

@@ -37,10 +37,7 @@ from tests._markers import _requires_cuda, _requires_mps, _requires_torch_xla
 
 
 def _grid_sample_reference(
-    input: torch.Tensor,
-    grid: torch.Tensor,
-    padding_mode: str = "zeros",
-    align_corners: bool = False,
+    input: torch.Tensor, grid: torch.Tensor, padding_mode: str = "zeros", align_corners: bool = False
 ) -> torch.Tensor:
     """Ground-truth output from F.grid_sample for comparison.
 
@@ -124,10 +121,7 @@ def _call_manual_nearest(
 
 
 def _nearest_reference(
-    input: torch.Tensor,
-    grid: torch.Tensor,
-    padding_mode: str = "zeros",
-    align_corners: bool = False,
+    input: torch.Tensor, grid: torch.Tensor, padding_mode: str = "zeros", align_corners: bool = False
 ) -> torch.Tensor:
     """``F.grid_sample`` in nearest mode, the behaviour the gather path must reproduce exactly.
 
@@ -1281,9 +1275,7 @@ class TestPackedTargets:
         ).pin_memory()
         mask_bytes = pinned.fields["masks"].numel()
 
-        def peak_extra(
-            materialise: collections.abc.Callable[[], list[dict[str, torch.Tensor]]],
-        ) -> int:
+        def peak_extra(materialise: collections.abc.Callable[[], list[dict[str, torch.Tensor]]]) -> int:
             """Return transient CUDA bytes beyond memory retained by the result.
 
             Examples:

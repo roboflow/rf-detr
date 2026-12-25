@@ -311,9 +311,7 @@ def test_vernier_backend_survives_pickling() -> None:
 )
 @patch.object(torch, "get_num_threads", lambda: 4)
 def test_vernier_thread_budget_divides_by_local_world_size(
-    monkeypatch: pytest.MonkeyPatch,
-    local_world_size: str | None,
-    expected: int,
+    monkeypatch: pytest.MonkeyPatch, local_world_size: str | None, expected: int
 ) -> None:
     """The per-rank thread budget divides the process-wide pool by ``LOCAL_WORLD_SIZE``, never below one.
 

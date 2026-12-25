@@ -524,10 +524,7 @@ class _DDPMinStepsModule(RFDETRModelModule):
 @_requires_gloo_spawn
 @pytest.mark.parametrize("trainer_grad_accum_steps", [1, 2])
 def test_ddp_spawn_preserves_minimum_optimizer_steps(
-    patched_ddp_builders,
-    base_model_config,
-    base_train_config,
-    trainer_grad_accum_steps: int,
+    patched_ddp_builders, base_model_config, base_train_config, trainer_grad_accum_steps: int
 ):
     """ddp_spawn with a below-threshold dataset must still complete five optimizer steps per rank.
 

@@ -358,11 +358,7 @@ class TestSkippedDinov2WeightsWarning:
         ],
     )
     def test_warning_kept_when_dinov2_weights_requested(
-        self,
-        caplog: pytest.LogCaptureFixture,
-        patch_size: int,
-        positional_encoding_size: int,
-        expected_count: int,
+        self, caplog: pytest.LogCaptureFixture, patch_size: int, positional_encoding_size: int, expected_count: int
     ) -> None:
         """Requesting DINOv2 weights with an incompatible shape still warns that they are skipped.
 
@@ -381,9 +377,7 @@ class TestSkippedDinov2WeightsWarning:
 
     @patch("rfdetr.models.backbone.dinov2._load_dinov2_hub_weights", autospec=True)
     def test_no_warning_when_requested_weights_match_dinov2_shape(
-        self,
-        hub: MagicMock,
-        caplog: pytest.LogCaptureFixture,
+        self, hub: MagicMock, caplog: pytest.LogCaptureFixture
     ) -> None:
         """Requesting DINOv2 weights with the DINOv2 patch size and positional encodings stays silent and loads them.
 
