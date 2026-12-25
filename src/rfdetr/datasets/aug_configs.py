@@ -91,10 +91,10 @@ or torchvision defaults. Install it with ``pip install 'rfdetr[augment]'``.
 | ``ColorJitter`` | ``K.ColorJitter`` | Albumentations default ranges; non-RGB inputs skip default saturation and hue |
 | ``ToGray`` | ``K.RandomGrayscale`` | Grayscale, 3 channels; only ``p`` honored, method/num_output_channels ignored |
 | ``RandomBrightnessContrast`` | ``K.ColorJiggle`` | Pair endpoints are deltas. Brightness clips after sampling. |
-| ``GaussianBlur`` | ``K.RandomGaussianBlur`` | ``blur_limit`` rounded up to odd; ``sigma`` mirrors Albumentations |
+| ``GaussianBlur`` | ``K.RandomGaussianBlur`` | ``sigma_limit`` wins; auto kernel sizing follows Albumentations 2.x |
 | ``GaussNoise`` | ``K.RandomGaussianNoise`` | Upper bound of ``std_range`` used as fixed std |
 | ``Blur`` | ``K.RandomBoxBlur`` | Box blur; ``blur_limit`` rounded up to odd, pair collapses to its upper bound |
-| ``Sharpen`` | ``K.RandomSharpness`` | ``sharpness = 1.0 + alpha`` (1.0-pivoted); ``lightness``/``method`` ignored |
+| ``Sharpen`` | ``K.RandomSharpness`` | ``sharpness = 1 + 13 * alpha``; ``lightness``/``method`` ignored |
 | ``Equalize`` | ``K.RandomEqualize`` | Only ``p`` honored; ``mode``/``by_channels``/``mask`` ignored |
 | ``CLAHE`` | ``K.RandomClahe`` | Scalar ``clip_limit=v`` -> ``(1, v)``; pairs and ``tile_grid_size`` pass through |
 | ``Perspective`` | ``K.RandomPerspective`` | Approximate; see the note below. ``keep_size=False`` raises |
@@ -136,6 +136,11 @@ and ``mode`` (use ``fill``, ``fill_mask`` and ``border_mode``), and boolean, fra
 out-of-64-bit-range offsets. Use Albumentations for those combinations.
 The existing ``translate_percent`` mapping uses a size fraction; a scalar becomes a signed Kornia range instead
 of Albumentations' fixed positive shift and emits a warning. A scalar ``scale`` becomes ``(v, v)``.
+Use ``translate_percent={"x": (-0.1, 0.1), "y": (-0.2, 0.2)}`` for per-axis translation or
+``scale={"x": (0.9, 1.1), "y": (0.8, 1.2)}`` for per-axis scaling. A missing axis is left unchanged.
+With ``keep_ratio=True``, the resulting x and y scale ranges must match. Kornia widens asymmetric mapped
+translation ranges around zero and warns. It can retain fractional pixel offsets, while Albumentations
+truncates percentage shifts to integer pixels.
 
 Not yet supported on Kornia: ``HueSaturationValue`` (Albumentations shifts hue/saturation/value additively,
 Kornia's ``ColorJiggle`` scales them multiplicatively, so there is no faithful mapping), and the geometric

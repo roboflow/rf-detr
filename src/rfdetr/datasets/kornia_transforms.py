@@ -95,6 +95,10 @@ __doctest_requires__ = {"build_kornia_pipeline": ["kornia"]}
 #: default rather than a deliberate user choice, so :func:`_as_odd_kernel` reports its collapse at ``DEBUG``.
 _ALBUMENTATIONS_BLUR_LIMIT_DEFAULT: tuple[int, int] = (3, 7)
 
+#: Smallest sigma taken from a ``GaussianBlur`` ``sigma_limit``. Kornia accepts only a positive sigma, and a blur this
+#: narrow leaves the image unchanged.
+_MIN_BLUR_SIGMA: float = 1e-3
+
 
 def _has_cuda_device() -> bool:
     """Return ``True`` when the runtime has a CUDA accelerator available.
@@ -662,6 +666,33 @@ def _make_pixel_affine(params: dict[str, Any]) -> PixelTranslatedAffine:
     )
 
 
+def _affine_axis_ranges(
+    name: str, mapping: dict[str, Any], missing: float
+) -> tuple[tuple[float, float], tuple[float, float]]:
+    """Read a per-axis ``Affine`` mapping as one ascending range for each axis.
+
+    Args:
+        name: The ``Affine`` option the mapping belongs to, used in the error message.
+        mapping: The configured mapping with an ``x`` key, a ``y`` key, or both.
+        missing: Value Albumentations gives an axis that is not in the mapping.
+
+    Returns:
+        The ``x`` range and the ``y`` range.
+
+    Raises:
+        ValueError: If *mapping* has neither an ``x`` nor a ``y`` key, which Albumentations also rejects.
+
+    Examples:
+        >>> _affine_axis_ranges("scale", {"x": (1.2, 0.8)}, missing=1.0)
+        ((0.8, 1.2), (1.0, 1.0))
+    """
+    if "x" not in mapping and "y" not in mapping:
+        raise ValueError(f'Affine {name} mapping must contain key "x" or key "y"; got {mapping!r}.')
+    x_low, x_high = sorted(_as_range(mapping.get("x", missing)))
+    y_low, y_high = sorted(_as_range(mapping.get("y", missing)))
+    return (x_low, x_high), (y_low, y_high)
+
+
 def _make_affine(params: dict[str, Any]) -> Any:
     """Build a Kornia affine transform from ``Affine`` aug_config params.
 
@@ -673,6 +704,11 @@ def _make_affine(params: dict[str, Any]) -> Any:
     sampling. Albumentations ``scale`` also accepts a scalar, while Kornia requires a range, so scalars become
     ``(v, v)``. An unset ``rotate`` means no rotation, as in Albumentations.
 
+    ``translate_percent`` and ``scale`` also accept a per-axis ``{"x": ..., "y": ...}`` mapping of scalars or ranges. A
+    missing axis is not shifted or scaled. With ``keep_ratio``, both scale ranges must match and share one sample.
+    A mapped translation range that is not symmetric around zero is widened to one that is, with a warning.
+    Kornia can retain fractional pixel offsets, while Albumentations truncates percentage shifts to integer pixels.
+
     Args:
         params: The ``Affine`` aug_config params.
 
@@ -681,7 +717,8 @@ def _make_affine(params: dict[str, Any]) -> Any:
 
     Raises:
         ValueError: If both ``translate_px`` and ``translate_percent`` are set, for any ``translate_px`` refusal listed
-            in :func:`_make_pixel_affine`, or if a scalar ``scale`` normalization receives a malformed range.
+            in :func:`_make_pixel_affine`, for malformed scale ranges, for an axis mapping with neither an ``x`` nor
+            a ``y`` key, or for unequal mapped scale ranges with ``keep_ratio=True``.
     """
     from kornia.augmentation import RandomAffine
 
@@ -696,6 +733,14 @@ def _make_affine(params: dict[str, Any]) -> Any:
     scale = params.get("scale")
     if isinstance(scale, (int, float)) and not isinstance(scale, bool):
         scale = _as_range(scale)
+    elif isinstance(scale, dict):
+        x_scale, y_scale = _affine_axis_ranges("scale", scale, missing=_ALBUMENTATIONS_AFFINE_MISSING_AXIS)
+        if params.get("keep_ratio", False):
+            if x_scale != y_scale:
+                raise ValueError("Affine x and y scale ranges must be identical when keep_ratio=True.")
+            scale = x_scale
+        else:
+            scale = (*x_scale, *y_scale)
 
     if isinstance(translate_percent, (int, float)) and not isinstance(translate_percent, bool):
         logger.warning(
@@ -708,6 +753,16 @@ def _make_affine(params: dict[str, Any]) -> Any:
     if isinstance(translate_percent, (list, tuple)) and len(translate_percent) == 2:
         magnitude = max(abs(translate_percent[0]), abs(translate_percent[1]))
         translate: float | tuple[float, float] | list[float] | None = (magnitude, magnitude)
+    elif isinstance(translate_percent, dict):
+        x_shift, y_shift = _affine_axis_ranges("translate_percent", translate_percent, missing=0.0)
+        if x_shift[0] != -x_shift[1] or y_shift[0] != -y_shift[1]:
+            logger.warning(
+                "GPU augmentation (Kornia) Affine approximates translate_percent=%s with symmetric ranges using the "
+                "greatest absolute limit of each axis. CPU augmentation (albumentations) preserves the requested "
+                "distribution.",
+                translate_percent,
+            )
+        translate = (max(map(abs, x_shift)), max(map(abs, y_shift)))
     else:
         translate = translate_percent
 
@@ -748,11 +803,7 @@ def _albumentations_affine_shear(value: Any) -> Any:
     ):
         return value
     if isinstance(value, dict):
-        if "x" not in value and "y" not in value:
-            raise ValueError(f'Affine shear mapping must contain key "x" or key "y"; got {value!r}.')
-        missing = _ALBUMENTATIONS_AFFINE_MISSING_AXIS
-        x_range = _as_range(value.get("x", missing))
-        y_range = _as_range(value.get("y", missing))
+        x_range, y_range = _affine_axis_ranges("shear", value, missing=_ALBUMENTATIONS_AFFINE_MISSING_AXIS)
     elif isinstance(value, (numbers.Real, list, tuple)):
         x_range = y_range = _as_range(value)
     else:
@@ -951,12 +1002,24 @@ def _make_gaussian_blur(params: dict[str, Any]) -> Any:
     pair's upper bound (Kornia uses a single kernel size), rounded up to an odd integer, while ``sigma`` is passed
     through as a real ``(min, max)`` range. A non-degenerate ``blur_limit`` pair therefore collapses to fixed maximum
     blur and logs a warning.
+
+    ``sigma_limit`` takes precedence over Kornia's ``sigma`` key. A scalar ``sigma_limit`` of ``v`` represents ``(0,
+    v)``. With ``sigma_limit`` and an omitted or zero ``blur_limit``, each draw sets the kernel size using the
+    Albumentations 2.x convention, regardless of the installed Albumentations version.
     """
     from kornia.augmentation import RandomGaussianBlur
 
-    # Shared with Blur: a (min, max) pair collapses to its upper bound, forced odd and >= 3.
-    blur_limit = _as_odd_kernel(params.get("blur_limit", 3), "GaussianBlur")
-    if "sigma" in params:
+    kernel_limit = params.get("blur_limit", 0)
+    automatic_kernel = kernel_limit in (0, (0, 0), [0, 0])
+    sigma_limit = params.get("sigma_limit")
+    if sigma_limit is not None:
+        low, high = _as_range(sigma_limit) if isinstance(sigma_limit, (list, tuple)) else (0.0, float(sigma_limit))
+        if automatic_kernel:
+            from rfdetr.datasets._kornia_gaussian_blur import _RandomGaussianBlurBySigma
+
+            return _RandomGaussianBlurBySigma((low, high), p=params.get("p", 0.5))
+        sigma_range = (max(low, _MIN_BLUR_SIGMA), max(high, _MIN_BLUR_SIGMA))
+    elif "sigma" in params:
         sigma_range = params["sigma"]
     else:
         # The supported Albumentations range has version-dependent defaults. Read the installed CPU transform so a
@@ -968,6 +1031,8 @@ def _make_gaussian_blur(params: dict[str, Any]) -> Any:
             sigma_range = albumentations.GaussianBlur().sigma_limit
         else:
             sigma_range = (0.1, 2.0)
+    # Shared with Blur: a (min, max) pair collapses to its upper bound, forced odd and >= 3.
+    blur_limit = _as_odd_kernel(3 if automatic_kernel else kernel_limit, "GaussianBlur")
     blur_sigma = _as_range(sigma_range)
     return RandomGaussianBlur(
         kernel_size=(blur_limit, blur_limit),
@@ -1023,19 +1088,30 @@ def _make_blur(params: dict[str, Any]) -> Any:
     return RandomBoxBlur(kernel_size=(kernel, kernel), p=params.get("p", 0.5))
 
 
+#: Weight sum of the 3x3 kernel (5 in the center, 1 around it) that ``K.RandomSharpness`` smooths with and divides by.
+_KORNIA_SHARPNESS_KERNEL_SUM: float = 13.0
+
+
 def _make_sharpen(params: dict[str, Any]) -> Any:
     """Build a ``K.RandomSharpness`` from aug_config ``Sharpen`` params.
 
-    The two libraries use different origins for the same effect, so ``alpha`` is shifted rather than passed through.
+    The two libraries use different origins and units for the same effect, so ``alpha`` is shifted and scaled rather
+    than passed through.
+
     Albumentations' ``alpha`` is the visibility of the sharpened image: ``0`` leaves the image unchanged and ``1``
     shows the fully sharpened version, so it never blurs. Kornia's ``sharpness`` factor is pivoted at ``1.0`` (the
     PIL ``ImageEnhance.Sharpness`` convention): it blends from a smoothed copy at ``0`` through the untouched image
     at ``1.0`` and sharpens only above ``1.0``. Passing ``alpha`` through unchanged would therefore blur the image
-    for every value below ``1``, so the resolved range is shifted with ``sharpness = 1.0 + alpha``, which keeps the
-    Albumentations no-op at ``alpha = 0`` mapped to Kornia's no-op at ``sharpness = 1.0``.
+    for every value below ``1``.
+
+    Both add a multiple of ``8 * pixel - sum(neighbors)`` to each pixel. Albumentations multiplies it by ``alpha``,
+    Kornia by ``(sharpness - 1) / 13``, because its smoothed copy is divided by the kernel sum. The range is therefore
+    converted with ``sharpness = 1 + 13 * alpha``, which gives the Albumentations result for ``lightness = 1`` except on
+    the one-pixel border, which Kornia leaves unchanged.
 
     ``lightness`` and ``method`` have no Kornia equivalent and are ignored here; the CPU (albumentations) path honors
-    both.
+    both, and its default ``lightness`` of ``(0.5, 1.0)`` also darkens the image, by up to 25% at
+    the default ``alpha``.
     """
     from kornia.augmentation import RandomSharpness
 
@@ -1047,7 +1123,10 @@ def _make_sharpen(params: dict[str, Any]) -> Any:
         )
     alpha_min, alpha_max = _as_range(params.get("alpha", (0.2, 0.5)))
     return RandomSharpness(
-        sharpness=(1.0 + alpha_min, 1.0 + alpha_max),
+        sharpness=(
+            1.0 + _KORNIA_SHARPNESS_KERNEL_SUM * alpha_min,
+            1.0 + _KORNIA_SHARPNESS_KERNEL_SUM * alpha_max,
+        ),
         p=params.get("p", 0.5),
     )
 
