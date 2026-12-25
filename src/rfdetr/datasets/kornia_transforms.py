@@ -701,8 +701,9 @@ def _make_affine(params: dict[str, Any]) -> Any:
     ``(v, v)``. An unset ``rotate`` means no rotation, as in Albumentations.
 
     ``translate_percent`` and ``scale`` also accept a per-axis ``{"x": ..., "y": ...}`` mapping of scalars or ranges. A
-    missing axis is not shifted or scaled, and ``keep_ratio`` applies the x scale of a mapping to both axes. A mapped
-    translation range that is not symmetric around zero is widened to one that is, with a warning.
+    missing axis is not shifted or scaled. With ``keep_ratio``, both scale ranges must match and share one sample.
+    A mapped translation range that is not symmetric around zero is widened to one that is, with a warning.
+    Kornia can retain fractional pixel offsets, while Albumentations truncates percentage shifts to integer pixels.
 
     Args:
         params: The ``Affine`` aug_config params.
@@ -712,8 +713,8 @@ def _make_affine(params: dict[str, Any]) -> Any:
 
     Raises:
         ValueError: If both ``translate_px`` and ``translate_percent`` are set, for any ``translate_px`` refusal listed
-            in :func:`_make_pixel_affine`, if a scalar ``scale`` normalization receives a malformed range, or if a
-            ``translate_percent`` or ``scale`` mapping has neither an ``x`` nor a ``y`` key.
+            in :func:`_make_pixel_affine`, for malformed scale ranges, for an axis mapping with neither an ``x`` nor
+            a ``y`` key, or for unequal mapped scale ranges with ``keep_ratio=True``.
     """
     from kornia.augmentation import RandomAffine
 
@@ -730,7 +731,12 @@ def _make_affine(params: dict[str, Any]) -> Any:
         scale = _as_range(scale)
     elif isinstance(scale, dict):
         x_scale, y_scale = _affine_axis_ranges("scale", scale, missing=_ALBUMENTATIONS_AFFINE_MISSING_AXIS)
-        scale = x_scale if params.get("keep_ratio", False) else (*x_scale, *y_scale)
+        if params.get("keep_ratio", False):
+            if x_scale != y_scale:
+                raise ValueError("Affine x and y scale ranges must be identical when keep_ratio=True.")
+            scale = x_scale
+        else:
+            scale = (*x_scale, *y_scale)
 
     if isinstance(translate_percent, (int, float)) and not isinstance(translate_percent, bool):
         logger.warning(

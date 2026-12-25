@@ -136,8 +136,11 @@ and ``mode`` (use ``fill``, ``fill_mask`` and ``border_mode``), and boolean, fra
 out-of-64-bit-range offsets. Use Albumentations for those combinations.
 The existing ``translate_percent`` mapping uses a size fraction; a scalar becomes a signed Kornia range instead
 of Albumentations' fixed positive shift and emits a warning. A scalar ``scale`` becomes ``(v, v)``.
-Both also accept a per-axis mapping such as ``{"x": (-0.1, 0.1), "y": (-0.2, 0.2)}``; a missing axis is left
-unchanged. A mapped translation range that is not symmetric around zero is widened to one that is, with a warning.
+Use ``translate_percent={"x": (-0.1, 0.1), "y": (-0.2, 0.2)}`` for per-axis translation or
+``scale={"x": (0.9, 1.1), "y": (0.8, 1.2)}`` for per-axis scaling. A missing axis is left unchanged.
+With ``keep_ratio=True``, the resulting x and y scale ranges must match. Kornia widens asymmetric mapped
+translation ranges around zero and warns. It can retain fractional pixel offsets, while Albumentations
+truncates percentage shifts to integer pixels.
 
 Not yet supported on Kornia: ``HueSaturationValue`` (Albumentations shifts hue/saturation/value additively,
 Kornia's ``ColorJiggle`` scales them multiplicatively, so there is no faithful mapping), and the geometric

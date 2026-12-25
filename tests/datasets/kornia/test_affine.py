@@ -668,14 +668,35 @@ class TestAffineAxisMappings:
 
         assert ranges["scale"] == pytest.approx(expected, abs=1e-6)
 
-    def test_keep_ratio_scales_both_axes_by_the_x_range(self) -> None:
-        """With ``keep_ratio`` the x range drives both axes, as in Albumentations."""
-        transform = _make_affine({"scale": {"x": (0.8, 1.2), "y": 0.5}, "keep_ratio": True, "p": 1.0})
+    @pytest.mark.parametrize(
+        "scale",
+        [
+            pytest.param({"x": 1.2, "y": 0.8}, id="unequal-ranges"),
+            pytest.param({"x": 1.2}, id="x-only-nonunit"),
+            pytest.param({"y": 1.2}, id="y-only-nonunit"),
+        ],
+    )
+    def test_keep_ratio_rejects_unequal_scale_ranges(self, scale: dict[str, Any]) -> None:
+        """Ratio locking rejects unequal ranges after applying missing-axis defaults."""
+        with pytest.raises(ValueError, match="x and y scale ranges must be identical"):
+            _make_affine({"scale": scale, "keep_ratio": True, "p": 1.0})
 
-        scale = transform.forward_parameters(torch.Size([64, 3, 8, 8]))["scale"]
+    def test_keep_ratio_applies_matching_scale_to_both_axes(self) -> None:
+        """Ratio locking applies the configured nonunit scale on both axes."""
+        transform = _make_affine({"scale": {"x": 1.2, "y": (1.2, 1.2)}, "keep_ratio": True, "p": 1.0})
+
+        scale = transform.forward_parameters(torch.Size([4, 3, 8, 8]))["scale"]
+
+        torch.testing.assert_close(scale, torch.full((4, 2), 1.2))
+
+    def test_keep_ratio_shares_sample_from_matching_ranges(self) -> None:
+        """Matching variable ranges draw one nonconstant scale for both axes."""
+        params = {"scale": {"x": (1.4, 1.2), "y": (1.2, 1.4)}, "keep_ratio": True, "p": 1.0}
+
+        scale = _make_affine(params).forward_parameters(torch.Size([16, 3, 8, 8]))["scale"]
 
         torch.testing.assert_close(scale[:, 0], scale[:, 1])
-        assert float(scale.min()) >= 0.8
+        assert 1.2 <= float(scale.min()) < float(scale.max()) <= 1.4
 
     @pytest.mark.parametrize(
         ("translate", "expected"),
@@ -685,10 +706,10 @@ class TestAffineAxisMappings:
             pytest.param({"y": (0.2, -0.2)}, (0.0, 0.2), id="y-only-descending"),
         ],
     )
-    def test_symmetric_translate_mapping_is_exact(
+    def test_symmetric_translate_mapping_preserves_fractional_bounds(
         self, translate: dict[str, Any], expected: tuple[float, float], mocker
     ) -> None:
-        """Symmetric per-axis ranges map onto Kornia exactly, so nothing is logged."""
+        """Symmetric per-axis fractional bounds reach the Kornia sampler without a warning."""
         warn = mocker.patch.object(kornia_transforms.logger, "warning")
 
         ranges = _affine_ranges(_make_affine({"translate_percent": translate, "scale": 1.0, "p": 1.0}))
