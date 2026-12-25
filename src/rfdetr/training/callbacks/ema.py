@@ -47,11 +47,7 @@ class RFDETREMACallback(Callback):
     """
 
     def __init__(
-        self,
-        decay: float = 0.993,
-        tau: int = 100,
-        use_buffers: bool = True,
-        update_interval_steps: int = 1,
+        self, decay: float = 0.993, tau: int = 100, use_buffers: bool = True, update_interval_steps: int = 1
     ) -> None:
         super().__init__()
         self._decay = decay
@@ -69,12 +65,7 @@ class RFDETREMACallback(Callback):
 
     # Retained as the per-tensor fallback for non-floating-point groups (see
     # _multi_avg_fn) — no longer the registered AveragedModel avg_fn.
-    def _avg_fn(
-        self,
-        averaged_param: Tensor,
-        model_param: Tensor,
-        num_averaged: Tensor | int,
-    ) -> Tensor:
+    def _avg_fn(self, averaged_param: Tensor, model_param: Tensor, num_averaged: Tensor | int) -> Tensor:
         """Compute the EMA update for a single parameter tensor.
 
         Matches the ``ModelEma`` formula where ``updates`` is 1-indexed: PTL's ``num_averaged`` starts at 0 (incremented
@@ -340,11 +331,7 @@ class RFDETREMACallback(Callback):
 
         optimizer = trainer.optimizers[0]
 
-        def update_ema(
-            optimizer: Optimizer,
-            args: tuple[Any, ...],
-            kwargs: dict[str, Any],
-        ) -> None:
+        def update_ema(optimizer: Optimizer, args: tuple[Any, ...], kwargs: dict[str, Any]) -> None:
             """Optimizer step-post-hook callback: update EMA for the step that just completed.
 
             Args:
@@ -374,11 +361,7 @@ class RFDETREMACallback(Callback):
         if should_update_step and self.should_update(step_idx=global_step - 1):
             self._average_model.update_parameters(pl_module)
 
-    def should_update(
-        self,
-        step_idx: int | None = None,
-        epoch_idx: int | None = None,
-    ) -> bool:
+    def should_update(self, step_idx: int | None = None, epoch_idx: int | None = None) -> bool:
         """Return whether either trigger index is present.
 
         ``epoch_idx`` remains part of the callback interface for backwards compatibility and still counts as a
@@ -407,12 +390,7 @@ class RFDETREMACallback(Callback):
         self._swapped_state_dict = None
 
     def on_train_batch_end(
-        self,
-        trainer: Trainer,
-        pl_module: LightningModule,
-        outputs: Any,
-        batch: Any,
-        batch_idx: int,
+        self, trainer: Trainer, pl_module: LightningModule, outputs: Any, batch: Any, batch_idx: int
     ) -> None:
         """Update EMA after optimizer steps on eager accelerators."""
         if pl_module.device.type == "xla":

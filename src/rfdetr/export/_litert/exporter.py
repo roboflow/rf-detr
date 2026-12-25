@@ -258,11 +258,7 @@ class LiteRTExporter(Exporter[LiteRTConfig]):
         return wrapped_model, graph.input_tensors.cpu()
 
     def _convert_and_save(
-        self,
-        litert_torch: ModuleType,
-        wrapped_model: ModelWrapper,
-        input_tensors: torch.Tensor,
-        output_file: Path,
+        self, litert_torch: ModuleType, wrapped_model: ModelWrapper, input_tensors: torch.Tensor, output_file: Path
     ) -> None:
         """Capture *wrapped_model* with ``litert_torch.convert`` and write the ``.tflite`` to *output_file*.
 

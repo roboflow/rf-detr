@@ -773,10 +773,7 @@ def read_image_with_retries(read: Callable[[], _T], path: str | Path) -> _T:
 
 
 def _first_readable(
-    read: Callable[[int], _T],
-    candidates: list[int],
-    path_of: Callable[[int], str | Path],
-    errors: dict[int, OSError],
+    read: Callable[[int], _T], candidates: list[int], path_of: Callable[[int], str | Path], errors: dict[int, OSError]
 ) -> tuple[int, _T] | None:
     """Read each candidate sample once, in order, and return the first that reads.
 
@@ -830,10 +827,7 @@ def _describe_errors(errors: dict[int, OSError]) -> str:
 
 
 def read_image_or_substitute(
-    read: Callable[[int], _T],
-    index: int,
-    num_samples: int,
-    path_of: Callable[[int], str | Path],
+    read: Callable[[int], _T], index: int, num_samples: int, path_of: Callable[[int], str | Path]
 ) -> tuple[int, _T]:
     """Read the image of one dataset sample, retrying a failed read and then falling back to a later sample.
 

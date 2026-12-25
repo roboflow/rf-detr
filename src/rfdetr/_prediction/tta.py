@@ -276,12 +276,7 @@ def canvas_shape(view: _View, size: tuple[int, int], block: int) -> tuple[int, i
 
 
 def place_view(
-    batch: torch.Tensor,
-    view: _View,
-    canvas: tuple[int, int],
-    *,
-    antialias: bool = False,
-    resize_on_cpu: bool = False,
+    batch: torch.Tensor, view: _View, canvas: tuple[int, int], *, antialias: bool = False, resize_on_cpu: bool = False
 ) -> torch.Tensor:
     """Scale and place a normalized ``(B, C, H, W)`` batch on a zero canvas.
 

@@ -21,11 +21,7 @@ class PixelTranslatedAffine(RandomAffine):  # type: ignore[misc]
     """
 
     def __init__(
-        self,
-        translation_bounds: tuple[tuple[int, int], tuple[int, int]],
-        *,
-        p: float,
-        padding_mode: str,
+        self, translation_bounds: tuple[tuple[int, int], tuple[int, int]], *, p: float, padding_mode: str
     ) -> None:
         """Construct an affine transform with inclusive x/y pixel bounds.
 
@@ -62,11 +58,7 @@ class PixelTranslatedAffine(RandomAffine):  # type: ignore[misc]
         return params
 
     def apply_transform(
-        self,
-        input: Tensor,
-        params: dict[str, Tensor],
-        flags: dict[str, Any],
-        transform: Tensor | None = None,
+        self, input: Tensor, params: dict[str, Tensor], flags: dict[str, Any], transform: Tensor | None = None
     ) -> Tensor:
         """Shift by whole pixels through direct indexing instead of grid sampling.
 
@@ -108,11 +100,7 @@ class PixelTranslatedAffine(RandomAffine):  # type: ignore[misc]
         return translated.permute(0, 3, 1, 2).contiguous()
 
     def inverse_transform(
-        self,
-        input: Tensor,
-        flags: dict[str, Any],
-        transform: Tensor | None = None,
-        size: tuple[int, int] | None = None,
+        self, input: Tensor, flags: dict[str, Any], transform: Tensor | None = None, size: tuple[int, int] | None = None
     ) -> Tensor:
         """Shift images or masks back by the negated forward offsets.
 

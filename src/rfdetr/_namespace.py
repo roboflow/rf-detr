@@ -110,9 +110,7 @@ _TC_NAMESPACE_FIELDS = set(TrainConfig.model_fields) - _TC_NON_NAMESPACE_FIELDS
 
 
 def _namespace_from_configs(
-    model_config: ModelConfig,
-    train_config: TrainConfig,
-    defaults: ModelDefaults = MODEL_DEFAULTS,
+    model_config: ModelConfig, train_config: TrainConfig, defaults: ModelDefaults = MODEL_DEFAULTS
 ) -> types.SimpleNamespace:
     """Build a ``types.SimpleNamespace`` from configs and architectural defaults.
 

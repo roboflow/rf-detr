@@ -121,11 +121,7 @@ def _load_argument_config(action: Any, source_parser: LightningArgumentParser, c
 
 
 def _trainer_override_markers(
-    source_parser: LightningArgumentParser,
-    args: Sequence[Any],
-    index: int,
-    argument: str,
-    has_value: bool,
+    source_parser: LightningArgumentParser, args: Sequence[Any], index: int, argument: str, has_value: bool
 ) -> tuple[set[str] | None, int]:
     """Parse an explicit trainer override marker option and advance past its value.
 

@@ -133,11 +133,7 @@ def _padded_target_count(cost: Tensor, max_size: int, group_width: int) -> int:
 
 
 def _stack_padded(
-    cost_matrices: list[Tensor],
-    sizes: list[int],
-    group_width: int,
-    group_detr: int,
-    max_size: int,
+    cost_matrices: list[Tensor], sizes: list[int], group_width: int, group_detr: int, max_size: int
 ) -> Tensor:
     """Fold every ``(layer, image, group)`` problem into one uniformly shaped batch.
 
@@ -182,10 +178,7 @@ def _stack_padded(
 
 
 def _assign_padded(
-    cost_matrices: list[Tensor],
-    sizes: list[int],
-    group_width: int,
-    group_detr: int,
+    cost_matrices: list[Tensor], sizes: list[int], group_width: int, group_detr: int
 ) -> list[list[tuple[Tensor, Tensor]]]:
     """Solve every layer in one batched call, then drop the padded columns on the host.
 
@@ -232,10 +225,7 @@ def _assign_padded(
 
 
 def _assign_bucketed_by_size(
-    cost_matrices: list[Tensor],
-    sizes: list[int],
-    group_widths: list[int],
-    group_detr: int,
+    cost_matrices: list[Tensor], sizes: list[int], group_widths: list[int], group_detr: int
 ) -> list[list[tuple[Tensor, Tensor]]]:
     """Solve one batched call per distinct problem shape.
 
@@ -302,9 +292,7 @@ def _assign_bucketed_by_size(
 
 
 def assign_many_bucketed(
-    cost_matrices: list[Tensor],
-    sizes: list[int],
-    group_detr: int,
+    cost_matrices: list[Tensor], sizes: list[int], group_detr: int
 ) -> list[list[tuple[Tensor, Tensor]]]:
     """Solve every layer's compact cost matrix with as few batched device calls as possible.
 

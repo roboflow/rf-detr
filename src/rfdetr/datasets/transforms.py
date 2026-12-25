@@ -67,11 +67,7 @@ __doctest_requires__ = {
 
 
 class Normalize:
-    def __init__(
-        self,
-        mean: tuple[float, ...] = IMAGENET_MEAN,
-        std: tuple[float, ...] = IMAGENET_STD,
-    ) -> None:
+    def __init__(self, mean: tuple[float, ...] = IMAGENET_MEAN, std: tuple[float, ...] = IMAGENET_STD) -> None:
         self._mean = tuple(mean)
         self._std = tuple(std)
         self._normalize = _TVNormalize(mean, std)
@@ -813,10 +809,7 @@ class AlbumentationsWrapper:
         return keypoints_np
 
     @staticmethod
-    def _build_albu_keypoints(
-        keypoints_np: NDArray[Any],
-        idxs: list[int],
-    ) -> dict[str, Any]:
+    def _build_albu_keypoints(keypoints_np: NDArray[Any], idxs: list[int]) -> dict[str, Any]:
         """Flatten per-instance keypoints into Albumentations keypoint fields.
 
         >>> keypoints = np.array([[[10.0, 20.0, 2.0], [0.0, 0.0, 0.0]]], dtype=np.float32)
@@ -1022,10 +1015,7 @@ class AlbumentationsWrapper:
         return result
 
     def _resolve_keypoint_swap(
-        self,
-        augmented: dict[str, Any],
-        kept_idxs: list[int],
-        keypoints_np: NDArray[Any],
+        self, augmented: dict[str, Any], kept_idxs: list[int], keypoints_np: NDArray[Any]
     ) -> Tensor:
         """Rebuild keypoints, swapping paired joints when horizontal-flip parity is odd.
 

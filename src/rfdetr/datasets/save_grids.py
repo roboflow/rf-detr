@@ -188,9 +188,7 @@ class DatasetGridSaver:
 
     @staticmethod
     def _extract_masks(
-        single_target: dict[str, Any],
-        image_shape: tuple[int, int],
-        num_instances: int,
+        single_target: dict[str, Any], image_shape: tuple[int, int], num_instances: int
     ) -> np.ndarray[Any, Any] | None:
         """Return target masks as ``(N, H, W)`` booleans aligned to the rendered image shape.
 

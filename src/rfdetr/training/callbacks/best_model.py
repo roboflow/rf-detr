@@ -301,9 +301,7 @@ class BestModelCallback(ModelCheckpoint):
 
     @staticmethod
     def _model_description(
-        args_dict: object,
-        model_name: str | None = None,
-        model_config_dict: object | None = None,
+        args_dict: object, model_name: str | None = None, model_config_dict: object | None = None
     ) -> dict[str, object]:
         """Return the checkpoint keys that let :meth:`rfdetr.detr.RFDETR.from_checkpoint` rebuild the model.
 
@@ -410,10 +408,7 @@ class BestModelCallback(ModelCheckpoint):
         return raw.state_dict()
 
     @staticmethod
-    def _get_ema_model_state_dict(
-        trainer: Trainer,
-        pl_module: LightningModule,
-    ) -> dict[str, Tensor]:
+    def _get_ema_model_state_dict(trainer: Trainer, pl_module: LightningModule) -> dict[str, Tensor]:
         """Resolve EMA model weights from the active EMA callback.
 
         Args:
@@ -435,11 +430,7 @@ class BestModelCallback(ModelCheckpoint):
         return raw.state_dict()
 
     def _write_ema_checkpoint(
-        self,
-        trainer: Trainer,
-        pl_module: LightningModule,
-        ema_state_dict: dict[str, Tensor],
-        dest: Path,
+        self, trainer: Trainer, pl_module: LightningModule, ema_state_dict: dict[str, Tensor], dest: Path
     ) -> None:
         """Build and save an EMA checkpoint payload to ``dest``.
 

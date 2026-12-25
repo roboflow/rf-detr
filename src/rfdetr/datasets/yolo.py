@@ -860,11 +860,7 @@ def _build_lazy_yolo_segmentation_dataset(
 
 
 def _build_lazy_yolo_keypoint_dataset(
-    img_folder: str,
-    lb_folder: str,
-    data_file: str,
-    keypoint_schema: YoloKeypointSchema,
-    skip_unreadable: bool = False,
+    img_folder: str, lb_folder: str, data_file: str, keypoint_schema: YoloKeypointSchema, skip_unreadable: bool = False
 ) -> _LazyYoloDetectionDataset:
     """Build a YOLO pose dataset that stores keypoints without dense masks."""
     classes, samples = _build_yolo_samples(
@@ -880,9 +876,7 @@ def _build_lazy_yolo_keypoint_dataset(
 
 
 def _build_coco_api_from_samples(
-    classes: list[str],
-    dataset: Any,
-    keypoint_schema: YoloKeypointSchema | None = None,
+    classes: list[str], dataset: Any, keypoint_schema: YoloKeypointSchema | None = None
 ) -> Any:
     """Build an in-memory ``pycocotools.COCO`` object from YOLO lazy samples.
 

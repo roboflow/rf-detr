@@ -265,10 +265,7 @@ def _instantiate_explicit_scheduler(
 
 
 def _build_managed_scheduler(
-    optimizer: torch.optim.Optimizer,
-    train_config: TrainConfig,
-    total_steps: int,
-    epoch_steps: Callable[[], int],
+    optimizer: torch.optim.Optimizer, train_config: TrainConfig, total_steps: int, epoch_steps: Callable[[], int]
 ) -> torch.optim.lr_scheduler.LambdaLR:
     """Build the managed ``"step"`` / ``"cosine"`` scheduler as a warmup-aware ``LambdaLR``.
 
@@ -310,9 +307,7 @@ def _build_managed_scheduler(
 
 
 def _wrap_with_warmup(
-    scheduler: torch.optim.lr_scheduler.LRScheduler,
-    optimizer: torch.optim.Optimizer,
-    warmup_steps: int,
+    scheduler: torch.optim.lr_scheduler.LRScheduler, optimizer: torch.optim.Optimizer, warmup_steps: int
 ) -> torch.optim.lr_scheduler.SequentialLR:
     """Prepend a linear warmup ramp to an explicit scheduler via ``SequentialLR``.
 

@@ -81,12 +81,7 @@ def keypoint_flip_permutation(flip_pairs: Sequence[int], num_keypoints: int) -> 
     return permutation
 
 
-def _warn_keypoint_hflip_disabled(
-    aug_name: str,
-    warn: Callable[..., None],
-    *,
-    editable_config: bool = True,
-) -> None:
+def _warn_keypoint_hflip_disabled(aug_name: str, warn: Callable[..., None], *, editable_config: bool = True) -> None:
     """Emit the standard warning for a disabled keypoint horizontal flip.
 
     Args:
@@ -112,10 +107,7 @@ def _warn_keypoint_hflip_disabled(
 
 
 def filter_keypoint_hflip_augmentations(
-    config: Any,
-    *,
-    include_keypoints: bool = True,
-    warn: Callable[..., None],
+    config: Any, *, include_keypoints: bool = True, warn: Callable[..., None]
 ) -> Any:
     """Drop horizontal-flip transforms from keypoint augmentation configs.
 
@@ -175,12 +167,7 @@ class _DropAugmentation:
     """Sentinel used when an augmentation entry should be removed."""
 
 
-def _filter_keypoint_hflip_item(
-    aug_name: str,
-    params: Any,
-    *,
-    warn: Callable[..., None],
-) -> Any | _DropAugmentation:
+def _filter_keypoint_hflip_item(aug_name: str, params: Any, *, warn: Callable[..., None]) -> Any | _DropAugmentation:
     """Filter one augmentation entry, recursing into supported containers."""
     if aug_name in HFLIP_TRANSFORM_NAMES:
         _warn_keypoint_hflip_disabled(aug_name, warn)

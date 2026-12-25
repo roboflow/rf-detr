@@ -36,11 +36,7 @@ def is_coco_pretrained(class_names: list[str], num_classes: int) -> bool:
     return num_classes > len(class_names) and class_names == COCO_CLASS_NAMES
 
 
-def class_id_to_name(
-    class_names: list[str],
-    num_classes: int,
-    num_keypoints_per_class: list[int],
-) -> dict[int, str]:
+def class_id_to_name(class_names: list[str], num_classes: int, num_keypoints_per_class: list[int]) -> dict[int, str]:
     """Map model class IDs to names for COCO, keypoint, and regular models.
 
     Args:

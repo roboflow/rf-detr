@@ -36,10 +36,7 @@ _EXACT_FLOAT32_INTEGERS = 2**24
 
 
 def pixel_row_grid_sample(
-    input: Tensor,
-    grid: Tensor,
-    padding_mode: str = "zeros",
-    align_corners: bool = False,
+    input: Tensor, grid: Tensor, padding_mode: str = "zeros", align_corners: bool = False
 ) -> Tensor:
     """Bilinear grid sampling from padded pixel rows, equal to ``F.grid_sample`` up to float32 rounding.
 

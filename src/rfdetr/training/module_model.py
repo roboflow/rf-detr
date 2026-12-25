@@ -1081,9 +1081,7 @@ class RFDETRModelModule(_OptimStateMixin):
         return train_loss_metrics
 
     def _compute_train_losses(
-        self,
-        outputs: dict[str, Tensor],
-        targets: list[dict[str, Tensor]],
+        self, outputs: dict[str, Tensor], targets: list[dict[str, Tensor]]
     ) -> tuple[dict[str, Tensor], Tensor, Tensor]:
         """Compute normalized losses for logging and raw weighted loss for backward.
 
@@ -1199,13 +1197,7 @@ class RFDETRModelModule(_OptimStateMixin):
             for result in results
         ]
 
-    def _log_train_progress_metrics(
-        self,
-        loss: Tensor,
-        loss_dict: dict[str, Tensor],
-        *,
-        batch_size: int,
-    ) -> None:
+    def _log_train_progress_metrics(self, loss: Tensor, loss_dict: dict[str, Tensor], *, batch_size: int) -> None:
         """Log the epoch running mean of the convergence metrics shown on the progress bar.
 
         Each term shows the mean of every step since the epoch started, weighted by batch size, so one noisy batch
@@ -1250,13 +1242,7 @@ class RFDETRModelModule(_OptimStateMixin):
                 batch_size=batch_size,
             )
 
-    def _log_val_loss_metrics(
-        self,
-        loss: Tensor,
-        loss_dict: dict[str, Tensor],
-        *,
-        batch_size: int,
-    ) -> None:
+    def _log_val_loss_metrics(self, loss: Tensor, loss_dict: dict[str, Tensor], *, batch_size: int) -> None:
         """Log aggregate and component validation losses.
 
         Args:

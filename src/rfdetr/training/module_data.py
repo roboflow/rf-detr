@@ -114,10 +114,7 @@ def _extra_names_above_a_class(names: list[str], dataset_names: list[str]) -> li
 
 
 def _check_class_names_match_dataset(
-    class_names: Sequence[str] | None,
-    dataset_class_names: Sequence[str] | None,
-    *,
-    labels_remapped: bool,
+    class_names: Sequence[str] | None, dataset_class_names: Sequence[str] | None, *, labels_remapped: bool
 ) -> None:
     """Fail fast when ``TrainConfig.class_names`` cannot line up with the dataset's labels.
 
@@ -1202,8 +1199,7 @@ class RFDETRDataModule(LightningDataModule):
         return f"{title[:keep_left]}...{title[-keep_right:]}"
 
     def _get_dataset_for_visualization(
-        self,
-        split: Literal["train", "val", "test"],
+        self, split: Literal["train", "val", "test"]
     ) -> torch.utils.data.Dataset[Any] | None:
         """Return a built dataset split for private visualization."""
         if split == "train":

@@ -243,11 +243,7 @@ def _render_overall_merged(title_pfx: str, overall: dict[str, float], max_dets: 
     return "\n".join([title_line, r1, r2, r3, r4, r5, r6, r7])
 
 
-def _build_summary_renderable(
-    title_pfx: str,
-    overall_rendered: str,
-    per_class: list[dict[str, Any]],
-) -> Group:
+def _build_summary_renderable(title_pfx: str, overall_rendered: str, per_class: list[dict[str, Any]]) -> Group:
     """Build a single Rich renderable for overall and per-class metric tables.
 
     Args:
@@ -306,10 +302,7 @@ def _build_summary_renderable(
 
 
 def _render_summary_tables(
-    console: Any,
-    title_pfx: str,
-    overall_rendered: str,
-    per_class: list[dict[str, Any]],
+    console: Any, title_pfx: str, overall_rendered: str, per_class: list[dict[str, Any]]
 ) -> None:
     """Print overall and per-class metric tables to ``console``.
 
