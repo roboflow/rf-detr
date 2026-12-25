@@ -1048,6 +1048,14 @@ class TestColorJitterMatchesAlbumentations:
         for name in ("brightness", "contrast", "saturation", "hue"):
             assert tuple(getattr(gpu, name)) == pytest.approx(tuple(getattr(cpu, name))), name
 
+    @pytest.mark.parametrize("num_channels", [1, 4])
+    def test_default_saturation_and_hue_are_skipped_without_three_channels(self, num_channels: int) -> None:
+        """Saturation and hue need RGB, so their defaults must not stop a model with another channel count."""
+        image = torch.rand(2, num_channels, 16, 16, generator=torch.Generator().manual_seed(0))
+        transform = kornia_transforms._make_color_jitter({"brightness": (0.5, 0.5), "contrast": 0, "p": 1.0})
+
+        torch.testing.assert_close(transform(image), image * 0.5)
+
     def test_zero_factors_leave_the_image_unchanged(self) -> None:
         """Explicit zeros still switch every factor off."""
         image = torch.rand(1, 3, 16, 16, generator=torch.Generator().manual_seed(0))

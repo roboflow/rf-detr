@@ -30,7 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A rejected config assignment no longer leaves the invalid value; booleans, NumPy and PyTorch ones included, are rejected as sizes. ([#1942](https://github.com/roboflow/rf-detr/pull/1942))
 - `trainer.predict()` on a segmentation model no longer squeezes or shifts masks when a batch is padded. ([#1941](https://github.com/roboflow/rf-detr/pull/1941))
 - `RandomBrightnessContrast` on the Kornia augmentation backend treats `brightness_limit` and `contrast_limit` pairs as deltas around zero, matching Albumentations' range convention. Wide brightness ranges retain the chance of producing fully saturated images. Scalar limits retain their existing behavior. If you passed Kornia factors such as `(0.8, 1.2)` to work around the earlier behavior, pass the corresponding deltas such as `(-0.2, 0.2)`.
-- `ColorJitter` on the Kornia augmentation backend uses the Albumentations default range for each factor that `aug_config` leaves out: `(0.8, 1.2)` for brightness, contrast and saturation and `(-0.5, 0.5)` for hue. Those factors were switched off before, so `{"ColorJitter": {"p": 0.5}}` changed nothing. Set a factor to `0` to keep it off. ([#1956](https://github.com/roboflow/rf-detr/pull/1956))
+- `ColorJitter` on the Kornia augmentation backend uses the Albumentations default range for each factor that `aug_config` leaves out: `(0.8, 1.2)` for brightness, contrast and saturation and `(-0.5, 0.5)` for hue. Those factors were switched off before, so `{"ColorJitter": {"p": 0.5}}` changed nothing. The saturation and hue defaults apply to three-channel images only. Set a factor to `0` to keep it off. ([#1956](https://github.com/roboflow/rf-detr/pull/1956))
 
 ## [1.14.0] — 2026-12-23
 

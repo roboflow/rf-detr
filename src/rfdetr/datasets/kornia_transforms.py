@@ -867,12 +867,19 @@ def _make_color_jitter(params: dict[str, Any]) -> Any:
     mean, and scales the HSV saturation channel, so the same factors give a different image.
 
     A factor missing from *params* uses the Albumentations default range, as on the CPU path. Kornia's own default is
-    ``0``, which switches the factor off.
+    ``0``, which switches the factor off. Saturation and hue need three channels, so their defaults are skipped for
+    images with another channel count.
     """
     from kornia.augmentation import ColorJitter
 
     factors = {name: params.get(name, default) for name, default in _ALBUMENTATIONS_COLOR_JITTER_DEFAULTS.items()}
-    return ColorJitter(**factors, p=params.get("p", 0.5))
+    probability = params.get("p", 0.5)
+    rgb_defaults = tuple(name for name in ("saturation", "hue") if name not in params)
+    if rgb_defaults:
+        from rfdetr.datasets._kornia_color_jitter import RgbDefaultsColorJitter
+
+        return RgbDefaultsColorJitter(rgb_defaults, **factors, p=probability)
+    return ColorJitter(**factors, p=probability)
 
 
 def _make_to_gray(params: dict[str, Any]) -> Any:
