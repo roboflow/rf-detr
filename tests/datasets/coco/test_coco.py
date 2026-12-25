@@ -25,6 +25,7 @@ import numpy as np
 import pytest
 import torch
 from PIL import Image
+from pytest_mock import MockerFixture
 
 from rfdetr.datasets._coco_transforms import _build_albumentations_pipeline, _build_torchvision_pipeline
 from rfdetr.datasets._keypoint_schema import infer_coco_keypoint_schema
@@ -1246,6 +1247,42 @@ class TestCocoRecordIds:
         with pytest.raises(ValueError, match="Duplicate ID 1 in COCO categories.*train"):
             build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
 
+    @pytest.mark.parametrize(
+        ("collection", "malformed"),
+        [
+            pytest.param("images", {"id": []}, id="unhashable-image-id"),
+            pytest.param("categories", _cat("leaf", "bird"), id="nonnumeric-category-id"),
+        ],
+    )
+    def test_val_rejects_ambiguous_train_mapping_beside_malformed_id(
+        self, tmp_path: Path, collection: str, malformed: dict[str, object]
+    ) -> None:
+        """A malformed train ID cannot hide two categories whose IDs become the same integer label key."""
+        train = tmp_path / "train"
+        ann_file = _write_coco_split(train, {}, [], [_cat(1, "cat"), _cat("01", "dog")])
+        data = json.loads(ann_file.read_text(encoding="utf-8"))
+        data[collection].append(malformed)
+        ann_file.write_text(json.dumps(data), encoding="utf-8")
+        ann_file.rename(train / "_annotations.coco.json")
+        _write_roboflow_hierarchy_split(tmp_path / "valid", [1])
+
+        with pytest.raises(ValueError, match="Duplicate ID 1 in COCO categories.*train"):
+            build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
+
+    def test_val_ignores_dropped_group_alias_beside_malformed_id(self, tmp_path: Path) -> None:
+        """An unannotated grouping category takes no label, so sharing its integer ID with a class is no conflict."""
+        train = tmp_path / "train"
+        ann_file = _write_coco_split(train, {}, [], [_cat("01", "group"), _cat(1, "cat", "group")])
+        data = json.loads(ann_file.read_text(encoding="utf-8"))
+        data["images"].append({"id": []})
+        ann_file.write_text(json.dumps(data), encoding="utf-8")
+        ann_file.rename(train / "_annotations.coco.json")
+        _write_roboflow_hierarchy_split(tmp_path / "valid", [1])
+
+        dataset = build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
+
+        assert dataset.cat2label == {1: 0, 2: 1, 3: 2, 4: 3}
+
     def test_val_accepts_nonnumeric_group_id_with_inherited_labels(self, tmp_path: Path) -> None:
         """An unused grouping ID does not interfere with the inherited label of an annotated class."""
         _write_roboflow_hierarchy_split(tmp_path / "train", [0, 1])
@@ -1307,6 +1344,55 @@ class TestCocoRecordIds:
 
         with pytest.raises(ValueError, match="Duplicate ID 1 in COCO images.*train"):
             build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
+
+    def test_val_rejects_duplicate_train_image_after_invalid_image_id(self, tmp_path: Path) -> None:
+        """An unhashable train image ID listed first cannot hide a training image listed twice after it."""
+        train_file = _write_roboflow_hierarchy_split(tmp_path / "train", [0, 1])
+        data = json.loads(train_file.read_text(encoding="utf-8"))
+        data["images"].append(dict(data["images"][0]))
+        data["images"].insert(0, {"id": []})
+        train_file.write_text(json.dumps(data), encoding="utf-8")
+        _write_roboflow_hierarchy_split(tmp_path / "valid", [1])
+
+        with pytest.raises(ValueError, match="Duplicate ID 1 in COCO images.*train"):
+            build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
+
+    def test_val_rejects_orphan_train_annotation_beside_invalid_image_id(self, tmp_path: Path) -> None:
+        """An unhashable train image ID cannot hide an annotation of no image."""
+        train_file = _write_roboflow_hierarchy_split(tmp_path / "train", [0, 1])
+        data = json.loads(train_file.read_text(encoding="utf-8"))
+        data["annotations"][0]["image_id"] = 99
+        data["images"].insert(0, {"id": []})
+        train_file.write_text(json.dumps(data), encoding="utf-8")
+        _write_roboflow_hierarchy_split(tmp_path / "valid", [1])
+
+        with pytest.raises(ValueError, match="annotation image_id 99 matches no image"):
+            build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
+
+    def test_val_rejects_train_annotation_with_unhashable_image_id(self, tmp_path: Path) -> None:
+        """An unhashable ``image_id`` matches no image, so it is named instead of skipping the orphan check."""
+        train_file = _write_roboflow_hierarchy_split(tmp_path / "train", [0, 1])
+        data = json.loads(train_file.read_text(encoding="utf-8"))
+        data["annotations"][0]["image_id"] = []
+        train_file.write_text(json.dumps(data), encoding="utf-8")
+        _write_roboflow_hierarchy_split(tmp_path / "valid", [1])
+
+        with pytest.raises(ValueError, match=r"annotation image_id \[\] matches no image"):
+            build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
+
+    def test_val_reports_unhashable_train_image_id(self, tmp_path: Path, mocker: MockerFixture) -> None:
+        """An unhashable train image ID alone is named in a warning, and validation keeps its own labels."""
+        train_file = _write_roboflow_hierarchy_split(tmp_path / "train", [0, 1])
+        data = json.loads(train_file.read_text(encoding="utf-8"))
+        data["images"].insert(0, {"id": []})
+        train_file.write_text(json.dumps(data), encoding="utf-8")
+        _write_roboflow_hierarchy_split(tmp_path / "valid", [1])
+        warning = mocker.patch("rfdetr.datasets.coco.logger.warning")
+
+        dataset = build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
+
+        assert "Unhashable ID [] in COCO images" in str(warning.call_args_list)
+        assert dataset.cat2label == {1: 0, 2: 1, 3: 2, 4: 3}
 
     def test_val_rejects_duplicate_train_image_id(self, tmp_path: Path) -> None:
         """A train file listing one image twice, which the train reader rejects, cannot define validation labels."""

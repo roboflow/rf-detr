@@ -15,6 +15,7 @@ import pytest
 import torch
 
 from rfdetr.export._coreai import _IS_COREAI_TORCH_AVAILABLE
+from rfdetr.export._litert.exporter import _converts_keypoint_head
 from rfdetr.export._tensorrt.exporter import _IS_POLYGRAPHY_AVAILABLE, _IS_TENSORRT_AVAILABLE
 from rfdetr.export.imports import (
     _IS_COREAI_INSTALLED,
@@ -145,13 +146,6 @@ _requires_kornia = pytest.mark.skipif(not _IS_KORNIA_INSTALLED, reason="kornia n
 #: Skip a test node that runs RF-DETR's Triton kernels (the captured Hungarian assignment).
 _requires_triton = pytest.mark.skipif(not _IS_TRITON_INSTALLED, reason="triton not installed")
 
-#: Skip a test node that needs BF16 full-step capture to be eligible: it needs an Inductor that keeps eager precision
-#: casts in the matching costs (PyTorch 2.5+). ``torch.__version__`` is a ``TorchVersion``, which compares to a string
-#: as a version, not as text, so 2.10 counts as newer than 2.5.
-_requires_bf16_compiled_loss = pytest.mark.skipif(
-    torch.__version__ < "2.5", reason="BF16 capture requires PyTorch 2.5+"
-)
-
 #: Skip a test node that needs OpenCV (``cv2``, the ``stream`` extra).
 _requires_opencv = pytest.mark.skipif(not _IS_OPENCV_INSTALLED, reason="opencv not installed")
 
@@ -204,4 +198,9 @@ def _coreai_runtime_available() -> bool:
 _requires_coreai_runtime = pytest.mark.skipif(
     not _coreai_runtime_available(),
     reason="Core AI export and execution need coreai_torch, the coreai runtime, and Apple silicon on macOS 27+",
+)
+
+#: Skip a LiteRT keypoint conversion on a litert-torch release that cannot lower the keypoint head.
+_requires_litert_keypoints = pytest.mark.skipif(
+    not _converts_keypoint_head(), reason="litert-torch older than 0.12.0 cannot lower the keypoint head"
 )

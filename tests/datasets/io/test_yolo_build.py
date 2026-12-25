@@ -214,6 +214,22 @@ class TestWholeDatasetUnreadable:
         assert len(_build(tmp_path, 0)) == 0
 
 
+class TestHiddenFiles:
+    """Hidden files in the image directory are not images."""
+
+    def test_skips_macos_metadata_file_next_to_image(self, tmp_path: Path) -> None:
+        """A ``._name.png`` file, the metadata macOS writes on exFAT and network drives, is not built as a sample."""
+        image_dir, label_dir, data_file = _write_yolo_images(tmp_path, 2)
+        (image_dir / "._image000.png").write_bytes(b"\x00\x05\x16\x07" + bytes(60))
+
+        dataset = yolo._build_lazy_yolo_detection_dataset(str(image_dir), str(label_dir), str(data_file))
+
+        assert [Path(dataset.get_image_info(index).image_path).name for index in range(len(dataset))] == [
+            "image000.png",
+            "image001.png",
+        ]
+
+
 class TestDefaultPathUnchanged:
     """With ``skip_unreadable`` off the first unreadable header still raises its own error, with no retry."""
 

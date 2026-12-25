@@ -30,7 +30,6 @@ from rfdetr.training.full_step_graph import FullStepGraph
 from rfdetr.training.fused_adamw_ema import FusedAdamWEMA
 from rfdetr.training.module_model import RFDETRModelModule
 from rfdetr.utilities.tensors import NestedTensor
-from tests._markers import _requires_bf16_compiled_loss
 from tests.training.helpers import _base_train_config, _build_module
 
 
@@ -153,7 +152,6 @@ def combined_update_runtime(mocker: MockerFixture) -> None:
     mocker.patch("rfdetr.training.module_model._has_fused_adamw_ema_kernel", return_value=True)
 
 
-@_requires_bf16_compiled_loss
 @pytest.mark.usefixtures("capture_backend", "combined_update_runtime")
 class TestCombinedUpdateWithFullStepCapture:
     """Full-step capture and the combined AdamW+EMA update must respect Lightning's clipping hook."""
@@ -286,7 +284,6 @@ class TestCombinedUpdateWithFullStepCapture:
         assert parameter.grad.norm().item() == pytest.approx(0.1, rel=1e-3)
 
 
-@_requires_bf16_compiled_loss
 @pytest.mark.usefixtures("capture_backend")
 class TestLossModuleHooks:
     """The captured loss never calls the criterion or matcher modules, so their forward hooks decline capture."""
@@ -302,7 +299,6 @@ class TestLossModuleHooks:
         assert module._full_step_unsupported_reason() == "the criterion or matcher has a forward hook"
 
 
-@_requires_bf16_compiled_loss
 @pytest.mark.usefixtures("capture_backend")
 class TestScheduledDropCallback:
     """Graph replay skips the Python that applies per-step drop rates, so a drop schedule declines capture."""
@@ -315,7 +311,6 @@ class TestScheduledDropCallback:
         assert module._full_step_unsupported_reason() == "the callback updates dropout or drop path between batches"
 
 
-@_requires_bf16_compiled_loss
 @pytest.mark.usefixtures("capture_backend")
 class TestGlobalOptimizerHooks:
     """A step hook registered for every optimizer would run while recording but never on replay."""
@@ -339,6 +334,36 @@ class TestGlobalOptimizerHooks:
 
 
 @pytest.mark.usefixtures("capture_backend")
+class TestGlobalModuleHooks:
+    """A hook registered for every module would run while recording but never on replay."""
+
+    @pytest.mark.parametrize(
+        "register",
+        [
+            "register_module_forward_pre_hook",
+            "register_module_forward_hook",
+            "register_module_full_backward_pre_hook",
+            "register_module_full_backward_hook",
+        ],
+    )
+    def test_global_module_hook_declines_capture(
+        self, mocker: MockerFixture, request: pytest.FixtureRequest, tmp_path: Path, register: str
+    ) -> None:
+        """A global forward or backward hook leaves the runner unbuilt and is named in the warning."""
+        module = _capture_eligible_module(tmp_path)
+        runner_class = mocker.patch.object(module_model, "FullStepGraph")
+        runner_class.backend_available.return_value = True
+        warning = mocker.patch.object(module_model.logger, "warning")
+        handle = getattr(nn.modules.module, register)(lambda *args: None)
+        request.addfinalizer(handle.remove)
+
+        module._configure_full_step_runner()
+
+        assert module._full_step_runner is None
+        assert warning.call_args.args[1] == "the detector, criterion or matcher has a forward or backward hook"
+
+
+@pytest.mark.usefixtures("capture_backend")
 class TestOffGridFallback:
     """A training batch off the native input grid hands the rest of the fit to the ordinary training path."""
 
@@ -357,14 +382,14 @@ class TestOffGridFallback:
     def test_native_batch_keeps_runner(self, tmp_path: Path) -> None:
         """A batch at the model resolution keeps replaying the captured step."""
         module = _capture_eligible_module(tmp_path)
-        runner = MagicMock(optimizer=torch.optim.AdamW([nn.Parameter(torch.zeros(1))]))
+        runner = MagicMock(optimizer=module.trainer.optimizers[0], bindings=module._full_step_bindings())
+        runner.optimizer_changed.return_value = False
         module._full_step_runner = runner
 
         module.on_train_batch_start(_square_batch(module.model_config.resolution), 0)
 
         assert module._full_step_runner is runner
 
-    @_requires_bf16_compiled_loss
     @pytest.mark.usefixtures("combined_update_runtime")
     def test_fallback_keeps_the_optimizer_choice(self, tmp_path: Path) -> None:
         """After the fallback the fixed setup still allows capture, so clipping agrees with the plain AdamW built."""
@@ -442,7 +467,6 @@ class TestFailedRecording:
         assert runner._graph is None
 
 
-@_requires_bf16_compiled_loss
 class TestLearningRateLogging:
     """Replay skips the precision-plugin step that logs rates eagerly, so the captured branch logs them itself."""
 
@@ -451,6 +475,7 @@ class TestLearningRateLogging:
         module = _capture_eligible_module(tmp_path)
         losses = {name: torch.tensor(1.0) for name in module.criterion.weight_dict}
         module._full_step_runner = MagicMock(return_value=losses, optimizer=module.trainer.optimizers[0])
+        mocker.patch.object(module, "_full_step_batch_reason", return_value=None)
         log = mocker.patch.object(module, "log")
         mocker.patch.object(module, "log_dict")
 

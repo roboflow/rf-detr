@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import json
 import warnings
-from collections.abc import Container, Iterable, Mapping, Sequence
+from collections.abc import Container, Hashable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple, cast
 
@@ -69,6 +69,8 @@ def is_valid_coco_dataset(dataset_dir: str) -> bool:
 
 # Values a COCO export uses to say "this category has no parent".
 _SUPERCATEGORY_PLACEHOLDERS: frozenset[str | None] = frozenset({"", "none", "null", None})
+_COCO_TRAIN_INSTANCE_ANNOTATIONS = Path("annotations") / "instances_train2017.json"
+_COCO_VAL_INSTANCE_ANNOTATIONS = Path("annotations") / "instances_val2017.json"
 
 
 def annotated_category_ids(coco_data: dict[str, Any]) -> set[int]:
@@ -196,12 +198,20 @@ def _check_unique_ids(ids: Iterable[Any], collection: str, ann_file: str | Path)
 
     Raises:
         ValueError: If two records share a key.
+        TypeError: If an ID is unhashable, such as a list, and no two other records share a key.
     """
     seen: set[Any] = set()
+    unhashable_id: Any = None
     for record_id in ids:
+        if not isinstance(record_id, Hashable):
+            # Report it only after the scan, so it cannot hide a duplicate listed later.
+            unhashable_id = record_id
+            continue
         if record_id in seen:
             raise _DuplicateCocoIdError(f"Duplicate ID {record_id!r} in COCO {collection} in {ann_file}.")
         seen.add(record_id)
+    if unhashable_id is not None:
+        raise TypeError(f"Unhashable ID {unhashable_id!r} in COCO {collection} in {ann_file}.")
 
 
 class _UnmatchedCocoAnnotationError(ValueError):
@@ -222,7 +232,7 @@ def _check_annotations_match_images(
         ann_file: Source annotation file, named in the error.
 
     Raises:
-        ValueError: If an annotation's ``image_id`` is not in *image_ids*.
+        ValueError: If an annotation's ``image_id`` is unhashable or not in *image_ids*.
 
     Examples:
         >>> _check_annotations_match_images([1, 1, 2], {1, 2}, "train.json")
@@ -232,7 +242,7 @@ def _check_annotations_match_images(
         rfdetr.datasets.coco._UnmatchedCocoAnnotationError: train.json: annotation image_id 99 matches no image. ...
     """
     for image_id in annotation_image_ids:
-        if image_id not in image_ids:
+        if not isinstance(image_id, Hashable) or image_id not in image_ids:
             raise _UnmatchedCocoAnnotationError(
                 f"{ann_file}: annotation image_id {image_id!r} matches no image. "
                 "Check that images[].id and annotations[].image_id use the same values and types."
@@ -280,17 +290,19 @@ def _train_split_label_space(dataset_root: Path) -> tuple[dict[int, int] | None,
                 # A malformed collection must not trigger fallback before the other duplicate checks run.
                 if malformed_id_error is None:
                     malformed_id_error = error
-        if malformed_id_error is not None:
-            raise malformed_id_error
         # The train reader refuses these too; counting them could keep a grouping category only they annotate.
         _check_annotations_match_images(
             (annotation["image_id"] for annotation in train_annotations.get("annotations", [])),
-            {image["id"] for image in train_annotations.get("images", [])},
+            {image["id"] for image in train_annotations.get("images", []) if isinstance(image["id"], Hashable)},
             train_ann_file,
         )
         kept = filter_parent_categories(categories, annotated_category_ids(train_annotations))
+        # Before any malformed ID is reported, so it cannot hide two categories sharing one integer label key.
+        valid_ids = (category_id for cat in kept if (category_id := _normalized_category_id(cat)) is not None)
+        _check_unique_ids(valid_ids, "categories", train_ann_file)
+        if malformed_id_error is not None:
+            raise malformed_id_error
         category_ids = [int(category["id"]) for category in kept]
-        _check_unique_ids(category_ids, "categories", train_ann_file)
     except (_DuplicateCocoIdError, _UnmatchedCocoAnnotationError):
         raise
     except (OSError, ValueError, KeyError, TypeError) as exc:
@@ -1126,10 +1138,15 @@ def build_coco(image_set: str, args: Any, resolution: _Resolution) -> CocoDetect
 
     # Detection dataset args may omit keypoint fields; default to the detection annotation path.
     has_keypoints = getattr(args, "use_grouppose_keypoints", False)
-    mode = "person_keypoints" if has_keypoints else "instances"
+    train_annotations = (
+        Path("annotations") / "person_keypoints_train2017.json" if has_keypoints else _COCO_TRAIN_INSTANCE_ANNOTATIONS
+    )
+    val_annotations = (
+        Path("annotations") / "person_keypoints_val2017.json" if has_keypoints else _COCO_VAL_INSTANCE_ANNOTATIONS
+    )
     PATHS = {  # noqa: N806
-        "train": (root / "train2017", root / "annotations" / f"{mode}_train2017.json"),
-        "val": (root / "val2017", root / "annotations" / f"{mode}_val2017.json"),
+        "train": (root / "train2017", root / train_annotations),
+        "val": (root / "val2017", root / val_annotations),
         "test": (root / "test2017", root / "annotations" / "image_info_test-dev2017.json"),
     }
 

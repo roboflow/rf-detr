@@ -19,7 +19,9 @@ import numpy as np
 import pytest
 import torch
 from PIL import Image
+from pytest_mock import MockerFixture
 
+from rfdetr.detr import RFDETR
 from rfdetr.export.prepare import (
     ExportGraph,
     make_infer_image,
@@ -27,7 +29,9 @@ from rfdetr.export.prepare import (
     resolve_output_names,
     validate_export_shape,
 )
+from tests._markers import _requires_onnx
 from tests._oriented_photo import upright_reference, write_oriented_photo
+from tests.export.helpers import _DummyCoreModel, _make_export_model, _make_tensorrt_export_model
 
 
 class _DetectorStub(torch.nn.Module):
@@ -166,6 +170,129 @@ class TestPrepareExportGraph:
         assert graph.input_tensors.device.type == "cpu"
 
 
+class _WeightedDetectorStub(_DetectorStub):
+    """``_DetectorStub`` with a weight, so that moving it to an absent device fails as a real model does.
+
+    Examples:
+        >>> [parameter.device.type for parameter in _WeightedDetectorStub().parameters()]
+        ['cpu']
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.weight = torch.nn.Parameter(torch.zeros(1))
+
+
+class _ModelOnFullAccelerator(_DummyCoreModel):
+    """Core model on an accelerator with room for one model, whose copy runs out of memory part-way through its move.
+
+    Like ``nn.Module.to()``, a failed move is not undone: the model keeps the memory it took until it is moved away.
+
+    Args:
+        occupants: Who holds accelerator memory, for a copy; ``None`` for the live model, which holds it alone.
+
+    Examples:
+        >>> live = _ModelOnFullAccelerator()
+        >>> live.occupants == [live], live.to("cpu").occupants
+        (True, [])
+    """
+
+    def __init__(self, occupants: list[object] | None = None) -> None:
+        super().__init__()
+        self.is_copy = occupants is not None
+        self.occupants = [self] if occupants is None else occupants
+
+    def __deepcopy__(self, memo: dict[int, object]) -> _ModelOnFullAccelerator:
+        return _ModelOnFullAccelerator(self.occupants)
+
+    def to(self, device: str, *_args: object, **_kwargs: object) -> _ModelOnFullAccelerator:
+        if self in self.occupants:
+            self.occupants.remove(self)
+        if device == "cpu":
+            return self
+        self.occupants.append(self)
+        if self.is_copy:
+            raise torch.OutOfMemoryError("no memory left for the copy")
+        if len(self.occupants) > 1:
+            raise torch.OutOfMemoryError("no memory left to restore the live model")
+        return self
+
+
+class TestExportDeviceHandling:
+    """Where ``RFDETR.export()`` runs, and where it leaves the live model."""
+
+    @_requires_onnx
+    @_requires_no_cuda
+    def test_cuda_configured_model_exports_on_a_host_without_cuda(self, mocker: MockerFixture, tmp_path: Path) -> None:
+        """A CUDA-configured model exports on the CPU, and its weights stay there."""
+        model = _make_export_model(core_model=_WeightedDetectorStub(), device="cuda")
+        convert = mocker.patch(
+            "rfdetr.export._onnx.exporter.OnnxExporter._convert", return_value=str(tmp_path / "model.onnx")
+        )
+
+        RFDETR.export(model, output_dir=str(tmp_path), shape=(14, 14))
+
+        convert.assert_called_once()
+        assert model.model.model.weight.device.type == "cpu"
+
+    @_requires_onnx
+    def test_failed_copy_returns_the_live_model_to_its_device(self, mocker: MockerFixture, tmp_path: Path) -> None:
+        """A copy that raises after the staging move to CPU still leaves the live model on its own device."""
+        # Not "cpu", the staging target, or the move sequence would look the same without the restore.
+        model = _make_tensorrt_export_model(device="meta")
+        mocker.patch("rfdetr.detr._export.deepcopy", side_effect=RuntimeError("copy failed"))
+
+        with pytest.raises(RuntimeError, match="copy failed"):
+            RFDETR.export(model, output_dir=str(tmp_path), shape=(14, 14))
+
+        assert model.model.model.to_calls == ["cpu", "meta"]
+
+    @_requires_onnx
+    def test_copy_out_of_memory_leaves_room_to_restore_live_model(self, tmp_path: Path) -> None:
+        """A copy that fills the accelerator is taken off it first, so the live model returns and its error is kept."""
+        live = _ModelOnFullAccelerator()
+        model = _make_export_model(core_model=live, device="meta")
+
+        with pytest.raises(torch.OutOfMemoryError, match="no memory left for the copy"):
+            RFDETR.export(model, output_dir=str(tmp_path), shape=(14, 14))
+
+        assert live.occupants == [live]
+
+    @_requires_onnx
+    def test_failed_restore_keeps_export_error_and_live_model_whole(self, tmp_path: Path) -> None:
+        """With no room for the live model either, the export's own error is raised and the model stays on the CPU.
+
+        A new model is on the CPU until its first prediction, so an export that finds the accelerator full fails to
+        place the copy and then the live model, for the same reason. The second failure must not hide the first, nor
+        leave the live weights split across devices.
+        """
+        live = _ModelOnFullAccelerator()
+        live.occupants[:] = ["another process"]
+        model = _make_export_model(core_model=live, device="meta")
+
+        with pytest.raises(torch.OutOfMemoryError, match="no memory left for the copy"):
+            RFDETR.export(model, output_dir=str(tmp_path), shape=(14, 14))
+
+        assert live.occupants == ["another process"]
+
+    @_requires_onnx
+    def test_failed_restore_after_finished_export_returns_artifact(self, mocker: MockerFixture, tmp_path: Path) -> None:
+        """A finished export still returns its artifact when the live model has no room to go back to its device."""
+        live = _ModelOnFullAccelerator()
+        live.occupants[:] = ["another process"]
+        copy = _DummyCoreModel()
+        mocker.patch("rfdetr.detr._export.deepcopy", return_value=copy)
+        graph = types.SimpleNamespace(model=copy, metadata=None)
+        mocker.patch("rfdetr.export.prepare.prepare_export_graph", return_value=graph)
+        mocker.patch("rfdetr.export._onnx.exporter.OnnxExporter._convert", return_value=str(tmp_path / "model.onnx"))
+        model = _make_export_model(core_model=live, device="meta")
+
+        artifact = RFDETR.export(model, output_dir=str(tmp_path), shape=(14, 14))
+
+        assert artifact == tmp_path / "model.onnx"
+        assert live.occupants == ["another process"]
+
+
 class _ShapeAwareEncoderStub(torch.nn.Module):
     """Stand-in for a registered non-DINOv2 encoder that bakes its position embeddings per export shape.
 
@@ -250,7 +377,12 @@ class TestValidateExportShapeDefault:
 
     @staticmethod
     def _default_shape(resolution: int | tuple[int, int]) -> tuple[int, int]:
-        """Return the shape an export without ``shape`` gets for a patch-16, two-window model."""
+        """Return the shape an export without ``shape`` gets for a patch-16, two-window model.
+
+        Examples:
+            >>> TestValidateExportShapeDefault._default_shape(64)
+            (64, 64)
+        """
         return validate_export_shape(
             None,
             None,

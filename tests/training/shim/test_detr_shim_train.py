@@ -24,6 +24,7 @@ from rfdetr.config import (
     RFDETRKeypointPreviewConfig,
     RFDETRSmallConfig,
 )
+from rfdetr.datasets.webdataset.index import ShardIndex, index_name
 from rfdetr.detr import RFDETR
 from rfdetr.detr._core import logger as detr_logger
 from rfdetr.models.postprocess import PostProcess
@@ -588,12 +589,12 @@ class TestResolutionKwarg:
     ) -> None:
         """A failed fit restores the original resolution and positional encoding metadata."""
         mock_self = _make_rfdetr_self(tmp_path)
+        # Use a formula-derived grid so the override changes the positional encoding size too.
+        mock_self.model_config = RFDETRSmallConfig(pretrain_weights=None, num_classes=3, device="cpu")
         block_size = mock_self.model_config.patch_size * mock_self.model_config.num_windows
         valid_resolution = block_size * 11
         original_resolution = mock_self.model_config.resolution
-        # Use a formula-derived grid so the override changes the positional encoding size too.
-        original_pe = original_resolution // mock_self.model_config.patch_size
-        mock_self.model_config.positional_encoding_size = original_pe
+        original_pe = mock_self.model_config.positional_encoding_size
         mock_self.model.resolution = original_resolution
         mock_self.model.args = SimpleNamespace(resolution=original_resolution, positional_encoding_size=original_pe)
         _, _, mock_bt = patch_lit
@@ -624,6 +625,36 @@ class TestResolutionKwarg:
 
         detector.model_config.resolution = 672
         assert detector.model_config.positional_encoding_size == 42
+
+    @pytest.mark.usefixtures("patch_lit")
+    def test_assigned_resolution_becomes_the_default_shape(self, tmp_path: Path) -> None:
+        """Weights trained at a resolution assigned to ``model_config`` predict at it, as with ``resolution=``."""
+        detector = _make_rfdetr_self(tmp_path)
+        detector.model_config = RFDETRSmallConfig(pretrain_weights=None, num_classes=3, device="cpu")
+        detector.model.resolution = 512
+        detector.model_config.resolution = (512, 672)
+
+        RFDETR.train(detector)
+
+        assert detector.model.resolution == (512, 672)
+        assert detector.model.args.resolution == (512, 672)
+        assert detector.model.args.positional_encoding_size == (32, 42)
+
+    def test_failed_fit_keeps_the_default_shape_of_the_live_weights(
+        self, tmp_path: Path, patch_lit: tuple[MagicMock, MagicMock, MagicMock], mocker: MockerFixture
+    ) -> None:
+        """When a fit at an assigned resolution fails, the untouched live weights keep their own default shape."""
+        detector = _make_rfdetr_self(tmp_path)
+        detector.model_config = RFDETRSmallConfig(pretrain_weights=None, num_classes=3, device="cpu")
+        detector.model.resolution = 512
+        detector.model_config.resolution = (512, 672)
+        _, _, mock_trainer = patch_lit
+        mock_trainer.return_value.fit = mocker.Mock(side_effect=RuntimeError("fit failed"))
+
+        with pytest.raises(RuntimeError, match="fit failed"):
+            RFDETR.train(detector)
+
+        assert detector.model.resolution == 512
 
     @pytest.mark.usefixtures("patch_lit")
     def test_keeps_new_resolution_when_failure_follows_weight_sync(self, tmp_path: Path, mocker: MockerFixture) -> None:
@@ -746,7 +777,7 @@ class TestRFDETRTrainNumClassesAutoDetect:
         mock.get_train_config.return_value = _make_train_config(tmp_path)
         # Bind the real instance method so train()'s self._align_num_classes_from_dataset
         # call exercises actual logic rather than a no-op MagicMock.
-        mock._align_num_classes_from_dataset = lambda ds: RFDETR._align_num_classes_from_dataset(mock, ds)
+        mock._align_num_classes_from_dataset = lambda *args: RFDETR._align_num_classes_from_dataset(mock, *args)
         return mock
 
     def _write_coco_categories(
@@ -948,6 +979,45 @@ class TestRFDETRTrainNumClassesAutoDetect:
         assert mock_self.model_config.num_keypoints_per_class == [25]
         assert mock_self.model.args.num_keypoints_per_class == [25]
         assert mock_self.model_config.num_classes == 1
+
+    @pytest.mark.usefixtures("patch_lit")
+    def test_keypoint_schema_replaced_in_place_is_read_again(self, mock_self: MagicMock) -> None:
+        """A second train() on a path whose pose export was replaced takes the keypoint count of the new one."""
+        mock_self.model_config = RFDETRKeypointPreviewConfig(pretrain_weights=None, device="cpu")
+        mock_self.model.args = SimpleNamespace(num_classes=90, num_keypoints_per_class=[17])
+        mock_self._align_keypoint_schema_from_dataset = lambda config: RFDETR._align_keypoint_schema_from_dataset(
+            mock_self, config
+        )
+        mock_self._keypoint_schema_cache = {}
+        dataset_dir = Path(mock_self.get_train_config.return_value.dataset_dir)
+        for keypoint_count in (25, 12):
+            self._write_roboflow_keypoint_categories(dataset_dir, keypoint_count=keypoint_count)
+            RFDETR.train(mock_self)
+
+        assert mock_self.model_config.num_keypoints_per_class == [12]
+
+    @pytest.mark.usefixtures("patch_lit")
+    def test_repeat_keypoint_fit_updates_inferred_class_slots(self, mock_self: MagicMock) -> None:
+        """A new pose export drops an inferred inactive class even if its active joint counts match."""
+        mock_self.model_config = RFDETRKeypointPreviewConfig(pretrain_weights=None, device="cpu")
+        mock_self.model.args = SimpleNamespace(num_classes=90, num_keypoints_per_class=[17])
+        mock_self._align_keypoint_schema_from_dataset = lambda config: RFDETR._align_keypoint_schema_from_dataset(
+            mock_self, config
+        )
+        dataset_dir = Path(mock_self.get_train_config.return_value.dataset_dir)
+        self._write_roboflow_keypoint_categories(dataset_dir, keypoint_count=17)
+        annotation_path = dataset_dir / "train" / "_annotations.coco.json"
+        person_only = json.loads(annotation_path.read_text(encoding="utf-8"))
+        person_only["categories"][0]["id"] = 1
+        with_inactive = {**person_only, "categories": [{"id": 0, "name": "equipment"}, *person_only["categories"]]}
+        annotation_path.write_text(json.dumps(with_inactive), encoding="utf-8")
+        RFDETR.train(mock_self)
+        assert mock_self.model_config.num_keypoints_per_class == [0, 17]
+
+        annotation_path.write_text(json.dumps(person_only), encoding="utf-8")
+        RFDETR.train(mock_self)
+
+        assert (mock_self.model_config.num_keypoints_per_class, mock_self.model_config.num_classes) == ([17], 1)
 
     @pytest.mark.usefixtures("patch_lit")
     def test_keypoint_flip_pairs_inferred_from_roboflow_coco_metadata(self, mock_self):
@@ -1193,6 +1263,139 @@ class TestRFDETRTrainNumClassesAutoDetect:
         assert mock_self.model_config.num_keypoints_per_class == []  # empty schema not padded
 
 
+class TestMixedLayoutDirectory:
+    """A directory may hold packed shards, loose COCO annotations and YOLO labels; ``dataset_file`` says which train."""
+
+    _write_coco_categories = TestRFDETRTrainNumClassesAutoDetect._write_coco_categories
+
+    _LOOSE_NAMES = ["cat", "dog"]
+    _PACKED_NAMES = ["cat", "dog", "horse", "sheep"]
+    _YOLO_NAMES = ["animals", "cat", "dog"]
+
+    def _train(
+        self, tmp_path: Path, patch_lit: tuple[Any, ...], loose_coco: bool = True, **train_overrides: Any
+    ) -> tuple[MagicMock, dict[str, Any] | None]:
+        """Run train() on a directory with a 4-class packed train split, a 3-class YOLO one and a 2-class COCO one.
+
+        Args:
+            tmp_path: Directory the dataset and the output are written to.
+            patch_lit: Mocks of the training entry points.
+            loose_coco: Whether the COCO annotation file is written.
+            **train_overrides: Train config fields to override.
+
+        Returns:
+            The mock detector and the ``training_config.json`` written before ``fit()``.
+
+        Examples:
+            Needs the ``tmp_path`` and ``patch_lit`` fixtures, so it cannot run standalone:
+
+            >>> TestMixedLayoutDirectory()._train(tmp_path, patch_lit)  # doctest: +SKIP
+        """
+        loose, packed = (
+            [{"id": index, "name": name, "supercategory": "none"} for index, name in enumerate(names, start=1)]
+            for names in (self._LOOSE_NAMES, self._PACKED_NAMES)
+        )
+        for split_dir in ("train/images", "train/labels", "valid/images", "valid/labels"):
+            (tmp_path / "ds" / split_dir).mkdir(parents=True)
+        (tmp_path / "ds" / "data.yaml").write_text(json.dumps({"names": self._YOLO_NAMES}), encoding="utf-8")
+        if loose_coco:
+            self._write_coco_categories(tmp_path / "ds", categories=loose, annotated_ids=[1, 2])
+        index = ShardIndex("train", ("train-000000.tar",), 1, tuple(packed), (1, 2, 3, 4), "remap", (1,))
+        (tmp_path / "ds" / index_name("train")).write_text(json.dumps(index.to_json()), encoding="utf-8")
+        mock_self = _make_rfdetr_self(tmp_path, **train_overrides)
+        mock_self.model_config = RFDETRBaseConfig(pretrain_weights=None, device="cpu")
+        mock_self._align_num_classes_from_dataset = lambda *args: RFDETR._align_num_classes_from_dataset(
+            mock_self, *args
+        )
+        mock_self._coco_categories_cache = {}
+        pre_fit: dict[str, Any] = {}
+        config_path = os.path.join(mock_self.get_train_config.return_value.output_dir, "training_config.json")
+        patch_lit[2].return_value.fit.side_effect = lambda *args, **kwargs: pre_fit.update(
+            _read_training_config(config_path) or {}
+        )
+        RFDETR.train(mock_self)
+        return mock_self, pre_fit
+
+    @pytest.mark.parametrize("dataset_file", ["webdataset", "roboflow", "yolo"])
+    def test_head_and_recorded_names_follow_dataset_file(
+        self, tmp_path: Path, patch_lit: tuple[Any, ...], dataset_file: str
+    ) -> None:
+        """The head is as wide as the classes of the split that trains, and the saved config lists those classes."""
+        expected = {
+            "webdataset": self._PACKED_NAMES,
+            "roboflow": self._LOOSE_NAMES,
+            "yolo": self._YOLO_NAMES,
+        }[dataset_file]
+
+        mock_self, pre_fit = self._train(tmp_path, patch_lit, dataset_file=dataset_file)
+
+        assert (mock_self.model_config.num_classes, pre_fit["class_names"]) == (len(expected), expected)
+
+    def test_roboflow_reads_yolo_labels_without_a_coco_file(self, tmp_path: Path, patch_lit: tuple[Any, ...]) -> None:
+        """``dataset_file="roboflow"`` trains on COCO or YOLO files, never on the shards beside them."""
+        mock_self, pre_fit = self._train(tmp_path, patch_lit, loose_coco=False, dataset_file="roboflow")
+
+        assert (mock_self.model_config.num_classes, pre_fit["class_names"]) == (3, self._YOLO_NAMES)
+
+    @pytest.mark.parametrize("loose_coco", [True, False])
+    @pytest.mark.parametrize("dataset_file", ["coco", "o365"])
+    def test_native_coco_layout_takes_no_count_from_other_layouts(
+        self, tmp_path: Path, patch_lit: tuple[Any, ...], dataset_file: str, loose_coco: bool
+    ) -> None:
+        """The native COCO and Objects365 builders read none of the three layouts, so the head keeps its size."""
+        mock_self, pre_fit = self._train(tmp_path, patch_lit, loose_coco=loose_coco, dataset_file=dataset_file)
+
+        assert (mock_self.model_config.num_classes, pre_fit["class_names"]) == (90, None)
+
+    @pytest.mark.parametrize(
+        ("dataset_file", "train_annotation", "val_annotation"),
+        [
+            pytest.param(
+                "coco", "annotations/instances_train2017.json", "annotations/instances_val2017.json", id="native-coco"
+            ),
+            pytest.param(
+                "o365", "zhiyuan_objv2_train_val_wo_5k.json", "zhiyuan_objv2_minival5k.json", id="native-objects365"
+            ),
+        ],
+    )
+    def test_repeat_fit_reads_selected_native_label_space(
+        self, tmp_path: Path, patch_lit: tuple[Any, ...], dataset_file: str, train_annotation: str, val_annotation: str
+    ) -> None:
+        """Sparse native IDs are supported after the same detector fits a remapped custom export."""
+        detector, _ = self._train(tmp_path, patch_lit, dataset_file="roboflow")
+        assert detector.model_config.num_classes == 2
+        train_path = tmp_path / "ds" / train_annotation
+        train_path.parent.mkdir(parents=True, exist_ok=True)
+        train_path.write_text(
+            json.dumps({"categories": [{"id": 7, "name": "cat"}], "annotations": [{"category_id": 7}]}),
+            encoding="utf-8",
+        )
+        (tmp_path / "ds" / val_annotation).write_text(
+            json.dumps({"categories": [{"id": 9, "name": "dog"}], "annotations": [{"category_id": 9}]}),
+            encoding="utf-8",
+        )
+        detector.get_train_config.return_value.dataset_file = dataset_file
+
+        RFDETR.train(detector)
+
+        assert detector.model_config.num_classes == 9
+
+    def test_yolo_class_names_are_not_checked_against_the_shards(
+        self, tmp_path: Path, patch_lit: tuple[Any, ...]
+    ) -> None:
+        """Class names equal to the YOLO ones train, though they would be one entry off from the shards' names."""
+        names = ["animals", *self._PACKED_NAMES]
+
+        _, pre_fit = self._train(tmp_path, patch_lit, loose_coco=False, dataset_file="yolo", class_names=names)
+
+        assert pre_fit["class_names"] == names
+
+    def test_class_names_are_checked_against_the_shards(self, tmp_path: Path, patch_lit: tuple[Any, ...]) -> None:
+        """Class names with an entry the shards lack stop the run, though the loose files would not catch it."""
+        with pytest.raises(ValueError, match="'animals'"):
+            self._train(tmp_path, patch_lit, dataset_file="webdataset", class_names=["animals", *self._PACKED_NAMES])
+
+
 class TestSharedCocoCategoryParse:
     """num_classes alignment and the start-of-run config write read ``train/_annotations.coco.json`` once.
 
@@ -1224,7 +1427,9 @@ class TestSharedCocoCategoryParse:
         mock_self.model_config = RFDETRBaseConfig(pretrain_weights=None, device="cpu")
         mock_self.model = MagicMock()
         mock_self.get_train_config.return_value = _make_train_config(tmp_path)
-        mock_self._align_num_classes_from_dataset = lambda ds: RFDETR._align_num_classes_from_dataset(mock_self, ds)
+        mock_self._align_num_classes_from_dataset = lambda *args: RFDETR._align_num_classes_from_dataset(
+            mock_self, *args
+        )
         mock_self._coco_categories_cache = {}
         config_path = os.path.join(mock_self.get_train_config.return_value.output_dir, "training_config.json")
         captured: dict[str, Any] = {}
@@ -1255,6 +1460,23 @@ class TestSharedCocoCategoryParse:
         self._write_coco_categories(tmp_path / "ds", categories=self._CATEGORIES, annotated_ids=[2, 3])
         mock_self, pre_fit = self._train_on_coco_dataset(tmp_path, patch_lit)
         assert (mock_self.model_config.num_classes, pre_fit["class_names"]) == (2, ["dog", "cat"])
+
+    def test_dataset_replaced_in_place_is_read_again(self, tmp_path: Path, patch_lit: tuple[Any, ...]) -> None:
+        """A second train() on a path whose export was replaced sizes the head and records the names of the new one."""
+        self._write_coco_categories(tmp_path / "ds", categories=self._CATEGORIES, annotated_ids=[2, 3])
+        mock_self, _ = self._train_on_coco_dataset(tmp_path, patch_lit)
+        names = ["dog", "cat", "horse", "sheep"]
+        categories = [{"id": index, "name": name, "supercategory": "none"} for index, name in enumerate(names)]
+        self._write_coco_categories(tmp_path / "ds", categories=categories, annotated_ids=[0, 1, 2, 3])
+        config_path = os.path.join(mock_self.get_train_config.return_value.output_dir, "training_config.json")
+        pre_fit: dict[str, Any] = {}
+        patch_lit[2].return_value.fit.side_effect = lambda *args, **kwargs: pre_fit.update(
+            _read_training_config(config_path) or {}
+        )
+
+        RFDETR.train(mock_self)
+
+        assert (mock_self.model_config.num_classes, pre_fit["class_names"]) == (4, names)
 
     def test_memo_replaces_its_entry_for_a_different_dataset_dir(self, tmp_path: Path) -> None:
         """One directory at a time: pointing at a second dataset evicts the first instead of accumulating."""

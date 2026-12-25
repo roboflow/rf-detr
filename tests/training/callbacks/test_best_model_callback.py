@@ -21,6 +21,7 @@ from torch.utils.data import DataLoader
 from rfdetr.config import TrainConfig
 from rfdetr.training.callbacks.best_model import BestModelCallback, RFDETREarlyStopping
 from rfdetr.training.callbacks.ema import RFDETREMACallback
+from rfdetr.training.trainer import _NotebookSpawnDDPStrategy
 from tests._markers import _requires_gloo_spawn
 from tests.training.callbacks.helpers import _REGULAR_AND_EMA_CASES, _EmaMetricModule, _make_test_step_module
 from tests.training.callbacks.helpers import _make_best_model_pl_module as _make_pl_module
@@ -1277,7 +1278,7 @@ class TestBestModelCallback:
         trainer = Trainer(
             accelerator="cpu",
             devices=2,
-            strategy="ddp_spawn",
+            strategy=_NotebookSpawnDDPStrategy(start_method="spawn"),
             callbacks=[callback],
             max_epochs=2,
             limit_train_batches=2,
@@ -1514,14 +1515,15 @@ class TestBestModelCallback:
     def test_best_model_score_not_restored_when_output_dir_changes(
         self, tmp_path: Path, loaders: tuple[DataLoader, DataLoader]
     ) -> None:
-        """A resumed ``output_dir`` different from the checkpoint's own does not restore ``best_model_score``.
+        """A resumed ``output_dir`` different from the checkpoint's own restores neither the best score nor its path.
 
         Pins PTL's own ``ModelCheckpoint.load_state_dict()`` gate (installed pytorch-lightning,
         ``model_checkpoint.py``): it only restores ``best_model_score``/``best_k_models`` when the resumed callback's
         ``dirpath`` matches the value stored in the checkpoint's ``"callbacks"`` state exactly; on a mismatch it warns
-        and restores only ``best_model_path``. RF-DETR's ``resume`` and ``output_dir`` config fields are independent
+        and restores only ``best_model_path``, which ``BestModelCallback`` clears so fit end promotes no old file.
+        RF-DETR's ``resume`` and ``output_dir`` config fields are independent
         (``config.py``), so pointing ``resume=`` at one directory while writing to another is a config-permitted
-        combination, not a corrupted setup — this test locks in the resulting (previously untested) behavior.
+        combination, not a corrupted setup — this test locks in the resulting behavior.
 
         ``max_epochs=1`` on both phases means the checkpoint's restored fit-loop progress (1 epoch already completed)
         leaves zero epochs left to run in phase two: the assertions below capture exactly what ``load_state_dict()``
@@ -1557,6 +1559,6 @@ class TestBestModelCallback:
         # best_model_score was NOT carried over — the dirpath mismatch skips it, leaving the fresh
         # callback's own default (None), exactly as if it had never resumed at all.
         assert resumed_cb.best_model_score is None
-        # best_model_path IS still carried over regardless of the dirpath mismatch (PTL restores it
-        # unconditionally), even though it now points at a path under the OLD output_dir.
-        assert resumed_cb.best_model_path == str(ckpt_path)
+        # PTL restores best_model_path across directories; the callback clears it.
+        assert resumed_cb.best_model_path == ""
+        assert not (other_output_dir / "checkpoint_best_total.pth").exists()

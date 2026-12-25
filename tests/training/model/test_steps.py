@@ -6,6 +6,7 @@
 """Unit tests for RFDETRModelModule training-loop hooks: batch start, training_step, accumulation, clipping and LR
 stepping."""
 
+import math
 import random
 from contextlib import nullcontext
 from pathlib import Path
@@ -14,6 +15,7 @@ from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
 import torch
+from pytest_mock import MockerFixture
 from pytorch_lightning import Callback, Trainer
 from pytorch_lightning.core.optimizer import LightningOptimizer
 from torch import nn
@@ -22,6 +24,7 @@ from rfdetr.config import RFDETRNanoConfig, RFDETRSmallConfig
 from rfdetr.datasets.coco import compute_multi_scale_scales
 from rfdetr.models.lwdetr import build_criterion_from_config, build_model_from_config
 from rfdetr.training.cuda_graph_step import CudaGraphTrainingRunner
+from rfdetr.training.fused_adamw_ema import FusedAdamWEMA
 from rfdetr.training.module_data import RFDETRDataModule
 from rfdetr.training.module_model import RFDETRModelModule
 from tests.training.helpers import (
@@ -1373,6 +1376,53 @@ class TestConfigureGradientClipping:
         _, _call_kwargs = mock_clip_grad_norm.call_args
         # Positional arg[1] is max_norm
         assert mock_clip_grad_norm.call_args[0][1] == pytest.approx(0.5)
+
+    @pytest.mark.parametrize("combined_update", [False, True])
+    def test_value_clipping_caps_each_gradient_under_fused_adamw(
+        self, mocker: MockerFixture, tmp_path: Path, combined_update: bool
+    ) -> None:
+        """``gradient_clip_algorithm="value"`` limits each element on both fused routes instead of the global norm.
+
+        The combined AdamW and EMA kernel only clips by norm, so its own limit must be off, or it would clip again.
+        """
+        mocker.patch("rfdetr.training.module_model.torch.cuda.is_available", return_value=True)
+        mocker.patch("rfdetr.training.module_model.torch.cuda.is_bf16_supported", return_value=True)
+        module = self._setup_module(tmp_path, precision="bf16-mixed")
+        mocker.patch.object(
+            type(module), "_use_fused_adamw_ema", new_callable=mocker.PropertyMock, return_value=combined_update
+        )
+        parameter = nn.Parameter(torch.zeros(3))
+        parameter.grad = torch.tensor([3.0, -4.0, 0.01])
+        if combined_update:
+            optimizer = FusedAdamWEMA(
+                [parameter],
+                named_parameters={"weight": parameter},
+                model_buffers={},
+                max_grad_norm=0.5,
+                ema_decay=0.9,
+                ema_tau=0,
+                lr=0.1,
+                weight_decay=0.0,
+            )
+        else:
+            optimizer = torch.optim.AdamW([parameter])
+
+        module.configure_gradient_clipping(optimizer, gradient_clip_val=0.5, gradient_clip_algorithm="value")
+
+        torch.testing.assert_close(parameter.grad, torch.tensor([0.5, -0.5, 0.01]))
+        assert getattr(optimizer, "max_grad_norm", math.inf) == math.inf
+
+    def test_fused_value_clipping_skips_empty_gradients(self, mocker: MockerFixture, tmp_path: Path) -> None:
+        """An update without an optimized gradient does not enter value clamping."""
+        mocker.patch("rfdetr.training.module_model.torch.cuda.is_available", return_value=True)
+        mocker.patch("rfdetr.training.module_model.torch.cuda.is_bf16_supported", return_value=True)
+        module = self._setup_module(tmp_path, precision="bf16-mixed")
+        parameter = nn.Parameter(torch.zeros(3))
+        optimizer = torch.optim.AdamW([parameter])
+
+        module.configure_gradient_clipping(optimizer, gradient_clip_val=0.5, gradient_clip_algorithm="value")
+
+        assert parameter.grad is None
 
 
 class TestManualOptLRSchedulerStepping:

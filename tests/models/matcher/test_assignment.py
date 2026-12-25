@@ -21,7 +21,6 @@ import pytest
 import torch
 from pytest_mock import MockerFixture
 from scipy.optimize import linear_sum_assignment
-from torch.torch_version import TorchVersion
 
 from rfdetr.models import _assignment
 from rfdetr.models.matcher import HungarianMatcher
@@ -249,8 +248,6 @@ class TestSolverCompilesKernels:
             pytest.param({"capability": (7, 5)}, False, id="t4"),
             pytest.param({"platform": "win32"}, False, id="windows"),
             pytest.param({"cuda_build": None}, False, id="non-nvidia-build"),
-            pytest.param({"torch_version": "2.3.1"}, False, id="torch-below-2.4"),
-            pytest.param({"torch_version": "2.10.0"}, True, id="torch-two-digit-minor"),
             pytest.param({"is_cuda": False}, False, id="host-tensor"),
             pytest.param({"triton_installed": False}, False, id="no-triton-package"),
         ],
@@ -258,20 +255,17 @@ class TestSolverCompilesKernels:
     def test_follows_the_solvers_route_rule(
         self, monkeypatch: pytest.MonkeyPatch, override: dict[str, object], expected: bool
     ) -> None:
-        """A Linux NVIDIA GPU of capability 8.0 on Torch 2.4 with Triton compiles kernels; changing any one of those
-        does not."""
+        """A Linux NVIDIA GPU of capability 8.0 with Triton compiles kernels; changing any one of those does not."""
         host = {
             "is_cuda": True,
             "platform": "linux",
             "cuda_build": "12.8",
-            "torch_version": "2.4.0",
             "capability": (8, 0),
             "triton_installed": True,
         } | override
         monkeypatch.setattr(_assignment, "is_installed", lambda name: host["triton_installed"])
         monkeypatch.setattr(sys, "platform", host["platform"])
         monkeypatch.setattr(torch.version, "cuda", host["cuda_build"])
-        monkeypatch.setattr(torch, "__version__", TorchVersion(host["torch_version"]))
         monkeypatch.setattr(torch.cuda, "get_device_capability", lambda device=None: host["capability"])
         # A stand-in, because a real CUDA tensor cannot be made on a host without a GPU.
         cost = SimpleNamespace(is_cuda=host["is_cuda"], device=torch.device("cuda"))

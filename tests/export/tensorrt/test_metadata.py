@@ -20,8 +20,10 @@ import json
 import os
 import stat
 import sys
+import tracemalloc
 import types
 import warnings
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -154,12 +156,16 @@ _EARLIER_DESCRIPTION = (
     '"engine": {"size": 1, "sha256": "0"}, "batch": {"dynamic": true}}'
 )
 
-#: A description as rfdetr 1.12 and 1.13 wrote it: the same layout with no ``producer`` marker. Nothing in it tells it
-#: apart from a file of the user's own that happens to carry the same three keys.
+#: A description as rfdetr 1.12 and 1.13 wrote it: the same layout with no ``producer`` marker. Its complete set of keys
+#: is enough for a warning about a stale file, but proves nothing about who wrote it, so it is never replaced.
 _LEGACY_DESCRIPTION = (
-    '{"schema_version": 1, "rfdetr_version": "1.13.0", '
-    '"engine": {"size": 1, "sha256": "0"}, "batch": {"dynamic": true}}'
+    '{"schema_version": 1, "rfdetr_version": "1.13.0", "variant": "rfdetr-nano", "backbone_only": false, '
+    '"engine": {"size": 1, "sha256": "0"}, "input": {}, "outputs": [], "batch": {"dynamic": true}, "build": {}, '
+    '"notes": null}'
 )
+
+#: A versioned deployment manifest of the user's own, with three keys that a description has too.
+_FOREIGN_MANIFEST = '{"schema_version": 3, "rfdetr_version": "1.14.0", "engine": "m_fp32.trt", "replicas": 2}'
 
 #: A JSON file of the user's own that happens to have an engine's name.
 _FOREIGN_JSON = '{"labels": ["cat", "dog"]}'
@@ -181,21 +187,22 @@ def _umask() -> int:
 
 
 def _padded_description(size: int) -> bytes:
-    """Build a description of exactly *size* bytes, padded with a long ``notes`` string.
+    """Build a description without the marker of exactly *size* bytes, padded with a long ``notes`` string.
 
     Args:
         size: The length of the result in bytes.
 
     Returns:
-        UTF-8 JSON holding a ``schema_version``.
+        UTF-8 JSON holding the keys of a description rfdetr 1.12 and 1.13 wrote.
 
     Examples:
-        >>> content = _padded_description(64)
-        >>> len(content), json.loads(content)["schema_version"]
-        (64, 1)
+        >>> content = _padded_description(400)
+        >>> len(content), json.loads(content).keys() == json.loads(_LEGACY_DESCRIPTION).keys()
+        (400, True)
     """
-    head, tail = b'{"schema_version": 1, "notes": "', b'"}'
-    return head + b"x" * (size - len(head) - len(tail)) + tail
+    document = json.loads(_LEGACY_DESCRIPTION)
+    unpadded = json.dumps({**document, "notes": ""})
+    return json.dumps({**document, "notes": "x" * (size - len(unpadded))}).encode()
 
 
 def _raise_keyboard_interrupt(*_args: object) -> None:
@@ -483,14 +490,30 @@ class TestIsEngineDescription:
 
         assert is_engine_description(path) is False
 
-    @pytest.mark.parametrize(("size", "expected"), [(1 << 20, True), ((1 << 20) + 1, False)])
-    def test_a_file_is_read_only_up_to_one_mebibyte(self, tmp_path: Path, size: int, expected: bool) -> None:
-        """A description is a few kilobytes; a larger file of the same name is not loaded just to learn it is not one.
+    @pytest.mark.parametrize(("size", "expected"), [(16 << 20, True), ((16 << 20) + 1, False)])
+    def test_file_is_read_only_up_to_sixteen_mebibytes(self, tmp_path: Path, size: int, expected: bool) -> None:
+        """A description is a few kilobytes unless its ``notes`` are long; a larger file is not loaded to be judged.
 
-        The pair pins the boundary: a description of exactly 1 MiB is still recognized, one byte more is not read.
+        The pair pins the boundary: a description of exactly 16 MiB is still recognized, one byte more is not read.
         """
         path = tmp_path / "model.json"
         path.write_bytes(_padded_description(size))
+
+        assert is_engine_description(path) is expected
+
+    @pytest.mark.parametrize(
+        ("content", "expected"),
+        [
+            pytest.param(_EARLIER_DESCRIPTION, True, id="description with marker"),
+            pytest.param(_LEGACY_DESCRIPTION, True, id="description from rfdetr 1.12 or 1.13"),
+            pytest.param('{"schema_version": 1}', False, id="schema_version only"),
+            pytest.param(_FOREIGN_MANIFEST, False, id="deployment manifest"),
+        ],
+    )
+    def test_versioned_json_needs_marker_or_complete_layout(self, tmp_path: Path, content: str, expected: bool) -> None:
+        """Many tools version their JSON, so ``schema_version`` alone does not make a file a description."""
+        path = tmp_path / "model.json"
+        path.write_text(content)
 
         assert is_engine_description(path) is expected
 
@@ -505,11 +528,71 @@ class TestIsRfdetrDescription:
 
         assert is_rfdetr_description(write_engine_metadata(engine, _metadata())) is True
 
+    def test_large_description_this_exporter_wrote_is_recognized(self, tmp_path: Path) -> None:
+        """A description with 2 MiB of ``notes`` is still known as the export's own."""
+        engine = tmp_path / "model.trt"
+        engine.write_bytes(b"engine")
+        path = write_engine_metadata(engine, _metadata(TensorRTConfig(notes="x" * (2 << 20))))
+
+        assert is_rfdetr_description(path) is True
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            pytest.param('{"labels": "' + "x" * (2 << 20) + '"}', id="no marker"),
+            pytest.param(
+                '{"schema_version": 1, "producer": "rfdetr-tensorrt-export", ' + " " * (2 << 20), id="cut off"
+            ),
+            pytest.param(
+                '{"schema_version": 1, "producer": "rfdetr-tensorrt-export",\n' + "x" * (2 << 20) + "\n}\n",
+                id="damaged between marker and end",
+            ),
+            pytest.param(
+                '{"schema_version": 1, "producer": "rfdetr-tensorrt-export",\n  "notes": "'
+                + "x" * (2 << 20)
+                + '",\n  "producer": "other-tool"\n}\n',
+                id="marker overridden later",
+            ),
+        ],
+    )
+    def test_large_file_that_does_not_read_as_description_is_not_ours(self, tmp_path: Path, content: str) -> None:
+        """A large file is held to the rule of a small one: complete JSON whose ``producer`` is the marker."""
+        path = tmp_path / "model.json"
+        path.write_text(content)
+
+        assert is_rfdetr_description(path) is False
+
+    @pytest.fixture
+    def _traced_memory(self) -> Iterator[None]:
+        """Trace Python's memory allocations while the test runs."""
+        tracemalloc.start()
+        yield
+        tracemalloc.stop()
+
+    @pytest.mark.usefixtures("_traced_memory")
+    def test_description_too_large_to_check_is_kept_without_loading_it(self, tmp_path: Path) -> None:
+        """A 32 MiB description is not loaded, and since its body is not checked it is not known as the export's own.
+
+        The check runs after every build that writes no description, so a file of many gigabytes there must not exhaust
+        the memory of an export that does not even use it. Refusing to replace the file is the safe answer.
+        """
+        engine = tmp_path / "model.trt"
+        engine.write_bytes(b"engine")
+        path = write_engine_metadata(engine, _metadata(TensorRTConfig(notes="x" * (32 << 20))))
+        tracemalloc.reset_peak()
+        before, _ = tracemalloc.get_traced_memory()
+
+        recognized = is_rfdetr_description(path)
+
+        _, peak = tracemalloc.get_traced_memory()
+        assert recognized is False
+        assert peak - before < 1 << 20
+
     @pytest.mark.parametrize(
         "content",
         [
             pytest.param('{"schema_version": 1}', id="schema_version only"),
-            pytest.param(_LEGACY_DESCRIPTION, id="three keys and no marker, as rfdetr 1.12 and 1.13 wrote"),
+            pytest.param(_LEGACY_DESCRIPTION, id="complete layout and no marker, as rfdetr 1.12 and 1.13 wrote"),
             pytest.param('{"schema_version": 1, "producer": "other-tool"}', id="marker of another producer"),
             pytest.param('{"producer": ["rfdetr-tensorrt-export"]}', id="marker that is not a string"),
             pytest.param('[{"producer": "rfdetr-tensorrt-export"}]', id="not an object"),
@@ -975,6 +1058,28 @@ def _patch_build(
     return engines
 
 
+def _build_saving_timings(parsed: object, config: object, *, save_timing_cache: str) -> types.SimpleNamespace:
+    """Stand in for ``engine_from_network`` with a timing cache: save the timings as Polygraphy does.
+
+    Args:
+        parsed: The parsed network, not read.
+        config: The build configuration, not read.
+        save_timing_cache: The file the timings are written to, replacing what it holds.
+
+    Returns:
+        A stand-in engine.
+
+    Examples:
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as folder:
+        ...     cache = Path(folder, "engine.cache")
+        ...     _build_saving_timings(None, None, save_timing_cache=str(cache)).serialize(), cache.read_bytes()
+        (b'engine', b'timings')
+    """
+    Path(save_timing_cache).write_bytes(b"timings")
+    return types.SimpleNamespace(serialize=lambda: b"engine")
+
+
 class TestExporterWritesMetadata:
     """``TensorRTExporter._convert`` writes the sidecar only when asked, next to the engine it just built."""
 
@@ -998,6 +1103,243 @@ class TestExporterWritesMetadata:
         document = json.loads(engine.with_suffix(".json").read_text())
         assert document["build"]["precision"] == "fp32"
         assert document["build"]["tensorrt_version"] == "10.16.1.11"
+
+    @pytest.mark.parametrize(
+        ("output_name", "engine_stem", "onnx_name"),
+        [
+            pytest.param("model", "model", "model.onnx", id="custom-name"),
+            pytest.param(None, "inference_model_fp32", "inference_model.onnx", id="default-name"),
+        ],
+    )
+    def test_timing_cache_collision_preserves_onnx_and_creates_no_lock(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, output_name: str | None, engine_stem: str, onnx_name: str
+    ) -> None:
+        """A cache that would occupy the description leaves the existing ONNX file untouched and creates no lock."""
+        engines = _patch_build(monkeypatch, tmp_path, has_fp16_flag=True)
+        onnx_path = tmp_path / onnx_name
+        onnx_path.write_bytes(b"existing ONNX")
+        onnx_export = MagicMock(return_value=str(onnx_path))
+        monkeypatch.setattr("rfdetr.export._onnx.exporter.OnnxExporter._convert", onnx_export)
+        cache = tmp_path / f"{engine_stem}.json"
+        config = TensorRTConfig(
+            fp16=False, metadata=True, output_dir=str(tmp_path), output_name=output_name, timing_cache=cache
+        )
+
+        with pytest.raises(ValueError, match="trt_timing_cache .* is the same file as"):
+            TensorRTExporter(config)._convert(_graph())
+
+        onnx_export.assert_not_called()
+        assert onnx_path.read_bytes() == b"existing ONNX"
+        assert engines == []
+        assert not cache.exists()
+        assert not cache.with_suffix(".json.lock").exists()
+
+    @pytest.mark.parametrize("metadata", [False, True])
+    @pytest.mark.parametrize("artifact", ["model.onnx", "model.trt"])
+    def test_timing_cache_at_inference_metadata_path_is_refused_and_kept(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, artifact: str, metadata: bool
+    ) -> None:
+        """A cache at ``<artifact>.rfdetr.json`` is refused before the ONNX export, whether or not a description is on.
+
+        That file holds an artifact's inference metadata, which an export replaces or deletes, so the timings an earlier
+        build saved there would be lost.
+        """
+        engines = _patch_build(monkeypatch, tmp_path, has_fp16_flag=True)
+        onnx_export = MagicMock(return_value=str(tmp_path / "model.onnx"))
+        monkeypatch.setattr("rfdetr.export._onnx.exporter.OnnxExporter._convert", onnx_export)
+        cache = tmp_path / f"{artifact}.rfdetr.json"
+        cache.write_bytes(b"previous timings")
+        config = TensorRTConfig(
+            fp16=False, metadata=metadata, output_dir=str(tmp_path), output_name="model", timing_cache=cache
+        )
+
+        with pytest.raises(ValueError, match="trt_timing_cache .* is the same file as"):
+            TensorRTExporter(config)._convert(_graph())
+
+        onnx_export.assert_not_called()
+        assert engines == []
+        assert cache.read_bytes() == b"previous timings"
+        assert os.listdir(tmp_path) == [cache.name]
+
+    @pytest.mark.parametrize(
+        "build",
+        [
+            pytest.param(lambda exporter, folder: exporter._convert(_graph()), id="export"),
+            pytest.param(lambda exporter, folder: exporter.build_engine(str(folder / "model.onnx")), id="build_engine"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "description",
+        [
+            pytest.param(_EARLIER_DESCRIPTION, id="description with marker"),
+            pytest.param(_LEGACY_DESCRIPTION, id="description from rfdetr 1.12 or 1.13"),
+        ],
+    )
+    def test_timing_cache_over_existing_description_is_refused_without_metadata(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        description: str,
+        build: Callable[[TensorRTExporter, Path], str],
+    ) -> None:
+        """A build that writes no description refuses a cache that would replace the one an earlier export wrote."""
+        engines = _patch_build(monkeypatch, tmp_path, has_fp16_flag=True)
+        monkeypatch.setattr(tensorrt_export, "engine_from_network", _build_saving_timings)
+        cache = tmp_path / "model.json"
+        cache.write_text(description)
+        exporter = TensorRTExporter(
+            TensorRTConfig(fp16=False, output_dir=str(tmp_path), output_name="model", timing_cache=cache)
+        )
+
+        with pytest.raises(ValueError, match="trt_timing_cache .* is the same file as"):
+            build(exporter, tmp_path)
+
+        assert engines == []
+        assert cache.read_text() == description
+        assert os.listdir(tmp_path) == [cache.name]
+
+    def test_timing_cache_at_unused_description_path_is_reused_without_metadata(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """A cache at ``<engine>.json`` that holds timings, not a description, still works when none is written."""
+        _patch_build(monkeypatch, tmp_path, has_fp16_flag=True)
+        monkeypatch.setattr(tensorrt_export, "engine_from_network", _build_saving_timings)
+        cache = tmp_path / "model.json"
+        cache.write_bytes(b"previous timings")
+        config = TensorRTConfig(fp16=False, output_dir=str(tmp_path), output_name="model", timing_cache=cache)
+
+        engine = Path(TensorRTExporter(config)._convert(_graph()))
+
+        assert engine.is_file()
+        assert cache.read_bytes() == b"timings"
+
+    @pytest.mark.parametrize(
+        "artifact", ["model.onnx", "model.trt", "model.json", "model.onnx.rfdetr.json", "model.trt.rfdetr.json"]
+    )
+    def test_timing_cache_below_file_of_export_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, artifact: str
+    ) -> None:
+        """A cache below a path the export writes is refused before that path becomes a directory.
+
+        With a directory at the inference metadata path, say, the engine is built but its metadata cannot be published.
+        """
+        engines = _patch_build(monkeypatch, tmp_path, has_fp16_flag=True)
+        monkeypatch.setattr(tensorrt_export, "engine_from_network", _build_saving_timings)
+        onnx_export = MagicMock(return_value=str(tmp_path / "model.onnx"))
+        monkeypatch.setattr("rfdetr.export._onnx.exporter.OnnxExporter._convert", onnx_export)
+        cache = tmp_path / artifact / "nested" / "timings"
+        config = TensorRTConfig(
+            fp16=False, metadata=True, output_dir=str(tmp_path), output_name="model", timing_cache=cache
+        )
+
+        with pytest.raises(ValueError, match="trt_timing_cache .* lies below"):
+            TensorRTExporter(config)._convert(_graph())
+
+        onnx_export.assert_not_called()
+        assert engines == []
+        assert os.listdir(tmp_path) == []
+
+    def test_timing_cache_in_directory_left_at_inference_metadata_path_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """A directory an earlier build made of the engine's metadata path cannot keep holding the cache."""
+        engines = _patch_build(monkeypatch, tmp_path, has_fp16_flag=True)
+        monkeypatch.setattr(tensorrt_export, "engine_from_network", _build_saving_timings)
+        cache = tmp_path / "model.trt.rfdetr.json" / "timings"
+        cache.parent.mkdir()
+        cache.write_bytes(b"previous timings")
+        config = TensorRTConfig(fp16=False, output_name="model", timing_cache=cache)
+
+        with pytest.raises(ValueError, match="trt_timing_cache .* lies below"):
+            TensorRTExporter(config).build_engine(str(tmp_path / "model.onnx"))
+
+        assert engines == []
+        assert os.listdir(cache.parent) == [cache.name]
+
+    @pytest.mark.parametrize(
+        ("output_dir_name", "cache_dir_name"),
+        [
+            pytest.param("", "", id="existing-directory"),
+            pytest.param("Build", "build", id="missing-case-variant-directory"),
+        ],
+    )
+    def test_timing_cache_case_alias_is_refused_on_case_insensitive_volume(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, output_dir_name: str, cache_dir_name: str
+    ) -> None:
+        """Case-only spellings of a missing description are refused on a case-insensitive volume."""
+        probe = tmp_path / "case-probe"
+        probe.touch()
+        if not (tmp_path / "CASE-PROBE").exists():
+            pytest.skip("test directory is case sensitive")
+        engines = _patch_build(monkeypatch, tmp_path, has_fp16_flag=True)
+        output_dir = tmp_path / output_dir_name
+        onnx_export = MagicMock(return_value=str(output_dir / "model.onnx"))
+        monkeypatch.setattr("rfdetr.export._onnx.exporter.OnnxExporter._convert", onnx_export)
+        cache = tmp_path / cache_dir_name / "MODEL.json"
+        config = TensorRTConfig(
+            fp16=False, metadata=True, output_dir=str(output_dir), output_name="model", timing_cache=cache
+        )
+
+        with pytest.raises(ValueError, match="trt_timing_cache .* is the same file as"):
+            TensorRTExporter(config)._convert(_graph())
+
+        onnx_export.assert_not_called()
+        assert engines == []
+        assert sorted(path.name for path in tmp_path.iterdir()) == ["case-probe"]
+
+    def test_timing_cache_case_variant_is_allowed_on_case_sensitive_volume(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """Distinct case-only filenames can hold a cache and a description on case-sensitive storage."""
+        probe = tmp_path / "case-probe"
+        probe.touch()
+        if (tmp_path / "CASE-PROBE").exists():
+            pytest.skip("test directory is case insensitive")
+        _patch_build(monkeypatch, tmp_path, has_fp16_flag=True)
+        cache = tmp_path / "MODEL.json"
+        config = TensorRTConfig(
+            fp16=False, metadata=True, output_dir=str(tmp_path), output_name="model", timing_cache=cache
+        )
+
+        monkeypatch.setattr(tensorrt_export, "engine_from_network", _build_saving_timings)
+        engine = Path(TensorRTExporter(config)._convert(_graph()))
+
+        assert engine.is_file()
+        assert cache.read_bytes() == b"timings"
+        assert is_rfdetr_description(tmp_path / "model.json")
+        assert cache.with_suffix(".json.lock").is_file()
+
+    @_requires_symlink_privilege
+    def test_timing_cache_under_directory_alias_is_refused_before_build(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """A missing description and cache can share a directory even when their resolved paths differ.
+
+        The refusal comes before the ONNX export and leaves no lock file in the shared directory.
+        """
+        output = tmp_path / "out"
+        output.mkdir()
+        alias = tmp_path / "cache"
+        alias.symlink_to(output, target_is_directory=True)
+        engines = _patch_build(monkeypatch, output, has_fp16_flag=True)
+        onnx_export = MagicMock(return_value=str(output / "model.onnx"))
+        monkeypatch.setattr("rfdetr.export._onnx.exporter.OnnxExporter._convert", onnx_export)
+        config = TensorRTConfig(
+            fp16=False,
+            metadata=True,
+            output_dir=str(output),
+            output_name="model",
+            timing_cache=alias / "model.json",
+        )
+
+        # A bind mount preserves both absolute names while stat sees the same directory.
+        monkeypatch.setattr(os.path, "realpath", os.path.abspath)
+        with pytest.raises(ValueError, match="trt_timing_cache .* is the same file as"):
+            TensorRTExporter(config)._convert(_graph())
+
+        onnx_export.assert_not_called()
+        assert engines == []
+        assert os.listdir(output) == []
 
     def test_the_description_identifies_the_engine_the_build_wrote(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -1314,7 +1656,7 @@ class TestExporterWritesMetadata:
 
         assert sum("m_fp32.json" in warning for warning in logged) == 1
 
-    @pytest.mark.parametrize("beside", [None, "unrelated json", "directory"])
+    @pytest.mark.parametrize("beside", [None, "unrelated json", "versioned manifest", "directory"])
     def test_only_a_description_is_reported(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, beside: str | None
     ) -> None:
@@ -1322,6 +1664,8 @@ class TestExporterWritesMetadata:
         _patch_build(monkeypatch, tmp_path, has_fp16_flag=True)
         if beside == "unrelated json":
             (tmp_path / "m_fp32.json").write_text('{"name": "a file of the user\'s own"}')
+        elif beside == "versioned manifest":
+            (tmp_path / "m_fp32.json").write_text(_FOREIGN_MANIFEST)
         elif beside == "directory":
             (tmp_path / "m_fp32.json").mkdir()
         logged: list[str] = []
@@ -1355,10 +1699,8 @@ class TestExporterWritesMetadata:
             pytest.param(lambda path: path.write_text(_FOREIGN_JSON), id="a JSON file of the user's own"),
             pytest.param(lambda path: path.write_text('{"schema_version": 2}'), id="another tool's versioned JSON"),
             pytest.param(
-                lambda path: path.write_text(
-                    '{"schema_version": 3, "rfdetr_version": "1.14.0", "engine": "m_fp32.trt", "replicas": 2}'
-                ),
-                id="a deployment manifest with the three keys a description has",
+                lambda path: path.write_text(_FOREIGN_MANIFEST),
+                id="a deployment manifest with three keys a description has",
             ),
             pytest.param(Path.mkdir, id="a directory"),
         ],
@@ -1504,6 +1846,17 @@ class TestExporterWritesMetadata:
         engine = Path(TensorRTExporter(TensorRTConfig(fp16=False, metadata=True))._convert(_graph()))
 
         assert json.loads(engine.with_suffix(".json").read_text())["batch"] == {"dynamic": False, "size": 1}
+
+    def test_description_with_large_notes_is_replaced_by_next_export(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """An export with 2 MiB of ``notes`` can be repeated under the same name, like one with short notes."""
+        _patch_build(monkeypatch, tmp_path, has_fp16_flag=True)
+        TensorRTExporter(TensorRTConfig(fp16=False, metadata=True, notes="x" * (2 << 20)))._convert(_graph())
+
+        engine = Path(TensorRTExporter(TensorRTConfig(fp16=False, metadata=True, notes="second"))._convert(_graph()))
+
+        assert json.loads(engine.with_suffix(".json").read_text())["notes"] == "second"
 
     def test_a_file_of_the_users_own_is_not_checked_when_no_description_is_asked_for(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path

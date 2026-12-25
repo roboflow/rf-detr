@@ -16,6 +16,7 @@ import io
 import json
 import struct
 import warnings
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +36,7 @@ from rfdetr.datasets.io_utils import (
     decode_pil_image_bytes,
 )
 from rfdetr.datasets.o365 import O365_MAX_IMAGE_PIXELS
-from rfdetr.datasets.webdataset.load import WebDatasetDetection
+from rfdetr.datasets.webdataset.load import WebDatasetDetection, build_webdataset_loader
 from rfdetr.datasets.webdataset.pack import pack_coco_to_shards
 from tests._exif import exif_with_distant_orientation, move_exif_after_pixels
 from tests._markers import _requires_simplejpeg, _requires_webdataset
@@ -1255,6 +1256,27 @@ class TestStoredFrameLabelWarning:
         messages = [str(warning.message) for warning in record if _STORED_FRAME_WARNING in str(warning.message)]
         assert len(messages) == 1
         assert messages[0].startswith("WebDataset sample ")
+
+    @_requires_webdataset
+    def test_webdataset_labels_on_stored_pixels_warn_once_across_rebuilt_loaders(
+        self, tmp_path: Path, recwarn: pytest.WarningsRecorder
+    ) -> None:
+        """Loaders rebuilt on one dataset without workers do not repeat a warning the dataset already gave.
+
+        One loader is built and never read in between, so it cannot hide that the warning was given.
+        """
+        warnings.simplefilter("always")
+        image_dir, ann_file = _write_tagged_coco_split(tmp_path, 6, _STORED_FRAME_BOX)
+        pack_coco_to_shards(image_dir, ann_file, tmp_path / "shards", split="train")
+        dataset = WebDatasetDetection(tmp_path / "shards", "train", transforms=None)
+        build = partial(build_webdataset_loader, dataset, batch_size=1, collate_fn=list, num_workers=0, world_size=1)
+
+        first_loader = build()
+        build()  # never read
+        list(first_loader)
+        list(build())
+
+        assert len([warning for warning in recwarn if _STORED_FRAME_WARNING in str(warning.message)]) == 1
 
 
 def _16_bit_ramp() -> np.ndarray:

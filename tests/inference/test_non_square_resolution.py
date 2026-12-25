@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F  # noqa: N812
+from pytest_mock import MockerFixture
 
 from rfdetr import RFDETR, RFDETRInference, RFDETRNano, TTAConfig
 from rfdetr.utilities.box_ops import box_cxcywh_to_xyxy
@@ -380,6 +381,47 @@ class TestEvaluateNonSquare:
         assert torch.equal(model.model.model.state_dict()[_PE_KEY], pe_before)
         model.model_config.resolution = (448, 320)
         assert model.model_config.positional_encoding_size == (28, 20)
+
+    @pytest.mark.parametrize(
+        ("resolution", "grid"),
+        [pytest.param((448, 320), (28, 20), id="transposed"), pytest.param(384, (24, 24), id="square")],
+    )
+    def test_evaluate_reads_the_source_grid_from_the_live_weights(
+        self,
+        synthetic_shape_dataset_dir: Path,
+        tmp_path: Path,
+        mocker: MockerFixture,
+        resolution: int | tuple[int, int],
+        grid: tuple[int, int],
+    ) -> None:
+        """After ``model_config.resolution`` is reassigned, the live 20x28 table is resized to the new grid.
+
+        The config then describes the new grid, not the one the live weights lie on. The transposed grid has the same
+        token count, so a source grid read from the config would copy the table with the wrong layout.
+        """
+        build_trainer = mocker.patch("rfdetr.training.build_trainer")
+        build_trainer.return_value.test.return_value = []
+        model = _build(_RESOLUTION)
+        live_pe = model.model.model.state_dict()[_PE_KEY].clone()
+        model.model_config.resolution = resolution
+
+        model.evaluate(
+            dataset_dir=str(synthetic_shape_dataset_dir),
+            split="test",
+            device="cpu",
+            output_dir=str(tmp_path),
+            batch_size=4,
+            num_workers=0,
+        )
+
+        evaluated = build_trainer.return_value.test.call_args.args[0].model
+        patches = live_pe[:, 1:].reshape(1, 20, 28, -1).permute(0, 3, 1, 2)
+        resized = F.interpolate(patches, size=grid, mode="bicubic", align_corners=False, antialias=True)
+        expected = resized.permute(0, 2, 3, 1).reshape(1, grid[0] * grid[1], -1)
+        assert evaluated.backbone[0].encoder.encoder.embeddings.patch_grid_size == grid
+        torch.testing.assert_close(evaluated.state_dict()[_PE_KEY][:, 1:], expected)
+        assert model.model_config.resolution == resolution
+        assert torch.equal(model.model.model.state_dict()[_PE_KEY], live_pe)
 
 
 class TestSquareResolutionUnchanged:

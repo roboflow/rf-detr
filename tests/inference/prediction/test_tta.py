@@ -24,8 +24,6 @@ from rfdetr import ClassThresholds, RFDETRInference, RFDETRNano, RFDETRSegNano
 from rfdetr._prediction import core, pipelines
 from rfdetr._prediction.tta import (
     DEFAULT_ZOOM,
-    ZOOM_MAX,
-    ZOOM_MIN,
     TTAConfig,
     _View,
     build_views,
@@ -56,7 +54,7 @@ def _detections(xyxy: list[list[float]], confidence: list[float], class_id: list
     return sv.Detections(
         xyxy=np.array(xyxy, dtype=np.float32),
         confidence=np.array(confidence, dtype=np.float32),
-        class_id=np.array(class_id),
+        class_id=np.array(class_id, dtype=np.int64),
     )
 
 
@@ -423,14 +421,15 @@ class TestFuseViews:
 
     def test_class_id_beyond_int16_is_rejected(self) -> None:
         """A class id that does not fit the narrow dtype fails loudly instead of wrapping around to another class."""
-        with pytest.raises(ValueError, match="class_id"):
+        with pytest.raises(ValueError, match=r"test-time augmentation .* \[-32768, 32767\] only, got class id 40000"):
             fuse_views([_detections([[0, 0, 10, 10]], [0.9], [40000])])
 
     def test_views_are_left_unchanged(self) -> None:
-        """Fusing converts copies, so the boxes and scores of the caller's views keep their dtype."""
+        """Fusing converts copies, so the boxes, scores and class ids of the caller's views keep their dtype."""
         views = [_detections([[0, 0, 10, 10]], [0.9], [0]), _detections([[1, 1, 11, 11]], [0.5], [0])]
         fuse_views(views)
         assert {array.dtype for view in views for array in (view.xyxy, view.confidence)} == {np.dtype(np.float32)}
+        assert {view.class_id.dtype for view in views} == {np.dtype(np.int64)}
 
 
 class TestVoteMasks:
@@ -1301,7 +1300,19 @@ class TestTTAConfigValidation:
 
     @pytest.mark.parametrize(
         "zoom",
-        [float("nan"), float("inf"), -float("inf"), 1.0, 0.5, 2.5, -1.0, pytest.param(10**400, id="large-integer")],
+        [
+            float("nan"),
+            float("inf"),
+            -float("inf"),
+            1.0,
+            0.5,
+            math.nextafter(0.75, -math.inf),
+            math.nextafter(2.0, math.inf),
+            2.25,
+            2.5,
+            -1.0,
+            pytest.param(10**400, id="large-integer"),
+        ],
     )
     def test_zoom_values_must_be_finite_not_one_and_in_range(self, zoom: float) -> None:
         """Reject invalid values before converting accepted zooms to floats."""
@@ -1309,8 +1320,8 @@ class TestTTAConfigValidation:
             TTAConfig(zoom=(zoom,))
 
     def test_zoom_accepts_the_range_limits(self) -> None:
-        """The smallest and the largest scale of the range are valid views."""
-        assert TTAConfig(zoom=(ZOOM_MIN, ZOOM_MAX)).zoom == (ZOOM_MIN, ZOOM_MAX)
+        """The published range limits, 0.75 and 2.0, are valid views."""
+        assert TTAConfig(zoom=(0.75, 2.0)).zoom == (0.75, 2.0)
 
     def test_zoom_values_must_not_repeat(self) -> None:
         with pytest.raises(ValueError, match="must not repeat"):

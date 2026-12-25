@@ -264,9 +264,11 @@ class RFDETRInference:
             stream_buffer: Queue live frames instead of keeping the latest frame.
             tta: Test-time augmentation views to fuse, a :class:`~rfdetr._prediction.tta.TTAConfig` with sub-patch
                 ``shift`` views and ``zoom`` views. ``None``, the default, runs the plain
-                prediction, and ``TTAConfig()`` runs the plain image and two zoomed copies. Each view is one more
-                forward pass, on a canvas at least as large as the image, so the cost grows with the number of views
-                and, for zoom, with the canvas area; the views are batched on CUDA and run one at a time elsewhere. Only
+                prediction, and ``TTAConfig()`` runs the plain image and two zoomed copies. Each view runs the model
+                once more on every image, on a canvas at least as large as the image, so the cost grows with the number
+                of views and, for zoom, with the canvas area. On CUDA, views of the same canvas size can share a forward
+                pass under a pixel budget. If CUDA runs out of memory, prediction retries with fewer views per pass,
+                down to one. Other devices run one view per forward pass. Only
                 a predictor built from a live model or a checkpoint path accepts more than one view: a snapshot from
                 ``inference()`` and an exported runtime fix their resolution or batch size and refuse such a request
                 before any image is read. Keypoint models refuse more than one view too. A single view, such as
@@ -276,9 +278,13 @@ class RFDETRInference:
             A generator with stream enabled, otherwise a scalar image result or a list.
 
         Raises:
-            TypeError: If ``threshold`` is neither a number nor a sequence of numbers.
-            ValueError: If shape, batch, stride, buffer, capture, or runtime limits are violated, or if a ``threshold``
-                sequence is not one-dimensional, differs in length from ``class_names`` or holds a NaN.
+            TypeError: If ``threshold`` is neither a number nor a :class:`~rfdetr.ClassThresholds`, such as a list or
+                a ``dict``.
+            ValueError: If shape, batch, stride, buffer, capture, or runtime limits are violated, if ``threshold`` is
+                NaN, or if a ``ClassThresholds`` does not fit the model: the model has no classes, a mapping names an
+                unknown class, a sequence has a different number of entries than ``class_names``, or an export's
+                class-id map has more ids than ``class_names``, names them out of its order, or holds an id outside
+                the model's class logits.
             FileNotFoundError: If a local file is missing or a directory/glob contains no supported media.
             ImportError: If a source needs the optional ``rfdetr[stream]`` dependencies and they are not installed.
 

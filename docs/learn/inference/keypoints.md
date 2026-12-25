@@ -74,8 +74,10 @@ Perform inference on an image using the `rfdetr` package. `model.predict()` retu
 `class_id` numbering by checkpoint:
 
 - **COCO-pretrained checkpoints** use sparse COCO category IDs (1–90).
-- **Fine-tuned active-first keypoint checkpoints** use normal 0-based class IDs; in the one-class preview setup, `class_id=0` is the foreground class and `class_id=1` is `"__background__"`.
-- **Legacy background-first keypoint checkpoints** use slot 0 as `"__background__"` and start foreground classes at slot 1.
+- **Fine-tuned active-first keypoint checkpoints** use normal 0-based class IDs; in the one-class preview setup, `class_id=0` is the foreground class and `class_id=1`, which has no stored name, is `"__background__"`.
+- **Legacy background-first keypoint checkpoints** start foreground classes at slot 1. Slot 0 is `"__background__"` only when the checkpoint stores no name for it. A checkpoint with one name per slot reports the stored name, which can be empty or a real class.
+
+A stored name takes precedence over `"__background__"`, so filter detections by `key_points.data["class_name"]`, not by slot number.
 
 `K=17` for the pretrained COCO person-keypoint preview checkpoint. Fine-tuned checkpoints use the keypoint count from their dataset schema, so custom keypoint datasets can return any `K` supported by their COCO keypoint annotations.
 
@@ -94,7 +96,7 @@ This example uses OpenCV for decoding and display. Replace `<SOURCE_VIDEO_PATH>`
 - For a webcam, pass the camera index instead, usually `0` for the default camera.
 - For an RTSP stream, pass its URL, for example `"rtsp://<HOST>/<PATH>"`.
 
-The rest of the loop does not change. OpenCV is not part of the core install: the `stream` extra (`pip install "rfdetr[stream]"`) brings `opencv-python-headless`, which has no window support: `cv2.imshow` raises `cv2.error` there. To see the window, install a GUI build of OpenCV (`opencv-python`) in an environment without the headless build, or replace the `cv2.imshow` and `cv2.waitKey` lines with `cv2.imwrite` or a `cv2.VideoWriter` that saves the frames.
+The rest of the loop does not change. OpenCV is not part of the core install: the `stream` extra (`pip install "rfdetr[stream]"`) brings `opencv-python-headless`, which has no window support: `cv2.imshow` raises `cv2.error` there. To see the window, install a GUI build of OpenCV (`opencv-python`) in an environment without the headless build, or replace `cv2.imshow` and the entire `cv2.waitKey` block with `cv2.imwrite` or a `cv2.VideoWriter` that saves the frames. In that case keep `video_capture.release()` and remove `cv2.destroyAllWindows()`.
 
 ```python
 import cv2
@@ -127,14 +129,24 @@ cv2.destroyAllWindows()
 
 ## Visualization
 
-`supervision` provides several keypoint annotators. Choose based on what you want to draw.
+`supervision` provides several keypoint annotators. Choose based on what you want to draw. Each example below uses the `image` and `key_points` from this setup:
+
+```python
+from PIL import Image
+import supervision as sv
+from rfdetr import RFDETRKeypointPreview
+
+model = RFDETRKeypointPreview()
+image = Image.open("/path/to/image.jpg").convert("RGB")
+key_points = model.predict(image, threshold=0.5)
+```
 
 === "EdgeAnnotator"
 
     Draws skeleton edges (lines between connected joints). Edges where either endpoint has `visible=False` are skipped automatically.
 
     ```python
-    annotated = sv.EdgeAnnotator().annotate(image, key_points)
+    annotated = sv.EdgeAnnotator().annotate(image.copy(), key_points)
     ```
 
 === "VertexAnnotator"
@@ -142,7 +154,7 @@ cv2.destroyAllWindows()
     Draws a dot at each keypoint. Keypoints with `visible=False` are skipped automatically.
 
     ```python
-    annotated = sv.VertexAnnotator().annotate(image, key_points)
+    annotated = sv.VertexAnnotator().annotate(image.copy(), key_points)
     ```
 
 === "VertexEllipseAnnotator"
@@ -150,7 +162,7 @@ cv2.destroyAllWindows()
     Draws covariance ellipses from `key_points.data["covariance"]`, which stores uncertainty per unit of normalized box area. To compare pixel errors across people of different sizes, multiply each covariance matrix by the person’s box area divided by the image area before drawing the ellipses.
 
     ```python
-    annotated = sv.VertexEllipseAnnotator().annotate(image, key_points)
+    annotated = sv.VertexEllipseAnnotator().annotate(image.copy(), key_points)
     ```
 
 === "VertexEllipseHaloAnnotator"
@@ -158,7 +170,7 @@ cv2.destroyAllWindows()
     Draws the same covariance uncertainty with a soft halo for improved contrast on busy backgrounds.
 
     ```python
-    annotated = sv.VertexEllipseHaloAnnotator().annotate(image, key_points)
+    annotated = sv.VertexEllipseHaloAnnotator().annotate(image.copy(), key_points)
     ```
 
 ## Further Reading

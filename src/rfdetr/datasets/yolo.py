@@ -131,11 +131,15 @@ def _polygons_to_masks(polygons: tuple[NDArray[np.float32], ...], resolution_wh:
 
 
 def _list_yolo_image_paths(images_directory_path: str) -> list[str]:
-    """List YOLO image files in a stable order."""
+    """List YOLO image files in a stable order, leaving out hidden files.
+
+    A hidden file such as ``._name.jpg``, the metadata macOS writes next to each file on exFAT and network drives, is
+    not an image, and Ultralytics does not list it either.
+    """
     return sorted(
         str(path)
         for path in Path(images_directory_path).iterdir()
-        if path.is_file() and path.suffix.lower() in YOLO_IMAGE_EXTENSIONS
+        if not path.name.startswith(".") and path.is_file() and path.suffix.lower() in YOLO_IMAGE_EXTENSIONS
     )
 
 

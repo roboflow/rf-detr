@@ -37,7 +37,12 @@ nav:
   - Get Started:
       - Pretrained Models: learn/pretrained.md
       - Install: getting-started/install.md
-      - Migration Guide: getting-started/migration.md
+      - Migration:
+          - From YOLOv8: getting-started/migration/from-yolov8.md
+          - From YOLO11: getting-started/migration/from-yolo11.md
+          - From YOLO26: getting-started/migration/from-yolo26.md
+          - From RT-DETR: getting-started/migration/from-rt-detr.md
+          - Upgrading RF-DETR: getting-started/migration.md
       - How It Works: learn/how-it-works.md
       - Brief History of CV: learn/history.md
   - Train:

@@ -809,6 +809,71 @@ class TestFromCheckpointNumClassesProvenance:
         )
         assert any("Using the model's configured value" in record.message for record in caplog.records)
 
+    @pytest.mark.parametrize("second_dataset_classes", [3, 5, 8])
+    def test_second_dataset_sizes_the_head_again(
+        self, two_class_checkpoint: Path, monkeypatch: pytest.MonkeyPatch, second_dataset_classes: int
+    ) -> None:
+        """A class count taken from the first training dataset is not kept as the user's own for the second one.
+
+        The checkpoint has fewer classes than either dataset, so the count must still win over the checkpoint's when the
+        weights are loaded again, also when both datasets have the same number of classes.
+        """
+        model = RFDETR.from_checkpoint(two_class_checkpoint)
+        for dataset_classes in (5, second_dataset_classes):
+            monkeypatch.setattr(
+                RFDETR, "_detect_num_classes_for_training", staticmethod(lambda *a, count=dataset_classes, **k: count)
+            )
+            model._align_num_classes_from_dataset("<dataset>")
+
+        assert model.get_model(model.model_config).model.class_embed.bias.shape[0] == second_dataset_classes + 1
+
+    @pytest.mark.parametrize("assigned_classes", [7, 5])
+    def test_num_classes_set_after_training_still_wins(
+        self, two_class_checkpoint: Path, monkeypatch: pytest.MonkeyPatch, assigned_classes: int
+    ) -> None:
+        """A class count the user assigns after a first training run is kept over the next dataset's.
+
+        The count stays the user's when it equals the one read from the first dataset.
+        """
+        model = RFDETR.from_checkpoint(two_class_checkpoint)
+        monkeypatch.setattr(RFDETR, "_detect_num_classes_for_training", staticmethod(lambda *a, **k: 5))
+        model._align_num_classes_from_dataset("<five-class-dataset>")
+        model.model_config.num_classes = assigned_classes
+        monkeypatch.setattr(RFDETR, "_detect_num_classes_for_training", staticmethod(lambda *a, **k: 4))
+
+        model._align_num_classes_from_dataset("<four-class-dataset>")
+
+        assert model.model_config.num_classes == assigned_classes
+
+    @pytest.mark.parametrize(
+        ("update", "expected_classes"),
+        [
+            pytest.param({"num_classes": 7}, 7, id="another-count"),
+            pytest.param({"num_classes": 5}, 5, id="equal-count"),
+            pytest.param({"model_name": "RFDETRSmall"}, 4, id="no-count"),
+        ],
+    )
+    def test_num_classes_copied_in_after_training_still_wins(
+        self,
+        two_class_checkpoint: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        update: dict[str, object],
+        expected_classes: int,
+    ) -> None:
+        """A class count given to ``model_copy`` is the user's, like an assigned one; a copy without one is not.
+
+        The count stays the user's when it equals the one read from the first dataset.
+        """
+        model = RFDETR.from_checkpoint(two_class_checkpoint)
+        monkeypatch.setattr(RFDETR, "_detect_num_classes_for_training", staticmethod(lambda *a, **k: 5))
+        model._align_num_classes_from_dataset("<five-class-dataset>")
+        model.model_config = model.model_config.model_copy(update=update)
+        monkeypatch.setattr(RFDETR, "_detect_num_classes_for_training", staticmethod(lambda *a, **k: 4))
+
+        model._align_num_classes_from_dataset("<four-class-dataset>")
+
+        assert model.model_config.num_classes == expected_classes
+
     def test_equal_class_count_does_not_rebuild_head(
         self, two_class_checkpoint: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -865,6 +930,30 @@ class TestFromCheckpointWeightInference:
     The authoritative schema is embedded in the checkpoint weights via the _kp_active_mask buffer; from_checkpoint now
     reads it directly.
     """
+
+    @pytest.mark.parametrize("entry_point", ["from_checkpoint", "pretrain_weights"])
+    def test_legacy_compiled_ema_restores_class_head(self, tmp_path: Path, entry_point: str) -> None:
+        """Earlier EMA checkpoints with compile prefixes restore the saved class head."""
+        path = tmp_path / "last_ema.pth"
+        bias = torch.tensor([0.25, 0.5, 0.75])
+        torch.save(
+            {
+                "model": {"_orig_mod.class_embed.bias": bias, "_orig_mod.class_embed.weight": torch.zeros(3, 256)},
+                "model_name": "RFDETRSmall",
+                "model_config": {"num_classes": 90},
+                "args": {"class_names": ["cat", "dog"]},
+            },
+            path,
+        )
+
+        model = (
+            RFDETR.from_checkpoint(path, device="cpu")
+            if entry_point == "from_checkpoint"
+            else RFDETRSmall(pretrain_weights=str(path), device="cpu")
+        )
+
+        assert model.model_config.num_classes == 2
+        torch.testing.assert_close(model.model.model.class_embed.bias, bias)
 
     def test_infers_keypoint_schema_from_kp_active_mask(self, tmp_path: Path) -> None:
         """Stale model_config kp schema [0, 17] is overridden by weight-inferred [0, 33]."""
@@ -1750,3 +1839,146 @@ class TestPlatformModelsPEExports:
 
         with pytest.raises(ImportError, match="plus"):
             getattr(platform_models, symbol)
+
+
+# ---------------------------------------------------------------------------
+# positional grid after the load
+# ---------------------------------------------------------------------------
+
+
+class TestFromCheckpointGridAfterLoad:
+    """After ``from_checkpoint``, the config keeps a custom positional grid and re-derives a derived one."""
+
+    @staticmethod
+    def _save(path: Path, *, resolution: int | tuple[int, int] = 64, **config: int) -> None:
+        """Write a training-style checkpoint of a one-class Nano model, 64x64 by default, built with ``config``.
+
+        Examples:
+            >>> import tempfile
+            >>> with tempfile.TemporaryDirectory() as directory:
+            ...     path = Path(directory) / "checkpoint.pth"
+            ...     TestFromCheckpointGridAfterLoad._save(path, positional_encoding_size=5)
+            ...     saved = torch.load(path, weights_only=True)
+            >>> saved["model_config"]["resolution"], saved["model_config"]["positional_encoding_size"]
+            (64, 5)
+        """
+        model = RFDETRNano(pretrain_weights=None, device="cpu", num_classes=1, resolution=resolution, **config)
+        torch.save(
+            {
+                "model": model.model.model.state_dict(),
+                "args": {"class_names": ["object"]},
+                "model_name": "RFDETRNano",
+                "model_config": model.model_config.model_dump(),
+            },
+            path,
+        )
+
+    @pytest.mark.parametrize(
+        "overrides", [pytest.param({}, id="saved-resolution"), pytest.param({"resolution": 96}, id="new-resolution")]
+    )
+    @pytest.mark.parametrize(("field", "value"), [("num_select", 100), ("resolution", 128)])
+    def test_custom_grid_survives_a_later_assignment(
+        self, tmp_path: Path, overrides: dict[str, int], field: str, value: int
+    ) -> None:
+        """A 5x5 grid saved at 64 px, where the derived grid is 4x4, still describes the live weights afterwards."""
+        path = tmp_path / "checkpoint.pth"
+        self._save(path, positional_encoding_size=5)
+        loaded = RFDETR.from_checkpoint(path, device="cpu", **overrides)
+
+        setattr(loaded.model_config, field, value)
+
+        assert loaded.model_config.positional_encoding_size == 5
+        assert loaded.model.model.backbone[0].encoder.encoder.embeddings.patch_grid_size == (5, 5)
+
+    def test_derived_grid_follows_a_later_resolution(self, tmp_path: Path) -> None:
+        """A 4x4 grid saved at 64 px was derived from it, so a resolution assigned later gets its own grid."""
+        path = tmp_path / "checkpoint.pth"
+        self._save(path)
+        loaded = RFDETR.from_checkpoint(path, device="cpu")
+
+        loaded.model_config.resolution = 128
+
+        assert loaded.model_config.positional_encoding_size == 8
+
+    @pytest.mark.parametrize(
+        ("field", "recorded"),
+        [("resolution", "64"), ("resolution", 64.0), ("positional_encoding_size", "4")],
+    )
+    def test_derived_grid_recorded_in_a_legacy_form_follows_a_later_resolution(
+        self, tmp_path: Path, field: str, recorded: str | float
+    ) -> None:
+        """A saved size the config still converts to an ``int`` does not turn the 4x4 grid into a custom one."""
+        path = tmp_path / "checkpoint.pth"
+        self._save(path)
+        checkpoint = torch.load(path, weights_only=True)
+        checkpoint["model_config"][field] = recorded
+        torch.save(checkpoint, path)
+        loaded = RFDETR.from_checkpoint(path, device="cpu")
+
+        loaded.model_config.resolution = 128
+
+        assert loaded.model_config.positional_encoding_size == 8
+
+    @pytest.mark.parametrize(
+        "overrides", [pytest.param({}, id="assigned"), pytest.param({"resolution": 512}, id="passed")]
+    )
+    def test_grid_derived_from_an_unrecorded_resolution_follows_a_new_one(
+        self, tmp_path: Path, overrides: dict[str, int]
+    ) -> None:
+        """A 24x24 grid saved without a resolution was derived from the class default, 384 px, so 512 px gives 32."""
+        path = tmp_path / "checkpoint.pth"
+        self._save(path, resolution=384)
+        checkpoint = torch.load(path, weights_only=True)
+        del checkpoint["model_config"]["resolution"]
+        torch.save(checkpoint, path)
+        loaded = RFDETR.from_checkpoint(path, device="cpu", **overrides)
+
+        loaded.model_config.resolution = 512
+
+        assert loaded.model_config.positional_encoding_size == 32
+
+    def test_non_square_grid_recorded_as_strings_is_resized_like_an_integer_one(self, tmp_path: Path) -> None:
+        """A 4x6 table whose grid was saved as ``["4", "6"]`` loads at 128 px as if it were saved as ``[4, 6]``."""
+        path = tmp_path / "checkpoint.pth"
+        self._save(path, resolution=(64, 96))
+        checkpoint = torch.load(path, weights_only=True)
+        tables = []
+        for recorded in ([4, 6], ["4", "6"]):
+            checkpoint["model_config"]["positional_encoding_size"] = recorded
+            torch.save(checkpoint, path)
+            loaded = RFDETR.from_checkpoint(path, device="cpu", resolution=128)
+            tables.append(loaded.model.model.backbone[0].encoder.encoder.embeddings.position_embeddings)
+
+        assert tables[0].shape[1] == 8 * 8 + 1
+        assert torch.equal(tables[1], tables[0])
+
+    @pytest.mark.parametrize(
+        ("config", "grid"),
+        [pytest.param({"positional_encoding_size": 6}, 6, id="custom"), pytest.param({}, 8, id="derived")],
+    )
+    def test_train_resolution_replaces_only_a_derived_grid(
+        self,
+        tmp_path: Path,
+        synthetic_shape_dataset_dir: Path,
+        mocker: MockerFixture,
+        config: dict[str, int],
+        grid: int,
+    ) -> None:
+        """Loaded at 96 px, where the derived grid is 6x6 too, a 6x6 grid custom to the weights stays at 128 px."""
+        path = tmp_path / "checkpoint.pth"
+        self._save(path, **config)
+        loaded = RFDETR.from_checkpoint(path, device="cpu", resolution=96)
+        assert loaded.model_config.positional_encoding_size == 6
+        mocker.patch("rfdetr.training.build_trainer")
+
+        loaded.train(
+            dataset_dir=str(synthetic_shape_dataset_dir),
+            output_dir=str(tmp_path / "output"),
+            resolution=128,
+            batch_size=1,
+            save_dataset_grids=False,
+        )
+
+        assert loaded.model_config.positional_encoding_size == grid
+        assert loaded.model.args.positional_encoding_size == grid
+        assert loaded.model.model.backbone[0].encoder.encoder.embeddings.patch_grid_size == (grid, grid)

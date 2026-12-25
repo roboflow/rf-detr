@@ -92,6 +92,8 @@ class FullStepGraph:
         self.ema_tau = ema_tau
         self.device = next(model.parameters()).device
         self.params = [parameter for group in optimizer.param_groups for parameter in group["params"]]
+        #: Live training setup this runner was built from, recorded by its owner to notice a later replacement.
+        self.bindings: dict[str, Any] = {}
         self.rates = torch.empty(len(optimizer.param_groups), device=self.device)
         self._last_rates: tuple[float, ...] = ()
         self._groups = []
@@ -100,6 +102,7 @@ class FullStepGraph:
         for state in optimizer.state.values():
             if "step" in state:
                 state["step"] = state["step"].to(self.device)
+        self._optimizer_layout = self._layout(optimizer)
         if ema is not None:
             # AveragedModel defaults this counter to CPU, even when its parameters are already on CUDA.
             ema.n_averaged = ema.n_averaged.to(self.device)
@@ -141,6 +144,40 @@ class FullStepGraph:
         self._warm = False
         self._found_inf = torch.zeros((), device=self.device)
         self._metrics: dict[str, Tensor] = {}
+
+    @staticmethod
+    def _layout(optimizer: torch.optim.Optimizer) -> list[list[tuple[int, ...]]]:
+        """List what a recorded update depends on for each parameter in each group.
+
+        That is the parameter's identity, whether it is trained, and the memory of its values and its optimizer state. A
+        replay writes to the recorded addresses, so it would miss tensors that replaced them.
+
+        Examples:
+            >>> parameter = nn.Parameter(torch.zeros(1))
+            >>> layout = FullStepGraph._layout(torch.optim.AdamW([parameter]))
+            >>> layout == [[(id(parameter), True, parameter.data_ptr())]]
+            True
+        """
+        return [
+            [
+                (
+                    id(parameter),
+                    parameter.requires_grad,
+                    parameter.data_ptr(),
+                    *(
+                        value.data_ptr()
+                        for value in optimizer.state.get(parameter, {}).values()
+                        if isinstance(value, Tensor)
+                    ),
+                )
+                for parameter in group["params"]
+            ]
+            for group in optimizer.param_groups
+        ]
+
+    def optimizer_changed(self) -> bool:
+        """Report whether the optimizer's groups, trained parameters or storage differ from the last computed update."""
+        return self._layout(self.optimizer) != self._optimizer_layout
 
     @torch.no_grad()
     def _update_ema(self) -> None:
@@ -212,11 +249,20 @@ class FullStepGraph:
                     self.scaler.get_growth_interval(),
                 )
             self._update_ema()
+        # AdamW allocates its state in the first update, so note the storage that this update used.
+        self._optimizer_layout = self._layout(self.optimizer)
         return {name: loss.detach() for name, loss in losses.items()}
 
     def __call__(self, samples: NestedTensor, targets: list[dict[str, Tensor]]) -> dict[str, Tensor]:
-        """Stage this batch, update the model exactly once, and return caller-owned loss metrics."""
+        """Stage this batch, update the model exactly once, and return caller-owned loss metrics.
+
+        Raises:
+            ValueError: If the batch does not have exactly one target per image.
+        """
         images, mask = samples.decompose()
+        if len(targets) != len(images):
+            # Copying a single target into buffers staged for several images would repeat it for each of them.
+            raise ValueError(f"Received {len(targets)} targets for {len(images)} images. Expected one per image.")
         if mask is None:
             mask = torch.zeros_like(images[:, 0], dtype=torch.bool)
         needed = max(len(target["labels"]) for target in targets)
