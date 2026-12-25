@@ -58,6 +58,7 @@ from rfdetr.models.postprocess import PostProcess
 from rfdetr.utilities.class_names import _task_of, prediction_labels
 from rfdetr.utilities.compiler import torchscript_freeze, torchscript_trace
 from rfdetr.utilities.distributed import _is_launcher_main_process, is_main_process
+from rfdetr.utilities.keypoints import _is_bg_first_schema
 from rfdetr.utilities.logger import get_logger
 from rfdetr.utilities.shapes import as_pair
 
@@ -664,8 +665,9 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
         checkpointing, early-stopping, or logger callbacks, so those fields have nothing to attach to.
 
         Unlike :meth:`train`, this method never adapts the detection head to the dataset: the model is evaluated exactly
-        as configured. If the dataset's class count differs from the model's ``num_classes`` a :class:`UserWarning` is
-        emitted and evaluation proceeds with the model's head unchanged.
+        as configured. If the dataset's class layout differs from the model's, a :class:`UserWarning` is emitted and
+        evaluation proceeds with the model's head unchanged. The extra logit at index ``num_classes`` is available for
+        raw category IDs and legacy keypoint layouts with a reserved slot zero.
 
         Unlike :meth:`train`, a ``resolution`` override does **not** persist: :attr:`model_config` (and any cached
         ``model.resolution`` / ``model.args`` inference context) is restored to its pre-call values once the
@@ -782,11 +784,22 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
         # Warn (do not adapt) when the dataset class count differs from the model's head.
         stage = "test" if split == "test" else "validate"
         datamodule.setup(stage)
-        dataset_class_names = getattr(datamodule, "class_names", None)
-        if isinstance(dataset_class_names, list) and len(dataset_class_names) != self.model_config.num_classes:
+        dataset_class_names, labels_remapped = datamodule._dataset_label_space()
+        num_classes = self.model_config.num_classes
+        # YOLO labels are already contiguous. Raw COCO and raw shards can use all num_classes + 1 logits.
+        raw_labels = not labels_remapped and config.dataset_file in ("coco", "o365", "webdataset")
+        background_first = self.model_config.use_grouppose_keypoints and _is_bg_first_schema(
+            self.model_config.num_keypoints_per_class
+        )
+        reserved_zero = background_first and dataset_class_names is not None and dataset_class_names[:1] == [""]
+        if dataset_class_names is not None and len(dataset_class_names) not in (
+            num_classes,
+            num_classes + (raw_labels or reserved_zero),
+        ):
+            unit = "label slots" if raw_labels or reserved_zero else "classes"
             warnings.warn(
-                f"Dataset '{config.dataset_dir}' has {len(dataset_class_names)} classes but the model has "
-                f"num_classes={self.model_config.num_classes}. Evaluating with the model's head unchanged; "
+                f"Dataset '{config.dataset_dir}' has {len(dataset_class_names)} {unit} but the model has "
+                f"num_classes={num_classes}. Evaluating with the model's head unchanged; "
                 "class indices may not line up with the dataset.",
                 UserWarning,
                 stacklevel=2,

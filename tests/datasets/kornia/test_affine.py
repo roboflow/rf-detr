@@ -649,6 +649,113 @@ class TestAffineScalarParameters:
 
 
 @_requires_kornia
+class TestAffineAxisMappings:
+    """Per-axis ``translate_percent`` and ``scale`` mappings follow Albumentations on the Kornia backend."""
+
+    @pytest.mark.parametrize(
+        ("scale", "expected"),
+        [
+            pytest.param({"x": (0.8, 1.2), "y": 0.5}, (0.8, 1.2, 0.5, 0.5), id="both-axes"),
+            pytest.param({"x": (1.2, 0.8)}, (0.8, 1.2, 1.0, 1.0), id="x-only-descending"),
+            pytest.param({"y": (0.8, 1.2)}, (1.0, 1.0, 0.8, 1.2), id="y-only"),
+        ],
+    )
+    def test_scale_mapping_keeps_one_range_per_axis(
+        self, scale: dict[str, Any], expected: tuple[float, float, float, float]
+    ) -> None:
+        """Each axis keeps its own scale range, and a missing axis is not scaled."""
+        ranges = _affine_ranges(_make_affine({"translate_percent": 0.0, "scale": scale, "p": 1.0}))
+
+        assert ranges["scale"] == pytest.approx(expected, abs=1e-6)
+
+    @pytest.mark.parametrize(
+        "scale",
+        [
+            pytest.param({"x": 1.2, "y": 0.8}, id="unequal-ranges"),
+            pytest.param({"x": 1.2}, id="x-only-nonunit"),
+            pytest.param({"y": 1.2}, id="y-only-nonunit"),
+        ],
+    )
+    def test_keep_ratio_rejects_unequal_scale_ranges(self, scale: dict[str, Any]) -> None:
+        """Ratio locking rejects unequal ranges after applying missing-axis defaults."""
+        with pytest.raises(ValueError, match="x and y scale ranges must be identical"):
+            _make_affine({"scale": scale, "keep_ratio": True, "p": 1.0})
+
+    def test_keep_ratio_applies_matching_scale_to_both_axes(self) -> None:
+        """Ratio locking applies the configured nonunit scale on both axes."""
+        transform = _make_affine({"scale": {"x": 1.2, "y": (1.2, 1.2)}, "keep_ratio": True, "p": 1.0})
+
+        scale = transform.forward_parameters(torch.Size([4, 3, 8, 8]))["scale"]
+
+        torch.testing.assert_close(scale, torch.full((4, 2), 1.2))
+
+    def test_keep_ratio_shares_sample_from_matching_ranges(self) -> None:
+        """Matching variable ranges draw one nonconstant scale for both axes."""
+        params = {"scale": {"x": (1.4, 1.2), "y": (1.2, 1.4)}, "keep_ratio": True, "p": 1.0}
+
+        scale = _make_affine(params).forward_parameters(torch.Size([16, 3, 8, 8]))["scale"]
+
+        torch.testing.assert_close(scale[:, 0], scale[:, 1])
+        assert 1.2 <= float(scale.min()) < float(scale.max()) <= 1.4
+
+    @pytest.mark.parametrize(
+        ("translate", "expected"),
+        [
+            pytest.param({"x": (-0.1, 0.1), "y": (-0.2, 0.2)}, (0.1, 0.2), id="both-axes"),
+            pytest.param({"x": (-0.1, 0.1)}, (0.1, 0.0), id="x-only"),
+            pytest.param({"y": (0.2, -0.2)}, (0.0, 0.2), id="y-only-descending"),
+        ],
+    )
+    def test_symmetric_translate_mapping_preserves_fractional_bounds(
+        self, translate: dict[str, Any], expected: tuple[float, float], mocker
+    ) -> None:
+        """Symmetric per-axis fractional bounds reach the Kornia sampler without a warning."""
+        warn = mocker.patch.object(kornia_transforms.logger, "warning")
+
+        ranges = _affine_ranges(_make_affine({"translate_percent": translate, "scale": 1.0, "p": 1.0}))
+
+        assert ranges["translate"] == pytest.approx(expected, abs=1e-6)
+        assert _logged_messages(warn) == []
+
+    @pytest.mark.parametrize(
+        "translate",
+        [pytest.param({"x": (0.1, 0.2)}, id="asymmetric-range"), pytest.param({"x": 0.2}, id="fixed-shift")],
+    )
+    def test_asymmetric_translate_mapping_warns(self, translate: dict[str, Any], mocker) -> None:
+        """Kornia samples symmetric shifts only, so any other range is widened with a warning."""
+        warn = mocker.patch.object(kornia_transforms.logger, "warning")
+
+        ranges = _affine_ranges(_make_affine({"translate_percent": translate, "scale": 1.0, "p": 1.0}))
+
+        assert ranges["translate"] == pytest.approx((0.2, 0.0), abs=1e-6)
+        assert any("translate_percent" in message and "symmetric" in message for message in _logged_messages(warn))
+
+    @pytest.mark.parametrize("name", ["translate_percent", "scale"])
+    @pytest.mark.parametrize("mapping", [pytest.param({}, id="empty"), pytest.param({"z": 0.1}, id="unknown-axis")])
+    def test_mapping_without_an_axis_is_rejected(self, name: str, mapping: dict[str, Any]) -> None:
+        """A mapping with neither ``x`` nor ``y`` is rejected, as Albumentations rejects it."""
+        with pytest.raises(ValueError, match=f'{name} mapping must contain key "x" or key "y"'):
+            _make_affine({name: mapping, "p": 1.0})
+
+    @_requires_albumentations
+    def test_fixed_scale_mapping_matches_albumentations(self) -> None:
+        """A fixed per-axis scale moves a box to the same place on both backends."""
+        import albumentations
+
+        params = {"scale": {"x": 0.5, "y": 1.5}, "p": 1.0}
+        box = [16.0, 24.0, 40.0, 32.0]
+        cpu = albumentations.Compose(
+            [albumentations.Affine(**params)], bbox_params=albumentations.BboxParams(format="pascal_voc")
+        )(image=np.zeros((64, 64, 3), dtype=np.uint8), bboxes=[[*box, 0]])
+        pipeline = build_kornia_pipeline({"Affine": params}, resolution=64)
+
+        # Kornia works in pixel-index coordinates, so callers shift boxes by half a pixel around the pipeline.
+        _, boxes = pipeline(torch.zeros(1, 3, 64, 64), torch.tensor([[box]]) - 0.5)
+
+        assert (boxes[0, 0] + 0.5).tolist() == pytest.approx(list(cpu["bboxes"][0][:4]), abs=1e-3)
+
+
+@_requires_kornia
 class TestShiftScaleRotateFactory:
     """`ShiftScaleRotate` on the Kornia backend (issue #1252).
 
