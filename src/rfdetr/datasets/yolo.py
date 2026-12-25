@@ -10,6 +10,7 @@ import logging
 import os
 from collections.abc import Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn, TextIO
 
@@ -47,6 +48,8 @@ from rfdetr.datasets.io_utils import (
 from rfdetr.datasets.kornia_transforms import is_gpu_postprocess, resolve_backend_for_build
 from rfdetr.utilities.exif import exif_orientation, swaps_axes, swaps_axes_on_load
 from rfdetr.utilities.logger import get_logger
+
+__doctest_requires__ = {"_polygon_to_mask": ["pycocotools"]}
 
 logger = get_logger()
 
@@ -96,14 +99,41 @@ def _parse_yolo_polygon(values: list[str]) -> NDArray[np.float32]:
     return np.array(values, dtype=np.float32).reshape(-1, 2)
 
 
-def _polygon_to_mask(polygon: NDArray[np.float32], resolution_wh: tuple[int, int]) -> NDArray[np.bool_]:
-    """Rasterize a polygon into a dense boolean mask.
+def _bounded_raster_polygon(polygon: NDArray[np.float32], resolution_wh: tuple[int, int]) -> list[float]:
+    """Bound the contour sampled by pycocotools without moving edges inside the image."""
+    extent = np.asarray(resolution_wh, dtype=np.float64)
+    if np.all((polygon >= -extent) & (polygon <= 2 * extent)):
+        return polygon.reshape(-1).tolist()
 
-    Polygon vertices are continuous pixel coordinates, as boxes are: a rectangle from ``x=2`` to ``x=6`` covers the
-    pixel columns 2 to 5. The polygon is filled by :func:`~rfdetr.datasets.coco.convert_coco_poly_to_mask`, the
-    ``pycocotools`` fill of the COCO loader, so a dataset gives the same masks in YOLO and COCO format.
-    ``ImageDraw.polygon`` would treat each vertex as a pixel index and also fill the pixels on the right and bottom
-    edges, one column and one row outside the box.
+    # pycocotools samples along entire edges, including offscreen segments. Clip extreme coordinates one
+    # image extent beyond each side so intersections and any connector edges stay outside the visible mask.
+    # Exact intersections keep small frame offsets when endpoints are many orders of magnitude farther away.
+    vertices = [[Fraction(coordinate) for coordinate in point] for point in polygon.tolist()]
+    for axis, size in enumerate(resolution_wh):
+        for boundary, inward in ((Fraction(-size), 1), (Fraction(2 * size), -1)):
+            clipped: list[list[Fraction]] = []
+            for start, end in zip(vertices[-1:] + vertices[:-1], vertices, strict=True):
+                start_inside = inward * (start[axis] - boundary) >= 0
+                end_inside = inward * (end[axis] - boundary) >= 0
+                if start_inside != end_inside and boundary not in (start[axis], end[axis]):
+                    other_axis = 1 - axis
+                    position = (boundary - start[axis]) / (end[axis] - start[axis])
+                    intersection = start.copy()
+                    intersection[axis] = boundary
+                    intersection[other_axis] += position * (end[other_axis] - start[other_axis])
+                    clipped.append(intersection)
+                if end_inside:
+                    clipped.append(end)
+            vertices = clipped
+    return [float(coordinate) for vertex in vertices for coordinate in vertex]
+
+
+def _polygon_to_mask(polygon: NDArray[np.float32], resolution_wh: tuple[int, int]) -> NDArray[np.bool_]:
+    """Rasterize continuous polygon coordinates into a dense boolean mask.
+
+    The COCO rasterizer fills columns 2 to 5 for a rectangle from x=2 to x=6. It uses the same sampling for
+    identical pixel vertices in both formats. YOLO scales normalized coordinates in float32 and clips extreme
+    contours outside the image to bound rasterization work.
 
     TODO: remove once supervision ships a direct CompactMask.from_polygon factory;
     at that point the dense intermediate array is no longer needed.
@@ -114,7 +144,10 @@ def _polygon_to_mask(polygon: NDArray[np.float32], resolution_wh: tuple[int, int
         12
     """
     width, height = resolution_wh
-    mask = convert_coco_poly_to_mask([[polygon.reshape(-1).tolist()]], height=height, width=width)[0]
+    vertices = _bounded_raster_polygon(polygon, resolution_wh)
+    # Loading a YOLO sample builds a CPU NumPy mask even when training sets another default tensor device.
+    with torch.device("cpu"):
+        mask = convert_coco_poly_to_mask([[vertices]], height=height, width=width)[0]
     return mask.numpy().astype(bool)
 
 
@@ -325,11 +358,8 @@ def _parse_yolo_label_line(
         )
     if polygon is None:
         return cid, xyxy_px, None
-    polygon_px = polygon * np.array([width, height], dtype=np.float32)
-    # Continuous coordinates: the far image edge is x = width, so a polygon reaching it still covers the last column.
-    polygon_px[:, 0] = np.clip(polygon_px[:, 0], 0.0, float(width))
-    polygon_px[:, 1] = np.clip(polygon_px[:, 1], 0.0, float(height))
-    return cid, xyxy_px, polygon_px.astype(np.float32)
+    # Preserve edge intersections by giving the rasterizer the original pixel-space vertices.
+    return cid, xyxy_px, polygon * np.array([width, height], dtype=np.float32)
 
 
 def _parse_yolo_pose_label_line(

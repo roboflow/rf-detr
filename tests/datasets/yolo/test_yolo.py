@@ -714,6 +714,61 @@ class TestYoloDetectionLazyMasks:
         assert torch.equal(target["masks"], expected)
 
     @pytest.mark.parametrize(
+        ("label_text", "vertices"),
+        [
+            pytest.param("0 0.5 0 1.5 0 0.5 1\n", [4, 0, 12, 0, 4, 6], id="crossing-right-edge"),
+            pytest.param(
+                "0 0.1875 0.125 0.8125 0.25 0.4375 0.875\n", [1.5, 0.75, 6.5, 1.5, 3.5, 5.25], id="fractional-triangle"
+            ),
+        ],
+    )
+    def test_segmentation_triangle_preserves_edges(
+        self, tmp_path: Path, label_text: str, vertices: list[float]
+    ) -> None:
+        """A slanted polygon keeps its original geometry through YOLO mask loading."""
+        dataset = _build_yolo_dataset(_write_yolo_detection_dataset(tmp_path, label_text), include_masks=True)
+
+        _, target = dataset[0]
+
+        expected = convert_coco_poly_to_mask([[vertices]], height=6, width=8).bool()
+        assert torch.equal(target["masks"], expected)
+
+    def test_extreme_polygon_preserves_separate_visible_lobes(self, tmp_path: Path) -> None:
+        """A polygon joined far above the frame retains both separate foreground regions."""
+        label_text = "0 0.125 -1e20 0.875 -1e20 0.875 0.5 0.625 0.5 0.625 -0.5 0.375 -0.5 0.375 0.5 0.125 0.5\n"
+        dataset = _build_yolo_dataset(_write_yolo_detection_dataset(tmp_path, label_text), include_masks=True)
+
+        _, target = dataset[0]
+
+        expected = torch.zeros((1, 6, 8), dtype=torch.bool)
+        expected[0, :3, 1:3] = True
+        expected[0, :3, 5:7] = True
+        assert torch.equal(target["masks"], expected)
+
+    def test_extreme_polygon_preserves_diagonal_intersections(self, tmp_path: Path) -> None:
+        """A diagonal crossing the frame keeps its intersections despite distant endpoints."""
+        horizontal = 3 * 2**67
+        vertical = 2**69
+        label_text = f"0 {-horizontal} {-vertical} {horizontal} {vertical} {horizontal} {-vertical}\n"
+        dataset = _build_yolo_dataset(_write_yolo_detection_dataset(tmp_path, label_text), include_masks=True)
+
+        _, target = dataset[0]
+
+        expected = convert_coco_poly_to_mask([[[-16, -16, 16, 16, 16, -16]]], height=6, width=8).bool()
+        assert torch.equal(target["masks"], expected)
+
+    def test_segmentation_mask_remains_on_cpu_under_meta_default(self, tmp_path: Path) -> None:
+        """Loading a labeled image keeps its mask on CPU with a meta default device."""
+        label_text = "0 0.25 0 0.75 0 0.75 0.5 0.25 0.5\n"
+        dataset = _build_yolo_dataset(_write_yolo_detection_dataset(tmp_path, label_text), include_masks=True)
+
+        with torch.device("meta"):
+            _, target = dataset[0]
+
+        assert target["masks"].device.type == "cpu"
+        assert int(target["masks"].sum()) == 12
+
+    @pytest.mark.parametrize(
         ("label_text", "expected_message"),
         [
             pytest.param("0\n", "Malformed label", id="only-class-id"),
