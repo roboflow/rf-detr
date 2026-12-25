@@ -1457,8 +1457,12 @@ class RFDETRDataModule(LightningDataModule):
                             names[label] = category["name"]
                     # A label2cat mapping is what remapping produces: the label is the index, the category id the value.
                     return names, True
-                # No mapping — CocoDetection left labels as the raw category ids, so the names are indexed by those ids.
-                categories = ({"id": category_id, "name": cat["name"]} for category_id, cat in coco.cats.items())
+                # Raw labels index logits directly. Negative metadata IDs have no slot in the head.
+                categories = (
+                    {"id": category_id, "name": category["name"]}
+                    for category_id, category in coco.cats.items()
+                    if int(category_id) >= 0
+                )
                 return category_names_by_label(categories, None), False
         return None, False
 

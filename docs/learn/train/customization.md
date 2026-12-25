@@ -185,7 +185,11 @@ datamodule.setup("fit")
 print(datamodule.class_names)  # e.g. ["cat", "dog", "person"]
 ```
 
-Returns names from the first split with category information (`train`, `val`, then `test`), or `None` if none is available. Names are indexed by label, with `""` for unused slots. The labels of a COCO dataset without remapping (`dataset_file="coco"`) are its category IDs, so `class_names[0]` is usually `""`.
+Returns names from the first split with category information (`train`, `val`, then `test`), or `None` if none is available. Names are indexed by label, with `""` for unused slots. Native COCO detection and segmentation (`dataset_file="coco"`) and Objects365 detection use raw category IDs as labels. COCO keypoint training remaps category IDs to model slots.
+
+Training uses these inferred names when you omit `class_names`. For an explicit override on a raw-ID dataset, put each name at its category ID. For example, with category IDs 1 and 3, pass `class_names=["", "cat", "", "dog"]`. Existing checkpoints keep the names they saved.
+
+When training infers names from standard COCO, the list has 91 entries. A positional `ClassThresholds` sequence needs one value per entry. Give empty slots `float("inf")` to drop detections for unused IDs. For name-based thresholds, `ClassThresholds({"": float("inf")}, default=0.5)` drops those IDs and keeps the default threshold for named classes.
 
 ### Mixing datasets with a fixed per-batch ratio
 

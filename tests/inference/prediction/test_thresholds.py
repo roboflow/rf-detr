@@ -20,6 +20,7 @@ from pytest_mock import MockerFixture
 
 from rfdetr import ClassThresholds, RFDETRInference, RFDETRSegNano
 from rfdetr._prediction import core, pipelines
+from rfdetr.assets.coco_classes import COCO_CLASSES
 from tests.inference.helpers import _DummyModel, _DummyRFDETR, _record_model_inputs
 
 
@@ -673,6 +674,16 @@ class TestPredictPerClassThreshold:
         detections = model.predict(_PER_CLASS_IMAGE, threshold=ClassThresholds({"dog": 0.95}, default=0.1))
 
         assert detections.data["class_name"].tolist() == ["person", "car"]
+
+    def test_empty_name_threshold_drops_unused_coco_ids(self) -> None:
+        """A threshold of infinity for empty names keeps only named detections in a padded COCO layout."""
+        names = [COCO_CLASSES.get(category_id, "") for category_id in range(91)]
+        model = _make_scored_model([1, 12, 18], [0.75, 0.75, 0.75], class_names=names, num_classes=90)
+
+        detections = model.predict(_PER_CLASS_IMAGE, threshold=ClassThresholds({"": float("inf")}, default=0.5))
+
+        assert detections.class_id.tolist() == [1, 18]
+        assert detections.data["class_name"].tolist() == ["person", "dog"]
 
     def test_legacy_background_first_keypoint_slots_map_to_class_names(self) -> None:
         """Slot 1 is ``class_names[0]`` and slot 0 is the background, which has no threshold."""

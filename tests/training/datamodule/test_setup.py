@@ -814,8 +814,18 @@ class TestClassNames:
         dm._dataset_train = dataset
         assert dm.class_names == ["", "ant", "bee"]
 
-    def test_labels_of_coco_dataset_index_their_names(self, tmp_path: Path) -> None:
-        """With ``dataset_file="coco"`` every target label must index the name of its category."""
+    @pytest.mark.parametrize(
+        "unused_categories",
+        [
+            pytest.param([], id="valid-categories"),
+            pytest.param([{"id": -20, "name": "unused"}], id="negative-id-outside-table"),
+            pytest.param([{"id": -1, "name": "unused"}], id="negative-id-aliases-last-label"),
+        ],
+    )
+    def test_labels_of_coco_dataset_index_their_names(
+        self, tmp_path: Path, unused_categories: list[dict[str, int | str]]
+    ) -> None:
+        """Each raw COCO target label indexes its category name even with unused negative metadata."""
         categories = {1: "cat", 2: "dog", 4: "horse"}
         annotations = [
             {"id": key, "image_id": 1, "category_id": key, "bbox": [8, 8, 16, 16], "area": 256, "iscrowd": 0}
@@ -824,7 +834,7 @@ class TestClassNames:
         coco = {
             "images": [{"id": 1, "file_name": "1.jpg", "width": 64, "height": 64}],
             "annotations": annotations,
-            "categories": [{"id": key, "name": name} for key, name in categories.items()],
+            "categories": [{"id": key, "name": name} for key, name in categories.items()] + unused_categories,
         }
         (tmp_path / "annotations").mkdir()
         for split in ("train2017", "val2017"):
