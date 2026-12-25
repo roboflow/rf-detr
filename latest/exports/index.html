@@ -15,7 +15,7 @@
         <link rel="canonical" href="https://rfdetr.roboflow.com/latest/exports/">
       
       
-        <link rel="prev" href="../learn/tta/">
+        <link rel="prev" href="../learn/benchmarks/">
       
       
         <link rel="next" href="basics/">
@@ -25,19 +25,19 @@
       
       
       <link rel="icon" href="../assets/roboflow-logo.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
   
     
       
-        <title>Export Model - RF-DETR</title>
+        <title>Exporting - RF-DETR</title>
       
     
   
 
     
-      <link rel="stylesheet" href="../assets/stylesheets/main.ec1eaa64.min.css">
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
       
       
 
@@ -60,7 +60,7 @@
     
       <link rel="stylesheet" href="../stylesheets/rf.css">
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -84,7 +84,7 @@
   
   
   
-  <meta property="og:title" content="Export Model - RF-DETR">
+  <meta property="og:title" content="Exporting - RF-DETR">
   <meta property="og:description" content="Overview of exporting RF-DETR models to ONNX, TensorRT, TFLite, LiteRT, ExecuTorch, native CoreML, Apple Core AI and OpenVINO IR (FP32/FP16/INT8) for high-performance inference on GPUs, mobile, and edge devices.">
   <meta property="og:type" content="article">
   <meta property="og:url" content="https://rfdetr.roboflow.com/latest/exports/">
@@ -95,7 +95,7 @@
   
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:site" content="@roboflow">
-  <meta name="twitter:title" content="Export Model - RF-DETR">
+  <meta name="twitter:title" content="Exporting - RF-DETR">
   <meta name="twitter:description" content="Overview of exporting RF-DETR models to ONNX, TensorRT, TFLite, LiteRT, ExecuTorch, native CoreML, Apple Core AI and OpenVINO IR (FP32/FP16/INT8) for high-performance inference on GPUs, mobile, and edge devices.">
   <meta name="twitter:image" content="https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png">
 
@@ -103,13 +103,13 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-11T22:10:50">
+  <meta property="article:modified_time" content="2026-12-22T23:24:27">
   
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
     "@type": "TechArticle",
-    "headline": "Export Model",
+    "headline": "Exporting",
     "description": "Overview of exporting RF-DETR models to ONNX, TensorRT, TFLite, LiteRT, ExecuTorch, native CoreML, Apple Core AI and OpenVINO IR (FP32/FP16/INT8) for high-performance inference on GPUs, mobile, and edge devices.",
     "url": "https://rfdetr.roboflow.com/latest/exports/",
     "isPartOf": {"@id": "https://rfdetr.roboflow.com/latest#website"},
@@ -118,7 +118,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-11T22:10:50",
+    "dateModified": "2026-12-22T23:24:27",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -144,13 +144,13 @@
       {
         "@type": "ListItem",
         "position": 2,
-        "name": "Inference \u0026 Export",
-        "item": "https://rfdetr.roboflow.com/latest/learn/inference/"
+        "name": "Export",
+        "item": "https://rfdetr.roboflow.com/latest/exports/"
       },
       {
         "@type": "ListItem",
         "position": 3,
-        "name": "Export Model",
+        "name": "Exporting",
         "item": "https://rfdetr.roboflow.com/latest/exports/"
       }
       
@@ -172,7 +172,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#export-rf-detr-model" class="md-skip">
+        <a href="#exporting-rf-detr-models" class="md-skip">
           Skip to content
         </a>
       
@@ -240,7 +240,7 @@
 
             </a>
             
-              Export Model
+              Exporting
             
           </span>
         </div>
@@ -421,25 +421,15 @@
   
     
     
-      
-  
-  
-  
-  
-    
-    
       <li class="md-tabs__item">
-        <a href="../getting-started/install/" class="md-tabs__link">
+        <a href="../learn/pretrained/" class="md-tabs__link">
           
   
   
-  How to
+  Get Started
 
         </a>
       </li>
-    
-  
-
     
   
 
@@ -468,17 +458,47 @@
   
   
   
+  
+    
+    
+      
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../learn/inference/" class="md-tabs__link">
+          
+  
+  
+  Predict
+
+        </a>
+      </li>
+    
+  
+
+    
+  
+
+      
+        
+  
+  
+  
     
   
   
     
     
       <li class="md-tabs__item md-tabs__item--active">
-        <a href="../learn/inference/" class="md-tabs__link">
+        <a href="./" class="md-tabs__link">
           
   
   
-  Inference & Export
+  Export
 
         </a>
       </li>
@@ -652,7 +672,7 @@
   <span class="md-ellipsis">
     
   
-    How to
+    Get Started
   
 
     
@@ -668,91 +688,11 @@
             <span class="md-nav__icon md-icon"></span>
             
   
-    How to
+    Get Started
   
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
-    
-    
-    
-    
-      
-      
-    
-    
-    <li class="md-nav__item md-nav__item--nested">
-      
-        
-        
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_2_1" >
-        
-          
-          <label class="md-nav__link" for="__nav_2_1" id="__nav_2_1_label" tabindex="0">
-            
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Getting Started
-  
-
-    
-  </span>
-  
-  
-
-            <span class="md-nav__icon md-icon"></span>
-          </label>
-        
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_1_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_2_1">
-            <span class="md-nav__icon md-icon"></span>
-            
-  
-    Getting Started
-  
-
-          </label>
-          <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../getting-started/install/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Install
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
             
               
                 
@@ -789,6 +729,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../getting-started/install/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Install
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../getting-started/migration/" class="md-nav__link">
         
   
@@ -797,462 +765,6 @@
     
   
     Migration Guide
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-          </ul>
-        </nav>
-      
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    
-    
-    
-    
-      
-      
-    
-    
-    <li class="md-nav__item md-nav__item--nested">
-      
-        
-        
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_2_2" >
-        
-          
-          <label class="md-nav__link" for="__nav_2_2" id="__nav_2_2_label" tabindex="0">
-            
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Run Model
-  
-
-    
-  </span>
-  
-  
-
-            <span class="md-nav__icon md-icon"></span>
-          </label>
-        
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_2_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_2_2">
-            <span class="md-nav__icon md-icon"></span>
-            
-  
-    Run Model
-  
-
-          </label>
-          <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../learn/run/detection/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Detection
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../learn/run/segmentation/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Segmentation
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../learn/run/keypoints/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Keypoints
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../learn/run/latency/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Measuring Latency
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../learn/run/videos-and-streams/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Videos and Streams
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../learn/inference/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Inference
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../learn/tta/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Test-Time Augmentation
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-          </ul>
-        </nav>
-      
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../learn/train/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Train Model
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-    
-  
-  
-  
-    <li class="md-nav__item md-nav__item--active">
-      
-      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
-      
-      
-        
-      
-      
-        <label class="md-nav__link md-nav__link--active" for="__toc">
-          
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Export Model
-  
-
-    
-  </span>
-  
-  
-
-          <span class="md-nav__icon md-icon"></span>
-        </label>
-      
-      <a href="./" class="md-nav__link md-nav__link--active">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Export Model
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-      
-        
-
-<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
-  
-  
-  
-    
-  
-  
-    <label class="md-nav__title" for="__toc">
-      <span class="md-nav__icon md-icon"></span>
-      Table of contents
-    </label>
-    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
-      
-        <li class="md-nav__item">
-  <a href="#measured-performance-by-hardware" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Measured Performance by Hardware
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Measured Performance by Hardware">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#fastest-route-across-nvidia-gpus" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Fastest route across NVIDIA GPUs
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#pytorch-baseline" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        PyTorch Baseline
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#per-format-guides" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Per-Format Guides
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#next-steps" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Next Steps
-      
-    </span>
-  </a>
-  
-</li>
-      
-    </ul>
-  
-</nav>
-      
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../learn/deploy/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Deploy Model
   
 
     
@@ -1309,34 +821,6 @@
     
   
     Brief History of CV
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../learn/benchmarks/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Benchmarks
   
 
     
@@ -1423,7 +907,7 @@
   <span class="md-ellipsis">
     
   
-    Train Model
+    Fine-tune Model
   
 
     
@@ -1616,36 +1100,33 @@
       
   
   
-    
   
   
-  
     
     
     
     
       
-        
-        
-      
       
     
     
-    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+    <li class="md-nav__item md-nav__item--nested">
       
         
-        
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
         
           
-          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
             
   
   
   <span class="md-ellipsis">
     
   
-    Inference & Export
+    Predict
   
 
     
@@ -1656,12 +1137,64 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
           <label class="md-nav__title" for="__nav_4">
             <span class="md-nav__icon md-icon"></span>
             
   
-    Inference & Export
+    Predict
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_4_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_1" id="__nav_4_1_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Inference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Inference
   
 
           </label>
@@ -1681,7 +1214,127 @@
   <span class="md-ellipsis">
     
   
-    Inference
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../learn/inference/detection/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Detection
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../learn/inference/segmentation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Segmentation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../learn/inference/keypoints/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Keypoints
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../learn/inference/videos-and-streams/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Videos and Streams
   
 
     
@@ -1727,6 +1380,268 @@
                 
   
   
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_4_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_4" id="__nav_4_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Speed / Latency
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Speed / Latency
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../learn/speed/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../learn/speed/nvidia-gpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    NVIDIA GPUs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../learn/speed/apple-silicon/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Apple Silicon
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../learn/speed/x86-cpu/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    x86 CPU
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../learn/benchmarks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Export
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Export
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
     
   
   
@@ -1746,7 +1661,7 @@
   <span class="md-ellipsis">
     
   
-    Export Model
+    Exporting
   
 
     
@@ -1764,7 +1679,7 @@
   <span class="md-ellipsis">
     
   
-    Export Model
+    Exporting
   
 
     
@@ -1800,17 +1715,6 @@
   
     <nav class="md-nav" aria-label="Measured Performance by Hardware">
       <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#fastest-route-across-nvidia-gpus" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Fastest route across NVIDIA GPUs
-      
-    </span>
-  </a>
-  
-</li>
         
           <li class="md-nav__item">
   <a href="#pytorch-baseline" class="md-nav__link">
@@ -1873,7 +1777,7 @@
   <span class="md-ellipsis">
     
   
-    Export Basics
+    Basics
   
 
     
@@ -1901,7 +1805,7 @@
   <span class="md-ellipsis">
     
   
-    Advanced Export
+    Advanced
   
 
     
@@ -1935,17 +1839,17 @@
         
           
         
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_4_6" >
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_5_4" >
         
           
-          <label class="md-nav__link" for="__nav_4_6" id="__nav_4_6_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_5_4" id="__nav_5_4_label" tabindex="0">
             
   
   
   <span class="md-ellipsis">
     
   
-    Export Formats
+    Formats
   
 
     
@@ -1956,12 +1860,12 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_6_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_4_6">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_4">
             <span class="md-nav__icon md-icon"></span>
             
   
-    Export Formats
+    Formats
   
 
           </label>
@@ -2205,58 +2109,6 @@
   
   
   
-    
-    
-    
-    
-      
-      
-    
-    
-    <li class="md-nav__item md-nav__item--nested">
-      
-        
-        
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_4_7" >
-        
-          
-          <label class="md-nav__link" for="__nav_4_7" id="__nav_4_7_label" tabindex="0">
-            
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Contributing
-  
-
-    
-  </span>
-  
-  
-
-            <span class="md-nav__icon md-icon"></span>
-          </label>
-        
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_7_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_4_7">
-            <span class="md-nav__icon md-icon"></span>
-            
-  
-    Contributing
-  
-
-          </label>
-          <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
     <li class="md-nav__item">
       <a href="blueprint/" class="md-nav__link">
         
@@ -2265,7 +2117,7 @@
   <span class="md-ellipsis">
     
   
-    Exporter Blueprint
+    Add New Format
   
 
     
@@ -2279,9 +2131,29 @@
 
               
             
-          </ul>
-        </nav>
-      
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../learn/deploy/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Deploy to Roboflow
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -2341,10 +2213,10 @@
         
           
         
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_6" >
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_7" >
         
           
-          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
             
   
   
@@ -2362,8 +2234,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_6">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -2449,10 +2321,10 @@
         
           
         
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_6_3" >
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_7_3" >
         
           
-          <label class="md-nav__link" for="__nav_6_3" id="__nav_6_3_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_7_3" id="__nav_7_3_label" tabindex="0">
             
   
   
@@ -2470,8 +2342,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_6_3_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_6_3">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_7_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7_3">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -2761,10 +2633,10 @@
         
           
         
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_6_4" >
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_7_4" >
         
           
-          <label class="md-nav__link" for="__nav_6_4" id="__nav_6_4_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_7_4" id="__nav_7_4_label" tabindex="0">
             
   
   
@@ -2782,8 +2654,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_6_4_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_6_4">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_7_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7_4">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -2975,58 +2847,6 @@
   
   
   
-    
-    
-    
-    
-      
-      
-    
-    
-    <li class="md-nav__item md-nav__item--nested">
-      
-        
-        
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_6_5" >
-        
-          
-          <label class="md-nav__link" for="__nav_6_5" id="__nav_6_5_label" tabindex="0">
-            
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Keypoint Models
-  
-
-    
-  </span>
-  
-  
-
-            <span class="md-nav__icon md-icon"></span>
-          </label>
-        
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_6_5_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_6_5">
-            <span class="md-nav__icon md-icon"></span>
-            
-  
-    Keypoint Models
-  
-
-          </label>
-          <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
     <li class="md-nav__item">
       <a href="../reference/kp_preview/" class="md-nav__link">
         
@@ -3049,14 +2869,6 @@
 
               
             
-          </ul>
-        </nav>
-      
-    </li>
-  
-
-              
-            
               
                 
   
@@ -3077,10 +2889,10 @@
         
           
         
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_6_6" >
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_7_6" >
         
           
-          <label class="md-nav__link" for="__nav_6_6" id="__nav_6_6_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_7_6" id="__nav_7_6_label" tabindex="0">
             
   
   
@@ -3098,8 +2910,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_6_6_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_6_6">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_7_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7_6">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -3207,58 +3019,6 @@
   
   
   
-    
-    
-    
-    
-      
-      
-    
-    
-    <li class="md-nav__item md-nav__item--nested">
-      
-        
-        
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_6_7" >
-        
-          
-          <label class="md-nav__link" for="__nav_6_7" id="__nav_6_7_label" tabindex="0">
-            
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Lightning Training
-  
-
-    
-  </span>
-  
-  
-
-            <span class="md-nav__icon md-icon"></span>
-          </label>
-        
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_6_7_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_6_7">
-            <span class="md-nav__icon md-icon"></span>
-            
-  
-    Lightning Training
-  
-
-          </label>
-          <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-                
-  
-  
-  
-  
     <li class="md-nav__item">
       <a href="../reference/training/" class="md-nav__link">
         
@@ -3267,7 +3027,7 @@
   <span class="md-ellipsis">
     
   
-    Training Primitives
+    Lightning Training
   
 
     
@@ -3287,14 +3047,6 @@
     </li>
   
 
-              
-            
-          </ul>
-        </nav>
-      
-    </li>
-  
-
     
       
       
@@ -3316,10 +3068,10 @@
         
           
         
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_7" >
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_8" >
         
           
-          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_8" id="__nav_8_label" tabindex="0">
             
   
   
@@ -3337,8 +3089,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_7">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -3362,7 +3114,7 @@
   <span class="md-ellipsis">
     
   
-    FAQ
+    FAQ & Troubleshooting
   
 
     
@@ -3390,7 +3142,7 @@
   <span class="md-ellipsis">
     
   
-    Articles and Videos
+    Tutorials
   
 
     
@@ -3478,17 +3230,6 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#fastest-route-across-nvidia-gpus" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Fastest route across NVIDIA GPUs
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
   <a href="#pytorch-baseline" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3546,7 +3287,7 @@
   
 
 
-<h1 id="export-rf-detr-model">Export RF-DETR Model<a class="headerlink" href="#export-rf-detr-model" title="Permanent link">&para;</a></h1>
+<h1 id="exporting-rf-detr-models">Exporting RF-DETR Models<a class="headerlink" href="#exporting-rf-detr-models" title="Permanent link">&para;</a></h1>
 <div class="admonition tip">
 <p class="admonition-title">Key Takeaways</p>
 <ul>
@@ -3554,7 +3295,7 @@
 <li>Export to OpenVINO IR for optimized inference on CPU (x86, ARM), GPU (Intel integrated &amp; discrete GPU) and AI accelerators (Intel NPU)</li>
 <li>Export to TFLite (FP32, FP16, INT8) for mobile and edge deployment</li>
 <li>Export to LiteRT (<code>.tflite</code>) straight from PyTorch with <code>litert-torch</code> — no ONNX or TensorFlow step</li>
-<li>TensorRT conversion delivers the lowest latency on NVIDIA GPUs — 2.3 ms for Nano on a T4, TensorRT FP16, model only, batch 1 (the architecture headline on the <a href="../learn/benchmarks/">Benchmarks page</a>; the end-to-end numbers below are a different measurement, see "Which latency number is this?")</li>
+<li>TensorRT reaches 2.3 ms for Nano on a T4, TensorRT FP16, model only, batch 1 (the architecture headline on the <a href="../learn/benchmarks/">Benchmarks page</a>). End to end through <code>RFDETRInference</code> the gap to PyTorch is small: on an L4, Nano took 3.20 ms with PyTorch CUDA graph FP16 and 3.54 ms with a TensorRT FP16 engine replayed as a CUDA graph, see <a href="../learn/speed/#which-number-is-which">Which Number Is Which</a> and the <a href="../learn/speed/nvidia-gpu/#detection">NVIDIA GPU tables</a></li>
 <li>INT8 quantization: dynamic-range for TFLite (no calibration data), static for ONNX, OpenVINO and TensorRT (calibration data required; see <a href="tensorrt/#int8">TensorRT INT8</a>)</li>
 <li>Custom input resolutions supported (must be divisible by <code>patch_size × num_windows</code>, which varies by model variant)</li>
 <li>Export to ExecuTorch for on-device PyTorch inference (XNNPACK, CoreML, QNN, TensorRT)</li>
@@ -3566,13 +3307,13 @@
 <p>RF-DETR supports exporting models to ONNX, TFLite, LiteRT, ExecuTorch, native CoreML, Apple Core AI and OpenVINO IR formats, enabling deployment across a wide range of inference frameworks, edge devices, and hardware accelerators.</p>
 <p>The export docs are split into three pages:</p>
 <ul>
-<li><strong>Overview</strong> (this page) — supported formats and measured performance per hardware.</li>
+<li><strong>Overview</strong> (this page) — supported formats and where the measured performance per hardware is.</li>
 <li><a href="basics/">Export Basics</a> — installation, a first <code>model.export()</code> call, output files, and prediction with <code>RFDETRInference</code>.</li>
 <li><a href="advanced/">Advanced Export</a> — the full parameter reference, custom resolution, backbone-only export, and how the export pipeline works.</li>
 </ul>
 <p>For detailed installation, examples, and inference code per format, see the format guides:</p>
 <ul>
-<li><a href="onnx/">ONNX Inference</a> — run an exported ONNX model with ONNX Runtime.</li>
+<li><a href="onnx/">ONNX Inference</a> — run an exported ONNX model in Python or <a href="onnx/#run-in-a-browser-with-webgpu">in the browser with WebGPU</a>.</li>
 <li><a href="tensorrt/">TensorRT</a> — build a <code>.trt</code> engine for NVIDIA GPUs, directly or from an existing ONNX file.</li>
 <li><a href="tflite/">TFLite</a> — ONNX → TensorFlow → TFLite conversion for mobile and edge devices.</li>
 <li><a href="litert/">LiteRT</a> — PyTorch → <code>.tflite</code> via <code>litert-torch</code>, no ONNX or TensorFlow step.</li>
@@ -3582,166 +3323,19 @@
 <li><a href="coreai/">Core AI</a> — <code>.aimodel</code> export for iOS / iPadOS / macOS 27+.</li>
 </ul>
 <h2 id="measured-performance-by-hardware">Measured Performance by Hardware<a class="headerlink" href="#measured-performance-by-hardware" title="Permanent link">&para;</a></h2>
-<p>Which format is fastest depends on the hardware you deploy to. Four per-hardware cookbooks export every format for one class of device, run inference through <code>RFDETRInference</code>, and benchmark it against the PyTorch model on the same machine. This page keeps only numbers measured through <code>RFDETRInference</code> (and the <code>model.inference()</code> snapshot it builds); each format page holds its own per-configuration table.</p>
-<p>All numbers are batch 1 unless stated, <code>RFDETRSmall</code>, <code>rfdetr</code> <code>develop</code>, end to end (preprocessing, forward, postprocessing). Compare <em>within</em> a row group, never across machines.</p>
-<!-- COPIES: the "NVIDIA L4" row repeats docs/exports/tensorrt.md, "Latency Across NVIDIA GPUs" (L4, Small, .trt INT8), and "Fastest route across NVIDIA GPUs" below uses the same source. Update them together. -->
-
-<table>
-<thead>
-<tr>
-<th>Hardware</th>
-<th>Fastest route</th>
-<th>Precision</th>
-<th>end2end [ms]</th>
-<th>FPS [img/s]</th>
-<th>mAP@50:95 [%]</th>
-<th>Full table</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>NVIDIA L4</td>
-<td>TensorRT <code>.trt</code> engine</td>
-<td>int8</td>
-<td>3.45</td>
-<td>290</td>
-<td>—</td>
-<td><a href="tensorrt/#latency-across-nvidia-gpus">TensorRT</a></td>
-</tr>
-<tr>
-<td>Apple M4 Max (40-core GPU)</td>
-<td><code>inference()</code> inductor</td>
-<td>fp16</td>
-<td>10.3</td>
-<td>97.4</td>
-<td>56.4</td>
-<td><a href="#pytorch-baseline">Baseline</a>, <a href="coreml/#measured-latency-on-apple-silicon">CoreML</a></td>
-</tr>
-<tr>
-<td>x86 CPU (Colab, 4 cores / 8 threads)</td>
-<td>OpenVINO IR</td>
-<td>fp32</td>
-<td>246.8 ± 17.3</td>
-<td>4.1</td>
-<td>56.5</td>
-<td><a href="openvino/#measured-latency-on-an-x86-cpu">OpenVINO</a></td>
-</tr>
-</tbody>
-</table>
+<p>Which format is fastest depends on the hardware you deploy to. Two sets of measurements answer that, and they are not comparable with each other, so compare numbers only within one set:</p>
 <ul>
-<li>Warmup and timed runs differ per cookbook (GPU 20 + 100, CPU 15 + 50, Apple 5 + 30). The rows come from a Colab L4 host, a Colab x86 host and one Apple M4 Max (macOS 26.7.1).</li>
-<li>On the x86 host (AMD EPYC 7B12) the standard deviation is 6 to 11% of the mean at batch 1. OpenVINO fp32 is the fastest full-accuracy route listed, ahead of eager PyTorch (329.0 ms) and TorchScript (318.5 ms) by more than three standard deviations. The default ONNX INT8 export is level with it (245.9 ms) at 0.8 mAP less.</li>
-<li>The Apple row is one size, <code>RFDETRSmall</code>. Every pretrained size has its own fastest configuration on the M4 Max, timed as the median of 500 images, on the Run pages for <a href="../learn/run/detection/#fastest-configuration-on-apple-silicon">detection</a>, <a href="../learn/run/segmentation/#fastest-configuration-on-apple-silicon">segmentation</a> and <a href="../learn/run/keypoints/#fastest-configuration-on-apple-silicon">keypoints</a>. For <code>RFDETRSmall</code> the winner there is the same route as in this row (<code>inference()</code> with inductor in fp16, 10.82 ms); the milliseconds differ because the timing method differs.</li>
-<li>The NVIDIA L4 row is one size, <code>RFDETRSmall</code>, from the CUDA cookbook. Every pretrained size on the T4, L4, A100 and RTX PRO 6000 is timed as the median of 500 images, at batch 1 only and with a different TensorRT version, on the Run pages for <a href="../learn/run/detection/#fastest-configuration-on-nvidia-gpus">detection</a>, <a href="../learn/run/segmentation/#fastest-configuration-on-nvidia-gpus">segmentation</a> and <a href="../learn/run/keypoints/#fastest-configuration-on-nvidia-gpus">keypoints</a>; compare numbers only within one set.</li>
-<li>The x86 CPU row is one size, <code>RFDETRSmall</code>, from the CPU cookbook. Every pretrained size is timed as the median of 200 images, at batch 1 on a Colab AMD EPYC 7B12 with all 8 logical cores used by every runtime and a newer ONNX Runtime, on the Run pages for <a href="../learn/run/detection/#fastest-configuration-on-an-x86-cpu">detection</a>, <a href="../learn/run/segmentation/#fastest-configuration-on-an-x86-cpu">segmentation</a> and <a href="../learn/run/keypoints/#fastest-configuration-on-an-x86-cpu">keypoints</a>; compare numbers only within one set. For <code>RFDETRSmall</code> those tables have OpenVINO fp32 at 258.05 ms and ONNX INT8 at 259.15 ms, against 246.8 ms and 245.9 ms in the CPU cookbook.</li>
-<li>No mobile or edge CPU row is listed: the TFLite, LiteRT and ExecuTorch tables are pending a rerun with a pinned thread count.</li>
+<li><strong>Every pretrained size and configuration:</strong> the <a href="../learn/speed/">Speed / Latency</a> pages for <a href="../learn/speed/nvidia-gpu/">NVIDIA GPUs</a>, <a href="../learn/speed/apple-silicon/">Apple Silicon</a> and an <a href="../learn/speed/x86-cpu/">x86 CPU</a>, from the latency cookbook. They list the fastest configuration of each size, including the TensorRT, ONNX Runtime, OpenVINO and CoreML routes.</li>
+<li><strong>Export options of one model:</strong> the benchmark section of each format guide, from the export cookbooks, with its own warm-up, run counts and package versions: <a href="tensorrt/#latency-across-nvidia-gpus">TensorRT</a>, <a href="onnx/#on-an-x86-cpu">ONNX</a>, <a href="openvino/#measured-latency-on-an-x86-cpu">OpenVINO</a> and <a href="coreml/#measured-latency-on-apple-silicon">CoreML</a>. The TFLite, LiteRT and ExecuTorch tables are pending a rerun with a pinned thread count, so no mobile or edge CPU numbers are listed.</li>
 </ul>
-<h3 id="fastest-route-across-nvidia-gpus">Fastest route across NVIDIA GPUs<a class="headerlink" href="#fastest-route-across-nvidia-gpus" title="Permanent link">&para;</a></h3>
-<!-- COPIES: derived from the detection tables in docs/exports/tensorrt.md, "Latency Across NVIDIA GPUs". Update both together; the "NVIDIA L4" row of the table above is the same source (Small, .trt INT8). -->
-
-<p>Fastest measured route per GPU and size, with the winning route in brackets. Latency only, TensorRT 10.16.1.11. All routes are in <a href="tensorrt/#latency-across-nvidia-gpus">TensorRT</a>.</p>
-<p>Lowest latency, <strong>batch 1</strong>:</p>
-<table>
-<thead>
-<tr>
-<th>GPU</th>
-<th>Nano</th>
-<th>Small</th>
-<th>Medium</th>
-<th>Large</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>T4</td>
-<td>4.90 ms (I)</td>
-<td>5.89 ms (M)</td>
-<td>7.02 ms (I)</td>
-<td>10.22 ms (M)</td>
-</tr>
-<tr>
-<td>L4</td>
-<td>2.78 ms (C)</td>
-<td>3.45 ms (I)</td>
-<td>4.10 ms (I)</td>
-<td>4.72 ms (I)</td>
-</tr>
-<tr>
-<td>A100</td>
-<td>3.16 ms (C)</td>
-<td>3.44 ms (F)</td>
-<td>3.80 ms (C)</td>
-<td>4.27 ms (C)</td>
-</tr>
-<tr>
-<td>RTX PRO 6000</td>
-<td>1.37 ms (I)</td>
-<td>1.57 ms (I)</td>
-<td>1.73 ms (I)</td>
-<td>1.92 ms (I)</td>
-</tr>
-</tbody>
-</table>
-<p>Routes (the letter is how the <a href="./#fastest-route-across-nvidia-gpus">fastest-route tables</a> name a route):</p>
-<ul>
-<li><strong>C</strong>, <code>inference()</code> graph, FP16: <code>model.inference()</code> with fp16 and a captured CUDA graph.</li>
-<li><strong>F</strong>, <code>.trt</code> engine, FP16: a static engine from <code>RFDETR.export(format="tensorrt")</code>, loaded by <code>RFDETRInference</code>.</li>
-<li><strong>I</strong>, <code>.trt</code> engine, INT8: the same export with <code>quantization="int8"</code> and calibration images.</li>
-<li><strong>M</strong>, managed engine: the TensorRT package that <code>inference-models</code> selects itself, so its precision is not set here. <code>no engine</code> means <code>inference-models</code> 0.39.8 selected none (<code>NoModelPackagesAvailableError</code>).</li>
-<li><strong>FP32</strong>: a <code>.trt</code> engine with <code>fp16=False</code>. It has no letter and is only in the <a href="tensorrt/#latency-across-nvidia-gpus">per-GPU tabs</a>, because it is never the fastest.</li>
-</ul>
-<p>Highest throughput, <strong>batch 8</strong> (the winning route can differ, because a batch of 8 hides per-call overhead):</p>
-<table>
-<thead>
-<tr>
-<th>GPU</th>
-<th>Nano</th>
-<th>Small</th>
-<th>Medium</th>
-<th>Large</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>T4</td>
-<td>386 img/s (I)</td>
-<td>223 img/s (I)</td>
-<td>165 img/s (I)</td>
-<td>99 img/s (M)</td>
-</tr>
-<tr>
-<td>L4</td>
-<td>809 img/s (I)</td>
-<td>516 img/s (I)</td>
-<td>406 img/s (I)</td>
-<td>272 img/s (I)</td>
-</tr>
-<tr>
-<td>A100</td>
-<td>967 img/s (F)</td>
-<td>783 img/s (F)</td>
-<td>676 img/s (F)</td>
-<td>563 img/s (I)</td>
-</tr>
-<tr>
-<td>RTX PRO 6000</td>
-<td>2563 img/s (I)</td>
-<td>1916 img/s (I)</td>
-<td>1694 img/s (I)</td>
-<td>1362 img/s (I)</td>
-</tr>
-</tbody>
-</table>
-<p>Routes (the letter is how the <a href="./#fastest-route-across-nvidia-gpus">fastest-route tables</a> name a route):</p>
-<ul>
-<li><strong>C</strong>, <code>inference()</code> graph, FP16: <code>model.inference()</code> with fp16 and a captured CUDA graph.</li>
-<li><strong>F</strong>, <code>.trt</code> engine, FP16: a static engine from <code>RFDETR.export(format="tensorrt")</code>, loaded by <code>RFDETRInference</code>.</li>
-<li><strong>I</strong>, <code>.trt</code> engine, INT8: the same export with <code>quantization="int8"</code> and calibration images.</li>
-<li><strong>M</strong>, managed engine: the TensorRT package that <code>inference-models</code> selects itself, so its precision is not set here. <code>no engine</code> means <code>inference-models</code> 0.39.8 selected none (<code>NoModelPackagesAvailableError</code>).</li>
-<li><strong>FP32</strong>: a <code>.trt</code> engine with <code>fp16=False</code>. It has no letter and is only in the <a href="tensorrt/#latency-across-nvidia-gpus">per-GPU tabs</a>, because it is never the fastest.</li>
-</ul>
+<p>Export cookbook latency numbers are end to end through <code>RFDETRInference</code> (preprocessing, forward, postprocessing), except where a table says otherwise, such as the engine-only TensorRT INT8 timings. The <a href="#pytorch-baseline">PyTorch baseline</a> below lists the PyTorch rows every export cookbook measures on its machine.</p>
 <h3 id="pytorch-baseline">PyTorch Baseline<a class="headerlink" href="#pytorch-baseline" title="Permanent link">&para;</a></h3>
-<p>The PyTorch rows every cookbook measures, per machine. <code>predict()</code> is the eager model; <code>inference()</code> is the snapshot it returns (TorchScript, plus a CUDA graph on CUDA and inductor on the Mac GPU). <code>FPS</code> is images per second at each batch size, <code>—</code> where that batch was not run. <code>mAP@50:95</code> is a seeded 500-image <code>val2017</code> subset, scored at batch 1 on the artifact that was timed.</p>
+<p>The PyTorch rows every cookbook measures, per machine:</p>
+<ul>
+<li><code>predict()</code> is the eager model.</li>
+<li><code>inference()</code> is the snapshot it returns (TorchScript, plus a CUDA graph on CUDA and inductor on the Mac GPU).</li>
+</ul>
+<p><code>FPS</code> is images per second at each batch size, <code>—</code> where that batch was not run. <code>mAP@50:95</code> is a seeded 500-image <code>val2017</code> subset, scored at batch 1 on the artifact that was timed.</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="1:3"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio" /><input id="__tabbed_1_2" name="__tabbed_1" type="radio" /><input id="__tabbed_1_3" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="__tabbed_1_1">NVIDIA L4</label><label for="__tabbed_1_2">Apple M4 Max</label><label for="__tabbed_1_3">x86 CPU (Colab)</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
@@ -3803,43 +3397,44 @@
 <tr>
 <td>predict() eager</td>
 <td>fp32</td>
-<td>20.0</td>
+<td>20.9</td>
 <td>56.5</td>
-<td>50.0</td>
-<td>83.6</td>
-<td>93.0</td>
+<td>47.8</td>
+<td>82.0</td>
+<td>97.2</td>
 </tr>
 <tr>
 <td>inference() TorchScript</td>
 <td>fp16</td>
-<td>12.2</td>
-<td>56.5</td>
-<td>81.9</td>
-<td>131.3</td>
-<td>143.5</td>
+<td>13.6</td>
+<td>56.6</td>
+<td>73.6</td>
+<td>130.7</td>
+<td>148.1</td>
 </tr>
 <tr>
 <td>inference() inductor</td>
 <td>fp32</td>
-<td>11.1</td>
+<td>13.7</td>
 <td>56.5</td>
-<td>90.4</td>
-<td>101.2</td>
-<td>120.8</td>
+<td>73.0</td>
+<td>104.3</td>
+<td>118.7</td>
 </tr>
 <tr>
 <td>inference() inductor</td>
 <td>fp16</td>
-<td>10.3</td>
-<td>56.4</td>
-<td>97.4</td>
-<td>127.0</td>
-<td>141.6</td>
+<td>12.9 / 14.4</td>
+<td>56.5</td>
+<td>77.2 / 69.5</td>
+<td>119.4</td>
+<td>140.5</td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li>These rows come from a busy machine (load average above 10): treat gaps under about 15% as noise.</li>
+<li>At batch 1 the two runs do not show which of the three <code>inference()</code> rows is fastest. At batch 4 and 8, TorchScript in fp16 was fastest in both.</li>
+<li>Each value is the mean of two runs of the cookbook; <code>a / b</code> gives run 1 and run 2 where they differ by more than 5% of their mean. Run on an Apple M4 Max (16-core CPU, 40-core GPU) with macOS 27.2.1, <code>rfdetr</code> 1.13.1, PyTorch 2.15.0, coremltools 9.0, coreai-torch 0.4.3, ExecuTorch 1.5.1 and ONNX Runtime 1.22.1, on 2026-12-09 UTC. The first run's median one-minute load was 6.5. The second run reached 9.1, above the preset limit of 8, so the two-run summary describes observations under mixed load.</li>
 </ul>
 </div>
 <div class="tabbed-block">
@@ -3876,23 +3471,24 @@
 </div>
 </div>
 </div>
-<p><code>Memory [MB]</code> in the cookbooks is comparable only within one cookbook: the CUDA cookbook measures device memory, the others host resident memory (RSS). The subset is chosen for run time, so these are not the full-<code>val2017</code> numbers on the <a href="../learn/benchmarks/">Benchmarks page</a>; set <code>FULL_VAL = True</code> in a cookbook to score all 5000 images. For static INT8 with <code>FULL_VAL = True</code>, edit the CPU or CUDA calibration cell to set <code>CALIBRATION_DIR</code> to your own held-out images in place of the assertion and the val2017 sampling code. The unmodified cell stops because all val2017 images are used for scoring.</p>
+<p><code>Memory [MB]</code> in the cookbooks is comparable only within one cookbook: the CUDA cookbook measures device memory, the others host resident memory (RSS).</p>
+<p>The subset is chosen for run time, so these are not the full-<code>val2017</code> numbers on the <a href="../learn/benchmarks/">Benchmarks page</a>; set <code>FULL_VAL = True</code> in a cookbook to score all 5000 images. For static INT8 with <code>FULL_VAL = True</code>, edit the CPU or CUDA calibration cell to set <code>CALIBRATION_DIR</code> to your own held-out images in place of the assertion and the val2017 sampling code. The unmodified cell stops because all val2017 images are used for scoring.</p>
 <div class="admonition note">
 <p class="admonition-title">Which latency number is this?</p>
-<p>RF-DETR latency appears on three pages, and they are three different measurements:</p>
-<ul>
-<li><strong>Architecture headline</strong> (T4, TensorRT FP16, model only, batch 1): compares architectures. See the <a href="../learn/benchmarks/">Benchmarks page</a>.</li>
-<li><strong>Deployed product</strong> (L4, Roboflow Inference, scope not stated, batch 1): see <a href="https://docs.roboflow.com/models/supported-models/rf-detr">Roboflow's RF-DETR model page</a>.</li>
-<li><strong>Export cookbooks</strong> (this page and below): end-to-end timings, including host preprocessing and postprocessing, on one machine per cookbook. Their value is <strong>ratios within one machine</strong>. The INT8 figures on the <a href="tensorrt/#results">TensorRT page</a> are engine-only GPU time, a fourth scope.</li>
-</ul>
-<p>Never compare milliseconds across these without checking hardware, precision, batch size and scope. The two harnesses have not been run side by side, so treat them as unreconciled.</p>
+<p>RF-DETR latency appears in several places, and they are different measurements: the Benchmarks page, the Speed / Latency pages, the export cookbooks on this page and the format guides, the engine-only TensorRT figures, and the deployed product. <a href="../learn/speed/#which-number-is-which">Which Number Is Which</a> says which is which. Never compare milliseconds across them without checking hardware, precision, batch size and scope.</p>
 </div>
 <div class="admonition warning">
 <p class="admonition-title">fp16 pays off only where the silicon implements it</p>
 <ul>
-<li><strong>GPU: large win.</strong> TensorRT fp16 engines and PyTorch <code>inference(dtype=torch.float16)</code> on CUDA are the fast routes; see the <a href="tensorrt/#latency-across-nvidia-gpus">TensorRT latency tables</a>.</li>
-<li><strong>CPU: no measured win.</strong> A CPU without native fp16 kernels computes in fp32, so fp16 saves disk and bandwidth, not arithmetic (OpenVINO fp16 268.1 ms against 246.8 ms fp32 on the Colab host, at half the size). INT8 changes CPU arithmetic but not consistently: in the CPU cookbook OpenVINO INT8 was no faster than its fp32 IR, and in the <a href="../learn/run/detection/#fastest-configuration-on-an-x86-cpu">Run page CPU tables</a> across detection, segmentation and keypoints, OpenVINO INT8 takes 0.86 to 1.09 times the OpenVINO fp32 time and ONNX INT8 takes 0.64 to 0.80 times the ONNX fp32 time where measured. See <a href="openvino/#measured-latency-on-an-x86-cpu">OpenVINO</a> and <a href="onnx/#on-an-x86-cpu">ONNX</a>. The TFLite rows are pending a rerun (they ran at the interpreter's default thread count).</li>
-<li><strong>Apple: runtime-dependent.</strong> On the M4 Max, CoreML fp16 was <em>slower</em> than its fp32 default (23.6 against 12.0 ms) at half the size, and ExecuTorch's CoreML backend (fp16 only) matched CoreML fp16. An earlier macOS 27.0 run had Core AI fp16 faster than fp32 (13.53 against 14.62 ms); Core AI runs on the CPU only on older macOS. Measure per runtime. See <a href="coreml/#measured-latency-on-apple-silicon">CoreML</a> and <a href="executorch/#measured-latency-on-apple-silicon">ExecuTorch</a>.</li>
+<li>
+<p><strong>GPU: large win.</strong> TensorRT fp16 engines and PyTorch <code>inference(dtype=torch.float16)</code> on CUDA are the fast routes; see the <a href="tensorrt/#latency-across-nvidia-gpus">TensorRT latency tables</a>.</p>
+</li>
+<li>
+<p><strong>CPU: no measured win.</strong> A CPU without native fp16 kernels computes in fp32, so fp16 saves disk and bandwidth, not arithmetic (OpenVINO fp16 268.1 ms against 246.8 ms fp32 on the Colab host, at half the size). INT8 changes CPU arithmetic but not consistently: in the CPU cookbook OpenVINO INT8 was no faster than its fp32 IR, and in the Speed / Latency page CPU tables for <a href="../learn/speed/x86-cpu/#detection">detection</a>, <a href="../learn/speed/x86-cpu/#segmentation">segmentation</a> and <a href="../learn/speed/x86-cpu/#keypoints">keypoints</a> it takes 0.86 to 1.09 times the OpenVINO fp32 time depending on size, while ONNX INT8 takes 0.64 to 0.80 times the ONNX fp32 time where measured. See <a href="openvino/#measured-latency-on-an-x86-cpu">OpenVINO</a> and <a href="onnx/#on-an-x86-cpu">ONNX</a>. The TFLite rows are pending a rerun (they ran at the interpreter's default thread count).</p>
+</li>
+<li>
+<p><strong>Apple: runtime-dependent.</strong> On the M4 Max with <code>RFDETRSmall</code>, CoreML fp16 was <em>slower</em> than its fp32 default (24.0 against 11.0 and 11.7 ms) at half the size, and ExecuTorch's CoreML backend (fp16 only) was level with CoreML fp16. Core AI fp16 took 12.8 and 15.7 ms in two runs against 14.4 ms in fp32, so neither precision came out ahead. Measure per runtime. See <a href="coreml/#measured-latency-on-apple-silicon">CoreML</a> and <a href="executorch/#measured-latency-on-apple-silicon">ExecuTorch</a>.</p>
+</li>
 </ul>
 </div>
 <h2 id="per-format-guides">Per-Format Guides<a class="headerlink" href="#per-format-guides" title="Permanent link">&para;</a></h2>
@@ -3928,7 +3524,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 11, 2026 22:10:50 UTC">2026-12-11 22:10:50</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 23:24:27 UTC">2026-12-22 23:24:27</span>
   </span>
 
     
@@ -4033,10 +3629,10 @@
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["content.tabs.link", "content.code.copy", "navigation.expand", "navigation.tabs", "content.code.annotate", "navigation.tracking", "content.tooltips", "navigation.tabs.sticky", "search.suggest", "search.highlight", "toc.follow"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["content.tabs.link", "content.code.copy", "navigation.expand", "navigation.tabs", "content.code.annotate", "navigation.tracking", "content.tooltips", "navigation.tabs.sticky", "search.suggest", "search.highlight", "toc.follow"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
     
     
-      <script src="../assets/javascripts/bundle.d7400e89.min.js"></script>
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
         <script src="../javascripts/version-banner.js"></script>
       
