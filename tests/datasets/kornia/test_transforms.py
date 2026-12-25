@@ -329,20 +329,20 @@ class TestBuildKorniaPipeline:
 
         assert "Kernel size parameter must be" in str(exc_info.value)
 
-    def test_sharpen_shifts_alpha_to_kornias_one_pivoted_sharpness_range(self):
-        """Albumentations' alpha (0=no-op) is shifted to Kornia's sharpness (1.0=no-op): sharpness = 1.0 + alpha."""
+    def test_sharpen_converts_alpha_to_kornias_sharpness_range(self):
+        """Albumentations' alpha (0=no-op) becomes Kornia's sharpness (1=no-op): sharpness = 1 + 13 * alpha."""
         pipeline = build_kornia_pipeline({"Sharpen": {"alpha": (0.1, 0.4)}}, 560)
         transform = next(iter(pipeline.children()))
         # Kornia keeps sampled ranges on the parameter generator rather than in `flags`; see
         # `_sharpness_sampler_range` for why this reads a private attribute.
-        assert _sharpness_sampler_range(transform) == pytest.approx((1.1, 1.4))
+        assert _sharpness_sampler_range(transform) == pytest.approx((2.3, 6.2))
 
     def test_sharpen_default_alpha_sharpens_not_blurs(self):
         """Regression guard: at the default alpha=(0.2, 0.5), Sharpen must raise edge energy, not lower it.
 
         Kornia's ``sharpness`` is pivoted at 1.0 (0=blur, 1=no-op, >1=sharpen), Albumentations' ``alpha`` at 0. Passing
         ``alpha`` through unshifted (the pre-fix bug) gives (0.2, 0.5), below the no-op point, so a step edge blurs. The
-        fixed mapping resolves to ``sharpness=(1.2, 1.5)``, which sharpens.
+        fixed mapping resolves to ``sharpness=(3.6, 7.5)``, which sharpens.
         """
         size = 16
         img = torch.full((1, 3, size, size), 0.3)
@@ -1237,3 +1237,24 @@ class TestRandomBrightnessContrastMatchesAlbumentations:
         sampled = transform.forward_parameters(torch.Size([1, 3, 8, 8]))["brightness_factor"]
 
         torch.testing.assert_close(sampled, torch.tensor([1.0 + delta]))
+
+
+@_requires_kornia
+@_requires_albumentations
+class TestSharpenMatchesAlbumentations:
+    """``Sharpen`` must sharpen as strongly on the Kornia backend as on the Albumentations backend."""
+
+    @pytest.mark.parametrize("alpha", [0.0, 0.1, 0.2, 0.5, 1.0])
+    def test_fixed_alpha_matches_albumentations(self, alpha: float) -> None:
+        """A fixed alpha at lightness 1 gives the Albumentations image away from the border."""
+        import albumentations
+
+        generator = torch.Generator().manual_seed(0)
+        image = torch.rand(1, 3, 16, 16, generator=generator) * 0.2 + 0.4
+
+        sharpen = albumentations.Sharpen(alpha=(alpha, alpha), lightness=(1.0, 1.0), p=1.0)
+        cpu = torch.from_numpy(sharpen(image=image[0].permute(1, 2, 0).numpy())["image"]).permute(2, 0, 1)
+        gpu = kornia_transforms._make_sharpen({"alpha": (alpha, alpha), "p": 1.0})(image)[0]
+
+        # Kornia leaves the one-pixel border unchanged, while Albumentations pads the image and sharpens it.
+        torch.testing.assert_close(gpu[:, 1:-1, 1:-1], cpu[:, 1:-1, 1:-1], rtol=1e-4, atol=1e-5)
