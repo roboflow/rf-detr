@@ -931,12 +931,20 @@ class TestGaussianDefaultsMatchAlbumentations:
         torch.testing.assert_close(blurred, image)
 
     @_requires_albumentations
+    @pytest.mark.parametrize(
+        "blur_limit",
+        [
+            pytest.param({}, id="unset"),
+            pytest.param({"blur_limit": 0}, id="zero"),
+            pytest.param({"blur_limit": (0, 0)}, id="zero-pair"),
+        ],
+    )
     @pytest.mark.parametrize("sigma", [0.5, 1.0, 3.0])
-    def test_blur_sigma_limit_matches_albumentations(self, sigma: float) -> None:
-        """A fixed ``sigma_limit`` without ``blur_limit`` gives the Albumentations image, so the kernel fits sigma."""
+    def test_blur_sigma_limit_matches_albumentations(self, sigma: float, blur_limit: dict[str, Any]) -> None:
+        """A fixed ``sigma_limit`` gives the Albumentations image when ``blur_limit`` leaves the kernel to sigma."""
         import albumentations
 
-        params = {"sigma_limit": (sigma, sigma), "p": 1.0}
+        params = {"sigma_limit": (sigma, sigma), "p": 1.0, **blur_limit}
         generator = torch.Generator().manual_seed(0)
         image = torch.rand(1, 3, 32, 32, generator=generator)
 

@@ -946,8 +946,8 @@ def _make_gaussian_blur(params: dict[str, Any]) -> Any:
     blur and logs a warning.
 
     ``sigma_limit`` is the Albumentations name for the sigma range and takes precedence over ``sigma``, which only this
-    backend reads. As in Albumentations, a scalar ``sigma_limit`` of ``v`` is the range ``(0, v)``, and without a
-    ``blur_limit`` the kernel is sized to fit the largest sigma.
+    backend reads. As in Albumentations, a scalar ``sigma_limit`` of ``v`` is the range ``(0, v)``, and with a
+    ``blur_limit`` of ``0`` or none at all the kernel is sized to fit the largest sigma.
     """
     from kornia.augmentation import RandomGaussianBlur
 
@@ -955,7 +955,7 @@ def _make_gaussian_blur(params: dict[str, Any]) -> Any:
     sigma_limit = params.get("sigma_limit")
     if sigma_limit is not None:
         low, high = _as_range(sigma_limit) if isinstance(sigma_limit, (list, tuple)) else (0.0, float(sigma_limit))
-        # The size Albumentations 2.x computes from sigma when blur_limit is unset.
+        # The size Albumentations 2.x computes from sigma when blur_limit is unset or 0.
         default_kernel = int(high * 3.5) * 2 + 1
         sigma_range = (max(low, _MIN_BLUR_SIGMA), max(high, _MIN_BLUR_SIGMA))
     elif "sigma" in params:
@@ -971,7 +971,10 @@ def _make_gaussian_blur(params: dict[str, Any]) -> Any:
         else:
             sigma_range = (0.1, 2.0)
     # Shared with Blur: a (min, max) pair collapses to its upper bound, forced odd and >= 3.
-    blur_limit = _as_odd_kernel(params.get("blur_limit", default_kernel), "GaussianBlur")
+    kernel_limit = params.get("blur_limit", default_kernel)
+    if kernel_limit in (0, (0, 0), [0, 0]):
+        kernel_limit = default_kernel
+    blur_limit = _as_odd_kernel(kernel_limit, "GaussianBlur")
     blur_sigma = _as_range(sigma_range)
     return RandomGaussianBlur(
         kernel_size=(blur_limit, blur_limit),
