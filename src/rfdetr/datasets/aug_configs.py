@@ -91,7 +91,7 @@ or torchvision defaults. Install it with ``pip install 'rfdetr[augment]'``.
 | ``ColorJitter`` | ``K.ColorJitter`` | Same torchvision formulas as Albumentations |
 | ``ToGray`` | ``K.RandomGrayscale`` | Grayscale, 3 channels; only ``p`` honored, method/num_output_channels ignored |
 | ``RandomBrightnessContrast`` | ``K.ColorJiggle`` | Pair endpoints are deltas. Brightness clips after sampling. |
-| ``GaussianBlur`` | ``K.RandomGaussianBlur`` | ``blur_limit`` rounded up to odd; ``sigma`` mirrors Albumentations |
+| ``GaussianBlur`` | ``K.RandomGaussianBlur`` | ``sigma_limit`` wins; auto kernel sizing follows Albumentations 2.x |
 | ``GaussNoise`` | ``K.RandomGaussianNoise`` | Upper bound of ``std_range`` used as fixed std |
 | ``Blur`` | ``K.RandomBoxBlur`` | Box blur; ``blur_limit`` rounded up to odd, pair collapses to its upper bound |
 | ``Sharpen`` | ``K.RandomSharpness`` | ``sharpness = 1 + 13 * alpha``; ``lightness``/``method`` ignored |

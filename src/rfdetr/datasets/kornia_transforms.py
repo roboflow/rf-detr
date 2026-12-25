@@ -95,6 +95,10 @@ __doctest_requires__ = {"build_kornia_pipeline": ["kornia"]}
 #: default rather than a deliberate user choice, so :func:`_as_odd_kernel` reports its collapse at ``DEBUG``.
 _ALBUMENTATIONS_BLUR_LIMIT_DEFAULT: tuple[int, int] = (3, 7)
 
+#: Smallest sigma taken from a ``GaussianBlur`` ``sigma_limit``. Kornia accepts only a positive sigma, and a blur this
+#: narrow leaves the image unchanged.
+_MIN_BLUR_SIGMA: float = 1e-3
+
 
 def _has_cuda_device() -> bool:
     """Return ``True`` when the runtime has a CUDA accelerator available.
@@ -987,12 +991,24 @@ def _make_gaussian_blur(params: dict[str, Any]) -> Any:
     pair's upper bound (Kornia uses a single kernel size), rounded up to an odd integer, while ``sigma`` is passed
     through as a real ``(min, max)`` range. A non-degenerate ``blur_limit`` pair therefore collapses to fixed maximum
     blur and logs a warning.
+
+    ``sigma_limit`` takes precedence over Kornia's ``sigma`` key. A scalar ``sigma_limit`` of ``v`` represents ``(0,
+    v)``. With ``sigma_limit`` and an omitted or zero ``blur_limit``, each draw sets the kernel size using the
+    Albumentations 2.x convention, regardless of the installed Albumentations version.
     """
     from kornia.augmentation import RandomGaussianBlur
 
-    # Shared with Blur: a (min, max) pair collapses to its upper bound, forced odd and >= 3.
-    blur_limit = _as_odd_kernel(params.get("blur_limit", 3), "GaussianBlur")
-    if "sigma" in params:
+    kernel_limit = params.get("blur_limit", 0)
+    automatic_kernel = kernel_limit in (0, (0, 0), [0, 0])
+    sigma_limit = params.get("sigma_limit")
+    if sigma_limit is not None:
+        low, high = _as_range(sigma_limit) if isinstance(sigma_limit, (list, tuple)) else (0.0, float(sigma_limit))
+        if automatic_kernel:
+            from rfdetr.datasets._kornia_gaussian_blur import _RandomGaussianBlurBySigma
+
+            return _RandomGaussianBlurBySigma((low, high), p=params.get("p", 0.5))
+        sigma_range = (max(low, _MIN_BLUR_SIGMA), max(high, _MIN_BLUR_SIGMA))
+    elif "sigma" in params:
         sigma_range = params["sigma"]
     else:
         # The supported Albumentations range has version-dependent defaults. Read the installed CPU transform so a
@@ -1004,6 +1020,8 @@ def _make_gaussian_blur(params: dict[str, Any]) -> Any:
             sigma_range = albumentations.GaussianBlur().sigma_limit
         else:
             sigma_range = (0.1, 2.0)
+    # Shared with Blur: a (min, max) pair collapses to its upper bound, forced odd and >= 3.
+    blur_limit = _as_odd_kernel(3 if automatic_kernel else kernel_limit, "GaussianBlur")
     blur_sigma = _as_range(sigma_range)
     return RandomGaussianBlur(
         kernel_size=(blur_limit, blur_limit),
