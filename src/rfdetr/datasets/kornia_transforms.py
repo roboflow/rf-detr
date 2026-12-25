@@ -868,18 +868,15 @@ def _make_color_jitter(params: dict[str, Any]) -> Any:
 
     A factor missing from *params* uses the Albumentations default range, as on the CPU path. Kornia's own default is
     ``0``, which switches the factor off. Saturation and hue need three channels, so their defaults are skipped for
-    images with another channel count.
+    images with another channel count. Their contrast default blends each image with its own mean.
     """
-    from kornia.augmentation import ColorJitter
+    from rfdetr.datasets._kornia_color_jitter import ColorJitterWithDefaults
 
     factors = {name: params.get(name, default) for name, default in _ALBUMENTATIONS_COLOR_JITTER_DEFAULTS.items()}
-    probability = params.get("p", 0.5)
     rgb_defaults = tuple(name for name in ("saturation", "hue") if name not in params)
-    if rgb_defaults:
-        from rfdetr.datasets._kornia_color_jitter import RgbDefaultsColorJitter
-
-        return RgbDefaultsColorJitter(rgb_defaults, **factors, p=probability)
-    return ColorJitter(**factors, p=probability)
+    return ColorJitterWithDefaults(
+        rgb_defaults, default_contrast="contrast" not in params, **factors, p=params.get("p", 0.5)
+    )
 
 
 def _make_to_gray(params: dict[str, Any]) -> Any:
