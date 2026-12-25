@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A rejected config assignment no longer leaves the invalid value; booleans, NumPy and PyTorch ones included, are rejected as sizes. ([#1942](https://github.com/roboflow/rf-detr/pull/1942))
 - `trainer.predict()` on a segmentation model no longer squeezes or shifts masks when a batch is padded. ([#1941](https://github.com/roboflow/rf-detr/pull/1941))
 - `RandomBrightnessContrast` on the Kornia augmentation backend treats `brightness_limit` and `contrast_limit` pairs as deltas around zero, matching Albumentations' range convention. Wide brightness ranges retain the chance of producing fully saturated images. Scalar limits retain their existing behavior. If you passed Kornia factors such as `(0.8, 1.2)` to work around the earlier behavior, pass the corresponding deltas such as `(-0.2, 0.2)`.
+- `GaussianBlur` on the Kornia augmentation backend uses `sigma_limit`, the name Albumentations gives the sigma range. It was ignored without a warning, so the blur kept its default strength. When `blur_limit` is not set, the kernel is sized to fit `sigma_limit`. The Kornia-only `sigma` key still works. ([#PR_NUMBER](https://github.com/roboflow/rf-detr/pull/PR_NUMBER))
 
 ## [1.14.0] — 2026-12-23
 

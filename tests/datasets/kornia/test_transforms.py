@@ -906,6 +906,45 @@ class TestGaussianDefaultsMatchAlbumentations:
 
         assert tuple(float(value) for value in transform._param_generator.sigma) == pytest.approx((1.25, 1.5))
 
+    @pytest.mark.parametrize(
+        ("params", "expected"),
+        [
+            pytest.param({"sigma_limit": (1.25, 1.5)}, (1.25, 1.5), id="pair"),
+            pytest.param({"sigma_limit": 2.0}, (0.0, 2.0), id="scalar-starts-at-zero"),
+            pytest.param({"sigma_limit": (1.25, 1.5), "sigma": (4.0, 5.0)}, (1.25, 1.5), id="wins-over-sigma"),
+        ],
+    )
+    def test_blur_reads_the_albumentations_sigma_limit(
+        self, params: dict[str, Any], expected: tuple[float, float]
+    ) -> None:
+        """``sigma_limit`` is the Albumentations name, so a shared config must set the sigma range on Kornia too."""
+        transform = kornia_transforms._make_gaussian_blur({"blur_limit": 3, "p": 0.3, **params})
+
+        assert tuple(float(value) for value in transform._param_generator.sigma) == pytest.approx(expected, abs=1e-3)
+
+    def test_blur_with_zero_sigma_limit_leaves_the_image_unchanged(self) -> None:
+        """A zero ``sigma_limit`` means no blur instead of the error Kornia raises for a zero sigma."""
+        image = torch.rand(1, 3, 16, 16, generator=torch.Generator().manual_seed(0))
+
+        blurred = kornia_transforms._make_gaussian_blur({"sigma_limit": 0, "p": 1.0})(image)
+
+        torch.testing.assert_close(blurred, image)
+
+    @_requires_albumentations
+    @pytest.mark.parametrize("sigma", [0.5, 1.0, 3.0])
+    def test_blur_sigma_limit_matches_albumentations(self, sigma: float) -> None:
+        """A fixed ``sigma_limit`` without ``blur_limit`` gives the Albumentations image, so the kernel fits sigma."""
+        import albumentations
+
+        params = {"sigma_limit": (sigma, sigma), "p": 1.0}
+        generator = torch.Generator().manual_seed(0)
+        image = torch.rand(1, 3, 32, 32, generator=generator)
+
+        cpu = albumentations.GaussianBlur(**params)(image=image[0].permute(1, 2, 0).numpy())["image"]
+        gpu = kornia_transforms._make_gaussian_blur(params)(image)
+
+        torch.testing.assert_close(gpu[0], torch.from_numpy(cpu).permute(2, 0, 1), rtol=1e-4, atol=1e-5)
+
     @_requires_albumentations
     def test_noise_std_default_matches_albumentations(self) -> None:
         """An unspecified std_range must equal albumentations' GaussNoise std_range default."""
