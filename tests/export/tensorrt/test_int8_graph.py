@@ -1344,6 +1344,19 @@ class TestPatchEmbeddingInInt8Source:
         assert producers[activation.input[0]].op_type == "QuantizeLinear"
         assert producers[matmul.input[1]].op_type == "DequantizeLinear"
 
+    def test_the_kernel_rewrite_can_be_left_out(self, patch_graph: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """With ``fuse=False`` the quantized graph is built from as it is, for a TensorRT that the rewrite breaks."""
+        monkeypatch.setattr(quantize, "fuse_kernels", lambda model: pytest.fail("the graph was rewritten"))
+        with quantize.int8_source_graph(
+            str(patch_graph),
+            calibration_data=np.zeros((1, 3, 16, 16), np.float32),
+            max_images=1,
+            dynamic_batch=False,
+            fp16_graph=tensorrt_export.fp16_source_graph,
+            fuse=False,
+        ) as int8_path:
+            assert onnx.load(int8_path).graph.node
+
     def test_the_planned_patch_is_the_one_quantized_when_two_share_a_parent(self, tmp_path: Path) -> None:
         """With two patch embeddings under one parent, the planned one is the one quantized."""
         # The 432-value patch (skipped by the plan) comes first; the 192-value one is planned. Both would be named

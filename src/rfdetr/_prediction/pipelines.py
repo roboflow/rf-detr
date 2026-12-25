@@ -274,7 +274,7 @@ def _predict_prepared_ahead(
     """Predict CUDA batches, building each batch's model input while the batch before it runs.
 
     A native model queues its forward pass without waiting for it, so this thread prepares the next batch right after
-    queuing the forward pass, before post-processing waits for it. An exported runtime waits for its own execution, so
+    queuing the forward pass, before post-processing waits for it. Most exported runtimes wait for their own run, so
     a worker thread prepares the next batch on a CUDA stream of its own while it runs; the current stream waits for
     that stream's event before the input is used. A batch holding a CUDA tensor is prepared on this thread and the
     current stream instead: the worker's stream does not wait for the caller's, so it could read the tensor before the
@@ -293,7 +293,8 @@ def _predict_prepared_ahead(
         batches: The source's batches.
         prepare: :func:`_prepare_batch` with every argument but the images bound.
         device: The CUDA device of the prediction context.
-        in_worker: Prepare on a worker thread and its own stream, for runtimes whose execution waits for the device.
+        in_worker: Prepare on a worker thread and its own stream, for exported runtimes, most of which wait for the
+            device while they run.
 
     Yields:
         One result per input image, in source order.

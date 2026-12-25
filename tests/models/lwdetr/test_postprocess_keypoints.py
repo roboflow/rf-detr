@@ -117,23 +117,11 @@ class TestKeypointTracePrecision:
         torch.testing.assert_close(actual.double(), expected, rtol=1e-5, atol=1e-5)
 
 
-@pytest.mark.parametrize(
-    ("schema", "expected_scalar_reads"),
-    [
-        pytest.param([17], 1, id="single-active-class"),
-        pytest.param([0, 17], 3, id="legacy-background-first"),
-        pytest.param([0, 3, 0, 5], 5, id="mixed-detection-and-keypoint-classes"),
-    ],
-)
-def test_static_keypoint_schema_avoids_redundant_device_presence_checks(
-    monkeypatch: pytest.MonkeyPatch, schema: list[int], expected_scalar_reads: int
+@pytest.mark.parametrize("schema", [[17], [0, 17], [0, 3, 0, 5]])
+def test_keypoint_schema_never_reads_a_scalar_from_the_device(
+    monkeypatch: pytest.MonkeyPatch, schema: list[int]
 ) -> None:
-    """Zero-keypoint slots and a lone valid class must not trigger scalar tensor reads.
-
-    The remaining reads are one global valid-class guard plus one presence guard in each of the decode and trace-fusion
-    loops for every active class in a multi-class schema. Calling ``Tensor.__bool__`` on the scalar returned by
-    ``class_mask.any()`` synchronizes CUDA, so the count must depend on active rather than padded classes.
-    """
+    """No keypoint schema makes decoding or trace fusion turn a tensor into a Python bool, which synchronizes CUDA."""
     num_classes = len(schema)
     max_keypoints = max(schema)
     postprocess = PostProcess(num_select=num_classes, num_keypoints_per_class=schema)
@@ -147,7 +135,7 @@ def test_static_keypoint_schema_avoids_redundant_device_presence_checks(
 
     results = postprocess(outputs, target_sizes)
 
-    assert scalar_reads[0] == expected_scalar_reads
+    assert scalar_reads[0] == 0
     assert results[0]["keypoints"].shape == (num_classes, max_keypoints, 3)
 
 
@@ -155,10 +143,8 @@ def test_static_keypoint_schema_skips_absent_active_class_without_stale_output(m
     """An active keypoint class fully absent from an image's detections must still decode to zeros.
 
     The parametrized test above always builds ``pred_logits`` with ``arange``, which picks the single active class every
-    time, so it never exercises the ``class_mask.any()`` branch actually returning ``False`` for a present-in-schema
-    class. This drives the real checkpoint schema ``[0, 17]`` with every detection classified as the zero-keypoint
-    background class, so the active class (1) has zero matches and the presence check must still run once per loop and
-    correctly skip.
+    time. This drives the real checkpoint schema ``[0, 17]`` with every detection classified as the zero-keypoint
+    background class, so no row may take the values decoded for the active class (1).
     """
     postprocess = PostProcess(num_select=2, num_keypoints_per_class=[0, 17])
     outputs = {
@@ -171,10 +157,88 @@ def test_static_keypoint_schema_skips_absent_active_class_without_stale_output(m
 
     results = postprocess(outputs, target_sizes)
 
-    assert scalar_reads[0] == 3
+    assert scalar_reads[0] == 0
     keypoints = results[0]["keypoints"]
     assert keypoints.shape == (2, 17, 3)
     assert torch.equal(keypoints, torch.zeros_like(keypoints))
+
+
+def _decode_row(
+    row: torch.Tensor, label: int, score: torch.Tensor, counts: list[int], trace_alpha: float
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Decode one detection on its own, on a 10 by 20 image: the reference for decoding all rows at once.
+
+    Args:
+        row: The query's raw keypoints, ``(len(counts) * max(counts), 8)``.
+        label: The detection's class id.
+        score: The detection's score before fusion.
+        counts: Number of keypoints of each class.
+        trace_alpha: Weight of the localization uncertainty in the score.
+
+    Returns:
+        The score, the keypoints and the precision of the detection.
+
+    Examples:
+        >>> score, keypoints, _ = _decode_row(torch.ones(1, 8), 1, torch.tensor(0.5), [1], 0.2)
+        >>> score.item(), keypoints.tolist()
+        (0.5, [[0.0, 0.0, 0.0]])
+    """
+    slots = max(counts)
+    keypoints, precision = row.new_zeros(slots, 3), row.new_full((slots, 3), float("nan"))
+    if label >= len(counts):
+        return score, keypoints, precision
+    active = row[label * slots :][: counts[label]]
+    keypoints[: counts[label]] = torch.stack([active[:, 0] * 20, active[:, 1] * 10, active[:, 2].sigmoid()], dim=1)
+    precision[: counts[label]] = active[:, 4:7]
+    if trace_alpha > 0:
+        log_trace = PostProcess._keypoint_log_mean_trace(active).to(row.dtype) if counts[label] else row.new_zeros(())
+        score = torch.sigmoid(torch.log(score) - trace_alpha * log_trace)
+    return score, keypoints, precision
+
+
+@pytest.mark.parametrize("dtype", [torch.float16, torch.float32])
+@pytest.mark.parametrize("trace_alpha", [0.0, 0.2])
+def test_mixed_classes_decode_as_each_row_alone(trace_alpha: float, dtype: torch.dtype) -> None:
+    """Rows of two keypoint classes, a class without keypoints and a class outside the schema keep their own values."""
+    counts = [2, 0, 3]
+    generator = torch.Generator().manual_seed(0)
+    outputs = {
+        "pred_logits": torch.randn((1, 6, 4), generator=generator).to(dtype),
+        "pred_boxes": torch.full((1, 6, 4), 0.5, dtype=dtype),
+        "pred_keypoints": torch.randn((1, 6, 9, 8), generator=generator).to(dtype),
+    }
+    target_sizes = torch.tensor([[10, 20]])
+
+    result = PostProcess(24, num_keypoints_per_class=counts, trace_alpha=trace_alpha)(outputs, target_sizes)[0]
+
+    plain_scores = PostProcess(24)({key: outputs[key] for key in ("pred_logits", "pred_boxes")}, target_sizes)[0]
+    assert result["labels"].unique().tolist() == [0, 1, 2, 3]
+    for index, (label, query) in enumerate(zip(result["labels"].tolist(), result["query_indices"].tolist())):
+        score, keypoints, precision = _decode_row(
+            outputs["pred_keypoints"][0, query], label, plain_scores["scores"][index], counts, trace_alpha
+        )
+        torch.testing.assert_close(result["scores"][index], score, rtol=0, atol=1e-7)
+        torch.testing.assert_close(result["keypoints"][index], keypoints, rtol=0, atol=1e-5)
+        torch.testing.assert_close(result["keypoint_precision_cholesky"][index], precision, equal_nan=True)
+
+
+@pytest.mark.parametrize("num_keypoints_per_class", [[17], [0, 17], [2, 0, 3]])
+def test_decoding_never_waits_for_the_device(num_keypoints_per_class: list[int]) -> None:
+    """Keypoints decode on the meta device, where reading a value or sizing a boolean index raises.
+
+    On CUDA each such read makes the host wait for the engine, so this pins that decoding only queues work.
+    """
+    num_slots = len(num_keypoints_per_class) * max(num_keypoints_per_class)
+    outputs = {
+        "pred_logits": torch.zeros((2, 6, 4), device="meta"),
+        "pred_boxes": torch.zeros((2, 6, 4), device="meta"),
+        "pred_keypoints": torch.zeros((2, 6, num_slots, 8), device="meta"),
+    }
+    postprocess = PostProcess(num_select=5, num_keypoints_per_class=num_keypoints_per_class, trace_alpha=0.2)
+
+    results = postprocess(outputs, torch.zeros((2, 2), device="meta"))
+
+    assert [result["keypoints"].shape for result in results] == [(5, max(num_keypoints_per_class), 3)] * 2
 
 
 def test_emits_keypoints_and_precision_for_top_detections() -> None:

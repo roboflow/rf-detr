@@ -555,79 +555,162 @@ class TestTFLiteRuntimeAdapter:
         assert result["pred_boxes"].shape[0] == 2
 
 
+class _FakeTensorRTCall:
+    """A TensorRT runtime loaded over a mocked engine and CUDA, with a log of what each call does and in which order.
+
+    Attributes:
+        runtime: The loaded runtime.
+        context: The engine's mocked execution context.
+        boxes: The engine's box output buffer, which every call reuses.
+        log: ``wait``, ``launch``, ``host wait``, ``record input``, ``copy`` and ``record event`` entries in call order.
+
+    With *cuda_graph* the engine is replayed as a captured graph, and each replay fills the box buffer with the number
+    of replays so far. With *dynamic_batch* the engine takes batches of one or two images.
+
+    Examples:
+        Needs pytest fixtures, so it is only listed here.
+
+        >>> _FakeTensorRTCall(mocker, tmp_path).log  # doctest: +SKIP
+        []
+    """
+
+    def __init__(
+        self, mocker: MockerFixture, tmp_path: Path, *, cuda_graph: bool = False, dynamic_batch: bool = False
+    ) -> None:
+        path = tmp_path / "model.engine"
+        path.write_bytes(b"engine")
+        self.log: list[str] = []
+        self.boxes = torch.ones(1, 2, 4)
+        self.context = mocker.Mock()
+        self.context.get_tensor_shape.return_value = (1,)
+        self.context.execute_async_v3.side_effect = lambda stream_handle: (
+            self.log.append(f"launch {stream_handle}") or 1
+        )
+        bindings = {
+            "input": SimpleNamespace(dtype=np.float32, shape=(1, 3, 8, 8), dynamic=dynamic_batch),
+            "dets": SimpleNamespace(data=self.boxes, dynamic=dynamic_batch),
+            "labels": SimpleNamespace(data=torch.ones(1, 2, 3), dynamic=dynamic_batch),
+        }
+        session = mocker.Mock(
+            input_names=["input"],
+            output_names=["dets", "labels"],
+            bindings=bindings,
+            bindings_addr={},
+            context=self.context,
+            engine_device=torch.device("cpu"),
+            _input_dtypes={"input": torch.float32},
+            _declared_shapes={"input": None},
+        )
+        stream = SimpleNamespace(
+            cuda_stream=7,
+            wait_event=lambda event: self.log.append("wait"),
+            synchronize=lambda: self.log.append("host wait"),
+        )
+        mocker.patch.object(torch.cuda, "is_available", return_value=True)
+        mocker.patch.object(torch.cuda, "device")
+        mocker.patch.object(torch.cuda, "current_stream", return_value=stream)
+        mocker.patch.object(torch.cuda, "Event").return_value.record = lambda on: self.log.append("record event")
+        mocker.patch.object(torch.Tensor, "record_stream", lambda tensor, on: self.log.append("record input"))
+        clone = torch.Tensor.clone
+        mocker.patch.object(torch.Tensor, "clone", lambda tensor: self.log.append("copy") or clone(tensor))
+        if cuda_graph:
+            session.configure_mock(
+                _graph_stream=stream, _caller_ready=torch.cuda.Event(), _graphs={}, _static_inputs={}
+            )
+            mocker.patch.object(torch.cuda, "stream")
+            mocker.patch.object(torch.cuda, "graph")
+            replay = mocker.patch.object(torch.cuda, "CUDAGraph").return_value.replay
+            replay.side_effect = lambda: self.boxes.fill_(replay.call_count)
+        mocker.patch("rfdetr.export._tensorrt.inference._load_tensorrt_session", return_value=session)
+        mocker.patch("rfdetr.export._tensorrt.inference.TRTInference", side_effect=AssertionError("deprecated facade"))
+        metadata = _metadata(
+            format="tensorrt",
+            task="detect",
+            input_shape=(1, 3, 8, 8),
+            outputs={"pred_boxes": "dets", "pred_logits": "labels"},
+        )
+        self.runtime = load_runtime(path, metadata, options={"cuda_graph": cuda_graph})
+
+
 class TestTensorRTRuntimeAdapter:
     """Check shared TensorRT execution without the deprecated facade."""
 
-    def test_engine_waits_for_prepared_cuda_input(
-        self, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture, tmp_path: Path
-    ) -> None:
-        """A stream-free engine call cannot read input before its torch stream finishes."""
-        path = tmp_path / "model.engine"
-        path.write_bytes(b"engine")
-        events: list[str] = []
-        session = mocker.Mock()
-        session.input_names = ["input"]
-        session.output_names = ["dets", "labels"]
-        session.bindings = {"input": SimpleNamespace(dtype=np.float32, shape=(1, 3, 8, 8))}
-        session.engine_device = torch.device("cuda:0")
-        session.side_effect = lambda _: events.append("execute") or {}
-        stream = SimpleNamespace(synchronize=lambda: events.append("input ready"))
-        mocker.patch.object(torch.cuda, "is_available", return_value=True)
-        mocker.patch.object(torch.cuda, "current_stream", return_value=stream)
-        monkeypatch.setattr(torch.Tensor, "to", lambda self, **kwargs: self)
-        mocker.patch("rfdetr.export._tensorrt.inference._load_tensorrt_session", return_value=session)
-        mocker.patch(
-            "rfdetr.export._tensorrt.inference._run_tensorrt_session", side_effect=lambda state, blob: state(blob)
-        )
-        monkeypatch.delattr("rfdetr.export._tensorrt.inference.TRTInference")
-        metadata = _metadata(
-            format="tensorrt",
-            task="detect",
-            input_shape=(1, 3, 8, 8),
-            outputs={"pred_boxes": "dets", "pred_logits": "labels"},
-        )
+    @pytest.fixture
+    def call(self, mocker: MockerFixture, tmp_path: Path) -> _FakeTensorRTCall:
+        """A runtime over a mocked engine."""
+        return _FakeTensorRTCall(mocker, tmp_path)
 
-        runtime = load_runtime(path, metadata)
-        runtime._execute(torch.zeros(1, 3, 8, 8))
+    def test_engine_runs_on_the_callers_stream_between_two_event_operations(self, call: _FakeTensorRTCall) -> None:
+        """The engine is queued behind the work that prepares its input, and nothing waits for it on the host.
 
-        assert events == ["input ready", "execute"]
+        The stream first waits for the last call's output copies, which another thread may have queued on another
+        stream. Both outputs are copied on the caller's stream and the event is recorded after them, so the next call
+        cannot overwrite the engine's buffers early.
+        """
+        call.runtime.run(torch.zeros(1, 3, 8, 8))
 
-    def test_engine_run_copies_reused_outputs(
-        self, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture, tmp_path: Path
-    ) -> None:
-        """A later engine call cannot change a prior prediction."""
-        path = tmp_path / "model.engine"
-        path.write_bytes(b"engine")
-        boxes = torch.ones(1, 2, 4)
-        logits = torch.ones(1, 2, 3)
-        session = mocker.Mock()
-        session.input_names = ["input"]
-        session.output_names = ["dets", "labels"]
-        session.bindings = {"input": SimpleNamespace(dtype=np.float32, shape=(1, 3, 8, 8))}
-        session.engine_device = torch.device("cpu")
-        session.side_effect = lambda _: {"dets": boxes, "labels": logits}
-        mocker.patch.object(torch.cuda, "is_available", return_value=True)
-        mocker.patch("rfdetr.export._tensorrt.inference._load_tensorrt_session", return_value=session)
-        mocker.patch(
-            "rfdetr.export._tensorrt.inference._run_tensorrt_session", side_effect=lambda state, blob: state(blob)
-        )
-        monkeypatch.delattr("rfdetr.export._tensorrt.inference.TRTInference")
-        metadata = _metadata(
-            format="tensorrt",
-            task="detect",
-            input_shape=(1, 3, 8, 8),
-            outputs={"pred_boxes": "dets", "pred_logits": "labels"},
-        )
+        assert call.log == ["wait", "launch 7", "record input", "copy", "copy", "record event"]
 
-        runtime = load_runtime(path, metadata)
+    def test_a_dynamic_engine_finishes_before_its_batch_is_read(self, mocker: MockerFixture, tmp_path: Path) -> None:
+        """An engine with a dynamic batch is waited for, because until then it can report the last call's batch."""
+        call = _FakeTensorRTCall(mocker, tmp_path, dynamic_batch=True)
+
+        call.runtime.run(torch.zeros(1, 3, 8, 8))
+
+        assert call.log == ["wait", "launch 7", "record input", "host wait", "copy", "copy", "record event"]
+
+    def test_engine_reads_the_callers_tensor(self, call: _FakeTensorRTCall) -> None:
+        """A contiguous batch in the engine's dtype is bound as it is, without a copy."""
         batch = torch.zeros(1, 3, 8, 8)
-        first = runtime.run(batch)
-        boxes.fill_(9)
+
+        call.runtime.run(batch)
+
+        call.context.set_tensor_address.assert_called_once_with("input", batch.data_ptr())
+
+    def test_engine_run_copies_reused_outputs(self, call: _FakeTensorRTCall) -> None:
+        """A later engine call cannot change a prior prediction."""
+        first = call.runtime.run(torch.zeros(1, 3, 8, 8))
+        call.boxes.fill_(9)
 
         assert first["pred_boxes"][0, 0, 0] == 1
-        assert runtime.device == session.engine_device
-        assert session.call_args.args[0]["input"] is batch
-        session.assert_called_once()
+        assert call.runtime.device == torch.device("cpu")
+
+    def test_graph_replay_does_not_change_an_earlier_result(self, mocker: MockerFixture, tmp_path: Path) -> None:
+        """With ``cuda_graph=True`` a replay hands out the engine's own buffers, so the adapter copies them.
+
+        The second call refills the box buffer with 2, and the first result still holds the 1 of its own replay.
+        """
+        runtime = _FakeTensorRTCall(mocker, tmp_path, cuda_graph=True).runtime
+
+        first, second = (runtime.run(torch.zeros(1, 3, 8, 8)) for _ in range(2))
+
+        assert (first["pred_boxes"].unique().tolist(), second["pred_boxes"].unique().tolist()) == ([1], [2])
+
+    def test_refused_launch_raises(self, call: _FakeTensorRTCall) -> None:
+        """A launch TensorRT refuses raises instead of returning what the buffers held before."""
+        call.context.execute_async_v3.side_effect = None
+        call.context.execute_async_v3.return_value = False
+
+        with pytest.raises(RuntimeError, match="launch failure"):
+            call.runtime.run(torch.zeros(1, 3, 8, 8))
+
+    def test_refused_input_address_raises_before_any_launch(self, call: _FakeTensorRTCall) -> None:
+        """An input address TensorRT refuses raises, and the engine does not run on the previous input."""
+        call.context.set_tensor_address.return_value = False
+
+        with pytest.raises(RuntimeError, match="refused the tensor address for input 'input'"):
+            call.runtime.run(torch.zeros(1, 3, 8, 8))
+        call.context.execute_async_v3.assert_not_called()
+
+    def test_failed_output_copy_still_holds_back_the_next_call(
+        self, call: _FakeTensorRTCall, mocker: MockerFixture
+    ) -> None:
+        """When copying an output runs out of memory, the engine is running already, so the event is still recorded."""
+        mocker.patch.object(torch.Tensor, "clone", side_effect=torch.cuda.OutOfMemoryError("no memory"))
+
+        with pytest.raises(torch.cuda.OutOfMemoryError):
+            call.runtime.run(torch.zeros(1, 3, 8, 8))
+        assert call.log == ["wait", "launch 7", "record input", "record event"]
 
 
 class TestCoreAIRuntimeAdapter:

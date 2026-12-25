@@ -851,7 +851,7 @@ class TestRuntimeOptions:
             pytest.param(
                 {},
                 {"sync_mode": True, "verbose": False, "cuda_graph": False, "engine_host_code_allowed": False},
-                id="default-execute-v2",
+                id="default-callers-stream",
             ),
             pytest.param(
                 {"cuda_graph": True, "engine_host_code_allowed": True, "verbose": True},
@@ -863,7 +863,7 @@ class TestRuntimeOptions:
     def test_tensorrt_forwards_options_to_session(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, options: dict[str, bool], expected: dict[str, bool]
     ) -> None:
-        """The default stays execute_v2; a CUDA graph drops sync_mode, which the session loader cannot combine with it.
+        """The default session has no stream of its own; a CUDA graph drops sync_mode, which the loader refuses with it.
 
         The session loader is where a dynamic-profile engine is refused for cuda_graph=True, so forwarding the flag is
         what makes that refusal reach RFDETRInference.

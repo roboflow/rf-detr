@@ -120,10 +120,16 @@ _STRONG_TYPING_MAJOR = 11
 _INT8_MIN_TENSORRT_MAJOR = 10
 
 #: The oldest TensorRT release the whole INT8 export was measured on. The detection placement was also measured on
-#: 10.16 and 11.3, but the norm smoothing and MLP bias correction every detection export applies, and the segmentation
-#: and keypoint models, only on 11.4, so an INT8 build on any release before ``(11, 4)`` is warned about rather than
-#: refused.
+#: 10.16 and 11.3, but the norm smoothing and MLP bias correction every export applies, the graph rewrite
+#: (:data:`_INT8_FUSE_MIN_TENSORRT`), and the segmentation and keypoint models, only on 11.4, so an INT8 build on any
+#: release before ``(11, 4)`` is warned about rather than refused.
 _INT8_OLDEST_MEASURED_TENSORRT = (11, 4)
+
+#: The oldest TensorRT release that builds the rewritten INT8 graph (:mod:`rfdetr.export._tensorrt.fuse`); an older one
+#: builds the graph as quantized. TensorRT 10.16 computes a rewritten graph wrongly: over 56 detections on an RTX 5070,
+#: RF-DETR Nano's scores moved by 0.15 on average from those of 11.4, against 0.012 without the rewrite. Folding the
+#: graph's constants alone is enough to cause it. 10.8 agreed with 11.4, and 11.3 was not run.
+_INT8_FUSE_MIN_TENSORRT = (11, 4)
 
 #: The newest measured TensorRT major: an INT8 build on a major above 11 is warned about rather than refused.
 _INT8_NEWEST_MEASURED_TENSORRT_MAJOR = 11
@@ -648,14 +654,29 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
                 "build would write its timings into the calibration data. Pass a separate file for the timing cache."
             )
 
+    @staticmethod
+    def _fuses_int8_graph() -> bool:
+        """Return whether the rewritten INT8 graph was checked on the installed TensorRT release or an older one.
+
+        Returns:
+            ``False`` for a release older than :data:`_INT8_FUSE_MIN_TENSORRT`, and when TensorRT is missing or reports
+            no release number.
+        """
+        try:
+            import tensorrt as trt_module
+        except ImportError:
+            return False
+        release = _tensorrt_release(trt_module.__version__)
+        return release is not None and release >= _INT8_FUSE_MIN_TENSORRT
+
     def _warn_if_int8_is_unmeasured(self) -> None:
         """Warn when an INT8 build leaves the TensorRT releases and settings its accuracy and speed were measured with.
 
         Those are TensorRT 11.4, with neither ``version_compatible`` nor ``hardware_compatibility``; a later 11.x
-        release is not warned about. The detection placement was also measured on 10.16 and 11.3, but the norm smoothing
-        and MLP bias correction, and the segmentation and keypoint models, only on 11.4. Outside them the engine still
-        builds and runs, and the failures the measurements turned up built cleanly too, so the request is honoured with
-        a warning rather than refused.
+        release is not warned about. The detection placement was also measured on 10.16 and 11.3, but the norm
+        smoothing, MLP bias correction and graph rewrite, and the segmentation and keypoint models, only on 11.4. The
+        failures the measurements turned up built cleanly too, so a build outside them is honoured with a warning rather
+        than refused.
         """
         try:
             import tensorrt as trt_module
@@ -680,7 +701,7 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
         if reasons:
             logger.warning(
                 "TensorRT quantization='int8' was measured on TensorRT 11.4 (on 10.16 and 11.3 only the detection "
-                "placement, without the norm smoothing and MLP bias correction) and without "
+                "placement, without the norm smoothing, MLP bias correction and graph rewrite) and without "
                 f"trt_version_compatible or trt_hardware_compatibility; this build uses {' and '.join(reasons)}. The "
                 "engine may build and still lose accuracy or speed: compare its COCO AP and latency with the FP16 "
                 "engine before relying on it."
@@ -1270,6 +1291,7 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
                         max_images=self.config.max_images,
                         dynamic_batch=self.config.dynamic_batch,
                         fp16_graph=fp16_source_graph,
+                        fuse=self._fuses_int8_graph(),
                     )
                 )
                 builder_fp16 = False

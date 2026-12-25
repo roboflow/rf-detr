@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import functools
 import io
+import math
 import operator
 import os
 import re
@@ -159,49 +160,95 @@ def _normalization_tensors(
     return mean.to(device).view(-1, 1, 1), std.to(device).view(-1, 1, 1)
 
 
+def _pinned_copy(tensor: torch.Tensor) -> torch.Tensor:
+    """Return *tensor*'s values in pinned memory, which a non-blocking copy to CUDA reads without holding up the host.
+
+    ``Tensor.pin_memory()`` copies a permuted image with torch's thread pool and waits for every thread, so it stalls
+    for milliseconds when other programs keep the CPU busy. NumPy copies the same bytes on this thread. The buffer is
+    new for every call and comes from torch's caching host allocator, which reuses it only after the copies queued from
+    it have run.
+
+    Args:
+        tensor: A CPU tensor.
+
+    Returns:
+        *tensor* itself when it is already pinned, otherwise a pinned copy without gaps or overlap whose axes lie in
+        memory in the same order. A tensor NumPy cannot read (``bfloat16``) is made contiguous and still copied by
+        ``Tensor.pin_memory()``.
+
+    Examples:
+        >>> image = torch.zeros(3, 2, 2)
+        >>> not torch.cuda.is_available() or _pinned_copy(image).is_pinned()
+        True
+    """
+    if tensor.is_pinned():
+        return tensor
+    try:
+        source = tensor.detach().numpy()
+    except (RuntimeError, TypeError):
+        # Contiguous first, because it refuses a tensor whose elements overlap.
+        return tensor.contiguous().pin_memory()
+    pinned = torch.empty_like(tensor, pin_memory=True)
+    np.copyto(pinned.numpy(), source)
+    return pinned
+
+
 def _copy_results_to_cpu_once(results: list[dict[str, torch.Tensor]]) -> list[dict[str, torch.Tensor]]:
-    """Copy a batch's boxes, scores and labels to the CPU in a single transfer.
+    """Copy every row of a batch's results to the CPU in a single transfer.
 
     The per-image filter that follows would otherwise wait for the device twice per image, once to size its ``nonzero``
     index and once to copy the kept rows: MPS copies synchronously, and on CUDA both the ``nonzero`` size and the copy
     to the CPU sync. After this copy it runs on the CPU, where neither waits. The rows are packed in float32, or
-    float64 when the scores or boxes are float64, so every value round-trips exactly: float16 and bfloat16 values, and
+    float64 when a tensor is float64, so every value round-trips exactly: float16 and bfloat16 values, and
     class ids below 2**24, fit in float32. Every tensor gets its own dtype back, unlike :func:`_copy_rows_to_cpu_once`,
-    which returns float32 boxes and scores for the keypoint and mask paths.
+    which returns float32 boxes and scores for the mask path.
 
     Args:
-        results: Per-image dictionaries holding ``boxes`` ``(N, 4)``, ``scores`` ``(N,)`` and ``labels`` ``(N,)``.
+        results: Per-image dictionaries holding ``boxes`` ``(N, 4)``, ``scores`` ``(N,)`` and ``labels`` ``(N,)``, and
+            for a keypoint model ``keypoints`` and ``keypoint_precision_cholesky``, both ``(N, K, 3)``.
 
     Returns:
-        Dictionaries holding contiguous CPU copies of ``boxes``, ``scores`` and ``labels`` only; other keys, such as
-        ``query_indices``, which prediction never reads, are left behind.
+        Dictionaries holding contiguous CPU copies of those tensors only; other keys, such as ``query_indices``, which
+        prediction never reads, are left behind.
 
     Examples:
         >>> rows = {"boxes": torch.ones(2, 4), "scores": torch.ones(2), "labels": torch.tensor([3, 90])}
         >>> [result["labels"].tolist() for result in _copy_results_to_cpu_once([rows, rows])]
         [[3, 90], [3, 90]]
     """
+    keypoint_keys = [key for key in _KEYPOINT_ROW_KEYS if key in results[0]]
     # The threshold filter compares the scores after this copy, so a float32 packing of float64 scores would round a
     # score just above the threshold onto it and drop the row.
-    dtype = torch.promote_types(
-        torch.promote_types(torch.float32, results[0]["scores"].dtype), results[0]["boxes"].dtype
-    )
-    packed = torch.cat(
-        [
-            torch.cat(
-                [r["boxes"].to(dtype), r["scores"].to(dtype).unsqueeze(1), r["labels"].to(dtype).unsqueeze(1)], dim=1
-            )
-            for r in results
-        ]
-    ).cpu()
-    return [
-        {
+    dtype = torch.float32
+    for key in ("scores", "boxes", *keypoint_keys):
+        dtype = torch.promote_types(dtype, results[0][key].dtype)
+    rows_per_image = [
+        torch.cat(
+            [
+                r["boxes"].to(dtype),
+                r["scores"].to(dtype).unsqueeze(1),
+                r["labels"].to(dtype).unsqueeze(1),
+                *(r[key].to(dtype).flatten(1) for key in keypoint_keys),
+            ],
+            dim=1,
+        )
+        for r in results
+    ]
+    packed = (rows_per_image[0] if len(results) == 1 else torch.cat(rows_per_image)).cpu()
+    copies = []
+    for r, rows in zip(results, torch.split(packed, [len(r["scores"]) for r in results])):
+        copy = {
             "boxes": rows[:, :4].to(r["boxes"].dtype).contiguous(),
             "scores": rows[:, 4].to(r["scores"].dtype).contiguous(),
             "labels": rows[:, 5].to(r["labels"].dtype),
         }
-        for r, rows in zip(results, torch.split(packed, [len(r["scores"]) for r in results]))
-    ]
+        start = 6
+        for key in keypoint_keys:
+            width = math.prod(r[key].shape[1:])
+            copy[key] = rows[:, start : start + width].reshape(r[key].shape).to(r[key].dtype).contiguous()
+            start += width
+        copies.append(copy)
+    return copies
 
 
 def _copy_rows_to_cpu_once(
@@ -213,7 +260,7 @@ def _copy_rows_to_cpu_once(
     packing the three into one float32 tensor pays that wait once. Labels round-trip exactly through float32 because
     class ids stay far below 2**24, the largest integer it represents without rounding. Unlike
     :func:`_copy_results_to_cpu_once`, it runs after the threshold filter and returns float32 boxes and scores, which is
-    what the keypoint and mask paths that call it convert to NumPy.
+    what the mask path that calls it converts to NumPy.
 
     Args:
         boxes: ``(N, 4)`` boxes.
@@ -462,29 +509,30 @@ def predict(
 #: Images per batch when ``batch=None`` predicts an eager directory or glob on a model without a fixed batch size.
 _DEFAULT_EAGER_BATCH = 8
 
-#: Keys of a detection-only ``PostProcess`` result that prediction reads, the ones :func:`_copy_results_to_cpu_once`
-#: copies.
-_ROW_KEYS = frozenset({"boxes", "scores", "labels"})
+#: Keys a keypoint model adds to a ``PostProcess`` result.
+_KEYPOINT_ROW_KEYS = ("keypoints", "keypoint_precision_cholesky")
+#: Keys of a ``PostProcess`` result that hold a few numbers per row, the ones :func:`_copy_results_to_cpu_once` copies.
+_ROW_KEYS = frozenset({"boxes", "scores", "labels", *_KEYPOINT_ROW_KEYS})
 #: Per-row ``PostProcess`` keys that prediction never reads, so the batched copy leaves them behind.
 _UNREAD_ROW_KEYS = frozenset({"query_indices"})
 
 
-def _has_only_box_rows(result: dict[str, torch.Tensor]) -> bool:
-    """Return whether a ``PostProcess`` result holds box rows only, with no masks or keypoints to keep on the device.
+def _has_only_rows(result: dict[str, torch.Tensor]) -> bool:
+    """Return whether a ``PostProcess`` result holds small rows only, with no masks to keep on the device.
 
     Args:
         result: One image's ``PostProcess`` result.
 
     Returns:
-        ``True`` when every key the result has, apart from those prediction never reads, is a box-row key.
+        ``True`` when every key the result has, apart from those prediction never reads, is a row key.
 
     Examples:
-        >>> _has_only_box_rows({"boxes": None, "scores": None, "labels": None, "query_indices": None})
+        >>> _has_only_rows({"boxes": None, "scores": None, "labels": None, "query_indices": None})
         True
-        >>> _has_only_box_rows({"boxes": None, "scores": None, "labels": None, "masks": None})
+        >>> _has_only_rows({"boxes": None, "scores": None, "labels": None, "masks": None})
         False
     """
-    return result.keys() - _UNREAD_ROW_KEYS == _ROW_KEYS
+    return result.keys() - _UNREAD_ROW_KEYS <= _ROW_KEYS
 
 
 def _default_batch(images: _PredictionInput, context: PredictionContext, *, stream: bool) -> int:
@@ -1319,11 +1367,11 @@ def _prepare_batch(
 
         # A pageable-memory .to(device) copy onto CUDA is slower than a pinned-memory one: the driver has to
         # pin the source buffer itself before it can start the transfer. Pin it explicitly here — but only for a
-        # CPU tensor headed to an accelerator; pin_memory() raises on a tensor the caller already placed on the
+        # CPU tensor headed to an accelerator; pinning raises on a tensor the caller already placed on the
         # accelerator (a legitimate tensor-input use to skip a host round-trip), and pinning buys nothing when
         # the target device is the CPU itself.
         if img_tensor.device.type == "cpu" and preprocess_device.type == "cuda":
-            img_tensor = img_tensor.pin_memory()
+            img_tensor = _pinned_copy(img_tensor)
         # non_blocking only pays off (and is only safe without an explicit sync) when the destination is CUDA,
         # matching the transfer_batch_to_device() convention in training/module_data.py: a CUDA-tensor-input ->
         # CPU-model transfer with non_blocking=True races the copy — the CPU destination is never pinned, so
@@ -1370,7 +1418,7 @@ def _prepare_batch(
     # Copied to the device before the forward pass is queued: on MPS, building it after the forward measured slower.
     if context.device.type == "cuda":
         # A pageable copy makes the host wait for the transfer; from pinned memory it is queued like the images.
-        target_sizes = torch.tensor(orig_sizes, device="cpu").pin_memory().to(context.device, non_blocking=True)
+        target_sizes = _pinned_copy(torch.tensor(orig_sizes, device="cpu")).to(context.device, non_blocking=True)
     else:
         target_sizes = torch.tensor(orig_sizes, device=context.device)
     return _PreparedBatch(
@@ -1441,11 +1489,15 @@ def _decode_batch(prepared: _PreparedBatch, predictions: dict[str, torch.Tensor]
     include_source_image = prepared.include_source_image
     # `score_floor` is the single threshold, or the lowest per-class one, the loosest bound: the pre-filter in
     # ``postprocess`` then never drops a row that the per-class filter below keeps.
-    results = context.postprocess(predictions, target_sizes=prepared.target_sizes, score_threshold=score_floor)
+    # The mask path needs the sizes as numbers, and reading them back from the device would wait for the forward pass.
+    # Only the CUDA one uses them that way; elsewhere a copy to the device behind the forward pass costs time.
+    sizes_on_host = "pred_masks" in predictions and predictions["pred_masks"].is_cuda
+    target_sizes = torch.tensor(orig_sizes, device="cpu") if sizes_on_host else prepared.target_sizes
+    results = context.postprocess(predictions, target_sizes=target_sizes, score_threshold=score_floor)
     # On an accelerator the filter below would wait for the device twice per image (MPS copies synchronously, and on
-    # CUDA `nonzero` and the copy each sync); detection rows are small enough to bring the whole batch to the CPU in
-    # one copy first. Masks and keypoints stay on the device until the filter has dropped rows.
-    if results[0]["scores"].device.type != "cpu" and all(_has_only_box_rows(r) for r in results):
+    # CUDA `nonzero` and the copy each sync); detection and keypoint rows are small enough to bring the whole batch to
+    # the CPU in one copy first. Masks stay on the device until the filter has dropped rows.
+    if results[0]["scores"].device.type != "cpu" and all(_has_only_rows(r) for r in results):
         results = _copy_results_to_cpu_once(results)
 
     _class_id_to_name = context.class_id_to_name
@@ -1468,7 +1520,8 @@ def _decode_batch(prepared: _PreparedBatch, predictions: dict[str, torch.Tensor]
         labels = result["labels"]
         boxes = result["boxes"]
 
-        # INVARIANT: the pre-filter in PostProcess._postprocess_masks (`scores_i > score_threshold`) must keep
+        # INVARIANT: the pre-filters in PostProcess, `_postprocess_masks` and, on CUDA,
+        # `_postprocess_cuda_masks_above_threshold` (`scores_i > score_threshold`), must keep
         # every row this predicate may keep, and use the same operator: it is fed `score_threshold=score_floor`
         # above, which is the single threshold, or the lowest per-class threshold. With per-class thresholds this
         # predicate can drop rows that the lowest-threshold pre-filter admits, never the reverse, so the pre-filter may
@@ -1508,7 +1561,7 @@ def _decode_batch(prepared: _PreparedBatch, predictions: dict[str, torch.Tensor]
         # Skipping the gather avoids copying the entire full-resolution mask tensor on the accelerator.
         all_masks_kept = masks is not None and keep_idx.numel() == num_rows == masks.shape[0]
         if masks is not None and not all_masks_kept:
-            masks = masks[keep_idx]
+            masks = masks[keep_idx.to(masks.device, non_blocking=masks.is_cuda)]
         keypoint_precision = result["keypoint_precision_cholesky"][keep_idx] if has_kp_precision else None
 
         # PERF: queue every GPU->CPU transfer for this image as non_blocking, then
@@ -1531,13 +1584,13 @@ def _decode_batch(prepared: _PreparedBatch, predictions: dict[str, torch.Tensor]
         # non-CUDA devices keeps every other backend exactly as correct as before this
         # change; the coalesced-sync optimization is only claimed for CUDA in the first
         # place.
-        # INVARIANT: keypoints/masks/keypoint_precision above all come from this same
-        # `result` dict, i.e. one `postprocess()` call on one device — so `is_cuda`,
-        # derived from `boxes` alone, applies identically to every field below, and the
-        # single stream sync a few lines down (scoped to `boxes.device`) covers all of
-        # them. Not enforced here (would be hot-loop validation for a condition that
-        # can't happen with today's callers) — holds only as long as `postprocess()`
-        # never returns fields split across devices.
+        # INVARIANT: boxes/scores/labels/keypoints/keypoint_precision above all come from this same
+        # `result` dict, i.e. one `postprocess()` call that puts them on one device — so `is_cuda`,
+        # derived from `boxes` alone, applies identically to each of them. The masks are the one
+        # field that may be elsewhere (on CUDA, with every row already on the CPU), so they decide
+        # for themselves, and the single stream sync a few lines down covers both devices' copies,
+        # because when the two differ, one of them is the CPU. Not enforced here
+        # (would be hot-loop validation for a condition that can't happen with today's callers).
         is_cuda = boxes.is_cuda
         if boxes.device.type in ("cuda", "cpu"):
             boxes_cpu = boxes.float().to("cpu", non_blocking=is_cuda)
@@ -1551,15 +1604,16 @@ def _decode_batch(prepared: _PreparedBatch, predictions: dict[str, torch.Tensor]
         # supplies that copy for accelerator tensors, without an intermediate copy on the accelerator. `masks` still
         # being the postprocessor's own tensor (no gather happened) is what makes the copy necessary.
         masks_cpu = (
-            masks.squeeze(1).to("cpu", non_blocking=is_cuda, copy=masks is result["masks"])
+            masks.squeeze(1).to("cpu", non_blocking=masks.is_cuda, copy=masks is result["masks"])
             if masks is not None
             else None
         )
         keypoint_precision_cpu = (
             keypoint_precision.float().to("cpu", non_blocking=is_cuda) if keypoint_precision is not None else None
         )
-        if is_cuda:
-            torch.cuda.current_stream(boxes.device).synchronize()
+        copied_from = boxes if masks is None or is_cuda else masks
+        if copied_from.is_cuda:
+            torch.cuda.current_stream(copied_from.device).synchronize()
 
         keypoints_array = keypoints_cpu.numpy() if keypoints_cpu is not None else None
         has_keypoints = keypoints_array is not None

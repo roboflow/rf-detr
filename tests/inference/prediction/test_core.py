@@ -35,7 +35,7 @@ from rfdetr.detr import RFDETR
 from rfdetr.models.postprocess import PostProcess
 from rfdetr.utilities.keypoints import precision_cholesky_to_pixel_covariance
 from rfdetr.utilities.logger import get_logger
-from tests._markers import _requires_mps
+from tests._markers import _requires_cuda, _requires_mps
 from tests.inference.helpers import _DummyModel, _DummyRFDETR, _record_model_inputs
 
 
@@ -1256,6 +1256,24 @@ class TestCopyRowsToCpuOnce:
 class TestCopyResultsToCpuOnce:
     """A batch's detection rows cross to the host in one copy and keep each tensor's own dtype."""
 
+    @pytest.mark.parametrize("dtype", [torch.float32, torch.float16])
+    def test_keypoint_rows_qualify_for_batched_copy(self, dtype: torch.dtype) -> None:
+        """A keypoint PostProcess result takes the batched copy, and its keypoints and precision come back unchanged."""
+        generator = torch.Generator().manual_seed(0)
+        outputs = {
+            "pred_logits": torch.rand(2, 3, 2, generator=generator),
+            "pred_boxes": torch.rand(2, 3, 4, generator=generator),
+            "pred_keypoints": torch.rand(2, 3, 8, 8, generator=generator).to(dtype),
+        }
+        results = PostProcess(num_select=3, num_keypoints_per_class=[0, 4])(outputs, torch.tensor([[8, 8], [6, 9]]))
+
+        assert all(core._has_only_rows(result) for result in results)
+        for got, want in zip(core._copy_results_to_cpu_once(results), results):
+            for key in ("boxes", "scores", "labels", "keypoints", "keypoint_precision_cholesky"):
+                assert got[key].dtype == want[key].dtype
+                assert torch.equal(got[key].nan_to_num(nan=-1.0), want[key].nan_to_num(nan=-1.0))
+                assert got[key].is_contiguous()
+
     @pytest.mark.parametrize(("with_masks", "expected"), [(False, True), (True, False)])
     def test_postprocess_box_rows_qualify_for_batched_copy(self, with_masks: bool, expected: bool) -> None:
         """A box-only PostProcess result, query indices included, takes the batched copy; a mask result does not."""
@@ -1264,7 +1282,7 @@ class TestCopyResultsToCpuOnce:
             outputs["pred_masks"] = torch.zeros(1, 3, 4, 4)
         result = PostProcess(num_select=2)(outputs, torch.tensor([[8, 8]]))[0]
 
-        assert core._has_only_box_rows(result) is expected
+        assert core._has_only_rows(result) is expected
 
     @pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.bfloat16, torch.float64])
     def test_matches_separate_copies(self, dtype: torch.dtype) -> None:
@@ -1309,6 +1327,85 @@ class TestCopyResultsToCpuOnce:
         copied = core._copy_results_to_cpu_once(results)
 
         assert all(torch.equal(got[key], want[key].cpu()) for got, want in zip(copied, results) for key in want)
+
+
+@pytest.fixture
+def cuda_mask_batch() -> tuple[core._PreparedBatch, dict[str, torch.Tensor]]:
+    """A CUDA batch of two images of different sizes, and segmentation outputs with 3 and 1 rows above 0.5.
+
+    Examples:
+        A pytest fixture, and it needs a CUDA device.
+
+        >>> prepared, outputs = cuda_mask_batch()  # doctest: +SKIP
+    """
+    context = replace(
+        _DummyRFDETR()._prediction_context(), postprocess=PostProcess(num_select=6), class_id_to_name={0: "a", 1: "b"}
+    )
+    prepared = core._PreparedBatch(
+        context=context,
+        batch_tensor=torch.empty(2, 3, 4, 4, device="cuda"),
+        target_sizes=torch.tensor([[8, 8], [4, 12]], device="cuda"),
+        orig_sizes=[(8, 8), (4, 12)],
+        source_images=[],
+        include_source_image=False,
+        single_input=False,
+        score_floor=0.5,
+        threshold_by_class_id=None,
+    )
+    scores = torch.tensor([[[0.9, 0.1], [0.1, 0.7], [0.6, 0.2]], [[0.2, 0.9], [0.1, 0.1], [0.1, 0.1]]])
+    outputs = {
+        "pred_logits": scores.logit().cuda(),
+        "pred_boxes": torch.full((2, 3, 4), 0.5, device="cuda"),
+        "pred_masks": torch.randn(2, 3, 4, 4, generator=torch.Generator().manual_seed(0)).cuda(),
+    }
+    return prepared, outputs
+
+
+@pytest.mark.gpu
+@_requires_cuda
+class TestDecodeCudaMasks:
+    """Rows filtered on the host still select the right masks on the device."""
+
+    @pytest.mark.parametrize(
+        ("class_thresholds", "kept_queries"), [(None, [0, 1, 2]), ([0.5, 0.8, float("inf")], [0, 2])]
+    )
+    def test_rows_and_masks_stay_paired(
+        self,
+        cuda_mask_batch: tuple[core._PreparedBatch, dict[str, torch.Tensor]],
+        class_thresholds: list[float] | None,
+        kept_queries: list[int],
+    ) -> None:
+        """Each detection keeps its own query's mask, also when a per-class threshold drops a row in the middle."""
+        prepared, outputs = cuda_mask_batch
+        thresholds = None if class_thresholds is None else torch.tensor(class_thresholds)
+
+        first, second = core._decode_batch(replace(prepared, threshold_by_class_id=thresholds), outputs)
+
+        for detections, image, queries, size in ((first, 0, kept_queries, (8, 8)), (second, 1, [0], (4, 12))):
+            logits = outputs["pred_masks"][image, queries].unsqueeze(1)
+            expected = torch.nn.functional.interpolate(logits, size=size, mode="bilinear", align_corners=False) > 0
+            np.testing.assert_array_equal(detections.mask, expected[:, 0].cpu().numpy())
+            best = outputs["pred_logits"][image, queries].sigmoid().amax(dim=1)
+            np.testing.assert_allclose(detections.confidence, best.cpu().numpy())
+
+    @pytest.mark.parametrize("class_thresholds", [None, [0.5, 0.8, float("inf")]])
+    def test_waits_once_for_the_rows_and_once_per_image_for_its_masks(
+        self,
+        cuda_mask_batch: tuple[core._PreparedBatch, dict[str, torch.Tensor]],
+        class_thresholds: list[float] | None,
+    ) -> None:
+        """The batch's rows cost one blocking copy; the queued copy of each image's masks is waited for before use."""
+        prepared, outputs = cuda_mask_batch
+        thresholds = None if class_thresholds is None else torch.tensor(class_thresholds)
+        prepared = replace(prepared, threshold_by_class_id=thresholds)
+        torch.cuda.set_sync_debug_mode("warn")
+        try:
+            with pytest.warns(UserWarning, match="synchronizing CUDA operation") as waits:
+                core._decode_batch(prepared, outputs)
+        finally:
+            torch.cuda.set_sync_debug_mode("default")
+
+        assert len(waits) == 1 + len(prepared.orig_sizes)
 
 
 class TestNormalizationTensors:

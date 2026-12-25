@@ -37,16 +37,20 @@ _HTTP_HOST = "images.cocodataset.org"
 _HTTP_PORT = 80
 
 
-class _ExportableIdentity(torch.nn.Identity):
-    """Identity module exposing the ``export()`` switch that native compilation calls before tracing.
+class _ExportableModel(torch.nn.Module):
+    """Module with the ``export()`` switch that native compilation calls, and an exported model's tuple of outputs.
 
     Examples:
-        >>> _ExportableIdentity().export() is None
+        >>> _ExportableModel().export() is None
         True
     """
 
     def export(self) -> None:
-        """Accept the export switch; an identity has no export-specific layers."""
+        """Accept the export switch; the module has no export-specific layers."""
+
+    def forward(self, batch: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Return the input batch as boxes and as logits."""
+        return batch, batch
 
 
 @pytest.fixture
@@ -186,7 +190,7 @@ class TestPredictSources:
         for index in range(3):
             Image.new("RGB", (32, 24), color=(index, 0, 0)).save(tmp_path / f"{index}.png")
         model = _DummyRFDETR()
-        model.model.model = _ExportableIdentity()
+        model.model.model = _ExportableModel()
         predictor = model.inference(batch_size=2)
         results = predictor.predict(tmp_path, stream=True, batch=2)
 

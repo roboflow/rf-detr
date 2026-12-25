@@ -140,7 +140,8 @@ class TestPredictCudaTransfer:
         ``.cpu().numpy()`` call (see the ``predict()`` docstring's Note on this) before the
         output-transfer loop even starts. Left at the default, that unrelated call is the first
         ``.numpy()`` recorded and predates this test's barrier, which is a false positive for the
-        assertion below, not a regression in the transfer path under test.
+        assertion below, not a regression in the transfer path under test. ``_pinned_copy`` is replaced for the
+        same reason: it copies the image sizes, a host input, through NumPy before the forward pass.
         """
         img = torch.rand(3, 28, 28, device="cuda:0")
         model = _CudaDummyRFDETR(pretrain_weights=None, include_masks=True, include_keypoints=True)
@@ -159,6 +160,7 @@ class TestPredictCudaTransfer:
 
         stream_spy = mocker.patch("torch.cuda.current_stream", side_effect=_record_sync)
         mocker.patch.object(torch.Tensor, "numpy", _record_numpy, create=False)
+        mocker.patch("rfdetr._prediction.core._pinned_copy", side_effect=torch.Tensor.pin_memory)
 
         model.predict(img, threshold=0.5, include_source_image=False)
 
