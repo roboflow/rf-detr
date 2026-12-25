@@ -104,9 +104,7 @@ class BackboneOutput:
 
 
 def _align_output_features_output_indices(
-    out_features: list[str] | None,
-    out_indices: list[int] | tuple[int, ...] | None,
-    stage_names: list[str],
+    out_features: list[str] | None, out_indices: list[int] | tuple[int, ...] | None, stage_names: list[str]
 ) -> tuple[list[str] | None, list[int] | tuple[int, ...] | None]:
     if out_indices is None and out_features is None:
         out_indices = [len(stage_names) - 1]
@@ -119,9 +117,7 @@ def _align_output_features_output_indices(
 
 
 def _get_aligned_output_features_output_indices(
-    out_features: list[str] | None,
-    out_indices: list[int] | tuple[int, ...] | None,
-    stage_names: list[str],
+    out_features: list[str] | None, out_indices: list[int] | tuple[int, ...] | None, stage_names: list[str]
 ) -> tuple[list[str], list[int]]:
     """Align out_features and out_indices against stage_names, filling in defaults when either is None.
 
@@ -800,9 +796,7 @@ class Dinov2WithRegistersAttention(nn.Module):
         self.output = Dinov2WithRegistersSelfOutput(config)
 
     def forward(
-        self,
-        hidden_states: Tensor,
-        output_attentions: bool = False,
+        self, hidden_states: Tensor, output_attentions: bool = False
     ) -> tuple[Tensor, Tensor | None] | tuple[Tensor]:
         self_outputs = self.attention(hidden_states, output_attentions)
 
@@ -937,10 +931,7 @@ class WindowedDinov2WithRegistersLayer(nn.Module):
         self.layer_scale2 = Dinov2WithRegistersLayerScale(config)
 
     def forward(
-        self,
-        hidden_states: Tensor,
-        output_attentions: bool = False,
-        run_full_attention: bool = False,
+        self, hidden_states: Tensor, output_attentions: bool = False, run_full_attention: bool = False
     ) -> tuple[Tensor, Tensor | None] | tuple[Tensor]:
         assert not output_attentions, "output_attentions is not supported for windowed attention"
         shortcut = hidden_states

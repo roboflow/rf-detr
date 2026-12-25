@@ -196,11 +196,7 @@ class _CocoReportingMixin:
         return per_class
 
     def _print_metrics_tables(
-        self,
-        trainer: Any,
-        split: str,
-        overall: dict[str, float],
-        per_class: list[dict[str, Any]],
+        self, trainer: Any, split: str, overall: dict[str, float], per_class: list[dict[str, Any]]
     ) -> None:
         """Print two tables to the terminal: overall metrics and per-class metrics.
 

@@ -32,11 +32,7 @@ def _copy_key_points(key_points: KeyPoints) -> KeyPoints:
     )
 
 
-def _key_points_for_display(
-    key_points: KeyPoints,
-    *,
-    keypoint_threshold: float = 0.0,
-) -> KeyPoints:
+def _key_points_for_display(key_points: KeyPoints, *, keypoint_threshold: float = 0.0) -> KeyPoints:
     """Build ``KeyPoints`` for visualization from RF-DETR keypoint predictions.
 
     Args:
@@ -76,10 +72,7 @@ def _key_points_for_display(
 
 
 def _keypoint_prediction_records(
-    key_points: KeyPoints,
-    *,
-    image: str | Path | None = None,
-    keypoint_threshold: float = 0.0,
+    key_points: KeyPoints, *, image: str | Path | None = None, keypoint_threshold: float = 0.0
 ) -> list[dict[str, Any]]:
     """Build flat keypoint prediction rows for notebook or terminal display.
 

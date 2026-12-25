@@ -1812,12 +1812,7 @@ class KeypointTrainConfig(TrainConfig):
     skip_best_epochs: int = Field(default=10, ge=0)
 
 
-def _resolve_amp_dtype(
-    model_config: ModelConfig,
-    train_config: TrainConfig,
-    *,
-    warn_legacy: bool = True,
-) -> AmpDtype:
+def _resolve_amp_dtype(model_config: ModelConfig, train_config: TrainConfig, *, warn_legacy: bool = True) -> AmpDtype:
     """Resolve the effective mixed-precision mode from the training and (deprecated) model settings.
 
     ``TrainConfig.amp_dtype`` is the live authority. The deprecated ``ModelConfig.amp`` toggle is consulted only as a

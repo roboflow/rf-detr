@@ -239,8 +239,7 @@ def _match_sorted_iou_matrix(
 
 
 def _match_rows_without_crowd(
-    iou_matrix_sorted: np.ndarray[Any, np.dtype[np.float32]],
-    iou_threshold: float,
+    iou_matrix_sorted: np.ndarray[Any, np.dtype[np.float32]], iou_threshold: float
 ) -> _MatchResult:
     """Greedily match score-ordered IoUs for a class whose ground truths are all non-crowd.
 
@@ -366,9 +365,7 @@ def _group_indices_by_label(
     return {int(label_ids_np[group[0]]): group for group in np.split(order, boundaries)}
 
 
-def _unmatched_contribution(
-    scores_np: np.ndarray[Any, np.dtype[np.floating[Any]]],
-) -> _ClassContribution:
+def _unmatched_contribution(scores_np: np.ndarray[Any, np.dtype[np.floating[Any]]]) -> _ClassContribution:
     """Build the contribution of a class that has detections but no ground truth.
 
     Both ``iou_type`` paths reach this case and must report it identically: every detection is a
@@ -396,11 +393,7 @@ def _unmatched_contribution(
 
 
 def _match_single_class_segm(
-    pred_scores: Tensor,
-    pred_masks: Tensor,
-    gt_masks: Tensor,
-    gt_crowd: Tensor,
-    iou_threshold: float,
+    pred_scores: Tensor, pred_masks: Tensor, gt_masks: Tensor, gt_crowd: Tensor, iou_threshold: float
 ) -> _ClassContribution:
     """Greedy highest-score-first mask matching for one class in one image.
 
@@ -722,8 +715,7 @@ def init_matching_accumulator() -> dict[int, dict[str, Any]]:
 
 
 def merge_matching_data(
-    accumulator: dict[int, dict[str, Any]],
-    new_data: dict[int, dict[str, Any]],
+    accumulator: dict[int, dict[str, Any]], new_data: dict[int, dict[str, Any]]
 ) -> dict[int, dict[str, Any]]:
     """Merge *new_data* into *accumulator* in place.
 
@@ -755,9 +747,7 @@ def merge_matching_data(
     return accumulator
 
 
-def distributed_merge_matching_data(
-    local_data: dict[int, dict[str, Any]],
-) -> dict[int, dict[str, Any]]:
+def distributed_merge_matching_data(local_data: dict[int, dict[str, Any]]) -> dict[int, dict[str, Any]]:
     """Gather per-rank matching data from all DDP ranks and merge into one dict.
 
     Uses ``rfdetr.utilities.all_gather`` (pickle-based) so the data need not be a tensor. In single-process

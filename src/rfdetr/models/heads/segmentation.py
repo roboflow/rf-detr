@@ -99,8 +99,7 @@ class _DepthwiseConvWithoutCuDNN(torch.autograd.Function):
 
     @staticmethod
     def backward(
-        ctx: torch.autograd.function.FunctionCtx,
-        grad_output: Tensor,
+        ctx: torch.autograd.function.FunctionCtx, grad_output: Tensor
     ) -> tuple[Tensor | None, Tensor | None, Tensor | None, None, None, None, None]:
         """Compute gradients, with cuDNN disabled when the saved input is on CUDA.
 

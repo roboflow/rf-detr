@@ -382,11 +382,7 @@ def get_model_cache_dir() -> str:
     return legacy_dir if legacy_in_use else target_dir
 
 
-def download_pretrain_weights(
-    pretrain_weights: str,
-    redownload: bool = False,
-    validate_md5: bool = True,
-) -> None:
+def download_pretrain_weights(pretrain_weights: str, redownload: bool = False, validate_md5: bool = True) -> None:
     """Download pretrained weights with optional MD5 validation.
 
     Download Priority Order:

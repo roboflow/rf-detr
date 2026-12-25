@@ -421,14 +421,7 @@ class COCOEvalCallback(_CocoReportingMixin, Callback):
         self._reset_padding_filter(getattr(trainer, "test_dataloaders", None))
         self._prepare_ema_metric(trainer)
 
-    def on_train_batch_end(
-        self,
-        trainer: Any,
-        pl_module: Any,
-        outputs: Any,
-        batch: Any,
-        batch_idx: int,
-    ) -> None:
+    def on_train_batch_end(self, trainer: Any, pl_module: Any, outputs: Any, batch: Any, batch_idx: int) -> None:
         """Accumulate train predictions for optional train-split mAP logging.
 
         Args:
@@ -1208,12 +1201,7 @@ class COCOEvalCallback(_CocoReportingMixin, Callback):
         )
 
     def _gated_map(
-        self,
-        metrics: dict[str, Any],
-        pfx: str,
-        eligible: set[int],
-        split: str,
-        applied: list[bool] | None = None,
+        self, metrics: dict[str, Any], pfx: str, eligible: set[int], split: str, applied: list[bool] | None = None
     ) -> float:
         """Macro-average AP 50:95 over only the classes clearing the support floor.
 
@@ -1763,13 +1751,7 @@ class COCOEvalCallback(_CocoReportingMixin, Callback):
         metric.update(predictions)
 
     def _compute_and_log_keypoint_map(
-        self,
-        split: str,
-        pl_module: Any,
-        trainer: Any,
-        *,
-        log_split: str | None = None,
-        metric_prefix: str = "",
+        self, split: str, pl_module: Any, trainer: Any, *, log_split: str | None = None, metric_prefix: str = ""
     ) -> None:
         """Compute and log OKS keypoint AP/AR metrics when keypoint mode is active.
 

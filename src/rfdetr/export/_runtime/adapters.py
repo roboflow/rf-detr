@@ -167,11 +167,7 @@ def _input_array(batch: torch.Tensor, metadata: ExportMetadata) -> np.ndarray[An
 
 
 def _select_outputs(
-    raw: RawOutputs,
-    metadata: ExportMetadata,
-    device: torch.device,
-    *,
-    borrowed: bool,
+    raw: RawOutputs, metadata: ExportMetadata, device: torch.device, *, borrowed: bool
 ) -> dict[str, torch.Tensor]:
     """Map graph outputs to owned semantic tensors on the runtime device."""
     outputs: dict[str, torch.Tensor] = {}
@@ -371,10 +367,7 @@ def _thread_count_option(format_name: str, settings: Mapping[str, Any]) -> int |
 
 
 def load_runtime(
-    path: str | Path,
-    metadata: ExportMetadata,
-    device: str = "auto",
-    options: Mapping[str, Any] | None = None,
+    path: str | Path, metadata: ExportMetadata, device: str = "auto", options: Mapping[str, Any] | None = None
 ) -> ExportRuntime:
     """Load an artifact through its format-owned runtime loader.
 

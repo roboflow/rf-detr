@@ -227,9 +227,7 @@ def is_gpu_postprocess(resolved: AugmentationBackend) -> bool:
 
 
 def resolve_backend_for_build(
-    requested_backend: str | AugmentationBackend,
-    *,
-    has_cuda: bool | None = None,
+    requested_backend: str | AugmentationBackend, *, has_cuda: bool | None = None
 ) -> AugmentationBackend:
     """Fail fast, then resolve, an ``augmentation_backend`` value in one call for dataset builders.
 
@@ -1551,10 +1549,7 @@ class KorniaPreResize:
         return image_aug[0], target_out
 
 
-def build_normalize(
-    mean: tuple[float, ...] = IMAGENET_MEAN,
-    std: tuple[float, ...] = IMAGENET_STD,
-) -> Any:
+def build_normalize(mean: tuple[float, ...] = IMAGENET_MEAN, std: tuple[float, ...] = IMAGENET_STD) -> Any:
     """Build a Kornia ``Normalize`` transform for GPU-side normalization.
 
     Args:

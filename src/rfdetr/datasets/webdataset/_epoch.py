@@ -19,12 +19,7 @@ from collections.abc import Iterator
 
 
 def plan_worker_samples(
-    total_samples: int,
-    *,
-    batch_size: int,
-    num_workers: int,
-    world_size: int,
-    grad_accum_steps: int,
+    total_samples: int, *, batch_size: int, num_workers: int, world_size: int, grad_accum_steps: int
 ) -> tuple[int, ...]:
     """Plan the samples each DataLoader worker of one rank yields in a fixed training epoch.
 
@@ -66,12 +61,7 @@ def plan_worker_samples(
 
 
 def worker_shard_ranges(
-    counts: tuple[int, ...],
-    worker_samples: tuple[int, ...],
-    *,
-    rank: int,
-    worker_id: int,
-    seed: int | None,
+    counts: tuple[int, ...], worker_samples: tuple[int, ...], *, rank: int, worker_id: int, seed: int | None
 ) -> Iterator[tuple[int, int, int]]:
     """Yield the shard spans one worker of one rank reads in an epoch.
 
