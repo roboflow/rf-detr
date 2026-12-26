@@ -23,6 +23,7 @@ from rfdetr.config import (
     RFDETRBaseConfig,
     RFDETRKeypointPreviewConfig,
     RFDETRSmallConfig,
+    TrainConfig,
 )
 from rfdetr.datasets.webdataset.index import ShardIndex, index_name
 from rfdetr.detr import RFDETR
@@ -1252,6 +1253,175 @@ class TestRFDETRTrainNumClassesAutoDetect:
 
         assert mock_self.model_config.num_classes == 3  # auto-adjust still fires
         assert mock_self.model_config.num_keypoints_per_class == []  # empty schema not padded
+
+
+class TestResumedHeadSize:
+    """``train(resume=...)`` on a native COCO or Objects365 layout keeps a head size that can load the checkpoint.
+
+    ``trainer.fit()`` cannot load a head of another size, and 1.14.0 and earlier saved a 90-class head for datasets
+    whose highest category ID is now used as the class count.
+    """
+
+    _write_coco_categories = TestRFDETRTrainNumClassesAutoDetect._write_coco_categories
+
+    _ANNOTATION_FILES = {
+        "coco": "annotations/instances_train2017.json",
+        "o365": "zhiyuan_objv2_train_val_wo_5k.json",
+    }
+
+    @staticmethod
+    def _detector(
+        tmp_path: Path, dataset_file: str, resume: str | None, highest_id: int = 3, **model_overrides: Any
+    ) -> tuple[MagicMock, TrainConfig]:
+        """Build a detector mock that trains on a sparse native layout.
+
+        Args:
+            tmp_path: Directory the dataset and the output are written to.
+            dataset_file: ``"coco"`` or ``"o365"``.
+            resume: Value of ``TrainConfig.resume``.
+            highest_id: Highest category ID in the annotation file.
+            **model_overrides: Model config fields set explicitly by the user.
+
+        Returns:
+            The mock detector and the train config it trains with.
+
+        Examples:
+            >>> import tempfile
+            >>> with tempfile.TemporaryDirectory() as directory:
+            ...     detector, config = TestResumedHeadSize._detector(Path(directory), "coco", None)
+            >>> detector.model_config.num_classes, config.dataset_file
+            (90, 'coco')
+        """
+        annotation_path = tmp_path / "ds" / TestResumedHeadSize._ANNOTATION_FILES[dataset_file]
+        annotation_path.parent.mkdir(parents=True, exist_ok=True)
+        annotation_path.write_text(
+            json.dumps(
+                {"categories": [{"id": 1, "name": "cat"}, {"id": highest_id, "name": "dog"}], "annotations": []}
+            ),
+            encoding="utf-8",
+        )
+        detector = _make_rfdetr_self(tmp_path, dataset_file=dataset_file, resume=resume)
+        detector.model_config = RFDETRBaseConfig(pretrain_weights=None, device="cpu", **model_overrides)
+        detector._align_num_classes_from_dataset = lambda *args: RFDETR._align_num_classes_from_dataset(detector, *args)
+        return detector, detector.get_train_config.return_value
+
+    @staticmethod
+    def _save_checkpoint(path: Path, head_rows: int, key: str = "model.class_embed.weight") -> str:
+        """Write a checkpoint holding only a detection head.
+
+        Args:
+            path: File to write.
+            head_rows: Output width of the head, one more than its class count.
+            key: State-dict key of the head weight.
+
+        Returns:
+            The path as a string.
+
+        Examples:
+            >>> import tempfile
+            >>> with tempfile.TemporaryDirectory() as directory:
+            ...     saved = TestResumedHeadSize._save_checkpoint(Path(directory) / "last.ckpt", head_rows=4)
+            ...     torch.load(saved)["state_dict"]["model.class_embed.weight"].shape[0]
+            4
+        """
+        torch.save({"state_dict": {key: torch.zeros(head_rows, 2)}}, path)
+        return str(path)
+
+    @pytest.mark.usefixtures("patch_lit")
+    @pytest.mark.parametrize(
+        ("dataset_file", "key", "head_rows", "num_classes"),
+        [
+            pytest.param("coco", "model.class_embed.weight", 91, 90, id="checkpoint-from-1.14.0"),
+            pytest.param("o365", "model.class_embed.weight", 91, 90, id="objects365"),
+            pytest.param("coco", "model._orig_mod.class_embed.weight", 91, 90, id="compiled-checkpoint"),
+            pytest.param("coco", "model.class_embed.weight", 4, 3, id="checkpoint-sized-by-category-id"),
+            pytest.param("coco", "model.class_embed.weight", 3, 3, id="head-too-small-for-dataset"),
+        ],
+    )
+    def test_head_size_follows_the_resumed_checkpoint(
+        self, tmp_path: Path, dataset_file: str, key: str, head_rows: int, num_classes: int
+    ) -> None:
+        """A checkpoint head that covers the dataset keeps its size, and a smaller one does not shrink the dataset's."""
+        resume = self._save_checkpoint(tmp_path / "last.ckpt", head_rows, key)
+        detector, _ = self._detector(tmp_path, dataset_file, resume)
+
+        RFDETR.train(detector)
+
+        assert detector.model_config.num_classes == num_classes
+
+    @pytest.mark.usefixtures("patch_lit")
+    def test_explicit_num_classes_wins_over_the_resumed_checkpoint(self, tmp_path: Path) -> None:
+        """A ``num_classes`` the user set is kept, whatever head the checkpoint holds."""
+        resume = self._save_checkpoint(tmp_path / "last.ckpt", head_rows=91)
+        detector, _ = self._detector(tmp_path, "coco", resume, num_classes=5)
+
+        RFDETR.train(detector)
+
+        assert detector.model_config.num_classes == 5
+
+    @pytest.mark.usefixtures("patch_lit")
+    def test_last_without_a_checkpoint_uses_the_dataset_count(self, tmp_path: Path) -> None:
+        """``resume="last"`` with an empty output directory loads nothing, so the dataset sizes the head."""
+        detector, _ = self._detector(tmp_path, "coco", "last")
+
+        RFDETR.train(detector)
+
+        assert detector.model_config.num_classes == 3
+
+    @pytest.mark.usefixtures("patch_lit")
+    @pytest.mark.parametrize(
+        ("older_rows", "newer_rows", "num_classes"),
+        [pytest.param(4, 91, 90, id="newer-wider"), pytest.param(91, 4, 3, id="newer-narrower")],
+    )
+    def test_last_sizes_head_from_newest_last_checkpoint(
+        self, tmp_path: Path, older_rows: int, newer_rows: int, num_classes: int
+    ) -> None:
+        """``resume="last"`` reads the file Lightning picks: the newest ``last*`` checkpoint in ``output_dir``."""
+        detector, config = self._detector(tmp_path, "coco", "last")
+        output_dir = Path(config.output_dir)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        os.utime(self._save_checkpoint(output_dir / "last.ckpt", older_rows), (1_000, 1_000))
+        os.utime(self._save_checkpoint(output_dir / "last_ema.pth", newer_rows), (2_000, 2_000))
+
+        RFDETR.train(detector)
+
+        assert detector.model_config.num_classes == num_classes
+
+    @pytest.mark.usefixtures("patch_lit")
+    def test_matching_checkpoint_head_is_marked_as_dataset_derived(self, tmp_path: Path) -> None:
+        """An unchanged count is still marked, so smaller ``pretrain_weights`` cannot shrink the head."""
+        resume = self._save_checkpoint(tmp_path / "last.ckpt", head_rows=91)
+        detector, _ = self._detector(tmp_path, "coco", resume, highest_id=90)
+
+        RFDETR.train(detector)
+
+        assert detector.model_config._num_classes_from_dataset
+
+    @pytest.mark.usefixtures("patch_lit")
+    def test_roboflow_layout_ignores_the_checkpoint_head(self, tmp_path: Path) -> None:
+        """Only native layouts keep the checkpoint head; a Roboflow export is sized by its categories."""
+        resume = self._save_checkpoint(tmp_path / "last.ckpt", head_rows=91)
+        self._write_coco_categories(
+            tmp_path / "ds", categories=[{"id": 1, "name": "cat"}, {"id": 2, "name": "dog"}], annotated_ids=[1, 2]
+        )
+        detector, _ = self._detector(tmp_path, "coco", resume)
+        detector.get_train_config.return_value.dataset_file = "roboflow"
+
+        RFDETR.train(detector)
+
+        assert detector.model_config.num_classes == 2
+
+    @pytest.mark.usefixtures("patch_lit")
+    def test_next_fit_without_resume_sizes_the_head_from_the_dataset_again(self, tmp_path: Path) -> None:
+        """The size taken from a checkpoint is not mistaken for a ``num_classes`` the user set."""
+        resume = self._save_checkpoint(tmp_path / "last.ckpt", head_rows=91)
+        detector, config = self._detector(tmp_path, "coco", resume)
+        RFDETR.train(detector)
+        config.resume = None
+
+        RFDETR.train(detector)
+
+        assert detector.model_config.num_classes == 3
 
 
 class TestMixedLayoutDirectory:

@@ -33,7 +33,7 @@ from rfdetr.datasets._aug_utils import cycle_channel_stats
 from rfdetr.datasets.webdataset.index import index_name, read_shard_index
 from rfdetr.detr._checkpoint import load_from_checkpoint
 from rfdetr.detr._export import _ExportMixin
-from rfdetr.detr._labels import _DatasetLabelsMixin
+from rfdetr.detr._labels import _DatasetLabelsMixin, _resume_file
 from rfdetr.detr._runtime import (
     _CUDAGraphInferenceModel,
     _default_compile_backend,
@@ -491,7 +491,9 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
         dataset_dir = getattr(config, "dataset_dir", None)
         if dataset_dir:
             self._align_keypoint_schema_from_dataset(config)
-            self._align_num_classes_from_dataset(dataset_dir, config.dataset_file)
+            self._align_num_classes_from_dataset(
+                dataset_dir, config.dataset_file, _resume_file(config.resume, config.output_dir)
+            )
 
         # Record the run's configuration before anything expensive starts, so a run interrupted while the model is
         # built, while dataset grids render, or during training itself still leaves one behind (#1493). Rewritten
