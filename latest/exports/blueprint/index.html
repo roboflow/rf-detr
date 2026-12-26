@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../../assets/roboflow-logo.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+      <meta name="generator" content="mkdocs-ProperDocs 1.6.7, mkdocs-material-9.8.3">
     
     
   
@@ -103,7 +103,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-22T21:40:21">
+  <meta property="article:modified_time" content="2026-12-24T20:38:21">
   
   <script type="application/ld+json">
   {
@@ -118,7 +118,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-22T21:40:21",
+    "dateModified": "2026-12-24T20:38:21",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -756,15 +756,67 @@
   
   
   
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_2_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_3" id="__nav_2_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migration
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Migration
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
     <li class="md-nav__item">
-      <a href="../../getting-started/migration/" class="md-nav__link">
+      <a href="../../getting-started/migration/from-yolov8/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Migration Guide
+    From YOLOv8
   
 
     
@@ -773,6 +825,126 @@
   
 
       </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/migration/from-yolo11/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From YOLO11
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/migration/from-yolo26/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From YOLO26
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/migration/from-rt-detr/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From RT-DETR
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/migration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading RF-DETR
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
     </li>
   
 
@@ -3712,6 +3884,7 @@
 </span><span id="__span-2-15"><a id="__codelineno-2-15" name="__codelineno-2-15" href="#__codelineno-2-15"></a>    <span class="n">precision</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
 </span></code></pre></div>
 <p>Keep it <code>frozen=True, slots=True</code> like the others: a configuration is a value, and nothing downstream should mutate it.</p>
+<p>A setting that users pass to <code>RFDETR.export()</code> under a new keyword, such as <code>myformat_precision</code> below, also needs that keyword in <code>src/rfdetr/detr/_export.py</code>: add <code>myformat_precision: str | None = None</code> to the signature of <code>export()</code>, pass <code>myformat_precision=myformat_precision</code> to its <code>exporter_class.build_config(...)</code> call, and document it in the docstring. <code>export()</code> takes no <code>**kwargs</code>, so without the signature entry the call raises <code>TypeError</code>.</p>
 <h3 id="2-write-the-exporter-class">2. Write the exporter class<a class="headerlink" href="#2-write-the-exporter-class" title="Permanent link">&para;</a></h3>
 <p>Subclass <code>Exporter[MyFormatConfig]</code>, declare your capabilities as class attributes, and implement <code>_convert</code>.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="k">class</span><span class="w"> </span><span class="nc">MyFormatExporter</span><span class="p">(</span><span class="n">Exporter</span><span class="p">[</span><span class="n">MyFormatConfig</span><span class="p">]):</span>
@@ -3807,7 +3980,7 @@
 <p>Four rules for <code>_convert</code>:</p>
 <ul>
 <li><strong>Import the heavy dependency inside a method, never at module scope of a file the registry might import early.</strong> Raise <code>ImportError</code> with the exact <code>pip install "rfdetr[myformat]"</code> command; the other formats route this through a small <code>_check_&lt;dep&gt;_available()</code> helper so tests can monkeypatch one choke point. Wrap that helper in a <code>@classmethod</code> override of <code>check_dependencies</code> (keep it cheap: a metadata probe such as <code>rfdetr.utilities.package.is_installed</code>, or an import the conversion performs anyway; run the probes first and import only once they pass, so a refused request loads nothing, as TensorRT does before importing <code>onnx</code>), and never call <code>check_dependencies</code> yourself: <code>RFDETR.export()</code> runs it before the forward pass, and <code>Exporter.__call__</code> again before <code>_convert</code>. Calling the helper itself inside the conversion is fine where a public entry point skips <code>__call__</code>, as TFLite's <code>convert_onnx()</code> does. Never check dependencies in <code>__init__</code> or <code>_check_capabilities</code> — a TensorRT <code>dry_run</code> and the stubbed-converter tests construct exporters without them. A setting that needs more of the installed packages or the host than the packages' presence (TensorRT's lean runtime for <code>trt_version_compatible</code>, an Ampere or newer GPU for <code>"ampere_plus"</code>) goes in a <code>check_environment</code> override instead: it is an instance method, so it sees the configuration, and it runs right after <code>check_dependencies</code> at the same two places.</li>
-<li><strong>Refuse what only the graph shows first.</strong> An output the converter cannot lower (LiteRT refuses the keypoint head this way) is refused at the top of <code>_convert</code>, before any conversion work. Anything the configuration or the installed packages already decide belongs in the two hooks above instead. A refusal that needs the filesystem or has side effects (TensorRT's timing-cache preflight creates its directory and lock file) also goes at the top of <code>_convert</code>, before any conversion work, and again in any public entry point that bypasses <code>_convert</code>, as TensorRT's <code>build_engine</code> does.</li>
+<li><strong>Refuse what only the graph shows first.</strong> An output the converter cannot lower (LiteRT refuses the keypoint head this way on litert-torch below 0.12.0) is refused at the top of <code>_convert</code>, before any conversion work. Anything the configuration or the installed packages already decide belongs in the two hooks above instead. A refusal that needs the filesystem or has side effects (TensorRT's timing-cache preflight creates its directory and lock file) also goes at the top of <code>_convert</code>, before any conversion work, and again in any public entry point that bypasses <code>_convert</code>, as TensorRT's <code>build_engine</code> does.</li>
 <li><strong>Return the path, do not log the success line.</strong> The base class does that, and doing it twice is how log output drifted between formats before.</li>
 <li><strong>Do not switch the model into export mode.</strong> It already is — <code>__call__</code> did it.</li>
 </ul>
@@ -3863,7 +4036,6 @@
 <li><code>metadata</code>.</li>
 <li><code>session</code>: the loaded session.</li>
 <li><code>device_policy</code>: a description of the device policy.</li>
-<li><code>input_name</code>.</li>
 <li><code>execute(batch)</code>: a callable returning raw outputs keyed by graph name or ordered by output index to match <code>metadata.outputs</code>.</li>
 <li><code>device</code>: set it for the returned tensors (CPU by default).</li>
 <li><code>borrowed_outputs=True</code>: keep it when the runtime reuses output buffers so the shared adapter copies them before the next call; ONNX returns owned arrays and uses <code>False</code>.</li>
@@ -3941,7 +4113,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 21:40:21 UTC">2026-12-22 21:40:21</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 24, 2026 20:38:21 UTC">2026-12-24 20:38:21</span>
   </span>
 
     

@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../../../assets/roboflow-logo.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+      <meta name="generator" content="mkdocs-ProperDocs 1.6.7, mkdocs-material-9.8.3">
     
     
   
@@ -103,7 +103,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-23T10:01:17">
+  <meta property="article:modified_time" content="2026-12-24T20:38:21">
   
   <script type="application/ld+json">
   {
@@ -118,7 +118,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-23T10:01:17",
+    "dateModified": "2026-12-24T20:38:21",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -756,15 +756,67 @@
   
   
   
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_2_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_3" id="__nav_2_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migration
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Migration
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
     <li class="md-nav__item">
-      <a href="../../../getting-started/migration/" class="md-nav__link">
+      <a href="../../../getting-started/migration/from-yolov8/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Migration Guide
+    From YOLOv8
   
 
     
@@ -773,6 +825,126 @@
   
 
       </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting-started/migration/from-yolo11/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From YOLO11
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting-started/migration/from-yolo26/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From YOLO26
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting-started/migration/from-rt-detr/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From RT-DETR
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting-started/migration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading RF-DETR
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
     </li>
   
 
@@ -4334,7 +4506,7 @@
 </div>
 <hr />
 <h2 id="early-stopping">Early Stopping<a class="headerlink" href="#early-stopping" title="Permanent link">&para;</a></h2>
-<p>Early stopping monitors the validation task metric selected by <code>best_model_metric</code> and halts training if improvements remain below a threshold for a set number of epochs.</p>
+<p>Early stopping monitors the validation task metric selected by <code>best_model_metric</code> and halts training if improvements remain below a threshold for a set number of validation checks. Patience counts checks, not epochs: with <code>eval_interval=N</code> only validated epochs count, and the first <code>skip_best_epochs</code> epochs are ignored (default <code>0</code>, <code>10</code> for keypoint models).</p>
 <p>The monitored metric depends on the model:</p>
 <table>
 <thead>
@@ -4411,7 +4583,7 @@
 <tr>
 <td><code>early_stopping_patience</code></td>
 <td>10</td>
-<td>Number of epochs without improvement before stopping</td>
+<td>Validation checks without improvement before stopping</td>
 </tr>
 <tr>
 <td><code>early_stopping_min_delta</code></td>
@@ -4442,7 +4614,7 @@
 </span></code></pre></div>
 <h3 id="how-it-works">How It Works<a class="headerlink" href="#how-it-works" title="Permanent link">&para;</a></h3>
 <ol>
-<li>After each epoch, the validation task metric is computed</li>
+<li>On each validated epoch after the first <code>skip_best_epochs</code>, the validation task metric is read</li>
 <li>If the selected metric improves by more than <code>early_stopping_min_delta</code>, the patience counter resets</li>
 <li>Otherwise, the counter increments, even if a smaller improvement saves a new best checkpoint</li>
 <li>When patience counter reaches <code>patience</code>, training stops</li>
@@ -4586,7 +4758,7 @@
 <p>The two optional backends are:</p>
 <ul>
 <li><strong>CPU:</strong> <a href="https://albumentations.ai/">Albumentations</a> integration, with access to over 70 image transformations optimized for object detection.</li>
-<li><strong>GPU (<code>augmentation_backend="kornia"</code> or <code>"auto"</code> with CUDA and Kornia installed):</strong> <a href="https://kornia.readthedocs.io/">Kornia</a> integration, applying augmentations on-batch on the GPU instead of per-sample on CPU workers.</li>
+<li><strong>GPU (<code>augmentation_backend="kornia"</code> or <code>"auto"</code> with CUDA and Kornia installed):</strong> <a href="https://kornia.readthedocs.io/">Kornia</a> integration, applying augmentations on-batch on the GPU instead of per-sample on CPU workers. Rotations, shears and pixel translations are the exception: <code>Rotate</code>, <code>ShiftScaleRotate</code>, <code>Perspective</code> and an <code>Affine</code> that rotates, shears or sets <code>translate_px</code> run per image on the CPU before the resize, together with every entry listed before the last of them. With <code>AUG_AGGRESSIVE</code>, only <code>ColorJitter</code> runs on the GPU.</li>
 </ul>
 <p>Both optional backends share the same <code>aug_config</code> dictionary format. See <a href="../augmentations/#augmentation-backend-values">Augmentation Backend Values</a> for the full set of accepted <code>augmentation_backend</code> strings. Use <code>"torchvision"</code> to pin the default stack. A non-empty <code>aug_config</code> still uses Albumentations with this setting and requires <code>rfdetr[augment]</code>. Install the optional augmentation extra before using custom <code>aug_config</code> dictionaries or the built-in presets:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"rfdetr[train,augment]"</span>
@@ -4768,7 +4940,7 @@
 <li><code>grad_accum_steps=1</code>;</li>
 <li>no gradient checkpointing;</li>
 <li><code>multi_scale=False</code>;</li>
-<li><code>square_resize_div_64=True</code>, which keeps the external image boundary on a fixed square shape; aspect-preserving batches with <code>square_resize_div_64=False</code> stay eager.</li>
+<li><code>square_resize_div_64=True</code>, which resizes every batch to the configured <code>resolution</code>, a square or a <code>(height, width)</code> pair; aspect-preserving batches with <code>square_resize_div_64=False</code> stay eager.</li>
 </ul>
 <p>It captures one fixed batch/resolution signature; a later shape change raises. Unsupported shape/accumulation combinations stay eager with a warning; an incompatible Transformer Engine version or precision-plugin misconfiguration stops training with an error instead.</p>
 </li>
@@ -4823,7 +4995,7 @@
 <li>The built-in <code>optimizer="adamw"</code> is used.</li>
 <li>Training runs on one NVIDIA CUDA device with the default <code>devices=1</code>, <code>num_nodes=1</code>, and <code>strategy="auto"</code>.</li>
 </ul>
-<p>Other values, including equivalent spellings such as <code>devices="1"</code> or <code>devices="auto"</code>, keep the existing PyTorch update.</p>
+<p>Other values, including equivalent spellings such as <code>devices="1"</code> or <code>devices="auto"</code>, keep the existing PyTorch update. With <code>batch_size="auto"</code> and no indexed <code>device</code> argument (such as <code>"cuda:1"</code>), however, <code>train()</code> first converts an integer string to an integer, so <code>devices="1"</code> then selects the combined update.</p>
 <p>These also keep the existing PyTorch update:</p>
 <ul>
 <li>Segmentation, keypoints and CUDA graphs.</li>
@@ -4911,7 +5083,6 @@
 <li>The input grid must match the native positional embedding table.</li>
 <li>Choose the built-in AdamW, a managed step or cosine LR schedule, and FP32 or native mixed precision.</li>
 <li>With EMA, choose the standard callback and update every optimizer step.</li>
-<li>BF16 capture requires PyTorch 2.5 or newer to preserve eager rounding in the Hungarian costs.</li>
 <li>Deterministic algorithms require PyTorch 2.9 or newer for capture.</li>
 </ul>
 <p>Detection runs with any of these follow the ordinary training path:</p>
@@ -4920,12 +5091,23 @@
 <li>distributed strategies;</li>
 <li>scheduled dropout or drop path;</li>
 <li>training-set AP;</li>
-<li>criterion or matcher forward hooks;</li>
+<li>forward or backward hooks on the detector, criterion or matcher;</li>
 <li>custom gradient callbacks;</li>
+<li>a Lightning strategy or precision plugin that overrides <code>optimizer_step</code> or <code>backward</code>, including on the instance;</li>
+<li>a training module that overrides <code>training_step</code>;</li>
 <li><code>pad_targets_to</code>.</li>
 </ul>
-<p>A crop or custom loader that supplies a different spatial grid, a gradient-accumulation schedule that raises accumulation, a criterion, matcher or optimizer hook registered after training starts, or targets that carry a <code>valid</code> padding mask switch the remainder of the fit to ordinary training before that batch is processed. The first batch for a new batch size or target capacity is an ordinary warm-up update. The next batch records and replays its graph.</p>
-<p>The target buffer grows for unusually crowded images and retains every annotation. Capture storage is released when the fit ends. A CUDA error during graph recording requires restarting the process. Each replay reads the current learning rate. Weight decay, betas and eps are copied once when capture is set up, and loss weights are read when a graph is recorded, so changing them later does not alter an existing graph. Non-finite matching costs are replaced as in ordinary training, but without the warning ordinary training logs.</p>
+<p>Any of these after training starts switches the remainder of the fit to ordinary training, before the batch updates the weights:</p>
+<ul>
+<li>a crop or custom loader that supplies a different spatial grid, or targets that carry a <code>valid</code> padding mask;</li>
+<li>a gradient-accumulation schedule that raises accumulation;</li>
+<li>a hook registered on the detector, criterion, matcher, a trained parameter or the optimizer;</li>
+<li>an added gradient callback or active <code>DropPathCallback</code>;</li>
+<li>an optimizer parameter group added or removed, or a parameter in a group frozen or unfrozen;</li>
+<li>a replaced detector, criterion, matcher, optimizer or precision plugin, reloaded optimizer state, or a changed clipping norm or EMA.</li>
+</ul>
+<p>The first batch for a new batch size or target capacity is an ordinary warm-up update. The next batch records and replays its graph.</p>
+<p>The target buffer grows for unusually crowded images and retains every annotation. Capture storage is released when the fit ends. A CUDA error during graph recording requires restarting the process. Each replay reads the current learning rate. Weight decay, betas and eps are copied once when capture is set up, and loss weights and matching costs are read when a graph is recorded, so changing them later does not alter an existing graph. The same holds for dropout rates that a callback other than <code>DropPathCallback</code> sets. Non-finite matching costs are replaced as in ordinary training, but without the warning ordinary training logs.</p>
 <p>Keep <code>multi_scale=False</code> as in the example: it defaults to <code>"per-batch"</code>, which never captures. These also keep a run on the ordinary path:</p>
 <ul>
 <li><code>cuda_graphs=True</code></li>
@@ -5071,7 +5253,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 23, 2026 10:01:17 UTC">2026-12-23 10:01:17</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 24, 2026 20:38:21 UTC">2026-12-24 20:38:21</span>
   </span>
 
     

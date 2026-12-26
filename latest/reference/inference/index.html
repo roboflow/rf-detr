@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../../assets/roboflow-logo.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+      <meta name="generator" content="mkdocs-ProperDocs 1.6.7, mkdocs-material-9.8.3">
     
     
   
@@ -756,15 +756,67 @@
   
   
   
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_2_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_3" id="__nav_2_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migration
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Migration
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
     <li class="md-nav__item">
-      <a href="../../getting-started/migration/" class="md-nav__link">
+      <a href="../../getting-started/migration/from-yolov8/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Migration Guide
+    From YOLOv8
   
 
     
@@ -773,6 +825,126 @@
   
 
       </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/migration/from-yolo11/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From YOLO11
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/migration/from-yolo26/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From YOLO26
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/migration/from-rt-detr/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From RT-DETR
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/migration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading RF-DETR
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
     </li>
   
 
@@ -4397,7 +4569,8 @@ before any image is read. Keypoint models refuse more than one view too. A singl
             </td>
             <td>
               <div class="doc-md-description">
-                <p>If <code>threshold</code> is neither a number nor a sequence of numbers.</p>
+                <p>If <code>threshold</code> is neither a number nor a :class:<code>~rfdetr.ClassThresholds</code>, such as a list or
+a <code>dict</code>.</p>
               </div>
             </td>
           </tr>
@@ -4407,8 +4580,11 @@ before any image is read. Keypoint models refuse more than one view too. A singl
             </td>
             <td>
               <div class="doc-md-description">
-                <p>If shape, batch, stride, buffer, capture, or runtime limits are violated, or if a <code>threshold</code>
-sequence is not one-dimensional, differs in length from <code>class_names</code> or holds a NaN.</p>
+                <p>If shape, batch, stride, buffer, capture, or runtime limits are violated, if <code>threshold</code> is
+NaN, or if a <code>ClassThresholds</code> does not fit the model: the model has no classes, a mapping names an
+unknown class, a sequence has a different number of entries than <code>class_names</code>, or an export's
+class-id map has more ids than <code>class_names</code>, names them out of its order, or holds an id outside
+the model's class logits.</p>
               </div>
             </td>
           </tr>
@@ -4474,8 +4650,9 @@ sequence is not one-dimensional, differs in length from <code>class_names</code>
 recipe, the native-scale view plus two zoomed copies (<code>DEFAULT_ZOOM</code>), three views. With no explicit zoom
 scales, <code>shift &gt; 1</code> suppresses the default zooms, so <code>TTAConfig(shift=4)</code> is four views.
 <code>TTAConfig(zoom=())</code> with the default shift runs one plain prediction. Every view
-costs one forward pass over a canvas at least as large as the image, so the cost grows with the number of views
-(see :func:<code>view_count</code>) and, for zoom, with the canvas area.</p>
+runs the model once on every image, over a canvas at least as large as the image, so the cost grows with the
+number of views (see :func:<code>view_count</code>) and, for zoom, with the canvas area. On CUDA, views with the same
+canvas size can share a forward pass under a pixel budget; other devices run one view per forward pass.</p>
 
 
 <p><span class="doc-section-title">Attributes:</span></p>

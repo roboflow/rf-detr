@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../../../assets/roboflow-logo.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+      <meta name="generator" content="mkdocs-ProperDocs 1.6.7, mkdocs-material-9.8.3">
     
     
   
@@ -103,7 +103,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-23T10:01:17">
+  <meta property="article:modified_time" content="2026-12-24T12:49:44">
   
   <script type="application/ld+json">
   {
@@ -118,7 +118,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-23T10:01:17",
+    "dateModified": "2026-12-24T12:49:44",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -758,15 +758,67 @@
   
   
   
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_2_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_3" id="__nav_2_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migration
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Migration
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
     <li class="md-nav__item">
-      <a href="../../../getting-started/migration/" class="md-nav__link">
+      <a href="../../../getting-started/migration/from-yolov8/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Migration Guide
+    From YOLOv8
   
 
     
@@ -775,6 +827,126 @@
   
 
       </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting-started/migration/from-yolo11/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From YOLO11
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting-started/migration/from-yolo26/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From YOLO26
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting-started/migration/from-rt-detr/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From RT-DETR
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting-started/migration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading RF-DETR
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
     </li>
   
 
@@ -3528,14 +3700,14 @@
 <li><code>stream=True</code> gives the results one at a time from a generator instead of a list.</li>
 </ul>
 <p>Each item of the generator is a <code>sv.Detections</code> or <code>sv.KeyPoints</code> result for one image or video frame.</p>
-<p>The flat list keeps every result in memory. With the default <code>include_source_image=True</code>, each result also holds its full RGB source image, so one minute of 1080p video at 30 fps keeps about 11 GB. RF-DETR warns before a video, directory, or glob whose estimated source images exceed 1 GiB. It estimates a video from its reported frame count and frame size, and a directory or glob from its image count and the size of its first image.</p>
+<p>The flat list keeps every result in memory. With the default <code>include_source_image=True</code>, each result also holds its source image at full size, in the <a href="../#source-images-in-results">model's channel layout</a>, so one minute of 1080p RGB video at 30 fps keeps about 11 GB. A keypoint result with no detections holds no source image. RF-DETR warns before a video, directory, or glob whose estimated source images reach 1 GiB, counting three bytes per pixel whatever the channel layout. It estimates a video from its reported frame count, <code>vid_stride</code> and frame size (no warning if the count or size is unknown), and a directory or glob from its image count and the size of its first image, leaving HEIC and HEIF files out.</p>
 <ul>
-<li><code>stream=True</code> keeps memory use bounded.</li>
+<li><code>stream=True</code> does not collect results, so result memory does not grow with the length of the source.</li>
 <li><code>include_source_image=False</code> only drops the source image from each result; the list still holds every result, including each instance mask of a segmentation model, so it shrinks the list but does not bound it.</li>
 </ul>
 <p>A scalar still image returns one result. With <code>stream=False</code>, a list or tuple of images forms one batch unless you pass <code>batch</code>.</p>
 <p>With <code>stream=True</code>, you can process and discard each result as it arrives. RF-DETR still sorts directory entries and glob matches and reads each manifest into memory before processing its entries. Memory for these source lists grows with the number of entries.</p>
-<p>A scalar still image returns one result. With <code>stream=False</code>, a list or tuple of images forms one batch unless you pass <code>batch</code>.</p>
+<p>An iterable other than a list or tuple, such as a generator, is also read into a list before the first prediction, even with <code>stream=True</code>. Its items stay in memory, and an infinite generator never yields a result. To predict on an unbounded producer, call <code>predict()</code> once per item or batch.</p>
 <p>Live sources also run with <code>stream=False</code>. This call stores every result in memory and warns after source resolution identifies a live input. This includes live sources inside text and CSV manifests. Recorded YouTube videos are finite and do not trigger this warning. Use <code>stream=True</code> to avoid accumulating results from a live source.</p>
 <p>An empty collection of sources is quiet; an empty location is loud.</p>
 <table>
@@ -3600,6 +3772,10 @@
 <td>Live stream.</td>
 </tr>
 <tr>
+<td>HTTP URL with a video suffix such as <code>.mp4</code></td>
+<td>Video: frames are read in order and it never reconnects.</td>
+</tr>
+<tr>
 <td>Extensionless HTTP URL</td>
 <td>An image by default. Put an extensionless live HTTP URL in a <code>.streams</code> file.</td>
 </tr>
@@ -3615,10 +3791,13 @@
 <p><code>stream_buffer=True</code> queues up to 30 pending frames per source.</p>
 </li>
 <li>
-<p>If a read of a stream of unknown length fails, RF-DETR reopens it after a short delay and raises an error after the third consecutive failed reconnect; a good frame resets the count.</p>
+<p>If a read of a live capture of unknown length fails, RF-DETR reopens it after a short delay and raises an error after the third consecutive failed reconnect; a good frame resets the count.</p>
 </li>
 <li>
-<p>A source with a known frame count is finite and stops at its first failed read.</p>
+<p>A live capture that reports a positive frame count, including a network URL, is treated as finite: it queues frames as with <code>stream_buffer=True</code>, even if you pass <code>False</code>, and stops at its first failed read.</p>
+</li>
+<li>
+<p>Video files and HTTP video URLs passed directly, or listed in a text or CSV manifest, are not live captures. They stop at their first failed read and never reconnect, whatever frame count they report, and <code>stream_buffer</code> has no effect on them.</p>
 </li>
 <li>
 <p>Finite videos in <code>.streams</code> always use the bounded buffer, even with <code>stream_buffer=False</code>, so prediction speed does not discard frames.</p>
@@ -3626,7 +3805,7 @@
 </ul>
 <p><img alt="When prediction is slower than capture, the default keeps only the latest pending frame and skips the ones before it, while stream_buffer=True queues up to 30 pending frames per source." loading="lazy" src="../../../assets/live-buffer.svg" /></p>
 <p>Use <code>screen</code> to capture the desktop. Add an optional monitor index, or a monitor index and crop rectangle. For example, use <code>screen 1 100 100 640 480</code>.</p>
-<p>The generator closes its capture at the end, on error, or when you call <code>close()</code>. If an OpenCV backend blocks while it reads, capture cleanup waits for that read to return. Network read timeouts depend on backend support. When a finite network stream stops, RF-DETR logs a warning because OpenCV cannot distinguish EOF from a read failure.</p>
+<p>The generator closes its capture at the end, on error, or when you call <code>close()</code>. If an OpenCV backend blocks while it reads a live capture, cleanup waits up to 5 seconds. If the read has still not returned, cleanup returns and the background thread releases the capture when the read does. Network read timeouts depend on backend support. When a finite network stream stops, RF-DETR logs a warning because OpenCV cannot distinguish EOF from a read failure.</p>
 <p>OpenCV converts captured video frames from BGR to RGB before prediction.</p>
 <p>RF-DETR supports many sources and controls that Ultralytics supports. <code>RFDETRInference.predict()</code> is not a drop-in Ultralytics API. It returns Supervision objects. Video decoding depends on the installed OpenCV backends and codecs.</p>
 
@@ -3649,7 +3828,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 23, 2026 10:01:17 UTC">2026-12-23 10:01:17</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 24, 2026 12:49:44 UTC">2026-12-24 12:49:44</span>
   </span>
 
     

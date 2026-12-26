@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../../../assets/roboflow-logo.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+      <meta name="generator" content="mkdocs-ProperDocs 1.6.7, mkdocs-material-9.8.3">
     
     
   
@@ -103,7 +103,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-22T18:04:18">
+  <meta property="article:modified_time" content="2026-12-26T16:30:30">
   
   <script type="application/ld+json">
   {
@@ -118,7 +118,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-22T18:04:18",
+    "dateModified": "2026-12-26T16:30:30",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -756,15 +756,67 @@
   
   
   
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_2_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_3" id="__nav_2_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migration
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Migration
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
     <li class="md-nav__item">
-      <a href="../../../getting-started/migration/" class="md-nav__link">
+      <a href="../../../getting-started/migration/from-yolov8/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Migration Guide
+    From YOLOv8
   
 
     
@@ -773,6 +825,126 @@
   
 
       </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting-started/migration/from-yolo11/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From YOLO11
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting-started/migration/from-yolo26/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From YOLO26
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting-started/migration/from-rt-detr/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From RT-DETR
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting-started/migration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading RF-DETR
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
     </li>
   
 
@@ -3538,7 +3710,7 @@
 </span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>    <span class="p">},</span>
 </span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="p">)</span>
 </span></code></pre></div>
-<p>Pass <code>aug_config={}</code> to disable the augmentation stack, including the default horizontal flip (50% probability). Resizing and normalization still run.</p>
+<p>Pass <code>aug_config={}</code> to disable the augmentation stack, including the default horizontal flip (50% probability). Resizing and normalization still run, and resizing uses torchvision even with <code>augmentation_backend="albumentations"</code>.</p>
 <p>The resize → crop → resize branch runs independently of <code>aug_config</code>. Set <code>scale_jitter=False</code> to remove this random crop. Geometric transforms in <code>aug_config</code> can still clip boxes near image borders.</p>
 <h2 id="built-in-presets">Built-in Presets<a class="headerlink" href="#built-in-presets" title="Permanent link">&para;</a></h2>
 <table>
@@ -3567,7 +3739,7 @@
 </tr>
 </tbody>
 </table>
-<p>With <code>num_channels=4</code>, avoid <code>ColorJitter</code>, <code>HueSaturationValue</code> and <code>ToGray</code>. They reject four-channel images, so <code>AUG_AGGRESSIVE</code> fails when it samples <code>ColorJitter</code>.</p>
+<p>For <code>num_channels=4</code>, avoid <code>HueSaturationValue</code> and <code>ToGray</code>. Albumentations also rejects four-channel <code>ColorJitter</code>. On the Kornia backend, a custom <code>ColorJitter</code> configuration can adjust brightness and contrast when saturation and hue are omitted or set to <code>0</code>. Avoid <code>AUG_AGGRESSIVE</code> on four-channel inputs because it explicitly enables both RGB-only factors.</p>
 <p>All presets are Albumentations config dicts and require <code>rfdetr[augment]</code>. They are plain dicts, so you can inspect or extend them before passing:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.datasets.aug_configs</span><span class="w"> </span><span class="kn">import</span> <span class="n">AUG_AGGRESSIVE</span>
 </span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>
@@ -3612,8 +3784,8 @@
 </span></code></pre></div>
 <p>A container has <code>p</code> at two levels:</p>
 <ul>
-<li>Each child's <code>p</code> controls its relative selection weight when the container fires.</li>
-<li>The container-level <code>p</code> controls whether the whole container is applied; RF-DETR defaults an omitted value to <code>1.0</code> for backward compatibility, while explicit values follow standard Albumentations semantics.</li>
+<li>A child's <code>p</code> depends on the container. In <code>OneOf</code> it is the child's relative selection weight. In <code>Sequential</code> it is the probability that the child applies. <code>SomeOf</code> depends on the installed Albumentations version: 2.0.8 picks <code>n</code> children uniformly and each picked child then applies with its own <code>p</code>, while 1.4.24 uses <code>p</code> as the selection weight and always applies the picked children.</li>
+<li>The container-level <code>p</code> controls whether the whole container is applied; for <code>OneOf</code> and <code>Sequential</code>, RF-DETR defaults an omitted value to <code>1.0</code> for backward compatibility (<code>SomeOf</code> already defaults to <code>1.0</code>), while explicit values follow standard Albumentations semantics.</li>
 </ul>
 <p><code>model.train()</code> requires a dictionary for <code>aug_config</code>. To repeat a transform in order, put the list under <code>Sequential</code> as its <code>transforms</code> value. Only the lower-level <code>AlbumentationsWrapper.from_config()</code> accepts a top-level list.</p>
 <p>Bounding boxes are updated automatically when a container holds any geometric transform — no extra configuration needed.</p>
@@ -3641,6 +3813,16 @@
 </li>
 <li>
 <p><strong>GPU path:</strong> <code>augmentation_backend="kornia"</code> uses Kornia and requires <code>rfdetr[augment]</code>.</p>
+</li>
+<li>
+<p><strong>Changed Kornia settings in 1.14.1:</strong> These settings follow Albumentations more closely than in 1.14.0, so an unchanged config can train differently.</p>
+<ul>
+<li><code>RandomBrightnessContrast</code>: a <code>brightness_limit</code> or <code>contrast_limit</code> pair is a pair of deltas around zero. Write <code>(-0.2, 0.2)</code>, not <code>(0.8, 1.2)</code>. Scalar limits behave as before.</li>
+<li><code>Sharpen</code>: the sharpness factor is <code>1 + 13 * alpha</code>. Divide an <code>alpha</code> tuned on 1.14.0 by 13. If you left <code>alpha</code> out, set <code>(0.2 / 13, 0.5 / 13)</code>. <code>lightness</code> and <code>method</code> are ignored.</li>
+<li><code>ColorJitter</code>: a factor you leave out uses the Albumentations default range. Set it to <code>0</code> to turn it off. Non-RGB inputs skip the default saturation and hue.</li>
+<li><code>GaussianBlur</code>: <code>sigma_limit</code> is applied; 1.14.0 ignored it. Remove it to keep the old blur.</li>
+<li><code>Affine</code>: <code>translate_percent</code> and <code>scale</code> accept per-axis <code>x</code>/<code>y</code> mappings.</li>
+</ul>
 </li>
 <li>
 <p><strong>Pixel translation on Kornia:</strong> <code>{"Affine": {"translate_px": {"x": (-4, 4), "y": (-4, 4)}, "p": 1.0}}</code> shifts images, boxes and masks by whole pixels; an offset may be an integer or an integral float such as <code>4.0</code>. This form supports pure translation with constant-zero or replicate borders. Options that cannot change a whole-pixel shift are accepted and have no effect: <code>interpolation</code> and <code>mask_interpolation</code> codes 0-4, <code>keep_ratio</code>, <code>balanced_scale</code>, <code>rotate_method</code>, a unit <code>scale</code> or zero <code>shear</code>, and <code>fill</code>/<code>fill_mask</code> with a replicate border. Building a batch pipeline with <code>build_kornia_pipeline</code> raises for:</p>
@@ -3734,7 +3916,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 18:04:18 UTC">2026-12-22 18:04:18</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 26, 2026 16:30:30 UTC">2026-12-26 16:30:30</span>
   </span>
 
     

@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../../../assets/roboflow-logo.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+      <meta name="generator" content="mkdocs-ProperDocs 1.6.7, mkdocs-material-9.8.3">
     
     
   
@@ -103,7 +103,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-23T10:01:17">
+  <meta property="article:modified_time" content="2026-12-26T16:30:30">
   
   <script type="application/ld+json">
   {
@@ -118,7 +118,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-23T10:01:17",
+    "dateModified": "2026-12-26T16:30:30",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -756,15 +756,67 @@
   
   
   
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_2_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_3" id="__nav_2_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migration
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Migration
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
     <li class="md-nav__item">
-      <a href="../../../getting-started/migration/" class="md-nav__link">
+      <a href="../../../getting-started/migration/from-yolov8/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Migration Guide
+    From YOLOv8
   
 
     
@@ -773,6 +825,126 @@
   
 
       </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting-started/migration/from-yolo11/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From YOLO11
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting-started/migration/from-yolo26/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From YOLO26
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting-started/migration/from-rt-detr/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From RT-DETR
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting-started/migration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading RF-DETR
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
     </li>
   
 
@@ -3915,7 +4087,7 @@
 </tr>
 <tr>
 <td><code>on_load_checkpoint</code></td>
-<td>Auto-converts legacy <code>.pth</code> checkpoints to PTL format.</td>
+<td>Adapts a checkpoint to the running model on resume.</td>
 </tr>
 </tbody>
 </table>
@@ -3976,8 +4148,9 @@
 </span><span id="__span-3-11"><a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a><span class="c1"># callable / functools.partial — bake arguments in; lr_scheduler_kwargs is ignored</span>
 </span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">lr_scheduler</span><span class="o">=</span><span class="n">functools</span><span class="o">.</span><span class="n">partial</span><span class="p">(</span><span class="n">torch</span><span class="o">.</span><span class="n">optim</span><span class="o">.</span><span class="n">lr_scheduler</span><span class="o">.</span><span class="n">StepLR</span><span class="p">,</span> <span class="n">step_size</span><span class="o">=</span><span class="mi">30</span><span class="p">))</span>
 </span></code></pre></div>
+<p>A managed preset needs to know how long the run is. Set <code>Trainer(max_steps=...)</code>, or use a training dataloader with a length and finite <code>Trainer(max_epochs=...)</code>. With neither bound, <code>fit()</code> raises <code>ValueError</code>.</p>
 <p>With <code>warmup_epochs &gt; 0</code>, an explicit scheduler is automatically prepended with a linear warmup ramp via <code>SequentialLR</code> (managed presets bake warmup into their own schedule). The ramp steps at the scheduler's cadence: with <code>lr_scheduler_interval="epoch"</code> it lasts <code>warmup_epochs</code> rounded up to whole epochs and needs at least two, so a <code>warmup_epochs</code> of 1 or less is skipped with a warning.</p>
-<p><code>ReduceLROnPlateau</code> is special: it cannot be warmup-wrapped, always steps once per epoch, and reads the metric named by <code>lr_scheduler_monitor</code> (default <code>"val/loss"</code>). The default <code>compute_val_loss="auto"</code> preserves <code>val/loss</code> when that monitor is used.</p>
+<p><code>ReduceLROnPlateau</code> is special: it cannot be warmup-wrapped, steps once per epoch, so its monitored metric must be logged every epoch (keep <code>eval_interval=1</code> for <code>val/loss</code>; keypoint models step only after validated epochs), and reads the metric named by <code>lr_scheduler_monitor</code> (default <code>"val/loss"</code>). The default <code>compute_val_loss="auto"</code> preserves <code>val/loss</code> when that monitor is used.</p>
 <p>Use <code>lr_scheduler_interval="epoch"</code> to step other explicit schedulers per epoch instead of per optimizer step.</p>
 <p>See <a href="../training-parameters/#scheduler-and-regularization">Training parameters — scheduler</a> for the full parameter reference.</p>
 <hr />
@@ -4022,7 +4195,9 @@
 <div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">datamodule</span><span class="o">.</span><span class="n">setup</span><span class="p">(</span><span class="s2">"fit"</span><span class="p">)</span>
 </span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="nb">print</span><span class="p">(</span><span class="n">datamodule</span><span class="o">.</span><span class="n">class_names</span><span class="p">)</span>  <span class="c1"># e.g. ["cat", "dog", "person"]</span>
 </span></code></pre></div>
-<p>Returns names from the first split with category information (<code>train</code>, <code>val</code>, then <code>test</code>), or <code>None</code> if none is available. Remapped COCO datasets and WebDataset shards index names by label, with <code>""</code> for unused slots. COCO datasets without remapping list names in category ID order.</p>
+<p>Returns names from the first split with category information (<code>train</code>, <code>val</code>, then <code>test</code>), or <code>None</code> if none is available. Names are indexed by label, with <code>""</code> for unused slots. Native COCO detection and segmentation (<code>dataset_file="coco"</code>) and Objects365 detection use raw category IDs as labels. COCO keypoint training remaps category IDs to model slots.</p>
+<p>Training uses these inferred names when you omit <code>class_names</code>. For an explicit override on a raw-ID dataset, put each name at its category ID. For example, with category IDs 1 and 3, pass <code>class_names=["", "cat", "", "dog"]</code>. Existing checkpoints keep the names they saved.</p>
+<p>When training infers names from standard COCO, the list has 91 entries. A positional <code>ClassThresholds</code> sequence needs one value per entry. Give empty slots <code>float("inf")</code> to drop detections for unused IDs. For name-based thresholds, <code>ClassThresholds({"": float("inf")}, default=0.5)</code> drops those IDs and keeps the default threshold for named classes.</p>
 <h3 id="mixing-datasets-with-a-fixed-per-batch-ratio">Mixing datasets with a fixed per-batch ratio<a class="headerlink" href="#mixing-datasets-with-a-fixed-per-batch-ratio" title="Permanent link">&para;</a></h3>
 <p>Concatenating datasets samples each one in proportion to its size, so a large public dataset dominates every batch and a small hand-labelled set contributes almost nothing. <code>WeightedMultiSourceBatchSampler</code> fixes the composition of every batch instead: with <code>batch_size=16</code> and weights <code>[0.6, 0.3, 0.1]</code>, each batch holds 10 samples from the first source, 5 from the second, and 1 from the third — regardless of how the source sizes compare.</p>
 <p>A runnable walkthrough that downloads three <a href="https://github.com/roboflow/rf100-vl">RF100-VL</a> datasets 20x apart in size and trains with this sampler, computing weights automatically as the inverse of each source's measured size, is in the <a href="../../cookbooks/multi-source-rf100vl/">RF100-VL cookbook</a>.</p>
@@ -4139,6 +4314,7 @@
 <h3 id="overriding-ptl-trainer-kwargs">Overriding PTL Trainer kwargs<a class="headerlink" href="#overriding-ptl-trainer-kwargs" title="Permanent link">&para;</a></h3>
 <p>Pass keyword arguments accepted by <code>pytorch_lightning.Trainer</code> via <code>**trainer_kwargs</code>. Most keys override the built configuration.</p>
 <p><strong>Detection and segmentation models</strong> forward <code>accumulate_grad_batches</code> and <code>gradient_clip_val</code> to the Trainer normally — you can override them via <code>trainer_kwargs</code> or configure them on <code>TrainConfig</code> (<code>grad_accum_steps</code>, <code>clip_max_norm</code>).</p>
+<p>To clip each gradient element instead of the global norm, pass <code>gradient_clip_algorithm="value"</code> to <code>build_trainer</code>; <code>clip_max_norm</code> is then the largest absolute value an element may keep. This also applies with fused AdamW, which clipped by norm up to 1.14.0, and <code>full_step_cuda_graph</code> falls back to ordinary training with it.</p>
 <p><strong>Keypoint models</strong> use manual optimization, so <code>RFDETRModelModule</code> owns accumulation and clipping internally. <code>build_trainer()</code> forces <code>accumulate_grad_batches=1</code> and <code>gradient_clip_val=None</code> regardless of what is passed, and emits a <code>UserWarning</code> if those keys appear in <code>trainer_kwargs</code> so the override is visible:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="n">trainer</span> <span class="o">=</span> <span class="n">build_trainer</span><span class="p">(</span>
 </span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>    <span class="n">train_config</span><span class="p">,</span>
@@ -4173,11 +4349,23 @@
 </span><span id="__span-10-21"><a id="__codelineno-10-21" name="__codelineno-10-21" href="#__codelineno-10-21"></a><span class="n">trainer</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">module</span><span class="p">,</span> <span class="n">datamodule</span><span class="p">)</span>
 </span></code></pre></div>
 <h3 id="resume-from-checkpoint">Resume from checkpoint<a class="headerlink" href="#resume-from-checkpoint" title="Permanent link">&para;</a></h3>
-<p>Pass the checkpoint path to <code>trainer.fit</code> via <code>ckpt_path</code>. The path can be a PTL <code>.ckpt</code> file or a legacy RF-DETR <code>.pth</code> file — <code>RFDETRModelModule.on_load_checkpoint</code> converts either format automatically. If the checkpoint has a 3-channel input stem and <code>num_channels != 3</code>, resuming raises <code>ValueError</code>. Start a fresh run with <code>pretrain_weights</code> set to the checkpoint path, as described in the migration guide under “Upgrade 1.12 → 1.13”.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="n">trainer</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">module</span><span class="p">,</span> <span class="n">datamodule</span><span class="p">,</span> <span class="n">ckpt_path</span><span class="o">=</span><span class="s2">"output/last.ckpt"</span><span class="p">)</span>
-</span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="c1"># or a legacy checkpoint:</span>
-</span><span id="__span-11-3"><a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="n">trainer</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">module</span><span class="p">,</span> <span class="n">datamodule</span><span class="p">,</span> <span class="n">ckpt_path</span><span class="o">=</span><span class="s2">"output/checkpoint.pth"</span><span class="p">)</span>
+<p>Set <code>resume</code> in <code>TrainConfig</code> to the checkpoint path and pass the same path to <code>trainer.fit</code> as <code>ckpt_path</code>. With <code>ckpt_path</code> alone, <code>build_trainer</code> treats the run as a fresh one, and the CSV logger deletes the rows already in <code>metrics.csv</code> in <code>output_dir</code>.</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span>
+</span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>    <span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"path/to/dataset"</span><span class="p">,</span>
+</span><span id="__span-11-3"><a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a>    <span class="n">output_dir</span><span class="o">=</span><span class="s2">"output"</span><span class="p">,</span>
+</span><span id="__span-11-4"><a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a>    <span class="n">resume</span><span class="o">=</span><span class="s2">"output/last.ckpt"</span><span class="p">,</span>
+</span><span id="__span-11-5"><a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a><span class="p">)</span>
+</span><span id="__span-11-6"><a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a><span class="n">module</span> <span class="o">=</span> <span class="n">RFDETRModelModule</span><span class="p">(</span><span class="n">model_config</span><span class="p">,</span> <span class="n">train_config</span><span class="p">)</span>
+</span><span id="__span-11-7"><a id="__codelineno-11-7" name="__codelineno-11-7" href="#__codelineno-11-7"></a><span class="n">datamodule</span> <span class="o">=</span> <span class="n">RFDETRDataModule</span><span class="p">(</span><span class="n">model_config</span><span class="p">,</span> <span class="n">train_config</span><span class="p">)</span>
+</span><span id="__span-11-8"><a id="__codelineno-11-8" name="__codelineno-11-8" href="#__codelineno-11-8"></a><span class="n">trainer</span> <span class="o">=</span> <span class="n">build_trainer</span><span class="p">(</span><span class="n">train_config</span><span class="p">,</span> <span class="n">model_config</span><span class="p">)</span>
+</span><span id="__span-11-9"><a id="__codelineno-11-9" name="__codelineno-11-9" href="#__codelineno-11-9"></a>
+</span><span id="__span-11-10"><a id="__codelineno-11-10" name="__codelineno-11-10" href="#__codelineno-11-10"></a><span class="n">trainer</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">module</span><span class="p">,</span> <span class="n">datamodule</span><span class="p">,</span> <span class="n">ckpt_path</span><span class="o">=</span><span class="n">train_config</span><span class="o">.</span><span class="n">resume</span><span class="p">)</span>
 </span></code></pre></div>
+<p>You can resume from a training <code>.ckpt</code> file or a <code>checkpoint_best_*.pth</code> file written by RF-DETR's <code>BestModelCallback</code>. The latter starts with a fresh optimizer and learning-rate scheduler.</p>
+<p>For a <code>.pth</code> file from before the PyTorch Lightning training loop, convert it before passing it to <code>trainer.fit</code> (see below). To start from the model weights alone, you can also use the original file directly as <code>pretrain_weights</code>:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="n">model_config</span> <span class="o">=</span> <span class="n">RFDETRMediumConfig</span><span class="p">(</span><span class="n">num_classes</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span> <span class="n">pretrain_weights</span><span class="o">=</span><span class="s2">"old_checkpoint.pth"</span><span class="p">)</span>
+</span></code></pre></div>
+<p>If the checkpoint has a 3-channel input stem and <code>num_channels != 3</code>, resuming raises <code>ValueError</code>. Start a fresh run with <code>pretrain_weights</code> set to the checkpoint path, as described in the migration guide under “Upgrade 1.12 → 1.13”.</p>
 <p>When the checkpoint carries optimizer state, <code>on_load_checkpoint</code> orders the learning-rate and weight-decay settings (<code>lr</code>, <code>lr_encoder</code>, <code>lr_vit_layer_decay</code>, <code>lr_component_decay</code>, <code>weight_decay</code>) as <code>model.train(resume=...)</code> does: a value the module's <code>TrainConfig</code> sets explicitly wins, and one it leaves out takes the value recorded in the checkpoint.</p>
 <p>Explicit values win even when they equal defaults. A <code>TrainConfig</code> built from a complete Python or JSON mapping treats every supplied key as explicit; omit optimizer keys you want to inherit from the checkpoint. LightningCLI tracks the keys supplied in arguments or configuration files before adding defaults, and preserves those choices when merging checkpoint hyperparameters.</p>
 <p>The optimizer's moments and the schedule's progress carry over. A <code>configure_optimizers</code> of your own records nothing to compare with, so the resumed optimizer then keeps its saved learning rates and weight decay, and warns when one of these settings is set.</p>
@@ -4185,21 +4373,22 @@
 <blockquote>
 <p><strong>Note:</strong> When <code>checkpoint_interval=1</code>, no <code>last.ckpt</code> is written. Use <code>checkpoint_{epoch}.ckpt</code> (e.g. <code>output/checkpoint_4.ckpt</code>) to resume instead.</p>
 </blockquote>
-<p>If you need to persist a converted checkpoint on disk (for example to inspect it, share it, or use it outside of PTL), convert it explicitly before passing it to <code>trainer.fit</code>:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.training</span><span class="w"> </span><span class="kn">import</span> <span class="n">convert_legacy_checkpoint</span>
-</span><span id="__span-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>
-</span><span id="__span-12-3"><a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="n">convert_legacy_checkpoint</span><span class="p">(</span><span class="s2">"old_checkpoint.pth"</span><span class="p">,</span> <span class="s2">"new_checkpoint.ckpt"</span><span class="p">)</span>
-</span><span id="__span-12-4"><a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a><span class="n">trainer</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">module</span><span class="p">,</span> <span class="n">datamodule</span><span class="p">,</span> <span class="n">ckpt_path</span><span class="o">=</span><span class="s2">"new_checkpoint.ckpt"</span><span class="p">)</span>
+<p>To resume from a pre-Lightning checkpoint written by <code>engine.py</code>, convert it once and use the resulting path for both <code>TrainConfig.resume</code> and <code>ckpt_path</code> in the example above.</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.training</span><span class="w"> </span><span class="kn">import</span> <span class="n">convert_legacy_checkpoint</span>
+</span><span id="__span-13-2"><a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>
+</span><span id="__span-13-3"><a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="n">convert_legacy_checkpoint</span><span class="p">(</span><span class="s2">"old_checkpoint.pth"</span><span class="p">,</span> <span class="s2">"new_checkpoint.ckpt"</span><span class="p">)</span>
 </span></code></pre></div>
 <p>Only convert checkpoints you trust. <code>convert_legacy_checkpoint</code> can fall back to full pickle loading, which can execute code from the file.</p>
-<p><code>convert_legacy_checkpoint</code> reads a pre-PTL <code>.pth</code> file produced by the legacy <code>engine.py</code> training loop and writes a PTL-compatible <code>.ckpt</code> file. Use it when migrating saved checkpoints to the PTL format rather than relying on on-the-fly conversion at load time.</p>
+<p>Training starts at <strong>epoch 0 and global step 0</strong> with a fresh optimizer and learning-rate scheduler. The original epoch is kept as metadata only.</p>
+<p>Lightning loads the model weights. When EMA is enabled, <code>RFDETREMACallback</code> also loads any saved EMA weights before training. The converted file carries no EMA update count, so the restored average counts as past the <code>ema_tau</code> warm-up: later updates average into it at the full <code>ema_decay</code>.</p>
+<p>Earlier conversions that omitted the optimizer and scheduler keys work the same way. If PyTorch rejects an older conversion because a saved argument such as a <code>Path</code> cannot be loaded in weights-only mode, convert the original <code>.pth</code> again. The converter warns and stores such arguments as text.</p>
 <h3 id="validation-only">Validation only<a class="headerlink" href="#validation-only" title="Permanent link">&para;</a></h3>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="n">trainer</span><span class="o">.</span><span class="n">validate</span><span class="p">(</span><span class="n">module</span><span class="p">,</span> <span class="n">datamodule</span><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="n">trainer</span><span class="o">.</span><span class="n">validate</span><span class="p">(</span><span class="n">module</span><span class="p">,</span> <span class="n">datamodule</span><span class="p">)</span>
 </span></code></pre></div>
 <p>Runs one full validation pass and logs <code>val/mAP_50_95</code>, <code>val/mAP_50</code>, and <code>val/F1</code> to all active loggers. Set <code>log_per_class_metrics=True</code> to include per-class AP metrics.</p>
 <p>A bare <code>trainer.validate(module, datamodule)</code> call like this configures no optimizers, so with <code>TrainConfig.compute_val_loss</code> at its default <code>"auto"</code> no <code>ReduceLROnPlateau</code>/<code>val/loss</code>-monitoring callback is present to trigger it — <code>val/loss</code> is absent from the returned metrics dict. Passing a callback that monitors <code>val/loss</code> (e.g. <code>ModelCheckpoint(monitor="val/loss")</code>) still causes <code>val/loss</code> to be computed and logged, since <code>"auto"</code> reacts to the configured callbacks, not just the optimizer.</p>
 <h3 id="inference-with-the-data-pipeline">Inference with the data pipeline<a class="headerlink" href="#inference-with-the-data-pipeline" title="Permanent link">&para;</a></h3>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="n">predictions</span> <span class="o">=</span> <span class="n">trainer</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="n">module</span><span class="p">,</span> <span class="n">datamodule</span><span class="o">=</span><span class="n">datamodule</span><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="n">predictions</span> <span class="o">=</span> <span class="n">trainer</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="n">module</span><span class="p">,</span> <span class="n">datamodule</span><span class="o">=</span><span class="n">datamodule</span><span class="p">)</span>
 </span></code></pre></div>
 <p>Calls <code>module.predict_step</code> on every batch of <code>datamodule.predict_dataloader()</code>, which reads the validation split, and returns a list of postprocessed detection results. This is useful for offline evaluation or generating submission files. To predict on other data, pass a <code>DataLoader</code> as the <code>dataloaders</code> argument instead.</p>
 <div class="admonition note">
@@ -4214,41 +4403,41 @@
 <div class="admonition note">
 <p class="admonition-title"><code>devices</code> must be overridden for multi-GPU runs</p>
 <p><code>build_trainer</code> defaults to <code>devices=1</code>. To use all available GPUs, pass <code>devices="auto"</code> (or an explicit count) as a <code>**trainer_kwarg</code>:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="n">trainer</span> <span class="o">=</span> <span class="n">build_trainer</span><span class="p">(</span><span class="n">train_config</span><span class="p">,</span> <span class="n">model_config</span><span class="p">,</span> <span class="n">strategy</span><span class="o">=</span><span class="s2">"ddp"</span><span class="p">,</span> <span class="n">devices</span><span class="o">=</span><span class="s2">"auto"</span><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="n">trainer</span> <span class="o">=</span> <span class="n">build_trainer</span><span class="p">(</span><span class="n">train_config</span><span class="p">,</span> <span class="n">model_config</span><span class="p">,</span> <span class="n">strategy</span><span class="o">=</span><span class="s2">"ddp"</span><span class="p">,</span> <span class="n">devices</span><span class="o">=</span><span class="s2">"auto"</span><span class="p">)</span>
 </span></code></pre></div>
 <p>With <code>torchrun</code>, Lightning raises <code>ValueError</code> if <code>devices * num_nodes</code> differs from the world size. For the single-node launch below, set <code>devices=4</code> or use <code>devices="auto"</code> with four visible GPUs.</p>
 </div>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>torchrun<span class="w"> </span>--nproc_per_node<span class="o">=</span><span class="m">4</span><span class="w"> </span>train.py
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-17-1"><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>torchrun<span class="w"> </span>--nproc_per_node<span class="o">=</span><span class="m">4</span><span class="w"> </span>train.py
 </span></code></pre></div>
 <p>where <code>train.py</code> contains:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-17-1"><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.config</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
-</span><span id="__span-17-2"><a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a>    <span class="n">RFDETRMediumConfig</span><span class="p">,</span>
-</span><span id="__span-17-3"><a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a>    <span class="n">TrainConfig</span><span class="p">,</span>
-</span><span id="__span-17-4"><a id="__codelineno-17-4" name="__codelineno-17-4" href="#__codelineno-17-4"></a><span class="p">)</span>  <span class="c1"># config classes live in rfdetr.config, not the top-level rfdetr namespace</span>
-</span><span id="__span-17-5"><a id="__codelineno-17-5" name="__codelineno-17-5" href="#__codelineno-17-5"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.training</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRModelModule</span><span class="p">,</span> <span class="n">RFDETRDataModule</span><span class="p">,</span> <span class="n">build_trainer</span>
-</span><span id="__span-17-6"><a id="__codelineno-17-6" name="__codelineno-17-6" href="#__codelineno-17-6"></a>
-</span><span id="__span-17-7"><a id="__codelineno-17-7" name="__codelineno-17-7" href="#__codelineno-17-7"></a><span class="n">model_config</span> <span class="o">=</span> <span class="n">RFDETRMediumConfig</span><span class="p">(</span><span class="n">num_classes</span><span class="o">=</span><span class="mi">10</span><span class="p">)</span>
-</span><span id="__span-17-8"><a id="__codelineno-17-8" name="__codelineno-17-8" href="#__codelineno-17-8"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span>
-</span><span id="__span-17-9"><a id="__codelineno-17-9" name="__codelineno-17-9" href="#__codelineno-17-9"></a>    <span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"path/to/dataset"</span><span class="p">,</span>
-</span><span id="__span-17-10"><a id="__codelineno-17-10" name="__codelineno-17-10" href="#__codelineno-17-10"></a>    <span class="n">epochs</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span>
-</span><span id="__span-17-11"><a id="__codelineno-17-11" name="__codelineno-17-11" href="#__codelineno-17-11"></a>    <span class="n">batch_size</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span>  <span class="c1"># per-GPU batch size</span>
-</span><span id="__span-17-12"><a id="__codelineno-17-12" name="__codelineno-17-12" href="#__codelineno-17-12"></a>    <span class="n">grad_accum_steps</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>  <span class="c1"># reduce when using more GPUs</span>
-</span><span id="__span-17-13"><a id="__codelineno-17-13" name="__codelineno-17-13" href="#__codelineno-17-13"></a>    <span class="n">output_dir</span><span class="o">=</span><span class="s2">"output"</span><span class="p">,</span>
-</span><span id="__span-17-14"><a id="__codelineno-17-14" name="__codelineno-17-14" href="#__codelineno-17-14"></a>    <span class="n">sync_bn</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>  <span class="c1"># sync batch norms across GPUs</span>
-</span><span id="__span-17-15"><a id="__codelineno-17-15" name="__codelineno-17-15" href="#__codelineno-17-15"></a><span class="p">)</span>
-</span><span id="__span-17-16"><a id="__codelineno-17-16" name="__codelineno-17-16" href="#__codelineno-17-16"></a>
-</span><span id="__span-17-17"><a id="__codelineno-17-17" name="__codelineno-17-17" href="#__codelineno-17-17"></a><span class="n">module</span> <span class="o">=</span> <span class="n">RFDETRModelModule</span><span class="p">(</span><span class="n">model_config</span><span class="p">,</span> <span class="n">train_config</span><span class="p">)</span>
-</span><span id="__span-17-18"><a id="__codelineno-17-18" name="__codelineno-17-18" href="#__codelineno-17-18"></a><span class="n">datamodule</span> <span class="o">=</span> <span class="n">RFDETRDataModule</span><span class="p">(</span><span class="n">model_config</span><span class="p">,</span> <span class="n">train_config</span><span class="p">)</span>
-</span><span id="__span-17-19"><a id="__codelineno-17-19" name="__codelineno-17-19" href="#__codelineno-17-19"></a><span class="n">trainer</span> <span class="o">=</span> <span class="n">build_trainer</span><span class="p">(</span><span class="n">train_config</span><span class="p">,</span> <span class="n">model_config</span><span class="p">,</span> <span class="n">strategy</span><span class="o">=</span><span class="s2">"ddp"</span><span class="p">,</span> <span class="n">devices</span><span class="o">=</span><span class="s2">"auto"</span><span class="p">)</span>
-</span><span id="__span-17-20"><a id="__codelineno-17-20" name="__codelineno-17-20" href="#__codelineno-17-20"></a>
-</span><span id="__span-17-21"><a id="__codelineno-17-21" name="__codelineno-17-21" href="#__codelineno-17-21"></a><span class="n">trainer</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">module</span><span class="p">,</span> <span class="n">datamodule</span><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-18-1"><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.config</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+</span><span id="__span-18-2"><a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a>    <span class="n">RFDETRMediumConfig</span><span class="p">,</span>
+</span><span id="__span-18-3"><a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a>    <span class="n">TrainConfig</span><span class="p">,</span>
+</span><span id="__span-18-4"><a id="__codelineno-18-4" name="__codelineno-18-4" href="#__codelineno-18-4"></a><span class="p">)</span>  <span class="c1"># config classes live in rfdetr.config, not the top-level rfdetr namespace</span>
+</span><span id="__span-18-5"><a id="__codelineno-18-5" name="__codelineno-18-5" href="#__codelineno-18-5"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.training</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRModelModule</span><span class="p">,</span> <span class="n">RFDETRDataModule</span><span class="p">,</span> <span class="n">build_trainer</span>
+</span><span id="__span-18-6"><a id="__codelineno-18-6" name="__codelineno-18-6" href="#__codelineno-18-6"></a>
+</span><span id="__span-18-7"><a id="__codelineno-18-7" name="__codelineno-18-7" href="#__codelineno-18-7"></a><span class="n">model_config</span> <span class="o">=</span> <span class="n">RFDETRMediumConfig</span><span class="p">(</span><span class="n">num_classes</span><span class="o">=</span><span class="mi">10</span><span class="p">)</span>
+</span><span id="__span-18-8"><a id="__codelineno-18-8" name="__codelineno-18-8" href="#__codelineno-18-8"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span>
+</span><span id="__span-18-9"><a id="__codelineno-18-9" name="__codelineno-18-9" href="#__codelineno-18-9"></a>    <span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"path/to/dataset"</span><span class="p">,</span>
+</span><span id="__span-18-10"><a id="__codelineno-18-10" name="__codelineno-18-10" href="#__codelineno-18-10"></a>    <span class="n">epochs</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span>
+</span><span id="__span-18-11"><a id="__codelineno-18-11" name="__codelineno-18-11" href="#__codelineno-18-11"></a>    <span class="n">batch_size</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span>  <span class="c1"># per-GPU batch size</span>
+</span><span id="__span-18-12"><a id="__codelineno-18-12" name="__codelineno-18-12" href="#__codelineno-18-12"></a>    <span class="n">grad_accum_steps</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>  <span class="c1"># reduce when using more GPUs</span>
+</span><span id="__span-18-13"><a id="__codelineno-18-13" name="__codelineno-18-13" href="#__codelineno-18-13"></a>    <span class="n">output_dir</span><span class="o">=</span><span class="s2">"output"</span><span class="p">,</span>
+</span><span id="__span-18-14"><a id="__codelineno-18-14" name="__codelineno-18-14" href="#__codelineno-18-14"></a>    <span class="n">sync_bn</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>  <span class="c1"># sync batch norms across GPUs</span>
+</span><span id="__span-18-15"><a id="__codelineno-18-15" name="__codelineno-18-15" href="#__codelineno-18-15"></a><span class="p">)</span>
+</span><span id="__span-18-16"><a id="__codelineno-18-16" name="__codelineno-18-16" href="#__codelineno-18-16"></a>
+</span><span id="__span-18-17"><a id="__codelineno-18-17" name="__codelineno-18-17" href="#__codelineno-18-17"></a><span class="n">module</span> <span class="o">=</span> <span class="n">RFDETRModelModule</span><span class="p">(</span><span class="n">model_config</span><span class="p">,</span> <span class="n">train_config</span><span class="p">)</span>
+</span><span id="__span-18-18"><a id="__codelineno-18-18" name="__codelineno-18-18" href="#__codelineno-18-18"></a><span class="n">datamodule</span> <span class="o">=</span> <span class="n">RFDETRDataModule</span><span class="p">(</span><span class="n">model_config</span><span class="p">,</span> <span class="n">train_config</span><span class="p">)</span>
+</span><span id="__span-18-19"><a id="__codelineno-18-19" name="__codelineno-18-19" href="#__codelineno-18-19"></a><span class="n">trainer</span> <span class="o">=</span> <span class="n">build_trainer</span><span class="p">(</span><span class="n">train_config</span><span class="p">,</span> <span class="n">model_config</span><span class="p">,</span> <span class="n">strategy</span><span class="o">=</span><span class="s2">"ddp"</span><span class="p">,</span> <span class="n">devices</span><span class="o">=</span><span class="s2">"auto"</span><span class="p">)</span>
+</span><span id="__span-18-20"><a id="__codelineno-18-20" name="__codelineno-18-20" href="#__codelineno-18-20"></a>
+</span><span id="__span-18-21"><a id="__codelineno-18-21" name="__codelineno-18-21" href="#__codelineno-18-21"></a><span class="n">trainer</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">module</span><span class="p">,</span> <span class="n">datamodule</span><span class="p">)</span>
 </span></code></pre></div>
 <div class="admonition warning">
 <p class="admonition-title">EMA is not compatible with FSDP or DeepSpeed</p>
 <p><code>build_trainer</code> automatically disables <code>RFDETREMACallback</code> when <code>strategy</code> contains <code>"fsdp"</code> or <code>"deepspeed"</code>, and emits a <code>UserWarning</code>. Use <code>strategy="ddp"</code> or <code>strategy="auto"</code> to keep EMA active.</p>
 </div>
 <h3 id="effective-batch-size">Effective batch size<a class="headerlink" href="#effective-batch-size" title="Permanent link">&para;</a></h3>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-18-1"><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>effective_batch_size = batch_size × grad_accum_steps × num_gpus
+<div class="language-text highlight"><pre><span></span><code><span id="__span-19-1"><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>effective_batch_size = batch_size × grad_accum_steps × num_gpus
 </span></code></pre></div>
 <p>Maintain an effective batch size of 16 regardless of GPU count:</p>
 <table>
@@ -4290,17 +4479,17 @@
 <hr />
 <h2 id="custom-callbacks">Custom callbacks<a class="headerlink" href="#custom-callbacks" title="Permanent link">&para;</a></h2>
 <p><code>build_trainer</code> builds the default callback stack. To add your own callbacks alongside the built-in ones, pass them as <code>extra_callbacks</code>:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-19-1"><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pytorch_lightning.callbacks</span><span class="w"> </span><span class="kn">import</span> <span class="n">LearningRateMonitor</span><span class="p">,</span> <span class="n">ModelSummary</span>
-</span><span id="__span-19-2"><a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.training</span><span class="w"> </span><span class="kn">import</span> <span class="n">build_trainer</span>
-</span><span id="__span-19-3"><a id="__codelineno-19-3" name="__codelineno-19-3" href="#__codelineno-19-3"></a>
-</span><span id="__span-19-4"><a id="__codelineno-19-4" name="__codelineno-19-4" href="#__codelineno-19-4"></a><span class="n">trainer</span> <span class="o">=</span> <span class="n">build_trainer</span><span class="p">(</span>
-</span><span id="__span-19-5"><a id="__codelineno-19-5" name="__codelineno-19-5" href="#__codelineno-19-5"></a>    <span class="n">train_config</span><span class="p">,</span>
-</span><span id="__span-19-6"><a id="__codelineno-19-6" name="__codelineno-19-6" href="#__codelineno-19-6"></a>    <span class="n">model_config</span><span class="p">,</span>
-</span><span id="__span-19-7"><a id="__codelineno-19-7" name="__codelineno-19-7" href="#__codelineno-19-7"></a>    <span class="n">extra_callbacks</span><span class="o">=</span><span class="p">[</span>
-</span><span id="__span-19-8"><a id="__codelineno-19-8" name="__codelineno-19-8" href="#__codelineno-19-8"></a>        <span class="n">LearningRateMonitor</span><span class="p">(</span><span class="n">logging_interval</span><span class="o">=</span><span class="s2">"step"</span><span class="p">),</span>
-</span><span id="__span-19-9"><a id="__codelineno-19-9" name="__codelineno-19-9" href="#__codelineno-19-9"></a>        <span class="n">ModelSummary</span><span class="p">(</span><span class="n">max_depth</span><span class="o">=</span><span class="mi">3</span><span class="p">),</span>
-</span><span id="__span-19-10"><a id="__codelineno-19-10" name="__codelineno-19-10" href="#__codelineno-19-10"></a>    <span class="p">],</span>
-</span><span id="__span-19-11"><a id="__codelineno-19-11" name="__codelineno-19-11" href="#__codelineno-19-11"></a><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-20-1"><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pytorch_lightning.callbacks</span><span class="w"> </span><span class="kn">import</span> <span class="n">LearningRateMonitor</span><span class="p">,</span> <span class="n">ModelSummary</span>
+</span><span id="__span-20-2"><a id="__codelineno-20-2" name="__codelineno-20-2" href="#__codelineno-20-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.training</span><span class="w"> </span><span class="kn">import</span> <span class="n">build_trainer</span>
+</span><span id="__span-20-3"><a id="__codelineno-20-3" name="__codelineno-20-3" href="#__codelineno-20-3"></a>
+</span><span id="__span-20-4"><a id="__codelineno-20-4" name="__codelineno-20-4" href="#__codelineno-20-4"></a><span class="n">trainer</span> <span class="o">=</span> <span class="n">build_trainer</span><span class="p">(</span>
+</span><span id="__span-20-5"><a id="__codelineno-20-5" name="__codelineno-20-5" href="#__codelineno-20-5"></a>    <span class="n">train_config</span><span class="p">,</span>
+</span><span id="__span-20-6"><a id="__codelineno-20-6" name="__codelineno-20-6" href="#__codelineno-20-6"></a>    <span class="n">model_config</span><span class="p">,</span>
+</span><span id="__span-20-7"><a id="__codelineno-20-7" name="__codelineno-20-7" href="#__codelineno-20-7"></a>    <span class="n">extra_callbacks</span><span class="o">=</span><span class="p">[</span>
+</span><span id="__span-20-8"><a id="__codelineno-20-8" name="__codelineno-20-8" href="#__codelineno-20-8"></a>        <span class="n">LearningRateMonitor</span><span class="p">(</span><span class="n">logging_interval</span><span class="o">=</span><span class="s2">"step"</span><span class="p">),</span>
+</span><span id="__span-20-9"><a id="__codelineno-20-9" name="__codelineno-20-9" href="#__codelineno-20-9"></a>        <span class="n">ModelSummary</span><span class="p">(</span><span class="n">max_depth</span><span class="o">=</span><span class="mi">3</span><span class="p">),</span>
+</span><span id="__span-20-10"><a id="__codelineno-20-10" name="__codelineno-20-10" href="#__codelineno-20-10"></a>    <span class="p">],</span>
+</span><span id="__span-20-11"><a id="__codelineno-20-11" name="__codelineno-20-11" href="#__codelineno-20-11"></a><span class="p">)</span>
 </span></code></pre></div>
 <p>They reach the <code>Trainer</code> together with the built-in callbacks, so Lightning checks them all at once: a second progress bar raises, and <code>ModelSummary</code> takes the place of the default summary.</p>
 <div class="admonition warning">
@@ -4320,11 +4509,11 @@
 <tr>
 <td><code>RFDETREMACallback</code></td>
 <td>Maintains an EMA copy of model weights</td>
-<td><code>train_config.use_ema=True</code> and strategy is not sharded</td>
+<td><code>use_ema=True</code>, no sharding or multi-device XLA</td>
 </tr>
 <tr>
 <td><code>DropPathCallback</code></td>
-<td>Anneals drop-path rate over training</td>
+<td>Applies the configured drop-path rate</td>
 <td><code>train_config.drop_path &gt; 0</code></td>
 </tr>
 <tr>
@@ -4334,7 +4523,7 @@
 </tr>
 <tr>
 <td><code>BestModelCallback</code></td>
-<td>Saves <code>checkpoint_best_ema.pth</code>, <code>checkpoint_best_total.pth</code>; <code>checkpoint_best_regular.pth</code> only with <code>eval_base_model=True</code> or EMA off</td>
+<td>Saves <code>checkpoint_best_total.pth</code> when a best checkpoint exists; <code>checkpoint_best_ema.pth</code> with EMA on; <code>checkpoint_best_regular.pth</code> once an eligible validation epoch scores the base model (<code>eval_base_model=True</code> or EMA off)</td>
 <td>Always</td>
 </tr>
 <tr>
@@ -4348,12 +4537,12 @@
 <hr />
 <h2 id="custom-loggers">Custom loggers<a class="headerlink" href="#custom-loggers" title="Permanent link">&para;</a></h2>
 <p><code>build_trainer</code> adds loggers based on <code>TrainConfig</code> flags. To attach a logger not supported by <code>TrainConfig</code> (for example a custom Neptune or Comet logger), build it yourself and pass it alongside the defaults:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-20-1"><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pytorch_lightning.loggers</span><span class="w"> </span><span class="kn">import</span> <span class="n">NeptuneLogger</span>  <span class="c1"># hypothetical</span>
-</span><span id="__span-20-2"><a id="__codelineno-20-2" name="__codelineno-20-2" href="#__codelineno-20-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.training</span><span class="w"> </span><span class="kn">import</span> <span class="n">build_trainer</span>
-</span><span id="__span-20-3"><a id="__codelineno-20-3" name="__codelineno-20-3" href="#__codelineno-20-3"></a>
-</span><span id="__span-20-4"><a id="__codelineno-20-4" name="__codelineno-20-4" href="#__codelineno-20-4"></a><span class="n">trainer</span> <span class="o">=</span> <span class="n">build_trainer</span><span class="p">(</span><span class="n">train_config</span><span class="p">,</span> <span class="n">model_config</span><span class="p">)</span>
-</span><span id="__span-20-5"><a id="__codelineno-20-5" name="__codelineno-20-5" href="#__codelineno-20-5"></a><span class="n">trainer</span><span class="o">.</span><span class="n">loggers</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">NeptuneLogger</span><span class="p">(</span><span class="n">project</span><span class="o">=</span><span class="s2">"my-workspace/rf-detr"</span><span class="p">))</span>
-</span><span id="__span-20-6"><a id="__codelineno-20-6" name="__codelineno-20-6" href="#__codelineno-20-6"></a><span class="n">trainer</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">module</span><span class="p">,</span> <span class="n">datamodule</span><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-21-1"><a id="__codelineno-21-1" name="__codelineno-21-1" href="#__codelineno-21-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pytorch_lightning.loggers</span><span class="w"> </span><span class="kn">import</span> <span class="n">NeptuneLogger</span>  <span class="c1"># hypothetical</span>
+</span><span id="__span-21-2"><a id="__codelineno-21-2" name="__codelineno-21-2" href="#__codelineno-21-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.training</span><span class="w"> </span><span class="kn">import</span> <span class="n">build_trainer</span>
+</span><span id="__span-21-3"><a id="__codelineno-21-3" name="__codelineno-21-3" href="#__codelineno-21-3"></a>
+</span><span id="__span-21-4"><a id="__codelineno-21-4" name="__codelineno-21-4" href="#__codelineno-21-4"></a><span class="n">trainer</span> <span class="o">=</span> <span class="n">build_trainer</span><span class="p">(</span><span class="n">train_config</span><span class="p">,</span> <span class="n">model_config</span><span class="p">)</span>
+</span><span id="__span-21-5"><a id="__codelineno-21-5" name="__codelineno-21-5" href="#__codelineno-21-5"></a><span class="n">trainer</span><span class="o">.</span><span class="n">loggers</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">NeptuneLogger</span><span class="p">(</span><span class="n">project</span><span class="o">=</span><span class="s2">"my-workspace/rf-detr"</span><span class="p">))</span>
+</span><span id="__span-21-6"><a id="__codelineno-21-6" name="__codelineno-21-6" href="#__codelineno-21-6"></a><span class="n">trainer</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">module</span><span class="p">,</span> <span class="n">datamodule</span><span class="p">)</span>
 </span></code></pre></div>
 <p>All logged keys (<code>train/loss</code>, <code>val/mAP_50_95</code>, <code>val/keypoint_map_50_95</code>, <code>val/F1</code>, <code>val/ema_mAP_50_95</code>, etc.) are written to every active logger in the list.</p>
 <hr />
@@ -4514,7 +4703,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 23, 2026 10:01:17 UTC">2026-12-23 10:01:17</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 26, 2026 16:30:30 UTC">2026-12-26 16:30:30</span>
   </span>
 
     

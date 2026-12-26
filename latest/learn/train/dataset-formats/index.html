@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../../../assets/roboflow-logo.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+      <meta name="generator" content="mkdocs-ProperDocs 1.6.7, mkdocs-material-9.8.3">
     
     
   
@@ -103,7 +103,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-22T18:04:18">
+  <meta property="article:modified_time" content="2026-12-26T16:30:30">
   
   <script type="application/ld+json">
   {
@@ -118,7 +118,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-22T18:04:18",
+    "dateModified": "2026-12-26T16:30:30",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -756,15 +756,67 @@
   
   
   
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_2_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_3" id="__nav_2_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migration
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Migration
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
     <li class="md-nav__item">
-      <a href="../../../getting-started/migration/" class="md-nav__link">
+      <a href="../../../getting-started/migration/from-yolov8/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Migration Guide
+    From YOLOv8
   
 
     
@@ -773,6 +825,126 @@
   
 
       </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting-started/migration/from-yolo11/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From YOLO11
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting-started/migration/from-yolo26/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From YOLO26
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting-started/migration/from-rt-detr/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From RT-DETR
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting-started/migration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading RF-DETR
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
     </li>
   
 
@@ -1041,6 +1213,17 @@
     <span class="md-ellipsis">
       
         Key Fields
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#class-count-with-dataset_filecoco-or-o365" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Class count with dataset_file="coco" or "o365"
       
     </span>
   </a>
@@ -3618,6 +3801,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#class-count-with-dataset_filecoco-or-o365" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Class count with dataset_file="coco" or "o365"
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -4106,8 +4300,15 @@
 </tbody>
 </table>
 <p>For loose-file COCO datasets, each record's <code>id</code> must be unique within its collection (<code>images</code>, <code>annotations</code>, or <code>categories</code>) in a split. Multiple annotations can reference the same image or category. Category remapping can also make two IDs, such as <code>1</code> and <code>"01"</code>, refer to the same label. If the loader reports a duplicate, correct the ID in the named collection and file, then update any references to the changed record.</p>
-<p>Crowd regions (<code>iscrowd: 1</code>) are not training targets. In validation and test mAP, a detection on a crowd region of its class is ignored, as in pycocotools; <code>val/F1</code> ignores it only when its IoU with the crowd is at least 0.5 — measured against the crowd box for detection models, and against the crowd mask for segmentation models.</p>
+<p>Crowd regions (<code>iscrowd: 1</code>) are not training targets. In validation and test metrics, crowd overlap is the share of a detection inside a same-class region, measured against the crowd box for detection models and the crowd mask for segmentation models. After matching regular ground truths, F1 ignores an unmatched detection when at least 0.5 of its area overlaps a crowd region. mAP applies the same crowd rule at each of its overlap thresholds from 0.5 to 0.95, as in pycocotools.</p>
 <p>This applies to loose-file COCO datasets loaded through the <code>RFDETRDataModule</code>; WebDataset shards do not score crowd regions (see <a href="#webdataset-shards-sequential-io">WebDataset Shards</a> below), and neither does a hand-built <code>Trainer.validate(model, dataloaders=...)</code> call with no datamodule attached — both fall back to scoring crowd detections as false positives.</p>
+<h4 id="class-count-with-dataset_filecoco-or-o365">Class count with <code>dataset_file="coco"</code> or <code>"o365"</code><a class="headerlink" href="#class-count-with-dataset_filecoco-or-o365" title="Permanent link">&para;</a></h4>
+<p>For detection and segmentation on the native COCO and Objects365 layouts, category IDs are the labels. When you do not set <code>num_classes</code>, training takes it from the highest category <code>id</code> in the train and validation annotations, not from the number of categories. <code>class_names</code> is indexed by category ID, with <code>""</code> for unused IDs.</p>
+<ul>
+<li>A dataset with IDs 1, 2 and 3 gets 3 classes.</li>
+<li>A dataset with IDs 1, 5 and 900 gets 900.</li>
+<li>Pass <code>num_classes</code> to keep another head size, for example <code>num_classes=90</code> for the head of a pretrained COCO checkpoint.</li>
+</ul>
 <h3 id="segmentation-annotations">Segmentation Annotations<a class="headerlink" href="#segmentation-annotations" title="Permanent link">&para;</a></h3>
 <p>For training segmentation models, your COCO annotations must include a <code>segmentation</code> key with polygon coordinates:</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="p">{</span>
@@ -4341,6 +4542,20 @@
 </span><span id="__span-12-8"><a id="__codelineno-12-8" name="__codelineno-12-8" href="#__codelineno-12-8"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">nose</span>
 </span><span id="__span-12-9"><a id="__codelineno-12-9" name="__codelineno-12-9" href="#__codelineno-12-9"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">left_eye</span>
 </span><span id="__span-12-10"><a id="__codelineno-12-10" name="__codelineno-12-10" href="#__codelineno-12-10"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">right_eye</span>
+</span><span id="__span-12-11"><a id="__codelineno-12-11" name="__codelineno-12-11" href="#__codelineno-12-11"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">left_ear</span>
+</span><span id="__span-12-12"><a id="__codelineno-12-12" name="__codelineno-12-12" href="#__codelineno-12-12"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">right_ear</span>
+</span><span id="__span-12-13"><a id="__codelineno-12-13" name="__codelineno-12-13" href="#__codelineno-12-13"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">left_shoulder</span>
+</span><span id="__span-12-14"><a id="__codelineno-12-14" name="__codelineno-12-14" href="#__codelineno-12-14"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">right_shoulder</span>
+</span><span id="__span-12-15"><a id="__codelineno-12-15" name="__codelineno-12-15" href="#__codelineno-12-15"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">left_elbow</span>
+</span><span id="__span-12-16"><a id="__codelineno-12-16" name="__codelineno-12-16" href="#__codelineno-12-16"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">right_elbow</span>
+</span><span id="__span-12-17"><a id="__codelineno-12-17" name="__codelineno-12-17" href="#__codelineno-12-17"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">left_wrist</span>
+</span><span id="__span-12-18"><a id="__codelineno-12-18" name="__codelineno-12-18" href="#__codelineno-12-18"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">right_wrist</span>
+</span><span id="__span-12-19"><a id="__codelineno-12-19" name="__codelineno-12-19" href="#__codelineno-12-19"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">left_hip</span>
+</span><span id="__span-12-20"><a id="__codelineno-12-20" name="__codelineno-12-20" href="#__codelineno-12-20"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">right_hip</span>
+</span><span id="__span-12-21"><a id="__codelineno-12-21" name="__codelineno-12-21" href="#__codelineno-12-21"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">left_knee</span>
+</span><span id="__span-12-22"><a id="__codelineno-12-22" name="__codelineno-12-22" href="#__codelineno-12-22"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">right_knee</span>
+</span><span id="__span-12-23"><a id="__codelineno-12-23" name="__codelineno-12-23" href="#__codelineno-12-23"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">left_ankle</span>
+</span><span id="__span-12-24"><a id="__codelineno-12-24" name="__codelineno-12-24" href="#__codelineno-12-24"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">right_ankle</span>
 </span></code></pre></div>
 <ul>
 <li><code>kpt_names</code> is optional. When omitted, RF-DETR creates placeholder names such as <code>keypoint_0</code>.</li>
@@ -4459,7 +4674,7 @@
 <p>Install the reader and the training dependencies with <code>pip install "rfdetr[train,data]"</code>; <code>rfdetr[data]</code> alone has no training loop.</p>
 <p><code>num_classes</code> auto-detects from <code>train-index.json</code> when not set on the model, the same as the other formats:</p>
 <ul>
-<li><code>raw</code>: that is the <strong>highest <code>id</code> in <code>categories</code>, plus one</strong> (COCO's own ids run 1-90 with gaps for its 80 categories, so <code>len(categories)</code> undercounts it — the same <code>max_obj_id + 1</code> convention <code>dataset_file="coco"</code> uses).</li>
+<li><code>raw</code>: that is the <strong>highest <code>id</code> in <code>categories</code>, plus one</strong> (COCO's own ids run 1-90 with gaps for its 80 categories, so <code>len(categories)</code> undercounts it). <code>dataset_file="coco"</code> on loose files uses the highest <code>id</code> itself, so it sets one class fewer.</li>
 <li><code>remap</code>: it is simply the number of categories left after grouping nodes are dropped.</li>
 </ul>
 <p>Class <em>names</em> are read from the same index, indexed by the same labels the loader emits, so checkpoints and <code>predict()</code> label output are unaffected. Pass <code>num_classes</code> explicitly to override auto-detection, e.g. to keep a pretrained head's width.</p>
@@ -4526,7 +4741,7 @@
 <li><code>freeze_encoder=True</code> or <code>backbone_lora=True</code>: RF-DETR freezes the patch embedding and warns that its filters will not be trained. The fourth-channel filters keep their RGB-derived or saved values.</li>
 <li>Without either option, layer-wise decay gives the patch embedding the lowest learning rate, about 2% of <code>lr_encoder</code> with the default <code>lr_vit_layer_decay=0.8</code> and <code>lr_component_decay=0.7</code>.</li>
 </ul>
-<p>Color augmentations that need RGB input, such as <code>HueSaturationValue</code>, <code>ColorJitter</code> and <code>ToGray</code>, do not accept four-channel images. Geometric augmentations work. Pixel augmentations that accept any channel count, such as <code>RandomBrightnessContrast</code>, change the fourth channel as well. An Albumentations transform that changes the channel count now raises an error instead of silently continuing. <code>predict()</code> reads image files and PIL images for the same three channel counts, and a four-channel model refuses an image without a fourth channel there too. Video, camera and screen sources supply RGB frames only, so pass four-channel frames as arrays or tensors.</p>
+<p>RGB-only augmentations such as <code>HueSaturationValue</code> and <code>ToGray</code> require three channels. Albumentations rejects four-channel <code>ColorJitter</code>. Kornia supports four-channel <code>ColorJitter</code> when saturation and hue are omitted or set to <code>0</code>. Its default contrast uses the mean of each image. Geometric augmentations work. Pixel augmentations that accept any channel count, such as <code>RandomBrightnessContrast</code>, change the fourth channel as well. An Albumentations transform that changes the channel count now raises an error instead of silently continuing. <code>predict()</code> reads image files and PIL images for the same three channel counts, and a four-channel model refuses an image without a fourth channel there too. Video, camera and screen sources supply RGB frames only, so pass four-channel frames as arrays or tensors.</p>
 <hr />
 <h2 id="converting-between-formats">Converting Between Formats<a class="headerlink" href="#converting-between-formats" title="Permanent link">&para;</a></h2>
 <h3 id="yolo-to-coco">YOLO to COCO<a class="headerlink" href="#yolo-to-coco" title="Permanent link">&para;</a></h3>
@@ -4651,7 +4866,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 18:04:18 UTC">2026-12-22 18:04:18</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 26, 2026 16:30:30 UTC">2026-12-26 16:30:30</span>
   </span>
 
     

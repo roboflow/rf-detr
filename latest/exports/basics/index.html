@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../../assets/roboflow-logo.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+      <meta name="generator" content="mkdocs-ProperDocs 1.6.7, mkdocs-material-9.8.3">
     
     
   
@@ -103,7 +103,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-22T18:04:18">
+  <meta property="article:modified_time" content="2026-12-26T16:30:30">
   
   <script type="application/ld+json">
   {
@@ -118,7 +118,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-22T18:04:18",
+    "dateModified": "2026-12-26T16:30:30",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -756,15 +756,67 @@
   
   
   
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_2_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_3" id="__nav_2_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migration
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Migration
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
     <li class="md-nav__item">
-      <a href="../../getting-started/migration/" class="md-nav__link">
+      <a href="../../getting-started/migration/from-yolov8/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Migration Guide
+    From YOLOv8
   
 
     
@@ -773,6 +825,126 @@
   
 
       </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/migration/from-yolo11/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From YOLO11
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/migration/from-yolo26/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From YOLO26
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/migration/from-rt-detr/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From RT-DETR
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/migration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading RF-DETR
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
     </li>
   
 
@@ -3509,6 +3681,11 @@
 <td><code>coreai_precision</code></td>
 </tr>
 <tr>
+<td><code>litert</code></td>
+<td><code>{variant}.tflite</code> (or <code>{variant}-backbone.tflite</code> if <code>backbone_only=True</code>); without a variant or <code>output_name</code>, <code>inference_model.tflite</code> (or <code>backbone_model.tflite</code> if <code>backbone_only=True</code>)</td>
+<td>none, as the file is always float32</td>
+</tr>
+<tr>
 <td><code>executorch</code></td>
 <td><code>{variant}_xnnpack.pte</code> / <code>{variant}_coreml.pte</code> / <code>{variant}_tensorrt.pte</code> / <code>{variant}_qnn_{soc}.pte</code> (or <code>{variant}_xnnpack-backbone.pte</code> if <code>backbone_only=True</code>); without a variant or <code>output_name</code>, <code>backbone_model_xnnpack.pte</code> if <code>backbone_only=True</code></td>
 <td><code>backend</code> (+ <code>soc</code> for <code>qnn</code>), plus <code>-backbone</code> when named</td>
@@ -3542,7 +3719,7 @@
 <li><code>onnx</code> int8 writes the FP32 <code>{output_name}.onnx</code> beside the quantized <code>{output_name}_int8.onnx</code>, so dropping the suffix would make the two collide.</li>
 </ul>
 <p>OpenVINO int8 writes a single IR, so a custom <code>output_name</code> is taken verbatim and the <code>_int8</code> suffix is dropped.</p>
-<p>With <code>backbone_only=True</code>, ONNX, CoreML, ExecuTorch, TensorRT, and OpenVINO retain a <code>-backbone</code> marker before the extension even when <code>output_name</code> is set, for example <code>my-model-backbone.onnx</code>. This distinguishes the backbone artifact from the full detector exported with the same name.</p>
+<p>With <code>backbone_only=True</code>, ONNX, CoreML, Core AI, ExecuTorch, TensorRT, OpenVINO, and LiteRT retain a <code>-backbone</code> marker before the extension even when <code>output_name</code> is set, for example <code>my-model-backbone.onnx</code>. This distinguishes the backbone artifact from the full detector exported with the same name.</p>
 <p>With <code>trt_metadata=True</code>, <code>format="tensorrt"</code> also writes a JSON description next to the engine, named after it: <code>{variant}_fp16.trt</code> gets <code>{variant}_fp16.json</code>. This optional engine description is separate from the <code>{variant}_fp16.trt.rfdetr.json</code> inference metadata sidecar used by <code>RFDETRInference</code>. See <a href="../tensorrt/#engine-description-file">Engine Description File</a>.</p>
 <h2 id="predict-with-rfdetrinference">Predict with RFDETRInference<a class="headerlink" href="#predict-with-rfdetrinference" title="Permanent link">&para;</a></h2>
 <p>For a native model, use its <code>inference()</code> factory to get an independent predictor snapshot. <code>RFDETRInference</code> also loads checkpoints and supported full exports, and can explicitly borrow a live model. All paths use the same image inputs and Supervision results as <code>RFDETR.predict()</code>.</p>
@@ -3558,7 +3735,7 @@
 </span><span id="__span-10-4"><a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="n">model</span> <span class="o">=</span> <span class="n">RFDETRInference</span><span class="p">(</span><span class="n">native_model</span><span class="p">)</span>
 </span></code></pre></div>
 <p>This wraps the live model without copying its weights. Each prediction reads the model's current state, including changes from training or legacy inference optimization. Do not pass <code>device</code> with a live model. Configure the native model's device when you create it. When you pass a path, the <code>RFDETRInference</code> instance loads and owns the native model or exported runtime. For an independent native snapshot, call <code>native_model.inference()</code> and use the returned predictor; it keeps its own copy of the current base weights and prediction settings.</p>
-<p>The public constructor supports ONNX, TensorRT (<code>.trt</code> and <code>.engine</code>), TFLite, LiteRT, ExecuTorch, OpenVINO, native CoreML, Core AI, and native <code>.pth</code>/<code>.pt</code>/<code>.ckpt</code> checkpoints. Install the runtime package for the format on the target system. For ONNX, install <code>rfdetr[onnx]</code>: the loader reads the metadata embedded in the model with the <code>onnx</code> package and runs it with ONNX Runtime, and the extra installs both. LiteRT currently cannot export a full keypoint model. Backbone-only exports contain features rather than predictions and are not supported by this prediction API.</p>
+<p>The public constructor supports ONNX, TensorRT (<code>.trt</code> and <code>.engine</code>), TFLite, LiteRT, ExecuTorch, OpenVINO, native CoreML, Core AI, and native <code>.pth</code>/<code>.pt</code>/<code>.ckpt</code> checkpoints. Install the runtime package for the format on the target system. For ONNX, install <code>rfdetr[onnx]</code>: the loader reads the metadata embedded in the model with the <code>onnx</code> package and runs it with ONNX Runtime, and the extra installs both. LiteRT exports a full keypoint model only with <code>litert-torch</code> 0.12.0 or newer. Backbone-only exports contain features rather than predictions and are not supported by this prediction API.</p>
 <p>Pass an image-only list to <code>predict()</code> to return one result per image. With <code>stream=False</code>, the list runs as one batch. A fixed-shape export must accept that batch size and input shape. If it does not, <code>predict()</code> raises before runtime execution. It does not split or pad the list.</p>
 <p><code>RFDETRInference.predict()</code> also accepts video paths, HTTP video URLs, webcams, RTSP, YouTube, directories, globs, and manifests. <code>RFDETR.predict()</code> takes images only; wrap a loaded model with <code>RFDETRInference(model)</code> for these sources. Install <code>rfdetr[stream]</code> for the optional source dependencies.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRInference</span>
@@ -3630,7 +3807,7 @@
 <li>Other formats use an adjacent <code>&lt;artifact-name&gt;.rfdetr.json</code> file. For example, <code>model.trt</code> uses <code>model.trt.rfdetr.json</code>. Keep this file with the artifact. The file records a SHA-256 hash of the artifact so the loader can refuse a sidecar left over from another export; the hash is a staleness check, not proof that the artifact is authentic.</li>
 </ul>
 <p>If metadata validation or publication fails, the exporter warns and can still return the artifact. Pass the missing metadata through <code>metadata=</code> when loading it.</p>
-<p>For an older export, load its source checkpoint and call <code>model.write_export_metadata(path, format=...)</code> with the original export settings; without the source checkpoint, pass a JSON path or mapping through <code>metadata=</code>. The metadata must supply missing task, class, output, and preprocessing semantics. The loader rejects missing or conflicting values. User-defined <code>notes</code> are separate from inference metadata.</p>
+<p>For an older export, load its source checkpoint and call <code>model.write_export_metadata(path, format=...)</code> with the original export settings; without the source checkpoint, pass a JSON path or mapping through <code>metadata=</code>. <code>write_export_metadata()</code> raises <code>ValueError</code> for a keyword that <code>export()</code> does not take. The metadata must supply missing task, class, output, and preprocessing semantics. The loader rejects missing or conflicting values. User-defined <code>notes</code> are separate from inference metadata.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRSmall</span>
 </span><span id="__span-13-2"><a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>
 </span><span id="__span-13-3"><a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="n">model</span> <span class="o">=</span> <span class="n">RFDETRSmall</span><span class="p">(</span><span class="n">pretrain_weights</span><span class="o">=</span><span class="s2">"checkpoint.pth"</span><span class="p">)</span>  <span class="c1"># The source checkpoint of this export.</span>
@@ -3854,7 +4031,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 22, 2026 18:04:18 UTC">2026-12-22 18:04:18</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 26, 2026 16:30:30 UTC">2026-12-26 16:30:30</span>
   </span>
 
     

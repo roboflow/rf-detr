@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../../../assets/roboflow-logo.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+      <meta name="generator" content="mkdocs-ProperDocs 1.6.7, mkdocs-material-9.8.3">
     
     
   
@@ -103,7 +103,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-23T10:01:17">
+  <meta property="article:modified_time" content="2026-12-24T20:38:21">
   
   <script type="application/ld+json">
   {
@@ -118,7 +118,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-23T10:01:17",
+    "dateModified": "2026-12-24T20:38:21",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -756,15 +756,67 @@
   
   
   
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_2_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_3" id="__nav_2_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Migration
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Migration
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
     <li class="md-nav__item">
-      <a href="../../../getting-started/migration/" class="md-nav__link">
+      <a href="../../../getting-started/migration/from-yolov8/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Migration Guide
+    From YOLOv8
   
 
     
@@ -773,6 +825,126 @@
   
 
       </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting-started/migration/from-yolo11/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From YOLO11
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting-started/migration/from-yolo26/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From YOLO26
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting-started/migration/from-rt-detr/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From RT-DETR
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../getting-started/migration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Upgrading RF-DETR
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
     </li>
   
 
@@ -3939,6 +4111,7 @@
 </span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="p">)</span>
 </span></code></pre></div>
 <p><code>batch_size="auto"</code> requires a CUDA-capable GPU because it probes CUDA memory. For CPU or MPS training, provide a concrete integer batch size and use <code>grad_accum_steps</code> if memory limits the physical batch.</p>
+<p>With <code>square_resize_div_64=False</code>, the probe accounts for batches that mix portrait and landscape images. Each image's long side can reach 1333 pixels, so the batch can reach that size on both axes before padding. The probe rounds each axis up to a multiple of <code>patch_size * num_windows</code> (1344 × 1344 pixels for RF-DETR Small). If <code>multi_scale="per-batch"</code> can resize the padded batch to a larger pixel count, the probe uses that larger scale.</p>
 <p>How the probe behaves with several GPUs depends on <code>strategy</code>:</p>
 <ul>
 <li><code>strategy="auto"</code>, <code>strategy="ddp"</code>, <code>ddp_find_unused_parameters_true</code> or <code>ddp_find_unused_parameters_false</code>: each process probes its GPU after Lightning initializes the workers. All ranks use the smallest safe batch and the same accumulation count.</li>
@@ -4119,7 +4292,7 @@
 <td><code>optimizer_kwargs</code></td>
 <td><code>dict</code></td>
 <td><code>{}</code></td>
-<td>Keyword arguments for the optimizer constructor. Managed short names reserve <code>params</code>/<code>lr</code>/<code>weight_decay</code>/<code>fused</code>; explicit import paths take them here; ignored (with a warning) for callables.</td>
+<td>Keyword arguments for the optimizer constructor. Managed short names reserve <code>params</code>/<code>lr</code>/<code>weight_decay</code>/<code>fused</code>. Explicit import paths take <code>lr</code>/<code>weight_decay</code> here, but never <code>params</code>, which RF-DETR always passes. Ignored (with a warning) for callables.</td>
 </tr>
 </tbody>
 </table>
@@ -4175,7 +4348,7 @@
 </span></code></pre></div>
 <ul>
 <li>The pair is <code>(height, width)</code>, the order of an image tensor's last two dimensions. <code>(384, 672)</code> and <code>(672, 384)</code> are different models.</li>
-<li>Pretrained weights load into a non-square model: the backbone's positional embeddings are interpolated from the checkpoint's grid to the model's <code>(height / patch_size, width / patch_size)</code> grid, as they are for a custom square resolution. This holds for square checkpoints, such as the published weights, and for checkpoints that record their grid in <code>model_config.positional_encoding_size</code>, as RF-DETR training checkpoints do. A non-square checkpoint that records no grid cannot be told from a square or transposed one with the same number of tokens: a square token count is read as a square grid, another count is loaded unchanged when it equals the model's token count, and otherwise its interpolation is skipped. A skipped interpolation and a source grid inferred for a non-square model each log a warning. A square token count read for a square model does not.</li>
+<li>Pretrained weights load into a non-square model: the backbone's positional embeddings are interpolated from the checkpoint's grid to the model's <code>model_config.positional_encoding_size</code> grid, normally <code>(height / patch_size, width / patch_size)</code>, as they are for a custom square resolution. This holds for square checkpoints, such as the published weights, and for checkpoints that record their grid in <code>model_config.positional_encoding_size</code>, as RF-DETR training checkpoints do. A non-square checkpoint that records no grid cannot be told from a square or transposed one with the same number of tokens: a square token count is read as a square grid, another count is loaded unchanged when it equals the model's token count. Otherwise its interpolation is skipped with a warning, and loading the weights then raises <code>RuntimeError</code> because the embedding shapes differ. A source grid inferred for a non-square model also emits a <code>UserWarning</code>. A square token count read for a square model does not.</li>
 <li><code>predict()</code>, <code>inference()</code>, <code>export()</code> and <code>evaluate()</code> default to the model's <code>(height, width)</code>. <code>train(resolution=(height, width))</code> and <code>evaluate(resolution=(height, width))</code> accept a pair as well.</li>
 <li>How images are resized depends on <code>square_resize_div_64</code>:<ul>
 <li><code>square_resize_div_64=True</code> (default): validation images, and training images with <code>multi_scale=False</code>, are resized to exactly <code>(height, width)</code> without keeping their aspect ratio, as they are resized to a square for an integer resolution. Under the default <code>multi_scale="per-batch"</code>, training images are resized to the largest multi-scale <code>(height, width)</code> and each batch then to one of the scales below. Pick a pair close to the aspect ratio of your images. The scale-jitter crop is taken at the pair's aspect ratio, so it adds no stretch of its own.</li>
@@ -4279,6 +4452,13 @@
 </tr>
 </tbody>
 </table>
+<p>The table describes CUDA GPUs. Other hardware falls back:</p>
+<ul>
+<li><code>accelerator="cpu"</code>, or a machine with no CUDA, MPS or TPU, trains in FP32 with <code>"auto"</code>, <code>"bf16"</code> or <code>"fp16"</code>.</li>
+<li>On MPS, <code>"auto"</code>, <code>"bf16"</code> and <code>"fp16"</code> all train in FP16; an explicit <code>"bf16"</code> also warns.</li>
+<li>On a CUDA GPU with no BF16 support at all, an explicit <code>"bf16"</code> falls back to FP16 with a warning.</li>
+<li><code>"fp8"</code> raises an error on hardware that cannot run it.</li>
+</ul>
 <p>On a T4, RF-DETR Nano trained about 2x slower in emulated BF16 than in FP16.</p>
 <p><code>build_trainer()</code> still sets FP32 matrix multiplication precision to <code>"high"</code>, even with <code>amp_dtype=None</code>, which allows TF32 on supported NVIDIA GPUs. If you need full FP32 matrix multiplication, call <code>torch.set_float32_matmul_precision("highest")</code> after <code>build_trainer()</code> and before <code>trainer.fit()</code>.</p>
 <p><code>amp_dtype="fp8"</code> requires:</p>
@@ -4734,14 +4914,14 @@
 </tbody>
 </table>
 <div class="admonition warning">
-<p class="admonition-title"><code>keypoint_flip_pairs</code>: <code>None</code> vs <code>[]</code> vs a populated list</p>
-<p>This value is tri-state, and the state — not just the value — controls whether horizontal-flip augmentations run at all, on both the default torchvision-native pipeline (<code>aug_config=None</code>) and a custom Albumentations <code>aug_config</code>:</p>
+<p class="admonition-title"><code>keypoint_flip_pairs</code>: <code>[]</code> vs a populated list</p>
+<p><code>keypoint_flip_pairs</code> is a list of integers; passing <code>None</code> raises a validation error. The value controls whether horizontal-flip augmentations run on a keypoint model, with torchvision, Albumentations or Kornia:</p>
 <ul>
-<li><code>None</code> marks a detection-only pipeline. Horizontal-flip augmentations (torchvision's default flip, or <code>HorizontalFlip</code>/<code>Flip</code>/<code>D4</code> in your <code>aug_config</code>) are always kept, since there are no keypoint annotations that a flip could invalidate.</li>
-<li><code>[]</code> on a keypoint pipeline means no flip pairs are defined. RF-DETR then drops horizontal-flip augmentations rather than flip an image without knowing which keypoints to swap — this is intentional annotation-safety behavior, not a bug, but easy to trip over if you set <code>keypoint_flip_pairs=[]</code> yourself without expecting the augmentation to disappear.</li>
-<li>A populated list on a keypoint pipeline supplies the actual left/right index pairs, so horizontal-flip augmentations run and swap the paired keypoints.</li>
+<li><code>[]</code> (the default) does not turn flips off. <code>train()</code> replaces an empty list with the pairs it infers from the dataset's keypoint metadata (COCO keypoint names or YOLO <code>flip_idx</code>), even when you pass <code>[]</code> yourself. If no pairs can be inferred, or you build the run with <code>build_trainer</code>, which infers none, the list stays empty and RF-DETR drops horizontal flips rather than flip an image without knowing which keypoints to swap.</li>
+<li>A populated list supplies the left/right index pairs, so horizontal flips run and swap the paired keypoints.</li>
 </ul>
-<p>The current pydantic default for <code>keypoint_flip_pairs</code> is <code>[]</code>, matching the field definition in <code>src/rfdetr/config.py</code>. See <code>_build_torchvision_pipeline</code> in <code>src/rfdetr/datasets/_coco_transforms.py</code> for the default-backend gating check, and <code>AlbumentationsWrapper.from_config</code> in <code>src/rfdetr/datasets/transforms.py</code> for the Albumentations-backend equivalent — both use the same <code>keypoint_flip_pairs is not None and not keypoint_flip_pairs</code> check.</p>
+<p>To train without horizontal flips on a dataset that has flip pairs, pass an <code>aug_config</code> without <code>HorizontalFlip</code>, <code>TimeReverse</code>, <code>Flip</code>, <code>D4</code> or <code>SquareSymmetry</code>, including inside containers, for example <code>aug_config={}</code>, which disables the augmentation stack. Leaving <code>aug_config=None</code> does not select torchvision: when Albumentations is installed, the default backend loads <code>AUG_CONFIG</code>, which includes a horizontal flip.</p>
+<p>Detection models have no keypoints to mislabel, so their flips are always kept.</p>
 </div>
 <p>Keypoint training also accepts <code>augmentation_backend="kornia"</code> on CUDA when Kornia is installed. Other values relate to it as follows:</p>
 <ul>
@@ -4790,7 +4970,7 @@
 <td><code>lr_scheduler_monitor</code></td>
 <td><code>str</code></td>
 <td><code>"val/loss"</code></td>
-<td>Metric fed to <code>ReduceLROnPlateau</code> (stepped once per epoch).</td>
+<td>Metric fed to <code>ReduceLROnPlateau</code> (stepped once per epoch, so log it every epoch; keypoint models step only after validated epochs).</td>
 </tr>
 <tr>
 <td><code>optimizer</code></td>
@@ -4867,6 +5047,7 @@
 </tr>
 </tbody>
 </table>
+<p>With <code>seed=None</code>, a <code>dataset_file="webdataset"</code> run still uses the fixed base seed 42 for its shard order.</p>
 <h3 id="dataloader-tuning">DataLoader Tuning<a class="headerlink" href="#dataloader-tuning" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
@@ -4947,6 +5128,7 @@
 <li>If the 10 following samples are unreadable too, the process pauses once more for 1 s and tries the requested image once more and then those samples again, because a storage stall longer than the retries fails every candidate alike. A file already known unreadable is not read again.</li>
 </ol>
 <p>The worst case is 24 reads and 2.5 s of pauses, and only then is a <code>RuntimeError</code> raised, since the dataset or its filesystem is broken.</p>
+<p>A YOLO image whose header is unreadable while the dataset is built is marked and substituted later without being read again. The build itself raises <code>RuntimeError</code> when more than 10 samples in a row have unreadable headers (a run at the end of the dataset continues into one at the start), or when no header is readable.</p>
 <p><img alt="Flow for one unreadable training image: three reads with pauses of 0.5 s and 1 s, then the next 10 samples, then a 1 s pause, the requested image once more and those samples again, and only then a RuntimeError. Any successful read ends the search." loading="lazy" src="../../../assets/unreadable-images.svg" /></p>
 <table>
 <thead>
@@ -5360,7 +5542,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 23, 2026 10:01:17 UTC">2026-12-23 10:01:17</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 24, 2026 20:38:21 UTC">2026-12-24 20:38:21</span>
   </span>
 
     
