@@ -5,7 +5,6 @@
 # ------------------------------------------------------------------------
 """Every DataLoader worker draws its own Albumentations parameters."""
 
-import multiprocessing
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
@@ -20,11 +19,18 @@ from rfdetr.training.module_data import _worker_init_fn
 from tests._markers import _requires_albumentations
 
 _WORKERS = 2
-_SAMPLES = 8
+_SAMPLES = 32
 _ROTATE = {"Rotate": {"limit": 45, "p": 1.0}}
-_NESTED_ROTATE = {"OneOf": {"transforms": [_ROTATE], "p": 1.0}}
-#: Workers copy the parent's state either way; ``fork`` starts much faster where it exists.
-_START_METHOD = "fork" if "fork" in multiprocessing.get_all_start_methods() else "spawn"
+# NumPy chooses the direction, and Python's RNG chooses the angle within that direction.
+_NESTED_ROTATE = {
+    "OneOf": {
+        "transforms": [
+            {"Rotate": {"limit": (-45, -20), "p": 1.0}},
+            {"Rotate": {"limit": (20, 45), "p": 1.0}},
+        ],
+        "p": 1.0,
+    }
+}
 
 
 def _augmented_box(wrapper: AlbumentationsWrapper) -> torch.Tensor:
@@ -46,7 +52,7 @@ class _DrawnBoxes(Dataset):
     Examples:
         >>> boxes = _DrawnBoxes([lambda image, target: (image, target)])
         >>> len(boxes), tuple(boxes[0].shape)
-        (8, (1, 4))
+        (32, (1, 4))
     """
 
     def __init__(self, wrappers: list[AlbumentationsWrapper]) -> None:
@@ -71,7 +77,7 @@ def _epochs(seed: int, count: int) -> list[torch.Tensor]:
 
     Examples:
         >>> _epochs(seed=0, count=1)[0].shape  # doctest: +SKIP
-        torch.Size([8, 3, 4])
+        torch.Size([32, 3, 4])
 
     The doctest is skipped because it starts worker processes.
     """
@@ -81,7 +87,6 @@ def _epochs(seed: int, count: int) -> list[torch.Tensor]:
         batch_size=None,
         num_workers=_WORKERS,
         worker_init_fn=_worker_init_fn,
-        multiprocessing_context=_START_METHOD,
         generator=torch.Generator().manual_seed(seed),
     )
     return [torch.stack(list(loader)) for _ in range(count)]
@@ -121,7 +126,7 @@ class TestAlbumentationsWorkerSeeding:
         assert not (first == second).all(dim=2).any()
 
     def test_same_loader_seed_repeats_draws(self, drawn_boxes: tuple[torch.Tensor, torch.Tensor, torch.Tensor]) -> None:
-        """A second loader with the same seed reproduces the augmentations exactly."""
+        """Equivalent loaders reproduce the NumPy choice of rotation direction and the Python draw of rotation angle."""
         first, _, repeated = drawn_boxes
         assert torch.equal(first, repeated)
 
