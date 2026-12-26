@@ -4,6 +4,12 @@ All notable changes to RF-DETR are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Box and mask matching now count an IoU equal to the threshold at float32 precision, with or without crowd annotations. At a threshold such as 0.7, adding an unrelated crowd could previously turn a false positive into a true positive.
+
 ## [1.14.1] — 2026-12-26
 
 ### Added

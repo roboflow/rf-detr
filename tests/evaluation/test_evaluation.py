@@ -228,6 +228,42 @@ class TestMatchSortedIouMatrix:
     call frames up.
     """
 
+    @pytest.mark.parametrize("with_crowd", [False, True])
+    def test_threshold_neighbors_and_contested_best_match(self, with_crowd: bool) -> None:
+        """Reject the float32 value below 0.7, then accept equality even on a second-choice GT."""
+        boundary = np.float32(0.7)
+        below = np.nextafter(boundary, np.float32(0))
+        above = np.nextafter(boundary, np.float32(1))
+        overlaps = np.array([[below, 0], [above, 0], [0.9, boundary]], dtype=np.float32)
+        crowd = np.array([False, False])
+        if with_crowd:
+            overlaps = np.column_stack((overlaps, np.zeros(3, dtype=np.float32)))
+            crowd = np.array([False, False, True])
+
+        matches, ignore, total_gt = _match_sorted_iou_matrix(overlaps, crowd, iou_threshold=0.7)
+
+        np.testing.assert_array_equal(matches, [0, 1, 1])
+        np.testing.assert_array_equal(ignore, [False, False, False])
+        assert total_gt == 2
+
+    @pytest.mark.parametrize(
+        ("overlap", "threshold", "accepted"),
+        [
+            pytest.param(0.7, 0.7, True, id="exact-in-float32"),
+            pytest.param(0.0, 1e-50, False, id="positive-threshold-must-not-become-zero"),
+            pytest.param(1.0, 1.00000001, False, id="threshold-above-one"),
+        ],
+    )
+    def test_regular_and_crowd_cutoffs_agree(self, overlap: float, threshold: float, accepted: bool) -> None:
+        """Use the same cutoff for matching a regular target and ignoring a crowd detection."""
+        overlaps = np.array([[overlap]], dtype=np.float32)
+
+        regular = _match_rows_without_crowd(overlaps, threshold)
+        crowd = _match_rows_with_crowd(overlaps, np.array([True]), threshold)
+
+        assert regular[0].tolist() == [int(accepted)]
+        assert crowd[1].tolist() == [accepted]
+
     def test_disjoint_and_matched_gts_split_into_tp_and_fp(self) -> None:
         """One detection with sufficient IoU is a TP; one with insufficient IoU is a FP.
 
@@ -660,6 +696,28 @@ class TestBuildMatchingData:
         result = build_matching_data([pred], [target])
         assert result[0]["matches"][0] == expected_match
         assert result[0]["total_gt"] == 1
+
+    @pytest.mark.parametrize("iou_type", ["bbox", "segm"])
+    @pytest.mark.parametrize("with_crowd", [False, True])
+    def test_exact_iou_threshold_is_inclusive_with_or_without_crowd(self, iou_type: str, with_crowd: bool) -> None:
+        """A 7 by 10 detection inside a 10 by 10 target matches at 0.7 regardless of a distant crowd."""
+        boxes = [[0.0, 0.0, 7.0, 10.0]]
+        targets = [[0.0, 0.0, 10.0, 10.0]]
+        if with_crowd:
+            targets.append([20.0, 0.0, 30.0, 10.0])
+        pred = self._make_pred(boxes, [0.9], [0], masks=_masks_from_boxes(boxes, height=10, width=30))
+        target = self._make_target(
+            targets,
+            [0] * len(targets),
+            iscrowd=[0, 1] if with_crowd else [0],
+            masks=_masks_from_boxes(targets, height=10, width=30),
+        )
+
+        result = build_matching_data([pred], [target], iou_threshold=0.7, iou_type=iou_type)[0]
+
+        np.testing.assert_array_equal(result["matches"], [1])
+        np.testing.assert_array_equal(result["ignore"], [False])
+        assert result["total_gt"] == 1
 
     def test_no_predictions_records_total_gt_only(self) -> None:
         """With no preds for a class, total_gt is recorded but scores list is empty."""
