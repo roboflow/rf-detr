@@ -23,6 +23,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Native COCO and Objects365 training can resume RF-DETR 1.14.0 Lightning checkpoints whose classifier covers the dataset. With `resume="last"`, model sizing follows the selected Lightning checkpoint even when a newer EMA weights file is present. ([#1963](https://github.com/roboflow/rf-detr/pull/1963))
+- Albumentations transforms now use separate random streams in each data loader worker. A fixed seed reproduces the draws when the loader settings and sample order match. ([#1962](https://github.com/roboflow/rf-detr/pull/1962))
 - YOLO segmentation uses the COCO polygon rasterizer. The old inclusive fill could add an extra column and row for interior rectangles and enlarge boxes rebuilt from those masks. Polygons crossing an image edge retain their slanted edges instead of moving each out-of-frame vertex to the border. Both formats use the same sampling for identical pixel vertices passed to the rasterizer. ([#1922](https://github.com/roboflow/rf-detr/pull/1922))
 - `ddp_spawn` and `ddp_notebook` workers using the Gloo backend shut down the process group before exiting. ([#1952](https://github.com/roboflow/rf-detr/pull/1952))
 - A checkpoint written by `convert_legacy_checkpoint` can be resumed with `trainer.fit(ckpt_path=...)`. Training starts at epoch 0 with a fresh optimizer and scheduler, and saved EMA weights are kept. ([#1948](https://github.com/roboflow/rf-detr/pull/1948))
