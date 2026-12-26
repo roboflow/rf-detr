@@ -24,7 +24,7 @@ model.train(
 
 `batch_size="auto"` requires a CUDA-capable GPU because it probes CUDA memory. For CPU or MPS training, provide a concrete integer batch size and use `grad_accum_steps` if memory limits the physical batch.
 
-With `square_resize_div_64=False`, the probe accounts for batches that mix portrait and landscape images. Each image's long side can reach 1333 pixels, so the batch can reach that size on both axes before padding. The probe rounds each axis up to a multiple of `patch_size * num_windows` (1344 × 1344 pixels for RF-DETR Small). If `multi_scale="per-batch"` can resize the padded batch to a larger pixel count, the probe uses that larger scale.
+With `square_resize_div_64=False` and `multi_scale` set to `False` or `"per-sample"`, the probe accounts for batches that mix portrait and landscape images. Each image's long side can reach 1333 pixels, so the batch can reach that size on both axes before padding. The probe rounds each axis up to a multiple of `patch_size * num_windows` (1344 × 1344 pixels for RF-DETR Small). The default `multi_scale="per-batch"` resizes the padded batch to one of its scales before the forward pass, so the probe uses the largest scale.
 
 How the probe behaves with several GPUs depends on `strategy`:
 

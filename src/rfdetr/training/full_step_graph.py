@@ -34,8 +34,9 @@ class FullStepGraph:
     Lightning; the current LR for every group is supplied as graph data. Only the current capture is retained.
 
     Each replay reads the current learning rate. The runner copies AdamW's other group settings (weight decay, betas,
-    eps) at construction. Each recording uses the criterion's loss weights at recording time. Changing those weights
-    leaves an existing graph unchanged but affects the next recording, including after target capacity grows.
+    eps) at construction, and :meth:`optimizer_changed` reports a later change to them. Each recording uses the
+    criterion's loss weights at recording time. Changing those weights leaves an existing graph unchanged but affects
+    the next recording, including after target capacity grows.
     """
 
     @staticmethod
@@ -103,6 +104,7 @@ class FullStepGraph:
             if "step" in state:
                 state["step"] = state["step"].to(self.device)
         self._optimizer_layout = self._layout(optimizer)
+        self._optimizer_settings = self._settings(optimizer)
         if ema is not None:
             # AveragedModel defaults this counter to CPU, even when its parameters are already on CUDA.
             ema.n_averaged = ema.n_averaged.to(self.device)
@@ -175,9 +177,41 @@ class FullStepGraph:
             for group in optimizer.param_groups
         ]
 
+    @staticmethod
+    def _settings(optimizer: torch.optim.Optimizer) -> list[dict[str, Any]]:
+        """Copy the settings the optimizer reads from each group, except the learning rate that every replay reads live.
+
+        Tensors are read as numbers, so that one edited in place later differs from the copy. Keys that the optimizer
+        does not define, such as a scheduler's ``initial_lr``, are left out.
+
+        Examples:
+            >>> group = {"params": [nn.Parameter(torch.zeros(1))], "weight_decay": torch.tensor(0.5), "initial_lr": 1.0}
+            >>> settings = FullStepGraph._settings(torch.optim.AdamW([group]))[0]
+            >>> settings["betas"], settings["weight_decay"], "lr" in settings, "initial_lr" in settings
+            ([0.9, 0.999], 0.5, False, False)
+        """
+
+        def as_numbers(value: Any) -> Any:
+            """Replace tensors by their values, inside a pair such as the betas too."""
+            if isinstance(value, (list, tuple)):
+                return [as_numbers(item) for item in value]
+            return value.tolist() if isinstance(value, Tensor) else value
+
+        return [
+            {name: as_numbers(group[name]) for name in optimizer.defaults if name != "lr"}
+            for group in optimizer.param_groups
+        ]
+
     def optimizer_changed(self) -> bool:
-        """Report whether the optimizer's groups, trained parameters or storage differ from the last computed update."""
-        return self._layout(self.optimizer) != self._optimizer_layout
+        """Report whether a replay would miss a change to the optimizer.
+
+        That is a change to its groups, trained parameters or storage since the last computed update, or to a group
+        setting other than the learning rate since this runner was built.
+        """
+        return (
+            self._layout(self.optimizer) != self._optimizer_layout
+            or self._settings(self.optimizer) != self._optimizer_settings
+        )
 
     @torch.no_grad()
     def _update_ema(self) -> None:

@@ -599,6 +599,9 @@ class RFDETRModelModule(_OptimStateMixin):
         """
         strategy = self.trainer.strategy
         precision = self.trainer.precision_plugin
+        if not _is_native_hook(strategy, SingleDeviceStrategy, "training_step"):
+            # Lightning takes the loss from this hook, and a replay never applies what an override adds to it.
+            return "the strategy overrides training_step"
         for hook in ("optimizer_step", "backward"):
             if not _is_native_hook(strategy, SingleDeviceStrategy, hook):
                 return f"the strategy overrides {hook}"
@@ -726,8 +729,8 @@ class RFDETRModelModule(_OptimStateMixin):
 
         Training can change after the runner is built: an augmentation or loader can change the grid, a callback can
         raise gradient accumulation, register a hook, freeze a parameter, unfreeze parameters into a new optimizer
-        group, reload the optimizer's state or replace the optimizer or matcher, another callback can be added, and a
-        custom collator can pad targets with a ``valid`` mask.
+        group, change a group's weight decay, reload the optimizer's state or replace the optimizer or matcher, another
+        callback can be added, and a custom collator can pad targets with a ``valid`` mask.
 
         Args:
             batch: Tuple of (NestedTensor samples, list of target dicts) on the training device.
@@ -769,8 +772,8 @@ class RFDETRModelModule(_OptimStateMixin):
         reason = self._full_step_hook_reason(runner.optimizer) or self._full_step_unsupported_reason()
         if reason is None and runner.optimizer_changed():
             reason = (
-                "the optimizer's parameter groups changed, a parameter in them was frozen or unfrozen, "
-                "or its state was reloaded"
+                "the optimizer's parameter groups changed, a group setting other than the learning rate changed, "
+                "a parameter in a group was frozen or unfrozen, or the optimizer's state was reloaded"
             )
         return reason
 

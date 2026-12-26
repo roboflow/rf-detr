@@ -44,7 +44,7 @@ from numpy.typing import NDArray
 
 from rfdetr.export._naming import resolve_export_stem
 from rfdetr.export._onnx.exporter import OnnxConfig, OnnxExporter
-from rfdetr.export._runtime.calibration import has_image_name, is_image_file
+from rfdetr.export._runtime.calibration import has_image_name
 from rfdetr.export._runtime.calibration_checks import calibration_array_problem, check_calibration_data
 from rfdetr.export._runtime.metadata import _sidecar_path
 from rfdetr.export._tensorrt._fp16 import _IS_FP16_CASTER_AVAILABLE
@@ -625,9 +625,9 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
         """Refuse a ``timing_cache`` that is a file of ``calibration_data``, where the build would write its timings.
 
         For a directory these are its images, as the calibration reader tells them, past ``max_images`` too, and any
-        file it would take for one once the cache is written; the cache may be any other file in it. Only the paths are
-        compared, so nothing is created or opened: unlike :meth:`_prepare_timing_cache`, which makes the cache's
-        directory and lock file, this can run before the forward pass.
+        file or dangling link it would take for one once the cache is written; the cache may be any other file in it.
+        Only the paths are compared, so nothing is created or opened: unlike :meth:`_prepare_timing_cache`, which makes
+        the cache's directory and lock file, this can run before the forward pass.
 
         Raises:
             ValueError: If ``timing_cache`` names the ``calibration_data`` file, or an image of its directory, one that
@@ -640,7 +640,7 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
         files = [path]
         if path.is_dir():
             new_file = path / Path(cache).name
-            files = [file for file in path.iterdir() if is_image_file(file)]
+            files = [file for file in path.iterdir() if has_image_name(file) and not file.is_dir()]
             files += [new_file] if has_image_name(new_file) else []
         clash = next((file for file in files if _is_same_file(cache, os.fspath(file))), None)
         if clash is not None:

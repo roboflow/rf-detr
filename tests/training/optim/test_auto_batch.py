@@ -888,7 +888,7 @@ class TestResolveAutoBatchConfig:
     @pytest.mark.parametrize(
         ("resolution", "patch_size", "num_windows", "multi_scale", "expected"),
         [
-            pytest.param(512, 16, 2, "per-batch", (1344, 1344), id="small-mixed-orientations"),
+            pytest.param(512, 16, 2, "per-batch", 672, id="small-largest-scale"),
             pytest.param((1024, 2048), 16, 2, "off", (1344, 1344), id="fixed-short-side"),
             pytest.param((1080, 2160), 12, 3, "per-sample", (1368, 1368), id="nonstandard-block"),
             pytest.param((1024, 2048), 16, 2, "per-batch", (1184, 2368), id="larger-after-collation"),
@@ -901,9 +901,9 @@ class TestResolveAutoBatchConfig:
         patch_size: int,
         num_windows: int,
         multi_scale: str,
-        expected: tuple[int, int],
+        expected: int | tuple[int, int],
     ) -> None:
-        """Mixed orientations reach 1333 px on each axis before padding, and per-batch resize can grow further."""
+        """Mixed orientations pad to 1333 px on each axis, unless per-batch multi-scale resizes the batch to a scale."""
         model_config = _model_config(resolution=resolution, patch_size=patch_size, num_windows=num_windows)
         train_config = _train_config(square_resize_div_64=False, multi_scale=multi_scale, expanded_scales=True)
 

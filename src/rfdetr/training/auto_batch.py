@@ -730,12 +730,12 @@ def resolve_auto_batch_config(
     else:
         probe_resolution = model_config.resolution
 
-    if not getattr(train_config, "square_resize_div_64", True):
+    if not getattr(train_config, "square_resize_div_64", True) and multi_scale is not MultiScale.PER_BATCH:
         # At any short-side scale, portrait and landscape images can reach the long-side cap on opposite axes.
-        # Collate rounds each maximum up to a full block. Only per-batch interpolation can exceed that area.
+        # Collate rounds each maximum up to a full block. Per-batch multi-scale resizes that padded batch to one of
+        # the scales before the forward pass, so its largest scale stays the worst case.
         padded_side = _round_up_to_multiple(_COCO_MAX_SIZE, patch_size * num_windows)
-        if multi_scale is not MultiScale.PER_BATCH or math.prod(as_pair(probe_resolution)) <= padded_side**2:
-            probe_resolution = (padded_side, padded_side)
+        probe_resolution = (padded_side, padded_side)
 
     max_targets_per_image = getattr(train_config, "auto_batch_max_targets_per_image", 100)
     pad_targets_to = getattr(train_config, "pad_targets_to", None)

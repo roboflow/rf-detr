@@ -4,6 +4,19 @@ All notable changes to RF-DETR are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `batch_size="auto"` with `square_resize_div_64=False` and the default `multi_scale="per-batch"` probes the largest scale again, because every batch is resized to one of the scales before the forward pass. Since 1.14.1 it probed the padded shape of a batch mixing portrait and landscape images, which could pick a much smaller batch than the GPU can hold.
+- Resuming from `last_ema.pth`, or from a `checkpoint_best_ema.pth` written at the end of training because the EMA score never rose above zero, no longer skips one epoch. The final checkpoint that the fine-tuning cookbooks save records the last trained epoch too. Files written by earlier releases keep the higher epoch number.
+- Keypoint training with `dataset_file="coco"` and `num_classes` not set sizes the detection head from the categories of `annotations/person_keypoints_train2017.json`. The class count was not read before, so a dataset with three or more classes failed when the model was built, and a count taken from an earlier dataset in the Roboflow layout stayed in place. A resumed two-class run keeps the head of its checkpoint.
+- `full_step_cuda_graph=True` falls back to ordinary training when the strategy overrides `training_step`. The override was skipped on every replayed step.
+- `full_step_cuda_graph=True` falls back to ordinary training when an optimizer group setting other than the learning rate, such as `weight_decay` or `betas`, changes after training starts. The change was ignored before.
+- Static INT8 TensorRT export refuses a `timing_cache` that a dangling image link in the `calibration_data` directory points to. The build would write its timings there, and the next calibration would read them as an image.
+- A checkpoint whose `model_config` records `positional_encoding_size` with a boolean side no longer loads with that side read as 1. A valid size recorded in its `args` is used instead.
+- `build_matching_data` accepts `iscrowd` flags on the CPU when the boxes are on the GPU.
+
 ## [1.14.1] — 2026-12-26
 
 ### Added

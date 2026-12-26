@@ -829,6 +829,20 @@ class TestBuildMatchingData:
         assert result[0]["matches"].tolist() == [0]
         assert result[0]["total_gt"] == 1
 
+    @pytest.mark.gpu
+    @_requires_cuda
+    @pytest.mark.parametrize("iou_type", ["bbox", "segm"])
+    def test_cpu_crowd_flags_apply_to_cuda_boxes(self, iou_type: str) -> None:
+        """Crowd flags left on the CPU still ignore a detection inside the crowd when every other tensor is on CUDA."""
+        pred = self._make_pred([[10, 10, 20, 20]], [0.9], [0], _masks_from_boxes([[10, 10, 20, 20]], 66, 66))
+        target = self._make_target([[0, 0, 60, 60]], [0], masks=_masks_from_boxes([[0, 0, 60, 60]], 66, 66))
+        pred, target = ({name: value.cuda() for name, value in side.items()} for side in (pred, target))
+        target["iscrowd"] = torch.tensor([1])
+
+        result = build_matching_data([pred], [target], iou_type=iou_type)
+
+        assert result[0]["ignore"].tolist() == [True]
+
     def test_crowd_overlap_of_half_precision_boxes_does_not_overflow(self) -> None:
         """The area of a 500x500 box does not fit float16; the detection must still be ignored."""
         pred = self._make_pred([[0, 0, 500, 500]], [0.9], [0])

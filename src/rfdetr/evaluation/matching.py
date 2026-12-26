@@ -607,7 +607,8 @@ def build_matching_data(
             "iscrowd",
             torch.zeros(len(gt_labels), dtype=torch.long, device=gt_labels.device),
         )
-        gt_crowd = raw_crowd.bool()
+        # Selects between overlaps computed on the boxes' device, while a caller may keep the flags on the CPU.
+        gt_crowd = raw_crowd.bool().to(gt_boxes.device)
         # Checked on the shape, not on len(): a [M, 1] iscrowd has the right len() but its
         # tolist() rows are all truthy, which would silently drop every GT from total_gt.
         if gt_crowd.ndim != 1 or gt_crowd.shape[0] != gt_labels.numel():
