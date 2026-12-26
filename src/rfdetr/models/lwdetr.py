@@ -45,8 +45,9 @@ from rfdetr.models.criterion import (  # noqa: F401 — backward compat
     sigmoid_varifocal_loss,
 )
 from rfdetr.models.heads.segmentation import SegmentationHead
-from rfdetr.models.matcher import build_matcher
+from rfdetr.models.matcher import HungarianMatcher, build_matcher
 from rfdetr.models.math import MLP
+from rfdetr.models.multi_label import MultiLabelHungarianMatcher, MultiLabelSetCriterion
 from rfdetr.models.postprocess import PostProcess
 from rfdetr.models.transformer import Transformer, build_transformer
 from rfdetr.utilities.logger import get_logger
@@ -1006,7 +1007,11 @@ def build_model(args: "BuilderArgs") -> LWDETR | tuple[Any, None, None]:
 
 def build_criterion_and_postprocessors(args: "BuilderArgs") -> tuple[SetCriterion, PostProcess]:
     device = torch.device(args.device)
-    matcher = build_matcher(args)
+    # Detection-only training args may omit the multi-label flag.
+    multi_label = getattr(args, "multi_label", False)
+    if multi_label:
+        _check_multi_label_args(args)
+    matcher = build_matcher(args, MultiLabelHungarianMatcher if multi_label else HungarianMatcher)
     weight_dict = {"loss_ce": args.cls_loss_coef, "loss_bbox": args.bbox_loss_coef}
     weight_dict["loss_giou"] = args.giou_loss_coef
     if args.segmentation_head:
@@ -1051,7 +1056,8 @@ def build_criterion_and_postprocessors(args: "BuilderArgs") -> tuple[SetCriterio
             num_keypoints_per_class=getattr(args, "num_keypoints_per_class", []),
         )
     else:
-        criterion = SetCriterion(
+        criterion_class = MultiLabelSetCriterion if multi_label else SetCriterion
+        criterion = criterion_class(
             args.num_classes + 1,
             matcher=matcher,
             weight_dict=weight_dict,
@@ -1075,6 +1081,30 @@ def build_criterion_and_postprocessors(args: "BuilderArgs") -> tuple[SetCriterio
     )
 
     return criterion, postprocess
+
+
+def _check_multi_label_args(args: "BuilderArgs") -> None:
+    """Raise for the options multi-label training does not support.
+
+    Args:
+        args: Training argument namespace with ``multi_label`` set.
+
+    Raises:
+        ValueError: If the model has a segmentation or keypoint head, ``ia_bce_loss`` is off, or the training targets
+            are padded to a fixed count.
+    """
+    unsupported = [
+        option
+        for option, value in (
+            ("segmentation_head", args.segmentation_head),
+            ("use_grouppose_keypoints", getattr(args, "use_grouppose_keypoints", False)),
+            ("ia_bce_loss=False", not args.ia_bce_loss),
+            ("pad_targets_to", getattr(args, "pad_targets_to", None) is not None),
+        )
+        if value
+    ]
+    if unsupported:
+        raise ValueError(f"multi_label=True supports detection only, not {', '.join(unsupported)}.")
 
 
 def build_model_from_config(

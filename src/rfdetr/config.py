@@ -1173,6 +1173,15 @@ class TrainConfig(BaseConfig):
     # [0, 1): ``drop_path=1.0`` divides by a zero keep probability and turns every drop-path layer output into NaN.
     drop_path: float = Field(default=0.0, ge=0.0, lt=1.0)
     cls_loss_coef: float = 1.0
+    multi_label: bool = Field(
+        default=False,
+        description=(
+            "Train several labels on one box. Annotations of an image whose boxes are exactly equal become one object "
+            "with all their labels: it is matched to one detection, and each of its labels is a positive. Detection "
+            "only, with ia_bce_loss=True and pad_targets_to=None. Two objects of the same class with exactly the same "
+            "box become one. See rfdetr.models.multi_label."
+        ),
+    )
     # Detection-vs-keypoint distinction is derived by callers via `include_keypoints`, not
     # stored on this field. See rfdetr.datasets.transforms.AlbumentationsWrapper.from_config
     # for the None/[]/[...] tri-state contract applied at the augmentation-pipeline boundary.

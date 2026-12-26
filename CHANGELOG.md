@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Detection training accepts `multi_label=True` to train several labels on one box. Annotations of an image whose boxes are exactly equal become one object with all their labels, matched to one detection, with each label a positive of the classification loss. An object with one label trains exactly as before. See [Several labels per box](https://rfdetr.roboflow.com/latest/learn/train/training-parameters/#several-labels-per-box).
 - `format="litert"` exports keypoint models with `litert-torch` 0.12.0 or newer. Older releases still refuse them before converting. `litert-converter` 0.7, which 0.12 needs, has no Linux arm64 wheel.
 - Added migration guides for YOLOv8, YOLO11, YOLO26 and RT-DETR. Each guide compares licensing, charts COCO accuracy against latency and shows how to switch to RF-DETR in Python. ([#1919](https://github.com/roboflow/rf-detr/pull/1919))
 
