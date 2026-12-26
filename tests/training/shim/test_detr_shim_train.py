@@ -1416,8 +1416,11 @@ class TestResumedHeadSize:
     def test_non_zip_checkpoint_sizes_the_head_on_supported_torch(
         self, tmp_path: Path, mocker: MockerFixture, torch_25: bool
     ) -> None:
-        """The non-ZIP loader supplies the head width on patched Torch versions only."""
-        expected_num_classes = 90 if torch.__version__ >= "2.6.0" else 3
+        """The non-ZIP loader supplies the head width on Torch 2.6 to 2.15 only.
+
+        Torch 2.16 refuses a non-ZIP file under ``weights_only=True``, on Lightning's own resume load too.
+        """
+        expected_num_classes = 90 if "2.6.0" <= torch.__version__ < "2.16.0" else 3
         if torch_25:
             mocker.patch.object(torch, "__version__", "2.5.1")
             expected_num_classes = 3
