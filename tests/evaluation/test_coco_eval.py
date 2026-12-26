@@ -581,3 +581,35 @@ class TestZeroAnnotationId:
         CocoEvaluator(coco_gt, ["bbox"], log_summary=False)
 
         assert sorted(coco_gt.anns) == [0, 1]
+
+
+def test_coco_evaluator_copies_pycocotools_dataset_once(mocker) -> None:
+    """Converting a pycocotools COCO ground truth must not deepcopy its dataset twice."""
+    coco_gt = _make_bbox_gt([0, 1], pycoco.COCO)
+    deepcopy_spy = mocker.spy(coco_eval_module.copy, "deepcopy")
+
+    evaluator = CocoEvaluator(coco_gt, ["bbox"], log_summary=False)
+
+    assert sorted(coco_gt.anns) == [0, 1]
+    assert sorted(evaluator.coco_gt.anns) == [1, 2]
+    assert deepcopy_spy.call_count == 1
+
+
+def test_filter_coco_by_category_ids_skips_dropped_annotations_during_deepcopy(tmp_path: Path, mocker) -> None:
+    """Filtering by category must drop excluded annotations before deepcopying the dataset."""
+    annotation_path = tmp_path / "mixed_keypoints_val.json"
+    _write_mixed_keypoint_coco(annotation_path)
+    coco_gt = COCO(str(annotation_path))
+    deepcopy_spy = mocker.spy(coco_eval_module.copy, "deepcopy")
+
+    filtered = coco_eval_module._filter_coco_by_category_ids(coco_gt, [1])
+
+    assert deepcopy_spy.call_count == 1
+    copied_input = deepcopy_spy.call_args.args[0]
+    assert [cat["id"] for cat in copied_input["categories"]] == [1]
+    assert [ann["category_id"] for ann in copied_input["annotations"]] == [1]
+    assert [cat["id"] for cat in filtered.dataset["categories"]] == [1]
+    assert [ann["category_id"] for ann in filtered.dataset["annotations"]] == [1]
+    # Caller's ground truth stays isolated from mutations to the filtered copy.
+    filtered.dataset["annotations"][0]["area"] = -1.0
+    assert coco_gt.dataset["annotations"][0]["area"] != -1.0
