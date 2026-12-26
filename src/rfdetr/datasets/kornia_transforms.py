@@ -1292,6 +1292,11 @@ _REGISTRY: dict[str, Callable[[dict[str, Any]], Any]] = {
     "Perspective": _make_perspective,
 }
 
+# Documented Albumentations transforms that do not have a supported Kornia mapping.
+_ALBUMENTATIONS_ONLY_KEYS: frozenset[str] = frozenset(
+    {"RandomCrop", "CenterCrop", "RandomResizedCrop", "ElasticTransform", "GridDistortion", "HueSaturationValue"}
+)
+
 #: aug_config keys whose geometry never commutes with the anisotropic square resize, so they always run on the CPU
 #: before the resize (roboflow/rf-detr#1769): a rotation or perspective applied after the resize turns rigidly in the
 #: network input, a shape no camera produces.
@@ -1515,6 +1520,11 @@ def build_kornia_pipeline(
     for name, params in filtered_aug_config.items():
         factory = _REGISTRY.get(name)
         if factory is None:
+            if name in _ALBUMENTATIONS_ONLY_KEYS:
+                raise ValueError(
+                    f"Augmentation {name!r} is not supported by the Kornia backend. "
+                    'Set augmentation_backend="albumentations" in model.train() to use it.'
+                )
             raise ValueError(
                 f"Unknown augmentation key {name!r} for Kornia GPU backend. Supported keys: {sorted(_REGISTRY)}."
             )

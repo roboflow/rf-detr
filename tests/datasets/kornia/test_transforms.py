@@ -852,13 +852,29 @@ class TestPerspectiveFactory:
         bright_pixels = image_aug[:, 0] > 0.99
         assert not padding_mask_aug[:, 0].to(torch.bool)[bright_pixels].any()
 
-    @pytest.mark.parametrize("name", ["RandomCrop", "CenterCrop", "RandomResizedCrop"])
-    def test_crop_names_from_1252_remain_unsupported(self, name) -> None:
-        """Guard for the reason Perspective ships alone: the crops resize, so they are still rejected."""
-        with pytest.raises(ValueError) as exc_info:
-            build_kornia_pipeline({name: {"height": 32, "width": 32}}, 560)
 
-        assert "Unknown augmentation key" in str(exc_info.value)
+@_requires_kornia
+class TestUnsupportedKorniaTransforms:
+    @pytest.mark.parametrize(
+        "name",
+        ["RandomCrop", "CenterCrop", "RandomResizedCrop", "ElasticTransform", "GridDistortion", "HueSaturationValue"],
+    )
+    def test_albumentations_only_transforms_suggest_explicit_backend(self, name: str) -> None:
+        """Known Albumentations transforms stay rejected on Kornia, with an actionable error."""
+        with pytest.raises(ValueError) as exc_info:
+            build_kornia_pipeline({name: {}}, 560)
+
+        message = str(exc_info.value)
+        assert repr(name) in message
+        assert 'augmentation_backend="albumentations"' in message
+
+    def test_unknown_transform_does_not_suggest_albumentations(self) -> None:
+        """Do not point misspelled or unrecognized transforms to an unverified backend."""
+        with pytest.raises(ValueError, match="Unknown augmentation key") as exc_info:
+            build_kornia_pipeline({"RandomCrpo": {}}, 560)
+
+        assert "Supported keys:" in str(exc_info.value)
+        assert 'augmentation_backend="albumentations"' not in str(exc_info.value)
 
 
 @_requires_kornia
