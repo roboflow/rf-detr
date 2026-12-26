@@ -33,7 +33,7 @@ from rfdetr.datasets._aug_utils import cycle_channel_stats
 from rfdetr.datasets.webdataset.index import index_name, read_shard_index
 from rfdetr.detr._checkpoint import load_from_checkpoint
 from rfdetr.detr._export import _ExportMixin
-from rfdetr.detr._labels import _DatasetLabelsMixin
+from rfdetr.detr._labels import _DatasetLabelsMixin, _resume_file
 from rfdetr.detr._runtime import (
     _CUDAGraphInferenceModel,
     _default_compile_backend,
@@ -488,10 +488,17 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
         # Auto-detect num_classes from the training dataset and align model_config.
         # This must run before RFDETRModelModule is constructed so that weight loading
         # inside the module uses the correct (dataset-derived) class count.
+        checkpoint_path = config.resume or None
         dataset_dir = getattr(config, "dataset_dir", None)
         if dataset_dir:
             self._align_keypoint_schema_from_dataset(config)
-            self._align_num_classes_from_dataset(dataset_dir, config.dataset_file)
+            if config.dataset_file in ("coco", "o365"):
+                resume_file = _resume_file(config.resume, config.output_dir)
+                if resume_file:
+                    checkpoint_path = str(resume_file)
+                self._align_num_classes_from_dataset(dataset_dir, config.dataset_file, resume_file)
+            else:
+                self._align_num_classes_from_dataset(dataset_dir, config.dataset_file)
 
         # Record the run's configuration before anything expensive starts, so a run interrupted while the model is
         # built, while dataset grids render, or during training itself still leaves one behind (#1493). Rewritten
@@ -606,7 +613,7 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
 
             trainer_kwargs["extra_callbacks"] = [_DistributedAutoBatch(_devices, pre_fit_class_names)]
         trainer = build_trainer(config, self.model_config, **trainer_kwargs)
-        trainer.fit(module, datamodule, ckpt_path=config.resume or None)
+        trainer.fit(module, datamodule, ckpt_path=checkpoint_path)
 
         # Sync the trained weights back so predict() / export() see the updated model. BestModelCallback.on_fit_end
         # has loaded checkpoint_best_total.pth into it, so these are the selected weights, not the final epoch's.
