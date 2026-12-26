@@ -36,6 +36,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `GaussianBlur` on the Kornia augmentation backend now reads `sigma_limit`. It takes precedence if both `sigma_limit` and the Kornia-only `sigma` key are present. Configurations that use only `sigma` keep their previous behavior. With `sigma_limit` and an omitted or zero `blur_limit`, Kornia sizes the kernel from each sampled sigma using the Albumentations 2.x rule. ([#1955](https://github.com/roboflow/rf-detr/pull/1955))
 - `Affine` on the Kornia augmentation backend accepts per-axis `translate_percent` mappings such as `{"x": (-0.1, 0.1), "y": (-0.2, 0.2)}` and `scale` mappings such as `{"x": (0.9, 1.1), "y": (0.8, 1.2)}`. With `keep_ratio=True`, the resulting x and y scale ranges must match. ([#1954](https://github.com/roboflow/rf-detr/pull/1954))
 - `Sharpen` on the Kornia (GPU) augmentation backend now matches the strength of Albumentations' kernel method at `lightness=1` for the same `alpha`, except along the one-pixel border. The previous Kornia mapping omitted the kernel normalization factor of 13, so positive `alpha` values now produce stronger sharpening. Divide `alpha` by 13 to retain the previous Kornia strength. Kornia still ignores `lightness` and `method`.
+- Predicting on a directory with `RFDETRInference` skips files whose names start with `.`, including macOS AppleDouble sidecars such as `._image.jpg`, which made the run fail. Passing such a file by its own path still reads it.
 
 ## [1.14.0] — 2026-12-23
 
