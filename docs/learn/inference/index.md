@@ -102,7 +102,7 @@ For export files, install the runtime extra for the target format and keep any `
 - ONNX stores inference metadata in the model.
 - Other exported formats use the sidecar.
 
-For older exports, load the source checkpoint and call `model.write_export_metadata(path, format=...)` with the original export settings; without that checkpoint, supply missing inference semantics through `metadata=` as a JSON path or mapping. Sidecar metadata is checked against the artifact. `notes` do not replace task, classes, output, or preprocessing metadata. See [Export Basics](../../exports/basics.md#predict-with-rfdetrinference) and its format guides for runtime installation and options.
+For older exports, load the source checkpoint and call `model.write_export_metadata(path, format=...)` with the original export settings; without that checkpoint, supply missing inference semantics through `metadata=` as a JSON path or mapping. `write_export_metadata()` raises `ValueError` for a keyword that `export()` does not take. Sidecar metadata is checked against the artifact. `notes` do not replace task, classes, output, or preprocessing metadata. See [Export Basics](../../exports/basics.md#predict-with-rfdetrinference) and its format guides for runtime installation and options.
 
 ```python
 from rfdetr import RFDETRSmall

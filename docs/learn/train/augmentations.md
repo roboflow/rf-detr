@@ -139,6 +139,14 @@ You don't need to handle this distinction — it's automatic based on the transf
 
 - **GPU path:** `augmentation_backend="kornia"` uses Kornia and requires `rfdetr[augment]`.
 
+- **Changed Kornia settings in 1.14.1:** These settings follow Albumentations more closely than in 1.14.0, so an unchanged config can train differently.
+
+    - `RandomBrightnessContrast`: a `brightness_limit` or `contrast_limit` pair is a pair of deltas around zero. Write `(-0.2, 0.2)`, not `(0.8, 1.2)`. Scalar limits behave as before.
+    - `Sharpen`: the sharpness factor is `1 + 13 * alpha`. Divide an `alpha` tuned on 1.14.0 by 13. If you left `alpha` out, set `(0.2 / 13, 0.5 / 13)`. `lightness` and `method` are ignored.
+    - `ColorJitter`: a factor you leave out uses the Albumentations default range. Set it to `0` to turn it off. Non-RGB inputs skip the default saturation and hue.
+    - `GaussianBlur`: `sigma_limit` is applied; 1.14.0 ignored it. Remove it to keep the old blur.
+    - `Affine`: `translate_percent` and `scale` accept per-axis `x`/`y` mappings.
+
 - **Pixel translation on Kornia:** `{"Affine": {"translate_px": {"x": (-4, 4), "y": (-4, 4)}, "p": 1.0}}` shifts images, boxes and masks by whole pixels; an offset may be an integer or an integral float such as `4.0`. This form supports pure translation with constant-zero or replicate borders. Options that cannot change a whole-pixel shift are accepted and have no effect: `interpolation` and `mask_interpolation` codes 0-4, `keep_ratio`, `balanced_scale`, `rotate_method`, a unit `scale` or zero `shear`, and `fill`/`fill_mask` with a replicate border. Building a batch pipeline with `build_kornia_pipeline` raises for:
 
     - nonzero rotation or shear.

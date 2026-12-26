@@ -225,10 +225,10 @@ if TYPE_CHECKING:
 def _worker_init_fn(worker_id: int) -> None:
     """Seed NumPy and the ``random`` module per DataLoader worker.
 
-    PyTorch seeds ``torch``'s RNG per worker automatically but leaves NumPy and the stdlib ``random`` module unseeded,
-    so without this hook every worker would draw identical NumPy/``random`` sequences (a well-known augmentation
-    duplication footgun). Deriving the seed from ``torch.initial_seed()`` keeps augmentation reproducible while still
-    giving each worker a distinct stream.
+    PyTorch initializes the Torch, NumPy and Python random generators before calling this hook. The hook reseeds
+    the latter two from ``torch.initial_seed()`` to keep their streams repeatable and distinct across workers.
+    Albumentations owns separate generators that :class:`~rfdetr.datasets.transforms.AlbumentationsWrapper`
+    seeds when each worker first uses the wrapper.
 
     Args:
         worker_id: Index of the DataLoader worker (unused; seed is derived from the per-worker torch seed).

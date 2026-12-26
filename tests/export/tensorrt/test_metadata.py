@@ -31,6 +31,7 @@ import numpy as np
 import pytest
 import torch
 from PIL import Image
+from pytest_mock import MockerFixture
 
 from rfdetr.detr import RFDETR
 from rfdetr.export._runtime.metadata import _artifact_digest
@@ -1195,14 +1196,41 @@ class TestExporterWritesMetadata:
         assert cache.read_text() == description
         assert os.listdir(tmp_path) == [cache.name]
 
+    @pytest.mark.parametrize("metadata", [False, True])
+    def test_timing_cache_preserves_oversized_description(
+        self, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture, tmp_path: Path, metadata: bool
+    ) -> None:
+        """A cache cannot replace an earlier description too large for the JSON reader, even with metadata off."""
+        engines = _patch_build(monkeypatch, tmp_path, has_fp16_flag=True)
+        mocker.patch.object(tensorrt_export, "engine_from_network", new=_build_saving_timings)
+        onnx_export = mocker.spy(tensorrt_export.OnnxExporter, "_convert")
+        cache = tmp_path / "model.json"
+        description = _padded_description((16 << 20) + 1)
+        cache.write_bytes(description)
+        config = TensorRTConfig(
+            fp16=False, metadata=metadata, output_dir=str(tmp_path), output_name="model", timing_cache=cache
+        )
+
+        with pytest.raises(ValueError, match="trt_timing_cache .* is the same file as"):
+            TensorRTExporter(config)._convert(_graph())
+
+        onnx_export.assert_not_called()
+        assert engines == []
+        assert cache.read_bytes() == description
+        assert os.listdir(tmp_path) == [cache.name]
+
+    @pytest.mark.parametrize(
+        ("prefix", "padding"),
+        [pytest.param(b"previous timings", 0, id="small"), pytest.param(b"{", 16 << 20, id="oversized-binary")],
+    )
     def test_timing_cache_at_unused_description_path_is_reused_without_metadata(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture, tmp_path: Path, prefix: bytes, padding: int
     ) -> None:
         """A cache at ``<engine>.json`` that holds timings, not a description, still works when none is written."""
         _patch_build(monkeypatch, tmp_path, has_fp16_flag=True)
-        monkeypatch.setattr(tensorrt_export, "engine_from_network", _build_saving_timings)
+        mocker.patch.object(tensorrt_export, "engine_from_network", new=_build_saving_timings)
         cache = tmp_path / "model.json"
-        cache.write_bytes(b"previous timings")
+        cache.write_bytes(prefix + b"\0" * padding)
         config = TensorRTConfig(fp16=False, output_dir=str(tmp_path), output_name="model", timing_cache=cache)
 
         engine = Path(TensorRTExporter(config)._convert(_graph()))

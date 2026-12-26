@@ -141,6 +141,8 @@ train_config = TrainConfig(
 train_config = TrainConfig(..., lr_scheduler=functools.partial(torch.optim.lr_scheduler.StepLR, step_size=30))
 ```
 
+A managed preset needs to know how long the run is. Set `Trainer(max_steps=...)`, or use a training dataloader with a length and finite `Trainer(max_epochs=...)`. With neither bound, `fit()` raises `ValueError`.
+
 With `warmup_epochs > 0`, an explicit scheduler is automatically prepended with a linear warmup ramp via `SequentialLR` (managed presets bake warmup into their own schedule). The ramp steps at the scheduler's cadence: with `lr_scheduler_interval="epoch"` it lasts `warmup_epochs` rounded up to whole epochs and needs at least two, so a `warmup_epochs` of 1 or less is skipped with a warning.
 
 `ReduceLROnPlateau` is special: it cannot be warmup-wrapped, steps once per epoch, so its monitored metric must be logged every epoch (keep `eval_interval=1` for `val/loss`; keypoint models step only after validated epochs), and reads the metric named by `lr_scheduler_monitor` (default `"val/loss"`). The default `compute_val_loss="auto"` preserves `val/loss` when that monitor is used.
@@ -290,6 +292,8 @@ How `train_config.amp_dtype` maps to mixed precision:
 Pass keyword arguments accepted by `pytorch_lightning.Trainer` via `**trainer_kwargs`. Most keys override the built configuration.
 
 **Detection and segmentation models** forward `accumulate_grad_batches` and `gradient_clip_val` to the Trainer normally — you can override them via `trainer_kwargs` or configure them on `TrainConfig` (`grad_accum_steps`, `clip_max_norm`).
+
+To clip each gradient element instead of the global norm, pass `gradient_clip_algorithm="value"` to `build_trainer`; `clip_max_norm` is then the largest absolute value an element may keep. This also applies with fused AdamW, which clipped by norm up to 1.14.0, and `full_step_cuda_graph` falls back to ordinary training with it.
 
 **Keypoint models** use manual optimization, so `RFDETRModelModule` owns accumulation and clipping internally. `build_trainer()` forces `accumulate_grad_batches=1` and `gradient_clip_val=None` regardless of what is passed, and emits a `UserWarning` if those keys appear in `trainer_kwargs` so the override is visible:
 

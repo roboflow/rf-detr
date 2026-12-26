@@ -416,7 +416,7 @@ A cache that can't be written does stop the export, though: Polygraphy writes th
 A bad path is refused before the engine is built:
 
 - A directory, or a path ending in a separator, raises `ValueError`.
-- One of the export's own files, or a path below one, raises `ValueError`: the intermediate `.onnx`, the `.trt` engine, the `<file>.rfdetr.json` inference metadata of either, or the `.json` description, when `trt_metadata=True` writes it or an earlier export left one there.
+- One of the export's own files, or a path below one, raises `ValueError`: the intermediate `.onnx`, the `.trt` engine, the `<file>.rfdetr.json` inference metadata of either, or the `.json` description, when `trt_metadata=True` writes it or an earlier export left one there. A `.json` file over 16 MiB at that name is refused too when it starts like a JSON object.
 - The `calibration_data` file, or an image in the `calibration_data` folder, raises `ValueError`. So does a new file in that folder with an image name such as `000.jpg`, because the next export would read it as a calibration image.
 - A location that can't be created or written raises `OSError`.
 
