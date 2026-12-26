@@ -23,8 +23,8 @@ _WORKERS = 2
 _SAMPLES = 8
 _ROTATE = {"Rotate": {"limit": 45, "p": 1.0}}
 _NESTED_ROTATE = {"OneOf": {"transforms": [_ROTATE], "p": 1.0}}
-#: Workers copy the parent's state either way. ``fork`` starts much faster but crashes on macOS once the test process has
-#: started threads, so only Linux uses it.
+#: Workers copy the parent's state either way. ``fork`` starts much faster, but crashes on macOS once the test process
+#: has started threads, so only Linux uses it.
 _START_METHOD = "fork" if sys.platform == "linux" else "spawn"
 
 
