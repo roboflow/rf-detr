@@ -5,7 +5,7 @@
 # ------------------------------------------------------------------------
 """Every DataLoader worker draws its own Albumentations parameters."""
 
-import multiprocessing
+import sys
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
@@ -23,8 +23,9 @@ _WORKERS = 2
 _SAMPLES = 8
 _ROTATE = {"Rotate": {"limit": 45, "p": 1.0}}
 _NESTED_ROTATE = {"OneOf": {"transforms": [_ROTATE], "p": 1.0}}
-#: Workers copy the parent's state either way; ``fork`` starts much faster where it exists.
-_START_METHOD = "fork" if "fork" in multiprocessing.get_all_start_methods() else "spawn"
+#: Workers copy the parent's state either way. ``fork`` starts much faster but crashes on macOS once the test process has
+#: started threads, so only Linux uses it.
+_START_METHOD = "fork" if sys.platform == "linux" else "spawn"
 
 
 def _augmented_box(wrapper: AlbumentationsWrapper) -> torch.Tensor:
