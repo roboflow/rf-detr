@@ -130,6 +130,14 @@ Crowd regions (`iscrowd: 1`) are not training targets. In validation and test me
 
 This applies to loose-file COCO datasets loaded through the `RFDETRDataModule`; WebDataset shards do not score crowd regions (see [WebDataset Shards](#webdataset-shards-sequential-io) below), and neither does a hand-built `Trainer.validate(model, dataloaders=...)` call with no datamodule attached — both fall back to scoring crowd detections as false positives.
 
+#### Class count with `dataset_file="coco"` or `"o365"`
+
+For detection and segmentation on the native COCO and Objects365 layouts, category IDs are the labels. When you do not set `num_classes`, training takes it from the highest category `id` in the train and validation annotations, not from the number of categories. `class_names` is indexed by category ID, with `""` for unused IDs.
+
+- A dataset with IDs 1, 2 and 3 gets 3 classes.
+- A dataset with IDs 1, 5 and 900 gets 900.
+- Pass `num_classes` to keep another head size, for example `num_classes=90` for the head of a pretrained COCO checkpoint.
+
 ### Segmentation Annotations
 
 For training segmentation models, your COCO annotations must include a `segmentation` key with polygon coordinates:
@@ -516,7 +524,7 @@ Install the reader and the training dependencies with `pip install "rfdetr[train
 
 `num_classes` auto-detects from `train-index.json` when not set on the model, the same as the other formats:
 
-- `raw`: that is the **highest `id` in `categories`, plus one** (COCO's own ids run 1-90 with gaps for its 80 categories, so `len(categories)` undercounts it — the same `max_obj_id + 1` convention `dataset_file="coco"` uses).
+- `raw`: that is the **highest `id` in `categories`, plus one** (COCO's own ids run 1-90 with gaps for its 80 categories, so `len(categories)` undercounts it). `dataset_file="coco"` on loose files uses the highest `id` itself, so it sets one class fewer.
 - `remap`: it is simply the number of categories left after grouping nodes are dropped.
 
 Class *names* are read from the same index, indexed by the same labels the loader emits, so checkpoints and `predict()` label output are unaffected. Pass `num_classes` explicitly to override auto-detection, e.g. to keep a pretrained head's width.
