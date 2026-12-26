@@ -225,14 +225,11 @@ class TestResumeAcrossCompile:
         self, tmp_path: Path, resumed_compiled: bool
     ) -> None:
         """The best ``.pth`` files of a compiled run hold plain live keys and compiled EMA keys; both must load."""
-        _fit(tmp_path, 1, compiled=True)
-        checkpoint = torch.load(tmp_path / "last.ckpt", weights_only=False)
-        checkpoint["state_dict"] = {
-            key.replace("_orig_mod.", ""): value for key, value in checkpoint["state_dict"].items()
-        }
-        torch.save(checkpoint, tmp_path / "best.pth")
+        _fit(tmp_path, 1, compiled=True, ema_scores=(0.5,))
+        best_path = tmp_path / "checkpoint_best_ema.pth"
+        checkpoint = torch.load(best_path, weights_only=False)
 
-        resumed = _fit(tmp_path, 2, compiled=resumed_compiled, ckpt_path=tmp_path / "best.pth")
+        resumed = _fit(tmp_path, 3, compiled=resumed_compiled, ckpt_path=best_path)
 
         assert (resumed.live, resumed.ema) == _saved_weights(checkpoint)
 
@@ -259,6 +256,7 @@ class TestBestEmaCheckpointAcrossCompile:
     def test_fit_end_loads_an_improved_best_ema(self, tmp_path: Path, resumed_compiled: bool) -> None:
         """A resumed run whose second epoch scores best ends with the EMA weights of that epoch, not of its last one."""
         _fit(tmp_path, 1, compiled=False, ema_scores=(0.1,))
+        first_epoch = torch.load(tmp_path / "checkpoint_best_ema.pth", weights_only=False)["epoch"]
 
         resumed = _fit(
             tmp_path, 3, compiled=resumed_compiled, ckpt_path=tmp_path / "last.ckpt", ema_scores=(0.1, 0.5, 0.2)
@@ -269,6 +267,7 @@ class TestBestEmaCheckpointAcrossCompile:
             for name in ("checkpoint_best_total.pth", "last_ema.pth")
         )
         assert resumed.final == best != last
+        assert torch.load(tmp_path / "checkpoint_best_ema.pth", weights_only=False)["epoch"] == first_epoch + 1
 
     @pytest.mark.parametrize("resumed_compiled", [False, True])
     def test_fit_end_loads_a_kept_best_ema_with_compiled_keys(self, tmp_path: Path, resumed_compiled: bool) -> None:

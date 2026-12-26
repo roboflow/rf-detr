@@ -565,7 +565,7 @@ class TestTrainConfigT42PromotedFields:
     def test_count_fields_reject_non_positive_values(self, tmp_path, field, value):
         """Intervals, prefetch and the batch, accumulation and target counts must be >= 1 when provided.
 
-        ``batch_size="auto"`` is the one non-integer exception.
+        ``batch_size="auto"`` is the one non-integer exception. ``skip_best_epochs`` accepts 0 and rejects negatives.
         """
         with pytest.raises((ValueError, ValidationError)):
             _make_train_config(tmp_path, **{field: value})

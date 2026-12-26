@@ -253,7 +253,7 @@ class TestBuildTrainerSmoke:
             """Check the first updates averaged into the saved EMA weights instead of replacing them."""
             ema_state = ema.get_ema_model_state_dict()
             assert ema_state is not None
-            assert ema_state["dummy"].item() > 1.9
+            assert 1.9 < ema_state["dummy"].item() < 2.0
 
         trainer.callbacks.append(LambdaCallback(on_train_start=check_start, on_train_end=check_end))
         with pytest.warns(UserWarning, match="legacy EMA weights"):

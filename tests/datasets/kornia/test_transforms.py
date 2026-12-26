@@ -1304,16 +1304,16 @@ class TestRandomBrightnessContrastMatchesAlbumentations:
         assert 0.4 < (output == 1.0).float().mean().item() < 0.6
         assert 0.15 < (output < 0.75).float().mean().item() < 0.35
 
-    @pytest.mark.parametrize("delta", [-1.5, 1.5])
-    def test_wide_brightness_draw_reaches_pixel_transform(self, delta: float) -> None:
-        """Kornia receives the full delta even when earlier augmentation puts pixels outside the unit interval."""
+    @pytest.mark.parametrize(("delta", "value", "expected"), [(-1.5, 1.8, 0.3), (1.5, -0.8, 0.7)])
+    def test_wide_brightness_draw_reaches_pixel_transform(self, delta: float, value: float, expected: float) -> None:
+        """Kornia adds the full delta even when earlier augmentation puts pixels outside the unit interval."""
         transform = kornia_transforms._make_random_brightness_contrast(
             {"brightness_limit": (delta, delta), "contrast_limit": 0.0, "p": 1.0}
         )
 
-        sampled = transform.forward_parameters(torch.Size([1, 3, 8, 8]))["brightness_factor"]
+        augmented = transform(torch.full((1, 3, 8, 8), value))
 
-        torch.testing.assert_close(sampled, torch.tensor([1.0 + delta]))
+        torch.testing.assert_close(augmented, torch.full((1, 3, 8, 8), expected))
 
 
 @_requires_kornia

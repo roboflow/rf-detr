@@ -523,6 +523,16 @@ class TestFullStepGraph:
                 id="clipping-changed",
             ),
             pytest.param(
+                lambda module, optimizer, target: setattr(module.trainer, "precision_plugin", Precision()),
+                "the precision changed",
+                id="precision-plugin-replaced",
+            ),
+            pytest.param(
+                lambda module, optimizer, target: setattr(module.trainer.precision_plugin, "scaler", object()),
+                "the precision changed",
+                id="precision-scaler-replaced",
+            ),
+            pytest.param(
                 lambda module, optimizer, target: setattr(module.criterion, "matcher", HungarianMatcher(cost_class=1)),
                 "the matcher changed",
                 id="matcher-replaced",
