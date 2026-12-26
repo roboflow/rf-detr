@@ -672,9 +672,10 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
         checkpointing, early-stopping, or logger callbacks, so those fields have nothing to attach to.
 
         Unlike :meth:`train`, this method never adapts the detection head to the dataset: the model is evaluated exactly
-        as configured. If the dataset's class layout differs from the model's, a :class:`UserWarning` is emitted and
-        evaluation proceeds with the model's head unchanged. The extra logit at index ``num_classes`` is available for
-        raw category IDs and legacy keypoint layouts with a reserved slot zero.
+        as configured. If the dataset's number of label slots differs from the model's, a :class:`UserWarning` is
+        emitted (class names and order are not compared) and evaluation proceeds with the model's head unchanged. The
+        extra logit at index ``num_classes`` is available for raw category IDs and legacy keypoint layouts with a
+        reserved slot zero.
 
         Unlike :meth:`train`, a ``resolution`` override does **not** persist: :attr:`model_config` (and any cached
         ``model.resolution`` / ``model.args`` inference context) is restored to its pre-call values once the
@@ -684,7 +685,8 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
         Args:
             split: Which split to evaluate. ``"test"`` evaluates the ``test/`` folder (YOLO-format datasets — plain
                 YOLO datasets and Roboflow exports whose detected format is YOLO — fall back to the ``valid/`` split,
-                with a logged warning, when no ``test`` split can be resolved. A Roboflow export in COCO format has
+                with a logged warning, when no ``test`` split can be resolved; a ``test`` path declared inside the
+                dataset root that cannot be resolved raises ``ValueError``. A Roboflow export in COCO format has
                 no such fallback and still raises ``FileNotFoundError`` when its ``test`` split is missing;
                 COCO/Objects365 never attempt ``test`` and always evaluate ``valid/``) via ``trainer.test``;
                 ``"val"`` evaluates the ``valid/`` folder via ``trainer.validate``.

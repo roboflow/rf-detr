@@ -456,9 +456,10 @@ class RFDETRCli(LightningCLI):
         ``fit`` gets the training stack and saves the parsed config to ``config.yaml`` in ``output_dir``, replacing the
         one a previous run there saved; resumed with ``--ckpt_path`` or ``train_config.resume``, it appends to the
         ``metrics.csv`` already there. A ``max_epochs`` other than ``train_config.epochs``, or any ``max_steps``, warns,
-        because the learning-rate and drop-path schedules follow ``train_config.epochs``. ``validate``, ``test`` and
-        ``predict`` get the evaluation-only trainer that ``RFDETR.evaluate()`` uses, which writes nothing to
-        ``output_dir``.
+        because it sets the run length: the ``cosine`` preset spans the run the trainer allows, the ``step`` preset
+        (with a sized dataloader) and warmup keep their configured epochs, and an explicit scheduler keeps its own
+        arguments. ``validate``, ``test`` and ``predict`` get the evaluation-only trainer that ``RFDETR.evaluate()``
+        uses, which writes nothing to ``output_dir``.
 
         Callbacks from ``--trainer.callbacks`` and ``trainer_defaults`` go to ``build_trainer`` as ``extra_callbacks``,
         which adds them to the RF-DETR callbacks before the trainer is built, where Lightning checks them with the rest.
@@ -497,9 +498,11 @@ class RFDETRCli(LightningCLI):
         ]
         if training and run_length:
             warnings.warn(
-                f"The trainer's {' and '.join(run_length)} sets the run length, but the learning-rate and drop-path "
-                f"schedules follow train_config.epochs={train_config.epochs}. Set "
-                "--model.train_config.init_args.epochs instead to change both.",
+                f"The trainer's {' and '.join(run_length)} sets the run length, not "
+                f"train_config.epochs={train_config.epochs}. The 'cosine' preset spans the run the trainer allows; the "
+                "'step' preset (with a sized dataloader) and warmup keep their configured epochs, and an explicit "
+                "scheduler keeps its own arguments. Set --model.train_config.init_args.epochs to change the run "
+                "length and the epochs together.",
                 UserWarning,
                 stacklevel=1,
             )

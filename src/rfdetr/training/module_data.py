@@ -509,7 +509,8 @@ class RFDETRDataModule(LightningDataModule):
         through the same builder as ``dataset_file="yolo"`` (:func:`rfdetr.datasets.build_roboflow` ->
         ``build_roboflow_from_yolo``), and Roboflow's export UI does not require a test split any more than a
         hand-built YOLO dataset does. When that YOLO-style split cannot be resolved, the ``val`` split is used
-        instead and the substitution is logged, because falling back silently reports validation numbers under
+        instead (a ``test`` path declared inside the dataset root that cannot be resolved raises ``ValueError``) and
+        the substitution is logged, because falling back silently reports validation numbers under
         the name "test".  A ``roboflow`` export in COCO format still has to ship ``test/_annotations.coco.json``:
         its absence raises a plain ``FileNotFoundError`` from the COCO builder, which this fallback does not catch.
 

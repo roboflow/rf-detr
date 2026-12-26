@@ -8,7 +8,7 @@ RF-DETR supports integration with popular experiment tracking and visualization 
 
 ## CSV (always active)
 
-A `CSVLogger` is always active regardless of any flags. It requires no extra packages and writes the logged metrics to `{output_dir}/metrics.csv`. Validation and COCO metrics are written once per validated epoch, not on every validation step. Training losses are written once per epoch. With `train_log_on_step=True`, the total `train/loss` is also written every 50 steps during training, and the component losses too when `compact_train_metrics=False`.
+A `CSVLogger` is always active regardless of any flags. It requires no extra packages and writes the logged metrics to `{output_dir}/metrics.csv`. Validation and COCO metrics are written once per validated epoch, not on every validation step. Training losses are written once per epoch. With `train_log_on_step=True`, the total training loss is also written every 50 steps during training, and the `train/loss` column is replaced by `train/loss_step` and `train/loss_epoch`. The component losses are split the same way when `compact_train_metrics=False`.
 
 ---
 

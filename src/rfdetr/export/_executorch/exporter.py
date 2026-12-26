@@ -111,7 +111,7 @@ _TENSORRT_HINT = (
 )
 # The delegate package `torch-tensorrt[executorch]` installs next to the ExecuTorch release it was built with, and the
 # oldest ExecuTorch the `executorch-tensorrt` extra was validated with (pyproject.toml); the plain `executorch` extra
-# pins an older one, so the two extras do not share an environment.
+# also allows 1.5, and the two extras are declared as conflicting, so they do not share an environment.
 _TENSORRT_RUNTIME_MODULE = "torch_tensorrt_executorch_runtime"
 _TENSORRT_MIN_EXECUTORCH: tuple[int, int] = (1, 6)
 # TensorRT 11.4, which Torch-TensorRT 2.15 installs, builds attention with a layer that GPUs older than Ampere (a Turing
@@ -240,8 +240,8 @@ def _check_tensorrt_executorch_integration() -> None:
         minimum = ".".join(str(part) for part in _TENSORRT_MIN_EXECUTORCH)
         raise ImportError(
             f"{_TENSORRT_HINT} Found executorch {version}, but the ExecuTorch TensorRT export was validated with "
-            f"executorch {minimum}; rfdetr[executorch] pins an older release, so the two extras cannot share an "
-            "environment."
+            f"executorch {minimum}; rfdetr[executorch] also allows 1.5, so install the two extras in separate "
+            "environments."
         )
 
 

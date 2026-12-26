@@ -81,7 +81,7 @@ On supported NVIDIA GPUs the first epoch compiles one solver kernel per padded t
 
 WebDataset training with per-shard sample counts now gives each worker and rank a disjoint range of images and drops only the images that cannot fill the final optimizer step. The same configuration can therefore yield more batches per epoch than in 1.13.1. With 100 images, one rank, eight workers, batch size 4 and no gradient accumulation, an epoch has 25 batches instead of 24. Check any schedule counted in steps rather than epochs.
 
-`ShardIndex.from_json` now raises `ValueError` when `samples_per_shard` is nonempty and does not hold one positive count per shard summing to `num_samples`. Re-pack the split if its index fails this check. Existing packs with valid counts work without repacking.
+`ShardIndex.from_json` now raises `ValueError` when `samples_per_shard` is nonempty and does not hold one positive count per shard summing to `num_samples`. Re-pack the split if its index fails this check. Existing packs with valid counts work without repacking, provided their category fields are lists without null and their shard list names each file once.
 
 ### Checkpoints holding custom Python objects are refused
 
@@ -97,6 +97,26 @@ Neither call has an option to trust the file. To load the weights of a file you 
 
 - A COCO split in loose files that repeats an image, annotation or category ID is now rejected, where later records silently replaced earlier ones. Give every record of one kind a unique ID.
 - A YOLO pose `data.yaml` whose `kpt_shape` or `flip_idx` holds a fractional, boolean or non-finite value raises `ValueError`. Use integers; integer-valued floats and integer strings are still accepted.
+- A WebDataset pack whose index holds a null or non-list category field, or lists one shard file under two names such as `a.tar` and `./a.tar`, raises `ValueError` since 1.14.1. The packer refuses a null or non-list `categories` too, so fix the source annotation file before you re-pack.
+
+### Patch changes in 1.14.1
+
+Check these when you upgrade from 1.14.0.
+
+- With `dataset_file="coco"` or `"o365"`, inferred detection and segmentation `class_names` are indexed by category ID, with `""` for unused IDs. Standard COCO gives 91 entries instead of 80, so a positional `ClassThresholds` list needs 91 values.
+- With those formats and `num_classes` not set, detection and segmentation training size the model head from the highest category ID in the train and validation annotation files. Pass `num_classes=90` to keep the COCO head in a new run.
+- The `"step"` and `"cosine"` learning-rate presets raise `ValueError` when neither the train dataloader length nor `max_steps` bounds the run. Set `max_steps`, or use a sized dataloader with a finite `max_epochs`.
+- On the Kornia augmentation backend:
+    - `Sharpen` is stronger for the same `alpha`. Divide `alpha` by 13 to keep the previous strength.
+    - `ColorJitter` uses the Albumentations default range for each factor you leave out. Set a factor to `0` to keep it off.
+    - `RandomBrightnessContrast` reads limit pairs as deltas around zero: pass `(-0.2, 0.2)`, not `(0.8, 1.2)`.
+    - `GaussianBlur` now reads `sigma_limit`. Remove it to keep the previous blur.
+- `full_step_cuda_graph=True` raises `ValueError` for malformed labels or boxes, a target count that differs from the image count and oversized class tables, and `TypeError` for non-integer labels.
+- A WebDataset loader streams its own copy of the dataset, so `loader.dataset` is no longer the object you passed in.
+- COCO duplicate-ID and orphan-annotation checks no longer stop early at an unhashable ID, so loading can raise `ValueError` where it only warned.
+- `write_export_metadata()` raises `ValueError` for a keyword that `export()` does not take. TensorRT export refuses more `trt_timing_cache` paths, and INT8 export refuses an attention block whose output projection it cannot identify.
+- The `executorch` extra allows ExecuTorch 1.6, which pins `torch==2.15.0`, so a fresh install can select that torch release.
+- Results can change with no code change: `max_steps`-capped learning-rate schedules, value clipping with fused AdamW, F1 on COCO crowd regions, YOLO polygon masks and Albumentations augmentation in data loader workers. See the [changelog](../changelog.md).
 
 ---
 
@@ -427,6 +447,10 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
     Pass `compile_backend="torchscript"` on either to keep TorchScript alone. Pass `compile=False` to skip compilation and run eagerly. It does not change the device: the predictor runs where the source model does, so build the model with `device="cpu"` for CPU inference. The removed `inplace` keyword is rejected. Each predictor owns one copy of the current base weights; deleting it releases its runtime when no other references remain.
 
     The legacy `remove_optimized_model()` and `is_optimized_inplace` APIs remain for legacy model state and do not manage predictor lifetime. Direct `RFDETRInference(live_model)` construction still borrows the live model; checkpoint and export paths keep their existing owned loading behavior.
+
+### Kornia is picked only with CUDA
+
+With `augmentation_backend="cpu"` or `"auto"`, training now picks Kornia only when CUDA is available as well. A machine without Albumentations and without CUDA that has Kornia installed now trains with torchvision.
 
 ### Removed in v1.12
 
@@ -796,7 +820,7 @@ For new image-prediction integrations, use the shared [`RFDETRInference`](../lea
     train_config = TrainConfig(dataset_dir="dataset", aug_config=AUG_CONFIG)
     ```
 
-    Installing `rfdetr[augment]` alone is **not** sufficient to pin this behaviour, because the backend is picked from what the machine has. `augmentation_backend="cpu"` (the default) picks Albumentations when it is installed, else Kornia when CUDA and Kornia are both available (v1.9 did not check for CUDA here), else torchvision. `"auto"` picks Kornia first when CUDA and Kornia are available, then follows the same order. Identical code can therefore run a different training pipeline on another machine. To pin the default torchvision training pipeline regardless of what is installed, leave `aug_config` unset and use the following setting. `aug_config={}` also stays on torchvision, but turns off the default horizontal flip. A non-empty CPU `aug_config` still uses Albumentations and requires `rfdetr[augment]`.
+    Installing `rfdetr[augment]` alone is **not** sufficient to pin this behaviour, because the backend is picked from what the machine has. `augmentation_backend="cpu"` (the default) picks Albumentations when it is installed, else Kornia when CUDA and Kornia are both available (releases before 1.12 did not check for CUDA here, see Upgrade 1.11 → 1.12), else torchvision. `"auto"` picks Kornia first when CUDA and Kornia are available, then follows the same order. Identical code can therefore run a different training pipeline on another machine. To pin the default torchvision training pipeline regardless of what is installed, leave `aug_config` unset and use the following setting. `aug_config={}` also stays on torchvision, but turns off the default horizontal flip. A non-empty CPU `aug_config` still uses Albumentations and requires `rfdetr[augment]`.
 
     ```python
     train_config = TrainConfig(dataset_dir="dataset", augmentation_backend="torchvision")
@@ -857,12 +881,12 @@ The following APIs were deprecated in earlier releases and are removed as of v1.
 
     ```python
     # Before (silently retried with the deprecated config and logged a warning)
-    model = RFDETRLarge(pretrain_weights="old_large_checkpoint.pth")
+    model = RFDETRLarge(pretrain_weights="./old_large_checkpoint.pth")
 
     # After
     from rfdetr import RFDETRLargeDeprecated
 
-    model = RFDETRLargeDeprecated(pretrain_weights="old_large_checkpoint.pth")
+    model = RFDETRLargeDeprecated(pretrain_weights="./old_large_checkpoint.pth")
     ```
 
 ### Deprecated in v1.9 → Removed in v1.11

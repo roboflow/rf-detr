@@ -624,7 +624,8 @@ class TestRFDETRCliTrainer:
 
     @pytest.mark.parametrize("run_length_flag", ["--trainer.max_epochs=3", "--trainer.max_steps=200"])
     def test_run_length_flag_warns_that_the_schedules_follow_epochs(self, tmp_path: Path, run_length_flag: str) -> None:
-        """``--trainer.max_epochs`` or ``max_steps`` ends the run; the schedules follow ``train_config.epochs``."""
+        """``--trainer.max_epochs`` or ``max_steps`` sets the run length, and the warning names the configured
+        epochs."""
         with pytest.warns(UserWarning, match="train_config.epochs=7"):
             _cli(tmp_path, "--model.train_config.init_args.epochs=7", run_length_flag)
 

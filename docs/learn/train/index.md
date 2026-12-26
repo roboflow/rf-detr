@@ -297,7 +297,7 @@ print(metrics["test/mAP_50_95"])
     - A Roboflow export detected as COCO format has to ship `test/_annotations.coco.json`; without it `split="test"` raises `FileNotFoundError` rather than falling back.
     - For COCO (`dataset_file="coco"`) and Objects365 there is no scorable test split, so `split="test"` silently evaluates the validation split instead: `val2017` for COCO, the `minival5k` annotations for Objects365.
     - `split="val"` always evaluates the validation split: the `val` (or `valid`) path in a YOLO `data.yaml` when its image and label directories resolve inside the dataset root, otherwise `valid/` (or `val/` in a YOLO layout), and `val2017` for COCO.
-- The detection head is never adapted to the dataset — the model is evaluated exactly as configured. If the dataset's class count differs from the model's `num_classes`, a warning is emitted and evaluation proceeds unchanged.
+- The detection head is never adapted to the dataset — the model is evaluated exactly as configured. If the dataset's number of label slots differs from the model's `num_classes`, a warning is emitted and evaluation proceeds unchanged. Class names and their order are not compared.
 - Evaluation writes no checkpoints or logs to `output_dir`.
 - `evaluate()` accepts the same keyword arguments as `train()` for convenience, but training-only fields (`epochs`, `lr`, `ema`, `early_stopping`, logger flags, etc.) have no effect — evaluation runs through an eval-only trainer that never builds those callbacks.
 

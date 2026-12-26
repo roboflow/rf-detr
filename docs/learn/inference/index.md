@@ -107,7 +107,7 @@ For older exports, load the source checkpoint and call `model.write_export_metad
 ```python
 from rfdetr import RFDETRSmall
 
-model = RFDETRSmall(pretrain_weights="checkpoint.pth")  # The source checkpoint of this export.
+model = RFDETRSmall(pretrain_weights="./checkpoint.pth")  # The source checkpoint of this export.
 model.write_export_metadata("output/model.xml", format="openvino")
 ```
 

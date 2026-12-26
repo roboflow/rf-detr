@@ -174,7 +174,7 @@ datamodule = RFDETRDataModule(model_config, train_config)
 What `"test"` uses depends on the dataset format:
 
 - Plain COCO and Objects365 use `val` for testing.
-- YOLO falls back to `val` if it cannot resolve the test split.
+- YOLO falls back to `val` if it cannot resolve the test split. A `test` path that `data.yaml` declares inside the dataset root but that cannot be resolved raises `ValueError`.
 - WebDataset falls back to `val` if the test shard index is missing.
 - Roboflow COCO exports require `test/_annotations.coco.json`.
 
@@ -358,7 +358,7 @@ You can resume from a training `.ckpt` file or a `checkpoint_best_*.pth` file wr
 For a `.pth` file from before the PyTorch Lightning training loop, convert it before passing it to `trainer.fit` (see below). To start from the model weights alone, you can also use the original file directly as `pretrain_weights`:
 
 ```python
-model_config = RFDETRMediumConfig(num_classes=10, pretrain_weights="old_checkpoint.pth")
+model_config = RFDETRMediumConfig(num_classes=10, pretrain_weights="./old_checkpoint.pth")
 ```
 
 If the checkpoint has a 3-channel input stem and `num_channels != 3`, resuming raises `ValueError`. Start a fresh run with `pretrain_weights` set to the checkpoint path, as described in the migration guide under “Upgrade 1.12 → 1.13”.
@@ -378,14 +378,14 @@ To resume from a pre-Lightning checkpoint written by `engine.py`, convert it onc
 ```python
 from rfdetr.training import convert_legacy_checkpoint
 
-convert_legacy_checkpoint("old_checkpoint.pth", "new_checkpoint.ckpt")
+convert_legacy_checkpoint("./old_checkpoint.pth", "new_checkpoint.ckpt")
 ```
 
 Only convert checkpoints you trust. `convert_legacy_checkpoint` can fall back to full pickle loading, which can execute code from the file.
 
 Training starts at **epoch 0 and global step 0** with a fresh optimizer and learning-rate scheduler. The original epoch is kept as metadata only.
 
-Lightning loads the model weights. When EMA is enabled, `RFDETREMACallback` also loads any saved EMA weights before training. The converted file carries no EMA update count, so the restored average counts as past the `ema_tau` warm-up: later updates average into it at the full `ema_decay`.
+Lightning loads the model weights. When EMA is enabled, `RFDETREMACallback` also loads any saved EMA weights before training. The converted file carries no EMA update count, so the restored average counts as past the `ema_tau` warm-up: later updates average into it at practically the full `ema_decay`.
 
 Earlier conversions that omitted the optimizer and scheduler keys work the same way. If PyTorch rejects an older conversion because a saved argument such as a `Path` cannot be loaded in weights-only mode, convert the original `.pth` again. The converter warns and stores such arguments as text.
 
@@ -564,6 +564,8 @@ All logged keys (`train/loss`, `val/mAP_50_95`, `val/keypoint_map_50_95`, `val/F
 | `val/keypoint_map_50_95` | Each eval epoch                                     | COCO keypoint AP@[.50:.05:.95] (keypoint preview only)                                                                                                                                                               |
 | `val/keypoint_map_50`    | Each eval epoch                                     | COCO keypoint AP@.50 (keypoint preview only)                                                                                                                                                                         |
 | `test/*`                 | After `trainer.test()`                              | Aggregate metrics as in `val/*` (mAP, mAR, F1, precision, recall and optional `_gated` and `_agnostic` scores). No separate `ema_` or component loss keys. `test/loss` appears by default (`compute_test_loss=True`) |
+
+With `train_log_on_step=True`, the `metrics.csv` column `train/loss` is replaced by `train/loss_step` and `train/loss_epoch`.
 
 With gradient accumulation, learning-rate metrics are emitted only when an optimizer update occurs, including a partial final accumulation window. Layer-specific auxiliary loss keys (such as `train/loss_bbox_0` and `train/loss_bbox_enc`) are replaced by their compact `train/loss_bbox_aux` aggregate.
 

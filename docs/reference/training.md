@@ -171,8 +171,10 @@ ones, and Lightning checks them together, so set the progress bar to `tqdm` or
 `rich` with `--model.train_config.init_args.progress_bar` rather than as a
 callback. Change the number of epochs with
 `--model.train_config.init_args.epochs`: `--trainer.max_epochs` or
-`--trainer.max_steps` ends the run but leaves the learning-rate and drop-path
-schedules sized for `epochs`, and warns.
+`--trainer.max_steps` sets the run length and warns. The `"cosine"` preset then
+spans the run the trainer allows. With a sized dataloader, the `"step"` preset and
+warmup keep their configured epochs. An explicit scheduler keeps its own
+arguments.
 
 `validate`, `test` and `predict` build the evaluation-only trainer that
 `RFDETR.evaluate()` uses. `validate` and `test` score the weights saved in

@@ -176,8 +176,7 @@ executorch = [
     # see torch_pin.py at the release tag), and executorch 1.5 declares no torch requirement of its own, so the
     # torch range is stated here. With an older torch (2.12) every `Method.execute` fails with
     # "tensor does not have a device". Move both ranges together.
-    # 1.6 pins torch==2.15.0 exactly; it stayed out while Python 3.10 (no cp310 wheel) was supported. The floor is
-    # now 3.11, so revisit it separately.
+    # 1.6 pins torch==2.15.0 exactly; it is allowed now that Python 3.10 (no cp310 wheel) is no longer supported.
     "executorch>=1.5,<1.7",
     "torch>=2.14,<2.16",
 ]
@@ -396,7 +395,7 @@ conflicts = [
         { extra = "tflite" },
     ],
     # executorch-tensorrt pins torch 2.15 (Torch-TensorRT 2.15) and executorch 1.6, so it cannot share an environment
-    # with executorch (executorch<1.6), xla (torch==2.9.*), litert (torch<2.14) or the
+    # with executorch (declared conflict; that extra also allows executorch 1.5), xla (torch==2.9.*), litert (torch<2.14) or the
     # typing group (torch==2.14.0). With tflite, onnx2tf's numpy==1.26.4 meets ExecuTorch 1.6's numpy>=2.
     [
         { extra = "executorch-tensorrt" },

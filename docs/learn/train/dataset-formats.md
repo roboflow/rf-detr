@@ -126,7 +126,7 @@ Each `_annotations.coco.json` file contains:
 
 For loose-file COCO datasets, each record's `id` must be unique within its collection (`images`, `annotations`, or `categories`) in a split. Multiple annotations can reference the same image or category. Category remapping can also make two IDs, such as `1` and `"01"`, refer to the same label. If the loader reports a duplicate, correct the ID in the named collection and file, then update any references to the changed record.
 
-Crowd regions (`iscrowd: 1`) are not training targets. In validation and test metrics, crowd overlap is the share of a detection inside a same-class region, measured against the crowd box for detection models and the crowd mask for segmentation models. After matching regular ground truths, F1 ignores an unmatched detection when at least 0.5 of its area overlaps a crowd region. mAP applies the same crowd rule at each of its overlap thresholds from 0.5 to 0.95, as in pycocotools.
+Crowd regions (`iscrowd: 1`) are not training targets. In validation and test metrics, crowd overlap is the share of a detection inside a same-class region, measured against the crowd box for box metrics, and against the crowd mask for mask mAP and, on segmentation models, F1. After matching regular ground truths, F1 ignores an unmatched detection when at least 0.5 of its area overlaps a crowd region. mAP applies the same crowd rule at each of its overlap thresholds from 0.5 to 0.95, as in pycocotools.
 
 This applies to loose-file COCO datasets loaded through the `RFDETRDataModule`; WebDataset shards do not score crowd regions (see [WebDataset Shards](#webdataset-shards-sequential-io) below), and neither does a hand-built `Trainer.validate(model, dataloaders=...)` call with no datamodule attached — both fall back to scoring crowd detections as false positives.
 
@@ -545,7 +545,7 @@ The test stage uses a packed `test` split when the directory has one, and falls 
 
 ### Existing packs
 
-Training uses the `samples_per_shard` counts in the index. Older packs with counts need no conversion. New packs also store occasional byte offsets so a worker starting partway through a tar can seek near its first image. Without offsets the worker reads past the prefix before yielding its range.
+Training uses the `samples_per_shard` counts in the index. Older packs with counts need no conversion, provided their category fields are lists without null and their shard list names each file once. New packs also store occasional byte offsets so a worker starting partway through a tar can seek near its first image. Without offsets the worker reads past the prefix before yielding its range.
 
 An index without per-shard counts still uses whole shards for training. That path needs at least one shard per rank and worker, and can repeat images from shorter shards. When the shards do not divide evenly among all rank and worker pairs, the loader measures how many fewer shards than average the smallest worker gets: above 5% it logs a warning, and above 30% it refuses to build the training loader. The worker count also changes the epoch size here, because each worker's quota is rounded down to whole batches on its own. Re-pack that split to use sample ranges.
 
