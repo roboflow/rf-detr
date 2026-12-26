@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import inspect
+import random
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from functools import cache, partial
@@ -33,6 +34,7 @@ import torch
 from numpy.typing import NDArray
 from PIL import Image
 from torch import Tensor
+from torch.utils.data import get_worker_info
 from torchvision.transforms import Normalize as _TVNormalize
 
 from rfdetr.datasets._aug_utils import (
@@ -670,6 +672,7 @@ class AlbumentationsWrapper:
         self._is_geometric = _is_geometric_transform(transform)
         self._keypoint_flip_pairs = list(keypoint_flip_pairs or [])
         self._uses_execution_log = False
+        self._worker_seed: int | None = None
 
         if self._is_geometric:
             # Wrap geometric transform with bbox handling capabilities
@@ -712,6 +715,23 @@ class AlbumentationsWrapper:
             # Wrap non-geometric transform without bbox handling
             # Simpler composition since boxes don't need transformation
             self.transform = alb.Compose([transform])
+
+    def _seed_in_worker(self) -> None:
+        """Give this wrapper its own random stream the first time it runs in a DataLoader worker.
+
+        Albumentations keeps random state on each transform and ignores the global seeds. Workers start with a copy of
+        that state, so without this step they would all draw the same parameters. The new seed comes from the worker's
+        torch generator, which makes it reproducible and different for every worker and every wrapper. The transforms of
+        a container share one stream, as equal seeds would make them take the same random decisions.
+
+        Outside a worker nothing changes.
+        """
+        worker = get_worker_info()
+        if worker is None or worker.seed == self._worker_seed:
+            return
+        self._worker_seed = worker.seed
+        seed = int(torch.randint(2**63 - 1, ()).item())
+        self.transform.set_random_state(np.random.default_rng(seed), random.Random(seed))
 
     def __repr__(self) -> str:
         """Return a readable string representation of the wrapper.
@@ -1327,6 +1347,8 @@ class AlbumentationsWrapper:
             >>> target = {"boxes": torch.tensor([[10, 20, 90, 80]]), "labels": torch.tensor([1])}
             >>> aug_image, aug_target = wrapper(image, target)
         """
+        self._seed_in_worker()
+
         # === Inference mode: no ground-truth annotations ===
         if target is None:
             image_np = image.permute(1, 2, 0).numpy() if isinstance(image, Tensor) else np.array(image)
