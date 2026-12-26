@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-25T22:09:17">
+  <meta property="article:modified_time" content="2026-12-26T16:30:30">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-25T22:09:17",
+    "dateModified": "2026-12-26T16:30:30",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3825,6 +3825,16 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><strong>GPU path:</strong> <code>augmentation_backend="kornia"</code> uses Kornia and requires <code>rfdetr[augment]</code>.</p>
 </li>
 <li>
+<p><strong>Changed Kornia settings in 1.14.1:</strong> These settings follow Albumentations more closely than in 1.14.0, so an unchanged config can train differently.</p>
+<ul>
+<li><code>RandomBrightnessContrast</code>: a <code>brightness_limit</code> or <code>contrast_limit</code> pair is a pair of deltas around zero. Write <code>(-0.2, 0.2)</code>, not <code>(0.8, 1.2)</code>. Scalar limits behave as before.</li>
+<li><code>Sharpen</code>: the sharpness factor is <code>1 + 13 * alpha</code>. Divide an <code>alpha</code> tuned on 1.14.0 by 13. If you left <code>alpha</code> out, set <code>(0.2 / 13, 0.5 / 13)</code>. <code>lightness</code> and <code>method</code> are ignored.</li>
+<li><code>ColorJitter</code>: a factor you leave out uses the Albumentations default range. Set it to <code>0</code> to turn it off. Non-RGB inputs skip the default saturation and hue.</li>
+<li><code>GaussianBlur</code>: <code>sigma_limit</code> is applied; 1.14.0 ignored it. Remove it to keep the old blur.</li>
+<li><code>Affine</code>: <code>translate_percent</code> and <code>scale</code> accept per-axis <code>x</code>/<code>y</code> mappings.</li>
+</ul>
+</li>
+<li>
 <p><strong>Pixel translation on Kornia:</strong> <code>{"Affine": {"translate_px": {"x": (-4, 4), "y": (-4, 4)}, "p": 1.0}}</code> shifts images, boxes and masks by whole pixels; an offset may be an integer or an integral float such as <code>4.0</code>. This form supports pure translation with constant-zero or replicate borders. Options that cannot change a whole-pixel shift are accepted and have no effect: <code>interpolation</code> and <code>mask_interpolation</code> codes 0-4, <code>keep_ratio</code>, <code>balanced_scale</code>, <code>rotate_method</code>, a unit <code>scale</code> or zero <code>shear</code>, and <code>fill</code>/<code>fill_mask</code> with a replicate border. Building a batch pipeline with <code>build_kornia_pipeline</code> raises for:</p>
 <ul>
 <li>nonzero rotation or shear.</li>
@@ -3916,7 +3926,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 25, 2026 22:09:17 UTC">2026-12-25 22:09:17</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 26, 2026 16:30:30 UTC">2026-12-26 16:30:30</span>
   </span>
 
     

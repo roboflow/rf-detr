@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-25T22:09:17">
+  <meta property="article:modified_time" content="2026-12-26T16:30:30">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-25T22:09:17",
+    "dateModified": "2026-12-26T16:30:30",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -1223,6 +1223,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-ellipsis">
       
         Key Fields
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#class-count-with-dataset_filecoco-or-o365" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Class count with dataset_file="coco" or "o365"
       
     </span>
   </a>
@@ -3800,6 +3811,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#class-count-with-dataset_filecoco-or-o365" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Class count with dataset_file="coco" or "o365"
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -4290,6 +4312,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>For loose-file COCO datasets, each record's <code>id</code> must be unique within its collection (<code>images</code>, <code>annotations</code>, or <code>categories</code>) in a split. Multiple annotations can reference the same image or category. Category remapping can also make two IDs, such as <code>1</code> and <code>"01"</code>, refer to the same label. If the loader reports a duplicate, correct the ID in the named collection and file, then update any references to the changed record.</p>
 <p>Crowd regions (<code>iscrowd: 1</code>) are not training targets. In validation and test metrics, crowd overlap is the share of a detection inside a same-class region, measured against the crowd box for detection models and the crowd mask for segmentation models. After matching regular ground truths, F1 ignores an unmatched detection when at least 0.5 of its area overlaps a crowd region. mAP applies the same crowd rule at each of its overlap thresholds from 0.5 to 0.95, as in pycocotools.</p>
 <p>This applies to loose-file COCO datasets loaded through the <code>RFDETRDataModule</code>; WebDataset shards do not score crowd regions (see <a href="#webdataset-shards-sequential-io">WebDataset Shards</a> below), and neither does a hand-built <code>Trainer.validate(model, dataloaders=...)</code> call with no datamodule attached — both fall back to scoring crowd detections as false positives.</p>
+<h4 id="class-count-with-dataset_filecoco-or-o365">Class count with <code>dataset_file="coco"</code> or <code>"o365"</code><a class="headerlink" href="#class-count-with-dataset_filecoco-or-o365" title="Permanent link">&para;</a></h4>
+<p>For detection and segmentation on the native COCO and Objects365 layouts, category IDs are the labels. When you do not set <code>num_classes</code>, training takes it from the highest category <code>id</code> in the train and validation annotations, not from the number of categories. <code>class_names</code> is indexed by category ID, with <code>""</code> for unused IDs.</p>
+<ul>
+<li>A dataset with IDs 1, 2 and 3 gets 3 classes.</li>
+<li>A dataset with IDs 1, 5 and 900 gets 900.</li>
+<li>Pass <code>num_classes</code> to keep another head size, for example <code>num_classes=90</code> for the head of a pretrained COCO checkpoint.</li>
+</ul>
 <h3 id="segmentation-annotations">Segmentation Annotations<a class="headerlink" href="#segmentation-annotations" title="Permanent link">&para;</a></h3>
 <p>For training segmentation models, your COCO annotations must include a <code>segmentation</code> key with polygon coordinates:</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="p">{</span>
@@ -4655,7 +4684,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>Install the reader and the training dependencies with <code>pip install "rfdetr[train,data]"</code>; <code>rfdetr[data]</code> alone has no training loop.</p>
 <p><code>num_classes</code> auto-detects from <code>train-index.json</code> when not set on the model, the same as the other formats:</p>
 <ul>
-<li><code>raw</code>: that is the <strong>highest <code>id</code> in <code>categories</code>, plus one</strong> (COCO's own ids run 1-90 with gaps for its 80 categories, so <code>len(categories)</code> undercounts it — the same <code>max_obj_id + 1</code> convention <code>dataset_file="coco"</code> uses).</li>
+<li><code>raw</code>: that is the <strong>highest <code>id</code> in <code>categories</code>, plus one</strong> (COCO's own ids run 1-90 with gaps for its 80 categories, so <code>len(categories)</code> undercounts it). <code>dataset_file="coco"</code> on loose files uses the highest <code>id</code> itself, so it sets one class fewer.</li>
 <li><code>remap</code>: it is simply the number of categories left after grouping nodes are dropped.</li>
 </ul>
 <p>Class <em>names</em> are read from the same index, indexed by the same labels the loader emits, so checkpoints and <code>predict()</code> label output are unaffected. Pass <code>num_classes</code> explicitly to override auto-detection, e.g. to keep a pretrained head's width.</p>
@@ -4847,7 +4876,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 25, 2026 22:09:17 UTC">2026-12-25 22:09:17</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 26, 2026 16:30:30 UTC">2026-12-26 16:30:30</span>
   </span>
 
     

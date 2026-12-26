@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-25T22:11:43">
+  <meta property="article:modified_time" content="2026-12-26T16:30:30">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-25T22:11:43",
+    "dateModified": "2026-12-26T16:30:30",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4158,6 +4158,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-3-11"><a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a><span class="c1"># callable / functools.partial — bake arguments in; lr_scheduler_kwargs is ignored</span>
 </span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span><span class="o">...</span><span class="p">,</span> <span class="n">lr_scheduler</span><span class="o">=</span><span class="n">functools</span><span class="o">.</span><span class="n">partial</span><span class="p">(</span><span class="n">torch</span><span class="o">.</span><span class="n">optim</span><span class="o">.</span><span class="n">lr_scheduler</span><span class="o">.</span><span class="n">StepLR</span><span class="p">,</span> <span class="n">step_size</span><span class="o">=</span><span class="mi">30</span><span class="p">))</span>
 </span></code></pre></div>
+<p>A managed preset needs to know how long the run is. Set <code>Trainer(max_steps=...)</code>, or use a training dataloader with a length and finite <code>Trainer(max_epochs=...)</code>. With neither bound, <code>fit()</code> raises <code>ValueError</code>.</p>
 <p>With <code>warmup_epochs &gt; 0</code>, an explicit scheduler is automatically prepended with a linear warmup ramp via <code>SequentialLR</code> (managed presets bake warmup into their own schedule). The ramp steps at the scheduler's cadence: with <code>lr_scheduler_interval="epoch"</code> it lasts <code>warmup_epochs</code> rounded up to whole epochs and needs at least two, so a <code>warmup_epochs</code> of 1 or less is skipped with a warning.</p>
 <p><code>ReduceLROnPlateau</code> is special: it cannot be warmup-wrapped, steps once per epoch, so its monitored metric must be logged every epoch (keep <code>eval_interval=1</code> for <code>val/loss</code>; keypoint models step only after validated epochs), and reads the metric named by <code>lr_scheduler_monitor</code> (default <code>"val/loss"</code>). The default <code>compute_val_loss="auto"</code> preserves <code>val/loss</code> when that monitor is used.</p>
 <p>Use <code>lr_scheduler_interval="epoch"</code> to step other explicit schedulers per epoch instead of per optimizer step.</p>
@@ -4323,6 +4324,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="overriding-ptl-trainer-kwargs">Overriding PTL Trainer kwargs<a class="headerlink" href="#overriding-ptl-trainer-kwargs" title="Permanent link">&para;</a></h3>
 <p>Pass keyword arguments accepted by <code>pytorch_lightning.Trainer</code> via <code>**trainer_kwargs</code>. Most keys override the built configuration.</p>
 <p><strong>Detection and segmentation models</strong> forward <code>accumulate_grad_batches</code> and <code>gradient_clip_val</code> to the Trainer normally — you can override them via <code>trainer_kwargs</code> or configure them on <code>TrainConfig</code> (<code>grad_accum_steps</code>, <code>clip_max_norm</code>).</p>
+<p>To clip each gradient element instead of the global norm, pass <code>gradient_clip_algorithm="value"</code> to <code>build_trainer</code>; <code>clip_max_norm</code> is then the largest absolute value an element may keep. This also applies with fused AdamW, which clipped by norm up to 1.14.0, and <code>full_step_cuda_graph</code> falls back to ordinary training with it.</p>
 <p><strong>Keypoint models</strong> use manual optimization, so <code>RFDETRModelModule</code> owns accumulation and clipping internally. <code>build_trainer()</code> forces <code>accumulate_grad_batches=1</code> and <code>gradient_clip_val=None</code> regardless of what is passed, and emits a <code>UserWarning</code> if those keys appear in <code>trainer_kwargs</code> so the override is visible:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="n">trainer</span> <span class="o">=</span> <span class="n">build_trainer</span><span class="p">(</span>
 </span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>    <span class="n">train_config</span><span class="p">,</span>
@@ -4711,7 +4713,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 25, 2026 22:11:43 UTC">2026-12-25 22:11:43</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 26, 2026 16:30:30 UTC">2026-12-26 16:30:30</span>
   </span>
 
     
