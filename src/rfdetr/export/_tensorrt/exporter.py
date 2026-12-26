@@ -57,6 +57,7 @@ from rfdetr.export._tensorrt._fp16 import (
 from rfdetr.export._tensorrt._graph import _dynamic_batch_inputs, _reject_dynamic_graph_under_static_request
 from rfdetr.export._tensorrt.metadata import (
     build_engine_metadata,
+    could_be_engine_description,
     gpu_facts,
     is_engine_description,
     is_rfdetr_description,
@@ -340,7 +341,7 @@ def _files_of_export(onnx_path: str, engine_path: str, *, description: bool) -> 
     """
     inference_metadata = (os.fspath(_sidecar_path(Path(artifact))) for artifact in (onnx_path, engine_path))
     sidecar = sidecar_path(engine_path)
-    descriptions = (os.fspath(sidecar),) if description or is_engine_description(sidecar) else ()
+    descriptions = (os.fspath(sidecar),) if description or could_be_engine_description(sidecar) else ()
     return (onnx_path, engine_path, *inference_metadata, *descriptions)
 
 
