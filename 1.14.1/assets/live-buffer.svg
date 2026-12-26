@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="400" viewBox="0 0 1000 400" role="img" aria-labelledby="title desc">
+  <!-- Source: docs/learn/inference/videos-and-streams.md, Frame buffering and reconnects. -->
+  <title id="title">Latest-frame capture compared with stream_buffer=True</title>
+  <desc id="desc">A camera delivers frames faster than the model predicts. By default the pending frame is replaced by the newest one, so frames are skipped. With stream_buffer=True up to 30 pending frames per source are queued.</desc>
+  <style>
+    text { font-family: "CMU Serif", "Latin Modern Roman", Georgia, "Times New Roman", serif; fill: #F5F0FF; }
+    .h { font-size: 24px; }
+    .s { font-size: 15px; fill: #BDB3CF; }
+    .t { font-size: 16px; text-anchor: middle; }
+    .d { font-size: 14px; fill: #BDB3CF; text-anchor: middle; }
+    .box { fill: #261A35; stroke: #4A3A63; stroke-width: 1.5; }
+    .ok { fill: #0F3D38; stroke: #4FD6BF; stroke-width: 2; }
+    .bad { fill: #3D1530; stroke: #F06A9B; stroke-width: 2; }
+    .wire { fill: none; stroke: #6C5A8C; stroke-width: 2; marker-end: url(#tip); }
+    .step0 { animation: step0 12s infinite; }
+    @keyframes step0 { 0%, 0% { opacity: .25; } 6%, 92% { opacity: 1; } 100% { opacity: .25; } }
+    .step1 { animation: step1 12s infinite; }
+    @keyframes step1 { 0%, 9% { opacity: .25; } 15%, 92% { opacity: 1; } 100% { opacity: .25; } }
+    .step2 { animation: step2 12s infinite; }
+    @keyframes step2 { 0%, 18% { opacity: .25; } 24%, 92% { opacity: 1; } 100% { opacity: .25; } }
+    .step3 { animation: step3 12s infinite; }
+    @keyframes step3 { 0%, 27% { opacity: .25; } 33%, 92% { opacity: 1; } 100% { opacity: .25; } }
+    .step4 { animation: step4 12s infinite; }
+    @keyframes step4 { 0%, 36% { opacity: .25; } 42%, 92% { opacity: 1; } 100% { opacity: .25; } }
+    .step5 { animation: step5 12s infinite; }
+    @keyframes step5 { 0%, 45% { opacity: .25; } 51%, 92% { opacity: 1; } 100% { opacity: .25; } }
+    .step6 { animation: step6 12s infinite; }
+    @keyframes step6 { 0%, 54% { opacity: .25; } 60%, 92% { opacity: 1; } 100% { opacity: .25; } }
+    .step7 { animation: step7 12s infinite; }
+    @keyframes step7 { 0%, 63% { opacity: .25; } 69%, 92% { opacity: 1; } 100% { opacity: .25; } }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+  </style>
+  <defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#6C5A8C"/></marker></defs>
+  <rect width="1000" height="400" rx="16" fill="#1A1224"/>
+  <text class="h" x="40" y="46">Prediction slower than capture</text>
+  <text class="s" x="40" y="70">illustrative: six frames arrive while the model is still busy</text>
+  <text class="s" x="40" y="110">default: keep only the latest pending frame</text>
+  <g>
+    <rect class="ok" x="40" y="125" width="110" height="64" rx="10"/>
+    <text class="t" x="95.0" y="152.0">frame 1</text>
+    <text class="d" x="95.0" y="173.0">predicting</text>
+  </g>
+  <g class="step0">
+    <rect class="bad" x="190" y="125" width="110" height="64" rx="10"/>
+    <text class="t" x="245.0" y="152.0">frame 2</text>
+    <text class="d" x="245.0" y="173.0">replaced</text>
+  </g>
+  <g class="step1">
+    <rect class="bad" x="320" y="125" width="110" height="64" rx="10"/>
+    <text class="t" x="375.0" y="152.0">frame 3</text>
+    <text class="d" x="375.0" y="173.0">replaced</text>
+  </g>
+  <g class="step2">
+    <rect class="bad" x="450" y="125" width="110" height="64" rx="10"/>
+    <text class="t" x="505.0" y="152.0">frame 4</text>
+    <text class="d" x="505.0" y="173.0">replaced</text>
+  </g>
+  <g class="step3">
+    <rect class="bad" x="580" y="125" width="110" height="64" rx="10"/>
+    <text class="t" x="635.0" y="152.0">frame 5</text>
+    <text class="d" x="635.0" y="173.0">replaced</text>
+  </g>
+  <g class="step4">
+    <rect class="bad" x="710" y="125" width="110" height="64" rx="10"/>
+    <text class="t" x="765.0" y="152.0">frame 6</text>
+    <text class="d" x="765.0" y="173.0">replaced</text>
+  </g>
+  <g class="step5">
+    <rect class="ok" x="840" y="125" width="110" height="64" rx="10"/>
+    <text class="t" x="895.0" y="152.0">frame 7</text>
+    <text class="d" x="895.0" y="173.0">pending</text>
+  </g>
+  <text class="s" x="40" y="260">stream_buffer=True: queue up to 30 pending frames</text>
+  <g>
+    <rect class="ok" x="40" y="275" width="110" height="64" rx="10"/>
+    <text class="t" x="95.0" y="302.0">frame 1</text>
+    <text class="d" x="95.0" y="323.0">predicting</text>
+  </g>
+  <g class="step0">
+    <rect class="ok" x="190" y="275" width="110" height="64" rx="10"/>
+    <text class="t" x="245.0" y="302.0">frame 2</text>
+    <text class="d" x="245.0" y="323.0">queued</text>
+  </g>
+  <g class="step1">
+    <rect class="ok" x="320" y="275" width="110" height="64" rx="10"/>
+    <text class="t" x="375.0" y="302.0">frame 3</text>
+    <text class="d" x="375.0" y="323.0">queued</text>
+  </g>
+  <g class="step2">
+    <rect class="ok" x="450" y="275" width="110" height="64" rx="10"/>
+    <text class="t" x="505.0" y="302.0">frame 4</text>
+    <text class="d" x="505.0" y="323.0">queued</text>
+  </g>
+  <g class="step3">
+    <rect class="ok" x="580" y="275" width="110" height="64" rx="10"/>
+    <text class="t" x="635.0" y="302.0">frame 5</text>
+    <text class="d" x="635.0" y="323.0">queued</text>
+  </g>
+  <g class="step4">
+    <rect class="ok" x="710" y="275" width="110" height="64" rx="10"/>
+    <text class="t" x="765.0" y="302.0">frame 6</text>
+    <text class="d" x="765.0" y="323.0">queued</text>
+  </g>
+  <g class="step5">
+    <rect class="ok" x="840" y="275" width="110" height="64" rx="10"/>
+    <text class="t" x="895.0" y="302.0">frame 7</text>
+    <text class="d" x="895.0" y="323.0">queued</text>
+  </g>
+</svg>
