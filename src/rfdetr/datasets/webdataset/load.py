@@ -293,14 +293,16 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
     def __getstate__(self) -> dict[str, Any]:
         """Return the state of a copy() or pickle, which continues the epochs read so far on a count of its own.
 
-        Neither the link to the dataset a loader was built on nor the loader generators go along, so reading the copy
-        advances no other dataset.
+        The loader generators go along as clones and the link to the dataset a loader was built on does not, so reading
+        the copy advances no other dataset.
         """
         return {
             **self.__dict__,
             "_copied_from": None,
             "_epochs_started": self._source._epochs_started,
-            "_loader_generators": {},
+            "_loader_generators": {
+                plan: generator.clone_state() for plan, generator in self._source._loader_generators.items()
+            },
         }
 
     @property

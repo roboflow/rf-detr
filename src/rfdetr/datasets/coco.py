@@ -102,10 +102,10 @@ def _category_name(category: dict[str, Any]) -> str:
         ) from None
 
 
-def _normalized_category_id(category: dict[str, Any]) -> int | None:
-    """Return a category's integer ID or ``None`` when it cannot be converted."""
+def _normalized_category_id(record: dict[str, Any], field: str = "id") -> int | None:
+    """Return the integer category ID *record* holds under *field*, or ``None`` when it cannot be converted."""
     try:
-        return int(category["id"])
+        return int(record[field])
     except (KeyError, OverflowError, TypeError, ValueError):
         return None
 
@@ -274,10 +274,16 @@ def _train_split_label_space(dataset_root: Path) -> tuple[dict[int, int] | None,
     try:
         with open(train_ann_file, encoding="utf-8") as file:
             train_annotations = json.load(file)
-        categories = train_annotations["categories"]
+        malformed_id_error: TypeError | None = None
+        categories: list[dict[str, Any]] = []
+        for category in train_annotations["categories"]:
+            if isinstance(category, dict):
+                categories.append(category)
+            elif malformed_id_error is None:
+                # Set aside, because reading an ID from it would end the checks below before they find a conflict.
+                malformed_id_error = TypeError(f"categories entry {category!r} is not an object")
         # A filtered category can hide a duplicate, and duplicate annotations can keep a grouping category.
         # An unannotated grouping record may have no ID in the metadata used to derive this map.
-        malformed_id_error: TypeError | None = None
         for collection, records in (
             ("categories", categories),
             ("annotations", train_annotations.get("annotations", [])),
@@ -295,12 +301,18 @@ def _train_split_label_space(dataset_root: Path) -> tuple[dict[int, int] | None,
             {image["id"] for image in train_annotations.get("images", []) if isinstance(image["id"], Hashable)},
             train_ann_file,
         )
-        kept = filter_parent_categories(categories, annotated_category_ids(train_annotations))
+        annotated_ids = {
+            category_id
+            for annotation in train_annotations.get("annotations", [])
+            if (category_id := _normalized_category_id(annotation, "category_id")) is not None
+        }
+        kept = filter_parent_categories(categories, annotated_ids)
         # Before any malformed ID is reported, so it cannot hide two categories sharing one integer label key.
         valid_ids = (category_id for cat in kept if (category_id := _normalized_category_id(cat)) is not None)
         _check_unique_ids(valid_ids, "categories", train_ann_file)
         if malformed_id_error is not None:
             raise malformed_id_error
+        annotated_category_ids(train_annotations)  # raises for the IDs skipped above
         category_ids = [int(category["id"]) for category in kept]
     except (_DuplicateCocoIdError, _UnmatchedCocoAnnotationError):
         raise

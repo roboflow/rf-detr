@@ -24,6 +24,7 @@ from collections import defaultdict
 from pathlib import Path, PurePath
 from typing import Any
 
+from rfdetr.datasets.coco import _check_unique_ids, filter_parent_categories
 from rfdetr.datasets.webdataset.index import (
     DEFAULT_MAX_SHARD_BYTES,
     IMAGE_EXTENSIONS,
@@ -188,6 +189,48 @@ def _published_shard_names(destination: Path, split: str) -> set[str]:
         return set()
 
 
+def _check_train_labels(index: ShardIndex, labelled_ids: set[int], annotations_path: Path) -> None:
+    """Refuse a train index that does not give every label a class of its own.
+
+    Training reads its labels and class names from this index, so one that cannot give them never replaces a usable one.
+    The other splits take their labels from the train index and may list an unused malformed category.
+
+    Args:
+        index: Train index about to be published.
+        labelled_ids: Category ids of the annotations a reader turns into labels, so without crowd annotations.
+        annotations_path: Source annotation file, named in the error.
+
+    Raises:
+        ValueError: If a category has no usable ``id`` and ``name``, if two categories share one integer id, or if a
+            labelled category is not listed.
+
+    Examples:
+        >>> index = ShardIndex("train", (), 0, ({"id": 3, "name": "cat"},), (3, 9), "remap")
+        >>> _check_train_labels(index, {3}, Path("train.json"))
+        >>> _check_train_labels(index, {3, 9}, Path("train.json"))  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        ValueError: COCO annotation file train.json has annotations with category ids [9] that its categories ...
+    """
+    try:
+        index.class_names()
+    except (AttributeError, KeyError, OverflowError, TypeError, ValueError) as error:
+        raise ValueError(
+            f"COCO annotation file {annotations_path} has a category without a usable id and name ({error!r}); "
+            "correct it and re-pack the split."
+        ) from error
+    categories = list(index.categories)
+    if index.category_ids == "remap":
+        categories = filter_parent_categories(categories, set(index.annotated_category_ids))
+    listed_ids = [int(category["id"]) for category in categories]
+    _check_unique_ids(listed_ids, "categories", annotations_path)
+    if unlisted_ids := sorted(labelled_ids.difference(listed_ids)):
+        raise ValueError(
+            f"COCO annotation file {annotations_path} has annotations with category ids {unlisted_ids} that its "
+            "categories do not list; correct it and re-pack the split."
+        )
+
+
 def pack_coco_to_shards(
     image_dir: str | Path,
     annotations_file: str | Path,
@@ -230,10 +273,12 @@ def pack_coco_to_shards(
         ValueError: If *max_shard_bytes* is not positive, if the annotation file lists no images, if an image's
             ``file_name`` resolves outside *image_dir*, if an image has an extension the reader cannot decode, if
             ``categories`` is not a list or holds a null entry, if a category of the ``train`` split has no usable
-            ``id`` and ``name``, or if any annotation's ``image_id`` matches no image — the shape an ``id``/``image_id``
-            type mismatch takes, which would otherwise pack a split that silently drops or mislabels samples. Packing
-            stops before publishing anything to *output_dir* on any of these failures, so a re-pack that fails partway
-            through never leaves a previously-packed, valid split there in a corrupted, half-overwritten state.
+            ``id`` and ``name``, shares its integer id with another one or is missing while annotations other than
+            crowd regions use it, or if any annotation's ``image_id`` matches no image — the shape an
+            ``id``/``image_id`` type mismatch takes, which would otherwise pack a split that silently drops or
+            mislabels samples. Packing stops before publishing anything to *output_dir* on any of these failures, so
+            a re-pack that fails partway through never leaves a previously-packed, valid split there in a corrupted,
+            half-overwritten state.
     """
     if max_shard_bytes <= 0:
         raise ValueError(f"max_shard_bytes must be > 0, got {max_shard_bytes}.")
@@ -275,6 +320,7 @@ def pack_coco_to_shards(
     shard_sample_counts: list[int] = []
     shard_seek_offsets: list[list[int]] = []
     annotated_ids: set[int] = set()
+    labelled_ids: set[int] = set()
     shard_index = 0
     written = 0
     shard_samples = 0
@@ -312,6 +358,10 @@ def pack_coco_to_shards(
             payload = source.read_bytes()
             annotations = grouped.get(image_entry["id"], [])
             annotated_ids.update(int(annotation["category_id"]) for annotation in annotations)
+            # Readers skip crowd annotations, so a category only they use needs no label.
+            labelled_ids.update(
+                int(annotation["category_id"]) for annotation in annotations if annotation.get("iscrowd", 0) == 0
+            )
             sidecar = json.dumps(
                 {
                     "image_id": image_entry["id"],
@@ -377,15 +427,7 @@ def pack_coco_to_shards(
             seek_offsets=tuple(tuple(anchors) for anchors in shard_seek_offsets),
         )
         if split == "train":
-            # Training reads its class names from this index, so one that cannot give them never replaces a usable one.
-            # The other splits take their labels from the train index and may list an unused malformed category.
-            try:
-                index.class_names()
-            except (AttributeError, KeyError, OverflowError, TypeError, ValueError) as error:
-                raise ValueError(
-                    f"COCO annotation file {annotations_path} has a category without a usable id and name ({error!r}); "
-                    "correct it and re-pack the split."
-                ) from error
+            _check_train_labels(index, labelled_ids, annotations_path)
         index_bytes = json.dumps(index.to_json()).encode("utf-8")
 
         # Every shard packed successfully: publish shards and the index together. A previous pack's shards that

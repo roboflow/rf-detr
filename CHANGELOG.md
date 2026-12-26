@@ -4,6 +4,17 @@ All notable changes to RF-DETR are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Packing a `train` split into WebDataset shards raises `ValueError` and keeps the previous pack when two categories share one integer ID, such as `1` and `"01"`, or when annotations use a category the file does not list. Such a pack gave a class the wrong name, or failed on the first annotated image. A category that only crowd annotations use may stay unlisted.
+- Re-packing a WebDataset split over an index with malformed `annotated_category_ids`, such as `[{}]`, logs a warning and continues. It raised `TypeError` or `OverflowError` before.
+- A copied or unpickled WebDataset dataset continues the shuffle order when its loader uses worker processes. It streamed the first epoch again before.
+- Validation and test splits of a Roboflow COCO dataset use their own label mapping again, with a warning, when the train `categories` list holds a null or another entry that is not an object. 1.14.1 raised `AttributeError`.
+- Validation and test splits of a Roboflow COCO dataset raise `ValueError` for two train categories with one integer ID also when a train annotation has a nonnumeric `category_id`. They used their own label mapping with a warning before.
+- With `dataset_file="coco"` or `"o365"`, inferred `class_names` leave out category IDs above `num_classes`, which have no slot in the model head. One very large unused ID could make the list use gigabytes of memory.
+
 ## [1.14.1] — 2026-12-26
 
 ### Added

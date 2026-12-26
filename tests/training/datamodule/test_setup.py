@@ -812,6 +812,14 @@ class TestClassNames:
         dm._dataset_train = dataset
         assert dm.class_names == ["", "ant", "bee"]
 
+    def test_class_names_stop_at_the_last_head_slot(self, tmp_path: Path) -> None:
+        """A category ID above the head's last label names no slot, so it does not lengthen the list."""
+        dm = _build_datamodule(_base_model_config(num_classes=2), tmp_path=tmp_path)
+        dataset = _fake_dataset(50)
+        dataset.coco = MagicMock(cats={1: {"name": "ant"}, 2: {"name": "bee"}, 1000: {"name": "zebra"}})
+        dm._dataset_train = dataset
+        assert dm.class_names == ["", "ant", "bee"]
+
     @pytest.mark.parametrize(
         "unused_categories",
         [

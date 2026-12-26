@@ -14,11 +14,12 @@ from __future__ import annotations
 
 import json
 import os
+import pickle
 import sys
 import tarfile
 import types
 import warnings
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from copy import copy
 from functools import partial
 from io import BytesIO
@@ -600,15 +601,27 @@ class TestPackCocoToShardsFailures:
         assert "Cannot read the previous shard index" in log
         assert "must be a JSON object" in log
 
-    @pytest.mark.parametrize("field", ["version", "num_samples", "shards", "categories", "annotated_category_ids"])
-    def test_repack_over_index_with_null_field_warns(self, tmp_path: Path, capsys: Any, field: str) -> None:
-        """A null field in the previous index is reported as unreadable, not a failed re-pack."""
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [
+            ("version", None),
+            ("num_samples", None),
+            ("shards", None),
+            ("categories", None),
+            ("annotated_category_ids", None),
+            pytest.param("annotated_category_ids", [{}], id="mapping-annotated-id"),
+        ],
+    )
+    def test_repack_over_index_with_malformed_field_warns(
+        self, tmp_path: Path, capsys: Any, field: str, value: Any
+    ) -> None:
+        """A null or mistyped field in the previous index is reported as unreadable, not a failed re-pack."""
         image_dir, annotations = _build_coco_split(tmp_path, count=2)
         shard_dir = tmp_path / "shards"
         pack_coco_to_shards(image_dir, annotations, shard_dir)
         index_path = shard_dir / index_name("train")
         payload = json.loads(index_path.read_text(encoding="utf-8"))
-        payload[field] = None
+        payload[field] = value
         index_path.write_text(json.dumps(payload), encoding="utf-8")
         capsys.readouterr()
 
@@ -633,6 +646,17 @@ class TestPackCocoToShardsFailures:
             pytest.param(
                 [{"id": float("inf"), "name": "cat"}], "remap", "without a usable id and name", id="infinite-id"
             ),
+            # Both name label 3, so one would replace the other.
+            pytest.param(
+                [*_CATEGORIES, {"id": "03", "name": "bird"}], "remap", "Duplicate ID 3 in COCO", id="numeric-alias"
+            ),
+            pytest.param(
+                [*_CATEGORIES, {"id": 3, "name": "bird"}], "raw", "Duplicate ID 3 in COCO", id="repeated-raw-id"
+            ),
+            # The images are annotated with categories 3 and 9.
+            pytest.param([], "remap", r"category ids \[3, 9\]", id="no-categories"),
+            pytest.param([_CATEGORIES[0]], "remap", r"category ids \[9\]", id="unlisted-category"),
+            pytest.param([_CATEGORIES[0]], "raw", r"category ids \[9\]", id="unlisted-raw-category"),
         ],
     )
     def test_repack_with_categories_the_reader_refuses_keeps_the_previous_pack(
@@ -647,10 +671,26 @@ class TestPackCocoToShardsFailures:
         payload["categories"] = categories
         annotations.write_text(json.dumps(payload), encoding="utf-8")
 
-        with pytest.raises(ValueError, match=f"{annotations.name}.*{message}"):
+        with pytest.raises(ValueError, match=message) as error:
             pack_coco_to_shards(image_dir, annotations, shard_dir, category_ids=policy)
 
+        assert str(annotations) in str(error.value)
         assert {path.name: path.read_bytes() for path in shard_dir.iterdir()} == before
+
+    @pytest.mark.parametrize(("split", "iscrowd"), [("train", 1), ("val", 0)])
+    def test_unlisted_category_that_takes_no_label_from_this_index_packs(
+        self, tmp_path: Path, split: str, iscrowd: int
+    ) -> None:
+        """Readers skip crowd annotations and label other splits from the train index, so neither fails a pack."""
+        image_dir, annotations = _build_coco_split(tmp_path, count=2, categories=[_CATEGORIES[0]])
+        payload = json.loads(annotations.read_text(encoding="utf-8"))
+        payload["annotations"][1]["iscrowd"] = iscrowd
+        annotations.write_text(json.dumps(payload), encoding="utf-8")
+
+        index = pack_coco_to_shards(image_dir, annotations, tmp_path / "shards", split=split)
+
+        assert index.annotated_category_ids == (3, 9)
+        assert index.cat2label() == {3: 0}
 
     @patch.object(pack, "read_shard_index", side_effect=PermissionError("denied"))
     def test_published_shard_names_warns_when_the_index_file_cannot_be_opened(
@@ -1501,6 +1541,29 @@ class TestBuildWebdatasetLoader:
         preview = list(build(copy(live_loader.dataset)))
 
         assert list(live_loader) == preview
+
+    @pytest.mark.parametrize(
+        "duplicate",
+        [
+            pytest.param(copy, id="copy"),
+            pytest.param(lambda dataset: pickle.loads(pickle.dumps(dataset)), id="pickle"),
+        ],
+    )
+    @pytest.mark.parametrize("num_workers", [0, 1])
+    def test_dataset_copy_continues_the_shuffle_order(
+        self, tmp_path: Path, num_workers: int, duplicate: Callable[[WebDatasetDetection], WebDatasetDetection]
+    ) -> None:
+        """A copied or unpickled dataset streams the epoch the original would read next, and leaves it there."""
+        dataset = WebDatasetDetection(_pack(tmp_path, count=40), "train", None, shard_shuffle=100, seed=42)
+        build = partial(
+            build_webdataset_loader, batch_size=2, collate_fn=_id_collate, num_workers=num_workers, world_size=1
+        )
+        first_epoch = list(build(dataset))
+
+        copied_epoch = list(build(duplicate(dataset)))
+
+        assert copied_epoch != first_epoch
+        assert copied_epoch == list(build(dataset))
 
     @pytest.mark.parametrize(
         ("first_fixed_epoch", "plan", "samples"),
