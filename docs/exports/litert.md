@@ -6,7 +6,7 @@ description: Export RF-DETR models to LiteRT (`.tflite`) straight from PyTorch u
 
 !!! warning "Experimental — Use with Caution"
 
-    LiteRT export is **experimental**. `litert-torch` is pre-1.0 and its converter changes between releases; the `[litert]` extra pins the range this route was validated on (0.9.4).
+    LiteRT export is **experimental**. `litert-torch` is pre-1.0 and its converter changes between releases; the `[litert]` extra accepts `litert-torch>=0.9.4,<1.0`, and CI runs the LiteRT tests with 0.12.0.
 
     **Known limitations:**
 
