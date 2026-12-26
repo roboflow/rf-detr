@@ -10,7 +10,9 @@ from __future__ import annotations
 import json
 import os
 import pickle
+import stat
 import warnings
+import zipfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -65,15 +67,15 @@ def _user_set_num_classes(model_config: ModelConfig) -> bool:
 def _resume_file(resume: str | Path | None, output_dir: str | Path) -> str | Path | None:
     """Name the file a resumed run loads, resolving Lightning's ``"last"`` ahead of ``trainer.fit()``.
 
-    Lightning resolves ``"last"`` only once the model is built. It takes the newest ``last*`` checkpoint of its
-    checkpoint callbacks, which RF-DETR points at *output_dir*.
+    RF-DETR's checkpoint callbacks point at *output_dir*. Select the newest existing ``last*.ckpt`` there so the
+    caller can pass the same path to Lightning after building a matching head.
 
     Args:
         resume: ``TrainConfig.resume``.
         output_dir: ``TrainConfig.output_dir``.
 
     Returns:
-        *resume* itself, or the newest ``last*`` checkpoint for ``"last"``, or ``None`` when there is none.
+        *resume* itself, or the newest ``last*.ckpt`` for ``"last"``, or ``None`` when there is none.
 
     Examples:
         >>> _resume_file("run/checkpoint_1.ckpt", "out"), _resume_file("last", "no-such-directory")
@@ -81,8 +83,16 @@ def _resume_file(resume: str | Path | None, output_dir: str | Path) -> str | Pat
     """
     if str(resume) != "last":
         return resume
-    candidates = [path for path in Path(output_dir).glob("last*") if path.suffix in (".ckpt", ".pth")]
-    return max(candidates, key=lambda path: path.stat().st_mtime, default=None)
+    candidates: list[tuple[int, Path]] = []
+    for path in Path(output_dir).glob("last*.ckpt"):
+        try:
+            file_status = path.stat()
+        except FileNotFoundError:
+            continue  # Lightning also excludes dangling links and checkpoints that disappear.
+        if stat.S_ISREG(file_status.st_mode):
+            candidates.append((file_status.st_mtime_ns, path))
+    newest = max(candidates, default=None)
+    return newest[1] if newest is not None else None
 
 
 def _resumed_head_classes(resume: str | Path | None) -> int | None:
@@ -101,9 +111,10 @@ def _resumed_head_classes(resume: str | Path | None) -> int | None:
     if not resume or not os.path.isfile(resume):
         return None
     try:
-        # mmap: only the head's shape is needed here; Lightning loads the tensors inside trainer.fit().
-        checkpoint = torch.load(resume, map_location="cpu", weights_only=True, mmap=True)
-    except (RuntimeError, pickle.UnpicklingError) as exc:
+        # Only the head's shape is needed. Keep the ZIP-only path on Torch versions affected by CVE-2025-32434.
+        mmap = torch.__version__ < "2.6.0" or zipfile.is_zipfile(resume)
+        checkpoint = torch.load(resume, map_location="cpu", weights_only=True, mmap=mmap)
+    except (OSError, RuntimeError, pickle.UnpicklingError) as exc:
         logger.debug("Could not read the head size recorded in %s ahead of training: %s", resume, exc)
         return None
     state_dict = checkpoint.get("state_dict", {}) if isinstance(checkpoint, dict) else {}

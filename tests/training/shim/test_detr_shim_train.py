@@ -30,6 +30,7 @@ from rfdetr.detr import RFDETR
 from rfdetr.detr._core import logger as detr_logger
 from rfdetr.models.postprocess import PostProcess
 from rfdetr.training.auto_batch import AutoBatchResult
+from tests._markers import _requires_symlink_privilege
 from tests.inference.helpers import _DummyRFDETR
 from tests.training.shim.helpers import (
     _DATASET_READ_ERRORS,
@@ -1368,24 +1369,69 @@ class TestResumedHeadSize:
 
         assert detector.model_config.num_classes == 3
 
-    @pytest.mark.usefixtures("patch_lit")
     @pytest.mark.parametrize(
-        ("older_rows", "newer_rows", "num_classes"),
-        [pytest.param(4, 91, 90, id="newer-wider"), pytest.param(91, 4, 3, id="newer-narrower")],
+        ("newer_name", "selected_name", "num_classes"),
+        [
+            pytest.param("last-v1.ckpt", "last-v1.ckpt", 90, id="newer-lightning-checkpoint"),
+            pytest.param("last_ema.pth", "last.ckpt", 3, id="newer-ema-weights"),
+        ],
     )
-    def test_last_sizes_head_from_newest_last_checkpoint(
-        self, tmp_path: Path, older_rows: int, newer_rows: int, num_classes: int
+    def test_last_sizes_and_restores_the_same_checkpoint(
+        self,
+        tmp_path: Path,
+        patch_lit: tuple[MagicMock, MagicMock, MagicMock],
+        newer_name: str,
+        selected_name: str,
+        num_classes: int,
     ) -> None:
-        """``resume="last"`` reads the file Lightning picks: the newest ``last*`` checkpoint in ``output_dir``."""
+        """Sizing and fit use the newest eligible Lightning checkpoint even when EMA weights are newer."""
         detector, config = self._detector(tmp_path, "coco", "last")
         output_dir = Path(config.output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
-        os.utime(self._save_checkpoint(output_dir / "last.ckpt", older_rows), (1_000, 1_000))
-        os.utime(self._save_checkpoint(output_dir / "last_ema.pth", newer_rows), (2_000, 2_000))
+        os.utime(self._save_checkpoint(output_dir / "last.ckpt", 4), (1_000, 1_000))
+        os.utime(self._save_checkpoint(output_dir / newer_name, 91), (2_000, 2_000))
 
         RFDETR.train(detector)
 
         assert detector.model_config.num_classes == num_classes
+        _, _, build_trainer = patch_lit
+        assert build_trainer.return_value.fit.call_args.kwargs["ckpt_path"] == str(output_dir / selected_name)
+
+    @_requires_symlink_privilege
+    @pytest.mark.usefixtures("patch_lit")
+    def test_last_ignores_a_dangling_checkpoint(self, tmp_path: Path) -> None:
+        """A missing symlink target does not prevent sizing from the remaining full checkpoint."""
+        detector, config = self._detector(tmp_path, "coco", "last")
+        output_dir = Path(config.output_dir)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        self._save_checkpoint(output_dir / "last.ckpt", 91)
+        (output_dir / "last-v1.ckpt").symlink_to(output_dir / "missing.ckpt")
+
+        RFDETR.train(detector)
+
+        assert detector.model_config.num_classes == 90
+
+    @pytest.mark.usefixtures("patch_lit")
+    @pytest.mark.parametrize("torch_25", [False, True])
+    def test_non_zip_checkpoint_sizes_the_head_on_supported_torch(
+        self, tmp_path: Path, mocker: MockerFixture, torch_25: bool
+    ) -> None:
+        """The non-ZIP loader supplies the head width on patched Torch versions only."""
+        expected_num_classes = 90 if torch.__version__ >= "2.6.0" else 3
+        if torch_25:
+            mocker.patch.object(torch, "__version__", "2.5.1")
+            expected_num_classes = 3
+        checkpoint = tmp_path / "last.ckpt"
+        torch.save(
+            {"state_dict": {"model.class_embed.weight": torch.zeros(91, 2)}},
+            checkpoint,
+            _use_new_zipfile_serialization=False,
+        )
+        detector, _ = self._detector(tmp_path, "coco", str(checkpoint))
+
+        RFDETR.train(detector)
+
+        assert detector.model_config.num_classes == expected_num_classes
 
     @pytest.mark.usefixtures("patch_lit")
     def test_matching_checkpoint_head_is_marked_as_dataset_derived(self, tmp_path: Path) -> None:
