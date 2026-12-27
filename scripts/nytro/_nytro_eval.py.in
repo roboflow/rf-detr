@@ -1,0 +1,60 @@
+@verified
+def match(a: Slice[f32], state: MutSlice[u8], hit: MutSlice[i64], ignore: MutSlice[u8], threshold: f32) -> i64:
+    requires(len(state) >= 1)
+    requires(len(state) <= 65536)
+    requires(len(hit) <= 65536)
+    requires(len(ignore) == len(hit))
+    requires(len(a) == len(hit) * len(state))
+    m: i64 = len(state)
+    count: i64 = 0
+    for j in range(0, m):
+        if state[j] == 0:
+            count += 1
+    for i in range(0, len(hit)):
+        best: f32 = -1.0
+        index: i64 = 0
+        crowd: i64 = 0
+        for j in range(0, m):
+            k: i64 = i * m + j
+            if k >= 0 and k < len(a):
+                v: f32 = a[k]
+                if state[j] == 0:
+                    if v > best:
+                        best = v
+                        index = j
+                elif state[j] == 1:
+                    if v >= threshold:
+                        crowd = 1
+        if best >= threshold:
+            if index >= 0 and index < m:
+                state[index] = 2
+                hit[i] = 1
+        elif crowd == 1:
+            ignore[i] = 1
+    return count
+
+
+@verified
+def metrics(tp: Slice[f64], fp: Slice[f64], gt: Slice[f64], prec: MutSlice[f64], rec: MutSlice[f64], f1: MutSlice[f64]) -> i64:
+    requires(len(tp) == len(fp))
+    requires(len(tp) == len(gt))
+    requires(len(tp) == len(prec))
+    requires(len(tp) == len(rec))
+    requires(len(tp) == len(f1))
+    for i in range(0, len(tp)):
+        p: f64 = 0.0
+        r: f64 = 0.0
+        d: f64 = tp[i] + fp[i]
+        if d > 0.0:
+            p = tp[i] / d
+        g: f64 = gt[i]
+        if g > 0.0:
+            r = tp[i] / g
+        prec[i] = p
+        rec[i] = r
+        s: f64 = p + r
+        if s > 0.0:
+            f1[i] = 2.0 * p * r / s
+        else:
+            f1[i] = 0.0
+    return len(tp)
