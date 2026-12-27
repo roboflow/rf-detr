@@ -97,14 +97,17 @@ class FullStepGraph:
         self.bindings: dict[str, Any] = {}
         self.rates = torch.empty(len(optimizer.param_groups), device=self.device)
         self._last_rates: tuple[float, ...] = ()
+        self._optimizer_settings = self._settings(optimizer)
         self._groups = []
-        for group, rate in zip(optimizer.param_groups, self.rates.unbind()):
-            self._groups.append(dict(group, lr=rate, fused=True, foreach=None, capturable=True))
+        for group, settings, rate in zip(
+            optimizer.param_groups, self._optimizer_settings, self.rates.unbind(), strict=True
+        ):
+            # Capture owns the copied settings. The scheduler still controls the device learning rates.
+            self._groups.append({**group, **settings, "lr": rate, "fused": True, "foreach": None, "capturable": True})
         for state in optimizer.state.values():
             if "step" in state:
                 state["step"] = state["step"].to(self.device)
         self._optimizer_layout = self._layout(optimizer)
-        self._optimizer_settings = self._settings(optimizer)
         if ema is not None:
             # AveragedModel defaults this counter to CPU, even when its parameters are already on CUDA.
             ema.n_averaged = ema.n_averaged.to(self.device)

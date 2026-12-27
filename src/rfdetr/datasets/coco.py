@@ -870,7 +870,23 @@ class CocoDetection(torchvision.datasets.CocoDetection):  # type: ignore[misc]
                     if (category_id := _normalized_category_id(category)) is not None
                 )
                 _check_unique_ids(normalized_ids, "categories", ann_file)
-                self.cat2label = dict(cat2label)
+                if include_keypoints:
+                    unseen = {
+                        int(annotation["category_id"]) for annotation in self.coco.anns.values()
+                    } - cat2label.keys()
+                    if unseen:
+                        category_ids = ", ".join(str(category_id) for category_id in sorted(unseen))
+                        raise ValueError(
+                            f"{ann_file}: native COCO keypoint validation categories not present in training: "
+                            f"{category_ids}"
+                        )
+                    # Keep training slot values, but evaluation can look up only categories declared by this split.
+                    declared = {int(category_id) for category_id in self.coco.cats}
+                    self.cat2label = {
+                        category_id: slot for category_id, slot in cat2label.items() if category_id in declared
+                    }
+                else:
+                    self.cat2label = dict(cat2label)
             elif include_keypoints:
                 _check_unique_ids((int(cat_id) for cat_id in self.coco.cats), "categories", ann_file)
                 self.cat2label = _build_keypoint_cat2label(self.coco, num_keypoints_per_class)
@@ -1149,13 +1165,21 @@ def build_coco(image_set: str, args: Any, resolution: _Resolution) -> CocoDetect
         "test": (root / "test2017", root / "annotations" / "image_info_test-dev2017.json"),
     }
 
-    img_folder, ann_file = PATHS[image_set.split("_", maxsplit=1)[0]]
+    split = image_set.split("_", maxsplit=1)[0]
+    img_folder, ann_file = PATHS[split]
 
     # Model-dependent pipeline options are mandatory for direct builder calls.
     square_resize_div_64 = args.square_resize_div_64
     include_masks = args.segmentation_head
     include_keypoints = has_keypoints
     num_keypoints_per_class = getattr(args, "num_keypoints_per_class", [])
+    cat2label = None
+    if include_keypoints and split == "val":
+        cat2label = getattr(args, "_native_coco_keypoint_cat2label", None)
+        if cat2label is None and (root / train_annotations).is_file():
+            # Standalone validation may run without building the training dataset first.
+            train_coco = _load_coco_annotations(root / train_annotations)
+            cat2label = _build_keypoint_cat2label(train_coco, num_keypoints_per_class)
     aug_config = getattr(args, "aug_config", None)
     scale_jitter = getattr(args, "scale_jitter", True)
     keypoint_flip_pairs = resolve_keypoint_flip_pairs(args, include_keypoints=include_keypoints)
@@ -1210,6 +1234,7 @@ def build_coco(image_set: str, args: Any, resolution: _Resolution) -> CocoDetect
             # Active-first [17] maps keypoint categories to slot 0; changing either without
             # the other silently misaligns training supervision.
             remap_category_ids=include_keypoints,
+            cat2label=cat2label,
             draft_size=draft_size,
             num_channels=getattr(args, "num_channels", 3),
             skip_unreadable=skip_unreadable,
@@ -1240,6 +1265,7 @@ def build_coco(image_set: str, args: Any, resolution: _Resolution) -> CocoDetect
             # Active-first [17] maps keypoint categories to slot 0; changing either without
             # the other silently misaligns training supervision.
             remap_category_ids=include_keypoints,
+            cat2label=cat2label,
             draft_size=draft_size,
             num_channels=getattr(args, "num_channels", 3),
             skip_unreadable=skip_unreadable,

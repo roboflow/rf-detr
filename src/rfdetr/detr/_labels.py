@@ -433,19 +433,27 @@ class _DatasetLabelsMixin:
         if not hasattr(self, "_coco_categories_cache"):
             self._coco_categories_cache = {}
         try:
-            # The keypoint branch parses its own schema, so only the detection branch has a parse worth sharing
-            # with the start-of-run training_config.json write in train().
-            coco_categories = (
-                None
-                if self.model_config.use_grouppose_keypoints
-                else RFDETR._memoized_coco_categories(self._coco_categories_cache, dataset_dir, dataset_file)
+            uses_keypoints = self.model_config.use_grouppose_keypoints
+            cached_schema = (
+                getattr(self, "_keypoint_schema_cache", {}).get((dataset_file, dataset_dir))
+                if uses_keypoints and dataset_file == "coco"
+                else None
             )
-            dataset_num_classes = RFDETR._detect_num_classes_for_training(
-                dataset_dir,
-                dataset_file=dataset_file,
-                use_grouppose_keypoints=self.model_config.use_grouppose_keypoints,
-                coco_categories=coco_categories,
-            )
+            if cached_schema is not None:
+                # The training shim already read this annotation file while aligning the keypoint schema.
+                dataset_num_classes = len(cached_schema[0].class_names)
+            else:
+                coco_categories = (
+                    None
+                    if uses_keypoints
+                    else RFDETR._memoized_coco_categories(self._coco_categories_cache, dataset_dir, dataset_file)
+                )
+                dataset_num_classes = RFDETR._detect_num_classes_for_training(
+                    dataset_dir,
+                    dataset_file=dataset_file,
+                    use_grouppose_keypoints=uses_keypoints,
+                    coco_categories=coco_categories,
+                )
         except (FileNotFoundError, ValueError, KeyError, OSError) as exc:
             # Best-effort only; do not block training if detection fails.
             logger.debug("Could not auto-detect num_classes from dataset '%s': %s", dataset_dir, exc)

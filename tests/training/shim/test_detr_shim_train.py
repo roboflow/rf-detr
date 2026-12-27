@@ -27,6 +27,7 @@ from rfdetr.config import (
 )
 from rfdetr.datasets.webdataset.index import ShardIndex, index_name
 from rfdetr.detr import RFDETR
+from rfdetr.detr import _labels as dataset_labels
 from rfdetr.detr._core import logger as detr_logger
 from rfdetr.models.postprocess import PostProcess
 from rfdetr.training.auto_batch import AutoBatchResult
@@ -1535,14 +1536,16 @@ class TestNativeCocoKeypointHeadSize:
         return detector
 
     @pytest.mark.usefixtures("patch_lit")
-    def test_first_dataset_sets_class_count(self, tmp_path: Path) -> None:
+    def test_first_dataset_sets_class_count(self, tmp_path: Path, mocker: MockerFixture) -> None:
         """A new model gets a class for each category, so the head has a logit for every keypoint slot."""
+        schema_reader = mocker.spy(dataset_labels, "infer_coco_keypoint_schema")
         detector = self._detector(tmp_path, self._write_annotations(tmp_path / "ds", class_count=3))
 
         RFDETR.train(detector)
 
         assert detector.model_config.num_keypoints_per_class == [3, 3, 3]
         assert detector.model_config.num_classes == 3
+        schema_reader.assert_called_once()
 
     @pytest.mark.usefixtures("patch_lit")
     def test_next_dataset_replaces_class_count(self, tmp_path: Path) -> None:
@@ -1560,6 +1563,7 @@ class TestNativeCocoKeypointHeadSize:
         """Earlier releases trained two classes with the two logits of a one-class head, and such a run resumes."""
         resume = TestResumedHeadSize._save_checkpoint(tmp_path / "last.ckpt", head_rows=2)
         detector = self._detector(tmp_path, self._write_annotations(tmp_path / "ds", class_count=2), resume)
+        detector.model_config._set_num_classes_from_dataset(4)
 
         RFDETR.train(detector)
 

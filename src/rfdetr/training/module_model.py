@@ -14,7 +14,6 @@ from types import MethodType
 from typing import Any, Callable, cast
 
 import torch
-import torch.nn.functional as F  # noqa: N812 -- project-conventional alias (see AGENTS.md)
 from pytorch_lightning import Callback, seed_everything
 from pytorch_lightning.core.optimizer import LightningOptimizer
 from pytorch_lightning.plugins.precision import MixedPrecision, Precision
@@ -53,6 +52,7 @@ from rfdetr.training.full_step_graph import FullStepGraph
 from rfdetr.training.fused_adamw_ema import UNSUPPORTED_ADAMW_OPTIONS
 from rfdetr.utilities.logger import get_logger
 from rfdetr.utilities.shapes import as_pair
+from rfdetr.utilities.tensors import _resize_nested_batch
 
 logger = get_logger()
 
@@ -857,11 +857,7 @@ class RFDETRModelModule(_OptimStateMixin):
             # Use a step-local generator so the scale choice is deterministic and DDP-consistent
             # without reseeding the process-global RNG on every batch.
             scale = random.Random(step).choice(scales)
-            with torch.no_grad():
-                samples.tensors = F.interpolate(samples.tensors, size=scale, mode="bilinear", align_corners=False)
-                samples.mask = (
-                    F.interpolate(samples.mask.unsqueeze(1).float(), size=scale, mode="nearest").squeeze(1).bool()
-                )
+            _resize_nested_batch(samples, scale)
 
     def on_train_epoch_start(self) -> None:
         """Reset the per-epoch state and advance any custom batch sampler's epoch.

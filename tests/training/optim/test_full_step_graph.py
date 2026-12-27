@@ -607,6 +607,21 @@ class TestFullStepGraph:
 
         assert captured_module._full_step_runner is None
 
+    def test_equal_tensor_replacement_detaches_capture_settings(self, captured_module: RFDETRModelModule) -> None:
+        """Mutating the old tensor after equal replacement cannot change the captured AdamW settings."""
+        original_weight_decay = torch.tensor(0.01)
+        group = captured_module.trainer.optimizers[0].param_groups[0]
+        group["weight_decay"] = original_weight_decay
+        captured_module._configure_full_step_runner()
+        runner = captured_module._full_step_runner
+        assert runner is not None
+
+        group["weight_decay"] = original_weight_decay.clone()
+        original_weight_decay.fill_(0.5)
+
+        assert not runner.optimizer_changed()
+        assert float(runner._groups[0]["weight_decay"]) == pytest.approx(0.01)
+
     def test_global_module_hook_falls_back(
         self, captured_module: RFDETRModelModule, request: pytest.FixtureRequest
     ) -> None:

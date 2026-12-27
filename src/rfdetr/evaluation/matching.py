@@ -538,8 +538,10 @@ def _accumulate_segm_class(
         raise ValueError("iou_type='segm' requires 'masks' in both preds and targets")
 
     gt_mask_c = targets["labels"] == class_id
+    # Segmentation consumes masks even when the caller supplied boxes on a different device.
+    crowd_in_class = gt_crowd.to(gt_mask_c.device)[gt_mask_c].to(gt_masks.device)
     return _match_single_class_segm(
-        p_scores, pred_masks[pred_mask_c], gt_masks[gt_mask_c], gt_crowd[gt_mask_c], iou_threshold
+        p_scores, pred_masks[pred_mask_c], gt_masks[gt_mask_c], crowd_in_class, iou_threshold
     )
 
 
@@ -607,8 +609,7 @@ def build_matching_data(
             "iscrowd",
             torch.zeros(len(gt_labels), dtype=torch.long, device=gt_labels.device),
         )
-        # Selects between overlaps computed on the boxes' device, while a caller may keep the flags on the CPU.
-        gt_crowd = raw_crowd.bool().to(gt_boxes.device)
+        gt_crowd = raw_crowd.bool()
         # Checked on the shape, not on len(): a [M, 1] iscrowd has the right len() but its
         # tolist() rows are all truthy, which would silently drop every GT from total_gt.
         if gt_crowd.ndim != 1 or gt_crowd.shape[0] != gt_labels.numel():
@@ -656,7 +657,9 @@ def build_matching_data(
             # class-local launches/transfers. Host slicing below retains class isolation.
             bbox_iou_matrix = box_iou(pred_boxes, gt_boxes)
             if any(gt_crowd_ids):
-                bbox_iou_matrix = torch.where(gt_crowd, _crowd_box_overlap(pred_boxes, gt_boxes), bbox_iou_matrix)
+                bbox_iou_matrix = torch.where(
+                    gt_crowd.to(bbox_iou_matrix.device), _crowd_box_overlap(pred_boxes, gt_boxes), bbox_iou_matrix
+                )
             bbox_iou_matrix_np = np.asarray(bbox_iou_matrix.detach().float().cpu().numpy(), dtype=np.float32)
 
         for class_id in all_class_ids:
