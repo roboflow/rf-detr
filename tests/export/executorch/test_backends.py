@@ -35,7 +35,7 @@ import torch.nn.functional as F  # noqa: N812
 from pytest_mock import MockerFixture
 from torch import nn
 
-from rfdetr import RFDETRNano
+from rfdetr import RFDETRNano, RFDETRSegNano
 from rfdetr.export._coreml import _IS_COREMLTOOLS_AVAILABLE
 from rfdetr.export._executorch import _IS_EXECUTORCH_AVAILABLE
 from rfdetr.export._executorch.xnnpack import decompose_attention, fold_constants, unmasked_attention
@@ -489,3 +489,31 @@ class TestExecuTorchCoreMLDelegate:
 
         assert [output.shape for output in outputs] == [tuple(tensor.shape) for tensor in eager_outputs]
         assert all(np.isfinite(output).all() for output in outputs)
+
+    def test_segmentation_pte_has_no_bilinear_resize(self, tmp_path: Path) -> None:
+        """The segmentation ``.pte`` resizes its mask features with matmuls, so no bilinear resize reaches Core ML.
+
+        The Neural Engine's 3x ``upsample_bilinear`` moves every mask by half a mask cell; see
+        ``tests/export/coreml/test_upsample.py``. This reads the Core ML program inside the ``.pte``, so it also catches
+        the resize on a host without a Neural Engine.
+        """
+        import coremltools as ct
+        from executorch.backends.apple.coreml import executorchcoreml
+        from executorch.exir._serialize import _deserialize_pte_binary
+
+        pte_path = RFDETRSegNano(pretrain_weights=None).export(
+            output_dir=str(tmp_path), format="executorch", backend="coreml", verbose=False
+        )
+        (delegate_data,) = _deserialize_pte_binary(Path(pte_path).read_bytes()).program.backend_delegate_data
+        delegate_dir = tmp_path / "delegate"
+        delegate_dir.mkdir()
+        executorchcoreml.unflatten_directory_contents(bytes(delegate_data.data), str(delegate_dir))
+        (bundle,) = delegate_dir.rglob("*.mlpackage")
+        op_types = {
+            operation.type
+            for function in ct.utils.load_spec(str(bundle)).mlProgram.functions.values()
+            for block in function.block_specializations.values()
+            for operation in block.operations
+        }
+
+        assert op_types.isdisjoint({"upsample_bilinear", "resize_bilinear"})

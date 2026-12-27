@@ -609,32 +609,39 @@ def _fake_executorch_tree(leaves: dict[str, dict[str, Any]]) -> dict[str, Any]:
 class TestBuildPartitioner:
     """``_build_partitioner`` backend selection and missing-extension handling (executorch mocked)."""
 
-    @pytest.mark.parametrize(
-        ("backend", "leaf", "cls"),
-        [
-            pytest.param(
-                "xnnpack",
-                "executorch.backends.xnnpack.partition.xnnpack_partitioner",
-                "XnnpackPartitioner",
-                id="xnnpack",
-            ),
-            pytest.param(
-                "coreml",
-                "executorch.backends.apple.coreml.partition.coreml_partitioner",
-                "CoreMLPartitioner",
-                id="coreml",
-            ),
-        ],
-    )
-    def test_returns_partitioner(self, backend: str, leaf: str, cls: str, mocker: MockerFixture) -> None:
-        """The partitioner is built without compile specs, so the delegate keeps its iOS15 / fp16 defaults."""
-        sentinel = object()
-        partitioner_cls = mock.MagicMock(return_value=sentinel)
-        mocker.patch.dict(sys.modules, _fake_executorch_tree({leaf: {cls: partitioner_cls}}))
+    def test_xnnpack_partitioner_has_no_arguments(self, mocker: MockerFixture) -> None:
+        """The XNNPACK partitioner is built with its own defaults."""
+        partitioner_cls = mock.MagicMock()
+        leaf = "executorch.backends.xnnpack.partition.xnnpack_partitioner"
+        mocker.patch.dict(sys.modules, _fake_executorch_tree({leaf: {"XnnpackPartitioner": partitioner_cls}}))
 
-        assert _build_partitioner(backend) == [sentinel]
+        assert _build_partitioner("xnnpack") == [partitioner_cls.return_value]
 
         partitioner_cls.assert_called_once_with()
+
+    @mock.patch("rfdetr.export._coreml.passes.rfdetr_pass_pipeline")
+    def test_coreml_partitioner_only_sets_the_pass_pipeline(
+        self, pass_pipeline: MagicMock, mocker: MockerFixture
+    ) -> None:
+        """RF-DETR's pass pipeline is the only compile spec, so the delegate keeps its iOS15 / fp16 defaults."""
+        partitioner_cls, backend_cls = mock.MagicMock(), mock.MagicMock()
+        mocker.patch.dict(
+            sys.modules,
+            _fake_executorch_tree(
+                {
+                    "executorch.backends.apple.coreml.compiler": {"CoreMLBackend": backend_cls},
+                    "executorch.backends.apple.coreml.partition.coreml_partitioner": {
+                        "CoreMLPartitioner": partitioner_cls
+                    },
+                }
+            ),
+        )
+
+        assert _build_partitioner("coreml") == [partitioner_cls.return_value]
+
+        generate_spec = backend_cls.generate_pass_pipeline_compile_spec
+        generate_spec.assert_called_once_with(pass_pipeline.return_value.passes)
+        partitioner_cls.assert_called_once_with(compile_specs=[generate_spec.return_value])
 
     @pytest.mark.parametrize(
         ("backend", "leaf"),
@@ -803,12 +810,15 @@ class TestExecuTorchExporterBody:
         program.buffer = buffer
         edge = mock.MagicMock()
         edge.to_executorch.return_value = program
-        return _fake_executorch_tree(
+        # Building the real pass pipeline needs coremltools.
+        passes = types.SimpleNamespace(rfdetr_pass_pipeline=mock.MagicMock())
+        return {"rfdetr.export._coreml.passes": passes} | _fake_executorch_tree(
             {
                 "executorch.exir": {"to_edge_transform_and_lower": mock.MagicMock(return_value=edge)},
                 "executorch.exir.passes.constant_prop_pass": {"constant_prop_pass": mock.MagicMock()},
                 "executorch.backends.transforms.addmm_mm_to_linear": {"AddmmToLinearTransform": mock.MagicMock()},
                 "executorch.backends.xnnpack.partition.xnnpack_partitioner": {"XnnpackPartitioner": mock.MagicMock()},
+                "executorch.backends.apple.coreml.compiler": {"CoreMLBackend": mock.MagicMock()},
                 "executorch.backends.apple.coreml.partition.coreml_partitioner": {
                     "CoreMLPartitioner": mock.MagicMock()
                 },

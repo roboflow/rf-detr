@@ -265,10 +265,15 @@ def _build_partitioner(backend: str) -> list[Any]:
         return [XnnpackPartitioner()]
     if backend == "coreml":
         try:
+            from executorch.backends.apple.coreml.compiler import CoreMLBackend
             from executorch.backends.apple.coreml.partition.coreml_partitioner import CoreMLPartitioner
         except ImportError as exc:
             raise ImportError(_COREML_HINT) from exc
-        # No compile specs on purpose. Passing ExecuTorch's own
+        from rfdetr.export._coreml.passes import rfdetr_pass_pipeline  # its package imports coremltools
+
+        # The native CoreML export's pipeline: the Neural Engine's 3x upsample_bilinear misplaces segmentation masks.
+        pass_pipeline = CoreMLBackend.generate_pass_pipeline_compile_spec(rfdetr_pass_pipeline().passes)
+        # No other compile specs on purpose. Passing ExecuTorch's own
         # CoreMLBackend.generate_compile_specs(compute_precision=FLOAT16, minimum_deployment_target=iOS16) was
         # measured to be worse than the partitioner's own defaults on a pretrained RFDETRNano (Apple M3 Pro,
         # macOS 27.0.1, COCO val2017, all 5000 images): 48.05 -> 45.06 mAP. #1495 also recorded 14.0 -> 18.4 ms p50
@@ -281,7 +286,7 @@ def _build_partitioner(backend: str) -> list[Any]:
         # now also produces, while iOS16 puts `resample` on the Neural Engine in fp16, which is what costs the
         # accuracy (#1024). With no compute-unit spec, ExecuTorch's CoreMLBackend converts with ct.ComputeUnit.ALL
         # (`compute_unit_from_compile_specs` fallback, applied in its `ct.convert` call at lowering time).
-        return [CoreMLPartitioner()]
+        return [CoreMLPartitioner(compile_specs=[pass_pipeline])]
     # QNN and TensorRT use their own lowering functions; this raise is reached only if a new
     # backend is added to _VALID_BACKENDS without a corresponding branch above.
     raise ValueError(f"Unsupported ExecuTorch backend {backend!r}.")
