@@ -550,21 +550,23 @@ class ExecuTorchExporter(Exporter[ExecutorchConfig]):
         from executorch.exir import to_edge_transform_and_lower  # noqa: F401
 
     def check_environment(self) -> None:
-        """Refuse a TensorRT export without Torch-TensorRT's ExecuTorch integration or an Ampere or newer CUDA device.
+        """Refuse incompatible Core ML or TensorRT dependencies before preparing the model.
 
         Torch-TensorRT ships outside ``executorch`` and builds its engine on the current CUDA device, so the
         ``tensorrt`` backend cannot export without both, and that device must have compute capability 8.0 or higher:
         the TensorRT release Torch-TensorRT installs builds attention with a layer older GPUs reject.
-        :meth:`rfdetr.detr.RFDETR.export` makes the model's CUDA device current around this check. The other backends
-        lower on the CPU and need nothing here.
+        :meth:`rfdetr.detr.RFDETR.export` makes the model's CUDA device current around this check. Core ML needs a
+        delegate and a compatible conversion pass pipeline, both independent of the model.
 
         Raises:
-            ImportError: If the backend is ``tensorrt`` and Torch-TensorRT, its ExecuTorch delegate package, or an
-                ``executorch`` release new enough for it is not installed.
-            RuntimeError: If the backend is ``tensorrt`` and no CUDA device is available, or the current one is older
-                than Ampere (compute capability below 8.0).
+            ImportError: If Core ML or TensorRT delegate dependencies are missing.
+            RuntimeError: If the Core ML pipeline is incompatible, or TensorRT lacks an Ampere or newer CUDA device.
         """
-        if self._resolve_backend() != "tensorrt":
+        backend = self._resolve_backend()
+        if backend == "coreml":
+            _build_partitioner(backend)
+            return
+        if backend != "tensorrt":
             return
         if not is_installed("torch_tensorrt"):
             raise ImportError(_TENSORRT_HINT)
