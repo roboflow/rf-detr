@@ -508,10 +508,9 @@ class RFDETRDataModule(LightningDataModule):
         dataset is not required to declare one: a ``roboflow`` dataset whose detected format is YOLO-style routes
         through the same builder as ``dataset_file="yolo"`` (:func:`rfdetr.datasets.build_roboflow` ->
         ``build_roboflow_from_yolo``), and Roboflow's export UI does not require a test split any more than a
-        hand-built YOLO dataset does. When that YOLO-style split cannot be resolved, the ``val`` split is used
-        instead (a ``test`` path declared inside the dataset root that cannot be resolved raises ``ValueError``) and
-        the substitution is logged, because falling back silently reports validation numbers under
-        the name "test".  A ``roboflow`` export in COCO format still has to ship ``test/_annotations.coco.json``:
+        hand-built YOLO dataset does. If no test images directory is found after split resolution, use the ``val`` split
+        and log the substitution. Invalid test data or an unresolved in-root ``test`` declaration raises ``ValueError``.
+        A ``roboflow`` export in COCO format still has to ship ``test/_annotations.coco.json``:
         its absence raises a plain ``FileNotFoundError`` from the COCO builder, which this fallback does not catch.
 
         ``webdataset`` uses a packed ``test`` split when the shard directory has one, and falls back to ``val`` with a

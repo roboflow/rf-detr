@@ -132,7 +132,7 @@ This applies to loose-file COCO datasets loaded through the `RFDETRDataModule`; 
 
 #### Class count with `dataset_file="coco"` or `"o365"`
 
-For detection and segmentation on the native COCO and Objects365 layouts, category IDs are the labels. When you do not set `num_classes`, training takes it from the highest category `id` in the train and validation annotations, not from the number of categories. `class_names` is indexed by category ID, with `""` for unused IDs.
+Native COCO detection and segmentation and native Objects365 detection use raw category IDs as labels. When you do not set `num_classes`, training takes it from the highest category `id` in the train and validation annotations, not from the number of categories. `class_names` is indexed by category ID, with `""` for unused IDs.
 
 - A dataset with IDs 1, 2 and 3 gets 3 classes.
 - A dataset with IDs 1, 5 and 900 gets 900.

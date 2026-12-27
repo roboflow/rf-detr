@@ -333,7 +333,7 @@ All inputs and outputs are `float32`, also for an `fp16` engine. The normalizati
 
 !!! note "What the file does not say"
 
-    It does not record class names or which logit slot is the background class. How a slot maps to a class depends on the checkpoint (official COCO weights use sparse COCO category ids, fine-tuned Roboflow and YOLO models use contiguous ids, and detection and segmentation models trained on native `coco` or `o365` datasets keep the raw category ids), and `RFDETR.predict()` decides it internally.
+    It does not record class names or which logit slot is the background class. How a slot maps to a class depends on the checkpoint (official COCO weights use sparse COCO category ids, fine-tuned Roboflow and YOLO models use contiguous ids, and models trained on native `coco` datasets for detection or segmentation, or on native `o365` datasets for detection, keep the raw category ids), and `RFDETR.predict()` decides it internally.
 
     For `dets` and `labels` outputs, `dets` holds normalized `cx, cy, w, h` boxes and `labels` holds raw class logits, which `RFDETR.predict()` turns into scores with a per-class sigmoid (not a softmax) before it keeps the highest-scoring (query, class) pairs above the confidence threshold; see [`decode_detections`](https://github.com/roboflow/rf-detr/blob/develop/src/rfdetr/export/_runtime/decode.py) for how the repository turns them into detections.
 

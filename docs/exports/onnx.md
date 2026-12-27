@@ -33,9 +33,9 @@ The exported graph returns **raw** tensors — `dets` (`pred_boxes`, normalized 
 
     The tensor width does not identify the background slot, and the layout depends on how categories were mapped during training, not simply on whether the checkpoint is fine-tuned.
 
-    - Checkpoints trained with contiguous 0-based category IDs — the common case for custom/Roboflow datasets — and active-first keypoint checkpoints use the final slot (index `-1`) as background.
-    - Checkpoints trained directly on sparse COCO category IDs — including the official pretrained weights — retain every slot with `background_class_id=None`, since a real foreground category (90 for official COCO) occupies the final slot.
-    - Legacy background-first keypoint checkpoints use slot `0` only when the checkpoint stores no class name for that slot; otherwise use `None`.
+    - Use `background_class_id=-1` when the final slot is reserved. This is the usual layout for remapped custom datasets and active-first keypoint checkpoints.
+    - Use `background_class_id=None` when the final slot is a foreground class. Native raw-ID datasets can use that slot even when their category IDs are contiguous and start at zero. In the official COCO checkpoint, the final slot is category 90.
+    - Use `background_class_id=0` for legacy background-first keypoint checkpoints only when the resolved class ID map has no entry for slot 0. Keep slot 0 with `None` if it has an entry, including an explicitly empty name.
 
     The ONNX and TFLite `_run_inference` reference helpers expose this choice explicitly and default to `-1` for backward compatibility.
 
@@ -76,9 +76,9 @@ if boxes_idx is None or logits_idx is None:
 boxes_cwh = outputs[boxes_idx][0]  # (num_queries, 4) normalized cxcywh
 raw_logits = outputs[logits_idx][0]
 
-# Select this from the checkpoint layout. Use None for official sparse-ID COCO
-# checkpoints, -1 for contiguous-ID/active-first checkpoints, or 0 for legacy
-# background-first keypoint checkpoints that name no class at slot 0.
+# Keep all slots with None when the final slot is a class, as in official COCO.
+# Use -1 for a reserved final slot, or 0 for legacy background-first keypoint
+# checkpoints only when the resolved class ID map has no entry for slot 0.
 background_class_id = None
 class_slots = np.arange(raw_logits.shape[-1])
 if background_class_id is None:

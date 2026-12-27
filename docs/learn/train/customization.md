@@ -174,7 +174,7 @@ datamodule = RFDETRDataModule(model_config, train_config)
 What `"test"` uses depends on the dataset format:
 
 - Plain COCO and Objects365 use `val` for testing.
-- YOLO falls back to `val` if it cannot resolve the test split. A `test` path that `data.yaml` declares inside the dataset root but that cannot be resolved raises `ValueError`.
+- YOLO falls back to `val` when no test images directory is found after split resolution. Invalid test data, such as a directory with no supported images or a missing labels directory, and unresolved in-root `test` declarations raise `ValueError`.
 - WebDataset falls back to `val` if the test shard index is missing.
 - Roboflow COCO exports require `test/_annotations.coco.json`.
 
@@ -565,7 +565,7 @@ All logged keys (`train/loss`, `val/mAP_50_95`, `val/keypoint_map_50_95`, `val/F
 | `val/keypoint_map_50`    | Each eval epoch                                     | COCO keypoint AP@.50 (keypoint preview only)                                                                                                                                                                         |
 | `test/*`                 | After `trainer.test()`                              | Aggregate metrics as in `val/*` (mAP, mAR, F1, precision, recall and optional `_gated` and `_agnostic` scores). No separate `ema_` or component loss keys. `test/loss` appears by default (`compute_test_loss=True`) |
 
-With `train_log_on_step=True`, the `metrics.csv` column `train/loss` is replaced by `train/loss_step` and `train/loss_epoch`.
+With `train_log_on_step=True`, new total losses use `train/loss_step` and `train/loss_epoch` in `metrics.csv`. A resumed run in the same output directory retains its earlier CSV columns.
 
 With gradient accumulation, learning-rate metrics are emitted only when an optimizer update occurs, including a partial final accumulation window. Layer-specific auxiliary loss keys (such as `train/loss_bbox_0` and `train/loss_bbox_enc`) are replaced by their compact `train/loss_bbox_aux` aggregate.
 

@@ -223,10 +223,10 @@ The update is `effective_decay * ema + (1 - effective_decay) * weight`. EMA upda
 
 ## Checkpoint Parameters
 
-| Parameter             | Type  | Default | Description                                                                                                                                                             |
-| --------------------- | ----- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `checkpoint_interval` | `int` | `10`    | Frequency (in epochs) of the archived `checkpoint_<epoch>.ckpt` files. `last.ckpt` and the best weights are saved independently.                                        |
-| `skip_best_epochs`    | `int` | `0`     | Ignore the first N epochs when tracking best checkpoints and early-stopping patience. Useful when fine-tuning from a prior checkpoint. Keypoint models default to `10`. |
+| Parameter             | Type  | Default | Description                                                                                                                                                                                              |
+| --------------------- | ----- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `checkpoint_interval` | `int` | `10`    | Frequency (in epochs) of the archived `checkpoint_<epoch>.ckpt` files. At interval 1, resume from the latest epoch archive. Other intervals also save `last.ckpt`. Best weights are saved independently. |
+| `skip_best_epochs`    | `int` | `0`     | Ignore the first N epochs when tracking best checkpoints and early-stopping patience. Useful when fine-tuning from a prior checkpoint. Keypoint models default to `10`.                                  |
 
 ### Checkpoint Files
 

@@ -103,15 +103,15 @@ Neither call has an option to trust the file. To load the weights of a file you 
 
 Check these when you upgrade from 1.14.0.
 
-- With `dataset_file="coco"` or `"o365"`, inferred detection and segmentation `class_names` are indexed by category ID, with `""` for unused IDs. Standard COCO gives 91 entries instead of 80, so a positional `ClassThresholds` list needs 91 values.
-- With those formats and `num_classes` not set, detection and segmentation training size the model head from the highest category ID in the train and validation annotation files. Pass `num_classes=90` to keep the COCO head in a new run.
+- Native COCO detection and segmentation and native Objects365 detection index inferred `class_names` by category ID, with `""` for unused IDs. Standard COCO gives 91 entries instead of 80, so a positional `ClassThresholds` list needs 91 values.
+- With those formats and `num_classes` unset, training sizes the model head from the highest category ID in the train and validation annotation files. Pass `num_classes=90` to keep the COCO head in a new run.
 - The `"step"` and `"cosine"` learning-rate presets raise `ValueError` when neither the train dataloader length nor `max_steps` bounds the run. Set `max_steps`, or use a sized dataloader with a finite `max_epochs`.
 - On the Kornia augmentation backend:
     - `Sharpen` is stronger for the same `alpha`. Divide `alpha` by 13 to keep the previous strength.
     - `ColorJitter` uses the Albumentations default range for each factor you leave out. Set a factor to `0` to keep it off.
     - `RandomBrightnessContrast` reads limit pairs as deltas around zero: pass `(-0.2, 0.2)`, not `(0.8, 1.2)`.
     - `GaussianBlur` now reads `sigma_limit`. Remove it to keep the previous blur.
-- `full_step_cuda_graph=True` raises `ValueError` for malformed labels or boxes, a target count that differs from the image count and oversized class tables, and `TypeError` for non-integer labels.
+- When the full-step CUDA graph runner is active, it raises `ValueError` for malformed labels or boxes, a target count that differs from the image count and oversized class tables, and `TypeError` for non-integer labels.
 - A WebDataset loader streams its own copy of the dataset, so `loader.dataset` is no longer the object you passed in.
 - COCO duplicate-ID and orphan-annotation checks no longer stop early at an unhashable ID, so loading can raise `ValueError` where it only warned.
 - `write_export_metadata()` raises `ValueError` for a keyword that `export()` does not take. TensorRT export refuses more `trt_timing_cache` paths, and INT8 export refuses an attention block whose output projection it cannot identify.
