@@ -47,6 +47,7 @@ class _RecordStartAndSaveEpochs(Callback):
         """Start with no recorded weights."""
         self.live: float | None = None
         self.ema: float | None = None
+        self.ema_updates: int | None = None
         self.final: float | None = None
         self._checkpoint_path = checkpoint_path
 
@@ -61,6 +62,7 @@ class _RecordStartAndSaveEpochs(Callback):
         for callback in trainer.callbacks:
             if isinstance(callback, RFDETREMACallback):
                 self.ema = callback.get_ema_model_state_dict().popitem()[1].item()
+                self.ema_updates = callback.state_dict()["average_model_state_dict"]["n_averaged"].item()
 
     def on_train_epoch_end(self, trainer: Trainer, pl_module: RFDETRModelModule) -> None:
         """Save while the module still holds its live weights, which the EMA replaces when training ends.
@@ -228,10 +230,16 @@ class TestResumeAcrossCompile:
         _fit(tmp_path, 1, compiled=True, ema_scores=(0.5,))
         best_path = tmp_path / "checkpoint_best_ema.pth"
         checkpoint = torch.load(best_path, weights_only=False)
+        average_state = checkpoint["callbacks"][RFDETREMACallback().state_key]["average_model_state_dict"]
+        assert "model.dummy" in checkpoint["state_dict"]
+        assert "module.model._orig_mod.dummy" in average_state
+        saved_updates = average_state["n_averaged"].item()
+        assert saved_updates > 0
 
         resumed = _fit(tmp_path, 3, compiled=resumed_compiled, ckpt_path=best_path)
 
         assert (resumed.live, resumed.ema) == _saved_weights(checkpoint)
+        assert resumed.ema_updates == saved_updates
 
     @pytest.mark.filterwarnings("error:Legacy EMA checkpoint loaded with non-exact key match")
     @pytest.mark.parametrize("resumed_compiled", [False, True])

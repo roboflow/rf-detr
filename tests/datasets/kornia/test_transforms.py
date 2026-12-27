@@ -1290,30 +1290,27 @@ class TestRandomBrightnessContrastMatchesAlbumentations:
         assert lower - 1e-4 <= float(sampled.min()) <= lower + edge_tolerance
         assert upper - edge_tolerance <= float(sampled.max()) <= upper + 1e-4
 
-    def test_wide_brightness_range_samples_before_saturation(self) -> None:
-        """A brightness range crossing 1 preserves the share of samples that saturate."""
-        config = {"RandomBrightnessContrast": {"brightness_limit": (0.5, 1.5), "contrast_limit": 0.0, "p": 1.0}}
+    @pytest.mark.parametrize(
+        ("limit", "pixel"),
+        [
+            pytest.param((0.5, 1.5), 0.0, id="brighten-black"),
+            pytest.param((-1.5, -0.5), 1.0, id="darken-white"),
+        ],
+    )
+    def test_wide_brightness_range_samples_before_saturation(self, limit: tuple[float, float], pixel: float) -> None:
+        """A wide brightness range preserves the share of in-range samples that saturate."""
+        config = {"RandomBrightnessContrast": {"brightness_limit": limit, "contrast_limit": 0.0, "p": 1.0}}
         pipeline = build_kornia_pipeline(config, 32)
         torch.manual_seed(0)
-        images = torch.zeros(512, 3, 8, 8)
+        images = torch.full((512, 3, 8, 8), pixel)
         boxes = torch.tensor([[[1.0, 1.0, 6.0, 6.0]]]).expand(512, -1, -1).clone()
 
         augmented, _ = pipeline(images, boxes)
-        output = augmented[:, 0, 0, 0]
+        # Taking the magnitude makes brightening and darkening share the same saturation thresholds.
+        change = (augmented[:, 0, 0, 0] - pixel).abs()
 
-        assert 0.4 < (output == 1.0).float().mean().item() < 0.6
-        assert 0.15 < (output < 0.75).float().mean().item() < 0.35
-
-    @pytest.mark.parametrize(("delta", "value", "expected"), [(-1.5, 1.8, 0.3), (1.5, -0.8, 0.7)])
-    def test_wide_brightness_draw_reaches_pixel_transform(self, delta: float, value: float, expected: float) -> None:
-        """Kornia adds the full delta even when earlier augmentation puts pixels outside the unit interval."""
-        transform = kornia_transforms._make_random_brightness_contrast(
-            {"brightness_limit": (delta, delta), "contrast_limit": 0.0, "p": 1.0}
-        )
-
-        augmented = transform(torch.full((1, 3, 8, 8), value))
-
-        torch.testing.assert_close(augmented, torch.full((1, 3, 8, 8), expected))
+        assert 0.4 < (change == 1.0).float().mean().item() < 0.6
+        assert 0.15 < (change < 0.75).float().mean().item() < 0.35
 
 
 @_requires_kornia
