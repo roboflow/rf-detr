@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- `format="executorch"` with `backend="coreml"` no longer places segmentation masks half a mask cell below and right of their objects on the Apple Neural Engine. The export now resizes the mask features with matmuls, as `format="coreml"` has done since [#1657](https://github.com/roboflow/rf-detr/pull/1657). `.pte` files exported before this change keep the offset until they are exported again.
+- `format="executorch"` with `backend="coreml"` no longer places segmentation masks half a mask cell below and right of their objects on the Apple Neural Engine. The export now resizes the mask features with matmuls, as `format="coreml"` has done since [#1657](https://github.com/roboflow/rf-detr/pull/1657). `.pte` files exported before this change keep the offset until they are exported again. ([#1971](https://github.com/roboflow/rf-detr/pull/1971))
 
 ## [1.14.1] — 2026-12-26
 
