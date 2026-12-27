@@ -8,12 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Packing a `train` split into WebDataset shards raises `ValueError` and keeps the previous pack when two categories share one integer ID, such as `1` and `"01"`, or when annotations use a category the file does not list. Such a pack gave a class the wrong name, or failed on the first annotated image. A category that only crowd annotations use may stay unlisted. ([#1967](https://github.com/roboflow/rf-detr/pull/1967))
+- Packing a `train` split into WebDataset shards preserves the previous pack if category records share an integer ID, including grouping categories that the label mapping drops, or if a non-crowd annotation uses an undeclared category. This also applies to raw-ID packing. Add a category record for every non-crowd label before repacking, even if an existing raw-ID pack trains with an explicitly sized head. The packer writes integer strings such as `"03"` as integer labels and rejects JSON floats and booleans as category IDs. ([#1967](https://github.com/roboflow/rf-detr/pull/1967))
 - Re-packing a WebDataset split over an index with malformed `annotated_category_ids`, such as `[{}]`, logs a warning and continues. It raised `TypeError` or `OverflowError` before. ([#1967](https://github.com/roboflow/rf-detr/pull/1967))
-- A copied or unpickled WebDataset dataset continues the shuffle order when its loader uses worker processes. It streamed the first epoch again before. ([#1967](https://github.com/roboflow/rf-detr/pull/1967))
+- Rebuilding RF-DETR's WebDataset loader from a copied or unpickled dataset preserves the next shuffle seed without sending live generators to worker processes. A running persistent worker keeps its own epoch counter. A directly constructed PyTorch loader supplies its own generator. ([#1967](https://github.com/roboflow/rf-detr/pull/1967))
 - Validation and test splits of a Roboflow COCO dataset use their own label mapping again, with a warning, when the train `categories` list holds a null or another entry that is not an object. 1.14.1 raised `AttributeError`. ([#1967](https://github.com/roboflow/rf-detr/pull/1967))
 - Validation and test splits of a Roboflow COCO dataset raise `ValueError` for two train categories with one integer ID also when a train annotation has a nonnumeric `category_id`. They used their own label mapping with a warning before. ([#1967](https://github.com/roboflow/rf-detr/pull/1967))
-- With `dataset_file="coco"` or `"o365"`, inferred `class_names` leave out category IDs above `num_classes`, which have no slot in the model head. One very large unused ID could make the list use gigabytes of memory. ([#1967](https://github.com/roboflow/rf-detr/pull/1967))
+- With `dataset_file="coco"` or `"o365"`, fit setup and `RFDETRDataModule.class_names` omit raw category IDs above `num_classes`. This avoids building a dense list for an unused ID outside the head. `evaluate()` still builds the full list for its model mismatch warning. ([#1967](https://github.com/roboflow/rf-detr/pull/1967))
 
 ## [1.14.1] — 2026-12-26
 

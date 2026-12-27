@@ -24,7 +24,7 @@ from collections import defaultdict
 from pathlib import Path, PurePath
 from typing import Any
 
-from rfdetr.datasets.coco import _check_unique_ids, filter_parent_categories
+from rfdetr.datasets.coco import _check_unique_ids
 from rfdetr.datasets.webdataset.index import (
     DEFAULT_MAX_SHARD_BYTES,
     IMAGE_EXTENSIONS,
@@ -35,6 +35,7 @@ from rfdetr.datasets.webdataset.index import (
     WebDatasetSplitUnavailableError,
     _entries_without_null,
     _file_identity,
+    _parse_category_id,
     _sample_key,
     _shard_name,
     _validate_split_name,
@@ -213,16 +214,14 @@ def _check_train_labels(index: ShardIndex, labelled_ids: set[int], annotations_p
         ValueError: COCO annotation file train.json has annotations with category ids [9] that its categories ...
     """
     try:
+        listed_ids = [_parse_category_id(category["id"]) for category in index.categories]
         index.class_names()
     except (AttributeError, KeyError, OverflowError, TypeError, ValueError) as error:
         raise ValueError(
             f"COCO annotation file {annotations_path} has a category without a usable id and name ({error!r}); "
             "correct it and re-pack the split."
         ) from error
-    categories = list(index.categories)
-    if index.category_ids == "remap":
-        categories = filter_parent_categories(categories, set(index.annotated_category_ids))
-    listed_ids = [int(category["id"]) for category in categories]
+    # Class names use every category. A grouping entry can overwrite a name even if it is dropped from the mapping.
     _check_unique_ids(listed_ids, "categories", annotations_path)
     if unlisted_ids := sorted(labelled_ids.difference(listed_ids)):
         raise ValueError(
@@ -274,9 +273,10 @@ def pack_coco_to_shards(
             ``file_name`` resolves outside *image_dir*, if an image has an extension the reader cannot decode, if
             ``categories`` is not a list or holds a null entry, if a category of the ``train`` split has no usable
             ``id`` and ``name``, shares its integer id with another one or is missing while annotations other than
-            crowd regions use it, or if any annotation's ``image_id`` matches no image — the shape an
-            ``id``/``image_id`` type mismatch takes, which would otherwise pack a split that silently drops or
-            mislabels samples. Packing stops before publishing anything to *output_dir* on any of these failures, so
+            crowd regions use it, if an annotation's ``category_id`` is neither an integer nor an integer string, or if
+            any annotation's ``image_id`` matches no image. A type mismatch between ``id`` and ``image_id`` would
+            otherwise pack a split that silently drops or mislabels samples. Packing stops before publishing anything
+            to *output_dir* on any of these failures, so
             a re-pack that fails partway through never leaves a previously-packed, valid split there in a corrupted,
             half-overwritten state.
     """
@@ -357,11 +357,19 @@ def pack_coco_to_shards(
                 )
             payload = source.read_bytes()
             annotations = grouped.get(image_entry["id"], [])
-            annotated_ids.update(int(annotation["category_id"]) for annotation in annotations)
-            # Readers skip crowd annotations, so a category only they use needs no label.
-            labelled_ids.update(
-                int(annotation["category_id"]) for annotation in annotations if annotation.get("iscrowd", 0) == 0
-            )
+            for annotation in annotations:
+                try:
+                    category_id = _parse_category_id(annotation["category_id"])
+                except (KeyError, ValueError) as error:
+                    raise ValueError(
+                        f"COCO annotation file {annotations_path} has a category_id that is not an integer "
+                        f"for image_id {image_entry['id']!r} ({error}); correct it and re-pack the split."
+                    ) from error
+                # The reader uses the sidecar value directly as a label or as a key in its integer mapping.
+                annotation["category_id"] = category_id
+                annotated_ids.add(category_id)
+                if annotation.get("iscrowd", 0) == 0:
+                    labelled_ids.add(category_id)
             sidecar = json.dumps(
                 {
                     "image_id": image_entry["id"],

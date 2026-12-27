@@ -23,6 +23,7 @@ from collections.abc import Callable, Iterable
 from copy import copy
 from functools import partial
 from io import BytesIO
+from multiprocessing.reduction import ForkingPickler
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -40,6 +41,7 @@ from rfdetr.datasets.webdataset import load, pack
 from rfdetr.datasets.webdataset.index import (
     DEFAULT_MAX_SHARD_BYTES,
     INDEX_VERSION,
+    CategoryIdPolicy,
     ShardIndex,
     WebDatasetSplitUnavailableError,
     _validate_split_name,
@@ -653,6 +655,22 @@ class TestPackCocoToShardsFailures:
             pytest.param(
                 [*_CATEGORIES, {"id": 3, "name": "bird"}], "raw", "Duplicate ID 3 in COCO", id="repeated-raw-id"
             ),
+            pytest.param(
+                [
+                    *_CATEGORIES,
+                    {"id": 7, "name": "bird", "supercategory": "animals"},
+                    {"id": "07", "name": "animals"},
+                ],
+                "remap",
+                "Duplicate ID 7 in COCO",
+                id="alias-hidden-by-group-filter",
+            ),
+            pytest.param(
+                [{"id": 3.5, "name": "cat"}, _CATEGORIES[1]],
+                "remap",
+                "without a usable id and name",
+                id="fractional-category",
+            ),
             # The images are annotated with categories 3 and 9.
             pytest.param([], "remap", r"category ids \[3, 9\]", id="no-categories"),
             pytest.param([_CATEGORIES[0]], "remap", r"category ids \[9\]", id="unlisted-category"),
@@ -675,6 +693,26 @@ class TestPackCocoToShardsFailures:
             pack_coco_to_shards(image_dir, annotations, shard_dir, category_ids=policy)
 
         assert str(annotations) in str(error.value)
+        assert {path.name: path.read_bytes() for path in shard_dir.iterdir()} == before
+
+    @pytest.mark.parametrize("category_id_json", ["3.5", "true", "3.0000000000000001", "3.0"])
+    def test_repack_with_lossy_annotation_id_preserves_existing_pack(
+        self, tmp_path: Path, category_id_json: str
+    ) -> None:
+        """A noninteger category ID cannot replace previous shards with unreadable annotations."""
+        image_dir, annotations = _build_coco_split(tmp_path, count=2)
+        shard_dir = tmp_path / "shards"
+        pack_coco_to_shards(image_dir, annotations, shard_dir)
+        before = {path.name: path.read_bytes() for path in shard_dir.iterdir()}
+        payload = json.loads(annotations.read_text(encoding="utf-8"))
+        # Write the token verbatim: decoding a fractional literal can round it to an integral float.
+        payload["annotations"][0]["category_id"] = "category-id-token"
+        encoded = json.dumps(payload).replace('"category-id-token"', category_id_json)
+        annotations.write_text(encoded, encoding="utf-8")
+
+        with pytest.raises(ValueError, match="category_id.*integer"):
+            pack_coco_to_shards(image_dir, annotations, shard_dir)
+
         assert {path.name: path.read_bytes() for path in shard_dir.iterdir()} == before
 
     @pytest.mark.parametrize(("split", "iscrowd"), [("train", 1), ("val", 0)])
@@ -702,6 +740,24 @@ class TestPackCocoToShardsFailures:
         log = capsys.readouterr().err
         assert "Cannot read the previous shard index" in log
         assert "denied" in log
+
+
+@_requires_webdataset
+@pytest.mark.parametrize(("policy", "label"), [pytest.param("raw", 3, id="raw"), pytest.param("remap", 0, id="remap")])
+def test_numeric_string_annotation_id_round_trips_as_integer(
+    tmp_path: Path, policy: CategoryIdPolicy, label: int
+) -> None:
+    """The packed reader emits the intended label for an integer encoded as text in COCO."""
+    image_dir, annotations = _build_coco_split(tmp_path, count=1)
+    payload = json.loads(annotations.read_text(encoding="utf-8"))
+    payload["annotations"][0]["category_id"] = "03"
+    annotations.write_text(json.dumps(payload), encoding="utf-8")
+    shard_dir = tmp_path / "shards"
+    pack_coco_to_shards(image_dir, annotations, shard_dir, category_ids=policy)
+
+    _, target = next(iter(WebDatasetDetection(shard_dir, "train", None)))
+
+    assert target["labels"].tolist() == [label]
 
 
 class TestShardIndex:
@@ -1547,6 +1603,7 @@ class TestBuildWebdatasetLoader:
         [
             pytest.param(copy, id="copy"),
             pytest.param(lambda dataset: pickle.loads(pickle.dumps(dataset)), id="pickle"),
+            pytest.param(lambda dataset: ForkingPickler.loads(ForkingPickler.dumps(dataset)), id="worker-pickle"),
         ],
     )
     @pytest.mark.parametrize("num_workers", [0, 1])

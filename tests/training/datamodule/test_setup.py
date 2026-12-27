@@ -12,6 +12,7 @@ Setup-time guards for training on the Kornia GPU augmentation path.
 import builtins
 import json
 import logging
+import sys
 import warnings
 from pathlib import Path
 from types import SimpleNamespace
@@ -826,12 +827,13 @@ class TestClassNames:
             pytest.param([], id="valid-categories"),
             pytest.param([{"id": -20, "name": "unused"}], id="negative-id-outside-table"),
             pytest.param([{"id": -1, "name": "unused"}], id="negative-id-aliases-last-label"),
+            pytest.param([{"id": sys.maxsize, "name": "unused"}], id="id-above-head-allocation-limit"),
         ],
     )
     def test_labels_of_coco_dataset_index_their_names(
         self, tmp_path: Path, unused_categories: list[dict[str, int | str]]
     ) -> None:
-        """Each raw COCO target label indexes its category name even with unused negative metadata."""
+        """Fit setup and labels use head slots even when an unused raw category ID cannot index a dense list."""
         categories = {1: "cat", 2: "dog", 4: "horse"}
         annotations = [
             {"id": key, "image_id": 1, "category_id": key, "bbox": [8, 8, 16, 16], "area": 256, "iscrowd": 0}
@@ -848,7 +850,8 @@ class TestClassNames:
             Image.new("RGB", (64, 64)).save(tmp_path / split / "1.jpg")
             (tmp_path / "annotations" / f"instances_{split}.json").write_text(json.dumps(coco))
         dm = RFDETRDataModule(
-            _base_model_config(), _base_train_config(tmp_path, dataset_dir=str(tmp_path), dataset_file="coco")
+            _base_model_config(num_classes=4),
+            _base_train_config(tmp_path, dataset_dir=str(tmp_path), dataset_file="coco"),
         )
 
         dm.setup("fit")
