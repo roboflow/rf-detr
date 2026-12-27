@@ -291,7 +291,8 @@ def _match_rows_without_crowd(
     best_ious = cast(list[float], iou_matrix_sorted.max(axis=1).tolist())
 
     for index in range(n):
-        if best_ious[index] < iou_threshold:
+        # Require a positive comparison so undefined overlaps cannot claim a ground truth.
+        if not (best_ious[index] >= iou_threshold):
             continue
         best_column = best_columns[index]
         if not gt_matched_np[best_column]:

@@ -719,6 +719,24 @@ class TestBuildMatchingData:
         np.testing.assert_array_equal(result["ignore"], [False])
         assert result["total_gt"] == 1
 
+    @pytest.mark.parametrize(
+        ("target_boxes", "iscrowd"),
+        [
+            pytest.param([[0.0, 0.0, 0.0, 10.0]], [0], id="no-crowd"),
+            pytest.param([[0.0, 0.0, 0.0, 10.0], [20.0, 0.0, 30.0, 10.0]], [0, 1], id="distant-crowd"),
+        ],
+    )
+    def test_undefined_box_iou_stays_unmatched(self, target_boxes: list[list[float]], iscrowd: list[int]) -> None:
+        """Zero-area boxes do not match at positive IoU, with or without a distant crowd."""
+        pred = self._make_pred([[0.0, 0.0, 0.0, 10.0]], [0.9], [0])
+        target = self._make_target(target_boxes, [0] * len(target_boxes), iscrowd=iscrowd)
+
+        result = build_matching_data([pred], [target], iou_threshold=0.7)[0]
+
+        np.testing.assert_array_equal(result["matches"], [0])
+        np.testing.assert_array_equal(result["ignore"], [False])
+        assert result["total_gt"] == 1
+
     def test_no_predictions_records_total_gt_only(self) -> None:
         """With no preds for a class, total_gt is recorded but scores list is empty."""
         pred = self._make_pred([], [], [])
