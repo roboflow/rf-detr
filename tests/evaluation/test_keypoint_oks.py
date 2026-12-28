@@ -418,6 +418,27 @@ class TestOKSValues:
         assert result["map"] == pytest.approx(1.0, abs=1e-3)
         assert result["mar"] == pytest.approx(1.0, abs=1e-3)
 
+    @pytest.mark.parametrize(
+        ("area_fields", "expected_map"),
+        [pytest.param({}, 0.4, id="missing-area"), pytest.param({"area": 2500.0}, 0.3, id="supplied-area")],
+    )
+    def test_oks_uses_box_area_only_when_annotation_omits_area(
+        self, area_fields: dict[str, float], expected_map: float
+    ) -> None:
+        """A shifted prediction uses the original box area only when the annotation omits area."""
+        coco_gt = self._make_gt()
+        annotation = coco_gt.dataset["annotations"][0]
+        # The box crosses the right image edge, so clipping would change the OKS score.
+        annotation["bbox"] = [40, 30, 80, 40]
+        del annotation["area"]
+        annotation.update(area_fields)
+        coco_gt.createIndex()
+        metric = MetricKeypointOKS(coco_gt, keypoint_oks_sigmas=[self._SIGMA])
+        metric.update(_make_keypoint_prediction(1, [(self._GT_KP_X + 5, self._GT_KP_Y)]))
+
+        assert metric.compute()["map"] == pytest.approx(expected_map, abs=1e-3)
+        assert annotation.get("area") == area_fields.get("area")
+
     def test_annotation_id_zero_is_kept_in_the_callers_ground_truth(self) -> None:
         """Renumbering happens on the evaluator's own copy; the dataset's COCO object keeps its ids."""
         coco_gt = self._make_gt()
