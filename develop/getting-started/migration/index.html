@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-28T18:00:44">
+  <meta property="article:modified_time" content="2026-12-28T22:04:06">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-28T18:00:44",
+    "dateModified": "2026-12-28T22:04:06",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -5151,8 +5151,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li>A WebDataset index whose <code>annotated_category_ids</code> holds a float or boolean raises <code>ValueError</code>. The RF-DETR packer writes integers there, so this affects indexes written or edited by other code.</li>
 <li>The WebDataset packer refuses a float or boolean annotation <code>category_id</code> in every split. Integer strings are still accepted and stored as integers.</li>
 <li>For the <code>train</code> split, the packer also refuses a float or boolean category <code>id</code>, a non-crowd annotation whose category is not listed in <code>categories</code> and two categories with the same integer ID.</li>
-<li>Keypoint training with <code>dataset_file="coco"</code> and <code>num_classes</code> unset takes the class count from <code>annotations/person_keypoints_train2017.json</code>. A new run from the default weights on two categories gets <code>num_classes=2</code>, where 1.14.1 kept 1. A resumed 1.14.1 two-class run keeps the head of its checkpoint.</li>
+<li><code>RFDETR.train()</code> on keypoints with <code>dataset_file="coco"</code> and <code>num_classes</code> unset takes the class count from <code>annotations/person_keypoints_train2017.json</code>. A new run from the default weights on two categories, or on one category with 17 keypoints such as COCO person, gets <code>num_classes=2</code>, where 1.14.1 kept 1. With <code>pretrain_weights=None</code>, the head stayed at 90 classes and now follows the dataset. A resumed 1.14.1 run keeps the head of its checkpoint.</li>
 <li>Keypoint validation with <code>dataset_file="coco"</code> raises <code>ValueError</code> when a validation annotation uses a category that the training annotation file does not declare.</li>
+<li>With <code>dataset_file="coco"</code> or <code>"o365"</code>, <code>RFDETRDataModule.class_names</code> omits raw category IDs above <code>num_classes</code>.</li>
+<li>A segmentation <code>.pte</code> exported with <code>format="executorch", backend="coreml"</code> by 1.14.1 or earlier, at the default <code>mask_downsample_ratio</code>, places masks off their objects on the Apple Neural Engine. Export it again with 1.14.2.</li>
 </ul>
 <hr />
 <h2 id="upgrade-112-113">Upgrade 1.12 → 1.13<a class="headerlink" href="#upgrade-112-113" title="Permanent link">&para;</a></h2>
@@ -6294,7 +6296,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 28, 2026 18:00:44 UTC">2026-12-28 18:00:44</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 28, 2026 22:04:06 UTC">2026-12-28 22:04:06</span>
   </span>
 
     
