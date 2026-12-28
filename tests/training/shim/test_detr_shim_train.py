@@ -991,8 +991,17 @@ class TestRFDETRTrainNumClassesAutoDetect:
         assert mock_self.model_config.num_keypoints_per_class == [12]
 
     @pytest.mark.usefixtures("patch_lit")
-    def test_repeat_keypoint_fit_updates_inferred_class_slots(self, mock_self: MagicMock) -> None:
-        """A new pose export drops an inferred inactive class even if its active joint counts match."""
+    @pytest.mark.parametrize(
+        ("update", "expected"),
+        [
+            pytest.param({}, ([17], 1), id="inferred-schema-follows-dataset"),
+            pytest.param({"num_keypoints_per_class": [0, 17]}, ([0, 17], 2), id="copied-in-schema-is-kept"),
+        ],
+    )
+    def test_repeat_keypoint_fit_updates_inferred_class_slots(
+        self, mock_self: MagicMock, update: dict[str, list[int]], expected: tuple[list[int], int]
+    ) -> None:
+        """A new pose export drops an inferred inactive class, but not one given to ``model_copy``."""
         mock_self.model_config = RFDETRKeypointPreviewConfig(pretrain_weights=None, device="cpu")
         mock_self.model.args = SimpleNamespace(num_classes=90, num_keypoints_per_class=[17])
         mock_self._align_keypoint_schema_from_dataset = lambda config: RFDETR._align_keypoint_schema_from_dataset(
@@ -1007,11 +1016,12 @@ class TestRFDETRTrainNumClassesAutoDetect:
         annotation_path.write_text(json.dumps(with_inactive), encoding="utf-8")
         RFDETR.train(mock_self)
         assert mock_self.model_config.num_keypoints_per_class == [0, 17]
+        mock_self.model_config = mock_self.model_config.model_copy(update=update)
 
         annotation_path.write_text(json.dumps(person_only), encoding="utf-8")
         RFDETR.train(mock_self)
 
-        assert (mock_self.model_config.num_keypoints_per_class, mock_self.model_config.num_classes) == ([17], 1)
+        assert (mock_self.model_config.num_keypoints_per_class, mock_self.model_config.num_classes) == expected
 
     @pytest.mark.usefixtures("patch_lit")
     def test_keypoint_flip_pairs_inferred_from_roboflow_coco_metadata(self, mock_self):
@@ -1698,12 +1708,17 @@ class TestMixedLayoutDirectory:
 
         assert detector.model_config.num_classes == 9
 
+    @pytest.mark.parametrize(
+        "names",
+        [
+            pytest.param(_YOLO_NAMES, id="yolo-names"),
+            pytest.param(["animals", *_PACKED_NAMES], id="one-above-shard-names"),
+        ],
+    )
     def test_yolo_class_names_are_not_checked_against_the_shards(
-        self, tmp_path: Path, patch_lit: tuple[Any, ...]
+        self, tmp_path: Path, patch_lit: tuple[Any, ...], names: list[str]
     ) -> None:
-        """Class names equal to the YOLO ones train, though they would be one entry off from the shards' names."""
-        names = ["animals", *self._PACKED_NAMES]
-
+        """A YOLO run trains with its own class names, and with names one entry off from the shards' ones."""
         _, pre_fit = self._train(tmp_path, patch_lit, loose_coco=False, dataset_file="yolo", class_names=names)
 
         assert pre_fit["class_names"] == names

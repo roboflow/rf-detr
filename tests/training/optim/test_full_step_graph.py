@@ -535,6 +535,11 @@ class TestFullStepGraph:
                 id="clipping-changed",
             ),
             pytest.param(
+                lambda module, optimizer, target: setattr(module.trainer, "precision_plugin", Precision()),
+                "the precision changed",
+                id="precision-plugin-replaced",
+            ),
+            pytest.param(
                 lambda module, optimizer, target: setattr(module.criterion, "matcher", HungarianMatcher(cost_class=1)),
                 "the matcher changed",
                 id="matcher-replaced",
@@ -578,6 +583,23 @@ class TestFullStepGraph:
 
         assert captured_module._full_step_runner is None
         assert reason in warning.call_args.args[1]
+
+    @patch("rfdetr.training.module_model.logger.warning")
+    def test_replacing_active_scaler_falls_back(self, warning: MagicMock, captured_module: RFDETRModelModule) -> None:
+        """Replacing the scaler on the same mixed-precision plugin disables the runner."""
+        initial_scaler = torch.amp.GradScaler("cpu")
+        precision_plugin = MixedPrecision("16-mixed", device="cpu", scaler=initial_scaler)
+        captured_module.trainer.precision = "16-mixed"
+        captured_module.trainer.precision_plugin = precision_plugin
+        captured_module._configure_full_step_runner()
+        assert captured_module._full_step_runner is not None
+        assert captured_module._full_step_runner.scaler is initial_scaler
+        precision_plugin.scaler = torch.amp.GradScaler("cpu")
+
+        captured_module.on_train_batch_start(self._native_batch(captured_module), 0)
+
+        assert captured_module._full_step_runner is None
+        assert "the precision changed" in warning.call_args.args[1]
 
     def test_unchanged_training_keeps_runner(self, captured_module: RFDETRModelModule) -> None:
         """A native batch keeps the runner while hooks, callbacks and parameter groups stay as they were."""

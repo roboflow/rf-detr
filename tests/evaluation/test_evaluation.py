@@ -815,6 +815,17 @@ class TestBuildMatchingData:
         assert result[0]["matches"].tolist() == [0]
         assert result[0]["total_gt"] == 0
 
+    def test_crowd_overlap_of_masks_ignores_empty_part_of_crowd_box(self) -> None:
+        """A detection inside the box of an L-shaped crowd but outside its mask is not ignored."""
+        pred = self._make_pred([[40, 10, 50, 20]], [0.9], [0])
+        target = self._make_target([[0, 0, 60, 60]], [0], iscrowd=[1])
+        pred["masks"] = _masks_from_boxes([[40, 10, 50, 20]], 66, 66)
+        target["masks"] = _masks_from_boxes([[0, 0, 20, 60]], 66, 66) | _masks_from_boxes([[0, 40, 60, 60]], 66, 66)
+
+        result = build_matching_data([pred], [target], iou_type="segm")
+
+        assert result[0]["ignore"].tolist() == [False]
+
     @pytest.mark.parametrize("iou_type", ["bbox", "segm"])
     def test_crowd_overlap_does_not_change_regular_ground_truths(self, iou_type: str) -> None:
         """A detection inside a much larger regular object stays a false positive."""

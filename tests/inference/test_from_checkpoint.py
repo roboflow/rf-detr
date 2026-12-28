@@ -1895,23 +1895,30 @@ class TestFromCheckpointGridAfterLoad:
 
         assert loaded.model_config.positional_encoding_size == 8
 
-    @pytest.mark.parametrize(
-        "overrides", [pytest.param({}, id="assigned"), pytest.param({"resolution": 512}, id="passed")]
-    )
-    def test_grid_derived_from_an_unrecorded_resolution_follows_a_new_one(
-        self, tmp_path: Path, overrides: dict[str, int]
-    ) -> None:
+    def test_grid_derived_from_an_unrecorded_resolution_follows_a_new_one(self, tmp_path: Path) -> None:
         """A 24x24 grid saved without a resolution was derived from the class default, 384 px, so 512 px gives 32."""
         path = tmp_path / "checkpoint.pth"
         self._save(path, resolution=384)
         checkpoint = torch.load(path, weights_only=True)
         del checkpoint["model_config"]["resolution"]
         torch.save(checkpoint, path)
-        loaded = RFDETR.from_checkpoint(path, device="cpu", **overrides)
+        loaded = RFDETR.from_checkpoint(path, device="cpu")
 
         loaded.model_config.resolution = 512
 
         assert loaded.model_config.positional_encoding_size == 32
+
+    def test_grid_derived_from_an_unrecorded_resolution_follows_a_passed_one(self, tmp_path: Path) -> None:
+        """A ``resolution=512`` passed to the load resizes that 24x24 grid to 32x32 without any later assignment."""
+        path = tmp_path / "checkpoint.pth"
+        self._save(path, resolution=384)
+        checkpoint = torch.load(path, weights_only=True)
+        del checkpoint["model_config"]["resolution"]
+        torch.save(checkpoint, path)
+
+        loaded = RFDETR.from_checkpoint(path, device="cpu", resolution=512)
+
+        assert (loaded.model_config.resolution, loaded.model_config.positional_encoding_size) == (512, 32)
 
     def test_non_square_grid_recorded_as_strings_is_resized_like_an_integer_one(self, tmp_path: Path) -> None:
         """A 4x6 table whose grid was saved as ``["4", "6"]`` loads at 128 px as if it were saved as ``[4, 6]``."""

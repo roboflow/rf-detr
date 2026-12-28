@@ -562,10 +562,12 @@ class TestIsRfdetrDescription:
 
     @pytest.fixture
     def _traced_memory(self) -> Iterator[None]:
-        """Trace Python's memory allocations while the test runs."""
+        """Trace Python's memory allocations while the test runs, leaving tracing an outer tool started running."""
+        was_tracing = tracemalloc.is_tracing()
         tracemalloc.start()
         yield
-        tracemalloc.stop()
+        if not was_tracing:
+            tracemalloc.stop()
 
     @pytest.mark.usefixtures("_traced_memory")
     def test_description_too_large_to_check_is_kept_without_loading_it(self, tmp_path: Path) -> None:

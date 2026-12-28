@@ -700,12 +700,11 @@ class TestAffineAxisMappings:
             pytest.param({"y": (0.2, -0.2)}, (0.0, 0.2), id="y-only-descending"),
         ],
     )
+    @patch.object(kornia_transforms.logger, "warning")
     def test_symmetric_translate_mapping_preserves_fractional_bounds(
-        self, translate: dict[str, Any], expected: tuple[float, float], mocker
+        self, warn: MagicMock, translate: dict[str, Any], expected: tuple[float, float]
     ) -> None:
         """Symmetric per-axis fractional bounds reach the Kornia sampler without a warning."""
-        warn = mocker.patch.object(kornia_transforms.logger, "warning")
-
         ranges = _affine_ranges(_make_affine({"translate_percent": translate, "scale": 1.0, "p": 1.0}))
 
         assert ranges["translate"] == pytest.approx(expected, abs=1e-6)
@@ -715,10 +714,9 @@ class TestAffineAxisMappings:
         "translate",
         [pytest.param({"x": (0.1, 0.2)}, id="asymmetric-range"), pytest.param({"x": 0.2}, id="fixed-shift")],
     )
-    def test_asymmetric_translate_mapping_warns(self, translate: dict[str, Any], mocker) -> None:
+    @patch.object(kornia_transforms.logger, "warning")
+    def test_asymmetric_translate_mapping_warns(self, warn: MagicMock, translate: dict[str, Any]) -> None:
         """Kornia samples symmetric shifts only, so any other range is widened with a warning."""
-        warn = mocker.patch.object(kornia_transforms.logger, "warning")
-
         ranges = _affine_ranges(_make_affine({"translate_percent": translate, "scale": 1.0, "p": 1.0}))
 
         assert ranges["translate"] == pytest.approx((0.2, 0.0), abs=1e-6)
