@@ -12,7 +12,7 @@ description: Export RF-DETR models to ExecuTorch (XNNPACK, CoreML, QNN, TensorRT
 
     - `dynamic_batch=True` is not supported: the runtime cannot resize RF-DETR's windowed-attention reshapes, so export one `.pte` per batch size instead.
     - The `"qnn"` backend requires a **source build** of ExecuTorch against the QAIRT SDK and cannot be installed via `pip`.
-    - The `"tensorrt"` backend needs its own extra, `rfdetr[executorch-tensorrt]`, which cannot share an environment with `rfdetr[executorch]`.
+    - The `"tensorrt"` backend needs its own extra, `rfdetr[executorch-tensorrt]`, which needs a separate environment from `rfdetr[executorch]`: this project declares the two extras as conflicting.
     - CoreML export runs in fp16; confident top-level detections carry over but raw tensor values will differ from the PyTorch fp32 model, both as expected for fp16 computation and through the query-ranking effect described under [Native CoreML Export](coreml.md#neural-engine-compute-units-and-the-fallback-boundary).
 
 ExecuTorch is PyTorch's on-device inference runtime. Unlike ONNX export, the model is exported directly via `torch.export` to a portable `.pte` binary — no intermediate ONNX conversion step is involved.
@@ -25,7 +25,7 @@ pip install "rfdetr[executorch]"
 
 For `backend="tensorrt"`, install `rfdetr[executorch-tensorrt]` instead; see [TensorRT Backend](#tensorrt-backend-nvidia-gpu-fp32).
 
-CI tests the `rfdetr[executorch]` extra on Linux with Python 3.11 and 3.13, and on macOS with Python 3.13. The macOS wheels for ExecuTorch 1.5.1 require Apple silicon (arm64) and macOS 14 or newer. ExecuTorch 1.5 also ships wheels for Windows, Linux aarch64 and Python 3.14, but RF-DETR export and prediction are not tested there.
+CI tests the `rfdetr[executorch]` extra on Linux with Python 3.11 and 3.13, and on macOS with Python 3.13. The macOS wheels for ExecuTorch 1.5.1 require Apple silicon (arm64) and macOS 14 or newer. ExecuTorch 1.5 also ships wheels for Windows, Linux aarch64 and Python 3.14, but RF-DETR export and prediction are not tested there, with 1.5 or with 1.6.
 
 ## XNNPACK Backend (Portable CPU, fp32)
 
@@ -55,7 +55,7 @@ The outputs are the same to float32 rounding, and the median CPU latency is 33�
     model.export(format="executorch", backend="xnnpack")
     ```
 
-This produces `output/rfdetr-seg-medium_xnnpack.pte` — the file is named after the model variant plus the backend (`{variant}_{backend}.pte`, or `{variant}_qnn_{soc}.pte` for the SoC-locked `qnn` backend), not a generic `inference_model_{backend}.pte`. The backend is encoded because it determines which hardware/runtime can load the file. A custom `output_name` is the exception: it names the file verbatim, without the backend or SoC, so give each backend its own `output_name`, or the later export overwrites the earlier `.pte`.
+This produces `output/rfdetr-seg-medium_xnnpack.pte` — the file is named after the model variant plus the backend (`{variant}_{backend}.pte`, or `{variant}_qnn_{soc}.pte` for the SoC-locked `qnn` backend), not a generic `inference_model_{backend}.pte`. The backend is encoded because it determines which hardware/runtime can load the file. A custom `output_name` is the exception: it replaces the default name (directories and a known model extension are dropped, and `backbone_only=True` adds `-backbone`), with no backend or SoC suffix, so give each backend its own `output_name`, or the later export overwrites the earlier `.pte`.
 
 ## CoreML Backend (Apple Neural Engine, fp16)
 
@@ -63,7 +63,7 @@ This produces `output/rfdetr-seg-medium_xnnpack.pte` — the file is named after
 
     This is the ExecuTorch delegate — `format="executorch", backend="coreml"` — which produces a `.pte` file for the ExecuTorch runtime. It is distinct from `format="coreml"`, which produces a native `.mlpackage` directly (no ExecuTorch runtime involved); see [Native CoreML Export](coreml.md).
 
-The `"coreml"` backend targets Apple devices (iPhone, iPad, Mac) and runs in fp16 on the Neural Engine. It requires `coremltools`. On macOS and Linux x86-64 below Python 3.14, `executorch` 1.5 (the version `rfdetr[executorch]` installs) depends on `coremltools` 9.0, so the extra brings it; elsewhere, install it separately:
+The `"coreml"` backend targets Apple devices (iPhone, iPad, Mac) and runs in fp16 on the Neural Engine. It requires `coremltools`. On macOS and Linux x86-64 below Python 3.14, `executorch` 1.5 and 1.6 (the versions `rfdetr[executorch]` allows) depend on `coremltools` 9.0, so the extra brings it; elsewhere, install it separately:
 
 ```bash
 pip install coremltools
@@ -115,7 +115,7 @@ It needs its own extra, on Linux with Python 3.11 to 3.14.
 - On aarch64 it needs glibc 2.39 or newer, because the Torch-TensorRT 2.15 wheels for that architecture are built for `manylinux_2_39`.
 - It needs an NVIDIA Ampere or newer GPU (compute capability 8.0 or higher): TensorRT 11.4, which Torch-TensorRT 2.15 installs, builds attention with a layer that older GPUs such as the Tesla T4 reject, so `export()` refuses such a GPU before it runs the model.
 
-The extra installs Torch-TensorRT and the ExecuTorch release it was built with, which is newer than the one `rfdetr[executorch]` pins, so the two extras cannot share an environment. Use this environment for `backend="tensorrt"`; the other backends are tested with `rfdetr[executorch]`.
+The extra installs Torch-TensorRT and the ExecuTorch 1.6 release it was built with. `rfdetr[executorch]` also allows ExecuTorch 1.5, and this project declares the two extras as conflicting, so install them in separate environments. Use this environment for `backend="tensorrt"`; the other backends are tested with `rfdetr[executorch]`.
 
 ```bash
 pip install "rfdetr[executorch-tensorrt]"
@@ -197,7 +197,7 @@ This loads the `.pte` with ExecuTorch and returns the shared Supervision result 
     | 1.5          | 2.14                           |
     | 1.6          | 2.15                           |
 
-    `pip install "rfdetr[executorch]"` allows `executorch` 1.5 with `torch` 2.14 or 2.15, and RF-DETR validated 1.5.1 with both, so you do not need to downgrade from 2.15.
+    `pip install "rfdetr[executorch]"` allows `executorch` 1.5 or 1.6 with `torch` 2.14 or 2.15 (1.6 pins `torch==2.15.0`). RF-DETR validated 1.5.1 with both `torch` releases, so you do not need to downgrade from 2.15.
 
     Outside those two versions, a `torch` release newer than the wheel was built for can break `executorch.runtime` with an `undefined symbol` / `dlopen` error at import time, and `executorch` 1.5 next to `torch` 2.12 imports cleanly and then fails every `execute` call with `tensor does not have a device`. In both cases install the matching `torch`, for example `pip install "torch>=2.14,<2.16"` for `executorch` 1.5.
 

@@ -443,7 +443,7 @@ class TestSaveFinalCheckpoint:
         model = torch.nn.Linear(2, 1)
         expected_weights = {key: value.clone() for key, value in model.state_dict().items()}
         module = SimpleNamespace(model=model)
-        trainer = MagicMock()
+        trainer = MagicMock(current_epoch=3)  # after the fit, one past the last trained epoch
         train_config = MagicMock(model_dump=MagicMock(return_value={"epochs": 3}))
         model_config = MagicMock(model_dump=MagicMock(return_value={"resolution": 384}))
         build = mocker.patch.object(BestModelCallback, "_build_checkpoint_payload", return_value={"marker": 1})
@@ -453,7 +453,7 @@ class TestSaveFinalCheckpoint:
         args, kwargs = build.call_args
         torch.testing.assert_close(args[0], expected_weights, rtol=0, atol=0)
         assert args[1:] == ({"epochs": 3}, trainer)
-        assert kwargs == {"model_name": "RFDETRSmall", "model_config_dict": {"resolution": 384}}
+        assert kwargs == {"model_name": "RFDETRSmall", "model_config_dict": {"resolution": 384}, "epoch": 2}
         assert torch.load(tmp_path / "final.pth") == {"marker": 1}
 
     def test_unwraps_a_compiled_model_before_taking_its_weights(self, mocker: MockerFixture, tmp_path: Path) -> None:

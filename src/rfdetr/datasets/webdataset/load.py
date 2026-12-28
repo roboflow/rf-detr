@@ -291,16 +291,31 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
         self._world_size = world_size
 
     def __getstate__(self) -> dict[str, Any]:
-        """Return the state of a copy() or pickle, which continues the epochs read so far on a count of its own.
+        """Capture independent dataset state for a copy or pickle.
 
-        Neither the link to the dataset a loader was built on nor the loader generators go along, so reading the copy
-        advances no other dataset.
+        A rebuilt RF-DETR loader uses the stored generators. Persistent workers keep their epoch counters in their own
+        processes, and directly constructed DataLoaders supply their own generators.
         """
+        source = self._source
+        # Torch multiprocessing transports generator state tensors through shared storage. Bytes keep worker startup
+        # independent of that transport while still preserving the precise state for a rebuilt loader.
         return {
             **self.__dict__,
             "_copied_from": None,
-            "_epochs_started": self._source._epochs_started,
-            "_loader_generators": {},
+            "_epochs_started": source._epochs_started,
+            "_loader_generators": {
+                plan: generator.get_state().numpy().tobytes() for plan, generator in source._loader_generators.items()
+            },
+        }
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        """Restore dataset state with independent loader generators."""
+        self.__dict__.update(state)
+        self._loader_generators = {
+            plan: torch.Generator().set_state(torch.frombuffer(bytearray(generator_state), dtype=torch.uint8))
+            if isinstance(generator_state, bytes)
+            else generator_state
+            for plan, generator_state in state.get("_loader_generators", {}).items()
         }
 
     @property

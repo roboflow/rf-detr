@@ -20,6 +20,7 @@ from types import MappingProxyType
 from typing import Any, cast, overload
 
 import torch
+import torch.nn.functional as F  # noqa: N812 -- project-conventional alias (see AGENTS.md)
 import torchvision
 from torch import Tensor
 
@@ -126,6 +127,14 @@ class NestedTensor:
 
     def __repr__(self) -> str:
         return str(self.tensors)
+
+
+@torch.no_grad()
+def _resize_nested_batch(samples: NestedTensor, size: int | tuple[int, int]) -> None:
+    """Resize collated images and their padding mask in place, keeping target masks on the original canvas."""
+    samples.tensors = F.interpolate(samples.tensors, size=size, mode="bilinear", align_corners=False)
+    if samples.mask is not None:
+        samples.mask = F.interpolate(samples.mask.unsqueeze(1).float(), size=size, mode="nearest").squeeze(1).bool()
 
 
 def nested_tensor_from_tensor_list(tensor_list: list[Tensor] | Tensor, block_size: int | None = None) -> NestedTensor:

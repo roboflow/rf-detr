@@ -698,20 +698,23 @@ class TestYoloDetectionLazyMasks:
         assert [int(cols[0]), int(rows[0]), int(cols[-1]) + 1, int(rows[-1]) + 1] == [2, 0, 6, 3]
 
     @pytest.mark.parametrize(
-        "label_text",
+        ("label_text", "box"),
         [
-            pytest.param("0 0.25 0.0 0.75 0.0 0.75 0.5 0.25 0.5\n", id="polygon"),
-            pytest.param("0 0.5 0.5 1.0 0.5 1.0 1.0 0.5 1.0\n", id="polygon-touching-far-edges"),
-            pytest.param("0 0.5 0.5 0.5 0.5\n", id="box-row"),
+            pytest.param("0 0.25 0.0 0.75 0.0 0.75 0.5 0.25 0.5\n", [2.0, 0.0, 6.0, 3.0], id="polygon"),
+            pytest.param("0 0.5 0.5 1.0 0.5 1.0 1.0 0.5 1.0\n", [4.0, 3.0, 8.0, 6.0], id="polygon-touching-far-edges"),
+            pytest.param("0 0.5 0.5 0.5 0.5\n", [2.0, 1.5, 6.0, 4.5], id="box-row"),
         ],
     )
-    def test_segmentation_mask_matches_coco_rasterization(self, tmp_path: Path, label_text: str) -> None:
+    def test_segmentation_mask_matches_coco_rasterization(
+        self, tmp_path: Path, label_text: str, box: list[float]
+    ) -> None:
         """A YOLO polygon is filled the way the COCO loader fills the same polygon in pixel coordinates."""
         dataset = _build_yolo_dataset(_write_yolo_detection_dataset(tmp_path, label_text), include_masks=True)
 
         _, target = dataset[0]
 
-        x1, y1, x2, y2 = target["boxes"][0].tolist()
+        assert target["boxes"][0].tolist() == pytest.approx(box)
+        x1, y1, x2, y2 = box
         # Every case is an axis-aligned rectangle, so its box corners are its polygon.
         expected = convert_coco_poly_to_mask([[[x1, y1, x2, y1, x2, y2, x1, y2]]], height=6, width=8).bool()
         assert torch.equal(target["masks"], expected)

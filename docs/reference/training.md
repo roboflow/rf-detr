@@ -169,10 +169,7 @@ Arguments apply in order, so put `--trainer.*` after `--config`, as the
 configs' usage lines do. `--trainer.callbacks` adds callbacks to the RF-DETR
 ones, and Lightning checks them together, so set the progress bar to `tqdm` or
 `rich` with `--model.train_config.init_args.progress_bar` rather than as a
-callback. Change the number of epochs with
-`--model.train_config.init_args.epochs`: `--trainer.max_epochs` or
-`--trainer.max_steps` ends the run but leaves the learning-rate and drop-path
-schedules sized for `epochs`, and warns.
+callback. Use `--model.train_config.init_args.epochs` for the default epoch limit. An explicit `--trainer.max_epochs` replaces that limit, and a finite `--trainer.max_steps` adds a step limit. Training ends when it reaches either limit. The `"cosine"` preset uses the trainer's step budget for its post-warmup phase. With a sized dataloader, the `"step"` preset and managed warmup keep their configured epochs. An explicit scheduler keeps its own arguments.
 
 `validate`, `test` and `predict` build the evaluation-only trainer that
 `RFDETR.evaluate()` uses. `validate` and `test` score the weights saved in

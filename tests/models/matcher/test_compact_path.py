@@ -1144,10 +1144,9 @@ class TestTargetSideSafetyCaching:
         """Either arm of the "more than one matcher() call" condition alone must trigger the precompute.
 
         An ``aux_loss=True, two_stage=False`` step has aux_outputs but no enc_outputs and makes 1 + len(aux_outputs)
-        matcher() calls with the same targets. That is the common config, since two_stage is off by default, so it would
-        keep passing unnoticed if the condition ever narrowed to require enc_outputs. An ``aux_loss=False,
-        two_stage=True`` step has enc_outputs but no aux_outputs and makes 2 matcher() calls, so it rests entirely on
-        the ``"enc_outputs" in outputs`` half of the condition.
+        matcher() calls with the same targets, so it rests entirely on the aux_outputs half of the condition. An
+        ``aux_loss=False, two_stage=True`` step has enc_outputs but no aux_outputs and makes 2 matcher() calls, so it
+        rests entirely on the ``"enc_outputs" in outputs`` half of the condition.
         """
         outputs, targets = self._step_outputs_and_targets()
         del outputs[absent]

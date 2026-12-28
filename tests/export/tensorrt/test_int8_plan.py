@@ -39,7 +39,12 @@ from rfdetr.export._tensorrt import quantize
 from rfdetr.export._tensorrt.exporter import TensorRTConfig, TensorRTExporter
 from rfdetr.export.prepare import ExportGraph
 from rfdetr.utilities.package import get_version
-from tests._markers import _requires_onnx, _requires_onnx_and_onnxruntime, _requires_onnxconverter_common
+from tests._markers import (
+    _requires_onnx,
+    _requires_onnx_and_onnxruntime,
+    _requires_onnxconverter_common,
+    _requires_symlink_privilege,
+)
 from tests.export.tensorrt.helpers import (
     BACKBONE,
     DECODER,
@@ -489,6 +494,19 @@ class TestInt8Host:
             check(exporter)
 
         assert os.listdir(images) == ["image.jpg"]
+
+    @_requires_symlink_privilege
+    def test_timing_cache_behind_dangling_calibration_link_is_refused(self, tmp_path: Path) -> None:
+        """A dangling image link to the cache is refused: once written, the next calibration would read it as an
+        image."""
+        images, cache = _calibration_dir(tmp_path), tmp_path / "engine.cache"
+        (images / "000.jpg").symlink_to(cache)
+        exporter = TensorRTExporter(TensorRTConfig(quantization="int8", calibration_data=images, timing_cache=cache))
+
+        with pytest.raises(ValueError, match="is the same file as calibration_data"):
+            exporter._prepare_timing_cache()
+
+        assert not cache.exists()
 
     @pytest.mark.parametrize("name", ["engine.cache", "._000.jpg", "nested/000.jpg"])
     def test_timing_cache_beside_calibration_images_is_accepted(self, tmp_path: Path, name: str) -> None:

@@ -198,6 +198,12 @@ def test_null_sample_counts_are_rejected() -> None:
         # Iterating either would yield usable-looking ids: 1 and 2 from the string, 1 from the mapping's key.
         pytest.param("annotated_category_ids", "12", id="string-annotated-ids"),
         pytest.param("annotated_category_ids", {"1": "cat"}, id="mapping-annotated-ids"),
+        pytest.param("annotated_category_ids", [{}], id="mapping-annotated-id"),
+        pytest.param("annotated_category_ids", [[]], id="list-annotated-id"),
+        pytest.param("annotated_category_ids", [1.5], id="fractional-annotated-id"),
+        pytest.param("annotated_category_ids", [True], id="boolean-annotated-id"),
+        # What json reads back from Infinity.
+        pytest.param("annotated_category_ids", [float("inf")], id="infinite-annotated-id"),
     ],
 )
 def test_null_or_mistyped_index_field_is_rejected(field: str, value: Any) -> None:

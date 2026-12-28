@@ -924,8 +924,8 @@ class TestRealTrainerResume:
         )
         ema_cb2 = RFDETREMACallback(decay=0.5, tau=0)
         probe = _EMAStartSnapshotProbe(ema_cb2)
-        # ``last_ema.pth`` is written after the first phase advances the epoch counter to 2: allow one more epoch.
-        trainer_second = _make_cpu_trainer(tmp_path, 3, [best_cb2, ema_cb2, probe])
+        # ``last_ema.pth`` records the one epoch the first phase trained: allow one more.
+        trainer_second = _make_cpu_trainer(tmp_path, 2, [best_cb2, ema_cb2, probe])
         trainer_second.fit(
             _EMAResumeModule(),
             train_dataloaders=train_loader,

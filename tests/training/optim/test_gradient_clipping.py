@@ -507,7 +507,7 @@ def test_cosine_schedule_spans_the_optimizer_steps_that_run(
         **trainer_kwargs,
     )
 
-    base_rate = recorder.rates[0]
+    base_rate = 1e-4  # the rate of the parameter group the patched get_param_dict builds
     expected = [base_rate * 0.5 * (1 + math.cos(math.pi * step / expected_steps)) for step in range(expected_steps)]
     assert recorder.rates == pytest.approx(expected)
 
@@ -551,7 +551,7 @@ def test_keypoint_cosine_spans_max_steps_when_the_epochs_cannot_be_counted(
 
     _fit(mc, tc, False, [recorder], max_epochs=max_epochs, max_steps=7, limit_val_batches=0, enable_checkpointing=False)
 
-    base_rate = recorder.rates[0]
+    base_rate = 1e-4  # the rate of the parameter group the patched get_param_dict builds
     assert recorder.rates == pytest.approx([base_rate * 0.5 * (1 + math.cos(math.pi * step / 7)) for step in range(7)])
 
 
@@ -590,7 +590,7 @@ def test_step_drop_waits_for_the_epoch_when_max_steps_ends_the_fit(
         enable_checkpointing=False,
     )
 
-    base_rate = recorder.rates[0]
+    base_rate = 1e-4  # the rate of the parameter group the patched get_param_dict builds
     assert recorder.rates == pytest.approx([base_rate] * 3 + [base_rate * 0.1] * 4)
 
 

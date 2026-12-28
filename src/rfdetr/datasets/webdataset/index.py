@@ -41,6 +41,14 @@ IMAGE_EXTENSIONS: tuple[str, ...] = ("jpg", "jpeg", "png", "webp", "bmp")
 CategoryIdPolicy = Literal["remap", "raw"]
 
 
+def _parse_category_id(value: object) -> int:
+    """Read an integer category ID, including exact numeric encodings used by existing packs."""
+    # JSON floating-point tokens can round to an integer before they reach this function.
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        raise ValueError(f"{value!r} is not an integer category ID.")
+    return int(value)
+
+
 def category_names_by_label(categories: Iterable[dict[str, Any]], cat2label: dict[int, int] | None) -> list[str]:
     """Return category names indexed by the label the dataset emits for them.
 
@@ -397,7 +405,7 @@ class ShardIndex:
                 a list of integers or do not match its shard list or total (see
                 :func:`_validate_samples_per_shard`), records malformed seek points (see
                 :func:`_parse_seek_points`), or records categories or annotated category ids that are not a list or
-                hold a null entry.
+                hold a null entry, or if an annotated category ID is neither an integer nor an integer string.
 
         Examples:
             >>> payload = {
@@ -452,12 +460,19 @@ class ShardIndex:
         samples_per_shard = tuple(raw_counts)
         _validate_samples_per_shard(samples_per_shard, shards, num_samples)
         seek_stride, seek_offsets = _parse_seek_points(payload, shards, samples_per_shard)
+        raw_annotated_ids = _entries_without_null(payload, "annotated_category_ids")
+        try:
+            annotated_ids = tuple(_parse_category_id(category_id) for category_id in raw_annotated_ids)
+        except ValueError as error:
+            raise ValueError(
+                f"Shard index annotated_category_ids must hold integer category ids ({error}); re-pack the split."
+            ) from error
         return cls(
             split=str(payload["split"]),
             shards=shards,
             num_samples=num_samples,
             categories=tuple(_entries_without_null(payload, "categories")),
-            annotated_category_ids=tuple(int(cid) for cid in _entries_without_null(payload, "annotated_category_ids")),
+            annotated_category_ids=annotated_ids,
             category_ids=policy,
             samples_per_shard=samples_per_shard,
             seek_stride=seek_stride,

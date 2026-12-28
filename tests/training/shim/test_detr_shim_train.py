@@ -27,6 +27,7 @@ from rfdetr.config import (
 )
 from rfdetr.datasets.webdataset.index import ShardIndex, index_name
 from rfdetr.detr import RFDETR
+from rfdetr.detr import _labels as dataset_labels
 from rfdetr.detr._core import logger as detr_logger
 from rfdetr.models.postprocess import PostProcess
 from rfdetr.training.auto_batch import AutoBatchResult
@@ -990,8 +991,17 @@ class TestRFDETRTrainNumClassesAutoDetect:
         assert mock_self.model_config.num_keypoints_per_class == [12]
 
     @pytest.mark.usefixtures("patch_lit")
-    def test_repeat_keypoint_fit_updates_inferred_class_slots(self, mock_self: MagicMock) -> None:
-        """A new pose export drops an inferred inactive class even if its active joint counts match."""
+    @pytest.mark.parametrize(
+        ("update", "expected"),
+        [
+            pytest.param({}, ([17], 1), id="inferred-schema-follows-dataset"),
+            pytest.param({"num_keypoints_per_class": [0, 17]}, ([0, 17], 2), id="copied-in-schema-is-kept"),
+        ],
+    )
+    def test_repeat_keypoint_fit_updates_inferred_class_slots(
+        self, mock_self: MagicMock, update: dict[str, list[int]], expected: tuple[list[int], int]
+    ) -> None:
+        """A new pose export drops an inferred inactive class, but not one given to ``model_copy``."""
         mock_self.model_config = RFDETRKeypointPreviewConfig(pretrain_weights=None, device="cpu")
         mock_self.model.args = SimpleNamespace(num_classes=90, num_keypoints_per_class=[17])
         mock_self._align_keypoint_schema_from_dataset = lambda config: RFDETR._align_keypoint_schema_from_dataset(
@@ -1006,11 +1016,12 @@ class TestRFDETRTrainNumClassesAutoDetect:
         annotation_path.write_text(json.dumps(with_inactive), encoding="utf-8")
         RFDETR.train(mock_self)
         assert mock_self.model_config.num_keypoints_per_class == [0, 17]
+        mock_self.model_config = mock_self.model_config.model_copy(update=update)
 
         annotation_path.write_text(json.dumps(person_only), encoding="utf-8")
         RFDETR.train(mock_self)
 
-        assert (mock_self.model_config.num_keypoints_per_class, mock_self.model_config.num_classes) == ([17], 1)
+        assert (mock_self.model_config.num_keypoints_per_class, mock_self.model_config.num_classes) == expected
 
     @pytest.mark.usefixtures("patch_lit")
     def test_keypoint_flip_pairs_inferred_from_roboflow_coco_metadata(self, mock_self):
@@ -1473,6 +1484,113 @@ class TestResumedHeadSize:
         assert detector.model_config.num_classes == 3
 
 
+class TestNativeCocoKeypointHeadSize:
+    """``train()`` on native COCO keypoint annotations sizes the detection head from their categories."""
+
+    @staticmethod
+    def _write_annotations(dataset_dir: Path, class_count: int) -> str:
+        """Write native COCO train annotations with three keypoints in each of ``class_count`` categories.
+
+        Args:
+            dataset_dir: Dataset root to create.
+            class_count: Number of categories.
+
+        Returns:
+            The dataset root as a string.
+
+        Examples:
+            >>> import tempfile
+            >>> with tempfile.TemporaryDirectory() as directory:
+            ...     root = TestNativeCocoKeypointHeadSize._write_annotations(Path(directory) / "ds", 2)
+            ...     annotations = json.loads((Path(root) / "annotations/person_keypoints_train2017.json").read_text())
+            >>> [category["id"] for category in annotations["categories"]]
+            [1, 2]
+        """
+        annotation_path = dataset_dir / "annotations" / "person_keypoints_train2017.json"
+        annotation_path.parent.mkdir(parents=True)
+        categories = [
+            {"id": index, "name": f"class-{index}", "keypoints": ["nose", "left_eye", "right_eye"]}
+            for index in range(1, class_count + 1)
+        ]
+        annotation_path.write_text(
+            json.dumps({"images": [], "annotations": [], "categories": categories}), encoding="utf-8"
+        )
+        return str(dataset_dir)
+
+    @staticmethod
+    def _detector(tmp_path: Path, dataset_dir: str, resume: str | None = None) -> MagicMock:
+        """Build a detector mock that trains on *dataset_dir* with the one-class head of the published checkpoint.
+
+        Args:
+            tmp_path: Directory the output is written to.
+            dataset_dir: Native COCO dataset root.
+            resume: Value of ``TrainConfig.resume``.
+
+        Returns:
+            The mock detector.
+
+        Examples:
+            >>> detector = TestNativeCocoKeypointHeadSize._detector(Path("run"), "ds")
+            >>> detector.model_config.num_classes, "num_classes" in detector.model_config.model_fields_set
+            (1, False)
+        """
+        detector = _make_rfdetr_self(tmp_path, dataset_file="coco", dataset_dir=dataset_dir, resume=resume)
+        config = RFDETRKeypointPreviewConfig(pretrain_weights=None, device="cpu", num_classes=1)
+        # Loading a checkpoint does not count as the user setting num_classes.
+        config.model_fields_set.discard("num_classes")
+        detector.model_config = config
+        detector._align_keypoint_schema_from_dataset = lambda train_config: RFDETR._align_keypoint_schema_from_dataset(
+            detector, train_config
+        )
+        detector._align_num_classes_from_dataset = lambda *args: RFDETR._align_num_classes_from_dataset(detector, *args)
+        return detector
+
+    @pytest.mark.usefixtures("patch_lit")
+    def test_first_dataset_sets_class_count(self, tmp_path: Path, mocker: MockerFixture) -> None:
+        """A new model gets a class for each category, so the head has a logit for every keypoint slot."""
+        schema_reader = mocker.spy(dataset_labels, "infer_coco_keypoint_schema")
+        detector = self._detector(tmp_path, self._write_annotations(tmp_path / "ds", class_count=3))
+
+        RFDETR.train(detector)
+
+        assert detector.model_config.num_keypoints_per_class == [3, 3, 3]
+        assert detector.model_config.num_classes == 3
+        schema_reader.assert_called_once()
+
+    @pytest.mark.usefixtures("patch_lit")
+    def test_next_dataset_replaces_class_count(self, tmp_path: Path) -> None:
+        """The count taken from one dataset does not stay when the same detector trains on another."""
+        detector = self._detector(tmp_path, self._write_annotations(tmp_path / "first", class_count=4))
+        RFDETR.train(detector)
+        detector.get_train_config.return_value.dataset_dir = self._write_annotations(tmp_path / "second", class_count=3)
+
+        RFDETR.train(detector)
+
+        assert detector.model_config.num_classes == 3
+
+    @pytest.mark.usefixtures("patch_lit")
+    def test_resumed_head_with_logit_per_class_is_kept(self, tmp_path: Path) -> None:
+        """Earlier releases trained two classes with the two logits of a one-class head, and such a run resumes."""
+        resume = TestResumedHeadSize._save_checkpoint(tmp_path / "last.ckpt", head_rows=2)
+        detector = self._detector(tmp_path, self._write_annotations(tmp_path / "ds", class_count=2), resume)
+        detector.model_config._set_num_classes_from_dataset(4)
+
+        RFDETR.train(detector)
+
+        assert detector.model_config.num_classes == 1
+
+    @pytest.mark.usefixtures("patch_lit")
+    def test_explicit_class_count_leaves_schema_unpadded(self, tmp_path: Path) -> None:
+        """A wider head the user asked for keeps the dataset's keypoint slots, as checkpoints of earlier runs store."""
+        detector = self._detector(tmp_path, self._write_annotations(tmp_path / "ds", class_count=1))
+        detector.model_config.num_classes = 5
+
+        RFDETR.train(detector)
+
+        assert detector.model_config.num_classes == 5
+        assert detector.model_config.num_keypoints_per_class == [3]
+
+
 class TestMixedLayoutDirectory:
     """A directory may hold packed shards, loose COCO annotations and YOLO labels; ``dataset_file`` says which train."""
 
@@ -1590,12 +1708,17 @@ class TestMixedLayoutDirectory:
 
         assert detector.model_config.num_classes == 9
 
+    @pytest.mark.parametrize(
+        "names",
+        [
+            pytest.param(_YOLO_NAMES, id="yolo-names"),
+            pytest.param(["animals", *_PACKED_NAMES], id="one-above-shard-names"),
+        ],
+    )
     def test_yolo_class_names_are_not_checked_against_the_shards(
-        self, tmp_path: Path, patch_lit: tuple[Any, ...]
+        self, tmp_path: Path, patch_lit: tuple[Any, ...], names: list[str]
     ) -> None:
-        """Class names equal to the YOLO ones train, though they would be one entry off from the shards' names."""
-        names = ["animals", *self._PACKED_NAMES]
-
+        """A YOLO run trains with its own class names, and with names one entry off from the shards' ones."""
         _, pre_fit = self._train(tmp_path, patch_lit, loose_coco=False, dataset_file="yolo", class_names=names)
 
         assert pre_fit["class_names"] == names
