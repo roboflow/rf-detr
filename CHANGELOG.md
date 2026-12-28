@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Static INT8 TensorRT export refuses a `trt_timing_cache` that a dangling image link in the `calibration_data` directory points to. The build would write its timings there, and the next calibration would read them as an image. ([#1966](https://github.com/roboflow/rf-detr/pull/1966))
 - When interpolating checkpoint weights, a boolean side in the recorded `positional_encoding_size` is discarded. A valid grid in `args` can still be used. ([#1966](https://github.com/roboflow/rf-detr/pull/1966))
 - `build_matching_data` accepts CPU `iscrowd` flags with GPU overlaps and uses the mask device for segmentation. ([#1966](https://github.com/roboflow/rf-detr/pull/1966))
+- Predicting on a directory with `RFDETRInference` skips files whose names start with `.`, including macOS AppleDouble sidecars such as `._image.jpg`, which made the run fail. Passing such a file by its own path still reads it. ([#1960](https://github.com/roboflow/rf-detr/pull/1960))
 
 ## [1.14.1] — 2026-12-26
 

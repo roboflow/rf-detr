@@ -417,7 +417,7 @@ def _iter_source_groups(
         return
     paths = None
     if kind == _SourceKind.DIRECTORY:
-        paths = sorted(Path(path).iterdir())
+        paths = sorted(item for item in Path(path).iterdir() if not item.name.startswith("."))
     elif kind == _SourceKind.GLOB:
         paths = sorted(Path(match) for match in glob.iglob(path, recursive=True))
     if paths is not None:
