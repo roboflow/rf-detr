@@ -196,7 +196,7 @@ class _DatasetLabelsMixin:
             :class:`~rfdetr.datasets.coco.CocoDetection` uses to assign label indices.
         """
         coco_path = os.path.join(dataset_dir, "train", "_annotations.coco.json")
-        with open(coco_path, encoding="utf-8") as f:
+        with open(coco_path, encoding="utf-8-sig") as f:
             anns = json.load(f)
         return filter_parent_categories(anns["categories"], annotated_category_ids(anns))
 
@@ -371,11 +371,11 @@ class _DatasetLabelsMixin:
                 else (_O365_TRAIN_ANNOTATIONS, _O365_VAL_ANNOTATIONS)
             )
             root = Path(dataset_dir)
-            with (root / train_file).open(encoding="utf-8") as annotation_file:
+            with (root / train_file).open(encoding="utf-8-sig") as annotation_file:
                 categories = json.load(annotation_file)["categories"]
             val_path = root / val_file
             if val_path.is_file():
-                with val_path.open(encoding="utf-8") as annotation_file:
+                with val_path.open(encoding="utf-8-sig") as annotation_file:
                     categories.extend(json.load(annotation_file)["categories"])
             # Native detection labels index the head directly, which has num_classes + 1 logits.
             return max(1, max((int(category["id"]) for category in categories), default=0))

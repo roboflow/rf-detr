@@ -275,7 +275,7 @@ def _load_coco_annotation(annotation_path: Path) -> dict[str, Any]:
         >>> sorted(_load_coco_annotation(path))
         ['annotations', 'categories', 'images']
     """
-    with annotation_path.open(encoding="utf-8") as file:
+    with annotation_path.open(encoding="utf-8-sig") as file:
         data = json.load(file)
     if not isinstance(data, dict):
         raise ValueError(f"Expected COCO annotation root to be an object, got {type(data).__name__}.")

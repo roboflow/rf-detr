@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- COCO annotation files and YOLO label files saved as UTF-8 with a byte order mark, as some Windows tools write them, now load. Before, a COCO file raised `JSONDecodeError: Unexpected UTF-8 BOM` and a YOLO label file raised `invalid class ID '\ufeff0'`. Packing such a COCO file into WebDataset shards works too.
 - `format="executorch"` with `backend="coreml"` no longer places segmentation masks half a mask cell below and right of their objects on the Apple Neural Engine. The export now resizes the mask features with matmuls, as `format="coreml"` has done since [#1657](https://github.com/roboflow/rf-detr/pull/1657). To apply the fix to an existing Core ML segmentation `.pte`, re-export the model with `backend="coreml"` and redeploy the new artifact. ([#1971](https://github.com/roboflow/rf-detr/pull/1971))
 - Box and mask matching now count an IoU equal to the threshold at float32 precision, with or without crowd annotations. At a threshold such as 0.7, adding an unrelated crowd could previously turn a false positive into a true positive.
 - Box matching no longer counts undefined IoU from zero-area boxes as a true positive when no crowd is present.

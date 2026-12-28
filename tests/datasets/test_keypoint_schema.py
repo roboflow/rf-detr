@@ -20,6 +20,7 @@ from rfdetr.datasets._keypoint_schema import (
     infer_coco_keypoint_schema,
     infer_yolo_keypoint_schema,
 )
+from tests.datasets.helpers import _add_byte_order_mark
 
 
 def _write_coco_annotations(path: Path, *, categories: list[dict], annotations: list[dict] | None = None) -> None:
@@ -226,6 +227,18 @@ def test_infer_coco_keypoint_schema_raises_file_not_found(tmp_path: Path) -> Non
 
     with pytest.raises(FileNotFoundError):
         infer_coco_keypoint_schema(missing)
+
+
+def test_infer_coco_keypoint_schema_reads_file_with_byte_order_mark(tmp_path: Path) -> None:
+    """A COCO file saved as UTF-8 with a byte order mark yields its declared keypoints."""
+    annotation_path = tmp_path / "annotations.json"
+    _write_coco_annotations(annotation_path, categories=[{"id": 0, "name": "person", "keypoints": ["nose", "tail"]}])
+    _add_byte_order_mark(annotation_path)
+
+    schema = infer_coco_keypoint_schema(annotation_path)
+
+    assert schema.class_names == ["person"]
+    assert schema.num_keypoints_per_class == [2]
 
 
 @pytest.mark.parametrize(
