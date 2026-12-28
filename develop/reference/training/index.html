@@ -8201,7 +8201,7 @@ optimizer state of resized positional embeddings cannot be identified.</p>
 
         <p>Return class names from the first split with category information (train, validation, then test).</p>
 <p>Names are indexed by label, with an empty string for unused slots. The labels of a COCO dataset without
-remapping are its category IDs.</p>
+remapping are its category IDs; IDs above <code>num_classes</code> have no slot in the model head and are left out.</p>
 
 
     <p><span class="doc-section-title">Returns:</span></p>
