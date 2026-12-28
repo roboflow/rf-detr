@@ -103,7 +103,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-24T20:38:21">
+  <meta property="article:modified_time" content="2026-12-28T09:48:13">
   
   <script type="application/ld+json">
   {
@@ -118,7 +118,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-24T20:38:21",
+    "dateModified": "2026-12-28T09:48:13",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4446,7 +4446,7 @@
 <p>The optimizer's moments and the schedule's progress carry over, except that the optimizer state of positional embeddings resized to a different grid is reset. Its learning rates and weight decay follow the order defaults, then the checkpoint, then what you pass: an <code>lr</code>, <code>lr_encoder</code>, <code>lr_vit_layer_decay</code>, <code>lr_component_decay</code> or <code>weight_decay</code> you set to a new value replaces the checkpoint's, and one you leave out keeps the value the checkpoint records.</p>
 <p>Only the parameter groups a setting you pass feeds change; the others keep the learning rate and weight decay their saved optimizer holds, even where the recorded settings say otherwise. A group a setting you pass feeds is rebuilt from all the settings that feed it, so one you leave out (the decoder's rate is <code>lr * lr_component_decay</code>, for one) comes from the checkpoint's recorded settings there.</p>
 <p>A new <code>lr</code> becomes the base the schedule scales: a schedule without an absolute floor that had decayed to 40% of the old <code>lr</code> continues at 40% of the new one, and the floor of a <code>CosineAnnealingLR</code>, alone or after the warmup ramp (<code>eta_min</code>), or of a <code>ReduceLROnPlateau</code> (<code>min_lr</code>) stays where the checkpoint's scheduler has it, while the base moves. For a supported scheduler composition, a group saved at a base of zero, or at its cosine's <code>eta_min</code>, restarts at its configured base, wherever the schedule stands.</p>
-<p>Scheduler and optimizer keyword arguments you change on resume are overridden by the restored state. A scheduler that sets its own learning rates from <code>lr_scheduler_kwargs</code>, such as <code>OneCycleLR</code> or <code>CyclicLR</code>, ignores <code>lr</code> as it does in a fresh run, and a <code>ReduceLROnPlateau</code> checkpoint written by an earlier release restarts at a changed learning rate instead of keeping its reductions.</p>
+<p>Scheduler and optimizer keyword arguments you change on resume are overridden by the restored state, except for the managed <code>step</code> and <code>cosine</code> presets, which are rebuilt from the current settings. A scheduler that sets its own learning rates from <code>lr_scheduler_kwargs</code>, such as <code>OneCycleLR</code> or <code>CyclicLR</code>, ignores <code>lr</code> as it does in a fresh run, and a <code>ReduceLROnPlateau</code> checkpoint written by an earlier release restarts at a changed learning rate instead of keeping its reductions.</p>
 <p>A change that merges or splits parameter groups, such as <code>weight_decay</code> to or from <code>0</code>, does not fit the saved optimizer state, and loading the checkpoint fails. Resuming logs which values came from the checkpoint and which you set.</p>
 <p>An explicitly supplied optimizer setting wins even when it equals the default. Every key supplied in a complete Python or JSON mapping is explicit; remove optimizer keys you want to inherit from the checkpoint. The CLI tracks the keys supplied in arguments or configuration files before adding defaults.</p>
 <p>A cosine wrapped in a single-member <code>ChainedScheduler</code> keeps its absolute floor too. Changing learning rates for a multi-member chain with an active nonzero cosine floor is unsupported and raises before changing optimizer or scheduler state; resuming that chain with unchanged learning rates or only a weight-decay override remains supported.</p>
@@ -4501,7 +4501,7 @@
 <p class="admonition-title">Resume vs Pretrain Weights</p>
 <ul>
 <li>Use <code>resume="last.ckpt"</code> to continue training with optimizer state</li>
-<li>Use <code>pretrain_weights="checkpoint_best_total.pth"</code> when initializing a model to start fresh training from those weights</li>
+<li>Use <code>pretrain_weights="output/checkpoint_best_total.pth"</code> when initializing a model to start fresh training from those weights</li>
 </ul>
 </div>
 <hr />
@@ -5093,7 +5093,7 @@
 <li>training-set AP;</li>
 <li>forward or backward hooks on the detector, criterion or matcher;</li>
 <li>custom gradient callbacks;</li>
-<li>a Lightning strategy or precision plugin that overrides <code>optimizer_step</code> or <code>backward</code>, including on the instance;</li>
+<li>a Lightning strategy or precision plugin that overrides <code>optimizer_step</code> or <code>backward</code>, or a strategy that overrides <code>training_step</code>, including on the instance;</li>
 <li>a training module that overrides <code>training_step</code>;</li>
 <li><code>pad_targets_to</code>.</li>
 </ul>
@@ -5103,11 +5103,11 @@
 <li>a gradient-accumulation schedule that raises accumulation;</li>
 <li>a hook registered on the detector, criterion, matcher, a trained parameter or the optimizer;</li>
 <li>an added gradient callback or active <code>DropPathCallback</code>;</li>
-<li>an optimizer parameter group added or removed, or a parameter in a group frozen or unfrozen;</li>
+<li>an optimizer parameter group added or removed, a group setting other than the learning rate changed (weight decay, betas or eps, for example), or a parameter in a group frozen or unfrozen;</li>
 <li>a replaced detector, criterion, matcher, optimizer or precision plugin, reloaded optimizer state, or a changed clipping norm or EMA.</li>
 </ul>
 <p>The first batch for a new batch size or target capacity is an ordinary warm-up update. The next batch records and replays its graph.</p>
-<p>The target buffer grows for unusually crowded images and retains every annotation. Capture storage is released when the fit ends. A CUDA error during graph recording requires restarting the process. Each replay reads the current learning rate. Weight decay, betas and eps are copied once when capture is set up, and loss weights and matching costs are read when a graph is recorded, so changing them later does not alter an existing graph. The same holds for dropout rates that a callback other than <code>DropPathCallback</code> sets. Non-finite matching costs are replaced as in ordinary training, but without the warning ordinary training logs.</p>
+<p>The target buffer grows for unusually crowded images and retains every annotation. Capture storage is released when the fit ends. A CUDA error during graph recording requires restarting the process. Each replay reads the current learning rate. Loss weights and matching costs are read when a graph is recorded, so changing them later does not alter an existing graph. The same holds for dropout rates that a callback other than <code>DropPathCallback</code> sets. Non-finite matching costs are replaced as in ordinary training, but without the warning ordinary training logs.</p>
 <p>Keep <code>multi_scale=False</code> as in the example: it defaults to <code>"per-batch"</code>, which never captures. These also keep a run on the ordinary path:</p>
 <ul>
 <li><code>cuda_graphs=True</code></li>
@@ -5253,7 +5253,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 24, 2026 20:38:21 UTC">2026-12-24 20:38:21</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 28, 2026 09:48:13 UTC">2026-12-28 09:48:13</span>
   </span>
 
     

@@ -103,7 +103,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-26T16:30:30">
+  <meta property="article:modified_time" content="2026-12-28T09:48:13">
   
   <script type="application/ld+json">
   {
@@ -118,7 +118,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-26T16:30:30",
+    "dateModified": "2026-12-28T09:48:13",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4186,7 +4186,7 @@
 <p>What <code>"test"</code> uses depends on the dataset format:</p>
 <ul>
 <li>Plain COCO and Objects365 use <code>val</code> for testing.</li>
-<li>YOLO falls back to <code>val</code> if it cannot resolve the test split.</li>
+<li>YOLO falls back to <code>val</code> when no test images directory is found after split resolution. Invalid test data, such as a directory with no supported images or a missing labels directory, and unresolved in-root <code>test</code> declarations raise <code>ValueError</code>.</li>
 <li>WebDataset falls back to <code>val</code> if the test shard index is missing.</li>
 <li>Roboflow COCO exports require <code>test/_annotations.coco.json</code>.</li>
 </ul>
@@ -4363,7 +4363,7 @@
 </span></code></pre></div>
 <p>You can resume from a training <code>.ckpt</code> file or a <code>checkpoint_best_*.pth</code> file written by RF-DETR's <code>BestModelCallback</code>. The latter starts with a fresh optimizer and learning-rate scheduler.</p>
 <p>For a <code>.pth</code> file from before the PyTorch Lightning training loop, convert it before passing it to <code>trainer.fit</code> (see below). To start from the model weights alone, you can also use the original file directly as <code>pretrain_weights</code>:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="n">model_config</span> <span class="o">=</span> <span class="n">RFDETRMediumConfig</span><span class="p">(</span><span class="n">num_classes</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span> <span class="n">pretrain_weights</span><span class="o">=</span><span class="s2">"old_checkpoint.pth"</span><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="n">model_config</span> <span class="o">=</span> <span class="n">RFDETRMediumConfig</span><span class="p">(</span><span class="n">num_classes</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span> <span class="n">pretrain_weights</span><span class="o">=</span><span class="s2">"./old_checkpoint.pth"</span><span class="p">)</span>
 </span></code></pre></div>
 <p>If the checkpoint has a 3-channel input stem and <code>num_channels != 3</code>, resuming raises <code>ValueError</code>. Start a fresh run with <code>pretrain_weights</code> set to the checkpoint path, as described in the migration guide under “Upgrade 1.12 → 1.13”.</p>
 <p>When the checkpoint carries optimizer state, <code>on_load_checkpoint</code> orders the learning-rate and weight-decay settings (<code>lr</code>, <code>lr_encoder</code>, <code>lr_vit_layer_decay</code>, <code>lr_component_decay</code>, <code>weight_decay</code>) as <code>model.train(resume=...)</code> does: a value the module's <code>TrainConfig</code> sets explicitly wins, and one it leaves out takes the value recorded in the checkpoint.</p>
@@ -4376,11 +4376,11 @@
 <p>To resume from a pre-Lightning checkpoint written by <code>engine.py</code>, convert it once and use the resulting path for both <code>TrainConfig.resume</code> and <code>ckpt_path</code> in the example above.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr.training</span><span class="w"> </span><span class="kn">import</span> <span class="n">convert_legacy_checkpoint</span>
 </span><span id="__span-13-2"><a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>
-</span><span id="__span-13-3"><a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="n">convert_legacy_checkpoint</span><span class="p">(</span><span class="s2">"old_checkpoint.pth"</span><span class="p">,</span> <span class="s2">"new_checkpoint.ckpt"</span><span class="p">)</span>
+</span><span id="__span-13-3"><a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="n">convert_legacy_checkpoint</span><span class="p">(</span><span class="s2">"./old_checkpoint.pth"</span><span class="p">,</span> <span class="s2">"new_checkpoint.ckpt"</span><span class="p">)</span>
 </span></code></pre></div>
 <p>Only convert checkpoints you trust. <code>convert_legacy_checkpoint</code> can fall back to full pickle loading, which can execute code from the file.</p>
 <p>Training starts at <strong>epoch 0 and global step 0</strong> with a fresh optimizer and learning-rate scheduler. The original epoch is kept as metadata only.</p>
-<p>Lightning loads the model weights. When EMA is enabled, <code>RFDETREMACallback</code> also loads any saved EMA weights before training. The converted file carries no EMA update count, so the restored average counts as past the <code>ema_tau</code> warm-up: later updates average into it at the full <code>ema_decay</code>.</p>
+<p>Lightning loads the model weights. When EMA is enabled, <code>RFDETREMACallback</code> also loads any saved EMA weights before training. The converted file carries no EMA update count, so the restored average counts as past the <code>ema_tau</code> warm-up: later updates average into it at practically the full <code>ema_decay</code>.</p>
 <p>Earlier conversions that omitted the optimizer and scheduler keys work the same way. If PyTorch rejects an older conversion because a saved argument such as a <code>Path</code> cannot be loaded in weights-only mode, convert the original <code>.pth</code> again. The converter warns and stores such arguments as text.</p>
 <h3 id="validation-only">Validation only<a class="headerlink" href="#validation-only" title="Permanent link">&para;</a></h3>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="n">trainer</span><span class="o">.</span><span class="n">validate</span><span class="p">(</span><span class="n">module</span><span class="p">,</span> <span class="n">datamodule</span><span class="p">)</span>
@@ -4673,6 +4673,7 @@
 </tr>
 </tbody>
 </table>
+<p>With <code>train_log_on_step=True</code>, new total losses use <code>train/loss_step</code> and <code>train/loss_epoch</code> in <code>metrics.csv</code>. A resumed run in the same output directory retains its earlier CSV columns.</p>
 <p>With gradient accumulation, learning-rate metrics are emitted only when an optimizer update occurs, including a partial final accumulation window. Layer-specific auxiliary loss keys (such as <code>train/loss_bbox_0</code> and <code>train/loss_bbox_enc</code>) are replaced by their compact <code>train/loss_bbox_aux</code> aggregate.</p>
 <hr />
 <h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">&para;</a></h2>
@@ -4703,7 +4704,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 26, 2026 16:30:30 UTC">2026-12-26 16:30:30</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 28, 2026 09:48:13 UTC">2026-12-28 09:48:13</span>
   </span>
 
     

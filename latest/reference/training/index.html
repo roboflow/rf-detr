@@ -103,7 +103,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-24T12:47:58">
+  <meta property="article:modified_time" content="2026-12-28T09:48:13">
   
   <script type="application/ld+json">
   {
@@ -118,7 +118,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-24T12:47:58",
+    "dateModified": "2026-12-28T09:48:13",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -8191,7 +8191,7 @@ optimizer state of resized positional embeddings cannot be identified.</p>
 
         <p>Return class names from the first split with category information (train, validation, then test).</p>
 <p>Names are indexed by label, with an empty string for unused slots. The labels of a COCO dataset without
-remapping are its category IDs.</p>
+remapping are its category IDs; IDs above <code>num_classes</code> have no slot in the model head and are left out.</p>
 
 
     <p><span class="doc-section-title">Returns:</span></p>
@@ -10171,7 +10171,7 @@ checkpoint resumption, NaN/inf guard via <code>check_finite</code>, and <code>st
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Number of epochs with no improvement before stopping.</p>
+                <p>Number of validation checks with no improvement before stopping.</p>
               </div>
             </td>
             <td>
@@ -11085,10 +11085,7 @@ same arguments under <code>--data.*</code>.</p>
 configs' usage lines do. <code>--trainer.callbacks</code> adds callbacks to the RF-DETR
 ones, and Lightning checks them together, so set the progress bar to <code>tqdm</code> or
 <code>rich</code> with <code>--model.train_config.init_args.progress_bar</code> rather than as a
-callback. Change the number of epochs with
-<code>--model.train_config.init_args.epochs</code>: <code>--trainer.max_epochs</code> or
-<code>--trainer.max_steps</code> ends the run but leaves the learning-rate and drop-path
-schedules sized for <code>epochs</code>, and warns.</p>
+callback. Use <code>--model.train_config.init_args.epochs</code> for the default epoch limit. An explicit <code>--trainer.max_epochs</code> replaces that limit, and a finite <code>--trainer.max_steps</code> adds a step limit. Training ends when it reaches either limit. The <code>"cosine"</code> preset uses the trainer's step budget for its post-warmup phase. With a sized dataloader, the <code>"step"</code> preset and managed warmup keep their configured epochs. An explicit scheduler keeps its own arguments.</p>
 <p><code>validate</code>, <code>test</code> and <code>predict</code> build the evaluation-only trainer that
 <code>RFDETR.evaluate()</code> uses. <code>validate</code> and <code>test</code> score the weights saved in
 <code>--ckpt_path</code>. <code>last.ckpt</code>, which <code>fit</code> writes unless <code>checkpoint_interval</code> is
@@ -11163,10 +11160,12 @@ again must not undo <code>train_config</code>. Arguments apply in order, as in j
 flag replaces it.</p>
 <p><code>fit</code> gets the training stack and saves the parsed config to <code>config.yaml</code> in <code>output_dir</code>, replacing the
 one a previous run there saved; resumed with <code>--ckpt_path</code> or <code>train_config.resume</code>, it appends to the
-<code>metrics.csv</code> already there. A <code>max_epochs</code> other than <code>train_config.epochs</code>, or any <code>max_steps</code>, warns,
-because the learning-rate and drop-path schedules follow <code>train_config.epochs</code>. <code>validate</code>, <code>test</code> and
-<code>predict</code> get the evaluation-only trainer that <code>RFDETR.evaluate()</code> uses, which writes nothing to
-<code>output_dir</code>.</p>
+<code>metrics.csv</code> already there. An explicit <code>max_epochs</code> replaces the configured epoch limit. A finite
+<code>max_steps</code> adds a step limit. The CLI warns when either limit is overridden. The <code>cosine</code> preset uses the
+trainer's step budget for its post-warmup phase.
+With a sized dataloader, the <code>step</code> preset and managed warmup keep their configured epochs. An explicit
+scheduler keeps its own arguments. <code>validate</code>, <code>test</code> and <code>predict</code> get the evaluation-only trainer used
+by <code>RFDETR.evaluate()</code>, which writes nothing to <code>output_dir</code>.</p>
 <p>Callbacks from <code>--trainer.callbacks</code> and <code>trainer_defaults</code> go to <code>build_trainer</code> as <code>extra_callbacks</code>,
 which adds them to the RF-DETR callbacks before the trainer is built, where Lightning checks them with the rest.
 As in <code>LightningCLI</code>, callbacks in <em>kwargs</em> take the place of <code>--trainer.callbacks</code>.</p>
@@ -11257,7 +11256,7 @@ As in <code>LightningCLI</code>, callbacks in <em>kwargs</em> take the place of 
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 24, 2026 12:47:58 UTC">2026-12-24 12:47:58</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 28, 2026 09:48:13 UTC">2026-12-28 09:48:13</span>
   </span>
 
     

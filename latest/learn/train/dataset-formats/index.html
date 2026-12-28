@@ -103,7 +103,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-26T16:30:30">
+  <meta property="article:modified_time" content="2026-12-28T22:04:06">
   
   <script type="application/ld+json">
   {
@@ -118,7 +118,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-26T16:30:30",
+    "dateModified": "2026-12-28T22:04:06",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4200,6 +4200,7 @@
 </div>
 <hr />
 <h2 id="coco-format">COCO Format<a class="headerlink" href="#coco-format" title="Permanent link">&para;</a></h2>
+<p>COCO annotation files and YOLO label files may be saved as UTF-8 with a byte order mark, as some Windows tools write them. Training and evaluation read such files from rfdetr 1.14.2.</p>
 <p>COCO (Common Objects in Context) format uses JSON files to store annotations in a structured format with images, categories, and annotations.</p>
 <h3 id="directory-structure">Directory Structure<a class="headerlink" href="#directory-structure" title="Permanent link">&para;</a></h3>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>dataset/
@@ -4300,10 +4301,10 @@
 </tbody>
 </table>
 <p>For loose-file COCO datasets, each record's <code>id</code> must be unique within its collection (<code>images</code>, <code>annotations</code>, or <code>categories</code>) in a split. Multiple annotations can reference the same image or category. Category remapping can also make two IDs, such as <code>1</code> and <code>"01"</code>, refer to the same label. If the loader reports a duplicate, correct the ID in the named collection and file, then update any references to the changed record.</p>
-<p>Crowd regions (<code>iscrowd: 1</code>) are not training targets. In validation and test metrics, crowd overlap is the share of a detection inside a same-class region, measured against the crowd box for detection models and the crowd mask for segmentation models. After matching regular ground truths, F1 ignores an unmatched detection when at least 0.5 of its area overlaps a crowd region. mAP applies the same crowd rule at each of its overlap thresholds from 0.5 to 0.95, as in pycocotools.</p>
+<p>Crowd regions (<code>iscrowd: 1</code>) are not training targets. In validation and test metrics, crowd overlap is the share of a detection inside a same-class region, measured against the crowd box for box metrics, and against the crowd mask for mask mAP and, on segmentation models, F1. After matching regular ground truths, F1 ignores an unmatched detection when at least 0.5 of its area overlaps a crowd region. mAP applies the same crowd rule at each of its overlap thresholds from 0.5 to 0.95, as in pycocotools.</p>
 <p>This applies to loose-file COCO datasets loaded through the <code>RFDETRDataModule</code>; WebDataset shards do not score crowd regions (see <a href="#webdataset-shards-sequential-io">WebDataset Shards</a> below), and neither does a hand-built <code>Trainer.validate(model, dataloaders=...)</code> call with no datamodule attached — both fall back to scoring crowd detections as false positives.</p>
 <h4 id="class-count-with-dataset_filecoco-or-o365">Class count with <code>dataset_file="coco"</code> or <code>"o365"</code><a class="headerlink" href="#class-count-with-dataset_filecoco-or-o365" title="Permanent link">&para;</a></h4>
-<p>For detection and segmentation on the native COCO and Objects365 layouts, category IDs are the labels. When you do not set <code>num_classes</code>, training takes it from the highest category <code>id</code> in the train and validation annotations, not from the number of categories. <code>class_names</code> is indexed by category ID, with <code>""</code> for unused IDs.</p>
+<p>Native COCO detection and segmentation and native Objects365 detection use raw category IDs as labels. When you do not set <code>num_classes</code>, training takes it from the highest category <code>id</code> in the train and validation annotations, not from the number of categories. <code>class_names</code> is indexed by category ID, with <code>""</code> for unused IDs.</p>
 <ul>
 <li>A dataset with IDs 1, 2 and 3 gets 3 classes.</li>
 <li>A dataset with IDs 1, 5 and 900 gets 900.</li>
@@ -4686,7 +4687,7 @@
 <p>An uneven distribution can give ranks different numbers of evaluation batches, and a rank that reaches epoch-end synchronization before the busiest one can wait there indefinitely. To reduce the imbalance, re-pack with a smaller <code>--max-shard-mb</code> and aim for a shard count that is a multiple of the number of ranks. These loaders report no length, so their progress bar shows no total.</p>
 <p>The test stage uses a packed <code>test</code> split when the directory has one, and falls back to <code>val</code> with a log line when it does not — a shard directory only has a split someone packed deliberately.</p>
 <h3 id="existing-packs">Existing packs<a class="headerlink" href="#existing-packs" title="Permanent link">&para;</a></h3>
-<p>Training uses the <code>samples_per_shard</code> counts in the index. Older packs with counts need no conversion. New packs also store occasional byte offsets so a worker starting partway through a tar can seek near its first image. Without offsets the worker reads past the prefix before yielding its range.</p>
+<p>Training uses the <code>samples_per_shard</code> counts in the index. Older packs with counts need no conversion, provided their category fields are lists without null, their shard list names each file once and their <code>annotated_category_ids</code> holds only integers or integer strings (floats and booleans are rejected). Annotation sidecars are not converted on load: a non-crowd annotation whose <code>category_id</code> is a string, such as <code>"03"</code>, fails when the image is read, so re-pack that split. New packs also store occasional byte offsets so a worker starting partway through a tar can seek near its first image. Without offsets the worker reads past the prefix before yielding its range.</p>
 <p>An index without per-shard counts still uses whole shards for training. That path needs at least one shard per rank and worker, and can repeat images from shorter shards. When the shards do not divide evenly among all rank and worker pairs, the loader measures how many fewer shards than average the smallest worker gets: above 5% it logs a warning, and above 30% it refuses to build the training loader. The worker count also changes the epoch size here, because each worker's quota is rounded down to whole batches on its own. Re-pack that split to use sample ranges.</p>
 <h3 id="shuffling">Shuffling<a class="headerlink" href="#shuffling" title="Permanent link">&para;</a></h3>
 <p>For training from a counted index, every rank derives the same shuffled shard order and starting image from the epoch seed. The start moves even for a single archive, so an incomplete optimizer window does not always exclude the same images. Each worker then shuffles its samples in a reservoir buffer. This is a local shuffle, not the global permutation of a map-style loader. Use the same dataset seed, worker configuration and epoch sequence on all ranks. Changing the worker count can change sample order; restarting from a checkpoint does not guarantee the same order.</p>
@@ -4866,7 +4867,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 26, 2026 16:30:30 UTC">2026-12-26 16:30:30</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 28, 2026 22:04:06 UTC">2026-12-28 22:04:06</span>
   </span>
 
     

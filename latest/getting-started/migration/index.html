@@ -103,7 +103,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-24T15:57:57">
+  <meta property="article:modified_time" content="2026-12-28T22:04:06">
   
   <script type="application/ld+json">
   {
@@ -118,7 +118,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-24T15:57:57",
+    "dateModified": "2026-12-28T22:04:06",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -1105,6 +1105,28 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#patch-changes-in-1141" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Patch changes in 1.14.1
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#patch-changes-in-1142" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Patch changes in 1.14.2
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1448,6 +1470,17 @@
     <span class="md-ellipsis">
       
         Breaking changes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#kornia-is-picked-only-with-cuda" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Kornia is picked only with CUDA
       
     </span>
   </a>
@@ -4276,6 +4309,28 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#patch-changes-in-1141" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Patch changes in 1.14.1
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#patch-changes-in-1142" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Patch changes in 1.14.2
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -4619,6 +4674,17 @@
     <span class="md-ellipsis">
       
         Breaking changes
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#kornia-is-picked-only-with-cuda" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Kornia is picked only with CUDA
       
     </span>
   </a>
@@ -5037,7 +5103,7 @@
 <p>On supported NVIDIA GPUs the first epoch compiles one solver kernel per padded target count. A 0.2.0 compile takes longer than a 0.1.0 one, so rounding the padded count up to a multiple of 8, but never above the number of queries per group (<code>num_queries</code>), lets nearby counts share a kernel. The solver handles very small batches with SciPy instead. See the <a href="../../changelog/">changelog</a> for the measured compile times.</p>
 <h3 id="webdataset-epochs-can-have-more-batches">WebDataset epochs can have more batches<a class="headerlink" href="#webdataset-epochs-can-have-more-batches" title="Permanent link">&para;</a></h3>
 <p>WebDataset training with per-shard sample counts now gives each worker and rank a disjoint range of images and drops only the images that cannot fill the final optimizer step. The same configuration can therefore yield more batches per epoch than in 1.13.1. With 100 images, one rank, eight workers, batch size 4 and no gradient accumulation, an epoch has 25 batches instead of 24. Check any schedule counted in steps rather than epochs.</p>
-<p><code>ShardIndex.from_json</code> now raises <code>ValueError</code> when <code>samples_per_shard</code> is nonempty and does not hold one positive count per shard summing to <code>num_samples</code>. Re-pack the split if its index fails this check. Existing packs with valid counts work without repacking.</p>
+<p><code>ShardIndex.from_json</code> now raises <code>ValueError</code> when <code>samples_per_shard</code> is nonempty and does not hold one positive count per shard summing to <code>num_samples</code>. Re-pack the split if its index fails this check. Existing packs with valid counts work without repacking, provided their category fields are lists without null, their shard list names each file once and, from 1.14.2, their <code>annotated_category_ids</code> holds only integers or integer strings. Annotation sidecars are not converted on load: a non-crowd annotation whose <code>category_id</code> is a string, such as <code>"03"</code>, fails when the image is read, so re-pack that split.</p>
 <h3 id="checkpoints-holding-custom-python-objects-are-refused">Checkpoints holding custom Python objects are refused<a class="headerlink" href="#checkpoints-holding-custom-python-objects-are-refused" title="Permanent link">&para;</a></h3>
 <p><code>strip_checkpoint()</code> now loads a file with restricted deserialization only. <code>train(resume=...)</code> reads a file named <code>checkpoint_best_regular.pth</code>, <code>checkpoint_best_ema.pth</code>, <code>checkpoint_best_total.pth</code> or <code>last_ema.pth</code> the same way before training starts. A file that holds other Python objects, such as a <code>pathlib.Path</code> stored in <code>args</code>, raises <code>RuntimeError</code>, and <code>strip_checkpoint()</code> leaves it unchanged. Version 1.13 fell back to full unpickling in both places.</p>
 <p>Neither call has an option to trust the file. To load the weights of a file you trust, pass <code>trust_checkpoint=True</code> to the model constructor or to <code>RFDETR.from_checkpoint()</code>. To strip or resume it, first load it yourself with <code>torch.load(path, weights_only=False)</code>, replace those objects with plain values and save it again. Full unpickling can run arbitrary code, so do neither with a file from an untrusted source.</p>
@@ -5047,6 +5113,38 @@
 <ul>
 <li>A COCO split in loose files that repeats an image, annotation or category ID is now rejected, where later records silently replaced earlier ones. Give every record of one kind a unique ID.</li>
 <li>A YOLO pose <code>data.yaml</code> whose <code>kpt_shape</code> or <code>flip_idx</code> holds a fractional, boolean or non-finite value raises <code>ValueError</code>. Use integers; integer-valued floats and integer strings are still accepted.</li>
+<li>A WebDataset pack whose index holds a null or non-list category field, or lists one shard file under two names such as <code>a.tar</code> and <code>./a.tar</code>, raises <code>ValueError</code> since 1.14.1. The packer refuses a null or non-list <code>categories</code> too, so fix the source annotation file before you re-pack.</li>
+</ul>
+<h3 id="patch-changes-in-1141">Patch changes in 1.14.1<a class="headerlink" href="#patch-changes-in-1141" title="Permanent link">&para;</a></h3>
+<p>Check these when you upgrade from 1.14.0.</p>
+<ul>
+<li>Native COCO detection and segmentation and native Objects365 detection index inferred <code>class_names</code> by category ID, with <code>""</code> for unused IDs. Standard COCO gives 91 entries instead of 80, so a positional <code>ClassThresholds</code> list needs 91 values.</li>
+<li>With those formats and <code>num_classes</code> unset, training sizes the model head from the highest category ID in the train and validation annotation files. Pass <code>num_classes=90</code> to keep the COCO head in a new run.</li>
+<li>The <code>"step"</code> and <code>"cosine"</code> learning-rate presets raise <code>ValueError</code> when neither the train dataloader length nor <code>max_steps</code> bounds the run. Set <code>max_steps</code>, or use a sized dataloader with a finite <code>max_epochs</code>.</li>
+<li>On the Kornia augmentation backend:<ul>
+<li><code>Sharpen</code> is stronger for the same <code>alpha</code>. Divide <code>alpha</code> by 13 to keep the previous strength.</li>
+<li><code>ColorJitter</code> uses the Albumentations default range for each factor you leave out. Set a factor to <code>0</code> to keep it off.</li>
+<li><code>RandomBrightnessContrast</code> reads limit pairs as deltas around zero: pass <code>(-0.2, 0.2)</code>, not <code>(0.8, 1.2)</code>.</li>
+<li><code>GaussianBlur</code> now reads <code>sigma_limit</code>. Remove it to keep the previous blur.</li>
+</ul>
+</li>
+<li>When the full-step CUDA graph runner is active, it raises <code>ValueError</code> for malformed labels or boxes, a target count that differs from the image count and oversized class tables, and <code>TypeError</code> for non-integer labels.</li>
+<li>A WebDataset loader streams its own copy of the dataset, so <code>loader.dataset</code> is no longer the object you passed in.</li>
+<li>COCO duplicate-ID and orphan-annotation checks no longer stop early at an unhashable ID, so loading can raise <code>ValueError</code> where it only warned.</li>
+<li><code>write_export_metadata()</code> raises <code>ValueError</code> for a keyword that <code>export()</code> does not take. TensorRT export refuses more <code>trt_timing_cache</code> paths, and INT8 export refuses an attention block whose output projection it cannot identify.</li>
+<li>The <code>executorch</code> extra allows ExecuTorch 1.6, which pins <code>torch==2.15.0</code>, so a fresh install can select that torch release.</li>
+<li>Results can change with no code change: <code>max_steps</code>-capped learning-rate schedules, value clipping with fused AdamW, F1 on COCO crowd regions, YOLO polygon masks and Albumentations augmentation in data loader workers. See the <a href="../../changelog/">changelog</a>.</li>
+</ul>
+<h3 id="patch-changes-in-1142">Patch changes in 1.14.2<a class="headerlink" href="#patch-changes-in-1142" title="Permanent link">&para;</a></h3>
+<p>Check these when you upgrade from 1.14.1.</p>
+<ul>
+<li>A WebDataset index whose <code>annotated_category_ids</code> holds a float or boolean raises <code>ValueError</code>. The RF-DETR packer writes integers there, so this affects indexes written or edited by other code.</li>
+<li>The WebDataset packer refuses a float or boolean annotation <code>category_id</code> in every split. Integer strings are still accepted and stored as integers.</li>
+<li>For the <code>train</code> split, the packer also refuses a float or boolean category <code>id</code>, a non-crowd annotation whose category is not listed in <code>categories</code> and two categories with the same integer ID.</li>
+<li><code>RFDETR.train()</code> on keypoints with <code>dataset_file="coco"</code> and <code>num_classes</code> unset takes the class count from <code>annotations/person_keypoints_train2017.json</code>. A new run from the default weights on two categories, or on one category with 17 keypoints such as COCO person, gets <code>num_classes=2</code>, where 1.14.1 kept 1. With <code>pretrain_weights=None</code>, the head stayed at 90 classes and now follows the dataset. A resumed 1.14.1 run keeps the head of its checkpoint.</li>
+<li>Keypoint validation with <code>dataset_file="coco"</code> raises <code>ValueError</code> when a validation annotation uses a category that the training annotation file does not declare.</li>
+<li>With <code>dataset_file="coco"</code> or <code>"o365"</code>, <code>RFDETRDataModule.class_names</code> omits raw category IDs above <code>num_classes</code>.</li>
+<li>A segmentation <code>.pte</code> exported with <code>format="executorch", backend="coreml"</code> by 1.14.1 or earlier, at the default <code>mask_downsample_ratio</code>, places masks off their objects on the Apple Neural Engine. Export it again with 1.14.2.</li>
 </ul>
 <hr />
 <h2 id="upgrade-112-113">Upgrade 1.12 → 1.13<a class="headerlink" href="#upgrade-112-113" title="Permanent link">&para;</a></h2>
@@ -5311,6 +5409,8 @@
 <p>Pass <code>compile_backend="torchscript"</code> on either to keep TorchScript alone. Pass <code>compile=False</code> to skip compilation and run eagerly. It does not change the device: the predictor runs where the source model does, so build the model with <code>device="cpu"</code> for CPU inference. The removed <code>inplace</code> keyword is rejected. Each predictor owns one copy of the current base weights; deleting it releases its runtime when no other references remain.</p>
 <p>The legacy <code>remove_optimized_model()</code> and <code>is_optimized_inplace</code> APIs remain for legacy model state and do not manage predictor lifetime. Direct <code>RFDETRInference(live_model)</code> construction still borrows the live model; checkpoint and export paths keep their existing owned loading behavior.</p>
 </div>
+<h3 id="kornia-is-picked-only-with-cuda">Kornia is picked only with CUDA<a class="headerlink" href="#kornia-is-picked-only-with-cuda" title="Permanent link">&para;</a></h3>
+<p>With <code>augmentation_backend="cpu"</code> or <code>"auto"</code>, training now picks Kornia only when CUDA is available as well. A machine without Albumentations and without CUDA that has Kornia installed now trains with torchvision.</p>
 <h3 id="removed-in-v112">Removed in v1.12<a class="headerlink" href="#removed-in-v112" title="Permanent link">&para;</a></h3>
 <div class="admonition warning">
 <p class="admonition-title">Removed: <code>rfdetr.datasets.aug_config</code></p>
@@ -5705,7 +5805,7 @@
 </span><span id="__span-32-2"><a id="__codelineno-32-2" name="__codelineno-32-2" href="#__codelineno-32-2"></a>
 </span><span id="__span-32-3"><a id="__codelineno-32-3" name="__codelineno-32-3" href="#__codelineno-32-3"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"dataset"</span><span class="p">,</span> <span class="n">aug_config</span><span class="o">=</span><span class="n">AUG_CONFIG</span><span class="p">)</span>
 </span></code></pre></div>
-<p>Installing <code>rfdetr[augment]</code> alone is <strong>not</strong> sufficient to pin this behaviour, because the backend is picked from what the machine has. <code>augmentation_backend="cpu"</code> (the default) picks Albumentations when it is installed, else Kornia when CUDA and Kornia are both available (v1.9 did not check for CUDA here), else torchvision. <code>"auto"</code> picks Kornia first when CUDA and Kornia are available, then follows the same order. Identical code can therefore run a different training pipeline on another machine. To pin the default torchvision training pipeline regardless of what is installed, leave <code>aug_config</code> unset and use the following setting. <code>aug_config={}</code> also stays on torchvision, but turns off the default horizontal flip. A non-empty CPU <code>aug_config</code> still uses Albumentations and requires <code>rfdetr[augment]</code>.</p>
+<p>Installing <code>rfdetr[augment]</code> alone is <strong>not</strong> sufficient to pin this behaviour, because the backend is picked from what the machine has. <code>augmentation_backend="cpu"</code> (the default) picks Albumentations when it is installed, else Kornia when CUDA and Kornia are both available (releases before 1.12 did not check for CUDA here, see Upgrade 1.11 → 1.12), else torchvision. <code>"auto"</code> picks Kornia first when CUDA and Kornia are available, then follows the same order. Identical code can therefore run a different training pipeline on another machine. To pin the default torchvision training pipeline regardless of what is installed, leave <code>aug_config</code> unset and use the following setting. <code>aug_config={}</code> also stays on torchvision, but turns off the default horizontal flip. A non-empty CPU <code>aug_config</code> still uses Albumentations and requires <code>rfdetr[augment]</code>.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-33-1"><a id="__codelineno-33-1" name="__codelineno-33-1" href="#__codelineno-33-1"></a><span class="n">train_config</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span><span class="n">dataset_dir</span><span class="o">=</span><span class="s2">"dataset"</span><span class="p">,</span> <span class="n">augmentation_backend</span><span class="o">=</span><span class="s2">"torchvision"</span><span class="p">)</span>
 </span></code></pre></div>
 <p>No setting restores Albumentations for validation/test/predict/export — that path is torchvision-only by design, not a configurable default.</p>
@@ -5785,12 +5885,12 @@
 <p class="admonition-title">Removed: <code>RFDETRLarge</code> silent fallback to deprecated Large config</p>
 <p><code>RFDETRLarge()</code> no longer catches checkpoint/config incompatibility errors and silently retries with <code>RFDETRLargeDeprecatedConfig</code>. Loading legacy deprecated-Large weights through <code>RFDETRLarge</code> now raises the original <code>ValueError</code>/<code>RuntimeError</code> instead of falling back. <code>RFDETRLargeDeprecated</code> itself is unaffected — use it directly to load those checkpoints.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-35-1"><a id="__codelineno-35-1" name="__codelineno-35-1" href="#__codelineno-35-1"></a><span class="c1"># Before (silently retried with the deprecated config and logged a warning)</span>
-</span><span id="__span-35-2"><a id="__codelineno-35-2" name="__codelineno-35-2" href="#__codelineno-35-2"></a><span class="n">model</span> <span class="o">=</span> <span class="n">RFDETRLarge</span><span class="p">(</span><span class="n">pretrain_weights</span><span class="o">=</span><span class="s2">"old_large_checkpoint.pth"</span><span class="p">)</span>
+</span><span id="__span-35-2"><a id="__codelineno-35-2" name="__codelineno-35-2" href="#__codelineno-35-2"></a><span class="n">model</span> <span class="o">=</span> <span class="n">RFDETRLarge</span><span class="p">(</span><span class="n">pretrain_weights</span><span class="o">=</span><span class="s2">"./old_large_checkpoint.pth"</span><span class="p">)</span>
 </span><span id="__span-35-3"><a id="__codelineno-35-3" name="__codelineno-35-3" href="#__codelineno-35-3"></a>
 </span><span id="__span-35-4"><a id="__codelineno-35-4" name="__codelineno-35-4" href="#__codelineno-35-4"></a><span class="c1"># After</span>
 </span><span id="__span-35-5"><a id="__codelineno-35-5" name="__codelineno-35-5" href="#__codelineno-35-5"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRLargeDeprecated</span>
 </span><span id="__span-35-6"><a id="__codelineno-35-6" name="__codelineno-35-6" href="#__codelineno-35-6"></a>
-</span><span id="__span-35-7"><a id="__codelineno-35-7" name="__codelineno-35-7" href="#__codelineno-35-7"></a><span class="n">model</span> <span class="o">=</span> <span class="n">RFDETRLargeDeprecated</span><span class="p">(</span><span class="n">pretrain_weights</span><span class="o">=</span><span class="s2">"old_large_checkpoint.pth"</span><span class="p">)</span>
+</span><span id="__span-35-7"><a id="__codelineno-35-7" name="__codelineno-35-7" href="#__codelineno-35-7"></a><span class="n">model</span> <span class="o">=</span> <span class="n">RFDETRLargeDeprecated</span><span class="p">(</span><span class="n">pretrain_weights</span><span class="o">=</span><span class="s2">"./old_large_checkpoint.pth"</span><span class="p">)</span>
 </span></code></pre></div>
 </div>
 <h3 id="deprecated-in-v19-removed-in-v111">Deprecated in v1.9 → Removed in v1.11<a class="headerlink" href="#deprecated-in-v19-removed-in-v111" title="Permanent link">&para;</a></h3>
@@ -6186,7 +6286,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 24, 2026 15:57:57 UTC">2026-12-24 15:57:57</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 28, 2026 22:04:06 UTC">2026-12-28 22:04:06</span>
   </span>
 
     

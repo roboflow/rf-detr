@@ -103,7 +103,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-24T20:38:21">
+  <meta property="article:modified_time" content="2026-12-28T09:48:13">
   
   <script type="application/ld+json">
   {
@@ -118,7 +118,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-24T20:38:21",
+    "dateModified": "2026-12-28T09:48:13",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4111,7 +4111,7 @@
 </span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="p">)</span>
 </span></code></pre></div>
 <p><code>batch_size="auto"</code> requires a CUDA-capable GPU because it probes CUDA memory. For CPU or MPS training, provide a concrete integer batch size and use <code>grad_accum_steps</code> if memory limits the physical batch.</p>
-<p>With <code>square_resize_div_64=False</code>, the probe accounts for batches that mix portrait and landscape images. Each image's long side can reach 1333 pixels, so the batch can reach that size on both axes before padding. The probe rounds each axis up to a multiple of <code>patch_size * num_windows</code> (1344 × 1344 pixels for RF-DETR Small). If <code>multi_scale="per-batch"</code> can resize the padded batch to a larger pixel count, the probe uses that larger scale.</p>
+<p>With <code>square_resize_div_64=False</code> and <code>multi_scale</code> set to <code>False</code> or <code>"per-sample"</code>, the probe accounts for batches that mix portrait and landscape images. Each image's long side can reach 1333 pixels, so the batch can reach that size on both axes before padding. The probe rounds each axis up to a multiple of <code>patch_size * num_windows</code> (1344 × 1344 pixels for RF-DETR Small). With the default <code>multi_scale="per-batch"</code>, the probe allocates that same padded canvas and resizes the images and padding mask to the largest forward scale. Segmentation instance masks stay at the collated size throughout the probe.</p>
 <p>How the probe behaves with several GPUs depends on <code>strategy</code>:</p>
 <ul>
 <li><code>strategy="auto"</code>, <code>strategy="ddp"</code>, <code>ddp_find_unused_parameters_true</code> or <code>ddp_find_unused_parameters_false</code>: each process probes its GPU after Lightning initializes the workers. All ranks use the smallest safe batch and the same accumulation count.</li>
@@ -4532,7 +4532,7 @@
 <td><code>checkpoint_interval</code></td>
 <td><code>int</code></td>
 <td><code>10</code></td>
-<td>Frequency (in epochs) at which model checkpoints are saved. More frequent saves provide better coverage but consume more storage.</td>
+<td>Frequency (in epochs) of the archived <code>checkpoint_&lt;epoch&gt;.ckpt</code> files. At interval 1, resume from the latest epoch archive. Other intervals also save <code>last.ckpt</code>. Best weights are saved independently.</td>
 </tr>
 <tr>
 <td><code>skip_best_epochs</code></td>
@@ -4627,7 +4627,7 @@
 <td><code>early_stopping_patience</code></td>
 <td><code>int</code></td>
 <td><code>10</code></td>
-<td>Number of epochs without improvement before stopping.</td>
+<td>Number of validation checks without improvement before stopping.</td>
 </tr>
 <tr>
 <td><code>early_stopping_min_delta</code></td>
@@ -4958,7 +4958,7 @@
 <td><code>lr_scheduler_kwargs</code></td>
 <td><code>dict</code></td>
 <td><code>{}</code></td>
-<td>Keyword arguments forwarded to an explicit scheduler; for the managed presets carries <code>lr_drop</code> (default 100, epoch of the 10x step drop) and <code>min_factor</code> (default 0.0, cosine floor as a fraction of the initial LR).</td>
+<td>Keyword arguments forwarded to an explicit scheduler; for the managed presets carries <code>lr_drop</code> (default 100, epoch of the 10x step drop) and <code>min_factor</code> (default 0.0, cosine floor as a fraction of the initial LR). Ignored (with a warning) for callables.</td>
 </tr>
 <tr>
 <td><code>lr_scheduler_interval</code></td>
@@ -5290,7 +5290,7 @@
 <td><code>checkpoint_interval</code></td>
 <td>int</td>
 <td>10</td>
-<td>Save checkpoint every N epochs.</td>
+<td>Archive <code>checkpoint_&lt;epoch&gt;.ckpt</code> every N epochs.</td>
 </tr>
 <tr>
 <td><code>resume</code></td>
@@ -5332,7 +5332,7 @@
 <td><code>early_stopping_patience</code></td>
 <td>int</td>
 <td>10</td>
-<td>Epochs without improvement before stopping.</td>
+<td>Validation checks without improvement before stopping.</td>
 </tr>
 <tr>
 <td><code>early_stopping_min_delta</code></td>
@@ -5428,7 +5428,7 @@
 <td><code>lr_scheduler_kwargs</code></td>
 <td>dict</td>
 <td>{}</td>
-<td>Keyword arguments for an explicit scheduler; for the managed presets carries lr_drop (default 100, epoch of the 10x step drop) and min_factor (default 0.0, cosine floor).</td>
+<td>Keyword arguments for an explicit scheduler; for the managed presets carries lr_drop (default 100, epoch of the 10x step drop) and min_factor (default 0.0, cosine floor). Ignored (with a warning) for callables.</td>
 </tr>
 <tr>
 <td><code>lr_scheduler_interval</code></td>
@@ -5542,7 +5542,7 @@
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 24, 2026 20:38:21 UTC">2026-12-24 20:38:21</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 28, 2026 09:48:13 UTC">2026-12-28 09:48:13</span>
   </span>
 
     
