@@ -493,13 +493,13 @@ class RFDETRCli(LightningCLI):
         training = self.subcommand in _TRAINING_SUBCOMMANDS
         train_config = self.model.train_config
         run_length = [
-            f"{name}={overrides[name]}"
-            for name, unset in (("max_epochs", train_config.epochs), ("max_steps", -1))
+            f"{effect} by trainer argument {name}={overrides[name]}"
+            for name, unset, effect in (("max_epochs", train_config.epochs, "replaced"), ("max_steps", -1, "limited"))
             if name in overrides and overrides[name] != unset
         ]
         if training and run_length:
             warnings.warn(
-                f"The trainer overrides {' and '.join(run_length)} with train_config.epochs={train_config.epochs}. "
+                f"The configured run length train_config.epochs={train_config.epochs} is {' and '.join(run_length)}. "
                 "An explicit max_epochs replaces the epoch limit. A finite max_steps adds a separate step limit, "
                 "so the first limit reached ends the run. The 'cosine' preset uses the trainer's step budget for "
                 "its post-warmup phase. With a sized dataloader, the 'step' preset and managed warmup keep their "

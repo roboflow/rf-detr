@@ -508,6 +508,25 @@ class TestInt8Host:
 
         assert not cache.exists()
 
+    @_requires_symlink_privilege
+    @pytest.mark.parametrize(
+        ("link", "target"),
+        [
+            pytest.param("images/000.jpg", "engine.cache.lock", id="image-links-to-lock"),
+            pytest.param("engine.cache.lock", "images/000.jpg", id="lock-links-to-new-image"),
+        ],
+    )
+    def test_timing_cache_lock_behind_dangling_link_is_refused(self, tmp_path: Path, link: str, target: str) -> None:
+        """A dangling link that would make the empty lock file a calibration image is refused before it is created."""
+        images, cache = _calibration_dir(tmp_path), tmp_path / "engine.cache"
+        (tmp_path / link).symlink_to(tmp_path / target)
+        exporter = TensorRTExporter(TensorRTConfig(quantization="int8", calibration_data=images, timing_cache=cache))
+
+        with pytest.raises(ValueError, match="lock file .* is the same file as calibration_data"):
+            exporter._prepare_timing_cache()
+
+        assert not (tmp_path / target).exists()
+
     @pytest.mark.parametrize("name", ["engine.cache", "._000.jpg", "nested/000.jpg"])
     def test_timing_cache_beside_calibration_images_is_accepted(self, tmp_path: Path, name: str) -> None:
         """A file the calibration reader does not take for an image can hold the cache, inside its folder too."""
