@@ -4,6 +4,12 @@ All notable changes to RF-DETR are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Predicting on a directory with `RFDETRInference` skips files whose names start with `.`, including macOS AppleDouble sidecars such as `._image.jpg`, which made the run fail. Passing such a file by its own path still reads it. ([#1960](https://github.com/roboflow/rf-detr/pull/1960))
+
 ## [1.14.1] — 2026-12-26
 
 ### Added

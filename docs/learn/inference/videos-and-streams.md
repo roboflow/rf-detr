@@ -137,7 +137,7 @@ _A 45.6-second 1080p YouTube video at 23.976 fps (1,093 frames)._
 
 ## Predict on files and folders
 
-Pass a directory or glob pattern to predict on supported image and video files. RF-DETR sorts matches. Directory searches are not recursive. A glob can use `**` for recursive matching.
+Pass a directory or glob pattern to predict on supported image and video files. RF-DETR sorts matches. Directory searches are not recursive and skip files whose names start with `.`. A glob can use `**` for recursive matching.
 
 ```python
 from pathlib import Path
