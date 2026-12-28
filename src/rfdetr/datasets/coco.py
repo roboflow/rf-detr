@@ -1000,7 +1000,7 @@ class ConvertCoco:
     - ``"labels"`` – ``(N,)`` int64 tensor of class indices.
     - ``"image_id"`` – scalar int64 tensor.
     - ``"area"`` – ``(N,)`` float32 tensor of annotation areas (used by COCO eval).
-      The box width times height when an annotation has no ``area``.
+      An annotation without ``area`` uses its box width times height instead.
     - ``"iscrowd"`` – ``(N,)`` int64 tensor (0 = instance, 1 = crowd).
     - ``"masks"`` – ``(N, H, W)`` bool tensor of binary segmentation masks, only
       present when ``include_masks=True``.
