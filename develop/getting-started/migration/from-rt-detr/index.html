@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-24T15:57:57">
+  <meta property="article:modified_time" content="2026-12-28T09:48:13">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-24T15:57:57",
+    "dateModified": "2026-12-28T09:48:13",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -3696,7 +3696,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </table>
 <h2 id="reuse-your-dataset">Reuse your dataset<a class="headerlink" href="#reuse-your-dataset" title="Permanent link">&para;</a></h2>
 <p>For <a href="../../../learn/train/dataset-formats/#coco-format">COCO format</a>, put each split's images and annotations together. For example, copy the training images into <code>traffic/train/</code> and save the corresponding JSON as <code>traffic/train/_annotations.coco.json</code>. Repeat for <code>traffic/valid/</code>. Check that each <code>file_name</code> resolves relative to its split directory. Keep the original COCO boxes in <code>[x_min, y_min, width, height]</code> format.</p>
-<p>If you trained RT-DETR with Ultralytics, you can also <a href="../../../learn/train/dataset-formats/#yolo-format">reuse YOLO labels</a>. Pass the directory containing <code>data.yaml</code> to RF-DETR and keep the zero-based class IDs in your label files.</p>
+<p>If you trained RT-DETR with Ultralytics, you can also <a href="../../../learn/train/dataset-formats/#yolo-format">reuse YOLO labels</a>. Pass the directory containing <code>data.yaml</code> to RF-DETR and keep the zero-based class IDs in your label files. RF-DETR reads only the images directly inside each split's image folder, so move images and labels out of subfolders.</p>
 <p>Skip training if you only need COCO classes. For custom classes, install the training dependencies and replace <code>traffic</code> with your dataset directory.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"rfdetr[train]"</span>
 </span></code></pre></div>
@@ -3725,7 +3725,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-9-8"><a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a>    <span class="k">for</span> <span class="n">detections</span> <span class="ow">in</span> <span class="n">results</span><span class="p">:</span>
 </span><span id="__span-9-9"><a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a>        <span class="nb">print</span><span class="p">(</span><span class="n">detections</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="s2">"class_name"</span><span class="p">]</span><span class="o">.</span><span class="n">tolist</span><span class="p">())</span>
 </span></code></pre></div>
-<p>Replace <code>0</code> with the path to a recorded clip to compare both detectors on the same frames. <a href="../../../learn/inference/videos-and-streams/">Streaming</a> yields one result at a time and releases the capture when you leave the <code>with</code> block.</p>
+<p>Replace <code>0</code> with the path to a recorded clip to compare both detectors on the same frames. <a href="../../../learn/inference/videos-and-streams/">Streaming</a> yields one result at a time and releases the capture when you leave the <code>with</code> block (a blocked read releases it once the read returns).</p>
 <h2 id="export-and-verify-the-replacement">Export and verify the replacement<a class="headerlink" href="#export-and-verify-the-replacement" title="Permanent link">&para;</a></h2>
 <p>Build a fresh <a href="../../../exports/basics/">ONNX export</a>. Use the RF-DETR predictor to handle preprocessing and box decoding for the exported model.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"rfdetr[onnx]"</span>
@@ -3764,7 +3764,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 24, 2026 15:57:57 UTC">2026-12-24 15:57:57</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 28, 2026 09:48:13 UTC">2026-12-28 09:48:13</span>
   </span>
 
     

@@ -101,7 +101,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-24T12:50:52">
+  <meta property="article:modified_time" content="2026-12-28T09:48:13">
   
   <script type="application/ld+json">
   {
@@ -116,7 +116,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-24T12:50:52",
+    "dateModified": "2026-12-28T09:48:13",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -6511,6 +6511,7 @@ INT8 TensorRT export would write an FP16 engine instead, which the assert below 
     <span class="n">max_images</span><span class="o">=</span><span class="n">N_CALIB</span><span class="p">,</span>
     <span class="n">output_dir</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">EXPORT_DIR</span> <span class="o">/</span> <span class="s2">"trt_int8_b1"</span><span class="p">),</span>
 <span class="p">)</span>
+<span class="k">assert</span> <span class="n">Path</span><span class="p">(</span><span class="n">trt_fp16_b1_path</span><span class="p">)</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="s2">"_fp16.trt"</span><span class="p">),</span> <span class="sa">f</span><span class="s2">"Expected an FP16 engine, got </span><span class="si">{</span><span class="n">trt_fp16_b1_path</span><span class="si">}</span><span class="s2">"</span>
 <span class="k">assert</span> <span class="n">Path</span><span class="p">(</span><span class="n">trt_int8_path</span><span class="p">)</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="s2">"_int8.trt"</span><span class="p">),</span> <span class="sa">f</span><span class="s2">"Expected an INT8 engine, got </span><span class="si">{</span><span class="n">trt_int8_path</span><span class="si">}</span><span class="s2">"</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"TensorRT FP16 (batch 1): </span><span class="si">{</span><span class="n">trt_fp16_b1_path</span><span class="si">}</span><span class="s2">  (</span><span class="si">{</span><span class="n">_artifact_size_mb</span><span class="p">(</span><span class="n">trt_fp16_b1_path</span><span class="p">)</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2"> MB)"</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"TensorRT INT8 (batch 1): </span><span class="si">{</span><span class="n">trt_int8_path</span><span class="si">}</span><span class="s2">  (</span><span class="si">{</span><span class="n">_artifact_size_mb</span><span class="p">(</span><span class="n">trt_int8_path</span><span class="p">)</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2"> MB)"</span><span class="p">)</span>
@@ -6523,6 +6524,7 @@ trt_int8_path = model.export(
     max_images=N_CALIB,
     output_dir=str(EXPORT_DIR / "trt_int8_b1"),
 )
+assert Path(trt_fp16_b1_path).name.endswith("_fp16.trt"), f"Expected an FP16 engine, got {trt_fp16_b1_path}"
 assert Path(trt_int8_path).name.endswith("_int8.trt"), f"Expected an INT8 engine, got {trt_int8_path}"
 print(f"TensorRT FP16 (batch 1): {trt_fp16_b1_path}  ({_artifact_size_mb(trt_fp16_b1_path):.1f} MB)")
 print(f"TensorRT INT8 (batch 1): {trt_int8_path}  ({_artifact_size_mb(trt_int8_path):.1f} MB)")</div>
@@ -6869,6 +6871,8 @@ reproduce the static <code>.trt</code> FP16 and INT8 rows of those tables; every
         <span class="n">max_images</span><span class="o">=</span><span class="n">N_CALIB</span><span class="p">,</span>
         <span class="n">output_dir</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">EXPORT_DIR</span> <span class="o">/</span> <span class="sa">f</span><span class="s2">"trt_int8_b</span><span class="si">{</span><span class="n">batch</span><span class="si">}</span><span class="s2">"</span><span class="p">),</span>
     <span class="p">)</span>
+    <span class="n">fp16_name</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">trt_batch_engines</span><span class="p">[</span><span class="n">batch</span><span class="p">,</span> <span class="s2">"FP16"</span><span class="p">])</span><span class="o">.</span><span class="n">name</span>
+    <span class="k">assert</span> <span class="n">fp16_name</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="s2">"_fp16.trt"</span><span class="p">),</span> <span class="sa">f</span><span class="s2">"Expected an FP16 engine, got </span><span class="si">{</span><span class="n">fp16_name</span><span class="si">}</span><span class="s2">"</span>
     <span class="n">int8_name</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">trt_batch_engines</span><span class="p">[</span><span class="n">batch</span><span class="p">,</span> <span class="s2">"INT8"</span><span class="p">])</span><span class="o">.</span><span class="n">name</span>
     <span class="k">assert</span> <span class="n">int8_name</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="s2">"_int8.trt"</span><span class="p">),</span> <span class="sa">f</span><span class="s2">"Expected an INT8 engine, got </span><span class="si">{</span><span class="n">int8_name</span><span class="si">}</span><span class="s2">"</span>
 
@@ -6902,6 +6906,8 @@ for batch in BATCH_SIZES[1:]:
         max_images=N_CALIB,
         output_dir=str(EXPORT_DIR / f"trt_int8_b{batch}"),
     )
+    fp16_name = Path(trt_batch_engines[batch, "FP16"]).name
+    assert fp16_name.endswith("_fp16.trt"), f"Expected an FP16 engine, got {fp16_name}"
     int8_name = Path(trt_batch_engines[batch, "INT8"]).name
     assert int8_name.endswith("_int8.trt"), f"Expected an INT8 engine, got {int8_name}"
 
@@ -7259,7 +7265,7 @@ already built; delete <code>int8_bench/engines</code> to build them again.</p>
 <span class="n">bench_engines</span><span class="p">,</span> <span class="n">bench_sizes_mb</span> <span class="o">=</span> <span class="p">{},</span> <span class="p">{}</span>  <span class="c1"># keyed by (model, batch, precision), the order of `bench_grid()`</span>
 <span class="k">for</span> <span class="n">model_name</span><span class="p">,</span> <span class="n">batch</span><span class="p">,</span> <span class="n">precision</span> <span class="ow">in</span> <span class="n">bench_grid</span><span class="p">():</span>
     <span class="n">out_dir</span> <span class="o">=</span> <span class="n">BENCH_DIR</span> <span class="o">/</span> <span class="s2">"engines"</span> <span class="o">/</span> <span class="n">model_name</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">" "</span><span class="p">,</span> <span class="s2">"_"</span><span class="p">)</span> <span class="o">/</span> <span class="sa">f</span><span class="s2">"b</span><span class="si">{</span><span class="n">batch</span><span class="si">}</span><span class="s2">"</span> <span class="o">/</span> <span class="n">precision</span>
-    <span class="n">built</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">out_dir</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">"*.trt"</span><span class="p">))</span> <span class="k">if</span> <span class="n">out_dir</span><span class="o">.</span><span class="n">exists</span><span class="p">()</span> <span class="k">else</span> <span class="p">[]</span>
+    <span class="n">built</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">out_dir</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="sa">f</span><span class="s2">"*_</span><span class="si">{</span><span class="n">precision</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span><span class="si">}</span><span class="s2">.trt"</span><span class="p">))</span> <span class="k">if</span> <span class="n">out_dir</span><span class="o">.</span><span class="n">exists</span><span class="p">()</span> <span class="k">else</span> <span class="p">[]</span>
     <span class="n">started</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span>
     <span class="n">path</span> <span class="o">=</span> <span class="p">(</span>
         <span class="n">built</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
@@ -7274,8 +7280,7 @@ already built; delete <code>int8_bench/engines</code> to build them again.</p>
             <span class="p">)</span>
         <span class="p">)</span>
     <span class="p">)</span>
-    <span class="k">if</span> <span class="n">precision</span> <span class="o">==</span> <span class="s2">"INT8"</span><span class="p">:</span>
-        <span class="k">assert</span> <span class="n">path</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="s2">"_int8.trt"</span><span class="p">),</span> <span class="sa">f</span><span class="s2">"Expected an INT8 engine, got </span><span class="si">{</span><span class="n">path</span><span class="si">}</span><span class="s2">"</span>
+    <span class="k">assert</span> <span class="n">path</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="sa">f</span><span class="s2">"_</span><span class="si">{</span><span class="n">precision</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span><span class="si">}</span><span class="s2">.trt"</span><span class="p">),</span> <span class="sa">f</span><span class="s2">"Expected an </span><span class="si">{</span><span class="n">precision</span><span class="si">}</span><span class="s2"> engine, got </span><span class="si">{</span><span class="n">path</span><span class="si">}</span><span class="s2">"</span>
     <span class="n">bench_engines</span><span class="p">[</span><span class="n">model_name</span><span class="p">,</span> <span class="n">batch</span><span class="p">,</span> <span class="n">precision</span><span class="p">]</span> <span class="o">=</span> <span class="n">path</span>
     <span class="n">bench_sizes_mb</span><span class="p">[</span><span class="n">model_name</span><span class="p">,</span> <span class="n">batch</span><span class="p">,</span> <span class="n">precision</span><span class="p">]</span> <span class="o">=</span> <span class="n">_artifact_size_mb</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
     <span class="nb">print</span><span class="p">(</span>
@@ -7315,7 +7320,7 @@ def bench_model(model_name: str):
 bench_engines, bench_sizes_mb = {}, {}  # keyed by (model, batch, precision), the order of `bench_grid()`
 for model_name, batch, precision in bench_grid():
     out_dir = BENCH_DIR / "engines" / model_name.replace(" ", "_") / f"b{batch}" / precision
-    built = sorted(out_dir.glob("*.trt")) if out_dir.exists() else []
+    built = sorted(out_dir.glob(f"*_{precision.lower()}.trt")) if out_dir.exists() else []
     started = time.time()
     path = (
         built[0]
@@ -7330,8 +7335,7 @@ for model_name, batch, precision in bench_grid():
             )
         )
     )
-    if precision == "INT8":
-        assert path.name.endswith("_int8.trt"), f"Expected an INT8 engine, got {path}"
+    assert path.name.endswith(f"_{precision.lower()}.trt"), f"Expected an {precision} engine, got {path}"
     bench_engines[model_name, batch, precision] = path
     bench_sizes_mb[model_name, batch, precision] = _artifact_size_mb(path)
     print(
@@ -7849,7 +7853,7 @@ print(
 <ul>
 <li>A runtime with a dynamic batch axis (the ONNX file, the <code>max_batch_size=8</code> TensorRT engine of Section 6) runs up to eight images per call; a fixed batch-1 engine runs one. A CUDA graph takes the batch it was captured for (<code>batch=8</code> here).</li>
 <li>ONNX Runtime with the CUDA provider prepares each batch on the GPU.</li>
-<li>With <code>include_source_image=False</code>, baseline colour JPEG files decode on the GPU in one nvjpeg call per batch. The first file of each kind is checked against the CPU decoder, and a GPU that differs falls back to the CPU, so the model sees the same pixels either way. The <code>.trt</code> engine is timed with and without the source image kept to show what that is worth here.</li>
+<li>With <code>include_source_image=False</code>, baseline colour JPEG files decode on the GPU in one nvjpeg call per batch. The first file of each kind is checked against the CPU decoder, and a GPU that differs falls back to the CPU. Only that first file is compared, so identical pixels are not guaranteed for the files after it. The <code>.trt</code> engine is timed with and without the source image kept to show what that is worth here.</li>
 </ul>
 <p><code>N_FOLDER</code> eval images are copied into one folder and the median of <code>FOLDER_REPS</code> timed passes (after one warm-up pass) gives images per second over the whole call.</p>
 </div>
@@ -8419,7 +8423,7 @@ option.</li>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 24, 2026 12:50:52 UTC">2026-12-24 12:50:52</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 28, 2026 09:48:13 UTC">2026-12-28 09:48:13</span>
   </span>
 
     
