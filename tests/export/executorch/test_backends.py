@@ -35,7 +35,7 @@ import torch.nn.functional as F  # noqa: N812
 from pytest_mock import MockerFixture
 from torch import nn
 
-from rfdetr import RFDETRNano
+from rfdetr import RFDETRNano, RFDETRSegNano
 from rfdetr.export._coreml import _IS_COREMLTOOLS_AVAILABLE
 from rfdetr.export._executorch import _IS_EXECUTORCH_AVAILABLE
 from rfdetr.export._executorch.xnnpack import decompose_attention, fold_constants, unmasked_attention
@@ -489,3 +489,51 @@ class TestExecuTorchCoreMLDelegate:
 
         assert [output.shape for output in outputs] == [tuple(tensor.shape) for tensor in eager_outputs]
         assert all(np.isfinite(output).all() for output in outputs)
+
+    def test_segmentation_pte_delegates_bilinear_resize_as_matmuls(self, tmp_path: Path) -> None:
+        """The segmentation ``.pte`` delegates its mask resize as two matmuls with constant right operands.
+
+        The Neural Engine's 3x ``upsample_bilinear`` moves every mask by half a mask cell. Inspect both the ExecuTorch
+        plan and the Core ML program so a portable fallback cannot satisfy the regression on a host without an ANE.
+        """
+        import coremltools as ct
+        from executorch.backends.apple.coreml import executorchcoreml
+        from executorch.exir._serialize import _deserialize_pte_binary
+
+        detector = RFDETRSegNano(pretrain_weights=None)
+        pte_path = Path(detector.export(output_dir=str(tmp_path), format="executorch", backend="coreml", verbose=False))
+        assert _portable_kernel_call_names(pte_path) == []
+
+        (delegate_data,) = _deserialize_pte_binary(pte_path.read_bytes()).program.backend_delegate_data
+        delegate_dir = tmp_path / "delegate"
+        delegate_dir.mkdir()
+        executorchcoreml.unflatten_directory_contents(bytes(delegate_data.data), str(delegate_dir))
+        (bundle,) = delegate_dir.rglob("*.mlpackage")
+        operations = [
+            operation
+            for function in ct.utils.load_spec(str(bundle)).mlProgram.functions.values()
+            for block in function.block_specializations.values()
+            for operation in block.operations
+        ]
+
+        assert {operation.type for operation in operations}.isdisjoint({"upsample_bilinear", "resize_bilinear"})
+
+        # A plain matmul can be attention or the mask-logit contraction. Match the mask grid's resize weights.
+        resolution = int(detector.model.resolution)
+        resize_shape = (
+            resolution // detector.model_config.patch_size,
+            resolution // detector.model_config.mask_downsample_ratio,
+        )
+        resize_constants = {
+            output.name
+            for operation in operations
+            if operation.type == "const"
+            for output in operation.outputs
+            if tuple(dimension.constant.size for dimension in output.type.tensorType.dimensions) == resize_shape
+        }
+        resize_matmuls = [
+            operation
+            for operation in operations
+            if operation.type == "matmul" and operation.inputs["y"].arguments[0].name in resize_constants
+        ]
+        assert len(resize_matmuls) == 2

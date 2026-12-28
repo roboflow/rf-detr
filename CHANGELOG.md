@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- `format="executorch"` with `backend="coreml"` no longer places segmentation masks half a mask cell below and right of their objects on the Apple Neural Engine. The export now resizes the mask features with matmuls, as `format="coreml"` has done since [#1657](https://github.com/roboflow/rf-detr/pull/1657). To apply the fix to an existing Core ML segmentation `.pte`, re-export the model with `backend="coreml"` and redeploy the new artifact. ([#1971](https://github.com/roboflow/rf-detr/pull/1971))
 - Box and mask matching now count an IoU equal to the threshold at float32 precision, with or without crowd annotations. At a threshold such as 0.7, adding an unrelated crowd could previously turn a false positive into a true positive.
 - Box matching no longer counts undefined IoU from zero-area boxes as a true positive when no crowd is present.
 - Packing a `train` split into WebDataset shards preserves the previous pack if category records share an integer ID, including grouping categories that the label mapping drops, or if a non-crowd annotation uses an undeclared category. This also applies to raw-ID packing. Add a category record for every non-crowd label before repacking, even if an existing raw-ID pack trains with an explicitly sized head. The packer writes integer strings such as `"03"` as integer labels and rejects JSON floats and booleans as category IDs. ([#1967](https://github.com/roboflow/rf-detr/pull/1967))

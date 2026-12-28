@@ -262,10 +262,36 @@ class TestExecuTorchExporterValidation:
         with pytest.raises(RuntimeError, match="requires an available CUDA device"):
             exporter.check_environment()
 
+    @mock.patch("rfdetr.export._coreml.passes.rfdetr_pass_pipeline", side_effect=RuntimeError("missing pass anchor"))
+    def test_incompatible_coreml_pipeline_fails_before_preparing_graph(
+        self, _mock_pipeline: MagicMock, tmp_path: Path, mocker: MockerFixture
+    ) -> None:
+        """A missing Core ML pass anchor stops public export before the model runs."""
+        model = _prediction_model_for_task("detect")
+        mocker.patch(f"{_EXPORTER_MODULE}.ExecuTorchExporter.check_dependencies")
+        mocker.patch.dict(
+            sys.modules,
+            _fake_executorch_tree(
+                {
+                    "executorch.backends.apple.coreml.compiler": {"CoreMLBackend": mock.MagicMock()},
+                    "executorch.backends.apple.coreml.partition.coreml_partitioner": {
+                        "CoreMLPartitioner": mock.MagicMock()
+                    },
+                }
+            ),
+        )
+        prepare = mocker.patch("rfdetr.export.prepare.prepare_export_graph", side_effect=AssertionError("traced model"))
+
+        with pytest.raises(RuntimeError, match="missing pass anchor"):
+            model.export(output_dir=str(tmp_path), format="executorch", backend="coreml", verbose=False)
+
+        prepare.assert_not_called()
+
     @pytest.mark.parametrize("backend", ["xnnpack", "coreml", "qnn"])
     @mock.patch("torch.cuda.is_available", return_value=False)
+    @mock.patch(f"{_EXPORTER_MODULE}._build_partitioner")
     def test_cpu_lowered_backends_do_not_need_cuda(
-        self, _mock_is_available: MagicMock, tmp_path: Path, backend: str
+        self, _mock_partitioner: MagicMock, _mock_is_available: MagicMock, tmp_path: Path, backend: str
     ) -> None:
         """The backends that lower on the CPU pass the environment check on a host with no CUDA device."""
         exporter = ExecuTorchExporter(ExecutorchConfig(output_dir=tmp_path, backend=backend))
@@ -471,6 +497,7 @@ class TestExportFormatParameter:
         self._mock_stack.enter_context(
             mock.patch("rfdetr.export._executorch.exporter.ExecuTorchExporter.check_dependencies")
         )
+        self._mock_stack.enter_context(mock.patch(f"{_EXPORTER_MODULE}.ExecuTorchExporter.check_environment"))
         # Mock the conversion so no torch.export / executorch work happens. autospec keeps the exporter instance
         # as the first positional argument, which is how the tests below read back the resolved configuration.
         self._mock_executorch_convert = self._mock_stack.enter_context(
@@ -609,32 +636,39 @@ def _fake_executorch_tree(leaves: dict[str, dict[str, Any]]) -> dict[str, Any]:
 class TestBuildPartitioner:
     """``_build_partitioner`` backend selection and missing-extension handling (executorch mocked)."""
 
-    @pytest.mark.parametrize(
-        ("backend", "leaf", "cls"),
-        [
-            pytest.param(
-                "xnnpack",
-                "executorch.backends.xnnpack.partition.xnnpack_partitioner",
-                "XnnpackPartitioner",
-                id="xnnpack",
-            ),
-            pytest.param(
-                "coreml",
-                "executorch.backends.apple.coreml.partition.coreml_partitioner",
-                "CoreMLPartitioner",
-                id="coreml",
-            ),
-        ],
-    )
-    def test_returns_partitioner(self, backend: str, leaf: str, cls: str, mocker: MockerFixture) -> None:
-        """The partitioner is built without compile specs, so the delegate keeps its iOS15 / fp16 defaults."""
-        sentinel = object()
-        partitioner_cls = mock.MagicMock(return_value=sentinel)
-        mocker.patch.dict(sys.modules, _fake_executorch_tree({leaf: {cls: partitioner_cls}}))
+    def test_xnnpack_partitioner_has_no_arguments(self, mocker: MockerFixture) -> None:
+        """The XNNPACK partitioner is built with its own defaults."""
+        partitioner_cls = mock.MagicMock()
+        leaf = "executorch.backends.xnnpack.partition.xnnpack_partitioner"
+        mocker.patch.dict(sys.modules, _fake_executorch_tree({leaf: {"XnnpackPartitioner": partitioner_cls}}))
 
-        assert _build_partitioner(backend) == [sentinel]
+        assert _build_partitioner("xnnpack") == [partitioner_cls.return_value]
 
         partitioner_cls.assert_called_once_with()
+
+    @mock.patch("rfdetr.export._coreml.passes.rfdetr_pass_pipeline")
+    def test_coreml_partitioner_only_sets_the_pass_pipeline(
+        self, pass_pipeline: MagicMock, mocker: MockerFixture
+    ) -> None:
+        """RF-DETR's pass pipeline is the only compile spec, so the delegate keeps its iOS15 / fp16 defaults."""
+        partitioner_cls, backend_cls = mock.MagicMock(), mock.MagicMock()
+        mocker.patch.dict(
+            sys.modules,
+            _fake_executorch_tree(
+                {
+                    "executorch.backends.apple.coreml.compiler": {"CoreMLBackend": backend_cls},
+                    "executorch.backends.apple.coreml.partition.coreml_partitioner": {
+                        "CoreMLPartitioner": partitioner_cls
+                    },
+                }
+            ),
+        )
+
+        assert _build_partitioner("coreml") == [partitioner_cls.return_value]
+
+        generate_spec = backend_cls.generate_pass_pipeline_compile_spec
+        generate_spec.assert_called_once_with(pass_pipeline.return_value.passes)
+        partitioner_cls.assert_called_once_with(compile_specs=[generate_spec.return_value])
 
     @pytest.mark.parametrize(
         ("backend", "leaf"),
@@ -643,14 +677,19 @@ class TestBuildPartitioner:
             pytest.param("coreml", "executorch.backends.apple.coreml.partition.coreml_partitioner", id="coreml"),
         ],
     )
-    def test_missing_extension_raises_import_error(
-        self, backend: str, leaf: str, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """A backend whose partitioner module cannot be imported raises ``ImportError``."""
-        monkeypatch.setitem(sys.modules, leaf, None)
+    def test_missing_extension_raises_import_error(self, backend: str, leaf: str, mocker: MockerFixture) -> None:
+        """A backend whose partitioner module cannot be imported names the missing module as its cause."""
+        modules = _fake_executorch_tree(
+            {"executorch.backends.apple.coreml.compiler": {"CoreMLBackend": mock.MagicMock()}, leaf: {}}
+        )
+        mocker.patch.dict(sys.modules, modules | {leaf: None})
 
-        with pytest.raises(ImportError):
+        with pytest.raises(ImportError) as error:
             _build_partitioner(backend)
+
+        cause = error.value.__cause__
+        assert isinstance(cause, ModuleNotFoundError)
+        assert cause.name == leaf
 
     def test_unknown_backend_raises_value_error(self) -> None:
         """A backend with no partitioner is refused."""
@@ -803,12 +842,15 @@ class TestExecuTorchExporterBody:
         program.buffer = buffer
         edge = mock.MagicMock()
         edge.to_executorch.return_value = program
-        return _fake_executorch_tree(
+        # Building the real pass pipeline needs coremltools.
+        passes = types.SimpleNamespace(rfdetr_pass_pipeline=mock.MagicMock())
+        return {"rfdetr.export._coreml.passes": passes} | _fake_executorch_tree(
             {
                 "executorch.exir": {"to_edge_transform_and_lower": mock.MagicMock(return_value=edge)},
                 "executorch.exir.passes.constant_prop_pass": {"constant_prop_pass": mock.MagicMock()},
                 "executorch.backends.transforms.addmm_mm_to_linear": {"AddmmToLinearTransform": mock.MagicMock()},
                 "executorch.backends.xnnpack.partition.xnnpack_partitioner": {"XnnpackPartitioner": mock.MagicMock()},
+                "executorch.backends.apple.coreml.compiler": {"CoreMLBackend": mock.MagicMock()},
                 "executorch.backends.apple.coreml.partition.coreml_partitioner": {
                     "CoreMLPartitioner": mock.MagicMock()
                 },
