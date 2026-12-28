@@ -120,7 +120,7 @@ Only the parameter groups a setting you pass feeds change; the others keep the l
 
 A new `lr` becomes the base the schedule scales: a schedule without an absolute floor that had decayed to 40% of the old `lr` continues at 40% of the new one, and the floor of a `CosineAnnealingLR`, alone or after the warmup ramp (`eta_min`), or of a `ReduceLROnPlateau` (`min_lr`) stays where the checkpoint's scheduler has it, while the base moves. For a supported scheduler composition, a group saved at a base of zero, or at its cosine's `eta_min`, restarts at its configured base, wherever the schedule stands.
 
-Scheduler and optimizer keyword arguments you change on resume are overridden by the restored state. A scheduler that sets its own learning rates from `lr_scheduler_kwargs`, such as `OneCycleLR` or `CyclicLR`, ignores `lr` as it does in a fresh run, and a `ReduceLROnPlateau` checkpoint written by an earlier release restarts at a changed learning rate instead of keeping its reductions.
+Scheduler and optimizer keyword arguments you change on resume are overridden by the restored state, except for the managed `step` and `cosine` presets, which are rebuilt from the current settings. A scheduler that sets its own learning rates from `lr_scheduler_kwargs`, such as `OneCycleLR` or `CyclicLR`, ignores `lr` as it does in a fresh run, and a `ReduceLROnPlateau` checkpoint written by an earlier release restarts at a changed learning rate instead of keeping its reductions.
 
 A change that merges or splits parameter groups, such as `weight_decay` to or from `0`, does not fit the saved optimizer state, and loading the checkpoint fails. Resuming logs which values came from the checkpoint and which you set.
 
@@ -185,7 +185,7 @@ A `last.ckpt` written before rfdetr 1.11.1 does not record the settings it was t
 !!! tip "Resume vs Pretrain Weights"
 
     - Use `resume="last.ckpt"` to continue training with optimizer state
-    - Use `pretrain_weights="checkpoint_best_total.pth"` when initializing a model to start fresh training from those weights
+    - Use `pretrain_weights="output/checkpoint_best_total.pth"` when initializing a model to start fresh training from those weights
 
 ---
 
@@ -771,7 +771,7 @@ Detection runs with any of these follow the ordinary training path:
 - training-set AP;
 - forward or backward hooks on the detector, criterion or matcher;
 - custom gradient callbacks;
-- a Lightning strategy or precision plugin that overrides `optimizer_step` or `backward`, including on the instance;
+- a Lightning strategy or precision plugin that overrides `optimizer_step` or `backward`, or a strategy that overrides `training_step`, including on the instance;
 - a training module that overrides `training_step`;
 - `pad_targets_to`.
 
@@ -781,12 +781,12 @@ Any of these after training starts switches the remainder of the fit to ordinary
 - a gradient-accumulation schedule that raises accumulation;
 - a hook registered on the detector, criterion, matcher, a trained parameter or the optimizer;
 - an added gradient callback or active `DropPathCallback`;
-- an optimizer parameter group added or removed, or a parameter in a group frozen or unfrozen;
+- an optimizer parameter group added or removed, a group setting other than the learning rate changed (weight decay, betas or eps, for example), or a parameter in a group frozen or unfrozen;
 - a replaced detector, criterion, matcher, optimizer or precision plugin, reloaded optimizer state, or a changed clipping norm or EMA.
 
 The first batch for a new batch size or target capacity is an ordinary warm-up update. The next batch records and replays its graph.
 
-The target buffer grows for unusually crowded images and retains every annotation. Capture storage is released when the fit ends. A CUDA error during graph recording requires restarting the process. Each replay reads the current learning rate. Weight decay, betas and eps are copied once when capture is set up, and loss weights and matching costs are read when a graph is recorded, so changing them later does not alter an existing graph. The same holds for dropout rates that a callback other than `DropPathCallback` sets. Non-finite matching costs are replaced as in ordinary training, but without the warning ordinary training logs.
+The target buffer grows for unusually crowded images and retains every annotation. Capture storage is released when the fit ends. A CUDA error during graph recording requires restarting the process. Each replay reads the current learning rate. Loss weights and matching costs are read when a graph is recorded, so changing them later does not alter an existing graph. The same holds for dropout rates that a callback other than `DropPathCallback` sets. Non-finite matching costs are replaced as in ordinary training, but without the warning ordinary training logs.
 
 Keep `multi_scale=False` as in the example: it defaults to `"per-batch"`, which never captures. These also keep a run on the ordinary path:
 

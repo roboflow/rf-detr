@@ -455,10 +455,12 @@ class RFDETRCli(LightningCLI):
 
         ``fit`` gets the training stack and saves the parsed config to ``config.yaml`` in ``output_dir``, replacing the
         one a previous run there saved; resumed with ``--ckpt_path`` or ``train_config.resume``, it appends to the
-        ``metrics.csv`` already there. A ``max_epochs`` other than ``train_config.epochs``, or any ``max_steps``, warns,
-        because the learning-rate and drop-path schedules follow ``train_config.epochs``. ``validate``, ``test`` and
-        ``predict`` get the evaluation-only trainer that ``RFDETR.evaluate()`` uses, which writes nothing to
-        ``output_dir``.
+        ``metrics.csv`` already there. An explicit ``max_epochs`` replaces the configured epoch limit. A finite
+        ``max_steps`` adds a step limit. The CLI warns when either limit is overridden. The ``cosine`` preset uses the
+        trainer's step budget for its post-warmup phase.
+        With a sized dataloader, the ``step`` preset and managed warmup keep their configured epochs. An explicit
+        scheduler keeps its own arguments. ``validate``, ``test`` and ``predict`` get the evaluation-only trainer used
+        by ``RFDETR.evaluate()``, which writes nothing to ``output_dir``.
 
         Callbacks from ``--trainer.callbacks`` and ``trainer_defaults`` go to ``build_trainer`` as ``extra_callbacks``,
         which adds them to the RF-DETR callbacks before the trainer is built, where Lightning checks them with the rest.
@@ -497,9 +499,12 @@ class RFDETRCli(LightningCLI):
         ]
         if training and run_length:
             warnings.warn(
-                f"The trainer's {' and '.join(run_length)} sets the run length, but the learning-rate and drop-path "
-                f"schedules follow train_config.epochs={train_config.epochs}. Set "
-                "--model.train_config.init_args.epochs instead to change both.",
+                f"The trainer overrides {' and '.join(run_length)} with train_config.epochs={train_config.epochs}. "
+                "An explicit max_epochs replaces the epoch limit. A finite max_steps adds a separate step limit, "
+                "so the first limit reached ends the run. The 'cosine' preset uses the trainer's step budget for "
+                "its post-warmup phase. With a sized dataloader, the 'step' preset and managed warmup keep their "
+                "configured epochs. An explicit scheduler keeps its own arguments. Remove trainer overrides to "
+                "control the run length through --model.train_config.init_args.epochs alone.",
                 UserWarning,
                 stacklevel=1,
             )

@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Sequence
 from copy import copy
 from functools import partial
@@ -480,8 +481,10 @@ class RFDETRDataModule(LightningDataModule):
             if self._dataset_train is None:
                 self._dataset_train = build_dataset("train", ns, resolution)
             if self._dataset_val is None:
+                if self.train_config.dataset_file == "coco" and self.model_config.use_grouppose_keypoints:
+                    ns._native_coco_keypoint_cat2label = getattr(self._dataset_train, "cat2label", None)
                 self._dataset_val = build_dataset("val", ns, resolution)
-            dataset_class_names, labels_remapped = self._dataset_label_space()
+            dataset_class_names, labels_remapped = self._dataset_label_space(within_head=True)
             _check_class_names_match_dataset(
                 self.train_config.class_names, dataset_class_names, labels_remapped=labels_remapped
             )
@@ -508,9 +511,9 @@ class RFDETRDataModule(LightningDataModule):
         dataset is not required to declare one: a ``roboflow`` dataset whose detected format is YOLO-style routes
         through the same builder as ``dataset_file="yolo"`` (:func:`rfdetr.datasets.build_roboflow` ->
         ``build_roboflow_from_yolo``), and Roboflow's export UI does not require a test split any more than a
-        hand-built YOLO dataset does. When that YOLO-style split cannot be resolved, the ``val`` split is used
-        instead and the substitution is logged, because falling back silently reports validation numbers under
-        the name "test".  A ``roboflow`` export in COCO format still has to ship ``test/_annotations.coco.json``:
+        hand-built YOLO dataset does. If no test images directory is found after split resolution, use the ``val`` split
+        and log the substitution. Invalid test data or an unresolved in-root ``test`` declaration raises ``ValueError``.
+        A ``roboflow`` export in COCO format still has to ship ``test/_annotations.coco.json``:
         its absence raises a plain ``FileNotFoundError`` from the COCO builder, which this fallback does not catch.
 
         ``webdataset`` uses a packed ``test`` split when the shard directory has one, and falls back to ``val`` with a
@@ -1410,14 +1413,14 @@ class RFDETRDataModule(LightningDataModule):
         """Return class names from the first split with category information (train, validation, then test).
 
         Names are indexed by label, with an empty string for unused slots. The labels of a COCO dataset without
-        remapping are its category IDs.
+        remapping are its category IDs; IDs above ``num_classes`` have no slot in the model head and are left out.
 
         Returns:
             Class names, or ``None`` if no split provides category information.
         """
-        return self._dataset_label_space()[0]
+        return self._dataset_label_space(within_head=True)[0]
 
-    def _dataset_label_space(self) -> tuple[list[str] | None, bool]:
+    def _dataset_label_space(self, *, within_head: bool = False) -> tuple[list[str] | None, bool]:
         """Return the dataset's class names together with whether its labels are remapped category ids.
 
         Both answers come from the same dataset — the first of train, val and test that carries category information —
@@ -1426,6 +1429,11 @@ class RFDETRDataModule(LightningDataModule):
         ``category_ids="remap"``), and the category id itself when it does not.
         :func:`_check_class_names_match_dataset` compares only the former, so it needs to know which of the two it was
         handed.
+
+        Args:
+            within_head: Leave out raw COCO category ids above ``num_classes``, so one large unused id does not make the
+                list that long. :meth:`~rfdetr.detr.RFDETR.evaluate` needs them, to report a dataset with more labels
+                than the model.
 
         Returns:
             The class names of that dataset, or ``None`` when none exposes any, and whether its labels are remapped.
@@ -1454,10 +1462,11 @@ class RFDETRDataModule(LightningDataModule):
                     # A label2cat mapping is what remapping produces: the label is the index, the category id the value.
                     return names, True
                 # Raw labels index logits directly. Negative metadata IDs have no slot in the head.
+                last_label = self.model_config.num_classes if within_head else math.inf
                 categories = (
                     {"id": category_id, "name": category["name"]}
                     for category_id, category in coco.cats.items()
-                    if int(category_id) >= 0
+                    if 0 <= int(category_id) <= last_label
                 )
                 return category_names_by_label(categories, None), False
         return None, False

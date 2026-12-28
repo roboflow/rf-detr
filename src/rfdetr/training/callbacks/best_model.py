@@ -229,6 +229,7 @@ class BestModelCallback(ModelCheckpoint):
         model_name: str | None = None,
         model_config_dict: object | None = None,
         share_ema_model_state: bool = False,
+        epoch: int | None = None,
     ) -> dict[str, object]:
         """Build a PTL-compatible RF-DETR checkpoint payload.
 
@@ -239,6 +240,8 @@ class BestModelCallback(ModelCheckpoint):
             model_name: Name of the model class (e.g. ``"RFDETRLarge"``).
             model_config_dict: Serialized architecture config needed to reconstruct schema-dependent models.
             share_ema_model_state: Whether EMA callback tensors should share storage with top-level EMA weights.
+            epoch: Index of the last trained epoch, which a resume continues after. ``None`` uses
+                ``trainer.current_epoch``, which is that epoch during validation but one more at the end of a fit.
 
         Returns:
             Checkpoint dictionary that supports ``Trainer.fit(ckpt_path=...)`` while intentionally omitting
@@ -271,15 +274,17 @@ class BestModelCallback(ModelCheckpoint):
                         model_key = key.removeprefix("module.model.").removeprefix("_orig_mod.")
                         if model_key in model_state_dict:
                             average_state[key] = model_state_dict[model_key]
+        if epoch is None:
+            epoch = trainer.current_epoch
         payload: dict[str, object] = {
             "model": model_state_dict,
-            "epoch": trainer.current_epoch,
+            "epoch": epoch,
             # PTL-compatible keys so trainer.fit(ckpt_path=...) works directly.
             "state_dict": {f"model.{k}": v for k, v in model_state_dict.items()},
             "global_step": trainer.global_step,
             "pytorch-lightning_version": ptl_version,
             "loops": {
-                "fit_loop": _make_fit_loop_state(trainer.current_epoch),
+                "fit_loop": _make_fit_loop_state(epoch),
                 # Minimal stubs so trainer.validate(ckpt_path=...) and trainer.test(ckpt_path=...)
                 # don't crash on KeyError — PTL restore_loops() expects both keys (PTL>=2.x,
                 # checkpoint_connector.py:restore_loops).
@@ -430,7 +435,12 @@ class BestModelCallback(ModelCheckpoint):
         return raw.state_dict()
 
     def _write_ema_checkpoint(
-        self, trainer: Trainer, pl_module: LightningModule, ema_state_dict: dict[str, Tensor], dest: Path
+        self,
+        trainer: Trainer,
+        pl_module: LightningModule,
+        ema_state_dict: dict[str, Tensor],
+        dest: Path,
+        epoch: int | None = None,
     ) -> None:
         """Build and save an EMA checkpoint payload to ``dest``.
 
@@ -442,6 +452,7 @@ class BestModelCallback(ModelCheckpoint):
             pl_module: The ``RFDETRModelModule`` being trained.
             ema_state_dict: EMA model weights to persist.
             dest: Destination checkpoint path.
+            epoch: Index of the last trained epoch; see :meth:`_build_checkpoint_payload`.
 
         Note:
             Internal helper called by ``on_validation_end`` (best EMA) and ``on_fit_end``
@@ -458,6 +469,7 @@ class BestModelCallback(ModelCheckpoint):
                 model_name=model_name,
                 model_config_dict=model_config_dict,
                 share_ema_model_state=True,
+                epoch=epoch,
             ),
             dest,
         )
@@ -866,6 +878,8 @@ class BestModelCallback(ModelCheckpoint):
         else:
             best_regular = self.best_model_score.item() if self.best_model_score is not None else 0.0
         ema_path = self._output_dir / "checkpoint_best_ema.pth"
+        # Lightning has already counted the last trained epoch as processed here, unlike during validation.
+        last_epoch = trainer.current_epoch - 1
 
         # Backfill before choosing the winner: a valid zero EMA score does not pass the strict improvement check, but
         # EMA-only runs still need a source checkpoint to promote to checkpoint_best_total.pth.
@@ -878,7 +892,7 @@ class BestModelCallback(ModelCheckpoint):
             # to replace it with, and it may hold an earlier best of the same run.
             no_eligible_epoch_keeps_file = not self._eligible_ema_seen and ema_path.exists()
             if (self._best_ema == 0.0 and not no_eligible_epoch_keeps_file) or not ema_path.exists():
-                self._write_ema_checkpoint(trainer, pl_module, ema_state_dict, ema_path)
+                self._write_ema_checkpoint(trainer, pl_module, ema_state_dict, ema_path, last_epoch)
                 logger.info("EMA metric never improved; saved final EMA weights as %s", ema_path.name)
 
         regular_path = Path(self.best_model_path) if self.best_model_path else None
@@ -916,7 +930,8 @@ class BestModelCallback(ModelCheckpoint):
 
         # When EMA tracking is enabled, always leave last_ema.pth on disk, mirroring last.pth for the live model.
         if self._monitor_ema is not None and ema_state_dict is not None:
-            self._write_ema_checkpoint(trainer, pl_module, ema_state_dict, self._output_dir / "last_ema.pth")
+            last_ema_path = self._output_dir / "last_ema.pth"
+            self._write_ema_checkpoint(trainer, pl_module, ema_state_dict, last_ema_path, last_epoch)
         return promoted, chose_ema
 
     @staticmethod
@@ -1008,7 +1023,7 @@ class RFDETREarlyStopping(EarlyStopping):
     (``eval_interval > 1``) are skipped automatically.
 
     Args:
-        patience: Number of epochs with no improvement before stopping.
+        patience: Number of validation checks with no improvement before stopping.
         min_delta: Minimum improvement (in the monitored metric) to reset the patience counter.
         use_ema: When ``True`` and both regular and EMA metrics are available,
             monitor only the EMA metric.  When ``False``, monitor ``max(regular, ema)``.
@@ -1165,6 +1180,8 @@ def _save_final_checkpoint(
             trainer,
             model_name=model_name,
             model_config_dict=model_config.model_dump(),
+            # The fit is over, so Lightning's counter is one past the last trained epoch.
+            epoch=trainer.current_epoch - 1,
         ),
         output_path,
     )

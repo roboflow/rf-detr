@@ -78,7 +78,7 @@ LiteRT artifacts use their metadata to identify the NCHW input layout. The share
 
 ## Advanced: Use the LiteRT interpreter directly
 
-The file has one input (NCHW float32, ImageNet-normalized like `predict()`) and positional outputs: boxes `[batch, num_queries, 4]` in normalized `cxcywh`, class logits `[batch, num_queries, num_classes + 1]`, and — for segmentation models — mask logits as a third output.
+The file has one input (NCHW float32, ImageNet-normalized like `predict()`) and positional outputs: boxes `[batch, num_queries, 4]` in normalized `cxcywh`, class logits `[batch, num_queries, num_classes + 1]`, and a third output for segmentation models (mask logits) and for keypoint models (keypoints).
 
 `num_queries` defaults to 300 for `RFDETRSmall` and 100 for `RFDETRSegSmall`. Output tensor names are litert-torch's own (`serving_default_output_<i>_output`), so match outputs by position, as for the CoreML and OpenVINO exports.
 

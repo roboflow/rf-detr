@@ -102,10 +102,10 @@ def _category_name(category: dict[str, Any]) -> str:
         ) from None
 
 
-def _normalized_category_id(category: dict[str, Any]) -> int | None:
-    """Return a category's integer ID or ``None`` when it cannot be converted."""
+def _normalized_category_id(record: dict[str, Any], field: str = "id") -> int | None:
+    """Return the integer category ID *record* holds under *field*, or ``None`` when it cannot be converted."""
     try:
-        return int(category["id"])
+        return int(record[field])
     except (KeyError, OverflowError, TypeError, ValueError):
         return None
 
@@ -274,10 +274,16 @@ def _train_split_label_space(dataset_root: Path) -> tuple[dict[int, int] | None,
     try:
         with open(train_ann_file, encoding="utf-8") as file:
             train_annotations = json.load(file)
-        categories = train_annotations["categories"]
+        malformed_id_error: TypeError | None = None
+        categories: list[dict[str, Any]] = []
+        for category in train_annotations["categories"]:
+            if isinstance(category, dict):
+                categories.append(category)
+            elif malformed_id_error is None:
+                # Set aside, because reading an ID from it would end the checks below before they find a conflict.
+                malformed_id_error = TypeError(f"categories entry {category!r} is not an object")
         # A filtered category can hide a duplicate, and duplicate annotations can keep a grouping category.
         # An unannotated grouping record may have no ID in the metadata used to derive this map.
-        malformed_id_error: TypeError | None = None
         for collection, records in (
             ("categories", categories),
             ("annotations", train_annotations.get("annotations", [])),
@@ -295,12 +301,18 @@ def _train_split_label_space(dataset_root: Path) -> tuple[dict[int, int] | None,
             {image["id"] for image in train_annotations.get("images", []) if isinstance(image["id"], Hashable)},
             train_ann_file,
         )
-        kept = filter_parent_categories(categories, annotated_category_ids(train_annotations))
+        annotated_ids = {
+            category_id
+            for annotation in train_annotations.get("annotations", [])
+            if (category_id := _normalized_category_id(annotation, "category_id")) is not None
+        }
+        kept = filter_parent_categories(categories, annotated_ids)
         # Before any malformed ID is reported, so it cannot hide two categories sharing one integer label key.
         valid_ids = (category_id for cat in kept if (category_id := _normalized_category_id(cat)) is not None)
         _check_unique_ids(valid_ids, "categories", train_ann_file)
         if malformed_id_error is not None:
             raise malformed_id_error
+        annotated_category_ids(train_annotations)  # raises for the IDs skipped above
         category_ids = [int(category["id"]) for category in kept]
     except (_DuplicateCocoIdError, _UnmatchedCocoAnnotationError):
         raise
@@ -870,7 +882,23 @@ class CocoDetection(torchvision.datasets.CocoDetection):  # type: ignore[misc]
                     if (category_id := _normalized_category_id(category)) is not None
                 )
                 _check_unique_ids(normalized_ids, "categories", ann_file)
-                self.cat2label = dict(cat2label)
+                if include_keypoints:
+                    unseen = {
+                        int(annotation["category_id"]) for annotation in self.coco.anns.values()
+                    } - cat2label.keys()
+                    if unseen:
+                        category_ids = ", ".join(str(category_id) for category_id in sorted(unseen))
+                        raise ValueError(
+                            f"{ann_file}: native COCO keypoint validation categories not present in training: "
+                            f"{category_ids}"
+                        )
+                    # Keep training slot values, but evaluation can look up only categories declared by this split.
+                    declared = {int(category_id) for category_id in self.coco.cats}
+                    self.cat2label = {
+                        category_id: slot for category_id, slot in cat2label.items() if category_id in declared
+                    }
+                else:
+                    self.cat2label = dict(cat2label)
             elif include_keypoints:
                 _check_unique_ids((int(cat_id) for cat_id in self.coco.cats), "categories", ann_file)
                 self.cat2label = _build_keypoint_cat2label(self.coco, num_keypoints_per_class)
@@ -1149,13 +1177,21 @@ def build_coco(image_set: str, args: Any, resolution: _Resolution) -> CocoDetect
         "test": (root / "test2017", root / "annotations" / "image_info_test-dev2017.json"),
     }
 
-    img_folder, ann_file = PATHS[image_set.split("_", maxsplit=1)[0]]
+    split = image_set.split("_", maxsplit=1)[0]
+    img_folder, ann_file = PATHS[split]
 
     # Model-dependent pipeline options are mandatory for direct builder calls.
     square_resize_div_64 = args.square_resize_div_64
     include_masks = args.segmentation_head
     include_keypoints = has_keypoints
     num_keypoints_per_class = getattr(args, "num_keypoints_per_class", [])
+    cat2label = None
+    if include_keypoints and split == "val":
+        cat2label = getattr(args, "_native_coco_keypoint_cat2label", None)
+        if cat2label is None and (root / train_annotations).is_file():
+            # Standalone validation may run without building the training dataset first.
+            train_coco = _load_coco_annotations(root / train_annotations)
+            cat2label = _build_keypoint_cat2label(train_coco, num_keypoints_per_class)
     aug_config = getattr(args, "aug_config", None)
     scale_jitter = getattr(args, "scale_jitter", True)
     keypoint_flip_pairs = resolve_keypoint_flip_pairs(args, include_keypoints=include_keypoints)
@@ -1210,6 +1246,7 @@ def build_coco(image_set: str, args: Any, resolution: _Resolution) -> CocoDetect
             # Active-first [17] maps keypoint categories to slot 0; changing either without
             # the other silently misaligns training supervision.
             remap_category_ids=include_keypoints,
+            cat2label=cat2label,
             draft_size=draft_size,
             num_channels=getattr(args, "num_channels", 3),
             skip_unreadable=skip_unreadable,
@@ -1240,6 +1277,7 @@ def build_coco(image_set: str, args: Any, resolution: _Resolution) -> CocoDetect
             # Active-first [17] maps keypoint categories to slot 0; changing either without
             # the other silently misaligns training supervision.
             remap_category_ids=include_keypoints,
+            cat2label=cat2label,
             draft_size=draft_size,
             num_channels=getattr(args, "num_channels", 3),
             skip_unreadable=skip_unreadable,

@@ -217,7 +217,7 @@ For an older export, load its source checkpoint and call `model.write_export_met
 ```python
 from rfdetr import RFDETRSmall
 
-model = RFDETRSmall(pretrain_weights="checkpoint.pth")  # The source checkpoint of this export.
+model = RFDETRSmall(pretrain_weights="./checkpoint.pth")  # The source checkpoint of this export.
 model.write_export_metadata("output/model.xml", format="openvino")
 ```
 
@@ -272,7 +272,7 @@ All required fields must be present after merging supplied and stored metadata. 
 | `pixel_scale`                  | `1.0 / 255.0` (JSON number `0.00392156862745098`); only this native preprocessing scale is accepted.                                                                                                                                                                          |
 | `channel_order`                | `"RGB"`; only RGB is accepted.                                                                                                                                                                                                                                                |
 | `resize_interpolation`         | `"bilinear"`; only bilinear is accepted.                                                                                                                                                                                                                                      |
-| `resize_antialias`             | `false`; only false is accepted.                                                                                                                                                                                                                                              |
+| `resize_antialias`             | `false` (default) or `true`; sets the default resize antialiasing of this artifact.                                                                                                                                                                                           |
 | `class_id_to_name`             | `{}`; automatically filled with zero-based IDs when `num_classes == len(class_names)`. Otherwise required for prediction, for example for sparse COCO IDs or background-first keypoint slots. JSON object keys are stringified class IDs, such as `{"0": "cat", "1": "dog"}`. |
 | `selection_policy`             | `"all_logits"`; only this policy is accepted.                                                                                                                                                                                                                                 |
 | `box_format`                   | `"cxcywh_normalized"`; only normalized center-x, center-y, width, height is accepted.                                                                                                                                                                                         |

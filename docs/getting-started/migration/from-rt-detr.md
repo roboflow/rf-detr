@@ -105,6 +105,6 @@ If you use Transformers, check `model.config.id2label`. Six COCO names differ be
 
 For [COCO format](../../learn/train/dataset-formats.md#coco-format), put each split's images and annotations together. For example, copy the training images into `traffic/train/` and save the corresponding JSON as `traffic/train/_annotations.coco.json`. Repeat for `traffic/valid/`. Check that each `file_name` resolves relative to its split directory. Keep the original COCO boxes in `[x_min, y_min, width, height]` format.
 
-If you trained RT-DETR with Ultralytics, you can also [reuse YOLO labels](../../learn/train/dataset-formats.md#yolo-format). Pass the directory containing `data.yaml` to RF-DETR and keep the zero-based class IDs in your label files.
+If you trained RT-DETR with Ultralytics, you can also [reuse YOLO labels](../../learn/train/dataset-formats.md#yolo-format). Pass the directory containing `data.yaml` to RF-DETR and keep the zero-based class IDs in your label files. RF-DETR reads only the images directly inside each split's image folder, so move images and labels out of subfolders.
 
 --8<-- "docs/snippets/migrate-detector.md"

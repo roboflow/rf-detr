@@ -243,6 +243,25 @@ def test_evaluate_class_count_warning_follows_dataset_layout(
     assert any("class indices may not line up with the dataset" in str(w.message) for w in caught) is warns
 
 
+@patch("rfdetr.training.build_trainer")
+@patch("rfdetr.training.RFDETRModelModule")
+def test_evaluate_warns_about_category_ids_above_the_head(
+    _module: MagicMock, build_trainer: MagicMock, tmp_path: Path
+) -> None:
+    """A native COCO split with a category ID the head has no slot for is reported with its real slot count."""
+    build_trainer.return_value = _mock_trainer()
+    categories = [{"id": 1, "name": "cat"}, {"id": 2, "name": "dog"}, {"id": 5, "name": "bird"}]
+    annotation_file = tmp_path / "annotations" / "instances_val2017.json"
+    annotation_file.parent.mkdir()
+    annotation_file.write_text(
+        json.dumps({"images": [], "annotations": [], "categories": categories}), encoding="utf-8"
+    )
+    model = RFDETRNano(pretrain_weights=None, num_classes=2, device="cpu")
+
+    with pytest.warns(UserWarning, match="has 6 label slots but the model has num_classes=2"):
+        model.evaluate(split="val", dataset_dir=str(tmp_path), dataset_file="coco", output_dir=str(tmp_path / "output"))
+
+
 def test_evaluate_accepts_legacy_keypoint_background_slot(mocked_training: SimpleNamespace, tmp_path: Path) -> None:
     """A reserved background slot leaves room for the active class in a one-class keypoint head."""
     mocked_training.datamodule.return_value._dataset_label_space.return_value = (["", "person"], True)

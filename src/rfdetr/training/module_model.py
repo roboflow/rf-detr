@@ -14,7 +14,6 @@ from types import MethodType
 from typing import Any, Callable, cast
 
 import torch
-import torch.nn.functional as F  # noqa: N812 -- project-conventional alias (see AGENTS.md)
 from pytorch_lightning import Callback, seed_everything
 from pytorch_lightning.core.optimizer import LightningOptimizer
 from pytorch_lightning.plugins.precision import MixedPrecision, Precision
@@ -53,6 +52,7 @@ from rfdetr.training.full_step_graph import FullStepGraph
 from rfdetr.training.fused_adamw_ema import UNSUPPORTED_ADAMW_OPTIONS
 from rfdetr.utilities.logger import get_logger
 from rfdetr.utilities.shapes import as_pair
+from rfdetr.utilities.tensors import _resize_nested_batch
 
 logger = get_logger()
 
@@ -599,6 +599,9 @@ class RFDETRModelModule(_OptimStateMixin):
         """
         strategy = self.trainer.strategy
         precision = self.trainer.precision_plugin
+        if not _is_native_hook(strategy, SingleDeviceStrategy, "training_step"):
+            # Lightning takes the loss from this hook, and a replay never applies what an override adds to it.
+            return "the strategy overrides training_step"
         for hook in ("optimizer_step", "backward"):
             if not _is_native_hook(strategy, SingleDeviceStrategy, hook):
                 return f"the strategy overrides {hook}"
@@ -726,8 +729,8 @@ class RFDETRModelModule(_OptimStateMixin):
 
         Training can change after the runner is built: an augmentation or loader can change the grid, a callback can
         raise gradient accumulation, register a hook, freeze a parameter, unfreeze parameters into a new optimizer
-        group, reload the optimizer's state or replace the optimizer or matcher, another callback can be added, and a
-        custom collator can pad targets with a ``valid`` mask.
+        group, change a group's weight decay, reload the optimizer's state or replace the optimizer or matcher, another
+        callback can be added, and a custom collator can pad targets with a ``valid`` mask.
 
         Args:
             batch: Tuple of (NestedTensor samples, list of target dicts) on the training device.
@@ -769,8 +772,8 @@ class RFDETRModelModule(_OptimStateMixin):
         reason = self._full_step_hook_reason(runner.optimizer) or self._full_step_unsupported_reason()
         if reason is None and runner.optimizer_changed():
             reason = (
-                "the optimizer's parameter groups changed, a parameter in them was frozen or unfrozen, "
-                "or its state was reloaded"
+                "the optimizer's parameter groups changed, a group setting other than the learning rate changed, "
+                "a parameter in a group was frozen or unfrozen, or the optimizer's state was reloaded"
             )
         return reason
 
@@ -854,11 +857,7 @@ class RFDETRModelModule(_OptimStateMixin):
             # Use a step-local generator so the scale choice is deterministic and DDP-consistent
             # without reseeding the process-global RNG on every batch.
             scale = random.Random(step).choice(scales)
-            with torch.no_grad():
-                samples.tensors = F.interpolate(samples.tensors, size=scale, mode="bilinear", align_corners=False)
-                samples.mask = (
-                    F.interpolate(samples.mask.unsqueeze(1).float(), size=scale, mode="nearest").squeeze(1).bool()
-                )
+            _resize_nested_batch(samples, scale)
 
     def on_train_epoch_start(self) -> None:
         """Reset the per-epoch state and advance any custom batch sampler's epoch.

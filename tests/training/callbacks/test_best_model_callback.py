@@ -41,7 +41,7 @@ def _broadcast_weights(weights: dict[str, Tensor]) -> list[object]:
 
 
 def _make_cpu_trainer(
-    tmp_path: Path, max_epochs: int, callbacks: list[Callback], num_sanity_val_steps: int = 0
+    tmp_path: Path, max_epochs: int, callbacks: list[Callback], num_sanity_val_steps: int = 0, max_steps: int = -1
 ) -> Trainer:
     """Build a quiet CPU ``Trainer`` limited to 2 train and 1 validation batches per epoch.
 
@@ -51,6 +51,7 @@ def _make_cpu_trainer(
     """
     return Trainer(
         max_epochs=max_epochs,
+        max_steps=max_steps,
         accelerator="cpu",
         enable_progress_bar=False,
         enable_model_summary=False,
@@ -797,9 +798,9 @@ class TestBestModelCallback:
         written: list[str] = []
         real_writer = cb._write_ema_checkpoint
 
-        def _spy(trainer_arg, module_arg, state_dict_arg, dest) -> None:
+        def _spy(trainer_arg, module_arg, state_dict_arg, dest, epoch) -> None:
             written.append(Path(dest).name)
-            real_writer(trainer_arg, module_arg, state_dict_arg, dest)
+            real_writer(trainer_arg, module_arg, state_dict_arg, dest, epoch)
 
         cb._write_ema_checkpoint = _spy  # type: ignore[method-assign]
         cb.on_fit_end(trainer, pl_module)
@@ -1397,11 +1398,9 @@ class TestBestModelCallback:
         ema_callback = RFDETREMACallback()
         early_stop_callback = RFDETREarlyStopping(patience=5, min_delta=0.001, verbose=False)
         capture = _CallbackStateCaptureCallback(ema_callback, early_stop_callback)
-        # last_ema.pth is built in on_fit_end, after the epoch counter reached 2, so PTL's restored fit_loop counts 3
-        # epochs as completed: max_epochs must be 4 (not 3) for one real epoch to run.
         trainer_second = _make_cpu_trainer(
             tmp_path,
-            4,
+            3,
             [
                 BestModelCallback(output_dir=str(tmp_path), monitor_ema="val/ema_mAP_50_95", run_test=False),
                 ema_callback,
@@ -1410,7 +1409,7 @@ class TestBestModelCallback:
             ],
         )
         trainer_second.fit(
-            _VaryingMetricModule([0.7, 0.5, 0.9, 0.9]),
+            _VaryingMetricModule([0.7, 0.5, 0.9]),
             train_dataloaders=train_loader,
             val_dataloaders=val_loader,
             ckpt_path=str(ckpt_path),
@@ -1424,6 +1423,50 @@ class TestBestModelCallback:
             "RFDETREarlyStopping.wait_count must be restored from the checkpoint's 'callbacks' key; "
             "without the fix a fresh callback starts at 0"
         )
+
+    @pytest.mark.parametrize("checkpoint_name", ["last_ema.pth", "checkpoint_best_ema.pth"])
+    @pytest.mark.parametrize("max_steps", [-1, 3])
+    def test_ema_file_written_at_fit_end_resumes_with_next_epoch(
+        self, tmp_path: Path, loaders: tuple[DataLoader, DataLoader], checkpoint_name: str, max_steps: int
+    ) -> None:
+        """Resuming a file written at fit end skips no epoch, also when ``max_steps`` cut the second epoch short.
+
+        The EMA score never rises above zero, so ``checkpoint_best_ema.pth`` is written at fit end like
+        ``last_ema.pth``.
+        """
+        train_loader, val_loader = loaders
+        save_callback = BestModelCallback(output_dir=str(tmp_path), monitor_ema="val/ema_mAP_50_95", run_test=False)
+        trainer_first = _make_cpu_trainer(tmp_path, 2, [save_callback, RFDETREMACallback()], max_steps=max_steps)
+        trainer_first.fit(_EmaMetricModule(0.4, 0.0), train_dataloaders=train_loader, val_dataloaders=val_loader)
+
+        resume_probe = _ResumeProbeCallback()
+        _make_cpu_trainer(tmp_path, 4, [resume_probe]).fit(
+            _EmaMetricModule(0.4, 0.0),
+            train_dataloaders=train_loader,
+            val_dataloaders=val_loader,
+            ckpt_path=str(tmp_path / checkpoint_name),
+        )
+
+        assert resume_probe.first_train_epoch == 2
+
+    def test_resume_with_no_epoch_left_keeps_recorded_epoch(
+        self, tmp_path: Path, loaders: tuple[DataLoader, DataLoader]
+    ) -> None:
+        """Resuming ``last_ema.pth`` of a finished fit trains nothing and rewrites the file with the same epoch."""
+        train_loader, val_loader = loaders
+        checkpoint_path = tmp_path / "last_ema.pth"
+        recorded = []
+        for resume_path in (None, str(checkpoint_path)):
+            save_callback = BestModelCallback(output_dir=str(tmp_path), monitor_ema="val/ema_mAP_50_95", run_test=False)
+            _make_cpu_trainer(tmp_path, 1, [save_callback, RFDETREMACallback()]).fit(
+                _EmaMetricModule(0.4, 0.75),
+                train_dataloaders=train_loader,
+                val_dataloaders=val_loader,
+                ckpt_path=resume_path,
+            )
+            recorded.append(torch.load(checkpoint_path, map_location="cpu", weights_only=False)["epoch"])
+
+        assert recorded == [0, 0]
 
     def test_ema_checkpoint_weights_survive_real_trainer_fit_resume(
         self, tmp_path: Path, loaders: tuple[DataLoader, DataLoader]
