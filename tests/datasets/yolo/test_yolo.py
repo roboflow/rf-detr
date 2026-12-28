@@ -34,6 +34,7 @@ from rfdetr.datasets.yolo import (
 from rfdetr.detr import RFDETR
 from tests._exif import move_exif_after_pixels
 from tests._oriented_photo import write_turned_tiff
+from tests.datasets.helpers import _add_byte_order_mark
 
 
 def _write_minimal_roboflow_yolo_dataset(tmp_path: Path) -> None:
@@ -427,6 +428,28 @@ class TestSharedYoloLabels:
         _build_yolo_dataset(paths)
 
         assert warning.call_count == int(identity == "linked")
+
+
+class TestYoloLabelsWithByteOrderMark:
+    """A label file saved as UTF-8 with a byte order mark loads like the same file without one."""
+
+    @pytest.mark.parametrize("task", ["detection", "segmentation", "pose"])
+    def test_first_object_is_read(self, tmp_path: Path, task: str) -> None:
+        """The mark precedes the first class ID, which is still read as class 0 with its box."""
+        writers = {
+            "detection": _write_yolo_detection_dataset,
+            "segmentation": _write_yolo_segmentation_dataset,
+            "pose": _write_yolo_pose_dataset,
+        }
+        paths = writers[task](tmp_path)
+        _add_byte_order_mark(paths[1] / "sample.txt")
+
+        dataset = _build_yolo_dataset(
+            paths, include_masks=task == "segmentation", include_keypoints=task == "pose", num_keypoints_per_class=[2]
+        )
+
+        assert dataset[0][1]["labels"].tolist() == [0]
+        assert dataset[0][1]["boxes"].tolist() == [[2, 1.5, 6, 4.5]]
 
 
 class TestYoloDetectionLazyMasks:

@@ -22,6 +22,7 @@ module of a built pipeline, and :func:`_logged_messages`, which renders the call
 
 from __future__ import annotations
 
+import codecs
 import json
 from collections.abc import Mapping
 from pathlib import Path
@@ -207,6 +208,21 @@ def _write_coco_dataset(root: Path, extension: str = "jpg", num_images: int = 4)
         encoding="utf-8",
     )
     return annotation_file
+
+
+def _add_byte_order_mark(path: Path) -> None:
+    """Prefix a UTF-8 text file with a byte order mark, as some Windows editors and exporters save it.
+
+    Examples:
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     label_file = Path(tmp) / "image0.txt"
+        ...     _ = label_file.write_text("0 0.5", encoding="utf-8")
+        ...     _add_byte_order_mark(label_file)
+        ...     label_file.read_bytes()
+        b'\\xef\\xbb\\xbf0 0.5'
+    """
+    path.write_bytes(codecs.BOM_UTF8 + path.read_bytes())
 
 
 def _write_yolo_dataset(root: Path, num_images: int = 3) -> tuple[Path, Path, Path]:
