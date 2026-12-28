@@ -563,6 +563,35 @@ class TestProbeStep:
         kwargs = _probe_step_kwargs(_WorkingDummyModel(), LocalCriterion(), micro_batch_size=2, max_targets_per_image=3)
         assert auto_batch._probe_step(**kwargs) is True
 
+    @pytest.mark.parametrize(
+        "forward_size",
+        [pytest.param((16, 24), id="downsample"), pytest.param((48, 64), id="upsample")],
+    )
+    def test_resized_probe_preserves_collated_instance_masks(self, forward_size: tuple[int, int]) -> None:
+        """Aspect-preserving probe resizes images and padding masks while keeping the instance mask canvas."""
+        canvas = (32, 48)
+
+        class ResizedModel(_WorkingDummyModel):
+            """Check the batch that the actual probe forwards to the model."""
+
+            def forward(self, samples, targets):
+                """Require resized samples and the unresized instance masks."""
+                assert samples.tensors.shape == (1, 3, *forward_size)
+                assert samples.mask.shape == (1, *forward_size)
+                assert not samples.mask.any()
+                assert targets[0]["masks"].shape == (3, *canvas)
+                return super().forward(samples, targets)
+
+        kwargs = _probe_step_kwargs(
+            ResizedModel(),
+            _WorkingDummyCriterion(),
+            resolution=forward_size,
+            collated_resolution=canvas,
+            segmentation_head=True,
+            max_targets_per_image=3,
+        )
+        assert auto_batch._probe_step(**kwargs)
+
     def test_raises_when_loss_keys_do_not_overlap_weight_keys(self, synthetic_batch: MagicMock):
         """_probe_step must fail fast when weighted loss would be empty."""
 
@@ -886,12 +915,12 @@ class TestResolveAutoBatchConfig:
         assert mock_probe.call_args.kwargs["resolution"] == expected
 
     @pytest.mark.parametrize(
-        ("resolution", "patch_size", "num_windows", "multi_scale", "expected"),
+        ("resolution", "patch_size", "num_windows", "multi_scale", "expected", "collated"),
         [
-            pytest.param(512, 16, 2, "per-batch", (1344, 1344), id="small-mixed-orientations"),
-            pytest.param((1024, 2048), 16, 2, "off", (1344, 1344), id="fixed-short-side"),
-            pytest.param((1080, 2160), 12, 3, "per-sample", (1368, 1368), id="nonstandard-block"),
-            pytest.param((1024, 2048), 16, 2, "per-batch", (1184, 2368), id="larger-after-collation"),
+            pytest.param(512, 16, 2, "per-batch", 672, (1344, 1344), id="small-largest-scale"),
+            pytest.param((1024, 2048), 16, 2, "off", (1344, 1344), None, id="fixed-short-side"),
+            pytest.param((1080, 2160), 12, 3, "per-sample", (1368, 1368), None, id="nonstandard-block"),
+            pytest.param((1024, 2048), 16, 2, "per-batch", (1184, 2368), (1344, 1344), id="larger-after-collation"),
         ],
     )
     def test_aspect_preserving_probe_covers_largest_batch(
@@ -901,15 +930,17 @@ class TestResolveAutoBatchConfig:
         patch_size: int,
         num_windows: int,
         multi_scale: str,
-        expected: tuple[int, int],
+        expected: int | tuple[int, int],
+        collated: tuple[int, int] | None,
     ) -> None:
-        """Mixed orientations reach 1333 px on each axis before padding, and per-batch resize can grow further."""
+        """Mixed orientations pad to 1333 px on each axis, unless per-batch multi-scale resizes the batch to a scale."""
         model_config = _model_config(resolution=resolution, patch_size=patch_size, num_windows=num_windows)
         train_config = _train_config(square_resize_div_64=False, multi_scale=multi_scale, expanded_scales=True)
 
         auto_batch.resolve_auto_batch_config(_model_context(), model_config, train_config)
 
         assert mock_probe.call_args.kwargs["resolution"] == expected
+        assert mock_probe.call_args.kwargs["collated_resolution"] == collated
 
     @patch("rfdetr.training.auto_batch.torch.cuda.is_available", return_value=False)
     def test_requires_cuda(self, _mock_is_available: MagicMock):

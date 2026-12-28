@@ -1850,6 +1850,14 @@ class TestRecordedPeGrid:
                 (2, 6),
                 id="args-after-unreadable-model-config",
             ),
+            pytest.param(
+                {
+                    "model_config": {"positional_encoding_size": [True, 12]},
+                    "args": {"positional_encoding_size": (2, 6)},
+                },
+                (2, 6),
+                id="args-after-boolean-model-config",
+            ),
         ],
     )
     def test_reads_the_grid_the_weights_agree_with(

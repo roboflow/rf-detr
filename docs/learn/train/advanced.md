@@ -771,7 +771,7 @@ Detection runs with any of these follow the ordinary training path:
 - training-set AP;
 - forward or backward hooks on the detector, criterion or matcher;
 - custom gradient callbacks;
-- a Lightning strategy or precision plugin that overrides `optimizer_step` or `backward`, including on the instance;
+- a Lightning strategy or precision plugin that overrides `optimizer_step` or `backward`, or a strategy that overrides `training_step`, including on the instance;
 - a training module that overrides `training_step`;
 - `pad_targets_to`.
 
@@ -781,12 +781,12 @@ Any of these after training starts switches the remainder of the fit to ordinary
 - a gradient-accumulation schedule that raises accumulation;
 - a hook registered on the detector, criterion, matcher, a trained parameter or the optimizer;
 - an added gradient callback or active `DropPathCallback`;
-- an optimizer parameter group added or removed, or a parameter in a group frozen or unfrozen;
+- an optimizer parameter group added or removed, a group setting other than the learning rate changed (weight decay, betas or eps, for example), or a parameter in a group frozen or unfrozen;
 - a replaced detector, criterion, matcher, optimizer or precision plugin, reloaded optimizer state, or a changed clipping norm or EMA.
 
 The first batch for a new batch size or target capacity is an ordinary warm-up update. The next batch records and replays its graph.
 
-The target buffer grows for unusually crowded images and retains every annotation. Capture storage is released when the fit ends. A CUDA error during graph recording requires restarting the process. Each replay reads the current learning rate. Weight decay, betas and eps are copied once when capture is set up, and loss weights and matching costs are read when a graph is recorded, so changing them later does not alter an existing graph. The same holds for dropout rates that a callback other than `DropPathCallback` sets. Non-finite matching costs are replaced as in ordinary training, but without the warning ordinary training logs.
+The target buffer grows for unusually crowded images and retains every annotation. Capture storage is released when the fit ends. A CUDA error during graph recording requires restarting the process. Each replay reads the current learning rate. Loss weights and matching costs are read when a graph is recorded, so changing them later does not alter an existing graph. The same holds for dropout rates that a callback other than `DropPathCallback` sets. Non-finite matching costs are replaced as in ordinary training, but without the warning ordinary training logs.
 
 Keep `multi_scale=False` as in the example: it defaults to `"per-batch"`, which never captures. These also keep a run on the ordinary path:
 

@@ -49,7 +49,7 @@ from rfdetr.training.trainer import _accelerator_resolves_to_xla
 from rfdetr.utilities.distributed import _launcher_local_rank
 from rfdetr.utilities.logger import get_logger
 from rfdetr.utilities.shapes import as_pair
-from rfdetr.utilities.tensors import NestedTensor, _round_up_to_multiple
+from rfdetr.utilities.tensors import NestedTensor, _resize_nested_batch, _round_up_to_multiple
 
 if TYPE_CHECKING:
     from rfdetr.training.module_model import RFDETRModelModule
@@ -275,6 +275,7 @@ def _probe_step(
     num_channels: int = 3,
     autocast_dtype: torch.dtype | None = None,
     warn_missing_grads: bool = False,
+    collated_resolution: tuple[int, int] | None = None,
 ) -> bool:
     """Run one forward + loss + backward + shadow optimizer step; return True if successful, False on OOM.
 
@@ -311,6 +312,7 @@ def _probe_step(
         autocast_dtype: Explicit autocast dtype; ``None`` leaves torch's own default for the device.
         warn_missing_grads: Whether to report parameters that received no gradient (see above). Off by default so
             only the caller's chosen step reports.
+        collated_resolution: Padded canvas before a per-batch resize, when it differs from the forward grid.
 
     Returns:
         True if the step ran to completion, False if it hit a CUDA OOM (the signal that this ``micro_batch_size``
@@ -326,7 +328,7 @@ def _probe_step(
             keypoint_schema = getattr(criterion, "num_keypoints_per_class", None)
         samples, targets = _make_synthetic_batch(
             micro_batch_size=micro_batch_size,
-            resolution=resolution,
+            resolution=collated_resolution or resolution,
             device=device,
             num_classes=num_classes,
             segmentation_head=segmentation_head,
@@ -334,6 +336,10 @@ def _probe_step(
             num_channels=num_channels,
             num_keypoints_per_class=keypoint_schema,
         )
+
+        if collated_resolution is not None:
+            # Training interpolates the padded GPU input before forward and leaves canvas-sized targets intact.
+            _resize_nested_batch(samples, resolution)
 
         autocast_kwargs: dict[str, Any] = {"device_type": "cuda", "enabled": amp}
         if autocast_dtype is not None:
@@ -412,6 +418,8 @@ def probe_max_micro_batch(
     optimizer_weight_decay: float = 1e-4,
     optimizer_kwargs: dict[str, Any] | None = None,
     optimizer_fused: bool | None = None,
+    *,
+    collated_resolution: tuple[int, int] | None = None,
 ) -> int:
     """Find the largest per-device batch size that fits in memory for one train step.
 
@@ -449,6 +457,7 @@ def probe_max_micro_batch(
             ``RFDETRModelModule._use_fused_optimizer``). Forwarded to ``_build_shadow_optimizer`` so the shadow
             optimizer's step-time temporary memory matches the real one's, since fused and foreach/single-tensor
             AdamW allocate different amounts of scratch memory during ``step()``.
+        collated_resolution: Padded canvas before a per-batch resize, if the probe should include that resize.
 
     Returns:
         Safe micro-batch size (>= 1).
@@ -516,6 +525,7 @@ def probe_max_micro_batch(
                 num_channels=num_channels,
                 autocast_dtype=autocast_dtype,
                 warn_missing_grads=warn_missing_grads,
+                collated_resolution=collated_resolution,
             )
             if ok:
                 warn_missing_grads = False
@@ -730,12 +740,15 @@ def resolve_auto_batch_config(
     else:
         probe_resolution = model_config.resolution
 
+    collated_resolution = None
     if not getattr(train_config, "square_resize_div_64", True):
-        # At any short-side scale, portrait and landscape images can reach the long-side cap on opposite axes.
-        # Collate rounds each maximum up to a full block. Only per-batch interpolation can exceed that area.
+        # Portrait and landscape images can reach the long-side cap on opposite axes before collation.
         padded_side = _round_up_to_multiple(_COCO_MAX_SIZE, patch_size * num_windows)
-        if multi_scale is not MultiScale.PER_BATCH or math.prod(as_pair(probe_resolution)) <= padded_side**2:
-            probe_resolution = (padded_side, padded_side)
+        padded_resolution = (padded_side, padded_side)
+        if multi_scale is MultiScale.PER_BATCH:
+            collated_resolution = padded_resolution
+        else:
+            probe_resolution = padded_resolution
 
     max_targets_per_image = getattr(train_config, "auto_batch_max_targets_per_image", 100)
     pad_targets_to = getattr(train_config, "pad_targets_to", None)
@@ -819,6 +832,7 @@ def resolve_auto_batch_config(
         autocast_dtype=probe_autocast_dtype,
         optimizer_kwargs=shadow_optimizer_kwargs,
         optimizer_fused=use_fused_optimizer,
+        collated_resolution=collated_resolution,
     )
 
     use_ema = getattr(train_config, "use_ema", False)

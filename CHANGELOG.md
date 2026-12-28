@@ -8,6 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- `batch_size="auto"` with `square_resize_div_64=False` and the default `multi_scale="per-batch"` probes the largest forward scale after resizing a padded mixed-orientation batch. Segmentation instance masks retain their collated canvas in the probe, as they do during training. ([#1966](https://github.com/roboflow/rf-detr/pull/1966))
+- Resuming from `last_ema.pth`, or from a `checkpoint_best_ema.pth` written at the end of training because the EMA score never rose above zero, no longer skips one epoch. The final checkpoint that the fine-tuning cookbooks save records the last trained epoch too. Files written by earlier releases keep the higher epoch number. ([#1966](https://github.com/roboflow/rf-detr/pull/1966))
+- Keypoint training with `dataset_file="coco"` and `num_classes` not set sizes the detection head from the categories of `annotations/person_keypoints_train2017.json`. Previously, an undersized head could fail to fit the dataset schema and a class count inferred from an earlier dataset could carry over. Validation keeps the training label indices. A resumed two-class run keeps the head of its checkpoint. ([#1966](https://github.com/roboflow/rf-detr/pull/1966))
+- `full_step_cuda_graph=True` falls back to ordinary training when the strategy overrides `training_step`. Replay had already applied the optimizer update when an override changed the returned loss. ([#1966](https://github.com/roboflow/rf-detr/pull/1966))
+- `full_step_cuda_graph=True` falls back to ordinary training when an optimizer group setting other than the learning rate, such as `weight_decay` or `betas`, changes after training starts. The change was ignored before. ([#1966](https://github.com/roboflow/rf-detr/pull/1966))
+- Static INT8 TensorRT export refuses a `trt_timing_cache` that a dangling image link in the `calibration_data` directory points to. The build would write its timings there, and the next calibration would read them as an image. ([#1966](https://github.com/roboflow/rf-detr/pull/1966))
+- When interpolating checkpoint weights, a boolean side in the recorded `positional_encoding_size` is discarded. A valid grid in `args` can still be used. ([#1966](https://github.com/roboflow/rf-detr/pull/1966))
+- `build_matching_data` accepts CPU `iscrowd` flags with GPU overlaps and uses the mask device for segmentation. ([#1966](https://github.com/roboflow/rf-detr/pull/1966))
 - Predicting on a directory with `RFDETRInference` skips files whose names start with `.`, including macOS AppleDouble sidecars such as `._image.jpg`, which made the run fail. Passing such a file by its own path still reads it. ([#1960](https://github.com/roboflow/rf-detr/pull/1960))
 
 ## [1.14.1] — 2026-12-26
