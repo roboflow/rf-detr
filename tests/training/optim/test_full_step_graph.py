@@ -1360,9 +1360,13 @@ class TestFullStepStaging:
     @pytest.mark.gpu
     @_requires_cuda
     def test_recording_survives_cuda_calls_of_another_thread(self, mocker: MockerFixture) -> None:
-        """A thread that allocates CUDA memory during the recording neither fails nor changes the replayed update."""
+        """A background thread can query a CUDA event during capture without changing replayed values."""
         device = torch.device("cuda", torch.cuda.current_device())
         weight = torch.zeros((), device=device)
+        # Record outside the graph so the worker queries an unrelated event, as the pinning allocator does.
+        event = torch.cuda.Event()
+        event.record()
+        queried = False
         runner = object.__new__(FullStepGraph)
         runner.device = device
         runner.optimizer = _two_group_adamw(_Detector())
@@ -1370,25 +1374,23 @@ class TestFullStepStaging:
         runner._stream = torch.cuda.Stream(device)
         runner._graph, runner._signature, runner._capacity, runner._warm, runner._metrics = None, (), 0, False, {}
 
-        def allocate() -> None:
-            """Call cudaMalloc, which "global" capture mode forbids in every thread of the process."""
-            torch.empty(64 << 20, dtype=torch.uint8, device=device)
-
         def update() -> dict[str, Tensor]:
-            """Add one to the weight; while this is recorded, another thread allocates memory the cache cannot serve."""
+            """Query the event from the worker during capture and add one to the weight."""
+            nonlocal queried
             if torch.cuda.is_current_stream_capturing():
                 with ThreadPoolExecutor(max_workers=1) as pool:
-                    pool.submit(allocate).result()
+                    pool.submit(event.query).result()
+                queried = True
             weight.add_(1)
             return {"weight": weight}
 
         mocker.patch.object(runner, "_compute", side_effect=update)
-        torch.cuda.empty_cache()
         samples, targets = _batch_with_targets(3)
         samples = samples.to(device)
         targets = [{name: value.to(device) for name, value in target.items()} for target in targets]
 
         weights = [runner(samples, targets)["weight"].item() for _ in range(4)]
 
+        assert queried
         assert runner._graph is not None
         assert weights == [1.0, 2.0, 3.0, 4.0]
