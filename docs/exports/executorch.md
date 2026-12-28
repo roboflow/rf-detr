@@ -85,7 +85,7 @@ The delegate does reach the Neural Engine, but its op split cannot be measured, 
 
 !!! warning "Export older segmentation files again"
 
-    A segmentation `.pte` exported with this backend by rfdetr 1.14.1 or earlier places masks half a mask cell below and right of their objects on the Apple Neural Engine. Export it again with 1.14.2 or later.
+    A segmentation `.pte` exported with this backend by rfdetr 1.14.1 or earlier, at the default `mask_downsample_ratio`, places masks half a mask cell below and right of their objects on the Apple Neural Engine. Export it again with 1.14.2 or later.
 
 !!! note
 

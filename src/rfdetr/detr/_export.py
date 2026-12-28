@@ -513,8 +513,9 @@ class _ExportMixin:
                 ``bool``, when the installed TensorRT has no hardware compatibility level of the requested name, or
                 when ``trt_hardware_compatibility="ampere_plus"`` is asked of a CUDA device older than Ampere.
                 Also raised for ``format="tensorrt"`` when ``trt_timing_cache`` is not a non-empty file path, ends in
-                a path separator, is a directory, names a file of *calibration_data*, or names a file of the export
-                (its description from an earlier export included) or a path below one.
+                a path separator, is a directory, names a file of *calibration_data* or has a ``.lock`` file that is
+                one, or names a file of the export (its description from an earlier export included) or a path below
+                one.
             TypeError: If ``notes`` holds a value JSON cannot encode, for a format that embeds it.
             OSError: If ``format="tensorrt"`` and the directory or files of ``trt_timing_cache`` cannot be created or
                 written, or it is a symbolic link to a missing file.

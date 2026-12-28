@@ -125,10 +125,10 @@ Check these when you upgrade from 1.14.1.
 - A WebDataset index whose `annotated_category_ids` holds a float or boolean raises `ValueError`. The RF-DETR packer writes integers there, so this affects indexes written or edited by other code.
 - The WebDataset packer refuses a float or boolean annotation `category_id` in every split. Integer strings are still accepted and stored as integers.
 - For the `train` split, the packer also refuses a float or boolean category `id`, a non-crowd annotation whose category is not listed in `categories` and two categories with the same integer ID.
-- Keypoint training with `dataset_file="coco"` and `num_classes` unset takes the class count from `annotations/person_keypoints_train2017.json`. A new run from the default weights on two categories, or on one category with 17 keypoints such as COCO person, gets `num_classes=2`, where 1.14.1 kept 1. With `pretrain_weights=None`, the head stayed at 90 classes and now follows the dataset. A resumed 1.14.1 run keeps the head of its checkpoint.
+- `RFDETR.train()` on keypoints with `dataset_file="coco"` and `num_classes` unset takes the class count from `annotations/person_keypoints_train2017.json`. A new run from the default weights on two categories, or on one category with 17 keypoints such as COCO person, gets `num_classes=2`, where 1.14.1 kept 1. With `pretrain_weights=None`, the head stayed at 90 classes and now follows the dataset. A resumed 1.14.1 run keeps the head of its checkpoint.
 - Keypoint validation with `dataset_file="coco"` raises `ValueError` when a validation annotation uses a category that the training annotation file does not declare.
 - With `dataset_file="coco"` or `"o365"`, `RFDETRDataModule.class_names` omits raw category IDs above `num_classes`.
-- A segmentation `.pte` exported with `format="executorch", backend="coreml"` by 1.14.1 or earlier places masks off their objects on the Apple Neural Engine. Export it again with 1.14.2.
+- A segmentation `.pte` exported with `format="executorch", backend="coreml"` by 1.14.1 or earlier, at the default `mask_downsample_ratio`, places masks off their objects on the Apple Neural Engine. Export it again with 1.14.2.
 
 ---
 
