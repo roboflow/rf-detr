@@ -18,6 +18,7 @@ from pytorch_lightning import seed_everything
 from rfdetr.training.callbacks import (
     BestModelCallback,
     COCOEvalCallback,
+    ConfusionMatrixCallback,
     DropPathCallback,
     GPUMemoryRichProgressBar,
     GPUMemoryTQDMProgressBar,
@@ -36,6 +37,7 @@ _logger = get_logger()
 __all__ = [
     "BestModelCallback",
     "COCOEvalCallback",
+    "ConfusionMatrixCallback",
     "DropPathCallback",
     "GPUMemoryRichProgressBar",
     "GPUMemoryTQDMProgressBar",

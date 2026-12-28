@@ -23,6 +23,7 @@ layer's masks alone unless ``all_layer_masks=True`` asks for the rest.
 """
 
 import builtins
+import inspect
 import json
 import math
 import warnings
@@ -32,6 +33,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+import supervision as sv
 import torch
 from pytest_mock import MockerFixture
 from torch import Tensor
@@ -44,6 +46,7 @@ from rfdetr.detr._runtime import _device_move_lock
 from rfdetr.models.heads.segmentation import SegmentationHead
 from rfdetr.models.lwdetr import LWDETR, build_model_from_config
 from rfdetr.utilities.tensors import NestedTensor
+from tests._markers import _requires_matplotlib
 
 
 def _num_classes(dataset_dir: Path) -> int:
@@ -100,6 +103,7 @@ def evaluation_result(
         state_after=nano_model.model.model.state_dict(),
         num_classes_before=num_classes_before,
         model=nano_model,
+        confusion_matrix=nano_model.confusion_matrix,
     )
 
 
@@ -157,6 +161,133 @@ class TestEvaluateNoSideEffects:
     def test_no_artifact_files_are_written(self, evaluation_result: SimpleNamespace, pattern: str) -> None:
         """Neither a checkpoint nor the CSVLogger ``metrics.csv`` is produced during evaluation."""
         assert not list(Path(evaluation_result.output_dir).rglob(pattern))
+
+
+class TestEvaluateConfusionMatrix:
+    """``RFDETR.evaluate()`` generates, exports, and stores confusion matrix artifacts."""
+
+    def test_default_evaluate_populates_confusion_matrix_attribute(
+        self,
+        evaluation_result: SimpleNamespace,
+    ) -> None:
+        """By default, ``evaluate()`` stores a ``sv.ConfusionMatrix`` instance on the model."""
+        assert isinstance(evaluation_result.confusion_matrix, sv.ConfusionMatrix)
+        assert evaluation_result.confusion_matrix.matrix.ndim == 2
+
+    def test_default_evaluate_writes_json_without_csv(
+        self,
+        evaluation_result: SimpleNamespace,
+    ) -> None:
+        """By default, ``evaluate()`` writes ``confusion_matrix_<split>.json`` and skips CSV."""
+        output_dir = Path(evaluation_result.output_dir)
+        assert not (output_dir / "confusion_matrix_test.csv").exists()
+        json_path = output_dir / "confusion_matrix_test.json"
+        assert json_path.is_file()
+        payload = json.loads(json_path.read_text(encoding="utf-8"))
+        assert payload["split"] == "test"
+        assert "normalize" not in payload
+        assert payload["conf_threshold"] == pytest.approx(0.5)
+        assert payload["iou_threshold"] == pytest.approx(0.5)
+        assert "matrix" in payload
+        assert "normalized_matrix" in payload
+        assert "classes" in payload
+
+    @_requires_matplotlib
+    def test_default_evaluate_writes_raw_and_normalized_pngs(
+        self,
+        evaluation_result: SimpleNamespace,
+    ) -> None:
+        """By default, ``evaluate()`` saves both raw and normalized confusion matrix PNGs."""
+        output_dir = Path(evaluation_result.output_dir)
+        raw_png = output_dir / "confusion_matrix_test.png"
+        normalized_png = output_dir / "confusion_matrix_test_normalized.png"
+        assert raw_png.is_file()
+        assert raw_png.stat().st_size > 0
+        assert normalized_png.is_file()
+        assert normalized_png.stat().st_size > 0
+
+    def test_evaluate_signature_omits_confusion_matrix_and_normalize_parameters(self) -> None:
+        """``RFDETR.evaluate()`` always generates confusion matrices without toggle or normalize parameters."""
+        params = inspect.signature(RFDETR.evaluate).parameters
+        assert "confusion_matrix" not in params
+        assert "normalize" not in params
+
+    def test_custom_thresholds_are_recorded(
+        self,
+        nano_model: RFDETRNano,
+        synthetic_shape_dataset_dir: Path,
+        tmp_path: Path,
+    ) -> None:
+        """Custom ``conf_threshold`` and ``iou_threshold`` appear in JSON output."""
+        nano_model.evaluate(
+            dataset_dir=str(synthetic_shape_dataset_dir),
+            split="test",
+            device="cpu",
+            output_dir=str(tmp_path),
+            batch_size=4,
+            num_workers=0,
+            tensorboard=False,
+            conf_threshold=0.25,
+            iou_threshold=0.6,
+        )
+        assert isinstance(nano_model.confusion_matrix, sv.ConfusionMatrix)
+        payload = json.loads((tmp_path / "confusion_matrix_test.json").read_text(encoding="utf-8"))
+        assert payload["split"] == "test"
+        assert payload["conf_threshold"] == pytest.approx(0.25)
+        assert payload["iou_threshold"] == pytest.approx(0.6)
+        assert "normalize" not in payload
+        assert not (tmp_path / "confusion_matrix_test.csv").exists()
+
+    @pytest.mark.parametrize(
+        "threshold_kwargs",
+        [
+            pytest.param({"conf_threshold": -0.1}, id="negative-conf"),
+            pytest.param({"conf_threshold": 1.1}, id="over-one-conf"),
+            pytest.param({"iou_threshold": -0.1}, id="negative-iou"),
+            pytest.param({"iou_threshold": 1.1}, id="over-one-iou"),
+        ],
+    )
+    def test_invalid_thresholds_raise_value_error(
+        self,
+        nano_model: RFDETRNano,
+        synthetic_shape_dataset_dir: Path,
+        tmp_path: Path,
+        threshold_kwargs: dict[str, float],
+    ) -> None:
+        """Out-of-range ``conf_threshold`` or ``iou_threshold`` raises ``ValueError`` before evaluation."""
+        with pytest.raises(ValueError, match="between 0.0 and 1.0"):
+            nano_model.evaluate(
+                dataset_dir=str(synthetic_shape_dataset_dir),
+                split="test",
+                device="cpu",
+                output_dir=str(tmp_path),
+                **threshold_kwargs,
+            )
+
+    @_requires_matplotlib
+    def test_val_split_also_populates_confusion_matrix(
+        self,
+        nano_model: RFDETRNano,
+        synthetic_shape_dataset_dir: Path,
+        tmp_path: Path,
+    ) -> None:
+        """Evaluating with ``split='val'`` populates ``self.confusion_matrix`` and writes split-named outputs."""
+        nano_model.evaluate(
+            dataset_dir=str(synthetic_shape_dataset_dir),
+            split="val",
+            device="cpu",
+            output_dir=str(tmp_path),
+            batch_size=4,
+            num_workers=0,
+            tensorboard=False,
+        )
+        assert isinstance(nano_model.confusion_matrix, sv.ConfusionMatrix)
+        assert (tmp_path / "confusion_matrix_val.png").is_file()
+        assert (tmp_path / "confusion_matrix_val_normalized.png").is_file()
+        assert not (tmp_path / "confusion_matrix_val.csv").exists()
+        json_path = tmp_path / "confusion_matrix_val.json"
+        assert json_path.is_file()
+        assert json.loads(json_path.read_text(encoding="utf-8"))["split"] == "val"
 
 
 def _mock_trainer() -> Any:
@@ -367,6 +498,24 @@ class TestEvaluateImportGuard:
             nano_model.evaluate(dataset_dir=str(tmp_path), split="test", output_dir=str(tmp_path / "o"))
         assert "rfdetr[train,loggers]" in str(exc_info.value)
         assert exc_info.value.__cause__ is not None
+
+    def test_missing_evaluation_extra_raises_install_hint(
+        self, nano_model: RFDETRNano, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Missing ``faster_coco_eval`` during confusion-matrix import raises ``ImportError`` with the install hint."""
+        real_import = builtins.__import__
+
+        def _mock_import(name, globals=None, locals=None, fromlist=(), level=0):
+            if name == "rfdetr.evaluation.confusion_matrix":
+                raise ModuleNotFoundError("No module named 'faster_coco_eval'", name="faster_coco_eval")
+            return real_import(name, globals, locals, fromlist, level)
+
+        monkeypatch.setattr(builtins, "__import__", _mock_import)
+        with pytest.raises(ImportError) as exc_info:
+            nano_model.evaluate(dataset_dir=str(tmp_path), split="test", output_dir=str(tmp_path / "o"))
+        assert "rfdetr[train,loggers]" in str(exc_info.value)
+        assert isinstance(exc_info.value.__cause__, ModuleNotFoundError)
+        assert exc_info.value.__cause__.name == "faster_coco_eval"
 
     def test_internal_training_module_import_error_preserved(
         self, nano_model: RFDETRNano, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

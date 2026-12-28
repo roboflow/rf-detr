@@ -114,6 +114,14 @@ This page documents the training primitives that power RF-DETR. For a narrative 
       members:
         - __init__
 
+### ConfusionMatrixCallback
+
+::: rfdetr.training.callbacks.confusion_matrix.ConfusionMatrixCallback
+    options:
+      show_source: false
+      members:
+        - __init__
+
 ### GPUMemoryTQDMProgressBar
 
 ::: rfdetr.training.callbacks.gpu_memory_progress_bar.GPUMemoryTQDMProgressBar

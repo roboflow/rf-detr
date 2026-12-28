@@ -280,15 +280,21 @@ The variant constructors below read only the weights, so pass `resolution=` expl
 
 ## Evaluate a Fine-Tuned Model
 
-`model.evaluate()` runs a single evaluation pass over a dataset split. It prints and returns mAP, mAR and the macro F1, precision and recall values at the confidence threshold that maximizes macro F1. It evaluates the weights already in memory, whether you just trained the model or loaded it from a checkpoint. After `model.train()`, these are the weights of `checkpoint_best_total.pth` when a best checkpoint was produced. Otherwise, the model retains the weights training ended with.
+`model.evaluate()` runs a single evaluation pass over a dataset split. It prints and returns mAP, mAR and the macro F1, precision and recall values at the confidence threshold that maximizes macro F1, and builds a confusion matrix for detection and segmentation models. It evaluates the weights already in memory, whether you just trained the model or loaded it from a checkpoint. After `model.train()`, these are the weights of `checkpoint_best_total.pth` when a best checkpoint was produced. Otherwise, the model retains the weights training ended with.
 
 ```python
 from rfdetr import RFDETRMedium
 
 model = RFDETRMedium(pretrain_weights="<CHECKPOINT_PATH>")
 
-metrics = model.evaluate(dataset_dir="<DATASET_PATH>", split="test")
+metrics = model.evaluate(
+    dataset_dir="<DATASET_PATH>",
+    split="test",
+    conf_threshold=0.5,
+    iou_threshold=0.5,
+)
 print(metrics["test/mAP_50_95"])
+print(model.confusion_matrix.matrix)
 ```
 
 - `split="test"` evaluates the `test/` folder on Roboflow-exported (`dataset_file="roboflow"`, the default) and YOLO (`dataset_file="yolo"`) datasets.
@@ -298,8 +304,21 @@ print(metrics["test/mAP_50_95"])
     - For COCO (`dataset_file="coco"`) and Objects365 there is no scorable test split, so `split="test"` silently evaluates the validation split instead: `val2017` for COCO, the `minival5k` annotations for Objects365.
     - `split="val"` always evaluates the validation split: the `val` (or `valid`) path in a YOLO `data.yaml` when its image and label directories resolve inside the dataset root, otherwise `valid/` (or `val/` in a YOLO layout), and `val2017` for COCO.
 - The detection head is never adapted to the dataset — the model is evaluated exactly as configured. If the dataset's class count differs from the model's `num_classes`, a warning is emitted and evaluation proceeds unchanged.
-- Evaluation writes no checkpoints or logs to `output_dir`.
+- Evaluation writes no checkpoints or training logs to `output_dir`.
 - `evaluate()` accepts the same keyword arguments as `train()` for convenience, but training-only fields (`epochs`, `lr`, `ema`, `early_stopping`, logger flags, etc.) have no effect — evaluation runs through an eval-only trainer that never builds those callbacks.
+
+### Confusion matrix outputs
+
+For detection and segmentation models, `model.evaluate()` computes a confusion matrix using `conf_threshold` (default `0.5`) and `iou_threshold` (default `0.5`), matching by mask IoU for segmentation models and box IoU for detection models. Predictions inside `iscrowd=1` crowd regions of the same class are ignored rather than counted as false positives, matching COCO mAP scoring (keypoint models skip confusion matrix generation and leave `model.confusion_matrix` as `None`).
+
+After evaluation completes, you get:
+
+- **In-memory object (`model.confusion_matrix`):** A `supervision.ConfusionMatrix` instance holding `.matrix` (shape `(N + 1, N + 1)` with `FP` in the bottom row and `FN` in the rightmost column), `.classes`, `.conf_threshold`, `.iou_threshold`, and `.metric_target`.
+- **Terminal summary:** Printed on global rank zero as a full `N × N` matrix when there are at most 20 classes, or a per-class `GT` / `TP` / `FP` / `FN` / `Prec` / `Recall` / `Top Confused` summary table for larger datasets.
+- **Files in `output_dir` (named by `split`, so `val` and `test` do not overwrite each other):**
+    - `confusion_matrix_<split>.json`: Metadata (`split`, `classes`, `x_labels`, `y_labels`, `conf_threshold`, `iou_threshold`, `metric_target`), raw counts (`matrix`), and row-normalized proportions (`normalized_matrix`).
+    - `confusion_matrix_<split>.png`: Raw-count confusion matrix heatmap (written when `matplotlib` is installed, e.g. via `pip install "rfdetr[visual]"`).
+    - `confusion_matrix_<split>_normalized.png`: Row-normalized confusion matrix heatmap (also requires `matplotlib`).
 
 ## Next Steps
 

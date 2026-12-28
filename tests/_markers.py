@@ -31,6 +31,7 @@ from rfdetr.utilities.imports import (
     _IS_HOTCOCO_INSTALLED,
     _IS_HUGGINGFACE_HUB_INSTALLED,
     _IS_KORNIA_INSTALLED,
+    _IS_MATPLOTLIB_INSTALLED,
     _IS_OPENCV_INSTALLED,
     _IS_PEFT_INSTALLED,
     _IS_PYCOCOTOOLS_INSTALLED,
@@ -142,6 +143,9 @@ _requires_albumentations = pytest.mark.skipif(not _IS_ALBUMENTATIONS_INSTALLED, 
 
 #: Skip a test node that needs ``kornia`` (the ``augment`` extra).
 _requires_kornia = pytest.mark.skipif(not _IS_KORNIA_INSTALLED, reason="kornia not installed")
+
+#: Skip a test node that needs ``matplotlib`` (the ``visual`` extra).
+_requires_matplotlib = pytest.mark.skipif(not _IS_MATPLOTLIB_INSTALLED, reason="matplotlib not installed")
 
 #: Skip a test node that runs RF-DETR's Triton kernels (the captured Hungarian assignment).
 _requires_triton = pytest.mark.skipif(not _IS_TRITON_INSTALLED, reason="triton not installed")
