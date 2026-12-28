@@ -217,7 +217,9 @@ coreml = [
 openvino = [
     # Calendar-versioned (year.minor.patch); cap at next major to guard convert_model/save_model/Core,
     # which this package calls directly and which can move across a major release.
-    "openvino>=2024.0,<2027.0",
+    # Floor 2024.1: 2024.0.0 declares no numpy upper bound, so once numpy 2.6.0 was out the universal `uv lock` paired
+    # the two, and 2024.0.0 has no cp313 or cp314 wheel. Every later release caps numpy.
+    "openvino>=2024.1,<2027.0",
 ]
 litert = [
     # torch.export -> .tflite through litert-torch's own lowering: no ONNX and no TensorFlow step, unlike the
