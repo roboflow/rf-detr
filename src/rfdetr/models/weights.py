@@ -35,7 +35,7 @@ from rfdetr.models.backbone.dinov2 import DinoV2
 from rfdetr.models.lwdetr import LWDETR
 from rfdetr.utilities.keypoints import _is_bg_first_schema
 from rfdetr.utilities.logger import get_logger
-from rfdetr.utilities.shapes import as_pair
+from rfdetr.utilities.shapes import _is_bool, as_pair
 from rfdetr.utilities.state_dict import (
     _LORA_ENCODER_KEY_PREFIX,
     _ckpt_args_get,
@@ -306,9 +306,9 @@ def _warn_on_partial_load(incompatible: Any, pretrain_weights_path: str) -> None
 def _recorded_pe_grid(checkpoint: Mapping[str, Any], state: Mapping[str, Any]) -> tuple[int, int] | None:
     """Return the positional-embedding grid a checkpoint records for the weights in *state*.
 
-    The grid is read from the checkpoint's ``model_config``, then from its ``args``: the first recorded grid that parses
-    and accounts for the token count of every PE tensor wins. It is the only way to tell a non-square grid from a
-    square or transposed one with the same number of tokens.
+    The grid is read from the checkpoint's ``model_config``, then from its ``args``: the first recorded grid that
+    parses, has no boolean side and accounts for the token count of every PE tensor wins. It is the only way to tell a
+    non-square grid from a square or transposed one with the same number of tokens.
 
     Args:
         checkpoint: Loaded checkpoint dict.
@@ -334,7 +334,8 @@ def _recorded_pe_grid(checkpoint: Mapping[str, Any], state: Mapping[str, Any]) -
         candidates.append(_ckpt_args_get(checkpoint["args"], "positional_encoding_size"))
     token_counts = {tensor.shape[1] - 1 for key, tensor in state.items() if key.endswith(_PE_KEY_SUFFIX)}
     for recorded in candidates:
-        if recorded is None:
+        sides = recorded if isinstance(recorded, (list, tuple)) else (recorded,)
+        if recorded is None or any(_is_bool(side) for side in sides):
             continue
         try:
             height, width = as_pair(_SIZE_ADAPTER.validate_python(recorded))

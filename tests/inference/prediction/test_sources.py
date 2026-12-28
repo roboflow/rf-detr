@@ -409,7 +409,11 @@ class TestPredictSources:
 
     @pytest.mark.parametrize("source_kind", ["directory", "glob"])
     def test_collections_are_sorted_and_skip_nonmedia_files(self, tmp_path: Path, source_kind: str) -> None:
-        """Directories and globs produce an ordered list of image predictions."""
+        """Directories and globs produce an ordered list of image predictions, skipping hidden files.
+
+        macOS writes a ``._name`` metadata file next to each file it copies to an exFAT drive or a network share.
+        """
+        (tmp_path / "._a.png").write_bytes(b"\x00\x05\x16\x07")
         Image.new("RGB", (32, 24), color=(0, 0, 255)).save(tmp_path / "b.PNG")
         Image.new("RGB", (32, 24), color=(255, 0, 0)).save(tmp_path / "a.png")
         (tmp_path / "notes.txt").write_text("not an image")

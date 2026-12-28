@@ -924,6 +924,47 @@ class TestBuildCocoKeypointMode:
         assert kwargs["include_keypoints"] is use_keypoints
         assert kwargs["remap_category_ids"] is remap_category_ids
 
+    @pytest.mark.parametrize(
+        "train_mapping",
+        [None, pytest.param({1: 0, 2: 1, 3: 2}, id="reuse-training-dataset-map")],
+    )
+    def test_native_validation_keeps_training_slots(self, tmp_path: Path, train_mapping: dict[int, int] | None) -> None:
+        """Validation keeps training indices when an earlier keypoint class is missing."""
+        directory = tmp_path / "annotations"
+        categories = [
+            {"id": category_id, "name": f"class-{category_id}", "keypoints": ["nose"]} for category_id in (1, 2, 3)
+        ]
+        _write_coco_json(directory / "person_keypoints_train2017.json", categories)
+        _write_coco_json(directory / "person_keypoints_val2017.json", categories[1:])
+        args = _make_coco_builder_args(tmp_path, use_grouppose_keypoints=True)
+        args.num_keypoints_per_class = [1, 1, 1]
+        args._native_coco_keypoint_cat2label = train_mapping
+
+        dataset = build_coco("val", args, resolution=64)
+
+        assert dataset.cat2label == {2: 1, 3: 2}
+        assert dataset.label2cat == {1: 2, 2: 3}
+
+    def test_native_validation_rejects_unseen_annotated_class(self, tmp_path: Path) -> None:
+        """A crowd annotation in an unseen validation category is refused before it can be dropped."""
+        directory = tmp_path / "annotations"
+        category = {"id": 1, "name": "person", "keypoints": ["nose"]}
+        _write_coco_json(directory / "person_keypoints_train2017.json", [category])
+        (directory / "person_keypoints_val2017.json").write_text(
+            json.dumps(
+                {
+                    "images": [{"id": 1, "file_name": "sample.jpg"}],
+                    "categories": [category, {"id": 2, "name": "unseen"}],
+                    "annotations": [{"id": 1, "image_id": 1, "category_id": 2, "iscrowd": 1}],
+                }
+            )
+        )
+        args = _make_coco_builder_args(tmp_path, use_grouppose_keypoints=True)
+        args.num_keypoints_per_class = [1]
+
+        with pytest.raises(ValueError, match=r"validation categories not present in training: 2"):
+            build_coco("val", args, resolution=64)
+
 
 class TestBuildKeypointCat2Label:
     """Unit tests for ``_build_keypoint_cat2label`` schema alignment."""

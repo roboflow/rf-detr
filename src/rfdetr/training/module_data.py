@@ -481,6 +481,8 @@ class RFDETRDataModule(LightningDataModule):
             if self._dataset_train is None:
                 self._dataset_train = build_dataset("train", ns, resolution)
             if self._dataset_val is None:
+                if self.train_config.dataset_file == "coco" and self.model_config.use_grouppose_keypoints:
+                    ns._native_coco_keypoint_cat2label = getattr(self._dataset_train, "cat2label", None)
                 self._dataset_val = build_dataset("val", ns, resolution)
             dataset_class_names, labels_remapped = self._dataset_label_space(within_head=True)
             _check_class_names_match_dataset(

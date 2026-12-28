@@ -829,6 +829,44 @@ class TestBuildMatchingData:
         assert result[0]["matches"].tolist() == [0]
         assert result[0]["total_gt"] == 1
 
+    @pytest.mark.gpu
+    @_requires_cuda
+    @pytest.mark.parametrize(
+        ("iou_type", "box_device"),
+        [
+            pytest.param("bbox", "cuda", id="bbox-cuda"),
+            pytest.param("segm", "cuda", id="segm-cuda-boxes"),
+            pytest.param("segm", "cpu", id="segm-cpu-boxes"),
+        ],
+    )
+    def test_cpu_crowd_flags_apply_to_cuda_overlaps(self, iou_type: str, box_device: str) -> None:
+        """CPU crowd flags ignore a detection inside the crowd when overlap uses GPU tensors."""
+        pred = self._make_pred([[10, 10, 20, 20]], [0.9], [0], _masks_from_boxes([[10, 10, 20, 20]], 66, 66))
+        target = self._make_target([[0, 0, 60, 60]], [0], masks=_masks_from_boxes([[0, 0, 60, 60]], 66, 66))
+        pred, target = (
+            {name: value.to(box_device if name == "boxes" else "cuda") for name, value in side.items()}
+            for side in (pred, target)
+        )
+        target["iscrowd"] = torch.tensor([1])
+
+        result = build_matching_data([pred], [target], iou_type=iou_type)
+
+        assert result[0]["ignore"].tolist() == [True]
+
+    def test_segmentation_crowd_ignores_placeholder_box_device(self) -> None:
+        """Segmentation matching uses CPU masks and crowd flags even with unused meta boxes."""
+        pred = self._make_pred([[10, 10, 20, 20]], [0.9], [0], _masks_from_boxes([[10, 10, 20, 20]], 66, 66))
+        target = self._make_target(
+            [[0, 0, 60, 60]], [0], masks=_masks_from_boxes([[0, 0, 60, 60]], 66, 66), iscrowd=[1]
+        )
+        pred["boxes"] = pred["boxes"].to("meta")
+        target["boxes"] = target["boxes"].to("meta")
+
+        result = build_matching_data([pred], [target], iou_type="segm")
+
+        assert result[0]["ignore"].tolist() == [True]
+        assert result[0]["total_gt"] == 0
+
     def test_crowd_overlap_of_half_precision_boxes_does_not_overflow(self) -> None:
         """The area of a 500x500 box does not fit float16; the detection must still be ignored."""
         pred = self._make_pred([[0, 0, 500, 500]], [0.9], [0])
