@@ -27,6 +27,7 @@ import types
 from pathlib import Path
 from typing import Any
 from unittest import mock
+from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
@@ -377,9 +378,11 @@ class TestLiteRTKeypointRefusal:
         """Report a litert-torch release from before the keypoint head could be lowered."""
         mocker.patch("rfdetr.export._litert.exporter.importlib.metadata.version", return_value="0.11.1")
 
-    def test_keypoint_graph_is_converted_from_litert_torch_0_12(self, mocker: MockerFixture, tmp_path: Path) -> None:
+    @mock.patch("rfdetr.export._litert.exporter.importlib.metadata.version", return_value="0.12.0")
+    def test_keypoint_graph_is_converted_from_litert_torch_0_12(
+        self, _mock_version: MagicMock, mocker: MockerFixture, tmp_path: Path
+    ) -> None:
         """A release that lowers the keypoint head gets the graph instead of a refusal."""
-        mocker.patch("rfdetr.export._litert.exporter.importlib.metadata.version", return_value="0.12.0")
         fake = _stub_litert_torch_module()
         mocker.patch.dict(sys.modules, {"litert_torch": fake})
         graph = dataclasses.replace(_export_graph(), output_names=("dets", "labels", "keypoints"))
@@ -412,10 +415,12 @@ class TestLiteRTKeypointRefusal:
 
         fake.convert.assert_called_once()
 
-    def test_keypoint_model_is_refused_through_the_public_export(self, mocker: MockerFixture, tmp_path: Path) -> None:
+    @mock.patch.object(LiteRTExporter, "check_dependencies")
+    def test_keypoint_model_is_refused_through_the_public_export(
+        self, _mock_check_dependencies: mock.MagicMock, mocker: MockerFixture, tmp_path: Path
+    ) -> None:
         """``RFDETR.export`` names the keypoint output from the model's config, which is what the refusal keys on."""
         mocker.patch("rfdetr.export.prepare.make_infer_image", return_value=torch.zeros(1, 3, 560, 560))
-        mocker.patch.object(LiteRTExporter, "check_dependencies")
         mocker.patch.dict(sys.modules, {"litert_torch": None})
 
         with pytest.raises(NotImplementedError, match="keypoint"):

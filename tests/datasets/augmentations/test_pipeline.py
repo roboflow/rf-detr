@@ -620,8 +620,19 @@ class TestAugmentationCompatibility:
         assert target["boxes"].shape == (1, 4)
 
     @_requires_kornia
-    def test_gpu_prefix_keeps_masks_and_keypoints_aligned(self):
-        """A pre-resize flip transforms boxes, masks, and relabeled keypoints together."""
+    @pytest.mark.parametrize(
+        "second_transform",
+        [
+            pytest.param({"Rotate": {"limit": (0, 0), "p": 1.0}}, id="kornia-prefix"),
+            pytest.param(
+                {"Affine": {"translate_px": 0, "interpolation": 1, "p": 1.0}},
+                id="albumentations-fallback",
+                marks=_requires_albumentations,
+            ),
+        ],
+    )
+    def test_gpu_prefix_keeps_masks_and_keypoints_aligned(self, second_transform):
+        """A pre-resize flip, alone or before an Affine fallback, keeps boxes, masks and relabeled keypoints aligned."""
         image, target = self._sample()
         mask = torch.zeros((1, 60, 80), dtype=torch.bool)
         mask[:, 10:40, 10:50] = True
@@ -630,7 +641,7 @@ class TestAugmentationCompatibility:
         pipeline = make_coco_transforms_square_div_64(
             "train",
             128,
-            aug_config={"HorizontalFlip": {"p": 1.0}, "Rotate": {"limit": (0, 0), "p": 1.0}},
+            aug_config={"HorizontalFlip": {"p": 1.0}, **second_transform},
             scale_jitter=False,
             skip_random_resize=True,
             gpu_postprocess=True,
@@ -737,31 +748,6 @@ class TestAugmentationCompatibility:
         result, _ = pipeline(image, target)
 
         torch.testing.assert_close(result[:, 64, 0], torch.full((3,), 128 / 255), atol=0.01, rtol=0)
-
-    @_requires_albumentations
-    @_requires_kornia
-    def test_gpu_fallback_keeps_flipped_annotations_aligned(self):
-        """A Kornia flip and affine fallback keep boxes, masks, and keypoints aligned."""
-        image, target = self._sample()
-        target["masks"] = torch.zeros((1, 60, 80), dtype=torch.bool)
-        target["masks"][:, 10:40, 10:50] = True
-        target["keypoints"] = torch.tensor([[[20.0, 20.0, 2.0], [40.0, 30.0, 2.0]]])
-        pipeline = make_coco_transforms_square_div_64(
-            "train",
-            128,
-            aug_config={"HorizontalFlip": {"p": 1.0}, "Affine": {"translate_px": 0, "interpolation": 1, "p": 1.0}},
-            scale_jitter=False,
-            skip_random_resize=True,
-            gpu_postprocess=True,
-            keypoint_flip_pairs=[0, 1],
-        )
-
-        _, result = pipeline(image, target)
-
-        torch.testing.assert_close(result["boxes"], torch.tensor([[48.0, 128 / 6, 112.0, 256 / 3]]), atol=2, rtol=0)
-        torch.testing.assert_close(result["keypoints"][0, :, 0], torch.tensor([64.0, 96.0]), atol=1, rtol=0)
-        assert result["masks"][0, 40, 64]
-        assert not result["masks"][0, 40, 16]
 
     @_requires_kornia
     def test_gpu_prefix_preserves_values_outside_unit_range(self):
@@ -1228,14 +1214,6 @@ class TestKeypointScalingAcrossResolutions:
 class TestNormalize:
     """Unit tests for Normalize.__call__."""
 
-    def test_call_is_bound_method(self) -> None:
-        """Normalize.__call__ must be a class method, not a module-level function."""
-        import inspect
-
-        normalize = Normalize()
-        assert callable(normalize), "Normalize instance must be callable"
-        assert inspect.ismethod(normalize.__call__), "__call__ must be a bound method"
-
     def test_integer_keypoints_are_promoted_before_normalization(self) -> None:
         """Integer pixel keypoints divide by the image size as floats instead of truncating to zero."""
         target = {"keypoints": torch.tensor([[[50, 25, 2]]], dtype=torch.int64)}
@@ -1271,10 +1249,7 @@ class TestNormalize:
         ],
     )
     def test_call_normalizes_boxes(
-        self,
-        boxes: torch.Tensor,
-        image_hw: tuple[int, int],
-        expected_cxcywh_norm: torch.Tensor,
+        self, boxes: torch.Tensor, image_hw: tuple[int, int], expected_cxcywh_norm: torch.Tensor
     ) -> None:
         """Normalize.__call__ converts boxes from xyxy pixel coords to normalized cxcywh."""
         height, width = image_hw

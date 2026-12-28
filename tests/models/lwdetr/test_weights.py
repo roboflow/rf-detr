@@ -523,13 +523,17 @@ class TestLoadPretrainWeightsKeypointClassRows(_PatchWeightsIO):
         self._assert_rows(model, [0, 1, 2])
         assert any("no class-head row mapping" in message and "[17, 4]" in message for message in captured)
 
-    def test_mapped_schema_does_not_warn_about_missing_mapping(
-        self, monkeypatch: pytest.MonkeyPatch, captured: list[str]
+    @pytest.mark.parametrize("warning", ["no class-head row mapping", "pair up in order"])
+    def test_mapped_schema_with_the_same_keypoint_class_count_does_not_warn(
+        self, monkeypatch: pytest.MonkeyPatch, captured: list[str], warning: str
     ) -> None:
-        """A schema with a row mapping, moved or not, never reports a missing one."""
+        """``[0, 17]`` loaded as ``[17]`` has a row mapping and keeps its one class with keypoints.
+
+        So neither a missing mapping nor a pairing by order is reported, whether or not the row moved.
+        """
         self._load(monkeypatch, [0, 17], 2, [17], 1)
 
-        assert not any("no class-head row mapping" in message for message in captured)
+        assert not any(warning in message for message in captured)
 
     def test_fewer_keypoint_classes_warn_about_pairing_in_order(
         self, monkeypatch: pytest.MonkeyPatch, captured: list[str]
@@ -542,14 +546,6 @@ class TestLoadPretrainWeightsKeypointClassRows(_PatchWeightsIO):
         self._load(monkeypatch, [17, 4], 3, [17], 1, class_names=["person", "hand"])
 
         assert any("pair up in order" in message and "[17, 4]" in message for message in captured), captured
-
-    def test_same_keypoint_class_count_does_not_warn_about_pairing(
-        self, monkeypatch: pytest.MonkeyPatch, captured: list[str]
-    ) -> None:
-        """``[0, 17]`` loaded as ``[17]`` keeps its one class with keypoints, so no pairing warning is logged."""
-        self._load(monkeypatch, [0, 17], 2, [17], 1)
-
-        assert not any("pair up in order" in message for message in captured)
 
     def test_class_names_follow_the_rows(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The returned class names are permuted with the rows, so name ``i`` still describes row ``i``."""
@@ -1362,19 +1358,26 @@ class TestLoadPretrainWeightsPadsQueryGrowth(_PatchWeightsIO):
             -10,
         ]
 
-    def test_rejects_ambiguous_query_growth(self, monkeypatch, captured) -> None:
-        """A divisible row count alone cannot establish the checkpoint group layout."""
-        _serve_checkpoint(monkeypatch, _query_checkpoint(4, 13, args={}))
+    @pytest.mark.parametrize(
+        "saved_queries, saved_groups, num_queries, group_detr",
+        [
+            pytest.param(4, 13, 6, 13, id="divisible_row_count"),
+            pytest.param(100, 13, 200, 6, id="total_rows_shrink"),
+        ],
+    )
+    def test_rejects_query_growth_of_unknown_layout(
+        self, monkeypatch, captured, saved_queries, saved_groups, num_queries, group_detr
+    ) -> None:
+        """Without the checkpoint's group layout, neither check proves queries per group did not grow.
+
+        A divisible row count alone cannot establish the layout, and a smaller target total proves nothing either.
+        """
+        _serve_checkpoint(monkeypatch, _query_checkpoint(saved_queries, saved_groups, args={}))
 
         with pytest.raises(ValueError, match="layout"):
-            load_pretrain_weights(self._model_with_query_init(6, 13), _query_config(6, 13))
-
-    def test_rejects_unknown_layout_when_total_rows_shrink(self, monkeypatch, captured) -> None:
-        """A smaller target total does not prove queries per group did not grow."""
-        _serve_checkpoint(monkeypatch, _query_checkpoint(100, 13, args={}))
-
-        with pytest.raises(ValueError, match="layout"):
-            load_pretrain_weights(self._model_with_query_init(200, 6), _query_config(200, 6))
+            load_pretrain_weights(
+                self._model_with_query_init(num_queries, group_detr), _query_config(num_queries, group_detr)
+            )
 
     def test_rejects_partial_encoder_heads_as_layout_proof(self, monkeypatch, captured) -> None:
         """Matching incomplete encoder heads cannot establish the original group count."""
@@ -1883,21 +1886,21 @@ class TestLoadPretrainWeightsNonSquareGrid(_PatchWeightsIO):
         nn_model.load_state_dict.assert_called_once()
         return nn_model.load_state_dict.call_args.args[0][_PE_KEY]
 
-    def test_square_checkpoint_loads_into_a_non_square_model(self, monkeypatch) -> None:
-        """A 24x24 checkpoint is resized to the 20x28 grid of a 320x448 model."""
+    @pytest.mark.parametrize(
+        "resolution, grid",
+        [
+            pytest.param((320, 448), (20, 28), id="320x448"),
+            # An 18x32 grid has 576 tokens, like the 24x24 checkpoint, which must still be resized.
+            pytest.param((288, 512), (18, 32), id="same_token_count"),
+        ],
+    )
+    def test_square_checkpoint_loads_into_a_non_square_model(self, monkeypatch, resolution, grid) -> None:
+        """A 24x24 checkpoint is resized to the patch grid of a non-square model."""
         original = _pe_state((24, 24))[_PE_KEY]
 
-        loaded = self._load(monkeypatch, (320, 448), (24, 24))
+        loaded = self._load(monkeypatch, resolution, (24, 24))
 
-        torch.testing.assert_close(loaded, _resized(original, (24, 24), (20, 28)))
-
-    def test_square_checkpoint_with_the_token_count_of_the_model_is_resized(self, monkeypatch) -> None:
-        """A 288x512 Nano has an 18x32 grid: 576 tokens, like the 24x24 checkpoint, which must still be resized."""
-        original = _pe_state((24, 24))[_PE_KEY]
-
-        loaded = self._load(monkeypatch, (288, 512), (24, 24))
-
-        torch.testing.assert_close(loaded, _resized(original, (24, 24), (18, 32)))
+        torch.testing.assert_close(loaded, _resized(original, (24, 24), grid))
 
     def test_warns_when_only_the_token_count_matches(self, monkeypatch) -> None:
         """Reading an unrecorded grid as square is reported when the model's grid has the same token count."""

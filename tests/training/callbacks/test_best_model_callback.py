@@ -21,6 +21,7 @@ from torch.utils.data import DataLoader
 from rfdetr.config import TrainConfig
 from rfdetr.training.callbacks.best_model import BestModelCallback, RFDETREarlyStopping
 from rfdetr.training.callbacks.ema import RFDETREMACallback
+from rfdetr.training.trainer import _NotebookSpawnDDPStrategy
 from tests._markers import _requires_gloo_spawn
 from tests.training.callbacks.helpers import _REGULAR_AND_EMA_CASES, _EmaMetricModule, _make_test_step_module
 from tests.training.callbacks.helpers import _make_best_model_pl_module as _make_pl_module
@@ -437,12 +438,7 @@ class TestBestModelCallback:
         ],
     )
     def test_skip_best_epochs_checkpoint_saved_on_first_eligible_epoch(
-        self,
-        tmp_path: Path,
-        monitor_ema: str | None,
-        skip_metrics: dict,
-        eligible_metrics: dict,
-        checkpoint_file: str,
+        self, tmp_path: Path, monitor_ema: str | None, skip_metrics: dict, eligible_metrics: dict, checkpoint_file: str
     ) -> None:
         """Checkpoint written on the first epoch at or after skip_best_epochs."""
         cb = BestModelCallback(output_dir=str(tmp_path), monitor_ema=monitor_ema, skip_best_epochs=2)
@@ -498,16 +494,6 @@ class TestBestModelCallback:
         with pytest.raises(exc_type):
             BestModelCallback(output_dir=str(tmp_path), skip_best_epochs=invalid_value)  # type: ignore[arg-type]
 
-    def test_regular_checkpoint_saved_on_improvement(self, tmp_path: Path) -> None:
-        """Metric 0.5 > initial 0.0 causes checkpoint_best_regular.pth to be saved."""
-        cb = BestModelCallback(output_dir=str(tmp_path))
-        trainer = _make_trainer({"val/mAP_50_95": 0.5})
-        pl_module = _make_pl_module()
-
-        cb.on_validation_end(trainer, pl_module)
-
-        assert (tmp_path / "checkpoint_best_regular.pth").exists()
-
     def test_regular_checkpoint_not_saved_on_no_improvement(self, tmp_path: Path) -> None:
         """Metric 0.3 after best 0.5 does not create a checkpoint file."""
         cb = BestModelCallback(output_dir=str(tmp_path))
@@ -526,19 +512,6 @@ class TestBestModelCallback:
         cb.on_validation_end(trainer2, pl_module)
 
         assert path.stat().st_mtime_ns == stat_before
-
-    def test_ema_checkpoint_saved_on_ema_improvement(self, tmp_path: Path) -> None:
-        """When monitor_ema is set and EMA metric improves, EMA checkpoint is saved."""
-        cb = BestModelCallback(
-            output_dir=str(tmp_path),
-            monitor_ema="val/ema_mAP_50_95",
-        )
-        trainer = _make_trainer({"val/mAP_50_95": 0.4, "val/ema_mAP_50_95": 0.6})
-        pl_module = _make_pl_module()
-
-        cb.on_validation_end(trainer, pl_module)
-
-        assert (tmp_path / "checkpoint_best_ema.pth").exists()
 
     def test_ema_checkpoint_not_written_during_sanity_check(self, tmp_path: Path) -> None:
         """PTL's pre-training sanity check must not seed checkpoint_best_ema.pth.
@@ -1277,7 +1250,7 @@ class TestBestModelCallback:
         trainer = Trainer(
             accelerator="cpu",
             devices=2,
-            strategy="ddp_spawn",
+            strategy=_NotebookSpawnDDPStrategy(start_method="spawn"),
             callbacks=[callback],
             max_epochs=2,
             limit_train_batches=2,

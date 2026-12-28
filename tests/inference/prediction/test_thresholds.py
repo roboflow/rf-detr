@@ -10,6 +10,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import PIL.Image
@@ -20,6 +21,7 @@ from pytest_mock import MockerFixture
 
 from rfdetr import ClassThresholds, RFDETRInference, RFDETRSegNano
 from rfdetr._prediction import core, pipelines
+from rfdetr.assets.coco_classes import COCO_CLASSES
 from tests.inference.helpers import _DummyModel, _DummyRFDETR, _record_model_inputs
 
 
@@ -415,15 +417,26 @@ class TestPerClassThresholdValidation:
 
         assert detections.class_id.tolist() == [0, 1, 2, 1]
 
-    def test_bool_entries_count_as_numbers_like_a_bool_single_threshold(self, three_class_model: _DummyRFDETR) -> None:
-        """``False`` is the threshold 0.0 and ``True`` is 1.0, per class as in the single form.
+    @pytest.mark.parametrize(
+        ("entries", "class_ids"),
+        [
+            # True drops class 1 (no score reaches 1.0) and False keeps every detection of classes 0 and 2.
+            pytest.param([False, True, False], [0, 2, 0, 2], id="bools"),
+            # [1, 0, 1] drops classes 0 and 2, since no score reaches 1, and keeps every detection of class 1.
+            pytest.param(torch.tensor([1, 0, 1]), [1, 1], id="integer-tensor"),
+        ],
+    )
+    def test_bool_and_integer_entries_count_as_numbers(
+        self, three_class_model: _DummyRFDETR, entries: Any, class_ids: list[int]
+    ) -> None:
+        """Bools and integer tensors are thresholds like any other number: ``False`` is 0.0 and ``True`` is 1.0.
 
-        The single threshold accepts a bool, so rejecting it only per class would make the two forms disagree. ``True``
-        drops class 1 (no score reaches 1.0) and ``False`` keeps every detection of classes 0 and 2.
+        The single threshold accepts a bool, so rejecting it only per class would make the two forms disagree. A tensor
+        of integers converts to integers, which are numbers like any other threshold.
         """
-        detections = three_class_model.predict(_PER_CLASS_IMAGE, threshold=ClassThresholds([False, True, False]))
+        detections = three_class_model.predict(_PER_CLASS_IMAGE, threshold=ClassThresholds(entries))
 
-        assert detections.class_id.tolist() == [0, 2, 0, 2]
+        assert detections.class_id.tolist() == class_ids
 
     def test_model_without_classes_raises_before_inference(self, scored_model: _ScoredModel) -> None:
         """Per-class thresholds for a model without classes are refused before the network runs.
@@ -438,15 +451,6 @@ class TestPerClassThresholdValidation:
             core.predict(lambda: context, _PER_CLASS_IMAGE, threshold=ClassThresholds([]))
 
         assert batches == []
-
-    def test_integer_tensor_is_read_as_thresholds(self, three_class_model: _DummyRFDETR) -> None:
-        """A tensor of integers converts to integers, which are numbers like any other threshold.
-
-        ``[1, 0, 1]`` drops classes 0 and 2, since no score reaches 1, and keeps every detection of class 1.
-        """
-        detections = three_class_model.predict(_PER_CLASS_IMAGE, threshold=ClassThresholds(torch.tensor([1, 0, 1])))
-
-        assert detections.class_id.tolist() == [1, 1]
 
 
 class TestPredictPerClassThreshold:
@@ -674,6 +678,16 @@ class TestPredictPerClassThreshold:
 
         assert detections.data["class_name"].tolist() == ["person", "car"]
 
+    def test_empty_name_threshold_drops_unused_coco_ids(self) -> None:
+        """A threshold of infinity for empty names keeps only named detections in a padded COCO layout."""
+        names = [COCO_CLASSES.get(category_id, "") for category_id in range(91)]
+        model = _make_scored_model([1, 12, 18], [0.75, 0.75, 0.75], class_names=names, num_classes=90)
+
+        detections = model.predict(_PER_CLASS_IMAGE, threshold=ClassThresholds({"": float("inf")}, default=0.5))
+
+        assert detections.class_id.tolist() == [1, 18]
+        assert detections.data["class_name"].tolist() == ["person", "dog"]
+
     def test_legacy_background_first_keypoint_slots_map_to_class_names(self) -> None:
         """Slot 1 is ``class_names[0]`` and slot 0 is the background, which has no threshold."""
         model = _DummyRFDETR()
@@ -735,12 +749,11 @@ class TestPredictPerClassThreshold:
         assert "1 entries" in str(exc_info.value)
         assert "3 classes" in str(exc_info.value)
 
+    @patch.object(pipelines, "iter_source_batches", autospec=True)
     def test_bad_threshold_with_stream_never_opens_the_source(
-        self, three_class_model: _DummyRFDETR, mocker: MockerFixture
+        self, source_batches: MagicMock, three_class_model: _DummyRFDETR
     ) -> None:
         """A NaN threshold with ``stream=True`` is refused before the source reader is created or a frame decoded."""
-        source_batches = mocker.patch.object(pipelines, "iter_source_batches", autospec=True)
-
         with pytest.raises(ValueError, match="NaN"):
             RFDETRInference(three_class_model).predict([_PER_CLASS_IMAGE], threshold=float("nan"), stream=True)
 

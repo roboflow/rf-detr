@@ -212,7 +212,7 @@ New exports normally include versioned inference metadata.
 
 If metadata validation or publication fails, the exporter warns and can still return the artifact. Pass the missing metadata through `metadata=` when loading it.
 
-For an older export, load its source checkpoint and call `model.write_export_metadata(path, format=...)` with the original export settings; without the source checkpoint, pass a JSON path or mapping through `metadata=`. The metadata must supply missing task, class, output, and preprocessing semantics. The loader rejects missing or conflicting values. User-defined `notes` are separate from inference metadata.
+For an older export, load its source checkpoint and call `model.write_export_metadata(path, format=...)` with the original export settings; without the source checkpoint, pass a JSON path or mapping through `metadata=`. `write_export_metadata()` raises `ValueError` for a keyword that `export()` does not take. The metadata must supply missing task, class, output, and preprocessing semantics. The loader rejects missing or conflicting values. User-defined `notes` are separate from inference metadata.
 
 ```python
 from rfdetr import RFDETRSmall

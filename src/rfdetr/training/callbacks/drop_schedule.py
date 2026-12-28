@@ -87,13 +87,7 @@ class DropPathCallback(Callback):
                 self._schedule,
             )
 
-    def on_train_batch_start(
-        self,
-        trainer: Trainer,
-        pl_module: LightningModule,
-        batch: Any,
-        batch_idx: int,
-    ) -> None:
+    def on_train_batch_start(self, trainer: Trainer, pl_module: LightningModule, batch: Any, batch_idx: int) -> None:
         """Apply the scheduled rates for the current global step.
 
         Args:

@@ -232,12 +232,7 @@ def _copy_rows_to_cpu_once(
     return packed[:, :4].contiguous(), packed[:, 4].contiguous(), packed[:, 5].to(labels.dtype)
 
 
-def _validate_shape_dims(
-    shape: object,
-    block_size: int,
-    patch_size: int,
-    num_windows: int,
-) -> tuple[int, int]:
+def _validate_shape_dims(shape: object, block_size: int, patch_size: int, num_windows: int) -> tuple[int, int]:
     """Validate a user-supplied ``(height, width)`` shape tuple and return normalised plain-int dims.
 
     Args:
@@ -1030,10 +1025,7 @@ def _refuse_unsupported_views(context: PredictionContext, views: Sequence[_View]
 
 
 def _plan_views(
-    context: PredictionContext,
-    tta: TTAConfig | None,
-    shape: tuple[int, int] | None,
-    patch_size: int | None,
+    context: PredictionContext, tta: TTAConfig | None, shape: tuple[int, int] | None, patch_size: int | None
 ) -> tuple[int, tuple[int, int] | None, list[_View]]:
     """Check every argument that needs no image and return the patch size, input shape and views.
 

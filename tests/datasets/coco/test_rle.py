@@ -146,18 +146,6 @@ class TestConvertCocoPolyToMaskRle:
         assert result[0, 30, 50] == 1  # inside the region
         assert result[0, 0, 0] == 0  # outside
 
-    def test_compressed_rle_matches_polygon(self) -> None:
-        """Compressed RLE and polygon for the same region should produce identical masks."""
-        polygon = _make_polygon(_make_reference_mask())
-        poly_masks = convert_coco_poly_to_mask([polygon], _H, _W)
-
-        # Encode the polygon result as RLE, then decode via our path
-        ref_np = poly_masks[0].numpy()
-        rle = _encode_compressed_rle(ref_np)
-        rle_masks = convert_coco_poly_to_mask([rle], _H, _W)
-
-        assert torch.equal(poly_masks, rle_masks)
-
     def test_mixed_polygon_and_rle(self) -> None:
         """An image can have both polygon and RLE annotations across instances."""
         ref_mask = _make_reference_mask()

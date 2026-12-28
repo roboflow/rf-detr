@@ -109,21 +109,17 @@ class TestNumBoxesForTargets:
 
         assert result.item() >= 1.0
 
-    def test_clamps_zero_box_count_to_one(self):
-        """Empty targets (no labels) must clamp to 1.0 to avoid zero denominator."""
+    @pytest.mark.parametrize(
+        "targets",
+        [
+            pytest.param([{"labels": torch.zeros(0, dtype=torch.int64)}], id="target_without_labels"),
+            pytest.param([], id="no_targets"),
+        ],
+    )
+    def test_clamps_zero_box_count_to_one(self, targets):
+        """Empty targets, or an empty target list (batch_size=0), clamp to 1.0 to avoid a zero denominator."""
         criterion = _bare_criterion()
         outputs = {"pred_logits": torch.zeros(1, 1, 1)}
-        targets = [{"labels": torch.zeros(0, dtype=torch.int64)}]
-
-        result = criterion.num_boxes_for_targets(outputs, targets)
-
-        assert result.item() == pytest.approx(1.0)
-
-    def test_clamps_empty_target_list(self):
-        """Empty target list (batch_size=0 edge case) must also clamp to 1.0."""
-        criterion = _bare_criterion()
-        outputs = {"pred_logits": torch.zeros(1, 1, 1)}
-        targets = []
 
         result = criterion.num_boxes_for_targets(outputs, targets)
 
@@ -299,12 +295,7 @@ class TestTargetMaskPointSampling:
         ],
     )
     def test_matches_grid_sample_bitwise_and_routes_by_cost_guard(
-        self,
-        mocker: MockerFixture,
-        height: int,
-        width: int,
-        groups: int,
-        expected_fallback_calls: int,
+        self, mocker: MockerFixture, height: int, width: int, groups: int, expected_fallback_calls: int
     ) -> None:
         """Direct and fallback paths match nearest ``grid_sample`` bit-for-bit."""
         num_targets = 8

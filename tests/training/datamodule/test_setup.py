@@ -10,6 +10,7 @@ Setup-time guards for training on the Kornia GPU augmentation path.
 """
 
 import builtins
+import json
 import logging
 import warnings
 from pathlib import Path
@@ -179,9 +180,9 @@ class TestInit:
         dm = _build_datamodule(train_config=tc, tmp_path=tmp_path)
         assert dm._pin_memory is False
 
-    def test_pin_memory_defaults_to_false_when_accelerator_is_cpu(self, mocker, tmp_path, base_train_config):
+    @patch("rfdetr.config.DEVICE", "cuda")
+    def test_pin_memory_defaults_to_false_when_accelerator_is_cpu(self, tmp_path, base_train_config):
         """Default pin_memory stays off when training is explicitly CPU-only."""
-        mocker.patch("rfdetr.config.DEVICE", "cuda")
         tc = base_train_config(pin_memory=None, accelerator="cpu")
         dm = _build_datamodule(train_config=tc, tmp_path=tmp_path)
         assert dm._pin_memory is False
@@ -305,39 +306,35 @@ class TestPrivateShowSamples:
         assert mock_mask_ann.return_value.annotate.call_count == expected_annotator_calls
         plt.close(figure)
 
-    def test_title_names_the_image_the_sample_was_read_from(self, fixture_training_setup, monkeypatch):
-        """A substituted sample is titled with the file it was read from, not with the unreadable file requested."""
+    @pytest.mark.parametrize(
+        "dataset_class, title",
+        [
+            # a substituted sample: not the unreadable file that was requested
+            pytest.param(_SubstitutedVisualDataset, "image7.jpg", id="substituted_sample"),
+            # no ``root`` and COCO API, as on a multi-source dataset
+            pytest.param(_VisualDataset, "train[0]", id="no_coco_api"),
+        ],
+    )
+    def test_title_names_where_the_sample_was_read_from(
+        self, fixture_training_setup, monkeypatch, dataset_class, title
+    ):
+        """A sample is titled with the file it was read from, or by split and index without a COCO API."""
         _, _, dm = fixture_training_setup
         import matplotlib
 
         matplotlib.use("Agg", force=True)
         from matplotlib import pyplot as plt
 
-        monkeypatch.setattr(dm, "_get_dataset_for_visualization", lambda split: _SubstitutedVisualDataset())
+        monkeypatch.setattr(dm, "_get_dataset_for_visualization", lambda split: dataset_class())
 
         figure = dm._show_samples(1, split="train", columns=1)
 
-        assert figure.axes[0].get_title() == "image7.jpg"
+        assert figure.axes[0].get_title() == title
         plt.close(figure)
 
-    def test_title_falls_back_to_split_and_index_without_a_coco_api(self, fixture_training_setup, monkeypatch):
-        """A dataset without ``root`` and a COCO API, such as a multi-source one, is titled by split and index."""
-        _, _, dm = fixture_training_setup
-        import matplotlib
-
-        matplotlib.use("Agg", force=True)
-        from matplotlib import pyplot as plt
-
-        monkeypatch.setattr(dm, "_get_dataset_for_visualization", lambda split: _VisualDataset())
-
-        figure = dm._show_samples(1, split="train", columns=1)
-
-        assert figure.axes[0].get_title() == "train[0]"
-        plt.close(figure)
-
-    def test_source_image_path_names_the_substitute_of_an_unreadable_coco_image(self, tmp_path, mocker):
+    @patch.object(io_utils.time, "sleep")
+    def test_source_image_path_names_the_substitute_of_an_unreadable_coco_image(self, _mock_sleep: MagicMock, tmp_path):
         """The path comes from the id ``CocoDetection`` returns, which names the substitute of an unreadable file."""
-        mocker.patch.object(io_utils.time, "sleep")
         annotation_file = _write_coco_dataset(tmp_path, "png")
         (tmp_path / "image1.png").write_bytes(b"not an image")
         dataset = CocoDetection(tmp_path, annotation_file, transforms=None, skip_unreadable=True)
@@ -345,9 +342,9 @@ class TestPrivateShowSamples:
 
         assert RFDETRDataModule._source_image_path(dataset, target) == tmp_path / "image2.png"
 
-    def test_source_image_path_names_the_substitute_of_an_unreadable_yolo_image(self, tmp_path, mocker):
+    @patch.object(io_utils.time, "sleep")
+    def test_source_image_path_names_the_substitute_of_an_unreadable_yolo_image(self, _mock_sleep: MagicMock, tmp_path):
         """``YoloDetection`` is no ``CocoDetection``, yet its ``root`` and COCO API resolve the substitute's path."""
-        mocker.patch.object(io_utils.time, "sleep")
         image_dir, label_dir, data_file = _write_yolo_dataset(tmp_path)
         (image_dir / "image1.png").write_bytes(b"not an image")
         dataset = YoloDetection(str(image_dir), str(label_dir), str(data_file), transforms=None, skip_unreadable=True)
@@ -514,9 +511,11 @@ class TestSetup:
         "dataset_file, dataset_label",
         [pytest.param("roboflow", "Roboflow", id="roboflow"), pytest.param("yolo", "YOLO", id="yolo")],
     )
-    def test_test_stage_warns_when_falling_back_to_val(self, mocker, tmp_path, dataset_file, dataset_label):
+    @patch("rfdetr.training.module_data.logger")
+    def test_test_stage_warns_when_falling_back_to_val(
+        self, mock_logger: MagicMock, mocker, tmp_path, dataset_file, dataset_label
+    ):
         """The test-to-val fallback is logged at WARNING rather than applied silently."""
-        mock_logger = mocker.patch("rfdetr.training.module_data.logger")
         dm = _build_datamodule(train_config=_base_train_config(tmp_path, dataset_file=dataset_file))
 
         def _build(image_set, args, resolution):
@@ -565,9 +564,9 @@ class TestSetup:
 
         assert dm._dataset_test is fake_val
 
-    def test_fit_does_not_rebuild_if_already_set(self, mocker, tmp_path):
+    @patch("rfdetr.training.module_data.build_dataset")
+    def test_fit_does_not_rebuild_if_already_set(self, mock_build: MagicMock, tmp_path):
         """Setup('fit') skips building if datasets are already populated."""
-        mock_build = mocker.patch("rfdetr.training.module_data.build_dataset")
         dm = _build_datamodule(tmp_path=tmp_path)
         existing_train = _fake_dataset(50)
         existing_val = _fake_dataset(10)
@@ -587,9 +586,9 @@ class TestSetup:
         assert dm._dataset_train is None
         assert dm._dataset_test is None
 
-    def test_predict_stage_does_not_rebuild_existing_val(self, mocker, tmp_path):
+    @patch("rfdetr.training.module_data.build_dataset")
+    def test_predict_stage_does_not_rebuild_existing_val(self, mock_build: MagicMock, tmp_path):
         """Setup('predict') skips building when _dataset_val is already set."""
-        mock_build = mocker.patch("rfdetr.training.module_data.build_dataset")
         dm = _build_datamodule(tmp_path=tmp_path)
         existing_val = _fake_dataset(20)
         dm._dataset_val = existing_val
@@ -778,14 +777,14 @@ class TestClassNames:
         """class_names reads from _dataset_train.coco.cats when available."""
         dm = _build_datamodule(tmp_path=tmp_path)
         dm._dataset_train = _fake_dataset(50, with_coco=True)
-        assert dm.class_names == ["cat", "dog"]
+        assert dm.class_names == ["", "cat", "dog"]
 
     def test_returns_names_from_val_dataset_when_train_missing(self, tmp_path):
         """class_names falls back to _dataset_val when _dataset_train has no COCO."""
         dm = _build_datamodule(tmp_path=tmp_path)
         dm._dataset_train = _fake_dataset(50, with_coco=False)
         dm._dataset_val = _fake_dataset(20, with_coco=True)
-        assert dm.class_names == ["cat", "dog"]
+        assert dm.class_names == ["", "cat", "dog"]
 
     def test_returns_none_when_no_coco_attribute(self, tmp_path):
         """class_names returns None when no dataset has a coco attribute."""
@@ -794,16 +793,61 @@ class TestClassNames:
         dm._dataset_val = _fake_dataset(20, with_coco=False)
         assert dm.class_names is None
 
-    def test_class_names_sorted_by_category_id(self, tmp_path):
-        """class_names are sorted by COCO category ID."""
+    def test_class_names_indexed_by_raw_category_id(self, tmp_path):
+        """Labels of a COCO dataset without remapping are its category IDs, so they must index the names."""
         dm = _build_datamodule(tmp_path=tmp_path)
         dataset = _fake_dataset(50)
         coco = MagicMock()
         # Deliberately out of order IDs
-        coco.cats = {3: {"name": "zebra"}, 1: {"name": "ant"}, 2: {"name": "bee"}}
+        coco.cats = {5: {"name": "zebra"}, 1: {"name": "ant"}, 2: {"name": "bee"}}
         dataset.coco = coco
         dm._dataset_train = dataset
-        assert dm.class_names == ["ant", "bee", "zebra"]
+        assert dm.class_names == ["", "ant", "bee", "", "", "zebra"]
+
+    def test_class_names_accept_category_ids_stored_as_text(self, tmp_path):
+        """A COCO file whose category IDs are strings names the classes like one with integers."""
+        dm = _build_datamodule(tmp_path=tmp_path)
+        dataset = _fake_dataset(50)
+        dataset.coco = MagicMock(cats={"1": {"name": "ant"}, "2": {"name": "bee"}})
+        dm._dataset_train = dataset
+        assert dm.class_names == ["", "ant", "bee"]
+
+    @pytest.mark.parametrize(
+        "unused_categories",
+        [
+            pytest.param([], id="valid-categories"),
+            pytest.param([{"id": -20, "name": "unused"}], id="negative-id-outside-table"),
+            pytest.param([{"id": -1, "name": "unused"}], id="negative-id-aliases-last-label"),
+        ],
+    )
+    def test_labels_of_coco_dataset_index_their_names(
+        self, tmp_path: Path, unused_categories: list[dict[str, int | str]]
+    ) -> None:
+        """Each raw COCO target label indexes its category name even with unused negative metadata."""
+        categories = {1: "cat", 2: "dog", 4: "horse"}
+        annotations = [
+            {"id": key, "image_id": 1, "category_id": key, "bbox": [8, 8, 16, 16], "area": 256, "iscrowd": 0}
+            for key in categories
+        ]
+        coco = {
+            "images": [{"id": 1, "file_name": "1.jpg", "width": 64, "height": 64}],
+            "annotations": annotations,
+            "categories": [{"id": key, "name": name} for key, name in categories.items()] + unused_categories,
+        }
+        (tmp_path / "annotations").mkdir()
+        for split in ("train2017", "val2017"):
+            (tmp_path / split).mkdir()
+            Image.new("RGB", (64, 64)).save(tmp_path / split / "1.jpg")
+            (tmp_path / "annotations" / f"instances_{split}.json").write_text(json.dumps(coco))
+        dm = RFDETRDataModule(
+            _base_model_config(), _base_train_config(tmp_path, dataset_dir=str(tmp_path), dataset_file="coco")
+        )
+
+        dm.setup("fit")
+
+        labels = dm._dataset_train[0][1]["labels"].tolist()
+        assert labels == [1, 2, 4]
+        assert [dm.class_names[label] for label in labels] == ["cat", "dog", "horse"]
 
     def test_class_names_follow_label_slots_when_categories_are_remapped(self, tmp_path):
         """class_names should preserve empty label slots so prediction class IDs map to the right names."""
@@ -973,9 +1017,9 @@ class TestClassNamesMatchDataset:
         """A raw-id dataset labels objects by category id, so a class_names indexed by those ids must be accepted.
 
         ``dataset_file="coco"`` builds ``CocoDetection`` without remapping, leaving labels equal to the 1-based COCO
-        category ids while the names read back are ordered by id. The ``class_names`` that is correct for such a run
-        therefore carries a placeholder for the unused id 0, which the length/shift comparison used to mistake for a
-        Roboflow export's extra root category and reject with the off-by-one list as its remedy (#1572).
+        category ids. The ``class_names`` that is correct for such a run therefore carries a placeholder for the unused
+        id 0, which the length/shift comparison used to mistake for a Roboflow export's extra root category and reject
+        with the off-by-one list as its remedy (#1572).
         """
         dm = RFDETRDataModule(_base_model_config(), _base_train_config(tmp_path, class_names=["", "cat", "dog"]))
         datasets = {"train": _fake_dataset(10, with_coco=True), "val": _fake_dataset(4, with_coco=True)}
@@ -984,7 +1028,7 @@ class TestClassNamesMatchDataset:
 
         dm.setup("fit")
 
-        assert dm.class_names == ["cat", "dog"]
+        assert dm.class_names == ["", "cat", "dog"]
 
     def test_dataset_names_with_empty_slot_warn_without_raising(
         self, mocker, tmp_path: Path, caplog: pytest.LogCaptureFixture, propagate_rf_detr_logs: None

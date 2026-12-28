@@ -94,6 +94,12 @@ if _MultiProcessingLauncher is not None:
         def is_interactive_compatible(self) -> bool:
             return True
 
+        def _wrapping_function(self, *args: Any, **kwargs: Any) -> None:
+            """Stop native process group threads before exit once Lightning and its callbacks finish."""
+            super()._wrapping_function(*args, **kwargs)
+            if torch.distributed.is_available() and torch.distributed.is_initialized():
+                torch.distributed.destroy_process_group()
+
     _InteractiveSpawnLauncher = _InteractiveSpawnLauncherImpl
 
 

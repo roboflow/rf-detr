@@ -289,10 +289,7 @@ class HungarianMatcher(nn.Module):
 
     @staticmethod
     def _target_side_precheck(
-        pred_boxes_dtype: torch.dtype,
-        pred_boxes_device: torch.device,
-        num_classes: int,
-        targets: list[dict[str, Any]],
+        pred_boxes_dtype: torch.dtype, pred_boxes_device: torch.device, num_classes: int, targets: list[dict[str, Any]]
     ) -> Tensor:
         """Return whether the *target*-side half of the compact-path safety gate passes.
 
@@ -514,9 +511,7 @@ class HungarianMatcher(nn.Module):
 
     @staticmethod
     def _detection_inputs_are_safe(
-        outputs: dict[str, Any],
-        targets: list[dict[str, Any]],
-        target_side_safety: _TargetSideSafety | None = None,
+        outputs: dict[str, Any], targets: list[dict[str, Any]], target_side_safety: _TargetSideSafety | None = None
     ) -> bool:
         """Return whether the compact path can preserve the full path's finite-cost behavior.
 
@@ -572,11 +567,7 @@ class HungarianMatcher(nn.Module):
         return bool(torch.stack([target_side_safe, pred_side_safe]).all())
 
     def _compute_compact_detection_cost_matrix(
-        self,
-        outputs: dict[str, Any],
-        targets: list[dict[str, Any]],
-        *,
-        clamp_target_labels: bool = False,
+        self, outputs: dict[str, Any], targets: list[dict[str, Any]], *, clamp_target_labels: bool = False
     ) -> Tensor:
         """Compute same-image detection costs with targets padded only to the batch maximum.
 
@@ -802,9 +793,7 @@ class HungarianMatcher(nn.Module):
 
     @staticmethod
     def _assign_compact_cost_matrix(
-        cost_matrix: Tensor,
-        sizes: list[int],
-        group_detr: int,
+        cost_matrix: Tensor, sizes: list[int], group_detr: int
     ) -> list[tuple[Tensor, Tensor]]:
         """Solve a compact ``[queries, total_targets]`` matrix by group and image.
 

@@ -42,7 +42,7 @@ Coming from YOLO? The license terms differ:
 
 ## Do I need to set `num_classes` when fine-tuning or loading a checkpoint?
 
-No. `RFDETR.from_checkpoint(...)` infers `num_classes` from the checkpoint's classification head shape, and training infers it from your dataset's annotations. Pass an explicit `num_classes=N` only when you need to pin it.
+No. `RFDETR.from_checkpoint(...)` infers `num_classes` from the checkpoint's classification head shape, and training infers it from your dataset's annotations. With `dataset_file="coco"` or `"o365"` the count is the [highest category ID, not the number of categories](learn/train/dataset-formats.md#class-count-with-dataset_filecoco-or-o365). Pass an explicit `num_classes=N` only when you need to pin it.
 
 ## Can I keep the COCO classes while training on my own classes?
 

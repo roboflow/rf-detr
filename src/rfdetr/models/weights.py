@@ -77,11 +77,7 @@ def _is_query_param(name: str) -> bool:
 
 
 def _slice_query_param_per_group(
-    tensor: Tensor,
-    ckpt_num_queries: int,
-    ckpt_group_detr: int,
-    target_num_queries: int,
-    target_group_detr: int,
+    tensor: Tensor, ckpt_num_queries: int, ckpt_group_detr: int, target_num_queries: int, target_group_detr: int
 ) -> Tensor:
     """Slice a ``refpoint_embed`` / ``query_feat`` weight preserving per-group structure.
 
@@ -155,11 +151,7 @@ def _slice_query_param_per_group(
 
 
 def _pad_query_param_per_group(
-    tensor: torch.Tensor,
-    ckpt_num_queries: int,
-    target_num_queries: int,
-    target_group_detr: int,
-    fresh: torch.Tensor,
+    tensor: torch.Tensor, ckpt_num_queries: int, target_num_queries: int, target_group_detr: int, fresh: torch.Tensor
 ) -> torch.Tensor:
     """Grow a ``refpoint_embed`` / ``query_feat`` weight to more queries per group, keeping every pretrained row.
 
@@ -639,12 +631,7 @@ def _reorder_class_names(
     return [names_by_row[row] for row in taken]
 
 
-def load_pretrain_weights(
-    nn_model: LWDETR,
-    model_config: ModelConfig,
-    *,
-    trust: bool = False,
-) -> list[str]:
+def load_pretrain_weights(nn_model: LWDETR, model_config: ModelConfig, *, trust: bool = False) -> list[str]:
     """Load pretrained checkpoint weights into *nn_model* in-place.
 
     Canonical implementation shared by the L1 facade (``_build_model_context`` in ``rfdetr.detr``) and the L2

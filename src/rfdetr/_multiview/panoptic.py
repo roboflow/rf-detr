@@ -127,11 +127,7 @@ def load_frames(pose_dir: str | Path, interval: int = INTERVAL, *, include_empty
 
 
 def gt_boxes(
-    joints: NDArray[np.float64],
-    valid: NDArray[np.bool_],
-    camera: Camera,
-    min_joints: int = 4,
-    margin: float = 0.1,
+    joints: NDArray[np.float64], valid: NDArray[np.bool_], camera: Camera, min_joints: int = 4, margin: float = 0.1
 ) -> tuple[NDArray[np.float64], NDArray[np.bool_]]:
     """Return person boxes from the projected valid joints and whether each person is in view.
 
@@ -298,10 +294,7 @@ def predict_people(
 
 
 def _associate_people(
-    frame: dict[str, NDArray[Any]],
-    camera: Camera,
-    detected: dict[str, NDArray[Any]],
-    min_iou: float,
+    frame: dict[str, NDArray[Any]], camera: Camera, detected: dict[str, NDArray[Any]], min_iou: float
 ) -> Iterator[tuple[int, NDArray[Any], NDArray[Any], NDArray[np.float64], float, NDArray[np.bool_]]]:
     """Yield each matched body index, pixels, confidence, rescaled covariance, box area and valid-joint mask."""
     rows = np.flatnonzero(detected["frame"] == frame["frame"])

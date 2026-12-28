@@ -171,6 +171,37 @@ def is_engine_description(path: str | os.PathLike[str]) -> bool:
     )
 
 
+def could_be_engine_description(path: Path) -> bool:
+    """Whether *path* is, or may be, an engine description that a timing cache must not overwrite.
+
+    A file over :data:`_MAX_DESCRIPTION_BYTES` is never loaded, so :func:`is_engine_description` cannot tell. Only its
+    first bytes are read: a file that could start a JSON object is kept, and binary timing data is not. This does not
+    claim the file as one of rfdetr's own.
+
+    Args:
+        path: The file to look at.
+
+    Returns:
+        ``True`` to keep the file, ``False`` when a timing cache may be saved there.
+    """
+    try:
+        status = path.stat()
+        if not stat.S_ISREG(status.st_mode):
+            return False
+        if status.st_size > _MAX_DESCRIPTION_BYTES:
+            # A description is a JSON object. Reserve the path even if the prefix is all JSON whitespace,
+            # but let a binary timing cache keep using the same filename.
+            with path.open("rb") as stream:
+                prefix = stream.read(4096).lstrip(b" \t\r\n")
+            return not prefix or (prefix.startswith(b"{") and b"\0" not in prefix)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        # If the file cannot be inspected, do not risk saving timings over it.
+        return True
+    return is_engine_description(path)
+
+
 def is_rfdetr_description(path: str | os.PathLike[str]) -> bool:
     """Whether *path* is a description this exporter wrote, and so one a new description may replace.
 

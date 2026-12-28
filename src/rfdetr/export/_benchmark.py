@@ -198,12 +198,7 @@ def _cuda_device(device: str | torch.device) -> torch.device | None:
 
 
 def measure_latency(
-    fn: Callable[[], object],
-    *,
-    label: str,
-    device: str | torch.device = "cpu",
-    warmup: int = 20,
-    runs: int = 100,
+    fn: Callable[[], object], *, label: str, device: str | torch.device = "cpu", warmup: int = 20, runs: int = 100
 ) -> BenchmarkResult:
     """Measure the latency of a zero-argument callable.
 
@@ -474,11 +469,7 @@ def _tile_batch(single_nchw: np.ndarray[Any, Any], batch: int) -> np.ndarray[Any
 
 
 def _decode_batch(
-    boxes: np.ndarray[Any, Any],
-    logits: np.ndarray[Any, Any],
-    image_size: tuple[int, int],
-    batch: int,
-    threshold: float,
+    boxes: np.ndarray[Any, Any], logits: np.ndarray[Any, Any], image_size: tuple[int, int], batch: int, threshold: float
 ) -> None:
     """Run :func:`~rfdetr.export._runtime.decode.decode_detections` over every image in a batched raw-output pair.
 

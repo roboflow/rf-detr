@@ -12,8 +12,7 @@ from numpy.typing import NDArray
 
 
 def _exclude_background_class(
-    scores_all: NDArray[np.floating],
-    background_class_id: int | None,
+    scores_all: NDArray[np.floating], background_class_id: int | None
 ) -> tuple[NDArray[np.floating], NDArray[np.int64]]:
     """Exclude one background slot while retaining the original exported class IDs.
 

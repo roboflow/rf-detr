@@ -130,6 +130,14 @@ Crowd regions (`iscrowd: 1`) are not training targets. In validation and test me
 
 This applies to loose-file COCO datasets loaded through the `RFDETRDataModule`; WebDataset shards do not score crowd regions (see [WebDataset Shards](#webdataset-shards-sequential-io) below), and neither does a hand-built `Trainer.validate(model, dataloaders=...)` call with no datamodule attached — both fall back to scoring crowd detections as false positives.
 
+#### Class count with `dataset_file="coco"` or `"o365"`
+
+For detection and segmentation on the native COCO and Objects365 layouts, category IDs are the labels. When you do not set `num_classes`, training takes it from the highest category `id` in the train and validation annotations, not from the number of categories. `class_names` is indexed by category ID, with `""` for unused IDs.
+
+- A dataset with IDs 1, 2 and 3 gets 3 classes.
+- A dataset with IDs 1, 5 and 900 gets 900.
+- Pass `num_classes` to keep another head size, for example `num_classes=90` for the head of a pretrained COCO checkpoint.
+
 ### Segmentation Annotations
 
 For training segmentation models, your COCO annotations must include a `segmentation` key with polygon coordinates:
@@ -516,7 +524,7 @@ Install the reader and the training dependencies with `pip install "rfdetr[train
 
 `num_classes` auto-detects from `train-index.json` when not set on the model, the same as the other formats:
 
-- `raw`: that is the **highest `id` in `categories`, plus one** (COCO's own ids run 1-90 with gaps for its 80 categories, so `len(categories)` undercounts it — the same `max_obj_id + 1` convention `dataset_file="coco"` uses).
+- `raw`: that is the **highest `id` in `categories`, plus one** (COCO's own ids run 1-90 with gaps for its 80 categories, so `len(categories)` undercounts it). `dataset_file="coco"` on loose files uses the highest `id` itself, so it sets one class fewer.
 - `remap`: it is simply the number of categories left after grouping nodes are dropped.
 
 Class *names* are read from the same index, indexed by the same labels the loader emits, so checkpoints and `predict()` label output are unaffected. Pass `num_classes` explicitly to override auto-detection, e.g. to keep a pretrained head's width.
@@ -590,7 +598,7 @@ Whether those filters train depends on the encoder settings:
 - `freeze_encoder=True` or `backbone_lora=True`: RF-DETR freezes the patch embedding and warns that its filters will not be trained. The fourth-channel filters keep their RGB-derived or saved values.
 - Without either option, layer-wise decay gives the patch embedding the lowest learning rate, about 2% of `lr_encoder` with the default `lr_vit_layer_decay=0.8` and `lr_component_decay=0.7`.
 
-Color augmentations that need RGB input, such as `HueSaturationValue`, `ColorJitter` and `ToGray`, do not accept four-channel images. Geometric augmentations work. Pixel augmentations that accept any channel count, such as `RandomBrightnessContrast`, change the fourth channel as well. An Albumentations transform that changes the channel count now raises an error instead of silently continuing. `predict()` reads image files and PIL images for the same three channel counts, and a four-channel model refuses an image without a fourth channel there too. Video, camera and screen sources supply RGB frames only, so pass four-channel frames as arrays or tensors.
+RGB-only augmentations such as `HueSaturationValue` and `ToGray` require three channels. Albumentations rejects four-channel `ColorJitter`. Kornia supports four-channel `ColorJitter` when saturation and hue are omitted or set to `0`. Its default contrast uses the mean of each image. Geometric augmentations work. Pixel augmentations that accept any channel count, such as `RandomBrightnessContrast`, change the fourth channel as well. An Albumentations transform that changes the channel count now raises an error instead of silently continuing. `predict()` reads image files and PIL images for the same three channel counts, and a four-channel model refuses an image without a fourth channel there too. Video, camera and screen sources supply RGB frames only, so pass four-channel frames as arrays or tensors.
 
 ---
 

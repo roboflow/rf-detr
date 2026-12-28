@@ -159,9 +159,7 @@ def _sample_tied_points(masks: Tensor, mask_indices: Tensor, coords: Tensor) -> 
 
 
 def _sample_target_masks_at_points(
-    targets: list[dict[str, Tensor]],
-    indices: list[tuple[Tensor, Tensor]],
-    point_coords: Tensor,
+    targets: list[dict[str, Tensor]], indices: list[tuple[Tensor, Tensor]], point_coords: Tensor
 ) -> Tensor:
     """Sample matched ground-truth masks at normalized point coordinates.
 
@@ -370,11 +368,7 @@ class _MatchedTargets(NamedTuple):
 
 
 def sigmoid_focal_loss(
-    inputs: Tensor,
-    targets: Tensor,
-    num_boxes: Tensor,
-    alpha: float = 0.25,
-    gamma: float = 2,
+    inputs: Tensor, targets: Tensor, num_boxes: Tensor, alpha: float = 0.25, gamma: float = 2
 ) -> Tensor:
     """
     Loss used in RetinaNet for dense detection: https://arxiv.org/abs/1708.02002.
@@ -407,11 +401,7 @@ def sigmoid_focal_loss(
 
 
 def sigmoid_varifocal_loss(
-    inputs: Tensor,
-    targets: Tensor,
-    num_boxes: Tensor,
-    alpha: float = 0.25,
-    gamma: float = 2,
+    inputs: Tensor, targets: Tensor, num_boxes: Tensor, alpha: float = 0.25, gamma: float = 2
 ) -> Tensor:
     prob = inputs.sigmoid()
     focal_weight = (
@@ -424,11 +414,7 @@ def sigmoid_varifocal_loss(
 
 
 def position_supervised_loss(
-    inputs: Tensor,
-    targets: Tensor,
-    num_boxes: Tensor,
-    alpha: float = 0.25,
-    gamma: float = 2,
+    inputs: Tensor, targets: Tensor, num_boxes: Tensor, alpha: float = 0.25, gamma: float = 2
 ) -> Tensor:
     prob = inputs.sigmoid()
     ce_loss = F.binary_cross_entropy_with_logits(inputs, targets, reduction="none")
@@ -441,11 +427,7 @@ def position_supervised_loss(
     return loss.mean(1).sum() / num_boxes
 
 
-def dice_loss(
-    inputs: Tensor,
-    targets: Tensor,
-    num_masks: Union[Tensor, float, int],
-) -> Tensor:
+def dice_loss(inputs: Tensor, targets: Tensor, num_masks: Union[Tensor, float, int]) -> Tensor:
     """Compute the DICE loss, similar to generalized IOU for masks.
 
     Args:
@@ -485,11 +467,7 @@ def dice_loss(
 dice_loss_jit = script_or_eager(dice_loss)
 
 
-def sigmoid_ce_loss(
-    inputs: Tensor,
-    targets: Tensor,
-    num_masks: Union[Tensor, float, int],
-) -> Tensor:
+def sigmoid_ce_loss(inputs: Tensor, targets: Tensor, num_masks: Union[Tensor, float, int]) -> Tensor:
     """Compute sigmoid cross-entropy loss for mask predictions.
     Args:
         inputs: A float tensor of arbitrary shape.
@@ -598,11 +576,7 @@ class SetCriterion(nn.Module):
                 return value.device
         raise ValueError("SetCriterion requires at least one tensor output to infer the loss device.")
 
-    def num_boxes_for_targets(
-        self,
-        outputs: dict[str, Any],
-        targets: list[dict[str, Tensor]],
-    ) -> Tensor:
+    def num_boxes_for_targets(self, outputs: dict[str, Any], targets: list[dict[str, Tensor]]) -> Tensor:
         """Compute the distributed target-box denominator for a target batch.
 
         The denominator is the total number of ground-truth boxes in the batch, multiplied by the active number of
@@ -1115,9 +1089,7 @@ class SetCriterion(nn.Module):
         return batch_idx, tgt_idx
 
     def _can_batch_detection_losses(
-        self,
-        matched_outputs: list[dict[str, Any]],
-        matched_targets: list[_MatchedTargets],
+        self, matched_outputs: list[dict[str, Any]], matched_targets: list[_MatchedTargets]
     ) -> bool:
         """Return whether the stock IA-BCE detection losses can share one layer-batched execution.
 
@@ -1278,10 +1250,7 @@ class SetCriterion(nn.Module):
         return loss_map[loss](outputs, targets, indices, num_boxes, **kwargs)
 
     def forward(
-        self,
-        outputs: dict[str, Any],
-        targets: list[dict[str, Tensor]],
-        num_boxes: Tensor | float | None = None,
+        self, outputs: dict[str, Any], targets: list[dict[str, Tensor]], num_boxes: Tensor | float | None = None
     ) -> dict[str, Tensor]:
         """Compute every configured loss for one (outputs, targets) pair.
 

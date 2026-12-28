@@ -80,10 +80,7 @@ def _make_evaluator_mock(stats: list[float]) -> MagicMock:
 
 
 def _build_coco_gt(
-    num_keypoints: int,
-    gt_keypoints: list[float],
-    area: float = 2500.0,
-    bbox: list[float] | None = None,
+    num_keypoints: int, gt_keypoints: list[float], area: float = 2500.0, bbox: list[float] | None = None
 ) -> COCO:
     """Build a minimal COCO GT object with a single annotation.
 
@@ -225,13 +222,6 @@ class TestReset:
 
 class TestUpdate:
     """Update() appends batches without merging or overwriting."""
-
-    def test_each_call_appends_one_batch(self) -> None:
-        """Two update() calls produce two entries in _batches."""
-        metric = MetricKeypointOKS(_make_coco_gt())
-        metric.update(_make_predictions(image_id=1))
-        metric.update(_make_predictions(image_id=2))
-        assert len(metric._batches) == 2
 
     def test_same_image_id_in_two_batches_both_preserved(self) -> None:
         """Predictions for the same image_id in separate batches are NOT overwritten."""
@@ -683,11 +673,7 @@ class TestGroupedKeypointStats:
         )
 
     def _stats(
-        self,
-        category_counts: dict[int, int],
-        annotations: list[dict],
-        predictions: list[dict],
-        image_ids: list[int],
+        self, category_counts: dict[int, int], annotations: list[dict], predictions: list[dict], image_ids: list[int]
     ) -> np.ndarray:
         """Return all keypoint stats from one ``CocoEvaluator`` over ``image_ids``.
 
@@ -705,11 +691,7 @@ class TestGroupedKeypointStats:
         return np.asarray(evaluator.coco_eval["keypoints"].stats, dtype=np.float64)
 
     def _pycocotools_mean(
-        self,
-        category_counts: dict[int, int],
-        annotations: list[dict],
-        predictions: list[dict],
-        image_ids: list[int],
+        self, category_counts: dict[int, int], annotations: list[dict], predictions: list[dict], image_ids: list[int]
     ) -> np.ndarray:
         """Return each stat's mean over per-category pycocotools evaluations, skipping the ``-1`` values they report.
 

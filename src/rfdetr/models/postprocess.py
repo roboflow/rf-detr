@@ -207,11 +207,7 @@ class PostProcess(nn.Module):
         return scores, labels, topk_boxes
 
     def _postprocess_boxes_above_threshold(
-        self,
-        out_logits: torch.Tensor,
-        out_bbox: torch.Tensor,
-        target_sizes: torch.Tensor,
-        score_threshold: float,
+        self, out_logits: torch.Tensor, out_bbox: torch.Tensor, target_sizes: torch.Tensor, score_threshold: float
     ) -> list[dict[str, torch.Tensor]]:
         """Build box-only results holding the top-k rows that score above ``score_threshold``.
 
@@ -251,9 +247,7 @@ class PostProcess(nn.Module):
 
     @staticmethod
     def _gather_and_scale_boxes(
-        out_bbox: torch.Tensor,
-        topk_boxes: torch.Tensor,
-        target_sizes: torch.Tensor,
+        out_bbox: torch.Tensor, topk_boxes: torch.Tensor, target_sizes: torch.Tensor
     ) -> torch.Tensor:
         """Gather selected boxes and scale normalized coordinates to pixels.
 
@@ -501,10 +495,7 @@ class PostProcess(nn.Module):
         return out_keypoints_i.index_select(0, query_indices)
 
     @staticmethod
-    def _empty_keypoint_outputs(
-        keypoints_i: torch.Tensor,
-        max_num_keypoints: int,
-    ) -> tuple[torch.Tensor, torch.Tensor]:
+    def _empty_keypoint_outputs(keypoints_i: torch.Tensor, max_num_keypoints: int) -> tuple[torch.Tensor, torch.Tensor]:
         """Create zero/NaN-filled keypoint output tensors for one image.
 
         Args:
@@ -695,10 +686,7 @@ class PostProcess(nn.Module):
 
     @staticmethod
     def _postprocess_boxes(
-        scores: torch.Tensor,
-        labels: torch.Tensor,
-        boxes: torch.Tensor,
-        query_indices: torch.Tensor,
+        scores: torch.Tensor, labels: torch.Tensor, boxes: torch.Tensor, query_indices: torch.Tensor
     ) -> list[dict[str, torch.Tensor]]:
         """Build detection-only result dictionaries.
 

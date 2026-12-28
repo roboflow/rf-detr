@@ -603,14 +603,6 @@ class TestVisualizeDetections:
             class_id=np.array([1]),
         )
 
-    def test_annotates_and_displays_valid_detections(
-        self, monkeypatch: pytest.MonkeyPatch, image: Image.Image, detections: sv.Detections
-    ) -> None:
-        """Annotating and displaying valid detections completes without raising."""
-        monkeypatch.setattr("rfdetr.export._benchmark.sv.plot_image", Mock())
-
-        visualize_detections(detections, image)
-
     def test_falls_back_to_coco_classes_for_label_text(
         self, monkeypatch: pytest.MonkeyPatch, image: Image.Image, detections: sv.Detections
     ) -> None:

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import sys
 from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 import pytest
 import torch
@@ -285,20 +286,27 @@ class TestPaddedTargetCount:
             pytest.param([5, 2], 6, 6, id="capped-at-group-width"),
         ],
     )
+    @patch.object(_assignment, "_solver_compiles_kernels", autospec=True, return_value=True)
     def test_rounds_the_solved_width_where_kernels_compile(
-        self, mocker: MockerFixture, sizes: list[int], group_width: int, expected_width: int
+        self,
+        _mock_solver_compiles_kernels: MagicMock,
+        mocker: MockerFixture,
+        sizes: list[int],
+        group_width: int,
+        expected_width: int,
     ) -> None:
         """Different per-step maxima inside one multiple of eight reach the solver with the same width."""
-        mocker.patch.object(_assignment, "_solver_compiles_kernels", autospec=True, return_value=True)
         spy = mocker.spy(_assignment, "_solve_to_indices")
 
         _assignment._assign_padded([torch.rand(group_width, sum(sizes))], sizes, group_width, group_detr=1)
 
         assert spy.call_args.args[0].shape[-1] == expected_width
 
-    def test_keeps_the_real_width_where_nothing_compiles(self, mocker: MockerFixture) -> None:
+    @patch.object(_assignment, "_solver_compiles_kernels", autospec=True, return_value=False)
+    def test_keeps_the_real_width_where_nothing_compiles(
+        self, _mock_solver_compiles_kernels: MagicMock, mocker: MockerFixture
+    ) -> None:
         """On the SciPy route extra columns only add work, so the width stays at the largest target count."""
-        mocker.patch.object(_assignment, "_solver_compiles_kernels", autospec=True, return_value=False)
         spy = mocker.spy(_assignment, "_solve_to_indices")
 
         _assignment._assign_padded([torch.rand(300, 4)], [3, 1], group_width=300, group_detr=1)
@@ -313,13 +321,15 @@ class TestPaddedTargetCount:
             pytest.param([30, 9], id="capped-at-group-width"),
         ],
     )
-    def test_rounded_width_keeps_scipy_assignments(self, mocker: MockerFixture, sizes: list[int]) -> None:
+    @patch.object(_assignment, "_solver_compiles_kernels", autospec=True, return_value=True)
+    def test_rounded_width_keeps_scipy_assignments(
+        self, _mock_solver_compiles_kernels: MagicMock, sizes: list[int]
+    ) -> None:
         """Extra zero-cost columns leave every layer's assignment equal to SciPy's, with negative costs too.
 
         Random costs have a single optimal assignment, so the pairs themselves must match. Tied costs have several,
         and padding may pick another one: ``test_rounded_width_keeps_optimal_cost_on_tied_costs`` covers that case.
         """
-        mocker.patch.object(_assignment, "_solver_compiles_kernels", autospec=True, return_value=True)
         torch.manual_seed(17)
         cost_matrices = [torch.randn(60, sum(sizes)), torch.randn(60, sum(sizes))]
 
@@ -328,7 +338,8 @@ class TestPaddedTargetCount:
         _assert_same_indices(first_layer, HungarianMatcher._assign_compact_cost_matrix(cost_matrices[0], sizes, 2))
         _assert_same_indices(second_layer, HungarianMatcher._assign_compact_cost_matrix(cost_matrices[1], sizes, 2))
 
-    def test_rounded_width_keeps_optimal_cost_on_tied_costs(self, mocker: MockerFixture) -> None:
+    @patch.object(_assignment, "_solver_compiles_kernels", autospec=True, return_value=True)
+    def test_rounded_width_keeps_optimal_cost_on_tied_costs(self, _mock_solver_compiles_kernels: MagicMock) -> None:
         """With several optimal assignments, the padded solve returns one of them: a full matching at SciPy's cost.
 
         Which optimum wins a tie is not specified. Padding this 6 x 5 problem to 6 columns makes SciPy pick different
@@ -336,7 +347,6 @@ class TestPaddedTargetCount:
         pairs. The CUDA kernels compare the same way: the padded solve can differ from the unpadded captured solve on
         ties.
         """
-        mocker.patch.object(_assignment, "_solver_compiles_kernels", autospec=True, return_value=True)
         cost_matrix = torch.tensor(
             [
                 [1.0, 2.0, 0.0, 1.0, 2.0],
@@ -408,17 +418,16 @@ class TestAssignManyBucketedRouting:
             pytest.param((4, 10), [3, 7], False, id="targets-exceed-group-width"),
         ],
     )
-    def test_routes_to_padded_only_when_group_width_covers_targets(self, mocker, shape, sizes, uses_padded) -> None:
+    @patch.object(_assignment, "_assign_bucketed_by_size", wraps=_assignment._assign_bucketed_by_size)
+    @patch.object(_assignment, "_assign_padded", wraps=_assignment._assign_padded)
+    def test_routes_to_padded_only_when_group_width_covers_targets(
+        self, padded_spy: MagicMock, bucketed_spy: MagicMock, shape, sizes, uses_padded
+    ) -> None:
         """A single shared group width covering ``max(sizes)`` takes the padding path; otherwise per-shape bucketing.
 
         Padding cannot serve ``max(sizes) > group_width``: ``min(group_width, targets)`` would stop equaling the real
         target count, so padded columns could no longer be told apart from real ones.
         """
-        padded_spy = mocker.patch.object(_assignment, "_assign_padded", wraps=_assignment._assign_padded)
-        bucketed_spy = mocker.patch.object(
-            _assignment, "_assign_bucketed_by_size", wraps=_assignment._assign_bucketed_by_size
-        )
-
         _assignment.assign_many_bucketed([torch.rand(*shape)], sizes, group_detr=1)
 
         assert padded_spy.call_count == int(uses_padded)
@@ -501,7 +510,10 @@ class TestBatchedDetectionMatching:
     """Batching final, auxiliary, and encoder detection matchers must preserve every assignment."""
 
     @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=_cuda_marks)])
-    def test_match_many_never_solves_overflowing_cost(self, mocker: MockerFixture, device: str) -> None:
+    @patch.object(_assignment, "assign_many_bucketed", side_effect=AssertionError)
+    def test_match_many_never_solves_overflowing_cost(
+        self, batched_solver: MagicMock, mocker: MockerFixture, device: str
+    ) -> None:
         """A cost that overflows to infinity from finite, bounded inputs must reach neither solver.
 
         ``cost_class=3e38`` passes every input-safety check (they bound only predictions and targets), so only the
@@ -509,7 +521,6 @@ class TestBatchedDetectionMatching:
         before the choice between the CUDA and host solvers, so the CPU case covers it too. The batched solver runs with
         ``validate="off"`` and returns unspecified indices on a non-finite cost, so it is replaced, never run.
         """
-        batched_solver = mocker.patch.object(_assignment, "assign_many_bucketed", side_effect=AssertionError)
         host_solver = mocker.spy(HungarianMatcher, "_assign_compact_cost_matrix")
         matcher = HungarianMatcher(cost_class=3e38, cost_bbox=1, cost_giou=1)
         outputs, targets = _random_detection_batch(seed=58, sizes=[6, 6])
@@ -579,31 +590,19 @@ class TestBatchedDetectionMatching:
 
         assert matcher._match_many([layer1, layer2], targets) is None
 
-    def test_match_many_declines_cross_layer_pred_boxes_dtype_mismatch(self) -> None:
-        """Two otherwise-compatible layers with different ``pred_boxes`` dtypes must decline batching.
+    @pytest.mark.parametrize("key, seed", [("pred_boxes", 415), ("pred_logits", 419)])
+    def test_match_many_declines_cross_layer_dtype_mismatch(self, key: str, seed: int) -> None:
+        """Two otherwise-compatible layers with different box or logit dtypes must decline batching.
 
-        The compatibility gate checks ``pred_boxes.dtype`` equality across layers alongside ``pred_boxes.device``,
-        ``pred_logits.device``, and ``pred_logits.shape[-1]`` -- only the ``num_classes`` branch had a dedicated test,
-        leaving this branch unverified.
+        The compatibility gate checks ``pred_boxes.dtype`` and the logit dtype across layers. ``torch.cat`` promotes the
+        logits when stacking, which subtly changes the focal classification cost for the lower-precision layer.
+        Declining preserves the established per-layer calculation instead of accepting an assignment from mixed-
+        precision arithmetic.
         """
         matcher = HungarianMatcher()
-        layer1, targets = _random_detection_batch(seed=415, sizes=[2, 3])
-        layer2, _ = _random_detection_batch(seed=416, sizes=[2, 3])
-        layer2["pred_boxes"] = layer2["pred_boxes"].double()
-
-        assert matcher._match_many([layer1, layer2], targets) is None
-
-    def test_match_many_declines_cross_layer_pred_logits_dtype_mismatch(self) -> None:
-        """Two layers with different logit dtypes must not share one stacked cost construction.
-
-        ``torch.cat`` promotes the logits when stacking, which subtly changes the focal classification cost for the
-        lower-precision layer. Declining preserves the established per-layer calculation instead of accepting an
-        assignment from mixed-precision arithmetic.
-        """
-        matcher = HungarianMatcher()
-        layer1, targets = _random_detection_batch(seed=419, sizes=[2, 3])
-        layer2, _ = _random_detection_batch(seed=420, sizes=[2, 3])
-        layer2["pred_logits"] = layer2["pred_logits"].double()
+        layer1, targets = _random_detection_batch(seed=seed, sizes=[2, 3])
+        layer2, _ = _random_detection_batch(seed=seed + 1, sizes=[2, 3])
+        layer2[key] = layer2[key].double()
 
         assert matcher._match_many([layer1, layer2], targets) is None
 

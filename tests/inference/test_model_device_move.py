@@ -21,6 +21,7 @@ import time
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock, patch
 
 import PIL.Image
 import pytest
@@ -175,9 +176,9 @@ class TestMoveModelContextIndexNormalization:
     actually changes device.
     """
 
-    def test_second_call_skips_redundant_move_when_target_has_no_index(self, mocker) -> None:
+    @patch("torch.cuda.current_device", return_value=0)
+    def test_second_call_skips_redundant_move_when_target_has_no_index(self, _mock_current_device: MagicMock) -> None:
         """A second call with an index-less target must not re-trigger ``.to()`` once already placed."""
-        mocker.patch("torch.cuda.current_device", return_value=0)
         module = _CountingDeviceModule(initial_device=torch.device("cpu"))
         ctx = SimpleNamespace(device=torch.device("cuda"), model=module)
         _move_model_context_to_device(ctx)
@@ -188,9 +189,9 @@ class TestMoveModelContextIndexNormalization:
 
         assert module.to_call_count == 1
 
-    def test_explicit_index_mismatch_still_triggers_move(self, mocker) -> None:
+    @patch("torch.cuda.current_device", return_value=0)
+    def test_explicit_index_mismatch_still_triggers_move(self, _mock_current_device: MagicMock) -> None:
         """An explicit different cuda index (multi-GPU) must still trigger a real move."""
-        mocker.patch("torch.cuda.current_device", return_value=0)
         module = _CountingDeviceModule(initial_device=torch.device("cuda", 0))
         ctx = SimpleNamespace(device=torch.device("cuda", 1), model=module)
 
@@ -208,9 +209,9 @@ class TestMoveModelContextCudaIndexMemoisation:
     the whole model back and forth on every ``predict()`` — no corruption, just a silent throughput cliff.
     """
 
-    def test_resolved_index_is_recorded_on_the_context(self, mocker) -> None:
+    @patch("torch.cuda.current_device", return_value=0)
+    def test_resolved_index_is_recorded_on_the_context(self, _mock_current_device: MagicMock) -> None:
         """The index-less target must be replaced by the concrete device the first move resolved."""
-        mocker.patch("torch.cuda.current_device", return_value=0)
         ctx = SimpleNamespace(device=torch.device("cuda"), model=_CountingDeviceModule(torch.device("cpu")))
 
         _move_model_context_to_device(ctx)

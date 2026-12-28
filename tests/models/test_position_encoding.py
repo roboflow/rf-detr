@@ -45,9 +45,11 @@ class TestBuildPositionEncodingSupportedValues:
 class TestBuildPositionEncodingUnsupportedValues:
     """build_position_encoding raises ValueError for broken or unknown aliases."""
 
-    @pytest.mark.parametrize("alias", ["learned", "v3"])
-    def test_learned_raises_value_error(self, alias: str) -> None:
-        """'learned' and 'v3' are doubly broken and must raise ValueError immediately.
+    @pytest.mark.parametrize("alias", ["learned", "v3", "unknown_variant"])
+    def test_unsupported_alias_raises_value_error(self, alias: str) -> None:
+        """A broken or unknown alias raises ValueError at build time, stating that it is not supported.
+
+        'learned' and 'v3' are doubly broken and must raise ValueError immediately.
 
         The PositionEmbeddingLearned class has two bugs:
         1. forward() signature is incompatible with Joiner.forward() (no align_dim_orders param).
@@ -56,12 +58,6 @@ class TestBuildPositionEncodingUnsupportedValues:
         """
         with pytest.raises(ValueError) as exc_info:
             build_position_encoding(hidden_dim=256, position_embedding=alias)
-        assert "not supported" in str(exc_info.value)
-
-    def test_unknown_value_raises_value_error(self) -> None:
-        """A fully unknown alias raises ValueError stating that it is not supported."""
-        with pytest.raises(ValueError) as exc_info:
-            build_position_encoding(hidden_dim=256, position_embedding="unknown_variant")
         assert "not supported" in str(exc_info.value)
 
     @pytest.mark.parametrize("alias", ["learned", "v3"])

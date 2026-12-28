@@ -42,16 +42,11 @@ class TestBuildTrainResizeConfigStructure:
     """Top-level structure is always a single-element list wrapping a OneOf."""
 
     @pytest.mark.parametrize("scales,square", _SCALE_SQUARE_CASES)
-    def test_returns_single_element_list(self, scales, square):
-        """The builder returns a one-element list for every scale and squareness combination."""
+    def test_top_level_is_oneof_with_two_branches(self, scales, square):
+        """The builder returns one entry, a OneOf holding exactly the direct-resize and crop branches."""
         result = _build_train_resize_config(scales, square=square)
         assert isinstance(result, list)
         assert len(result) == 1
-
-    @pytest.mark.parametrize("scales,square", _SCALE_SQUARE_CASES)
-    def test_top_level_is_oneof_with_two_branches(self, scales, square):
-        """The single entry is a OneOf holding exactly the direct-resize and crop branches."""
-        result = _build_train_resize_config(scales, square=square)
         entry = result[0]
         assert "OneOf" in entry
         oneof = entry["OneOf"]

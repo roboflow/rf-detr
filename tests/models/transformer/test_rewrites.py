@@ -17,7 +17,7 @@ from __future__ import annotations
 import copy
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 import torch
@@ -237,13 +237,12 @@ class TestEagerCuda:
 
         assert _eager_cuda(Mock(spec=torch.Tensor, is_cuda=True)) is False
 
-    def test_is_false_on_a_rocm_build(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    @patch("rfdetr.models._transformer_ops._IS_HIP", True)
+    def test_is_false_on_a_rocm_build(self) -> None:
         """A ROCm (HIP) build keeps the previous ops although its AMD tensors report ``is_cuda``.
 
         The rewrites' speed and bitwise parity were measured on NVIDIA CUDA only.
         """
-        monkeypatch.setattr("rfdetr.models._transformer_ops._IS_HIP", True)
-
         assert _eager_cuda(Mock(spec=torch.Tensor, is_cuda=True)) is False
 
     def test_is_false_inside_a_torch_func_transform(self) -> None:

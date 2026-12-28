@@ -12,6 +12,7 @@ import types
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import pytest
 import torch
@@ -318,6 +319,7 @@ class TestCudnnDisabledConcurrency:
         (``inspect.getsource(torch.backends.cudnn.flags)`` shows concrete defaults, never a preserving sentinel), so the
         pre-fix race that dropped ``enabled`` drops ``benchmark`` the same way.
         """
+        # monkeypatch, not @patch: the flag is a ContextProp, which patch cannot delattr on restore.
         monkeypatch.setattr(torch.backends.cudnn, "benchmark", True)
         num_workers = 3
         barrier = threading.Barrier(num_workers)
@@ -347,7 +349,8 @@ class TestCudnnDisabledConcurrency:
         assert torch.backends.cudnn.enabled is True
         assert torch.backends.cudnn.benchmark is True
 
-    def test_restores_flag_and_releases_lock_when_conv_raises(self, mocker) -> None:
+    @patch.object(F, "conv2d", side_effect=RuntimeError("boom"))
+    def test_restores_flag_and_releases_lock_when_conv_raises(self, _mock_conv2d: MagicMock) -> None:
         """An exception inside ``_cudnn_disabled()`` must still restore the flag and release the lock.
 
         ``mock.patch.object(F, "conv2d", side_effect=RuntimeError)`` drives the raise through a direct
@@ -355,8 +358,6 @@ class TestCudnnDisabledConcurrency:
         ``_cudnn_disabled()`` call on a separate thread, joined with a bounded timeout, confirms the lock
         was released: a leaked lock would otherwise only surface as a 240s pytest-timeout.
         """
-        mocker.patch.object(F, "conv2d", side_effect=RuntimeError("boom"))
-
         with pytest.raises(RuntimeError, match="boom"), _cudnn_disabled():
             F.conv2d(torch.randn(1, 1, 4, 4), torch.randn(1, 1, 3, 3), padding=1)
 

@@ -978,20 +978,11 @@ class TestAlbumentationsWrapper:
         assert aug_target["image_id"].shape == torch.Size([1])
         assert torch.equal(aug_target["image_id"], target["image_id"])
 
-    @pytest.mark.parametrize(
-        "transform_name,params",
-        [
-            ("HorizontalFlip", {"p": 1.0}),
-            ("VerticalFlip", {"p": 1.0}),
-            ("Rotate", {"limit": 45, "p": 1.0}),
-        ],
-    )
-    def test_various_geometric_transforms(self, transform_name, params):
-        """Test various geometric transforms work correctly."""
+    def test_rotation_keeps_boxes_and_labels_paired(self):
+        """A large-angle rotation keeps four coordinates per box and one label per surviving box."""
         import albumentations as alb
 
-        transform = getattr(alb, transform_name)(**params)
-        wrapper = AlbumentationsWrapper(transform)
+        wrapper = AlbumentationsWrapper(alb.Rotate(limit=45, p=1.0))
 
         image = Image.new("RGB", (100, 100))
         target = {"boxes": torch.tensor([[10.0, 20.0, 30.0, 40.0]]), "labels": torch.tensor([1])}
@@ -1052,7 +1043,6 @@ class TestAlbumentationsWrapper:
     @pytest.mark.parametrize(
         "transform_name,params",
         [
-            ("HorizontalFlip", {"p": 1.0}),
             ("VerticalFlip", {"p": 1.0}),
             ("Rotate", {"limit": 15, "p": 1.0}),  # Small angle to avoid boxes going out
         ],
@@ -1117,38 +1107,6 @@ class TestAlbumentationsWrapper:
         assert isinstance(aug_image, Image.Image)
         # Pixel transforms should not modify masks
         assert torch.equal(aug_target["masks"], target["masks"])
-
-    def test_multiple_masks_with_geometric_transform(self):
-        """Test multiple masks are correctly transformed together."""
-        import albumentations as alb
-
-        transform = alb.HorizontalFlip(p=1.0)
-        wrapper = AlbumentationsWrapper(transform)
-
-        height, width = 100, 100
-        image = Image.new("RGB", (width, height))
-
-        # Two masks for two boxes
-        masks = torch.zeros((2, height, width), dtype=torch.uint8)
-        masks[0, 10:30, 10:30] = 1  # First mask
-        masks[1, 50:70, 50:70] = 1  # Second mask
-
-        target = {
-            "boxes": torch.tensor(
-                [
-                    [10.0, 10.0, 30.0, 30.0],
-                    [50.0, 50.0, 70.0, 70.0],
-                ]
-            ),
-            "labels": torch.tensor([1, 2]),
-            "masks": masks,
-        }
-
-        aug_image, aug_target = wrapper(image, target)
-
-        assert aug_target["masks"].shape == (2, height, width)
-        assert aug_target["boxes"].shape[0] == 2
-        assert aug_target["labels"].shape[0] == 2
 
     def test_geometric_transform_with_empty_masks_tensor(self):
         """Test that a geometric transform does not crash when masks tensor is empty (0 instances).

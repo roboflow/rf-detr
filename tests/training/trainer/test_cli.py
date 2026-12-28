@@ -23,7 +23,7 @@ from collections import Counter
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 import torch
@@ -238,18 +238,6 @@ class TestCliResumeIntent:
 class TestRFDETRCliStructure:
     """RFDETRCli is correctly structured and importable."""
 
-    def test_cli_module_importable(self):
-        """rfdetr.training.cli imports without error."""
-        import rfdetr.training.cli  # noqa: F401
-
-    def test_rfdetr_cli_importable(self):
-        """RFDETRCli can be imported from rfdetr.training.cli."""
-        from rfdetr.training.cli import RFDETRCli  # noqa: F401
-
-    def test_main_importable(self):
-        """Main() can be imported from rfdetr.training.cli."""
-        from rfdetr.training.cli import main  # noqa: F401
-
     def test_rfdetr_cli_is_lightning_cli_subclass(self):
         """RFDETRCli must subclass pytorch_lightning LightningCLI."""
         from pytorch_lightning.cli import LightningCLI
@@ -263,14 +251,6 @@ class TestRFDETRCliStructure:
         from rfdetr.training.cli import main
 
         assert callable(main)
-
-    def test_add_arguments_to_parser_is_overridden(self):
-        """RFDETRCli overrides add_arguments_to_parser from LightningCLI."""
-        from pytorch_lightning.cli import LightningCLI
-
-        from rfdetr.training.cli import RFDETRCli
-
-        assert RFDETRCli.add_arguments_to_parser is not LightningCLI.add_arguments_to_parser
 
     def test_exported_from_lit_package(self):
         """RFDETRCli is exported from rfdetr.training (appears in __all__)."""
@@ -428,23 +408,29 @@ class TestRFDETRCliTrainer:
 
         assert override.trainer.accumulate_grad_batches == 2
 
-    def test_config_after_trainer_flag_cancels_overwritten_flag(self, tmp_path: Path) -> None:
-        """A later config file cancels an earlier trainer flag, including a default-valued config entry."""
+    @pytest.mark.parametrize(
+        "config_option",
+        [
+            pytest.param(("--config", "{config}"), id="full"),
+            pytest.param(("--conf", "{config}"), id="abbreviated-conf"),
+            pytest.param(("--con", "{config}"), id="abbreviated-con"),
+            pytest.param(("-c{config}",), id="attached-short"),
+        ],
+    )
+    def test_later_config_source_cancels_earlier_trainer_flag(
+        self, tmp_path: Path, config_option: tuple[str, ...]
+    ) -> None:
+        """A later config file cancels an earlier trainer flag, however the config option is spelled.
+
+        A default-valued config entry cancels the flag too, and an accepted option abbreviation or an attached short
+        option is processed as a later config source like the full name.
+        """
         first = _cli(tmp_path)
         save_config = next(callback for callback in first.trainer.callbacks if isinstance(callback, SaveConfigCallback))
         save_config.setup(first.trainer, first.model, stage="fit")
 
-        rerun = _cli(tmp_path, "--trainer.max_epochs=3", "--config", str(tmp_path / "config.yaml"))
-
-        assert rerun.trainer.max_epochs == 100
-
-    def test_config_abbreviation_after_trainer_flag_cancels_it(self, tmp_path: Path) -> None:
-        """An accepted config option abbreviation cancels an earlier trainer flag."""
-        first = _cli(tmp_path)
-        save_config = next(callback for callback in first.trainer.callbacks if isinstance(callback, SaveConfigCallback))
-        save_config.setup(first.trainer, first.model, stage="fit")
-
-        rerun = _cli(tmp_path, "--trainer.max_epochs=3", "--conf", str(tmp_path / "config.yaml"))
+        option = [part.format(config=tmp_path / "config.yaml") for part in config_option]
+        rerun = _cli(tmp_path, "--trainer.max_epochs=3", *option)
 
         assert rerun.trainer.max_epochs == 100
 
@@ -497,16 +483,6 @@ class TestRFDETRCliTrainer:
         )
 
         assert "logger" in cli._flagged_trainer_arguments
-
-    def test_attached_short_config_after_trainer_flag_cancels_it(self, tmp_path: Path) -> None:
-        """An attached short config option is processed as a later config source."""
-        first = _cli(tmp_path)
-        save_config = next(callback for callback in first.trainer.callbacks if isinstance(callback, SaveConfigCallback))
-        save_config.setup(first.trainer, first.model, stage="fit")
-
-        rerun = _cli(tmp_path, "--trainer.max_epochs=3", f"-c{tmp_path / 'config.yaml'}")
-
-        assert rerun.trainer.max_epochs == 100
 
     def test_attached_short_config_path_with_equals_cancels_trainer_flag(self, tmp_path: Path) -> None:
         """Equals signs inside an attached short config path remain part of the path."""
@@ -570,16 +546,6 @@ class TestRFDETRCliTrainer:
 
         assert rerun._saved_trainer_overrides == set()
 
-    def test_abbreviated_config_option_cancels_prior_trainer_flag(self, tmp_path: Path) -> None:
-        """An accepted config abbreviation is tracked as a later config source."""
-        first = _cli(tmp_path)
-        save_config = next(callback for callback in first.trainer.callbacks if isinstance(callback, SaveConfigCallback))
-        save_config.setup(first.trainer, first.model, stage="fit")
-
-        cli = _cli(tmp_path, "--trainer.max_epochs=3", "--con", str(tmp_path / "config.yaml"))
-
-        assert cli.trainer.max_epochs == 100
-
     def test_saved_trainer_override_marker_is_sorted(self, tmp_path: Path) -> None:
         """Saved trainer override markers use deterministic sorted order."""
         cli = _cli(tmp_path, "--trainer.max_epochs=3", "--trainer.accumulate_grad_batches=2")
@@ -623,21 +589,22 @@ class TestRFDETRCliTrainer:
 
         assert cli.trainer.max_epochs == 3
 
-    def test_trainer_group_file_after_flag_overrides_it(self, tmp_path: Path) -> None:
-        """A later flat trainer file cancels an earlier trainer flag."""
+    @pytest.mark.parametrize(
+        "file_option",
+        [
+            pytest.param(("--trainer", "{file}"), id="separate-value"),
+            pytest.param(("--trainer={file}",), id="equals-form"),
+        ],
+    )
+    def test_later_trainer_group_file_overrides_earlier_flag(
+        self, tmp_path: Path, file_option: tuple[str, ...]
+    ) -> None:
+        """A later flat trainer file, in either option form, cancels an earlier trainer flag."""
         trainer_file = tmp_path / "trainer.yaml"
         trainer_file.write_text("max_epochs: 7\n")
 
-        cli = _cli(tmp_path, "--trainer.max_epochs=3", "--trainer", str(trainer_file))
-
-        assert cli.trainer.max_epochs == 7
-
-    def test_equals_trainer_group_file_after_flag_overrides_it(self, tmp_path: Path) -> None:
-        """A later equals-form trainer file cancels an earlier trainer flag."""
-        trainer_file = tmp_path / "trainer.yaml"
-        trainer_file.write_text("max_epochs: 7\n")
-
-        cli = _cli(tmp_path, "--trainer.max_epochs=3", f"--trainer={trainer_file}")
+        option = [part.format(file=trainer_file) for part in file_option]
+        cli = _cli(tmp_path, "--trainer.max_epochs=3", *option)
 
         assert cli.trainer.max_epochs == 7
 
@@ -794,12 +761,12 @@ class TestRFDETRCliTrainer:
 class TestRFDETRCliRequirement:
     """The CLI names the install command when the jsonargparse it needs is missing or too old."""
 
-    def test_jsonargparse_before_4_46_gets_the_install_command(self, tmp_path: Path, mocker: MockerFixture) -> None:
+    @patch(
+        "jsonargparse.set_parsing_settings",
+        side_effect=TypeError("set_parsing_settings() got an unexpected keyword argument 'subclasses_enabled'"),
+    )
+    def test_jsonargparse_before_4_46_gets_the_install_command(self, _mock_settings: MagicMock, tmp_path: Path) -> None:
         """Without ``subclasses_enabled``, added in 4.46, the CLI names the extra to install, not a bare TypeError."""
-        missing_keyword = TypeError("set_parsing_settings() got an unexpected keyword argument 'subclasses_enabled'")
-
-        mocker.patch("jsonargparse.set_parsing_settings", side_effect=missing_keyword)
-
         with pytest.raises(ModuleNotFoundError) as exc_info:
             _cli(tmp_path)
 

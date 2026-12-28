@@ -111,8 +111,7 @@ def _normalized_category_id(category: dict[str, Any]) -> int | None:
 
 
 def filter_parent_categories(
-    categories: list[dict[str, Any]],
-    annotated_ids: set[int] | None = None,
+    categories: list[dict[str, Any]], annotated_ids: set[int] | None = None
 ) -> list[dict[str, Any]]:
     """Drop unannotated grouping nodes from a COCO ``categories`` list.
 

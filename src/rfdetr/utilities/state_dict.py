@@ -145,10 +145,7 @@ def _make_fit_loop_state(epoch: int) -> dict[str, Any]:
     }
 
 
-def strip_checkpoint(
-    checkpoint: str | os.PathLike[str],
-    extra_metadata: dict[str, Any] | None = None,
-) -> None:
+def strip_checkpoint(checkpoint: str | os.PathLike[str], extra_metadata: dict[str, Any] | None = None) -> None:
     """Strip a checkpoint file down to ``model``, ``args``, and PTL-compatible keys.
 
     Preserves ``model_name`` and ``model_config`` (when present) so that ``RFDETR.from_checkpoint()`` can still resolve

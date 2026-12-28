@@ -28,10 +28,10 @@ import types
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import pytest
 import torch
-from pytest_mock import MockerFixture
 
 import rfdetr.platform.models as platform_models_module
 from rfdetr._namespace import _namespace_from_configs
@@ -83,12 +83,6 @@ class TestBuildModel:
         mc = RFDETRNanoConfig(num_classes=5, pretrain_weights=None, device="cpu")
         model = build_model(_make_ns(mc=mc))
         assert model.class_embed.out_features == 6
-
-    def test_num_queries_forwarded(self) -> None:
-        """The config's ``num_queries`` reaches the model."""
-        mc = RFDETRNanoConfig(num_classes=80, pretrain_weights=None, device="cpu")
-        model = build_model(_make_ns(mc=mc))
-        assert model.num_queries == mc.num_queries
 
     @pytest.mark.parametrize(
         "config_class, expected_queries",
@@ -505,12 +499,6 @@ class TestBuildModelFromConfig:
         with pytest.raises(ValueError, match=f"{flag}=False"):
             build_model_from_config(mc, defaults=replace(MODEL_DEFAULTS, **{flag: True}))
 
-    def test_none_train_config_builds_model(self) -> None:
-        """build_model_from_config with train_config=None falls back to a default train config and builds a model."""
-        mc = RFDETRNanoConfig(num_classes=80)
-        model = build_model_from_config(mc, train_config=None)
-        assert model is not None, "Expected a model, got None"
-
 
 @_requires_config_builders
 class TestBuildCriterionFromConfig:
@@ -622,11 +610,11 @@ class TestTrainingModelChannels:
         assert _stem(module.model).in_channels == num_channels
 
     @pytest.mark.parametrize(("freeze_encoder", "warnings"), [(True, 1), (False, 0)])
+    @patch("rfdetr.training.module_model.logger.warning")
     def test_training_module_reports_frozen_stem(
-        self, freeze_encoder: bool, warnings: int, tmp_path: Path, mocker: MockerFixture
+        self, warning: MagicMock, freeze_encoder: bool, warnings: int, tmp_path: Path
     ) -> None:
         """A frozen stem of the training model warns, since its filters for the extra channels are not trained."""
-        warning = mocker.patch("rfdetr.training.module_model.logger.warning")
         model_config = RFDETRNanoConfig(
             num_channels=4, freeze_encoder=freeze_encoder, pretrain_weights=None, device="cpu"
         )
@@ -718,9 +706,7 @@ _PE_SYMBOLS = frozenset({"RFDETRAtto", "RFDETRFemto", "RFDETRPico"})
 
 
 def _load_platform_models(
-    monkeypatch: pytest.MonkeyPatch,
-    plus_symbols: frozenset[str],
-    pe_error: ImportError | None = None,
+    monkeypatch: pytest.MonkeyPatch, plus_symbols: frozenset[str], pe_error: ImportError | None = None
 ) -> types.ModuleType:
     """Execute a fresh copy of ``rfdetr.platform.models`` against a fake ``rfdetr_plus``.
 

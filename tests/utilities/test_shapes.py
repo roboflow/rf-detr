@@ -52,22 +52,11 @@ class TestAsPair:
             # Before NumPy 2.3 operator.index reads a NumPy boolean as 0 or 1; from 2.3 it raises.
             pytest.param(np.bool_(True), id="numpy-bool"),
             pytest.param((320, np.bool_(True)), id="numpy-bool-item"),
-        ],
-    )
-    def test_rejects_sides_that_are_not_integers(self, value: Any) -> None:
-        """A float is not truncated and a bool is not read as 0 or 1: only integers are sizes."""
-        with pytest.raises(ValueError, match="Expected an int or a"):
-            as_pair(value)
-
-    @pytest.mark.parametrize("value", [448.0, 320.75, None])
-    def test_rejects_a_scalar_that_is_not_an_integer(self, value: Any) -> None:
-        """A scalar that is not an integer is refused, an integral float included."""
-        with pytest.raises(ValueError, match="Expected an int or a"):
-            as_pair(value)
-
-    @pytest.mark.parametrize(
-        "value",
-        [
+            # A scalar that is not an integer is refused, an integral float included.
+            448.0,
+            320.75,
+            None,
+            # Only a tuple or list can supply two side lengths.
             pytest.param((320,), id="one-item"),
             pytest.param((320, 448, 3), id="three-items"),
             pytest.param("64", id="two-character-string"),
@@ -77,8 +66,8 @@ class TestAsPair:
             pytest.param(np.array([320, 448]), id="numpy-array"),
         ],
     )
-    def test_rejects_anything_but_an_int_or_a_pair(self, value: Any) -> None:
-        """Only a tuple or list can supply two side lengths."""
+    def test_rejects_non_integer_sides_and_non_pairs(self, value: Any) -> None:
+        """Only an int or a pair of ints is a size: a float is not truncated and a bool is not read as 0 or 1."""
         with pytest.raises(ValueError, match="Expected an int or a"):
             as_pair(value)
 

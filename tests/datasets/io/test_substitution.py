@@ -20,6 +20,7 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock, patch
 
 import pytest
 from PIL import Image
@@ -147,9 +148,9 @@ class TestBrokenPngChunk:
 
         assert isinstance(error.value.__cause__, SyntaxError)
 
-    def test_decoder_process_raises_os_error(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    @patch.object(Image, "MAX_IMAGE_PIXELS", _WORKER_PROCESS_LIMIT)
+    def test_decoder_process_raises_os_error(self, tmp_path: Path) -> None:
         """A per-decode limit above the process limit decodes in a separate process, which must raise the same type."""
-        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", _WORKER_PROCESS_LIMIT)
         path = tmp_path / "broken.png"
         path.write_bytes(_broken_png(_cut_inside_second_chunk_header))
 
@@ -169,11 +170,11 @@ class TestBrokenPngChunk:
             ("ConnectionResetError", ConnectionResetError),
         ],
     )
+    @patch.object(Image, "MAX_IMAGE_PIXELS", _WORKER_PROCESS_LIMIT)
     def test_decoder_process_error_is_raised_as_os_error(
-        self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, error_name: str, expected: type[OSError]
+        self, mocker: MockerFixture, error_name: str, expected: type[OSError]
     ) -> None:
         """A decoder-process error named after an OSError type is raised again as that type."""
-        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", _WORKER_PROCESS_LIMIT)
         response = json.dumps({"error": error_name, "message": "worker failure"}).encode("utf-8") + b"\n"
         mocker.patch.object(
             io_utils.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout=response, stderr=b"")
@@ -185,11 +186,11 @@ class TestBrokenPngChunk:
         assert type(error.value) is expected
 
     @pytest.mark.parametrize("error_name", ["KeyError", "MemoryError", "exit", "NoSuchError"])
+    @patch.object(Image, "MAX_IMAGE_PIXELS", _WORKER_PROCESS_LIMIT)
     def test_decoder_process_error_of_another_type_is_runtime_error(
-        self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, error_name: str
+        self, mocker: MockerFixture, error_name: str
     ) -> None:
         """Only ``OSError`` types are restored by name; any other name, built-in or not, stays a ``RuntimeError``."""
-        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", _WORKER_PROCESS_LIMIT)
         response = json.dumps({"error": error_name, "message": "worker failure"}).encode("utf-8") + b"\n"
         mocker.patch.object(
             io_utils.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout=response, stderr=b"")
@@ -198,11 +199,9 @@ class TestBrokenPngChunk:
         with pytest.raises(RuntimeError, match="worker failure"):
             decode_pil_image_bytes(_two_idat_png()[0], max_image_pixels=10_000)
 
-    def test_decoder_process_substitutes_directory_in_place_of_image(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    @patch.object(Image, "MAX_IMAGE_PIXELS", _WORKER_PROCESS_LIMIT)
+    def test_decoder_process_substitutes_directory_in_place_of_image(self, tmp_path: Path) -> None:
         """Under a raised pixel limit, the ``IsADirectoryError`` of a directory in place of an image is substituted."""
-        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", _WORKER_PROCESS_LIMIT)
         paths = [tmp_path / "directory.png", tmp_path / "image.png"]
         paths[0].mkdir()
         Image.new("L", (4, 4)).save(paths[1])
@@ -353,9 +352,9 @@ class TestStorageStall:
 class TestSubstituteErrors:
     """The error of each substitute that fails is logged, and kept in the error raised when every substitute fails."""
 
-    def test_each_failed_substitute_is_logged_at_debug_level(self, mocker: MockerFixture) -> None:
+    @patch.object(io_utils, "logger")
+    def test_each_failed_substitute_is_logged_at_debug_level(self, log: MagicMock) -> None:
         """Each substitute that fails to read is logged at debug level with its path and index."""
-        log = mocker.patch.object(io_utils, "logger")
         reader = _Reader({index: OSError("image file is truncated") for index in (3, 4, 5)})
 
         read_image_or_substitute(reader, 3, 10, _path_of)
@@ -451,11 +450,9 @@ class TestShortPhysChunk:
             decode_pil_image(path, max_image_pixels=10_000)
 
     @pytest.mark.parametrize("after_idat", _PHYS_PLACEMENTS)
-    def test_decoder_process_raises_os_error(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, after_idat: bool
-    ) -> None:
+    @patch.object(Image, "MAX_IMAGE_PIXELS", _WORKER_PROCESS_LIMIT)
+    def test_decoder_process_raises_os_error(self, tmp_path: Path, after_idat: bool) -> None:
         """Under a raised pixel limit a too-short pHYs chunk raises OSError, from the header or the worker process."""
-        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", _WORKER_PROCESS_LIMIT)
         path = tmp_path / "short-phys.png"
         path.write_bytes(_short_phys_png(after_idat))
 
@@ -474,11 +471,9 @@ class TestShortPhysChunk:
         assert int(target["image_id"]) == 3
 
     @pytest.mark.parametrize("after_idat", _PHYS_PLACEMENTS)
-    def test_decoder_process_sample_is_substituted(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, after_idat: bool
-    ) -> None:
+    @patch.object(Image, "MAX_IMAGE_PIXELS", _WORKER_PROCESS_LIMIT)
+    def test_decoder_process_sample_is_substituted(self, tmp_path: Path, after_idat: bool) -> None:
         """In the separate decoder process, an image with a too-short pHYs chunk is replaced by the next image."""
-        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", _WORKER_PROCESS_LIMIT)
         paths = [tmp_path / "short-phys.png", tmp_path / "image.png"]
         paths[0].write_bytes(_short_phys_png(after_idat))
         Image.new("RGB", (4, 4)).save(paths[1])
@@ -520,10 +515,9 @@ class TestProcessResourceError:
 
         assert reader.calls == [3, 3, 3]
 
-    def test_requested_sample_is_not_logged_unreadable(self, mocker: MockerFixture) -> None:
+    @patch.object(io_utils, "logger")
+    def test_requested_sample_is_not_logged_unreadable(self, log: MagicMock) -> None:
         """A resource-exhaustion error is not logged as an unreadable image."""
-        log = mocker.patch.object(io_utils, "logger")
-
         with pytest.raises(OSError):
             read_image_or_substitute(_Reader({3: OSError(errno.EMFILE, "Too many open files")}), 3, 10, _path_of)
 
@@ -555,11 +549,9 @@ class TestProcessResourceError:
 
         assert raised.value is error
 
-    def test_decoder_process_cannot_start_raises(
-        self, tmp_path: Path, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    @patch.object(Image, "MAX_IMAGE_PIXELS", _WORKER_PROCESS_LIMIT)
+    def test_decoder_process_cannot_start_raises(self, tmp_path: Path, mocker: MockerFixture) -> None:
         """If the decoder process cannot start because of a resource limit, that error is raised."""
-        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", _WORKER_PROCESS_LIMIT)
         error = OSError(errno.EMFILE, "Too many open files")
         mocker.patch.object(io_utils.subprocess, "run", side_effect=error)
         paths = [tmp_path / "image0.png", tmp_path / "image1.png"]
@@ -573,11 +565,9 @@ class TestProcessResourceError:
 
         assert raised.value is error
 
-    def test_decoder_process_error_keeps_its_errno(
-        self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    @patch.object(Image, "MAX_IMAGE_PIXELS", _WORKER_PROCESS_LIMIT)
+    def test_decoder_process_error_keeps_its_errno(self, mocker: MockerFixture) -> None:
         """An OSError from the decoder process keeps its errno."""
-        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", _WORKER_PROCESS_LIMIT)
         header = {"error": "OSError", "message": "Too many open files in system", "errno": errno.ENFILE}
         response = json.dumps(header).encode("utf-8") + b"\n"
         mocker.patch.object(

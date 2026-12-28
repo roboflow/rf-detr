@@ -449,10 +449,7 @@ class LWDETR(nn.Module):
                 m.export()
 
     def _format_keypoint_output(
-        self,
-        keypoints_compact: Tensor,
-        batch_size_expected: int,
-        num_queries_expected: int,
+        self, keypoints_compact: Tensor, batch_size_expected: int, num_queries_expected: int
     ) -> Tensor:
         """Convert compact GroupPose keypoints to class-padded keypoint layout."""
         if not self.use_grouppose_keypoints or not self.num_keypoints_per_class:
@@ -550,11 +547,7 @@ class LWDETR(nn.Module):
         return class_boost
 
     def forward(
-        self,
-        samples: NestedTensor,
-        targets: list[dict[str, Tensor]] | None = None,
-        *,
-        all_layer_masks: bool = False,
+        self, samples: NestedTensor, targets: list[dict[str, Tensor]] | None = None, *, all_layer_masks: bool = False
     ) -> dict[str, Any]:
         """The forward expects a NestedTensor, which consists of:
 
@@ -1085,9 +1078,7 @@ def build_criterion_and_postprocessors(args: "BuilderArgs") -> tuple[SetCriterio
 
 
 def build_model_from_config(
-    model_config: "ModelConfig",
-    train_config: "TrainConfig" | None = None,
-    defaults: ModelDefaults = MODEL_DEFAULTS,
+    model_config: "ModelConfig", train_config: "TrainConfig" | None = None, defaults: ModelDefaults = MODEL_DEFAULTS
 ) -> LWDETR:
     """Build an LWDETR model directly from a ModelConfig.
 
@@ -1133,9 +1124,7 @@ def build_model_from_config(
 
 
 def build_criterion_from_config(
-    model_config: "ModelConfig",
-    train_config: "TrainConfig",
-    defaults: ModelDefaults = MODEL_DEFAULTS,
+    model_config: "ModelConfig", train_config: "TrainConfig", defaults: ModelDefaults = MODEL_DEFAULTS
 ) -> tuple[SetCriterion, PostProcess]:
     """Build criterion and postprocessor directly from config objects.
 

@@ -43,9 +43,7 @@ class TestConvertPreds:
         ],
     )
     def test_masks_remain_aligned_with_original_indices_after_degenerate_filtering(
-        self,
-        boxes: list[list[float]],
-        expected_kept_idxs: list[int],
+        self, boxes: list[list[float]], expected_kept_idxs: list[int]
     ) -> None:
         """Filtering degenerate boxes must preserve mask alignment via original indices.
 
@@ -100,19 +98,6 @@ class TestConvertTargets:
         assert boxes[0, 1].item() == pytest.approx(40.0)
         assert boxes[0, 2].item() == pytest.approx(70.0)
         assert boxes[0, 3].item() == pytest.approx(160.0)
-
-    def test_labels_passed_through(self) -> None:
-        """Labels tensor is preserved unchanged."""
-        cb = COCOEvalCallback()
-        targets = [
-            {
-                "boxes": torch.zeros(1, 4),
-                "labels": torch.tensor([7]),
-                "orig_size": torch.tensor([100, 100]),
-            }
-        ]
-        out = cb._convert_targets(targets)
-        assert out[0]["labels"][0].item() == 7
 
     def test_masks_passed_through_as_bool(self) -> None:
         """Masks tensor is cast to bool and included in output."""
@@ -429,14 +414,15 @@ class TestEmaCollectiveSymmetry:
 
         assert cb.map_metric_ema is not None
 
-    def test_ema_metric_not_created_without_ema_callback(self) -> None:
-        """No EMA callback → map_metric_ema stays None (no EMA collective is ever issued)."""
+    @pytest.mark.parametrize("hook", ["on_validation_epoch_start", "on_test_epoch_start"])
+    def test_ema_metric_not_created_without_ema_callback(self, hook: str) -> None:
+        """No EMA callback → map_metric_ema stays None after either epoch-start hook (no EMA collective is issued)."""
         cb = COCOEvalCallback()
         trainer = _make_trainer(callbacks=[])
         module = _cpu_module()
         cb.setup(trainer, module, stage="fit")
 
-        cb.on_validation_epoch_start(trainer, module)
+        getattr(cb, hook)(trainer, module)
 
         assert cb.map_metric_ema is None
 
@@ -533,17 +519,6 @@ class TestMapCollectiveSymmetry:
 
 class TestOnTestEpochStart:
     """on_test_epoch_start resets _ema_has_updates before test to prevent stale val state."""
-
-    def test_map_metric_ema_stays_none_without_ema_callback(self) -> None:
-        """No EMA callback → map_metric_ema stays None after test hook fires."""
-        cb = COCOEvalCallback()
-        trainer = _make_trainer(callbacks=[])
-        module = _cpu_module()
-        cb.setup(trainer, module, stage="fit")
-
-        cb.on_test_epoch_start(trainer, module)
-
-        assert cb.map_metric_ema is None
 
     def test_resets_ema_has_updates_to_false(self) -> None:
         """on_test_epoch_start resets _ema_has_updates to False even when stale True from validation."""

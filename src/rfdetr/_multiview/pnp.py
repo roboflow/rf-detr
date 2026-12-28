@@ -281,11 +281,7 @@ def _precision(
 
 
 def fit_nu(
-    problems: list[Problem],
-    camera: Camera,
-    weighting: str,
-    nus: tuple[float, ...] = NUS,
-    seed: int = 0,
+    problems: list[Problem], camera: Camera, weighting: str, nus: tuple[float, ...] = NUS, seed: int = 0
 ) -> float:
     """Pick the Student-t degrees of freedom of one weighting by held-out camera-centre error.
 
@@ -326,11 +322,7 @@ def fit_nu(
 
 
 def pose_ladder(
-    problems: list[Problem],
-    camera: Camera,
-    nus: dict[str, float] | None = None,
-    confident: float = 0.5,
-    seed: int = 0,
+    problems: list[Problem], camera: Camera, nus: dict[str, float] | None = None, confident: float = 0.5, seed: int = 0
 ) -> dict[str, dict[str, NDArray[np.float64]]]:
     """Solve every problem with every row of the ladder and return the errors.
 

@@ -15,8 +15,7 @@ from numpy.typing import NDArray
 
 
 def _per_class_counts(
-    per_class_data: list[dict[str, Any]],
-    conf_thresholds_arr: NDArray[np.float64],
+    per_class_data: list[dict[str, Any]], conf_thresholds_arr: NDArray[np.float64]
 ) -> tuple[NDArray[np.int64], NDArray[np.int64], NDArray[np.int64]]:
     """Tabulate per-class TP/FP counts at every threshold in a single O(N log N) pass per class.
 
@@ -81,9 +80,7 @@ def _per_class_counts(
 
 
 def sweep_confidence_thresholds(
-    per_class_data: list[dict[str, Any]],
-    conf_thresholds: Iterable[float],
-    classes_with_gt: list[int],
+    per_class_data: list[dict[str, Any]], conf_thresholds: Iterable[float], classes_with_gt: list[int]
 ) -> list[dict[str, Any]]:
     """Sweep confidence thresholds and compute precision/recall/F1 at each.
 

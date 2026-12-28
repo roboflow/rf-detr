@@ -9,6 +9,7 @@ padding masks and memory of a single feature level are packed into the decoder i
 import inspect
 import io
 from collections.abc import Callable
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
@@ -31,9 +32,9 @@ def _reset_random_seeds() -> None:
     torch.cuda.manual_seed_all(42)
 
 
-def test_gen_encoder_output_proposals_passes_ij_indexing_to_meshgrid(mocker: MockerFixture) -> None:
+@patch.object(torch, "meshgrid", wraps=torch.meshgrid)
+def test_gen_encoder_output_proposals_passes_ij_indexing_to_meshgrid(meshgrid: MagicMock) -> None:
     """`gen_encoder_output_proposals` should call `torch.meshgrid` once with explicit ij indexing."""
-    meshgrid = mocker.patch.object(torch, "meshgrid", wraps=torch.meshgrid)
     memory = torch.randn(1, 4, 8)
     spatial_shapes = torch.tensor([[2, 2]], dtype=torch.long)
 

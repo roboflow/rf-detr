@@ -128,10 +128,7 @@ class NestedTensor:
         return str(self.tensors)
 
 
-def nested_tensor_from_tensor_list(
-    tensor_list: list[Tensor] | Tensor,
-    block_size: int | None = None,
-) -> NestedTensor:
+def nested_tensor_from_tensor_list(tensor_list: list[Tensor] | Tensor, block_size: int | None = None) -> NestedTensor:
     """Pack image tensors into a single NestedTensor, padding when needed.
 
     Args:
@@ -199,10 +196,7 @@ def nested_tensor_from_tensor_list(
 # _onnx_nested_tensor_from_tensor_list() is an implementation of
 # nested_tensor_from_tensor_list() that is supported by ONNX tracing.
 @torch.jit.unused
-def _onnx_nested_tensor_from_tensor_list(
-    tensor_list: Sequence[Tensor],
-    block_size: int | None = None,
-) -> NestedTensor:
+def _onnx_nested_tensor_from_tensor_list(tensor_list: Sequence[Tensor], block_size: int | None = None) -> NestedTensor:
     """ONNX-tracing-compatible variant of ``nested_tensor_from_tensor_list``.
 
     Args:
@@ -252,10 +246,7 @@ def _onnx_nested_tensor_from_tensor_list(
 
 
 def _native_grid_sample(
-    input: Tensor,
-    grid: Tensor,
-    padding_mode: str = "zeros",
-    align_corners: bool = False,
+    input: Tensor, grid: Tensor, padding_mode: str = "zeros", align_corners: bool = False
 ) -> Tensor:
     """Bilinear ``F.grid_sample`` on every device, for modules that never run a backward pass.
 
@@ -282,10 +273,7 @@ def _native_grid_sample(
 
 
 def _bilinear_grid_sample(
-    input: Tensor,
-    grid: Tensor,
-    padding_mode: str = "zeros",
-    align_corners: bool = False,
+    input: Tensor, grid: Tensor, padding_mode: str = "zeros", align_corners: bool = False
 ) -> Tensor:
     """Bilinear grid sampling compatible with all PyTorch backends including MPS and XLA.
 
@@ -378,10 +366,7 @@ def _bilinear_grid_sample(
 
 
 def _nearest_grid_sample(
-    input: Tensor,
-    grid: Tensor,
-    padding_mode: str = "zeros",
-    align_corners: bool = False,
+    input: Tensor, grid: Tensor, padding_mode: str = "zeros", align_corners: bool = False
 ) -> Tensor:
     """Nearest-neighbour grid sampling compatible with all PyTorch backends including MPS and XLA.
 
@@ -575,10 +560,7 @@ def _pad_target_masks_to_canvas(
 
 
 def _collate_with_block_size(
-    batch: list[tuple[Any, ...]],
-    block_size: int | None = None,
-    pack: bool = False,
-    pad_targets_to: int | None = None,
+    batch: list[tuple[Any, ...]], block_size: int | None = None, pack: bool = False, pad_targets_to: int | None = None
 ) -> tuple[Any, ...]:
     """Module-level collate helper used as the base for :func:`make_collate_fn`.
 
@@ -632,9 +614,7 @@ def collate_fn(batch: list[tuple[Any, ...]]) -> tuple[Any, ...]:
 
 
 def make_collate_fn(
-    block_size: int | None = None,
-    pack: bool = False,
-    pad_targets_to: int | None = None,
+    block_size: int | None = None, pack: bool = False, pad_targets_to: int | None = None
 ) -> Callable[[list[tuple[Any, ...]]], tuple[Any, ...]]:
     """Build a collate function that rounds batch ``H``/``W`` up to *block_size*.
 

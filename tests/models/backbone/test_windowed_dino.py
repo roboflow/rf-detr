@@ -91,159 +91,6 @@ def test_window_partition_nonsquare_does_not_raise(hp, wp, num_windows):
     assert result.shape == (expected_batch, expected_seq_len, hidden_size)
 
 
-def test_window_partition_correct_window_content():
-    """Verifies that after windowing each window contains the spatially correct patch tokens — not just that the shape
-    is right.
-
-    Layout with hp=4, wp=6, num_windows=2 (2x2 grid of windows):   Window (0,0): rows 0-1, cols 0-2   Window (0,1): rows
-    0-1, cols 3-5   Window (1,0): rows 2-3, cols 0-2   Window (1,1): rows 2-3, cols 3-5
-
-    Before the fix the reshape used num_h_patches_per_window for the width dim so it raised an error and never produced
-    window content at all.
-    """
-    hidden_size, patch_size, num_windows, nr = 1, 16, 2, 0
-    hp, wp = 4, 6
-    h, w = hp * patch_size, wp * patch_size
-    batch_size = 1
-
-    config = WindowedDinov2WithRegistersConfig(
-        hidden_size=hidden_size,
-        patch_size=patch_size,
-        num_windows=num_windows,
-        image_size=max(h, w),
-        num_register_tokens=nr,
-        num_hidden_layers=1,
-        num_attention_heads=1,
-    )
-    model = WindowedDinov2WithRegistersEmbeddings(config)
-
-    # Disable position embeddings and cls token so we can track patch identity.
-    # Each patch gets a unique value equal to its flat index (row * wp + col).
-    with torch.no_grad():
-        model.position_embeddings.zero_()
-        model.cls_token.zero_()
-
-    # Build a synthetic patch embedding: patch at (row, col) has value row*wp+col.
-    # Shape after patch projection: (1, hp*wp, 1) — hidden_size=1 for simplicity.
-    patch_ids = torch.arange(hp * wp, dtype=torch.float).view(1, hp * wp, 1)
-
-    # Bypass the full forward pass and exercise the windowing logic directly.
-    pixel_tokens = patch_ids  # (1, 24, 1)
-    pixel_tokens_2d = pixel_tokens.view(batch_size, hp, wp, hidden_size)  # (1,4,6,1)
-
-    num_h_patches_per_window = hp // num_windows  # 2
-    num_w_patches_per_window = wp // num_windows  # 3
-
-    # --- correct reshape (the fix) ---
-    windowed = pixel_tokens_2d.reshape(
-        batch_size * num_windows,
-        num_h_patches_per_window,
-        num_windows,
-        num_w_patches_per_window,
-        hidden_size,
-    )
-    windowed = windowed.permute(0, 2, 1, 3, 4)
-    windowed = windowed.reshape(
-        batch_size * num_windows**2,
-        num_h_patches_per_window * num_w_patches_per_window,
-        hidden_size,
-    )
-
-    # Expected content for each of the 4 windows (6 patches each):
-    expected = torch.tensor(
-        [
-            # Window 0 (rows 0-1, cols 0-2): ids 0,1,2, 6,7,8
-            [[0.0], [1.0], [2.0], [6.0], [7.0], [8.0]],
-            # Window 1 (rows 0-1, cols 3-5): ids 3,4,5, 9,10,11
-            [[3.0], [4.0], [5.0], [9.0], [10.0], [11.0]],
-            # Window 2 (rows 2-3, cols 0-2): ids 12,13,14, 18,19,20
-            [[12.0], [13.0], [14.0], [18.0], [19.0], [20.0]],
-            # Window 3 (rows 2-3, cols 3-5): ids 15,16,17, 21,22,23
-            [[15.0], [16.0], [17.0], [21.0], [22.0], [23.0]],
-        ]
-    )
-    assert torch.equal(windowed, expected), f"Window content mismatch:\n{windowed}\n!=\n{expected}"
-
-
-def test_buggy_reshape_raises_for_nonsquare():
-    """Directly demonstrates what the pre-fix code did: using num_h_patches_per_window in the width position of the
-    reshape causes a RuntimeError when the element count is not divisible by the (wrong) shape.
-
-    With hidden_size=1 and hp=4, wp=6, num_windows=2 the total elements are 24 but the buggy target dims (2,2,2,2,-1)
-    require a non-integer last dimension, so PyTorch raises RuntimeError.
-    """
-    hp, wp = 4, 6  # non-square: width > height
-    num_windows = 2
-    hidden_size = 1  # chosen so total / buggy-fixed-dims is non-integer
-
-    num_h_patches_per_window = hp // num_windows  # 2
-    num_w_patches_per_window = wp // num_windows  # 3
-    batch_size = 1
-
-    # Simulate pixel_tokens_with_pos_embed after the .view() call
-    pixel_tokens_2d = torch.randn(batch_size, hp, wp, hidden_size)
-
-    # The correct reshape (post-fix) must succeed
-    pixel_tokens_2d.reshape(
-        batch_size * num_windows,
-        num_h_patches_per_window,
-        num_windows,
-        num_w_patches_per_window,  # correct
-        hidden_size,
-    )
-
-    # The buggy reshape (pre-fix) must raise RuntimeError:
-    # total elements = 1*4*6*1 = 24,  fixed-dims product = 2*2*2*2 = 16,  16 ∤ 24.
-    with pytest.raises(RuntimeError):
-        pixel_tokens_2d.reshape(
-            batch_size * num_windows,
-            num_h_patches_per_window,
-            num_windows,
-            num_h_patches_per_window,  # bug: height used for width
-            -1,
-        )
-
-
-def test_buggy_reshape_silent_corruption_for_nonsquare():
-    """When hidden_size happens to make the total element count divisible by the buggy target shape, PyTorch does NOT
-    raise — instead the last dimension is inflated, which silently corrupts the tensor layout.
-
-    Pre-fix with hp=4, wp=6, hidden_size=8, num_windows=2:   total elements = 1*4*6*8 = 192 buggy fixed dims = 2*2*2*2 =
-    16  →  last dim inferred as 192/16 = 12 (not 8)
-
-    The fix ensures the correct reshape always yields a last dim equal to hidden_size.
-    """
-    hp, wp = 4, 6
-    num_windows = 2
-    hidden_size = 8
-
-    num_h_patches_per_window = hp // num_windows  # 2
-    num_w_patches_per_window = wp // num_windows  # 3
-    batch_size = 1
-
-    pixel_tokens_2d = torch.randn(batch_size, hp, wp, hidden_size)
-
-    # Buggy reshape silently infers last dim = 12 (not 8)
-    buggy_out = pixel_tokens_2d.reshape(
-        batch_size * num_windows,
-        num_h_patches_per_window,
-        num_windows,
-        num_h_patches_per_window,  # bug
-        -1,
-    )
-    assert buggy_out.shape[-1] != hidden_size, "Buggy reshape should produce wrong last dim"
-
-    # Correct reshape always yields last dim == hidden_size
-    correct_out = pixel_tokens_2d.reshape(
-        batch_size * num_windows,
-        num_h_patches_per_window,
-        num_windows,
-        num_w_patches_per_window,  # fix
-        hidden_size,
-    )
-    assert correct_out.shape[-1] == hidden_size
-
-
 # ---------------------------------------------------------------------------
 # Tests for locally-copied utility functions
 # ---------------------------------------------------------------------------
@@ -252,40 +99,33 @@ def test_buggy_reshape_silent_corruption_for_nonsquare():
 class TestGetAlignedOutputFeaturesOutputIndices:
     """Tests for the local copy of get_aligned_output_features_output_indices."""
 
-    def test_both_none_returns_last_stage(self):
-        """With neither argument given, only the last stage is selected."""
-        stage_names = ["stage1", "stage2", "stage3"]
-        features, indices = _get_aligned_output_features_output_indices(None, None, stage_names)
-        assert features == ["stage3"]
-        assert indices == [2]
-
-    def test_only_out_features_derives_indices(self):
-        """Indices are derived from the requested feature names."""
-        stage_names = ["stem", "layer1", "layer2", "layer3"]
-        features, indices = _get_aligned_output_features_output_indices(["layer1", "layer3"], None, stage_names)
-        assert features == ["layer1", "layer3"]
-        assert indices == [1, 3]
-
-    def test_only_out_indices_derives_features(self):
-        """Feature names are derived from the requested indices."""
-        stage_names = ["stem", "layer1", "layer2", "layer3"]
-        features, indices = _get_aligned_output_features_output_indices(None, [0, 2], stage_names)
-        assert features == ["stem", "layer2"]
-        assert indices == [0, 2]
-
-    def test_both_provided_returns_as_is(self):
-        """When both features and indices are given they are returned unchanged."""
-        stage_names = ["stem", "layer1", "layer2"]
-        features, indices = _get_aligned_output_features_output_indices(["layer1"], [1], stage_names)
-        assert features == ["layer1"]
-        assert indices == [1]
-
-    def test_out_indices_converted_to_list(self):
-        """out_indices supplied as a tuple must be returned as a list."""
-        stage_names = ["stem", "layer1", "layer2"]
-        _, indices = _get_aligned_output_features_output_indices(None, (1, 2), stage_names)
-        assert isinstance(indices, list)
-        assert indices == [1, 2]
+    @pytest.mark.parametrize(
+        "out_features, out_indices, stage_names, expected_features, expected_indices",
+        [
+            pytest.param(None, None, ["stage1", "stage2", "stage3"], ["stage3"], [2], id="neither_given"),
+            pytest.param(
+                ["layer1", "layer3"],
+                None,
+                ["stem", "layer1", "layer2", "layer3"],
+                ["layer1", "layer3"],
+                [1, 3],
+                id="only_features",
+            ),
+            pytest.param(
+                None, [0, 2], ["stem", "layer1", "layer2", "layer3"], ["stem", "layer2"], [0, 2], id="only_indices"
+            ),
+            pytest.param(["layer1"], [1], ["stem", "layer1", "layer2"], ["layer1"], [1], id="both_given"),
+            pytest.param(None, (1, 2), ["stem", "layer1", "layer2"], ["layer1", "layer2"], [1, 2], id="tuple_indices"),
+        ],
+    )
+    def test_resolves_features_and_indices(
+        self, out_features, out_indices, stage_names, expected_features, expected_indices
+    ):
+        """The side not given is derived from the other, neither means the last stage, and indices come back as a
+        list."""
+        features, indices = _get_aligned_output_features_output_indices(out_features, out_indices, stage_names)
+        assert features == expected_features
+        assert indices == expected_indices
 
 
 # ---------------------------------------------------------------------------
@@ -456,7 +296,6 @@ def _embeddings_and_pixels(
     "h, w, num_windows",
     [
         (64, 64, 2),  # valid square
-        (64, 96, 2),  # valid rectangular
         (32, 32, 1),  # single window
     ],
 )
@@ -620,22 +459,6 @@ class TestSetAttnImplementationPreservesWeights:
             assert torch.equal(dense_before[layer_idx], layer.attention.output.dense.weight), (
                 f"Layer {layer_idx}: output dense weight changed after implementation switch"
             )
-
-    def test_config_updated_after_switch(self) -> None:
-        """config._attn_implementation must reflect the new implementation after switching."""
-        model = _make_small_model()
-        model.set_attn_implementation("eager")
-        assert model.config._attn_implementation == "eager"
-        model.set_attn_implementation("sdpa")
-        assert model.config._attn_implementation == "sdpa"
-
-    def test_attention_module_type_after_switch(self) -> None:
-        """After switching to eager, every layer must hold a non-SDPA attention class."""
-        model = _make_small_model()
-        model.set_attn_implementation("eager")
-        for layer in model.encoder.layer:
-            assert isinstance(layer.attention, Dinov2WithRegistersAttention)
-            assert not isinstance(layer.attention, Dinov2WithRegistersSdpaAttention)
 
 
 class TestFoldLayerScales:

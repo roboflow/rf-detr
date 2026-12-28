@@ -253,9 +253,7 @@ def student_t_weight(distance: NDArray[np.float64], nu: float) -> NDArray[np.flo
 
 
 def rescale_covariance(
-    covariance: NDArray[np.floating],
-    boxes: NDArray[np.floating],
-    image_size: tuple[int, int],
+    covariance: NDArray[np.floating], boxes: NDArray[np.floating], image_size: tuple[int, int]
 ) -> NDArray[np.float64]:
     """Turn RF-DETR's per-unit-area covariance into a pixel covariance.
 
@@ -281,10 +279,7 @@ def rescale_covariance(
 
 
 def permuted_covariance(
-    covariance: NDArray[np.float64],
-    area: NDArray[np.float64],
-    joint: NDArray[np.int64],
-    seed: int = 0,
+    covariance: NDArray[np.float64], area: NDArray[np.float64], joint: NDArray[np.int64], seed: int = 0
 ) -> NDArray[np.float64]:
     """Shuffle covariances among observations of the same joint, rescaled to each observation's own box area.
 
@@ -365,9 +360,7 @@ def pixel_covariance(
 
 
 def normalized_precision(
-    pixel_cov: NDArray[np.float64],
-    normalized: NDArray[np.float64],
-    camera: Camera,
+    pixel_cov: NDArray[np.float64], normalized: NDArray[np.float64], camera: Camera
 ) -> NDArray[np.float64]:
     """Move pixel covariances to undistorted normalized coordinates as inverse covariances.
 
@@ -425,11 +418,7 @@ class PairedRatio(NamedTuple):
 
 
 def paired_ratio(
-    first: NDArray[np.float64],
-    second: NDArray[np.float64],
-    clusters: NDArray[Any],
-    rounds: int = 1000,
-    seed: int = 0,
+    first: NDArray[np.float64], second: NDArray[np.float64], clusters: NDArray[Any], rounds: int = 1000, seed: int = 0
 ) -> PairedRatio:
     """Return the ratio of the geometric means of paired errors with a 95% cluster-bootstrap interval.
 

@@ -188,11 +188,7 @@ def _decode_masks(mask_logits: NDArray[np.floating[Any]], out_size: tuple[int, i
     return resized > 0.0
 
 
-def _preprocess_image(
-    pil_img: PILImage.Image,
-    hw: tuple[int, int],
-    channels: int = 3,
-) -> NDArray[np.float32]:
+def _preprocess_image(pil_img: PILImage.Image, hw: tuple[int, int], channels: int = 3) -> NDArray[np.float32]:
     """Resize and ImageNet-normalise an image to match ``RFDETR.predict()``.
 
     Thin NHWC adapter over :func:`~rfdetr.export._runtime.preprocess.preprocess_to_nchw`, which uses

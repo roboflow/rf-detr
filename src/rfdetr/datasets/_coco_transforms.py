@@ -54,10 +54,7 @@ _Resolution: TypeAlias = int | tuple[int, int]
 
 
 def compute_multi_scale_scales(
-    resolution: _Resolution,
-    expanded_scales: bool = False,
-    patch_size: int = 16,
-    num_windows: int = 4,
+    resolution: _Resolution, expanded_scales: bool = False, patch_size: int = 16, num_windows: int = 4
 ) -> list[_Resolution]:
     """Return the multi-scale training scales around *resolution*.
 
@@ -195,11 +192,7 @@ def _random_sized_crop_config(height: int, width: int) -> dict[str, Any]:
 
 
 def _build_train_resize_config(
-    scales: Sequence[_Resolution],
-    *,
-    square: bool,
-    max_size: int | None = None,
-    scale_jitter: bool = True,
+    scales: Sequence[_Resolution], *, square: bool, max_size: int | None = None, scale_jitter: bool = True
 ) -> list[dict[str, Any]]:
     """Build the training resize pipeline as an Albumentations config list.
 

@@ -20,9 +20,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 import torch
+from pytest_mock import MockerFixture
 from pytorch_lightning import Callback, LightningModule, Trainer
 from pytorch_lightning.callbacks import RichProgressBar, TQDMProgressBar
-from pytorch_lightning.strategies import DDPStrategy
 from torch import Tensor, nn
 from torch.distributed.algorithms.ddp_comm_hooks.default_hooks import allreduce_hook
 from torch.nn.parallel import DistributedDataParallel
@@ -36,8 +36,43 @@ from rfdetr.training import build_trainer
 from rfdetr.training.callbacks import GPUMemoryRichProgressBar, GPUMemoryTQDMProgressBar
 from rfdetr.training.module_data import RFDETRDataModule
 from rfdetr.training.module_model import RFDETRModelModule
+from rfdetr.training.trainer import _InteractiveSpawnLauncher, _MultiProcessingLauncher, _NotebookSpawnDDPStrategy
 from rfdetr.utilities.logger import get_logger
 from tests.training.helpers import _fake_postprocess, _FakeCriterion, _FakeDataset, _make_param_dicts, _TinyModel
+
+
+class TestInteractiveSpawnLauncher:
+    """Spawn workers release their process group only after Lightning finishes."""
+
+    @pytest.mark.parametrize("initialized", [True, False])
+    def test_worker_cleanup(self, mocker: MockerFixture, initialized: bool) -> None:
+        """The worker runs first and only an initialized process group is destroyed."""
+        launcher = _InteractiveSpawnLauncher(_NotebookSpawnDDPStrategy(start_method="spawn"))
+        worker = mocker.patch.object(_MultiProcessingLauncher, "_wrapping_function", autospec=True)
+        mocker.patch.object(torch.distributed, "is_available", return_value=True, autospec=True)
+        mocker.patch.object(torch.distributed, "is_initialized", return_value=initialized, autospec=True)
+        destroy = mocker.patch.object(torch.distributed, "destroy_process_group", autospec=True)
+        calls = mocker.Mock()
+        calls.attach_mock(worker, "worker")
+        calls.attach_mock(destroy, "destroy")
+
+        launcher._wrapping_function(0, None, int, (), {}, return_queue=None)
+
+        expected = [mocker.call.worker(launcher, 0, None, int, (), {}, return_queue=None)]
+        assert calls.mock_calls == expected + ([mocker.call.destroy()] if initialized else [])
+
+    def test_worker_error_propagates_without_cleanup(self, mocker: MockerFixture) -> None:
+        """A failing worker raises its original error without attempting cleanup."""
+        launcher = _InteractiveSpawnLauncher(_NotebookSpawnDDPStrategy(start_method="spawn"))
+        mocker.patch.object(
+            _MultiProcessingLauncher, "_wrapping_function", autospec=True, side_effect=ValueError("fit")
+        )
+        mocker.patch.object(torch.distributed, "is_initialized", return_value=True, autospec=True)
+        destroy = mocker.patch.object(torch.distributed, "destroy_process_group", autospec=True)
+
+        with pytest.raises(ValueError, match="fit"):
+            launcher._wrapping_function(0, None, int, (), {}, return_queue=None)
+        destroy.assert_not_called()
 
 
 class TestProgressBarCallbacks:
@@ -93,29 +128,26 @@ class TestProgressBarCallbacks:
         assert not any(isinstance(cb, RichProgressBar) for cb in trainer.callbacks)
         assert not any(isinstance(cb, TQDMProgressBar) for cb in trainer.callbacks)
 
-    def test_disables_pre_training_sanity_validation(self, base_model_config, base_train_config):
-        """RF-DETR training should start directly with the first training epoch."""
-        trainer = build_trainer(base_train_config(), base_model_config(), accelerator="cpu")
+    @pytest.mark.parametrize(
+        ("tc_kwargs", "build_kwargs", "expected"),
+        [
+            pytest.param({}, {}, 0, id="default-disables-sanity-validation"),
+            pytest.param({"num_sanity_val_steps": 2}, {}, 2, id="train-config-value"),
+            pytest.param({}, {"num_sanity_val_steps": 2}, 2, id="trainer-kwarg-overrides-default"),
+        ],
+    )
+    def test_num_sanity_val_steps_reaches_trainer(
+        self, base_model_config, base_train_config, tc_kwargs, build_kwargs, expected
+    ):
+        """RF-DETR skips pre-training sanity validation unless TrainConfig or a trainer kwarg asks for it.
 
-        assert trainer.num_sanity_val_steps == 0
-
-    def test_num_sanity_val_steps_is_configurable(self, base_model_config, base_train_config):
-        """TrainConfig.num_sanity_val_steps should reach the underlying Trainer unchanged."""
-        tc = base_train_config(num_sanity_val_steps=2)
-        trainer = build_trainer(tc, base_model_config(), accelerator="cpu")
-
-        assert trainer.num_sanity_val_steps == 2
-
-    def test_num_sanity_val_steps_kwarg_overrides_default(self, base_model_config, base_train_config):
-        """A caller-supplied ``num_sanity_val_steps`` kwarg must survive the trainer_config.update() merge.
-
-        build_trainer() disables sanity validation by default (see the previous test). A caller that explicitly wants
-        sanity validation back must be able to re-enable it via ``**trainer_kwargs``, the same override mechanism used
-        for other PTL-native flags like ``fast_dev_run``.
+        Training should start directly with the first epoch. ``TrainConfig.num_sanity_val_steps`` reaches the underlying
+        Trainer unchanged, and a caller-supplied ``num_sanity_val_steps`` kwarg survives the ``trainer_config.update()``
+        merge, the same override mechanism used for flags such as ``fast_dev_run``.
         """
-        trainer = build_trainer(base_train_config(), base_model_config(), accelerator="cpu", num_sanity_val_steps=2)
+        trainer = build_trainer(base_train_config(**tc_kwargs), base_model_config(), accelerator="cpu", **build_kwargs)
 
-        assert trainer.num_sanity_val_steps == 2
+        assert trainer.num_sanity_val_steps == expected
 
 
 class TestRichProgressBarLoggerIntegration:
@@ -154,12 +186,7 @@ class TestRichProgressBarLoggerIntegration:
             """Log once at batch end and capture the active stdout stream."""
 
             def on_train_batch_end(
-                self,
-                trainer: Trainer,
-                pl_module: LightningModule,
-                outputs: Any,
-                batch: Any,
-                batch_idx: int,
+                self, trainer: Trainer, pl_module: LightningModule, outputs: Any, batch: Any, batch_idx: int
             ) -> None:
                 """Record the redirected stream after emitting a training-time log message."""
                 logger.info("checkpoint-style message mid-epoch")
@@ -362,7 +389,9 @@ def test_keypoint_ddp_reduces_only_at_window_boundaries(tmp_path: Path, accumula
         accelerator="cpu",
         devices=2,
         precision="64-true",
-        strategy=DDPStrategy(start_method="spawn", process_group_backend="gloo", find_unused_parameters=True),
+        strategy=_NotebookSpawnDDPStrategy(
+            start_method="spawn", process_group_backend="gloo", find_unused_parameters=True
+        ),
         max_epochs=1,
         limit_val_batches=0,
         num_sanity_val_steps=0,

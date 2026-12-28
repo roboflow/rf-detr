@@ -14,9 +14,7 @@ from rfdetr.evaluation.f1_sweep import sweep_confidence_thresholds
 
 
 def _reference_sweep(
-    per_class_data: list[dict[str, Any]],
-    conf_thresholds: Iterable[float],
-    classes_with_gt: list[int],
+    per_class_data: list[dict[str, Any]], conf_thresholds: Iterable[float], classes_with_gt: list[int]
 ) -> list[dict[str, Any]]:
     """O(T*N) reference implementation: the exact algorithm sweep_confidence_thresholds used before
     this PR -- rescans every detection at every threshold instead of sorting once per class. Kept
@@ -285,15 +283,29 @@ class TestSweepConfidenceThresholdsHandComputed:
     """A few hand-computed cases pin the actual precision/recall/F1 values, independent of the reference-equivalence
     tests above (which would pass even if both implementations shared the same bug)."""
 
-    def test_all_correct_detections_gives_perfect_scores(self) -> None:
-        """Every detection a TP and all GT found -- precision, recall and F1 are all 1.0."""
-        per_class_data = [_class_data([0.9, 0.8], [1, 1], 2)]
+    @pytest.mark.parametrize(
+        ("scores", "matches", "total_gt", "expected"),
+        [
+            pytest.param([0.9, 0.8], [1, 1], 2, 1.0, id="all-correct"),
+            pytest.param([0.9], [0], 1, 0.0, id="all-false-positives"),
+        ],
+    )
+    def test_uniform_outcome_gives_same_precision_recall_and_f1(
+        self, scores: list[float], matches: list[int], total_gt: int, expected: float
+    ) -> None:
+        """All detections correct gives 1.0 for precision, recall and F1; all false positives gives 0.0.
+
+        The three zero-denominator guards are textually identical between sweep_confidence_thresholds and
+        _reference_sweep, so the equivalence tests above are structurally blind to a bug shared by both -- the tp=0,
+        fp>0 case pins the actual, hand-computed expected value.
+        """
+        per_class_data = [_class_data(scores, matches, total_gt)]
 
         result = sweep_confidence_thresholds(per_class_data, [0.5], classes_with_gt=[0])[0]
 
-        assert result["macro_precision"] == pytest.approx(1.0)
-        assert result["macro_recall"] == pytest.approx(1.0)
-        assert result["macro_f1"] == pytest.approx(1.0)
+        assert result["macro_precision"] == pytest.approx(expected)
+        assert result["macro_recall"] == pytest.approx(expected)
+        assert result["macro_f1"] == pytest.approx(expected)
 
     def test_raising_threshold_above_a_false_positives_score_removes_it(self) -> None:
         """Raising the threshold past a FP's score lifts precision from 0.5 to 1.0 while recall stays 1.0."""
@@ -305,18 +317,6 @@ class TestSweepConfidenceThresholdsHandComputed:
         assert low_thresh["macro_precision"] == pytest.approx(0.5)  # 1 TP, 1 FP
         assert high_thresh["macro_precision"] == pytest.approx(1.0)  # FP dropped below threshold
         assert high_thresh["macro_recall"] == pytest.approx(1.0)  # the TP is still above threshold
-
-    def test_all_false_positives_gives_zero_precision_and_recall(self) -> None:
-        """The three zero-denominator guards are textually identical between sweep_confidence_thresholds and
-        _reference_sweep, so the equivalence tests above are structurally blind to a bug shared by both -- this pins the
-        tp=0, fp>0 case against its actual, hand-computed expected value."""
-        per_class_data = [_class_data([0.9], [0], 1)]
-
-        result = sweep_confidence_thresholds(per_class_data, [0.5], classes_with_gt=[0])[0]
-
-        assert result["macro_precision"] == pytest.approx(0.0)
-        assert result["macro_recall"] == pytest.approx(0.0)
-        assert result["macro_f1"] == pytest.approx(0.0)
 
     def test_float32_scores_compare_in_float64_at_threshold_boundary(self) -> None:
         """Threshold comparison always happens in float64 regardless of score dtype (deliberate, documented semantics --

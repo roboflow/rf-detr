@@ -14,6 +14,7 @@ Tests for private RF-DETR keypoint visualization helpers.
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
@@ -590,17 +591,21 @@ class TestSaveGtPredictionsVisualization:
             pytest.param(None, "c2\nconf=0.876", id="iou-unknown"),
         ],
     )
+    @patch("rfdetr.visualize.data.LabelAnnotator")
+    @patch("rfdetr.visualize.data.BoxAnnotator")
     def test_pred_label_reflects_iou_availability(
-        self, mocker: MockerFixture, tmp_path: Path, pred_iou: float | None, expected_label: str
+        self,
+        _mock_box_annotator: MagicMock,
+        mock_label_annotator: MagicMock,
+        tmp_path: Path,
+        pred_iou: float | None,
+        expected_label: str,
     ) -> None:
         """Prediction labels append the IoU segment only when an IoU value is known.
 
         An unmatched false-positive prediction carries `iou=None`; the label loop must drop the IoU segment in that case
         instead of formatting `None` into the string.
         """
-        mocker.patch("rfdetr.visualize.data.BoxAnnotator")
-        mock_label_annotator = mocker.patch("rfdetr.visualize.data.LabelAnnotator")
-
         save_gt_predictions_visualization(
             scenario_name="scenario_d",
             image_width=6,
@@ -617,15 +622,16 @@ class TestSaveGtPredictionsVisualization:
         pred_labels = mock_label_annotator.return_value.annotate.call_args_list[-1].kwargs["labels"]
         assert pred_labels == [expected_label]
 
-    def test_gt_and_pred_boxes_offset_by_top_padding(self, mocker: MockerFixture, tmp_path: Path) -> None:
+    @patch("rfdetr.visualize.data.LabelAnnotator")
+    @patch("rfdetr.visualize.data.BoxAnnotator")
+    def test_gt_and_pred_boxes_offset_by_top_padding(
+        self, mock_box_annotator: MagicMock, _mock_label_annotator: MagicMock, tmp_path: Path
+    ) -> None:
         """Both GT and prediction boxes are shifted down by the 60px top padding before annotation.
 
         Verifies the xywh->xyxy conversion sees the offset y-coordinate, and that each side's class ids (and the
         prediction's confidence) reach the annotator unchanged.
         """
-        mock_box_annotator = mocker.patch("rfdetr.visualize.data.BoxAnnotator")
-        mocker.patch("rfdetr.visualize.data.LabelAnnotator")
-
         save_gt_predictions_visualization(
             scenario_name="scenario_e",
             image_width=8,

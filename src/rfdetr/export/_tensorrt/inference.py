@@ -822,11 +822,7 @@ def _speed_tensorrt_session(session: _TensorRTSession, blob: Mapping[str, Tensor
 
 
 def _build_tensorrt_engine(
-    onnx_file_path: str,
-    engine_file_path: str,
-    max_batch_size: int = 32,
-    *,
-    trt_logger: Any | None = None,
+    onnx_file_path: str, engine_file_path: str, max_batch_size: int = 32, *, trt_logger: Any | None = None
 ) -> Any:
     """Takes an ONNX file and creates a TensorRT engine to run inference with
     http://gitlab.baidu.com/paddle-inference/benchmark/blob/main/backend_trt.py#L57

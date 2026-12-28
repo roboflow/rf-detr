@@ -13,7 +13,7 @@ import warnings
 from contextlib import closing
 from pathlib import Path
 from typing import Any, cast
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
@@ -383,10 +383,9 @@ class TestOptionalSources:
         module.mss.return_value.__exit__.assert_called_once()
 
     @pytest.mark.parametrize("source", ["screen -1", "screen 0 0 0 24", "screen 1 2", "screen invalid"])
-    def test_invalid_screen_source_fails_before_capture(self, source: str, mocker: MockerFixture) -> None:
+    @patch.dict("sys.modules", {"mss": None})
+    def test_invalid_screen_source_fails_before_capture(self, source: str) -> None:
         """Invalid screen arguments fail before the desktop is read."""
-        mocker.patch.dict("sys.modules", {"mss": None})
-
         with pytest.raises(ValueError) as exc_info:
             next(RFDETRInference(_DummyRFDETR()).predict(source, stream=True))
 
@@ -721,9 +720,22 @@ class TestDefaultEagerBatch:
         _image_dir(tmp_path)
         assert self._batch_sizes(mocker, str(tmp_path / "images" / "*.png")) == [8, 2]
 
-    def test_streamed_directory_keeps_one_image_per_batch(self, tmp_path: Path, mocker: MockerFixture) -> None:
-        """``stream=True`` yields the first result after one image, not after a full batch."""
-        assert self._batch_sizes(mocker, _image_dir(tmp_path), stream=True) == [1] * 10
+    @pytest.mark.parametrize(
+        "overrides",
+        [
+            pytest.param(None, id="default-context"),
+            pytest.param({"max_batch_size": 4}, id="dynamic-batch-export"),
+        ],
+    )
+    def test_streamed_directory_keeps_one_image_per_batch(
+        self, tmp_path: Path, mocker: MockerFixture, overrides: dict[str, Any] | None
+    ) -> None:
+        """``stream=True`` yields the first result after one image, not after a full batch.
+
+        A streamed directory stays at one image per batch even when the export allows larger batches.
+        """
+        batch_sizes = self._batch_sizes(mocker, _image_dir(tmp_path), stream=True, context_overrides=overrides)
+        assert batch_sizes == [1] * 10
 
     def test_fixed_batch_context_keeps_one_image_per_batch(self, tmp_path: Path, mocker: MockerFixture) -> None:
         """A compiled snapshot keeps the one-image default instead of failing its batch-size check."""
@@ -746,14 +758,6 @@ class TestDefaultEagerBatch:
     ) -> None:
         """An export's fixed input resolution does not fix its batch axis, so it batches up to its own maximum."""
         assert self._batch_sizes(mocker, _image_dir(tmp_path), context_overrides=overrides) == expected
-
-    def test_streamed_dynamic_batch_export_keeps_one_image_per_batch(
-        self, tmp_path: Path, mocker: MockerFixture
-    ) -> None:
-        """A streamed directory stays at one image per batch even when the export allows larger batches."""
-        overrides = {"max_batch_size": 4}
-        batch_sizes = self._batch_sizes(mocker, _image_dir(tmp_path), stream=True, context_overrides=overrides)
-        assert batch_sizes == [1] * 10
 
     def test_manifest_keeps_one_image_per_batch(self, tmp_path: Path, mocker: MockerFixture) -> None:
         """A manifest may name live sources, so it keeps the one-image default."""

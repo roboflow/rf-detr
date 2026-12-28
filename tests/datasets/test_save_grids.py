@@ -7,6 +7,7 @@
 supported OpenCV versions."""
 
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
@@ -139,10 +140,9 @@ class TestExtractMasks:
             pytest.param(torch.zeros((1, 4, 4), dtype=torch.bool), 2, id="fewer_masks_than_instances"),
         ],
     )
-    def test_returns_none_and_logs_warning_on_invalid_input(self, masks, num_instances, mocker) -> None:
+    @patch.object(save_grids.logger, "warning", side_effect=lambda msg, *args: msg % args)
+    def test_returns_none_and_logs_warning_on_invalid_input(self, warning: MagicMock, masks, num_instances) -> None:
         """Malformed or insufficient masks fall back to None with a logged warning."""
-        warning = mocker.patch.object(save_grids.logger, "warning", side_effect=lambda msg, *args: msg % args)
-
         result = DatasetGridSaver._extract_masks({"masks": masks}, image_shape=(4, 4), num_instances=num_instances)
 
         assert result is None

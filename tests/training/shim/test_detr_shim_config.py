@@ -12,7 +12,7 @@ import stat
 import threading
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from pytest_mock import MockerFixture
@@ -293,80 +293,60 @@ class TestSaveTrainingConfig:
         assert pre_fit["class_names"] == []
         assert pre_fit["num_classes"] == 0
 
+    @patch("rfdetr.detr._core._is_launcher_main_process", return_value=False)
     def test_pre_fit_write_skipped_off_rank_zero(
-        self, tmp_path: Path, patch_lit: tuple[Any, ...], mocker: MockerFixture
+        self, _mock_is_launcher_main_process: MagicMock, tmp_path: Path, patch_lit: tuple[Any, ...]
     ) -> None:
         """Distributed workers must not race on the file before fit() initializes torch.distributed."""
-        mocker.patch("rfdetr.detr._core._is_launcher_main_process", return_value=False)
-
         pre_fit, _ = self._run_train_capturing_pre_fit(tmp_path, patch_lit)
         assert pre_fit is None
 
+    @patch("rfdetr.detr._core._is_launcher_main_process", return_value=False)
     def test_post_fit_write_keeps_its_own_rank_guard(
-        self, tmp_path: Path, patch_lit: tuple[Any, ...], mocker: MockerFixture
+        self, _mock_is_launcher_main_process: MagicMock, tmp_path: Path, patch_lit: tuple[Any, ...]
     ) -> None:
         """The post-fit write guards on is_main_process() instead, so the launcher guard does not suppress it."""
-        mocker.patch("rfdetr.detr._core._is_launcher_main_process", return_value=False)
-
         _, final = self._run_train_capturing_pre_fit(tmp_path, patch_lit)
         assert final is not None
 
+    @patch.object(detr_logger, "propagate", True)
     def test_write_failure_does_not_abort_training(
-        self,
-        tmp_path: Path,
-        patch_lit: tuple[Any, ...],
-        monkeypatch: pytest.MonkeyPatch,
-        caplog: pytest.LogCaptureFixture,
+        self, tmp_path: Path, patch_lit: tuple[Any, ...], caplog: pytest.LogCaptureFixture
     ) -> None:
         """An output_dir that cannot be created warns from both writes and still lets training run."""
         blocked = tmp_path / "blocked"
         blocked.write_text("a regular file where output_dir should be")
-        monkeypatch.setattr(detr_logger, "propagate", True)
         with caplog.at_level("WARNING", logger="rf-detr"):
             self._run_train_capturing_pre_fit(tmp_path, patch_lit, output_dir=str(blocked))
         assert _count_config_write_warnings(caplog.records) == 2
 
-    def test_pre_fit_serialization_failure_does_not_abort_training(
-        self,
-        tmp_path: Path,
-        patch_lit: tuple[Any, ...],
-        monkeypatch: pytest.MonkeyPatch,
-        caplog: pytest.LogCaptureFixture,
+    @pytest.mark.parametrize(
+        "class_names",
+        [
+            pytest.param([_UnserializableValue()], id="serialization"),
+            pytest.param(_UnevaluableValue(), id="payload_assembly"),
+        ],
+    )
+    @patch.object(detr_logger, "propagate", True)
+    def test_pre_fit_failure_does_not_abort_training(
+        self, tmp_path: Path, patch_lit: tuple[Any, ...], caplog: pytest.LogCaptureFixture, class_names: object
     ) -> None:
-        """A value json refuses to serialize is a warning, not an exception out of train()."""
-        load_classes_patch = patch.object(RFDETR, "_load_classes", return_value=[_UnserializableValue()])
-        monkeypatch.setattr(detr_logger, "propagate", True)
-        with caplog.at_level("WARNING", logger="rf-detr"):
-            self._run_train_capturing_pre_fit(tmp_path, patch_lit, load_classes_patch=load_classes_patch)
-        assert _count_config_write_warnings(caplog.records) == 1
+        """A value json refuses to serialize, or one that fails while the payload is assembled, only warns.
 
-    def test_payload_assembly_failure_does_not_abort_training(
-        self,
-        tmp_path: Path,
-        patch_lit: tuple[Any, ...],
-        monkeypatch: pytest.MonkeyPatch,
-        caplog: pytest.LogCaptureFixture,
-    ) -> None:
-        """Assembling the payload is guarded too, not just writing it: both steps run inside the same try.
-
-        The value is synthetic -- `_load_classes` is annotated `-> list[str]`, so nothing real reaches the assembly step
-        this way -- but it is the only handle a test has on that step in isolation.
+        Both steps run inside the same try. The assembly value is synthetic -- `_load_classes` is annotated `->
+        list[str]`, so nothing real reaches that step this way -- but it is the only handle a test has on it in
+        isolation.
         """
-        load_classes_patch = patch.object(RFDETR, "_load_classes", return_value=_UnevaluableValue())
-        monkeypatch.setattr(detr_logger, "propagate", True)
+        load_classes_patch = patch.object(RFDETR, "_load_classes", return_value=class_names)
         with caplog.at_level("WARNING", logger="rf-detr"):
             self._run_train_capturing_pre_fit(tmp_path, patch_lit, load_classes_patch=load_classes_patch)
         assert _count_config_write_warnings(caplog.records) == 1
 
+    @patch.object(detr_logger, "propagate", True)
     def test_post_fit_serialization_failure_does_not_abort_training(
-        self,
-        tmp_path: Path,
-        patch_lit: tuple[Any, ...],
-        monkeypatch: pytest.MonkeyPatch,
-        caplog: pytest.LogCaptureFixture,
+        self, tmp_path: Path, patch_lit: tuple[Any, ...], caplog: pytest.LogCaptureFixture
     ) -> None:
         """The post-fit write tolerates it too: before this it only caught OSError, and a completed run died here."""
-        monkeypatch.setattr(detr_logger, "propagate", True)
         with caplog.at_level("WARNING", logger="rf-detr"):
             self._run_train_capturing_pre_fit(tmp_path, patch_lit, dataset_class_names=[_UnserializableValue()])
         assert _count_config_write_warnings(caplog.records) == 1

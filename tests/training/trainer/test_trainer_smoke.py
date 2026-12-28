@@ -107,15 +107,6 @@ def patched_ddp_builders(mocker: MockerFixture) -> None:
 class TestDetectionSmoke:
     """Trainer(fast_dev_run=2).fit() must complete without error for detection."""
 
-    def test_fit_runs_without_error(self, patched_stack, base_model_config, base_train_config):
-        """Full PTL fit loop runs 2 train + 2 val batches without raising."""
-        mc = base_model_config()
-        tc = base_train_config()
-        module = RFDETRModelModule(mc, tc)
-        datamodule = RFDETRDataModule(mc, tc)
-
-        _make_trainer().fit(module, datamodule)
-
     @pytest.mark.parametrize("step_name", ["training_step", "validation_step"])
     def test_step_called_expected_times(self, patched_stack, base_model_config, base_train_config, step_name):
         """fast_dev_run=2 must run exactly 2 training steps and exactly 2 validation steps."""
@@ -533,10 +524,7 @@ class _DDPMinStepsModule(RFDETRModelModule):
 @_requires_gloo_spawn
 @pytest.mark.parametrize("trainer_grad_accum_steps", [1, 2])
 def test_ddp_spawn_preserves_minimum_optimizer_steps(
-    patched_ddp_builders,
-    base_model_config,
-    base_train_config,
-    trainer_grad_accum_steps: int,
+    patched_ddp_builders, base_model_config, base_train_config, trainer_grad_accum_steps: int
 ):
     """ddp_spawn with a below-threshold dataset must still complete five optimizer steps per rank.
 

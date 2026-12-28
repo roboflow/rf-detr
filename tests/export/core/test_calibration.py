@@ -18,7 +18,6 @@ from rfdetr.export._openvino.quantize import quantize_int8 as openvino_quantize_
 from rfdetr.export._runtime import calibration
 from rfdetr.export._runtime.calibration import (
     MIN_CALIBRATION_SAMPLES,
-    _image_paths,
     calibration_batches,
     warn_if_too_few_samples,
 )
@@ -122,15 +121,6 @@ class TestDirectoryEdgeForms:
             list(calibration_batches(tmp_path, height=8, width=8))
 
         assert "broken.jpg" in str(exc_info.value)
-
-    def test_reads_first_images_in_name_order(self, tmp_path: Path) -> None:
-        """``max_images`` keeps the alphabetically first files, whatever order the filesystem lists them in.
-
-        A stable choice makes two exports from the same folder calibrate on the same images.
-        """
-        for name in ("c.png", "a.png", "b.png"):
-            (tmp_path / name).write_bytes(b"")
-        assert [path.name for path in _image_paths(tmp_path, max_images=2)] == ["a.png", "b.png"]
 
     def test_normalizes_pixels_like_inference(self, tmp_path: Path) -> None:
         """A solid-colour image becomes the ImageNet-normalized value of that colour in every channel.

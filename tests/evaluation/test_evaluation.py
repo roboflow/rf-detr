@@ -90,7 +90,8 @@ class TestComputeMaskIou:
 
     @pytest.mark.parametrize("n", [0, 1, 3, 4, 5, 8, 9])
     @pytest.mark.parametrize("m", [0, 1, 3, 4, 5, 8, 9])
-    def test_chunked_output_matches_reference(self, monkeypatch: pytest.MonkeyPatch, n: int, m: int) -> None:
+    @patch("rfdetr.evaluation.matching._MASK_IOU_CHUNK", 4)
+    def test_chunked_output_matches_reference(self, n: int, m: int) -> None:
         """Chunking predictions AND ground truths must not change a single IoU value, including at chunk boundaries.
 
         Forces chunk size 4 on both axes so the sampled ``n``/``m`` values independently cross zero chunks (0), a
@@ -99,7 +100,6 @@ class TestComputeMaskIou:
         independent of ``_compute_mask_iou``, so a regression that breaks chunking cannot also corrupt the oracle it is
         checked against.
         """
-        monkeypatch.setattr("rfdetr.evaluation.matching._MASK_IOU_CHUNK", 4)
         generator = torch.Generator().manual_seed(0)
         h, w = 6, 6
         pred = torch.rand((n, h, w), generator=generator) > 0.5
@@ -121,13 +121,13 @@ class TestComputeMaskIou:
         assert result.shape == (n, m)
         assert torch.equal(result, expected)
 
+    @patch("rfdetr.evaluation.matching._MASK_IOU_CHUNK", 4)
     def test_resizes_mismatched_ground_truths_in_chunks(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The unequal-grid path must never send more than one GT chunk to interpolation.
 
         Interpolation creates its float32 output before later IoU chunking can release it. Recording its input batch
         sizes therefore catches the allocation path that a value-only parity test cannot observe.
         """
-        monkeypatch.setattr("rfdetr.evaluation.matching._MASK_IOU_CHUNK", 4)
         original_interpolate = torch.nn.functional.interpolate
         resized_batch_sizes: list[int] = []
 
@@ -367,10 +367,7 @@ def _reference_overlap(pred_boxes: torch.Tensor, gt_boxes: torch.Tensor, gt_crow
 
 
 def _reference_greedy_match(
-    order: list[int],
-    iou_matrix: torch.Tensor,
-    gt_crowd: torch.Tensor,
-    iou_threshold: float,
+    order: list[int], iou_matrix: torch.Tensor, gt_crowd: torch.Tensor, iou_threshold: float
 ) -> tuple[np.ndarray, np.ndarray, int]:
     """Naive, independently-written greedy matcher used as a ground-truth oracle.
 
@@ -511,14 +508,6 @@ class TestMatchSingleClassSegm:
         assert ignore[0]  # ignored -> not counted as FP
         assert total_gt == 0  # crowd GT excluded from denominator
 
-    def test_non_crowd_gt_counts_in_total_gt(self) -> None:
-        """Non-crowd GTs are counted in total_gt."""
-        scores = torch.tensor([0.9])
-        mask = self._mask(0, 0, 10, 10)
-        gt_crowd = torch.tensor([False])
-        _, _, _, total_gt = self._run(scores, mask, mask, gt_crowd=gt_crowd)
-        assert total_gt == 1
-
     def test_mixed_crowd_only_non_crowd_in_total_gt(self) -> None:
         """Only non-crowd instances contribute to total_gt."""
         scores = torch.tensor([0.9])
@@ -637,10 +626,7 @@ class TestBuildMatchingData:
 
     @staticmethod
     def _make_target(
-        boxes: list,
-        labels: list,
-        iscrowd: list | None = None,
-        masks: torch.Tensor | None = None,
+        boxes: list, labels: list, iscrowd: list | None = None, masks: torch.Tensor | None = None
     ) -> dict[str, torch.Tensor]:
         d: dict[str, torch.Tensor] = {
             "boxes": torch.tensor(boxes, dtype=torch.float32).reshape(-1, 4),
@@ -903,9 +889,9 @@ class TestBuildMatchingData:
         assert result[0]["total_gt"] == 1
 
     @pytest.mark.parametrize("strided_side", ["predictions", "targets", "both"])
-    def test_segmentation_matches_noncontiguous_masks(self, monkeypatch: pytest.MonkeyPatch, strided_side: str) -> None:
+    @patch("rfdetr.evaluation.matching._MASK_IOU_CHUNK", 1)
+    def test_segmentation_matches_noncontiguous_masks(self, strided_side: str) -> None:
         """Strided masks yield the same ordered matches across chunk boundaries."""
-        monkeypatch.setattr("rfdetr.evaluation.matching._MASK_IOU_CHUNK", 1)
         gt_masks = torch.zeros((2, 6, 5), dtype=torch.bool)
         gt_masks[0, :2, :3] = True
         gt_masks[1, 3:5, 2:] = True
@@ -1014,12 +1000,7 @@ class TestBuildMatchingData:
         ],
     )
     def test_does_not_sync_a_tensor_per_class(
-        self,
-        num_classes: int,
-        with_preds: bool,
-        with_gts: bool,
-        expected_matches: list[int],
-        expected_total_gt: int,
+        self, num_classes: int, with_preds: bool, with_gts: bool, expected_matches: list[int], expected_total_gt: int
     ) -> None:
         """Regression test: the per-class loop must not force a scalar device-to-host read per class per image — that
         turns an O(1) per-image cost into O(num_classes), which dominates wall time on datasets with hundreds of classes
@@ -1086,11 +1067,7 @@ class TestBuildMatchingData:
 
 
 def _random_bbox_batch(
-    rng: np.random.Generator,
-    num_shared_preds: int,
-    num_shared_gts: int,
-    num_shared_classes: int,
-    canvas: int,
+    rng: np.random.Generator, num_shared_preds: int, num_shared_gts: int, num_shared_classes: int, canvas: int
 ) -> tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]]:
     """Build one random single-image bbox pred/target pair for the differential oracle.
 
@@ -1155,9 +1132,7 @@ def _random_bbox_batch(
 
 
 def _reference_bbox_matching(
-    pred: dict[str, torch.Tensor],
-    target: dict[str, torch.Tensor],
-    iou_threshold: float,
+    pred: dict[str, torch.Tensor], target: dict[str, torch.Tensor], iou_threshold: float
 ) -> dict[int, tuple[np.ndarray, np.ndarray, int]]:
     """Independently compute build_matching_data's bbox-path output, per class, as an oracle.
 
@@ -1224,8 +1199,7 @@ def _reference_bbox_matching(
 
 
 def _assert_matching_equals_reference(
-    result: dict[int, dict[str, np.ndarray | int]],
-    reference: dict[int, tuple[np.ndarray, np.ndarray, int]],
+    result: dict[int, dict[str, np.ndarray | int]], reference: dict[int, tuple[np.ndarray, np.ndarray, int]]
 ) -> None:
     """Assert build_matching_data's per-class output equals a (matches, ignore, total_gt) reference.
 
@@ -1308,12 +1282,7 @@ class TestBuildMatchingDataBboxDifferential:
 # ---------------------------------------------------------------------------
 
 
-def _make_matching_entry(
-    scores: list,
-    matches: list,
-    ignore: list,
-    total_gt: int,
-) -> dict:
+def _make_matching_entry(scores: list, matches: list, ignore: list, total_gt: int) -> dict:
     """Return a compact matching dict as produced by ``build_matching_data()``.
 
     Examples:

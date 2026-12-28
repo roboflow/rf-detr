@@ -373,11 +373,7 @@ def _keypoint_count_from_annotations(annotations: list[dict[str, Any]], category
     return keypoint_count
 
 
-def infer_coco_keypoint_schema(
-    annotation_path: str | Path,
-    *,
-    keypoint_oks_sigma: float = 0.1,
-) -> CocoKeypointSchema:
+def infer_coco_keypoint_schema(annotation_path: str | Path, *, keypoint_oks_sigma: float = 0.1) -> CocoKeypointSchema:
     """Infer a keypoint schema from a COCO annotation JSON file.
 
     Args:
@@ -429,11 +425,7 @@ def infer_coco_keypoint_schema(
     )
 
 
-def infer_yolo_keypoint_schema(
-    data_file: str | Path,
-    *,
-    keypoint_oks_sigma: float = 0.1,
-) -> YoloKeypointSchema:
+def infer_yolo_keypoint_schema(data_file: str | Path, *, keypoint_oks_sigma: float = 0.1) -> YoloKeypointSchema:
     """Infer a keypoint schema from an Ultralytics YOLO pose YAML file.
 
     Args:

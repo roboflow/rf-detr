@@ -9,6 +9,7 @@ import logging
 from collections import Counter
 from contextlib import contextmanager
 from typing import Iterator
+from unittest.mock import patch
 
 import pytest
 import torch
@@ -672,38 +673,38 @@ class TestDistributedLayoutAutoDetect:
     group, mirroring how ``_resolve_distributed_layout`` consumes them.
     """
 
-    def test_auto_detects_world_size_and_rank_from_the_process_group(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    @patch("rfdetr.datasets.multi_source.get_rank", lambda: 2)
+    @patch("rfdetr.datasets.multi_source.get_world_size", lambda: 4)
+    def test_auto_detects_world_size_and_rank_from_the_process_group(self) -> None:
         """Omitting num_replicas/rank reads them from a live process group instead of defaulting to (1, 0)."""
-        monkeypatch.setattr("rfdetr.datasets.multi_source.get_world_size", lambda: 4)
-        monkeypatch.setattr("rfdetr.datasets.multi_source.get_rank", lambda: 2)
         sampler = WeightedMultiSourceBatchSampler([500, 200, 40], [0.6, 0.3, 0.1], batch_size=16)
         assert (sampler.num_replicas, sampler.rank) == (4, 2)
 
-    def test_explicit_values_override_the_process_group(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    @patch("rfdetr.datasets.multi_source.get_rank", lambda: 2)
+    @patch("rfdetr.datasets.multi_source.get_world_size", lambda: 4)
+    def test_explicit_values_override_the_process_group(self) -> None:
         """Explicit num_replicas/rank win even when a live process group reports a different layout."""
-        monkeypatch.setattr("rfdetr.datasets.multi_source.get_world_size", lambda: 4)
-        monkeypatch.setattr("rfdetr.datasets.multi_source.get_rank", lambda: 2)
         sampler = WeightedMultiSourceBatchSampler(
             [500, 200, 40], [0.6, 0.3, 0.1], batch_size=16, num_replicas=1, rank=0
         )
         assert (sampler.num_replicas, sampler.rank) == (1, 0)
 
+    @patch("rfdetr.datasets.multi_source.get_rank", lambda: 0)
+    @patch("rfdetr.datasets.multi_source.get_world_size", lambda: 4)
     def test_warns_when_explicit_num_replicas_of_one_hides_a_live_process_group(
-        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+        self, caplog: pytest.LogCaptureFixture
     ) -> None:
         """Passing num_replicas=1 under a world_size=4 process group would silently duplicate every rank's data."""
-        monkeypatch.setattr("rfdetr.datasets.multi_source.get_world_size", lambda: 4)
-        monkeypatch.setattr("rfdetr.datasets.multi_source.get_rank", lambda: 0)
         with _capture_warnings(caplog):
             WeightedMultiSourceBatchSampler([500, 200, 40], [0.6, 0.3, 0.1], batch_size=16, num_replicas=1, rank=0)
         assert "world size of 4" in "".join(_layout_warnings(caplog))
 
+    @patch("rfdetr.datasets.multi_source.get_rank", lambda: 0)
+    @patch("rfdetr.datasets.multi_source.get_world_size", lambda: 1)
     def test_no_warning_when_auto_detected_layout_matches_the_process_group(
-        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+        self, caplog: pytest.LogCaptureFixture
     ) -> None:
         """A single-process group (world_size=1) never triggers the mismatch warning."""
-        monkeypatch.setattr("rfdetr.datasets.multi_source.get_world_size", lambda: 1)
-        monkeypatch.setattr("rfdetr.datasets.multi_source.get_rank", lambda: 0)
         with _capture_warnings(caplog):
             WeightedMultiSourceBatchSampler([500, 200, 40], [0.6, 0.3, 0.1], batch_size=16)
         assert _layout_warnings(caplog) == []

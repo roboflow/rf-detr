@@ -123,10 +123,7 @@ class MetricKeypointOKS:
     """
 
     def __init__(
-        self,
-        coco_gt: Any,
-        keypoint_oks_sigmas: list[float] | None = None,
-        max_dets: int = DEFAULT_KEYPOINT_MAX_DETS,
+        self, coco_gt: Any, keypoint_oks_sigmas: list[float] | None = None, max_dets: int = DEFAULT_KEYPOINT_MAX_DETS
     ) -> None:
         self._coco_gt = coco_gt
         self._keypoint_oks_sigmas = keypoint_oks_sigmas

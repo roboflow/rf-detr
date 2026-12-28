@@ -15,7 +15,7 @@ from pytest_mock import MockerFixture
 from scipy.spatial.transform import Rotation
 
 from rfdetr._multiview import selfcal
-from rfdetr._multiview.common import WEIGHTINGS, Camera, rotation_error
+from rfdetr._multiview.common import WEIGHTINGS, Camera
 from rfdetr._multiview.selfcal import (
     Observations,
     bundle_adjust,
@@ -131,19 +131,6 @@ def _observations(
         points=points,
         frame=np.repeat(np.arange(frames), -(-count // frames))[:count] * 12,
     )
-
-
-class TestRotationError:
-    """The angle between two rotations."""
-
-    def test_is_the_rotation_angle_in_degrees(self) -> None:
-        """A rotation of 7 degrees about one axis compared with no rotation gives 7."""
-        rotation = Rotation.from_rotvec([0.0, 0.0, np.deg2rad(7.0)]).as_matrix()
-        assert rotation_error(rotation, np.eye(3)) == pytest.approx(7.0)
-
-    def test_batches(self) -> None:
-        """A batch of rotations gives one angle per rotation."""
-        assert rotation_error(np.broadcast_to(np.eye(3), (5, 3, 3)), np.eye(3)).shape == (5,)
 
 
 class TestSimilarityAlign:

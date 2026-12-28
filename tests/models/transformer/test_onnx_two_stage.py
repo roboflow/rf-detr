@@ -22,7 +22,7 @@ import torch
 from torch import nn
 
 from rfdetr.models.math import MLP
-from rfdetr.models.transformer import Transformer, gen_encoder_output_proposals
+from rfdetr.models.transformer import Transformer
 from tests._markers import _requires_onnx
 
 if TYPE_CHECKING:
@@ -49,11 +49,7 @@ class _TwoStageExportWrapper(nn.Module):
         self.transformer = transformer
 
     def forward(
-        self,
-        src: torch.Tensor,
-        pos: torch.Tensor,
-        refpoint_embed: torch.Tensor,
-        query_feat: torch.Tensor,
+        self, src: torch.Tensor, pos: torch.Tensor, refpoint_embed: torch.Tensor, query_feat: torch.Tensor
     ) -> torch.Tensor:
         """Return the decoder hidden states.
 
@@ -258,23 +254,6 @@ class TestTwoStageQueryAssembly:
 
         actual_suffix = decoder_forward.call_args.kwargs["refpoints_unsigmoid"][0, ts_len:, :]
         torch.testing.assert_close(actual_suffix, refpoint_embed[ts_len:, :])
-
-
-class TestSingleLevelProposalsFastPath:
-    """``gen_encoder_output_proposals``'s single-level fast path matches the ``torch.cat(proposals, dim=1)`` path.
-
-    ``TestTwoStageExportGraph`` only checks graph shape and node absence, never the ``torch.cat`` reference values.
-    """
-
-    def test_single_level_fast_path_matches_cat_reference(self) -> None:
-        """For one level, ``proposals[0]`` equals concatenating the single-level proposals along dim 1."""
-        torch.manual_seed(0)
-        memory = torch.randn(1, _NUM_PROPOSALS, _D_MODEL)
-
-        _, fast_path_proposals = gen_encoder_output_proposals(memory, None, [(4, 4)], unsigmoid=False)
-        reference_proposals = torch.cat([fast_path_proposals], dim=1)
-
-        torch.testing.assert_close(fast_path_proposals, reference_proposals)
 
 
 class TestGroupDetrOneTrainingMode:

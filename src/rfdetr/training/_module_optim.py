@@ -200,11 +200,7 @@ class _OptimStateMixin(LightningModule):
                 "Gave the learning rate and weight decay set for this run to %d resumed parameter group(s).", changed
             )
 
-    def _scale_loss_for_accumulation(
-        self,
-        raw_loss: Tensor,
-        normalizer: Tensor,
-    ) -> Tensor:
+    def _scale_loss_for_accumulation(self, raw_loss: Tensor, normalizer: Tensor) -> Tensor:
         """Scale the current numerator loss by the accumulated box denominator.
 
         Args:

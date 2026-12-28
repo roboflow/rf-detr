@@ -17,7 +17,7 @@ import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from unittest.mock import ANY, Mock
+from unittest.mock import ANY, MagicMock, Mock, patch
 
 import numpy as np
 import pytest
@@ -506,8 +506,8 @@ class TestEvaluateCocoPredictions:
         assert (part.n_images, part.box_ap) == (2, pytest.approx(1.0))
         assert (whole.n_images, whole.box_ap) == (3, pytest.approx(2 / 3))
 
-    def test_all_empty_predictions_score_zero_without_evaluator(self, tmp_path: Path, mocker: MockerFixture) -> None:
-        evaluator = mocker.patch("rfdetr.evaluation.coco_eval.CocoEvaluator", autospec=True)
+    @patch("rfdetr.evaluation.coco_eval.CocoEvaluator", autospec=True)
+    def test_all_empty_predictions_score_zero_without_evaluator(self, evaluator: MagicMock, tmp_path: Path) -> None:
         empty = {image_id: sv.Detections.empty() for image_id in _IMAGE_SIZES}
         result = evaluate_coco_predictions(empty, _write_coco(tmp_path), "detect")
         assert (result.box_ap, result.box_ap50, result.task_ap, result.n_images) == (0.0, 0.0, None, 3)

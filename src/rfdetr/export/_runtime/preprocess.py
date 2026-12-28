@@ -54,12 +54,7 @@ def load_upright_rgb(path: str | os.PathLike[str]) -> PILImage.Image:
         return to_8bit_grayscale(upright).convert("RGB")
 
 
-def preprocess_to_nchw(
-    image: PILImage.Image,
-    height: int,
-    width: int,
-    channels: int = 3,
-) -> NDArray[np.float32]:
+def preprocess_to_nchw(image: PILImage.Image, height: int, width: int, channels: int = 3) -> NDArray[np.float32]:
     """Resize and normalise a PIL image to a ``(1, C, H, W)`` float32 NCHW tensor.
 
     Resizes with ``RFDETR.predict()``'s default convention -- bilinear, half-pixel centers,

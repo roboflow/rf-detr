@@ -11,6 +11,7 @@ import tomllib
 import warnings
 from collections.abc import Callable
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import pytest
 import torch
@@ -67,15 +68,16 @@ class TestDefaultTorchvisionTransforms:
         assert not any(isinstance(step, RandomHorizontalFlip) for step in pipeline.transforms)
 
     @pytest.mark.parametrize("builder", [make_coco_transforms, make_coco_transforms_square_div_64])
-    def test_keypoint_pipeline_without_flip_pairs_warns(self, mocker, builder: Callable[..., Compose]) -> None:
+    @patch("rfdetr.datasets._coco_transforms.logger")
+    def test_keypoint_pipeline_without_flip_pairs_warns(
+        self, mock_logger: MagicMock, builder: Callable[..., Compose]
+    ) -> None:
         """Disabling the default flip for an unpaired keypoint pipeline logs a warning.
 
         The warning must not tell the user to remove the transform "from your augmentation config" — the torchvision-
         native default path (``aug_config=None``) has no such config object; the only actionable remedy here is
         providing ``keypoint_flip_pairs``.
         """
-        mock_logger = mocker.patch("rfdetr.datasets._coco_transforms.logger")
-
         builder("train", 640, keypoint_flip_pairs=[])
 
         mock_logger.warning.assert_called_once()
@@ -102,19 +104,17 @@ class TestDefaultTorchvisionTransforms:
         assert not any(isinstance(step, AlbumentationsWrapper) for step in pipeline.transforms)
         assert any(isinstance(step, Normalize) for step in pipeline.transforms)
 
-    def test_custom_aug_config_missing_albumentations_raises_extra_hint(self, mocker) -> None:
+    @patch("rfdetr.datasets.transforms.alb", None)
+    def test_custom_aug_config_missing_albumentations_raises_extra_hint(self) -> None:
         """Custom Albumentations configs require the augmentation extra."""
-        mocker.patch("rfdetr.datasets.transforms.alb", None)
-
         with pytest.raises(ImportError) as exc_info:
             make_coco_transforms("train", 640, aug_config={"HorizontalFlip": {"p": 1.0}})
 
         assert "rfdetr[augment]" in str(exc_info.value)
 
-    def test_gpu_postprocess_custom_aug_config_does_not_require_albumentations(self, mocker) -> None:
+    @patch("rfdetr.datasets.transforms.alb", None)
+    def test_gpu_postprocess_custom_aug_config_does_not_require_albumentations(self) -> None:
         """GPU augmentation uses torchvision CPU resize even with custom aug_config."""
-        mocker.patch("rfdetr.datasets.transforms.alb", None)
-
         pipeline = make_coco_transforms("train", 640, aug_config={"HorizontalFlip": {"p": 1.0}}, gpu_postprocess=True)
 
         assert not any(isinstance(step, AlbumentationsWrapper) for step in pipeline.transforms)
@@ -437,10 +437,7 @@ class TestRandomSizedCropBoundary:
         ],
     )
     def test_degenerate_size_returns_image(
-        self,
-        img_size: tuple[int, int],
-        crop_range: tuple[int, int],
-        output_size: tuple[int, int],
+        self, img_size: tuple[int, int], crop_range: tuple[int, int], output_size: tuple[int, int]
     ) -> None:
         """RandomSizedCrop still returns an image when min_crop >= image dimension after clamping."""
         image = Image.new("RGB", img_size)

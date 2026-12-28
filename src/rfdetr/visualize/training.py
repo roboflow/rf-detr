@@ -342,11 +342,7 @@ def _plot_metric_groups(
     return fig
 
 
-def plot_loss_metrics(
-    metrics_csv: str,
-    output_path: str | None = None,
-    loss_log_scale: bool = False,
-) -> Figure:
+def plot_loss_metrics(metrics_csv: str, output_path: str | None = None, loss_log_scale: bool = False) -> Figure:
     """Plot aggregate and component training losses from a PTL ``metrics.csv`` file.
 
     Reads the CSV written by PyTorch Lightning's ``CSVLogger``, groups loss columns
@@ -387,10 +383,7 @@ def plot_loss_metrics(
     )
 
 
-def plot_map_metrics(
-    metrics_csv: str,
-    output_path: str | None = None,
-) -> Figure:
+def plot_map_metrics(metrics_csv: str, output_path: str | None = None) -> Figure:
     """Plot train/val/test detection and keypoint mAP metrics from a PTL ``metrics.csv`` file.
 
     Reads the CSV written by PyTorch Lightning's ``CSVLogger``, selects all AP-family
@@ -466,11 +459,7 @@ def _plot_map_columns(raw_df: Any, epoch_df: Any, metric_columns: list[str], *, 
     return fig
 
 
-def plot_metrics(
-    metrics_csv: str,
-    output_path: str | None = None,
-    loss_log_scale: bool = False,
-) -> Figure:
+def plot_metrics(metrics_csv: str, output_path: str | None = None, loss_log_scale: bool = False) -> Figure:
     """Read a PTL ``CSVLogger`` metrics file and build a training plot.
 
     The figure contains one subplot per metric group (loss, detection metrics,

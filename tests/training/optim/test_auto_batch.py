@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 import torch
@@ -200,6 +200,10 @@ def _train_config(**overrides: Any) -> SimpleNamespace:
     return SimpleNamespace(**defaults | overrides)
 
 
+#: A CUDA host with a pre-Ampere T4 at index 0 and an A100 at index 1.
+_T4_AT_0_A100_AT_1 = {0: (7, 5), 1: (8, 0)}
+
+
 def _capability_lookup(capabilities: dict[int, tuple[int, int]]) -> Callable[..., tuple[int, int]]:
     """Return a ``torch.cuda.get_device_capability`` stand-in reading ``capabilities``; ``None`` is the current device.
 
@@ -357,9 +361,14 @@ class TestAutoBatchProbeDevice:
             ("auto", 1, "1", 0),
         ],
     )
+    @patch("rfdetr.training.auto_batch.torch.cuda.current_device", return_value=0)
+    @patch("torch.cuda.device_count", return_value=3)
+    @patch("rfdetr.training.auto_batch.torch.cuda.is_available", return_value=True)
     def test_reads_the_devices_entry_at_the_local_rank(
         self,
-        mocker: MockerFixture,
+        _mock_is_available: MagicMock,
+        _mock_device_count: MagicMock,
+        _mock_current_device: MagicMock,
         monkeypatch: pytest.MonkeyPatch,
         accelerator: str,
         devices: int | str | list[int],
@@ -372,9 +381,6 @@ class TestAutoBatchProbeDevice:
         process of a DDP run. A local rank past the selected GPUs falls back to the current device, as before; the
         trainer then rejects that ``devices`` value itself.
         """
-        mocker.patch("rfdetr.training.auto_batch.torch.cuda.is_available", return_value=True)
-        mocker.patch("torch.cuda.device_count", return_value=3)
-        mocker.patch("rfdetr.training.auto_batch.torch.cuda.current_device", return_value=0)
         monkeypatch.delenv("SLURM_LOCALID", raising=False)
         if local_rank is None:
             monkeypatch.delenv("LOCAL_RANK", raising=False)
@@ -383,12 +389,13 @@ class TestAutoBatchProbeDevice:
 
         assert auto_batch._auto_batch_probe_device(accelerator, devices) == torch.device("cuda", expected_index)
 
-    def test_refuses_auto_when_xla_is_available(self, mocker: MockerFixture) -> None:
+    @patch("torch.cuda.device_count", return_value=1)
+    @patch("pytorch_lightning.accelerators.XLAAccelerator.is_available", return_value=True)
+    @patch("torch.cuda.is_available", return_value=True)
+    def test_refuses_auto_when_xla_is_available(
+        self, _mock_cuda: MagicMock, _mock_xla: MagicMock, _mock_device_count: MagicMock
+    ) -> None:
         """Auto selection prioritizes XLA over CUDA and must not probe a different accelerator."""
-        mocker.patch("torch.cuda.is_available", return_value=True)
-        mocker.patch("pytorch_lightning.accelerators.XLAAccelerator.is_available", return_value=True)
-        mocker.patch("torch.cuda.device_count", return_value=1)
-
         with pytest.raises(RuntimeError, match="requires a CUDA device"):
             auto_batch._auto_batch_probe_device("auto", 1)
 
@@ -436,14 +443,14 @@ class TestProbeMaxMicroBatch:
         assert calls[:2] == [1, 1]
         assert calls.count(1) == 2
 
-    def test_raises_if_one_is_not_safe(self, mocker: MockerFixture):
+    @patch("rfdetr.training.auto_batch._probe_step", return_value=False)
+    def test_raises_if_one_is_not_safe(self, _mock_probe_step: MagicMock):
         """The probe raises when even micro_batch_size=1 does not fit."""
-        mocker.patch("rfdetr.training.auto_batch._probe_step", return_value=False)
-
         with pytest.raises(RuntimeError, match="micro_batch_size=1"):
             auto_batch.probe_max_micro_batch(**_probe_max_kwargs(_TinyModule(), _TinyModule()))
 
-    def test_reprobes_batch_one_with_state_resident(self, mocker: MockerFixture):
+    @patch("rfdetr.training.auto_batch._probe_step", side_effect=[True, False])
+    def test_reprobes_batch_one_with_state_resident(self, probe: MagicMock):
         """A lone success at batch 1 is re-probed once optimizer state is resident, and failing that fails loudly.
 
         shadow_optimizer.step() allocates AdamW's exp_avg/exp_avg_sq state lazily on its first-ever call, so a lone
@@ -452,8 +459,6 @@ class TestProbeMaxMicroBatch:
         never validated under steady-state memory would be silently wrong.
         """
         # First-ever call (state not yet resident) succeeds; the re-probe (state resident) fails.
-        probe = mocker.patch("rfdetr.training.auto_batch._probe_step", side_effect=[True, False])
-
         with pytest.raises(RuntimeError, match="optimizer state is resident"):
             auto_batch.probe_max_micro_batch(**_probe_max_kwargs(_TinyModule(), _TinyModule()))
 
@@ -496,13 +501,13 @@ class TestProbeMaxMicroBatch:
         assert model.training is False
         assert criterion.training is False
 
-    def test_drives_real_search_loop_end_to_end(self, mocker: MockerFixture):
+    @patch("rfdetr.training.auto_batch._probe_step", wraps=auto_batch._probe_step)
+    def test_drives_real_search_loop_end_to_end(self, spy_probe_step: MagicMock):
         """A CPU-only run of the unmocked search loop drives every candidate through the real probe step.
 
         Real _probe_step and _build_shadow_optimizer calls (not mocked stand-ins) must drive at least two candidate
         batch sizes past the warm-up re-probe and produce the safe batch size the exponential/bisection math predicts.
         """
-        spy_probe_step = mocker.patch("rfdetr.training.auto_batch._probe_step", wraps=auto_batch._probe_step)
         kwargs = _probe_max_kwargs(
             _WorkingDummyModel(),
             _WorkingDummyCriterion(),
@@ -518,15 +523,13 @@ class TestProbeMaxMicroBatch:
         # 1 (warm-up), 1 (state-resident re-probe), 2, 4 -- four real candidates, driven by the real loop.
         assert [call.args[2] for call in spy_probe_step.call_args_list] == [1, 1, 2, 4]
 
-    def test_builds_shadow_optimizer_exactly_once(self, mocker: MockerFixture):
+    @patch("rfdetr.training.auto_batch._build_shadow_optimizer", wraps=auto_batch._build_shadow_optimizer)
+    def test_builds_shadow_optimizer_exactly_once(self, spy_build_shadow_optimizer: MagicMock):
         """The shadow optimizer is built once for the whole search, not once per candidate batch size.
 
         _build_shadow_optimizer allocates one extra copy of the trainable parameters and (via the first real step())
         AdamW's exp_avg/exp_avg_sq state; rebuilding it per candidate would pay both costs on every iteration.
         """
-        spy_build_shadow_optimizer = mocker.patch(
-            "rfdetr.training.auto_batch._build_shadow_optimizer", wraps=auto_batch._build_shadow_optimizer
-        )
         kwargs = _probe_max_kwargs(
             _WorkingDummyModel(),
             _WorkingDummyCriterion(),
@@ -603,13 +606,13 @@ class TestProbeStep:
         with pytest.raises(TypeError):
             auto_batch._probe_step(model, criterion, 1, 64, torch.device("cpu"), 5, False, [], None, [])
 
-    def test_warns_once_with_missing_grad_count_when_armed(self, mocker: MockerFixture, synthetic_batch: MagicMock):
+    @patch("rfdetr.training.auto_batch.logger.warning")
+    def test_warns_once_with_missing_grad_count_when_armed(self, mock_warning: MagicMock, synthetic_batch: MagicMock):
         """warn_missing_grads=True must report exactly the trainable params the synthetic forward pass never reached.
 
         Here 1 of 2: AdamW only allocates state for params that carry a gradient, so an unreported miss would silently
         under-count the probe's optimizer-state memory estimate.
         """
-        mock_warning = mocker.patch("rfdetr.training.auto_batch.logger.warning")
         kwargs = _probe_step_kwargs(_PartiallyUsedDummyModel(), _WorkingDummyCriterion(), warn_missing_grads=True)
 
         ok = auto_batch._probe_step(**kwargs)
@@ -908,10 +911,9 @@ class TestResolveAutoBatchConfig:
 
         assert mock_probe.call_args.kwargs["resolution"] == expected
 
-    def test_requires_cuda(self, mocker: MockerFixture):
+    @patch("rfdetr.training.auto_batch.torch.cuda.is_available", return_value=False)
+    def test_requires_cuda(self, _mock_is_available: MagicMock):
         """Auto batch resolution raises when CUDA is unavailable."""
-        mocker.patch("rfdetr.training.auto_batch.torch.cuda.is_available", return_value=False)
-
         with pytest.raises(RuntimeError, match="requires a CUDA device"):
             auto_batch.resolve_auto_batch_config(_model_context(torch.device("cpu")), _model_config(), _train_config())
 
@@ -937,9 +939,10 @@ class TestResolveAutoBatchConfig:
             (2, 1, 17, 2, 5, 10),
         ],
     )
+    @patch("rfdetr.training.auto_batch.torch.cuda.device_count", return_value=2)
     def test_scales_global_target_across_devices(
         self,
-        mocker: MockerFixture,
+        _mock_device_count: MagicMock,
         mock_probe: MagicMock,
         devices: int | str,
         num_nodes: int,
@@ -953,7 +956,6 @@ class TestResolveAutoBatchConfig:
         Rows cover an explicit count, a numeric string, ``"auto"`` and ``"-1"`` (all CUDA devices, two here), a CSV
         device list, a multi-node run, and a target that does not divide evenly (rounded up).
         """
-        mocker.patch("rfdetr.training.auto_batch.torch.cuda.device_count", return_value=2)
         mock_probe.return_value = safe_micro_batch
         train_config = _train_config(auto_batch_target_effective=target, devices=devices, num_nodes=num_nodes)
 
@@ -963,8 +965,9 @@ class TestResolveAutoBatchConfig:
         assert result.effective_batch_size == expected_effective_batch
 
     @pytest.mark.parametrize(("optimizer", "warned"), [("sgd", True), ("adamw", False)])
+    @patch("rfdetr.training.auto_batch.logger.warning")
     def test_warns_only_when_optimizer_is_not_builtin_adamw(
-        self, mocker: MockerFixture, mock_probe: MagicMock, optimizer: str, warned: bool
+        self, mock_warning: MagicMock, mock_probe: MagicMock, optimizer: str, warned: bool
     ):
         """The shadow optimizer models AdamW's state memory, so any other train_config.optimizer must be surfaced.
 
@@ -973,8 +976,6 @@ class TestResolveAutoBatchConfig:
         the default and explicit "adamw" are exactly what the probe models, and a spurious warning on the common path
         would train users to ignore it.
         """
-        mock_warning = mocker.patch("rfdetr.training.auto_batch.logger.warning")
-
         auto_batch.resolve_auto_batch_config(_model_context(), _model_config(), _train_config(optimizer=optimizer))
 
         assert [call.args[1] for call in mock_warning.call_args_list] == ([optimizer] if warned else [])
@@ -1015,8 +1016,9 @@ class TestResolveAutoBatchConfig:
             pytest.param("sgd", {"momentum": 0.9}, None, id="non-adamw-not-forwarded"),
         ],
     )
+    @patch("rfdetr.training.auto_batch.logger.warning")
     def test_forwards_optimizer_kwargs_only_for_adamw(
-        self, mocker: MockerFixture, mock_probe: MagicMock, optimizer, optimizer_kwargs, expected_kwargs
+        self, _mock_warning: MagicMock, mock_probe: MagicMock, optimizer, optimizer_kwargs, expected_kwargs
     ):
         """optimizer_kwargs reach the AdamW-shaped shadow optimizer for any AdamW spelling, but never for another
         optimizer.
@@ -1024,7 +1026,6 @@ class TestResolveAutoBatchConfig:
         Forwarding another optimizer's kwargs (e.g. SGD momentum) into the AdamW-only shadow optimizer would raise a
         TypeError; that optimizer already gets the mismatched-optimizer warning instead of an exact estimate.
         """
-        mocker.patch("rfdetr.training.auto_batch.logger.warning")
         train_config = _train_config(optimizer=optimizer, optimizer_kwargs=optimizer_kwargs)
 
         auto_batch.resolve_auto_batch_config(_model_context(), _model_config(), train_config)
@@ -1039,8 +1040,16 @@ class TestResolveAutoBatchConfig:
             (False, "auto", False),
         ],
     )
+    @patch("rfdetr.training.auto_batch.torch.cuda.get_device_capability", return_value=(8, 0))
+    @patch("rfdetr.training.auto_batch.torch.cuda.is_bf16_supported", return_value=True)
     def test_fused_follows_real_optimizer_conditions(
-        self, mocker: MockerFixture, mock_probe: MagicMock, fused_optimizer, amp_dtype, expected_fused
+        self,
+        _mock_is_bf16_supported: MagicMock,
+        _mock_get_device_capability: MagicMock,
+        mock_probe: MagicMock,
+        fused_optimizer,
+        amp_dtype,
+        expected_fused,
     ):
         """The shadow optimizer is fused only when the real run would be: bf16-mixed, builtin adamw,
         fused_optimizer=True.
@@ -1048,8 +1057,6 @@ class TestResolveAutoBatchConfig:
         Mirrors RFDETRModelModule._use_fused_optimizer: fused AdamW is only safe under bf16-mixed (fp16 resolves to
         '16-mixed') and model_config.fused_optimizer=False is honored, so the probe's step-time memory matches the run.
         """
-        mocker.patch("rfdetr.training.auto_batch.torch.cuda.is_bf16_supported", return_value=True)
-        mocker.patch("rfdetr.training.auto_batch.torch.cuda.get_device_capability", return_value=(8, 0))
         model_config = _model_config(amp=True, fused_optimizer=fused_optimizer)
         train_config = _train_config(optimizer="adamw", amp_dtype=amp_dtype)
 
@@ -1064,9 +1071,15 @@ class TestResolveAutoBatchConfig:
             pytest.param("bf16", torch.bfloat16, True, id="explicit-bf16-is-kept"),
         ],
     )
+    @patch("rfdetr.training.auto_batch.torch.cuda.get_device_capability", return_value=(7, 5))
+    @patch(
+        "rfdetr.training.auto_batch.torch.cuda.is_bf16_supported",
+        side_effect=lambda including_emulation=True: including_emulation,
+    )
     def test_probe_dtype_on_emulated_bf16_gpu(
         self,
-        mocker: MockerFixture,
+        _mock_is_bf16_supported: MagicMock,
+        _mock_get_device_capability: MagicMock,
         mock_probe: MagicMock,
         amp_dtype: str,
         expected_dtype: torch.dtype,
@@ -1078,11 +1091,6 @@ class TestResolveAutoBatchConfig:
         ``torch.cuda.is_bf16_supported()`` counts emulation by default and returns True on such a GPU, so it is mocked
         with that real signature rather than a flat return value.
         """
-        mocker.patch(
-            "rfdetr.training.auto_batch.torch.cuda.is_bf16_supported",
-            side_effect=lambda including_emulation=True: including_emulation,
-        )
-        mocker.patch("rfdetr.training.auto_batch.torch.cuda.get_device_capability", return_value=(7, 5))
         model_config = _model_config(amp=True, fused_optimizer=True)
         train_config = _train_config(optimizer="adamw", amp_dtype=amp_dtype)
 
@@ -1138,20 +1146,26 @@ class TestResolveAutoBatchConfig:
         fused = mock_probe.call_args.kwargs["optimizer_fused"]
         assert fused is (expected_dtype is torch.bfloat16), f"shadow optimizer fused={fused} for {expected_dtype}"
 
-    def test_explicit_bf16_follows_the_training_gpu(self, mocker: MockerFixture, mock_probe: MagicMock) -> None:
+    @patch("rfdetr.training.auto_batch.torch.version.hip", None)
+    @patch(
+        "rfdetr.training.auto_batch.torch.cuda.get_device_capability",
+        side_effect=_capability_lookup(_T4_AT_0_A100_AT_1),
+    )
+    @patch("rfdetr.training.auto_batch.torch.cuda.is_bf16_supported", return_value=False)
+    @patch("rfdetr.training.auto_batch.torch.cuda.device_count", return_value=len(_T4_AT_0_A100_AT_1))
+    def test_explicit_bf16_follows_the_training_gpu(
+        self,
+        _mock_device_count: MagicMock,
+        _mock_is_bf16_supported: MagicMock,
+        _mock_get_device_capability: MagicMock,
+        mock_probe: MagicMock,
+    ) -> None:
         """An explicit amp_dtype='bf16' probes in bf16 on the strength of the training GPU, not the probe's own device.
 
         The host has a pre-Ampere GPU at index 0 and an A100 at index 1, on a CUDA build without bfloat16 emulation — so
         ``torch.cuda.is_bf16_supported()``, which only ever reads the current device, says no. A run pinned to the A100
         with ``devices=[1]`` trains in bf16, so the probe has to measure memory in bf16 too.
         """
-        capabilities = {0: (7, 5), 1: (8, 0)}
-        mocker.patch("rfdetr.training.auto_batch.torch.cuda.device_count", return_value=len(capabilities))
-        mocker.patch("rfdetr.training.auto_batch.torch.cuda.is_bf16_supported", return_value=False)
-        mocker.patch(
-            "rfdetr.training.auto_batch.torch.cuda.get_device_capability", side_effect=_capability_lookup(capabilities)
-        )
-        mocker.patch("rfdetr.training.auto_batch.torch.version.hip", None)
         model_config = _model_config(amp=True, fused_optimizer=True)
         train_config = _train_config(optimizer="adamw", amp_dtype="bf16", devices=1)
 
@@ -1189,7 +1203,11 @@ class TestResolveAutoBatchConfig:
 
 
 @pytest.mark.parametrize("device_index", [None, 1])
+@patch("torch.cuda.current_device", return_value=0)
+@patch("torch.cuda.device_count", return_value=2)
 def test_train_auto_batch_probes_single_device(
+    _mock_device_count: MagicMock,
+    _mock_current_device: MagicMock,
     mocker: MockerFixture,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -1197,8 +1215,6 @@ def test_train_auto_batch_probes_single_device(
     device_index: int | None,
 ) -> None:
     """Probe the selected single GPU with that device current, then restore the model's placement."""
-    mocker.patch("torch.cuda.device_count", return_value=2)
-    mocker.patch("torch.cuda.current_device", return_value=0)
     for var in ("SLURM_LOCALID", "LOCAL_RANK", "JSM_NAMESPACE_LOCAL_RANK", "OMPI_COMM_WORLD_LOCAL_RANK"):
         monkeypatch.delenv(var, raising=False)
     mocker.patch("rfdetr.detr._core.is_main_process", return_value=False)

@@ -19,6 +19,7 @@ import warnings
 from functools import partial
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -211,11 +212,9 @@ class TestDecodeImage:
             decode_image(jpeg_path)
 
     @_requires_simplejpeg
-    def test_jpeg_over_pixel_limit_raises_decompression_bomb_error(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    @patch.object(Image, "MAX_IMAGE_PIXELS", 1000)
+    def test_jpeg_over_pixel_limit_raises_decompression_bomb_error(self, tmp_path: Path) -> None:
         """The simplejpeg path enforces Pillow's pixel limit on the header size, as ``Image.open`` does."""
-        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)
         jpeg_path = tmp_path / "img.jpg"
         _write_test_image(jpeg_path, 64, 32)  # 2048 pixels, above the 2 * MAX_IMAGE_PIXELS raise tier
 
@@ -223,11 +222,9 @@ class TestDecodeImage:
             decode_image(jpeg_path)
 
     @_requires_simplejpeg
-    def test_jpeg_between_pixel_limit_tiers_warns_and_decodes(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    @patch.object(Image, "MAX_IMAGE_PIXELS", 1500)
+    def test_jpeg_between_pixel_limit_tiers_warns_and_decodes(self, tmp_path: Path) -> None:
         """Above ``MAX_IMAGE_PIXELS`` but within twice it, the simplejpeg path warns and still decodes, like Pillow."""
-        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1500)
         jpeg_path = tmp_path / "img.jpg"
         _write_test_image(jpeg_path, 64, 32)  # 2048 pixels
 
@@ -274,9 +271,9 @@ class TestDecodeImage:
         assert scales == expected_scales
         np.testing.assert_array_equal(pixels, expected)
 
-    def test_without_simplejpeg_falls_back_to_pillow(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    @patch.object(io_utils, "simplejpeg", None)
+    def test_without_simplejpeg_falls_back_to_pillow(self, tmp_path: Path) -> None:
         """With ``simplejpeg`` unavailable, JPEG decoding still drafts through Pillow."""
-        monkeypatch.setattr(io_utils, "simplejpeg", None)
         jpeg_path = tmp_path / "img.jpg"
         _write_test_image(jpeg_path, 961, 541)
         expected, expected_scales = _pillow_decode(jpeg_path, 256)
@@ -287,15 +284,13 @@ class TestDecodeImage:
         np.testing.assert_array_equal(pixels, expected)
 
     @pytest.mark.parametrize("draft_size", [None, 256])
-    def test_bytes_without_simplejpeg_falls_back_to_pillow(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, draft_size: int | None
-    ) -> None:
+    @patch.object(io_utils, "simplejpeg", None)
+    def test_bytes_without_simplejpeg_falls_back_to_pillow(self, tmp_path: Path, draft_size: int | None) -> None:
         """With ``simplejpeg`` unavailable, ``decode_image_bytes`` still drafts through Pillow.
 
         The ``test_without_simplejpeg_falls_back_to_pillow`` case above only exercises this fallback through
         ``decode_image``'s file-based wrapper.
         """
-        monkeypatch.setattr(io_utils, "simplejpeg", None)
         jpeg_path = tmp_path / "img.jpg"
         _write_test_image(jpeg_path, 961, 541)
         expected, expected_scales = _pillow_decode(jpeg_path, draft_size)
@@ -366,11 +361,9 @@ class TestDecodePilImage:
         np.testing.assert_array_equal(np.asarray(image), expected)
 
     @pytest.mark.parametrize("source_kind", ["path", "bytes"])
-    def test_without_simplejpeg_drafts_through_pillow(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source_kind: str
-    ) -> None:
+    @patch.object(io_utils, "simplejpeg", None)
+    def test_without_simplejpeg_drafts_through_pillow(self, tmp_path: Path, source_kind: str) -> None:
         """With ``simplejpeg`` unavailable, a JPEG still gets Pillow's reduced-scale decode."""
-        monkeypatch.setattr(io_utils, "simplejpeg", None)
         decode_pil, _ = _ENTRY_POINTS[source_kind]
         jpeg_path = tmp_path / "img.jpg"
         _write_test_image(jpeg_path, 961, 541)
@@ -536,12 +529,7 @@ class TestDecodePilImagePixelLimit:
     @pytest.mark.parametrize("source_kind", ["path", "bytes"])
     @pytest.mark.parametrize("extension", ["ico", "gbr"])
     def test_icon_and_gimp_brush_above_process_limit_decode_in_worker_process(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        mocker: MockerFixture,
-        extension: str,
-        source_kind: str,
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture, extension: str, source_kind: str
     ) -> None:
         """An icon or GIMP brush the process limit rejects on open decodes silently, pixels intact, in the worker."""
         decode_pil, _ = _ENTRY_POINTS[source_kind]
@@ -612,11 +600,9 @@ class TestDecodePilImagePixelLimit:
         assert Image.MAX_IMAGE_PIXELS == 1000
 
     @pytest.mark.parametrize("extension", ["jpg", "png", "tif"])
-    def test_process_limit_is_unchanged_after_decode(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extension: str
-    ) -> None:
+    @patch.object(Image, "MAX_IMAGE_PIXELS", 1000)
+    def test_process_limit_is_unchanged_after_decode(self, tmp_path: Path, extension: str) -> None:
         """The process-wide limit is the application's once the decode returns."""
-        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)
         image_path = tmp_path / f"img.{extension}"
         _write_test_image(image_path, 64, 32)
 
@@ -624,9 +610,9 @@ class TestDecodePilImagePixelLimit:
 
         assert Image.MAX_IMAGE_PIXELS == 1000
 
-    def test_bomb_warning_as_error_precedes_pixel_decode(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    @patch.object(Image, "MAX_IMAGE_PIXELS", 1000)
+    def test_bomb_warning_as_error_precedes_pixel_decode(self) -> None:
         """A warning promoted to an error stops before a damaged image is decoded."""
-        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)
         encoded = io.BytesIO()
         Image.new("RGB", (64, 32)).save(encoded, format="PNG")
         with warnings.catch_warnings():
@@ -635,11 +621,9 @@ class TestDecodePilImagePixelLimit:
                 decode_pil_image_bytes(encoded.getvalue()[:45], max_image_pixels=1500)
 
     @pytest.mark.parametrize("extension", ["jpg", "png", "tif"])
-    def test_image_above_twice_the_per_call_limit_raises(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extension: str
-    ) -> None:
+    @patch.object(Image, "MAX_IMAGE_PIXELS", 100)
+    def test_image_above_twice_the_per_call_limit_raises(self, tmp_path: Path, extension: str) -> None:
         """The per-call limit is still a guard: more than twice it raises, as Pillow's own limit does."""
-        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)
         image_path = tmp_path / f"img.{extension}"
         _write_test_image(image_path, 64, 32)  # 2048 pixels
 
@@ -647,11 +631,9 @@ class TestDecodePilImagePixelLimit:
             decode_pil_image(image_path, max_image_pixels=1000)
 
     @pytest.mark.parametrize("extension", ["jpg", "png", "tif"])
-    def test_process_limit_is_restored_after_rejected_image(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extension: str
-    ) -> None:
+    @patch.object(Image, "MAX_IMAGE_PIXELS", 100)
+    def test_process_limit_is_restored_after_rejected_image(self, tmp_path: Path, extension: str) -> None:
         """A decode that raises leaves the process-wide limit as it found it."""
-        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)
         image_path = tmp_path / f"img.{extension}"
         _write_test_image(image_path, 64, 32)
 
@@ -677,12 +659,10 @@ class TestDecodePilImagePixelLimit:
         assert image.size == (64, 32)
 
     @pytest.mark.parametrize("extension", ["jpg", "png", "tif"])
-    def test_process_limit_is_never_changed_while_pillow_reads(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extension: str
-    ) -> None:
+    @patch.object(Image, "MAX_IMAGE_PIXELS", 1000)
+    @patch.object(io_utils, "simplejpeg", None)
+    def test_process_limit_is_never_changed_while_pillow_reads(self, tmp_path: Path, extension: str) -> None:
         """Pillow's own path never raises the process-wide limit, so another thread's ``Image.open`` keeps it."""
-        monkeypatch.setattr(io_utils, "simplejpeg", None)
-        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)
         image_path = tmp_path / f"img.{extension}"
         _write_test_image(image_path, 64, 32)
         limits_during_read: set[int | None] = set()
@@ -696,9 +676,9 @@ class TestDecodePilImagePixelLimit:
 
         assert limits_during_read == {1000}
 
-    def test_jpeg_without_simplejpeg_still_drafts(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    @patch.object(io_utils, "simplejpeg", None)
+    def test_jpeg_without_simplejpeg_still_drafts(self, tmp_path: Path) -> None:
         """Pillow's JPEG reduction still applies when the per-call limit routes the open around ``Image.open``."""
-        monkeypatch.setattr(io_utils, "simplejpeg", None)
         jpeg_path = tmp_path / "img.jpg"
         _write_test_image(jpeg_path, 961, 541)
         expected, expected_scales = _pillow_decode(jpeg_path, 256)
@@ -1212,20 +1192,15 @@ class TestStoredFrameLabelWarning:
         with pytest.warns(UserWarning, match=_STORED_FRAME_WARNING):
             dataset[0]
 
-    def test_coco_tiff_upright_labels_do_not_warn(self, tmp_path: Path, recwarn: pytest.WarningsRecorder) -> None:
-        """Boxes drawn on the upright view of a turned TIFF fit it, so the reader says nothing."""
-        image_dir, ann_file = _write_tagged_coco_split(tmp_path, 6, _UPRIGHT_BOX, extension="tif")
+    @pytest.mark.parametrize("extension", ["jpg", "tif"])
+    def test_coco_upright_labels_do_not_warn(
+        self, tmp_path: Path, recwarn: pytest.WarningsRecorder, extension: str
+    ) -> None:
+        """Boxes drawn on the upright view of a turned JPEG or TIFF fit it, so the reader says nothing."""
+        image_dir, ann_file = _write_tagged_coco_split(tmp_path, 6, _UPRIGHT_BOX, extension=extension)
         dataset = CocoDetection(image_dir, ann_file, transforms=None, remap_category_ids=True)
 
-        dataset[0]
-
-        assert not [warning for warning in recwarn if _STORED_FRAME_WARNING in str(warning.message)]
-
-    def test_coco_upright_labels_do_not_warn(self, tmp_path: Path, recwarn: pytest.WarningsRecorder) -> None:
-        """Boxes drawn on the upright photo fit it, so the reader reads no header and says nothing."""
-        image_dir, ann_file = _write_tagged_coco_split(tmp_path, 6, _UPRIGHT_BOX)
-        dataset = CocoDetection(image_dir, ann_file, transforms=None, remap_category_ids=True)
-
+        assert len(dataset) == 2
         [dataset[index] for index in range(len(dataset))]
 
         assert not [warning for warning in recwarn if _STORED_FRAME_WARNING in str(warning.message)]

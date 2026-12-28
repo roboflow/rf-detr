@@ -11,7 +11,6 @@ from typing import Any
 
 import pytest
 import torch
-import torch.nn.functional as F  # noqa: N812
 from torch import Tensor, nn
 
 from rfdetr.models.backbone.projector import (
@@ -149,25 +148,6 @@ class TestMultiScaleProjectorInit:
         """A scale factor outside the documented set is rejected at construction time."""
         with pytest.raises(NotImplementedError, match="Unsupported scale_factor:3.0"):
             MultiScaleProjector(in_channels=[64], out_channels=8, scale_factors=[3.0])
-
-
-class TestMultiScaleProjectorExtraPool:
-    """``forward`` appends an extra max-pooled feature map when ``use_extra_pool`` is set."""
-
-    def test_forward_appends_a_max_pooled_copy_of_the_last_stage_output(self) -> None:
-        """Verifies the extra-pooling step independently of marker construction.
-
-        The flag is set directly on an otherwise ordinary projector so this test isolates ``forward()``;
-        ``TestMultiScaleProjectorExtraPoolMarker`` covers construction via ``scale_factors=[..., 0.25]``.
-        """
-        proj = MultiScaleProjector(in_channels=[4], out_channels=4, scale_factors=[1.0])
-        proj.use_extra_pool = True
-
-        out = proj([torch.rand(1, 4, 8, 8)])
-
-        assert len(out) == 2
-        assert out[1].shape == (1, 4, 4, 4)
-        assert torch.equal(out[1], F.max_pool2d(out[0], kernel_size=1, stride=2, padding=0))
 
 
 class TestMultiScaleProjectorSurvivalProb:

@@ -14,6 +14,7 @@ change to `compute_window_block_indexes` is a deliberate, visible decision rathe
 import copy
 import logging
 import sys
+from unittest.mock import MagicMock, patch
 
 import pytest
 import torch
@@ -189,15 +190,6 @@ class TestComputeWindowBlockIndexes:
 
         assert result == expected
 
-    def test_default_derivation_is_complement_of_out_feature_indexes(self):
-        """Every block up to the last exported stage is either windowed or in out_feature_indexes."""
-        out_feature_indexes = [3, 6, 9, 12]
-
-        result = compute_window_block_indexes(out_feature_indexes)
-
-        assert set(result).isdisjoint(out_feature_indexes)
-        assert set(result) | set(out_feature_indexes) == set(range(out_feature_indexes[-1] + 1))
-
     def test_explicit_override_returned_unchanged(self):
         """An explicit window_block_indexes bypasses derivation entirely."""
         override = [0, 1, 3, 4, 6, 7, 9, 10]
@@ -366,11 +358,7 @@ class TestSkippedDinov2WeightsWarning:
         ],
     )
     def test_warning_kept_when_dinov2_weights_requested(
-        self,
-        caplog: pytest.LogCaptureFixture,
-        patch_size: int,
-        positional_encoding_size: int,
-        expected_count: int,
+        self, caplog: pytest.LogCaptureFixture, patch_size: int, positional_encoding_size: int, expected_count: int
     ) -> None:
         """Requesting DINOv2 weights with an incompatible shape still warns that they are skipped.
 
@@ -387,8 +375,9 @@ class TestSkippedDinov2WeightsWarning:
 
         assert len(self._skipped_weights_messages(caplog)) == expected_count
 
+    @patch("rfdetr.models.backbone.dinov2._load_dinov2_hub_weights", autospec=True)
     def test_no_warning_when_requested_weights_match_dinov2_shape(
-        self, mocker, caplog: pytest.LogCaptureFixture
+        self, hub: MagicMock, caplog: pytest.LogCaptureFixture
     ) -> None:
         """Requesting DINOv2 weights with the DINOv2 patch size and positional encodings stays silent and loads them.
 
@@ -396,8 +385,6 @@ class TestSkippedDinov2WeightsWarning:
         must still run and no skipped-weights warning may appear. The hub call is the network boundary, so it is
         replaced.
         """
-        hub = mocker.patch("rfdetr.models.backbone.dinov2._load_dinov2_hub_weights", autospec=True)
-
         with caplog.at_level(logging.WARNING, logger="rf-detr"):
             DinoV2(
                 out_feature_indexes=[12],

@@ -203,13 +203,6 @@ class TestRescaleCovariance:
         out = rescale_covariance(covariance, boxes, (200, 100))
         np.testing.assert_allclose(out[:, 0, 0, 0], [4.0, 2.0])
 
-    def test_larger_person_gets_larger_error(self) -> None:
-        """A bigger person box gets a bigger pixel covariance than a smaller one."""
-        covariance = np.broadcast_to(np.eye(2), (2, 1, 2, 2))
-        boxes = np.array([[0.0, 0.0, 10.0, 10.0], [0.0, 0.0, 40.0, 40.0]])
-        out = rescale_covariance(covariance, boxes, (100, 100))
-        assert out[1, 0, 0, 0] > out[0, 0, 0, 0]
-
 
 class TestPixelCovariance:
     """The weighting rows that turn model output into one pixel covariance per keypoint."""

@@ -35,11 +35,7 @@ class PositionEmbeddingSine(nn.Module):
     you need paper, generalized to work on images."""
 
     def __init__(
-        self,
-        num_pos_feats: int = 64,
-        temperature: int = 10000,
-        normalize: bool = False,
-        scale: float | None = None,
+        self, num_pos_feats: int = 64, temperature: int = 10000, normalize: bool = False, scale: float | None = None
     ) -> None:
         super().__init__()
         self.num_pos_feats = num_pos_feats
@@ -68,11 +64,7 @@ class PositionEmbeddingSine(nn.Module):
             self._pos_cache.clear()
         return super().train(mode)
 
-    def _apply(
-        self,
-        fn: Callable[[Tensor], Tensor],
-        recurse: bool = True,
-    ) -> "PositionEmbeddingSine":
+    def _apply(self, fn: Callable[[Tensor], Tensor], recurse: bool = True) -> "PositionEmbeddingSine":
         """Clear cached tensors before applying a device or dtype transformation.
 
         Args:

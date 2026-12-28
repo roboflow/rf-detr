@@ -546,19 +546,19 @@ class TestStripCheckpoint:
         result = _load_checkpoint(ckpt_path)
         assert "loops" not in result
 
-    def test_writes_extra_metadata(self, tmp_path) -> None:
-        """extra_metadata key/value pairs are merged into the stripped checkpoint."""
-        ckpt_path = self._make_minimal_ckpt(tmp_path)
-        strip_checkpoint(ckpt_path, extra_metadata={"best_total_source": "ema"})
+    @pytest.mark.parametrize(
+        ("extra", "key", "value"),
+        [
+            pytest.param({}, "best_total_source", "ema", id="new-key"),
+            pytest.param({"rfdetr_version": "1.0.0"}, "rfdetr_version", "override", id="overrides-preserved-key"),
+        ],
+    )
+    def test_writes_extra_metadata(self, tmp_path, extra: dict, key: str, value: str) -> None:
+        """extra_metadata is merged into the stripped checkpoint and wins over a preserved same-named key."""
+        ckpt_path = self._make_minimal_ckpt(tmp_path, extra=extra)
+        strip_checkpoint(ckpt_path, extra_metadata={key: value})
         result = _load_checkpoint(ckpt_path)
-        assert result["best_total_source"] == "ema"
-
-    def test_extra_metadata_overrides_preserved_key(self, tmp_path) -> None:
-        """extra_metadata wins over a preserved same-named key."""
-        ckpt_path = self._make_minimal_ckpt(tmp_path, extra={"rfdetr_version": "1.0.0"})
-        strip_checkpoint(ckpt_path, extra_metadata={"rfdetr_version": "override"})
-        result = _load_checkpoint(ckpt_path)
-        assert result["rfdetr_version"] == "override"
+        assert result[key] == value
 
     @_requires_posix_permissions
     @pytest.mark.parametrize("process_umask", [0o022, 0o027], indirect=True, ids=oct)

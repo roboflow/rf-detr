@@ -19,7 +19,7 @@ import re
 import sys
 from pathlib import Path
 from types import ModuleType
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import deprecate as _deprecate_module
 import pytest
@@ -48,10 +48,9 @@ class TestIsCompiling:
         """Returns False on plain eager execution with no monkeypatching involved."""
         assert is_compiling() is False
 
-    def test_reflects_torch_predicate(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    @patch.object(torch.compiler, "is_compiling", lambda: True)
+    def test_reflects_torch_predicate(self) -> None:
         """Returns True while ``torch.compiler.is_compiling`` does, although it was patched after import."""
-        monkeypatch.setattr(torch.compiler, "is_compiling", lambda: True)
-
         assert is_compiling() is True
 
 
@@ -87,11 +86,9 @@ class TestRestoredTorchScriptApi:
         assert torch.equal(traced[0], torch.ones(2))
         assert not hasattr(torch.jit, "trace")
 
-    def test_keeps_names_torch_still_has(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    @patch.object(torch.jit, "trace", create=True)
+    def test_keeps_names_torch_still_has(self, original: MagicMock) -> None:
         """A name torch already provides is neither replaced nor removed."""
-        original = MagicMock()
-        monkeypatch.setattr(torch.jit, "trace", original, raising=False)
-
         with restored_torchscript_api():
             assert torch.jit.trace is original
 
@@ -101,14 +98,13 @@ class TestRestoredTorchScriptApi:
 class TestCudaAutocastDtype:
     """cuda_autocast_dtype reports CUDA autocast's compute dtype, or None when it is off."""
 
-    def test_returns_the_compute_dtype_when_enabled(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    @patch.object(torch, "get_autocast_dtype", lambda device: torch.bfloat16)
+    @patch.object(torch, "is_autocast_enabled", lambda *args: True)
+    def test_returns_the_compute_dtype_when_enabled(self) -> None:
         """Returns the dtype from ``torch.get_autocast_dtype("cuda")`` while CUDA autocast is on.
 
         The CUDA graph runner keys captures on it and the decoder emits its folded casts in it.
         """
-        monkeypatch.setattr(torch, "is_autocast_enabled", lambda *args: True)
-        monkeypatch.setattr(torch, "get_autocast_dtype", lambda device: torch.bfloat16)
-
         assert cuda_autocast_dtype() == torch.bfloat16
 
 
@@ -153,6 +149,7 @@ class TestScriptOrEager:
             pytest.param(SyntaxError("unexpected EOF while parsing"), id="lambda-wrapper"),
         ],
     )
+    @patch.object(sys, "version_info", (3, 13, 0))
     def test_returns_eager_function_when_scripting_raises(
         self, monkeypatch: pytest.MonkeyPatch, error: Exception
     ) -> None:
@@ -163,7 +160,6 @@ class TestScriptOrEager:
         torch saw the wrapper, ``OSError`` when it has no retrievable source, ``TypeError`` for a ``functools.wraps``
         wrapper and ``SyntaxError`` for a lambda whose source line does not parse alone.
         """
-        monkeypatch.setattr(sys, "version_info", (3, 13, 0))
         monkeypatch.setattr(torch.jit, "script", MagicMock(side_effect=error), raising=False)
 
         assert script_or_eager(batch_dice_loss) is batch_dice_loss
@@ -178,24 +174,22 @@ class TestScriptOrEager:
         """
         assert script_or_eager(_sum_variadic) is _sum_variadic
 
-    def test_skips_scripting_on_python_314(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    @patch.object(torch.jit, "script", create=True)
+    @patch.object(sys, "version_info", (3, 14, 0))
+    def test_skips_scripting_on_python_314(self, script: MagicMock) -> None:
         """Python 3.14+ returns the eager function without calling TorchScript at all.
 
         TorchScript is unsupported there, and compiling it during import emits a deprecation warning.
         """
-        monkeypatch.setattr(sys, "version_info", (3, 14, 0))
-        script = MagicMock()
-        monkeypatch.setattr(torch.jit, "script", script, raising=False)
-
         assert script_or_eager(batch_dice_loss) is batch_dice_loss
         script.assert_not_called()
 
+    @patch.object(sys, "version_info", (3, 13, 0))
     def test_returns_eager_function_when_torch_has_no_jit_script(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """PyTorch 2.16 removed ``torch.jit.script``, so the eager function is returned.
 
         Scripting at import time raised ``AttributeError`` there in releases that called it unguarded.
         """
-        monkeypatch.setattr(sys, "version_info", (3, 13, 0))
         monkeypatch.delattr(torch.jit, "script", raising=False)
 
         assert script_or_eager(batch_dice_loss) is batch_dice_loss

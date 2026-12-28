@@ -8,6 +8,7 @@
 import copy
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock, patch
 
 import pytest
 import torch
@@ -251,10 +252,10 @@ class TestHotcocoCapabilityCheck:
         """
         return SimpleNamespace(COCO=type("COCO", (), symbols), COCOeval=object, mask=object)
 
-    def test_stale_release_is_refused_as_too_old(self, mocker: MockerFixture) -> None:
+    @patch("importlib.metadata.version", return_value="1.0.1")
+    def test_stale_release_is_refused_as_too_old(self, _mock_version: MagicMock, mocker: MockerFixture) -> None:
         """A release without a symbol the batch path calls must raise an upgrade hint, not a missing-package one."""
         mocker.patch.object(coco_map, "_hotcoco", return_value=self._stale_package())
-        mocker.patch("importlib.metadata.version", return_value="1.0.1")
 
         with pytest.raises(ImportError) as exc_info:
             _HotCocoBackend()

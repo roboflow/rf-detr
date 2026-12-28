@@ -236,8 +236,7 @@ def _default_custom_oks_sigmas(keypoint_count: int) -> list[float]:
 
 
 def _resolve_group_keypoint_oks_sigmas(
-    keypoint_count: int,
-    keypoint_oks_sigmas: list[float] | None,
+    keypoint_count: int, keypoint_oks_sigmas: list[float] | None
 ) -> list[float] | None:
     """Resolve OKS sigmas for one keypoint-count group."""
     if keypoint_oks_sigmas is None:
@@ -272,8 +271,7 @@ def _warn_custom_keypoint_oks_sigma_once(keypoint_count: int) -> None:
 
 
 def _build_keypoint_category_groups(
-    coco_gt: COCO,
-    keypoint_oks_sigmas: list[float] | None,
+    coco_gt: COCO, keypoint_oks_sigmas: list[float] | None
 ) -> list[_KeypointCategoryGroup]:
     """Build category groups that can each be evaluated by one COCO keypoint evaluator."""
     counts_by_category = _infer_keypoint_counts_by_category(coco_gt)
@@ -583,10 +581,7 @@ class CocoEvaluator:
 
     @staticmethod
     def _evaluate_grouped_keypoint_results(
-        coco_eval: COCOeval,
-        coco_gt: COCO,
-        results: list[dict[str, Any]],
-        img_ids: list[int],
+        coco_eval: COCOeval, coco_gt: COCO, results: list[dict[str, Any]], img_ids: list[int]
     ) -> None:
         """Evaluate one grouped keypoint result set."""
         with open(os.devnull, "w") as devnull, contextlib.redirect_stdout(devnull):

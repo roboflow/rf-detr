@@ -102,10 +102,7 @@ class _RemovedModuleFinder(importlib.abc.MetaPathFinder):
     _PATH_FINDER = importlib.machinery.PathFinder
 
     def find_spec(
-        self,
-        fullname: str,
-        path: Sequence[str] | None,
-        target: ModuleType | None = None,
+        self, fullname: str, path: Sequence[str] | None, target: ModuleType | None = None
     ) -> importlib.machinery.ModuleSpec | None:
         """Return a failing spec with a migration hint for removed legacy modules."""
         if not fullname.startswith(f"{__name__}."):

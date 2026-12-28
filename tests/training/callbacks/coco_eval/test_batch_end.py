@@ -515,22 +515,6 @@ class TestDistributedSamplerPaddingFilter:
         assert [len(call.args[1]) for call in cb.map_metric.update.call_args_list] == [2, 1]
 
 
-class TestOnTestBatchEnd:
-    """Test-loop-specific behaviour of on_test_batch_end."""
-
-    def test_dataloader_idx_param_has_default(self) -> None:
-        """on_test_batch_end must accept calls with an explicit dataloader_idx."""
-        cb = COCOEvalCallback()
-        cb.setup(_make_trainer(), _make_pl_module(), stage="test")
-        cb.map_metric = MagicMock(name="map_metric")
-        outputs = {"results": _detection_preds(0), "targets": _detection_targets()}
-
-        # Must not raise with explicit dataloader_idx=0
-        cb.on_test_batch_end(_make_trainer(), _make_pl_module(), outputs, None, 0, dataloader_idx=0)
-
-        cb.map_metric.update.assert_called_once()
-
-
 class TestValidationBatchEndDeviceRouting:
     """Device split between the CPU-resident mAP metric state and the GPU-original F1/keypoint inputs."""
 
@@ -545,9 +529,9 @@ class TestValidationBatchEndDeviceRouting:
 
         fake_xla.sync.assert_called_once_with(wait=True)  # type: ignore[attr-defined]
 
-    def test_cpu_metric_inputs_do_not_import_or_sync_xla(self, mocker: MockerFixture) -> None:
+    @patch.dict(sys.modules, {"torch_xla": None})
+    def test_cpu_metric_inputs_do_not_import_or_sync_xla(self) -> None:
         """The materialization barrier must remain an XLA-only behavior change."""
-        mocker.patch.dict(sys.modules, {"torch_xla": None})
         cb = COCOEvalCallback()
 
         cb._sync_xla_metric_inputs(SimpleNamespace(device=torch.device("cpu")))

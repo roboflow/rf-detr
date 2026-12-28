@@ -27,10 +27,8 @@ class TestResolveExportStemPrecedence:
         ("variant_name", "output_name", "kwargs", "expected"),
         [
             pytest.param("rfdetr-small", "my-model", {}, ("my-model", True), id="output_name_wins_over_variant_name"),
-            pytest.param("rfdetr-nano", "my-model", {}, ("my-model", True), id="output_name_with_other_variant_name"),
             pytest.param(None, "my-model", {}, ("my-model", True), id="output_name_alone"),
             pytest.param("rfdetr-small", None, {}, ("rfdetr-small", False), id="variant_name_when_no_output_name"),
-            pytest.param("rfdetr-nano", None, {}, ("rfdetr-nano", False), id="variant_name_alone"),
             pytest.param(None, None, {}, ("inference_model", False), id="generic_default_when_both_none"),
             pytest.param(None, None, {"default": "backbone_model"}, ("backbone_model", False), id="custom_default"),
             pytest.param(

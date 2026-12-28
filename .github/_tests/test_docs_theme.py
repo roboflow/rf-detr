@@ -128,26 +128,21 @@ def outdated_block(repo_root: Path) -> str:
     return match.group(1)
 
 
-def test_develop_wording_is_rendered(outdated_block: str) -> None:
-    assert "in-development version" in outdated_block
-
-
-def test_archived_wording_is_rendered(outdated_block: str) -> None:
-    assert "older version of RF-DETR" in outdated_block
-
-
-def test_banner_links_to_latest(outdated_block: str) -> None:
-    assert 'href="https://rfdetr.roboflow.com/latest/"' in outdated_block
-
-
-def test_version_comes_from_site_url(outdated_block: str) -> None:
-    # mike rewrites site_url per deployed version; the trailing segment names the tree.
-    assert 'config.site_url or ""' in outdated_block
-
-
-def test_numeric_versions_use_a_digit_test(outdated_block: str) -> None:
-    # `in "0123456789"` would match the empty string and leak the banner into local builds.
-    assert "[:1].isdigit()" in outdated_block
+@pytest.mark.parametrize(
+    "fragment",
+    [
+        "in-development version",
+        "older version of RF-DETR",
+        pytest.param('href="https://rfdetr.roboflow.com/latest/"', id="latest-link"),
+        # mike rewrites site_url per deployed version; the trailing segment names the tree.
+        pytest.param('config.site_url or ""', id="version-from-site-url"),
+        # `in "0123456789"` would match the empty string and leak the banner into local builds.
+        pytest.param("[:1].isdigit()", id="digit-test"),
+    ],
+)
+def test_outdated_block_contains(outdated_block: str, fragment: str) -> None:
+    """The outdated block holds both wordings, the latest link and the version test."""
+    assert fragment in outdated_block
 
 
 @pytest.mark.parametrize("site_url", ["https://rfdetr.roboflow.com/latest", None])

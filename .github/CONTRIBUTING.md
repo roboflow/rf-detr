@@ -295,6 +295,19 @@ Benefits of parametrization:
 - Easier to debug and maintain
 - Better test reporting in CI
 
+**Add a test only when it can fail on its own:**
+
+- Do not add a test that repeats another one, is already covered by a broader one, passes whatever the code does, or only restates a literal from the implementation.
+- Merge tests that differ only in inputs and expected values into one `@pytest.mark.parametrize` test.
+- Assert what wrong output would break: when the values are the behavior, check the values, not only shapes or types.
+
+**Patch static replacements with decorators:**
+
+- Use `@patch` / `@patch.object` when the patch opens the test, needs no fixture or local value, and shares no mutable object between cases.
+- Patch in the body with the `mocker` fixture when the patch needs a runtime value or a fresh object, follows arrange code, is patched again later, or a fixture teardown relies on it (a decorator ends before fixture teardown).
+- Keep a `with patch(...)` block only where the patch must end before the test ends.
+- Use `monkeypatch` for environment variables, `sys.modules` and attributes set from runtime values.
+
 **Mark GPU-required or computationally heavy tests:**
 
 ```python
@@ -386,6 +399,22 @@ pre-commit run --all-files
 ```
 
 **Configuration:** See `.pre-commit-config.yaml` for all hooks and `pyproject.toml` for tool-specific settings (e.g., `[tool.ruff]`).
+
+### Function Signatures
+
+Do not keep a trailing comma after the last parameter when the signature fits in 120 columns. `ruff format` reads that comma as a request for one parameter per line. Remove it and run `pre-commit run ruff-format --files <path>`: the formatter joins the signature, or splits it and puts the comma back when it does not fit. This applies to every function you add or edit.
+
+```python
+# Avoid: the last comma forces one parameter per line
+def load_labels(
+    path: Path,
+    strict: bool = False,
+) -> list[str]: ...
+
+
+# Prefer
+def load_labels(path: Path, strict: bool = False) -> list[str]: ...
+```
 
 ## Deprecation Policy
 

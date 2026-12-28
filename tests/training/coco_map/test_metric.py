@@ -7,7 +7,7 @@
 
 from collections.abc import Callable
 from typing import Any, get_args
-from unittest.mock import MagicMock, PropertyMock
+from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
 import torch
@@ -460,53 +460,50 @@ def test_adapter_rejects_unsupported_result_and_backend_modes(kwargs: dict[str, 
     assert message in str(exc_info.value)
 
 
-def test_adapter_rejects_stale_torchmetrics_state_contract(mocker: MockerFixture) -> None:
+@patch("rfdetr.training.coco_map._MAP_STATE_ATTRS", ("missing_state",))
+def test_adapter_rejects_stale_torchmetrics_state_contract() -> None:
     """Construction must fail loudly when the installed list-state schema no longer matches the adapter contract."""
-    mocker.patch("rfdetr.training.coco_map._MAP_STATE_ATTRS", ("missing_state",))
-
     with pytest.raises(RuntimeError) as exc_info:
         OnePassCocoMeanAveragePrecision()
     assert "incompatible with installed torchmetrics" in str(exc_info.value)
 
 
-def test_adapter_rejects_non_callable_coco_backend_factory(mocker: MockerFixture) -> None:
+@patch.object(CocoBackend, "coco", new=object())
+def test_adapter_rejects_non_callable_coco_backend_factory() -> None:
     """Construction must reject a non-callable COCO dataset factory before metric computation."""
-    mocker.patch.object(CocoBackend, "coco", new=object())
-
     with pytest.raises(RuntimeError) as exc_info:
         OnePassCocoMeanAveragePrecision(backend="faster_coco_eval")
 
     assert "missing backend methods: ['coco']" in str(exc_info.value)
 
 
-def test_adapter_rejects_backend_method_missing_a_relied_on_parameter(mocker: MockerFixture) -> None:
+@patch(
+    "rfdetr.training.coco_map._BACKEND_METHOD_PARAMS",
+    {"_get_coco_datasets": ("not_a_real_parameter",), "_coco_stats_to_tensor_dict": ()},
+)
+def test_adapter_rejects_backend_method_missing_a_relied_on_parameter() -> None:
     """Construction must fail when a backend method drops a keyword compute() calls by name.
 
     Existence-only checks would miss an upstream rename of e.g. ``average``/``prefix`` on the installed backend helpers;
     the adapter's compute() calls those by keyword, so a silent rename would otherwise surface as a raw TypeError deep
     inside compute() instead of at construction.
     """
-    mocker.patch(
-        "rfdetr.training.coco_map._BACKEND_METHOD_PARAMS",
-        {"_get_coco_datasets": ("not_a_real_parameter",), "_coco_stats_to_tensor_dict": ()},
-    )
-
     with pytest.raises(RuntimeError) as exc_info:
         OnePassCocoMeanAveragePrecision(backend="faster_coco_eval")
     assert "incompatible signature" in str(exc_info.value)
 
 
-def test_hotcoco_contract_ignores_the_helper_it_never_calls(mocker: MockerFixture) -> None:
+@patch(
+    "rfdetr.training.coco_map._BACKEND_METHOD_PARAMS",
+    {"_get_coco_datasets": ("not_a_real_parameter",), "_coco_stats_to_tensor_dict": ()},
+)
+def test_hotcoco_contract_ignores_the_helper_it_never_calls() -> None:
     """A rename in ``_get_coco_datasets`` must not block the backend that never calls it.
 
     hotcoco builds its index in the COCO constructor, so this adapter assembles the dataset dictionaries itself and
     never reaches that helper. Guarding it for hotcoco would fail construction over an upstream change that cannot
     affect the metrics it produces — while the same rename must still fail loudly on faster-coco-eval.
     """
-    stale_contract = {"_get_coco_datasets": ("not_a_real_parameter",), "_coco_stats_to_tensor_dict": ()}
-
-    mocker.patch("rfdetr.training.coco_map._BACKEND_METHOD_PARAMS", stale_contract)
-
     OnePassCocoMeanAveragePrecision(backend="hotcoco")
     with pytest.raises(RuntimeError) as exc_info:
         OnePassCocoMeanAveragePrecision(backend="faster_coco_eval")
@@ -606,10 +603,12 @@ def test_crowd_annotations_do_not_reduce_class_metrics() -> None:
     torch.testing.assert_close(result["mar_100_per_class"].reshape(-1), torch.ones(1), rtol=1e-4, atol=1e-6)
 
 
-def test_distributed_merge_concatenates_every_metric_state(mocker: MockerFixture) -> None:
+@patch("rfdetr.training.coco_map.is_dist_avail_and_initialized", return_value=True)
+@patch("rfdetr.training.coco_map.get_world_size", return_value=2)
+def test_distributed_merge_concatenates_every_metric_state(
+    _mock_get_world_size: MagicMock, _mock_is_dist_avail_and_initialized: MagicMock, mocker: MockerFixture
+) -> None:
     """The explicit DDP boundary must gather every list state once and mark empty ranks as updated."""
-    mocker.patch("rfdetr.training.coco_map.get_world_size", return_value=2)
-    mocker.patch("rfdetr.training.coco_map.is_dist_avail_and_initialized", return_value=True)
     metric = OnePassCocoMeanAveragePrecision()
     metric.update(*_single_box_state())
     metric._update_count = 0
@@ -624,9 +623,9 @@ def test_distributed_merge_concatenates_every_metric_state(mocker: MockerFixture
     assert metric.has_updates is True
 
 
-def test_distributed_merge_is_noop_without_process_group(mocker: MockerFixture) -> None:
+@patch("rfdetr.training.coco_map.all_gather")
+def test_distributed_merge_is_noop_without_process_group(gather: MagicMock) -> None:
     """Single-process use must leave local state untouched and issue no object gathers."""
-    gather = mocker.patch("rfdetr.training.coco_map.all_gather")
     metric = OnePassCocoMeanAveragePrecision()
     metric.update(*_single_box_state())
 
@@ -636,11 +635,13 @@ def test_distributed_merge_is_noop_without_process_group(mocker: MockerFixture) 
     assert len(metric.detection_box) == 1
 
 
-def test_distributed_merge_is_noop_for_world_size_one(mocker: MockerFixture) -> None:
+@patch("rfdetr.training.coco_map.all_gather")
+@patch("rfdetr.training.coco_map.is_dist_avail_and_initialized", return_value=True)
+@patch("rfdetr.training.coco_map.get_world_size", return_value=1)
+def test_distributed_merge_is_noop_for_world_size_one(
+    _mock_get_world_size: MagicMock, _mock_is_dist_avail_and_initialized: MagicMock, gather: MagicMock
+) -> None:
     """An initialized one-rank group must not perform redundant object gathers."""
-    mocker.patch("rfdetr.training.coco_map.get_world_size", return_value=1)
-    mocker.patch("rfdetr.training.coco_map.is_dist_avail_and_initialized", return_value=True)
-    gather = mocker.patch("rfdetr.training.coco_map.all_gather")
     metric = OnePassCocoMeanAveragePrecision()
 
     metric.merge_distributed_state()

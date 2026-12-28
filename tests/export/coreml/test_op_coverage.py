@@ -29,6 +29,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Generator
 from typing import Any
+from unittest.mock import MagicMock, patch
 
 import pytest
 import torch
@@ -355,12 +356,12 @@ class TestRewriteUpsampleBilinear:
         assert "upsample_bilinear" not in _op_types(program.functions["main"])
 
     @pytest.mark.parametrize("mode", [False, True])
-    def test_keeps_and_warns_on_unsupported_half_pixel_mode(self, mode: bool, mocker: MockerFixture) -> None:
+    @patch.object(passes, "logger")
+    def test_keeps_and_warns_on_unsupported_half_pixel_mode(self, logger: MagicMock, mode: bool) -> None:
         """``half_pixel_centers`` equal to ``align_corners`` stays an ``upsample_bilinear`` and logs a warning.
 
         iOS 16 can set the two apart from each other; the interpolation matrices only match the two modes PyTorch emits.
         """
-        logger = mocker.patch.object(passes, "logger")
         program = _upsample_program((1, 4, 26, 20), opset="iOS16", align_corners=mode, half_pixel_centers=mode)
 
         rewrite_upsample_bilinear(program)

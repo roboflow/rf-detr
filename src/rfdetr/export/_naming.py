@@ -27,10 +27,7 @@ _ARTIFACT_EXTENSIONS = frozenset(
 
 
 def resolve_export_stem(
-    variant_name: str | None,
-    output_name: str | None,
-    *,
-    default: str = "inference_model",
+    variant_name: str | None, output_name: str | None, *, default: str = "inference_model"
 ) -> tuple[str, bool]:
     """Resolve the output filename stem for an export backend.
 

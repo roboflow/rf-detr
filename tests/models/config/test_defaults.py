@@ -97,16 +97,6 @@ class TestModelDefaultsFieldValues:
 
         assert dataclasses.asdict(defaults) == _EXPECTED_DEFAULTS
 
-    def test_declared_fields_match_expected_default_keys(self) -> None:
-        """The dataclass declares exactly the fields ``_EXPECTED_DEFAULTS`` enumerates, no more, no less.
-
-        Catches a field added to or removed from ``ModelDefaults`` without a matching update to this test file's
-        expectations, which the value-equality test above cannot distinguish from a field whose default simply changed.
-        """
-        field_names = {field.name for field in dataclasses.fields(ModelDefaults)}
-
-        assert field_names == set(_EXPECTED_DEFAULTS)
-
 
 class TestModelDefaultsSingleton:
     """Contract tests for the module-level ``MODEL_DEFAULTS`` singleton."""

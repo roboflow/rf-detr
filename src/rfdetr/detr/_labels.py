@@ -9,9 +9,14 @@ from __future__ import annotations
 
 import json
 import os
+import pickle
+import stat
 import warnings
+import zipfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+import torch
 
 from rfdetr.config import ModelConfig, TrainConfig
 from rfdetr.datasets._keypoint_schema import (
@@ -34,6 +39,131 @@ from rfdetr.utilities.keypoints import _is_bg_first_schema
 from rfdetr.utilities.logger import get_logger
 
 logger = get_logger()
+
+
+def _user_set_num_classes(model_config: ModelConfig) -> bool:
+    """Tell whether ``num_classes`` is the user's own value, not one left unset or written from a dataset.
+
+    ``num_classes`` is in ``model_fields_set`` only when it was provided at construction or assigned afterwards; an
+    explicit value is honored regardless of whether it equals the class default. A checkpoint-derived value is cleared
+    from that set by ``from_checkpoint`` (see PR #1106 / issue #1092), so it counts as not set.
+
+    Args:
+        model_config: Model config to inspect.
+
+    Returns:
+        ``True`` when training must keep the configured ``num_classes``.
+
+    Examples:
+        >>> from rfdetr.config import RFDETRBaseConfig
+        >>> _user_set_num_classes(RFDETRBaseConfig()), _user_set_num_classes(RFDETRBaseConfig(num_classes=5))
+        (False, True)
+    """
+    return (
+        "num_classes" in getattr(model_config, "model_fields_set", set()) and not model_config._num_classes_from_dataset
+    )
+
+
+def _resume_file(resume: str | Path | None, output_dir: str | Path) -> str | Path | None:
+    """Name the file a resumed run loads, resolving Lightning's ``"last"`` ahead of ``trainer.fit()``.
+
+    RF-DETR's checkpoint callbacks point at *output_dir*. Select the newest existing ``last*.ckpt`` there so the
+    caller can pass the same path to Lightning after building a matching head.
+
+    Args:
+        resume: ``TrainConfig.resume``.
+        output_dir: ``TrainConfig.output_dir``.
+
+    Returns:
+        *resume* itself, or the newest ``last*.ckpt`` for ``"last"``, or ``None`` when there is none.
+
+    Examples:
+        >>> _resume_file("run/checkpoint_1.ckpt", "out"), _resume_file("last", "no-such-directory")
+        ('run/checkpoint_1.ckpt', None)
+    """
+    if str(resume) != "last":
+        return resume
+    candidates: list[tuple[int, Path]] = []
+    for path in Path(output_dir).glob("last*.ckpt"):
+        try:
+            file_status = path.stat()
+        except FileNotFoundError:
+            continue  # Lightning also excludes dangling links and checkpoints that disappear.
+        if stat.S_ISREG(file_status.st_mode):
+            candidates.append((file_status.st_mtime_ns, path))
+    newest = max(candidates, default=None)
+    return newest[1] if newest is not None else None
+
+
+def _resumed_head_classes(resume: str | Path | None) -> int | None:
+    """Read how many classes the detection head saved in a resume checkpoint holds.
+
+    Args:
+        resume: The checkpoint file to resume from; see :func:`_resume_file`.
+
+    Returns:
+        The class count, or ``None`` when *resume* names no readable checkpoint with a detection head.
+
+    Examples:
+        >>> _resumed_head_classes(None), _resumed_head_classes("last")
+        (None, None)
+    """
+    if not resume or not os.path.isfile(resume):
+        return None
+    try:
+        # Only the head's shape is needed. Keep the ZIP-only path on Torch versions affected by CVE-2025-32434.
+        mmap = torch.__version__ < "2.6.0" or zipfile.is_zipfile(resume)
+        checkpoint = torch.load(resume, map_location="cpu", weights_only=True, mmap=mmap)
+    except (OSError, RuntimeError, pickle.UnpicklingError) as exc:
+        logger.debug("Could not read the head size recorded in %s ahead of training: %s", resume, exc)
+        return None
+    state_dict = checkpoint.get("state_dict", {}) if isinstance(checkpoint, dict) else {}
+    for key, weight in state_dict.items():
+        if key.replace("_orig_mod.", "") == "model.class_embed.weight":
+            # The head has one logit more than it has classes.
+            return int(weight.shape[0]) - 1
+    return None
+
+
+def _keep_resumed_head(
+    model_config: ModelConfig, model_args: Any, resume: str | Path | None, dataset_num_classes: int
+) -> bool:
+    """Size the head like the resume checkpoint's when that head still holds every dataset class.
+
+    ``trainer.fit()`` cannot load a head of another size, and 1.14.0 and earlier saved a wider head for a native COCO
+    or Objects365 layout than its highest category ID. A ``num_classes`` the user set is left alone.
+
+    Args:
+        model_config: Model config whose ``num_classes`` may be updated.
+        model_args: The model's serialized arguments, updated along with the config, or ``None``.
+        resume: ``TrainConfig.resume``.
+        dataset_num_classes: Class count the dataset needs.
+
+    Returns:
+        ``True`` when the checkpoint's class count was applied.
+
+    Examples:
+        >>> from rfdetr.config import RFDETRBaseConfig
+        >>> _keep_resumed_head(RFDETRBaseConfig(), None, None, dataset_num_classes=3)
+        False
+    """
+    if _user_set_num_classes(model_config):
+        return False
+    resumed_num_classes = _resumed_head_classes(resume)
+    if resumed_num_classes is None or resumed_num_classes < dataset_num_classes:
+        return False
+    if resumed_num_classes != dataset_num_classes:
+        logger.info(
+            "Resuming %s with its %d-class head, though the dataset needs %d classes.",
+            resume,
+            resumed_num_classes,
+            dataset_num_classes,
+        )
+    # Marked as dataset-derived even when unchanged, so pretrain weights of another size cannot replace it.
+    model_config._set_num_classes_from_dataset(resumed_num_classes)
+    if model_args is not None:
+        model_args.num_classes = resumed_num_classes
+    return True
 
 
 class _DatasetLabelsMixin:
@@ -255,7 +385,9 @@ class _DatasetLabelsMixin:
 
         return len(RFDETR._load_classes(dataset_dir, dataset_file=dataset_file))
 
-    def _align_num_classes_from_dataset(self, dataset_dir: str, dataset_file: str | None = None) -> None:
+    def _align_num_classes_from_dataset(
+        self, dataset_dir: str, dataset_file: str | None = None, resume: str | Path | None = None
+    ) -> None:
         """Auto-detect the dataset class count and align ``model_config.num_classes`` in-place.
 
         Must be called before ``RFDETRModelModule`` is constructed so that weight loading inside the module uses the
@@ -280,6 +412,8 @@ class _DatasetLabelsMixin:
         Args:
             dataset_dir: Path to the training dataset root directory.
             dataset_file: ``TrainConfig.dataset_file``; see :meth:`_detect_num_classes_for_training`.
+            resume: ``TrainConfig.resume``. On a native COCO or Objects365 layout, a checkpoint head that holds
+                every dataset class sets ``num_classes``; see :func:`_keep_resumed_head`.
         """
         from rfdetr.detr._core import RFDETR  # local: detr imports this module
 
@@ -304,6 +438,12 @@ class _DatasetLabelsMixin:
             logger.debug("Could not auto-detect num_classes from dataset '%s': %s", dataset_dir, exc)
             return
 
+        model_args = getattr(self.model, "args", None)
+        if dataset_file in ("coco", "o365") and _keep_resumed_head(
+            self.model_config, model_args, resume, dataset_num_classes
+        ):
+            return
+
         # Hoist so both branches below can reference the schema without re-fetching.
         keypoint_schema: list[int] = []
         if self.model_config.use_grouppose_keypoints:
@@ -317,20 +457,9 @@ class _DatasetLabelsMixin:
         if dataset_num_classes == model_num_classes:
             return
 
-        # Determine whether the user explicitly set num_classes.  "num_classes" in
-        # model_fields_set is True only when the field was explicitly provided at construction
-        # (or assigned afterwards); an explicit value is honored regardless of whether it equals
-        # the class default, so an intentional num_classes is never silently overridden by the
-        # dataset count.  A checkpoint-derived num_classes is cleared from model_fields_set by
-        # ``from_checkpoint`` (see PR #1106 / issue #1092), so it correctly counts as "not set" here.
-        # The assignment below marks the field too, and must: load_pretrain_weights() reads the mark to keep the
-        # dataset's count over the checkpoint's. The config remembers separately that the dataset wrote it.
-        user_overrode = (
-            "num_classes" in getattr(self.model_config, "model_fields_set", set())
-            and not self.model_config._num_classes_from_dataset
-        )
-
-        model_args = getattr(self.model, "args", None)
+        # The assignment below marks num_classes as set, and must: load_pretrain_weights() reads the mark to keep
+        # the dataset's count over the checkpoint's. The config remembers separately that the dataset wrote it.
+        user_overrode = _user_set_num_classes(self.model_config)
         if not user_overrode:
             logger.debug(
                 "Detected %d classes in dataset '%s'; auto-adjusting model num_classes from %d to %d.",

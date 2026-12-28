@@ -857,10 +857,7 @@ def _patch_validation_download(npy_path: str) -> Generator[None, None, None]:
 
 
 def _load_calibration_images(
-    image_dir: Path,
-    height: int,
-    width: int,
-    max_images: int = _DEFAULT_DIR_CALIB_SAMPLES,
+    image_dir: Path, height: int, width: int, max_images: int = _DEFAULT_DIR_CALIB_SAMPLES
 ) -> NDArray[np.float32]:
     """Load images from a directory and prepare them for calibration.
 

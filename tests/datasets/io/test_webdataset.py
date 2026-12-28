@@ -24,6 +24,7 @@ from functools import partial
 from io import BytesIO
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
+from unittest.mock import MagicMock, patch
 from urllib.parse import urlparse
 
 import numpy as np
@@ -34,7 +35,7 @@ from pytest_mock import MockerFixture
 
 from rfdetr.datasets import build_dataset
 from rfdetr.datasets.coco import CocoDetection, make_coco_transforms
-from rfdetr.datasets.webdataset import index, load, pack
+from rfdetr.datasets.webdataset import load, pack
 from rfdetr.datasets.webdataset.index import (
     DEFAULT_MAX_SHARD_BYTES,
     INDEX_VERSION,
@@ -73,14 +74,6 @@ _requires_matplotlib = pytest.mark.skipif(
 _requires_question_mark_in_filename = pytest.mark.skipif(os.name == "nt", reason="Windows forbids '?' in file names")
 
 _CATEGORIES = [{"id": 3, "name": "cat"}, {"id": 9, "name": "dog"}]
-
-
-def test_package_modules_own_the_webdataset_contract() -> None:
-    """Index, pack and load modules expose their owned public APIs."""
-    assert callable(index.read_shard_index)
-    assert callable(index.resolve_within)
-    assert callable(pack.pack_coco_to_shards)
-    assert callable(load.build_webdataset)
 
 
 def _build_coco_split(
@@ -659,12 +652,11 @@ class TestPackCocoToShardsFailures:
 
         assert {path.name: path.read_bytes() for path in shard_dir.iterdir()} == before
 
+    @patch.object(pack, "read_shard_index", side_effect=PermissionError("denied"))
     def test_published_shard_names_warns_when_the_index_file_cannot_be_opened(
-        self, tmp_path: Path, capsys: Any, mocker: MockerFixture
+        self, _mock_read: MagicMock, tmp_path: Path, capsys: Any
     ) -> None:
         """A previous index the operating system refuses to open is reported like one that cannot be parsed."""
-        mocker.patch.object(pack, "read_shard_index", side_effect=PermissionError("denied"))
-
         assert _published_shard_names(tmp_path, "train") == set()
 
         log = capsys.readouterr().err

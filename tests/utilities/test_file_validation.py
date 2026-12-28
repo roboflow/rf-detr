@@ -152,14 +152,12 @@ class TestFileMD5Validation:
         assert _compute_file_md5(path) == expected_hash
 
     def test_compute_file_md5_large_file(self, tmp_path: Path) -> None:
-        """MD5 of a 1 MiB file is a well-formed 32-char lowercase hex digest, so chunked reading works."""
+        """MD5 of a 1 MiB file equals the digest of its whole content, so every chunk is read."""
+        content = b"A" * (1024 * 1024)
         path = tmp_path / "large.bin"
-        path.write_bytes(b"A" * (1024 * 1024))
+        path.write_bytes(content)
 
-        hash_value = _compute_file_md5(path)
-
-        assert len(hash_value) == 32
-        assert all(c in "0123456789abcdef" for c in hash_value)
+        assert _compute_file_md5(path) == hashlib.md5(content).hexdigest()
 
     @pytest.mark.parametrize(
         ("expected_hash", "is_valid"),

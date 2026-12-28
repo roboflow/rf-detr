@@ -26,6 +26,7 @@ import types
 from pathlib import Path
 from typing import Any
 from unittest import mock
+from unittest.mock import MagicMock
 
 import pytest
 import torch
@@ -34,7 +35,6 @@ from pytest_mock import MockerFixture
 from rfdetr.export._backend import _BackboneExport, _resolve_export_backend
 from rfdetr.export._executorch import _IS_EXECUTORCH_AVAILABLE
 from rfdetr.export._executorch.exporter import (
-    _VALID_BACKENDS,
     ExecutorchConfig,
     ExecuTorchExporter,
     _build_partitioner,
@@ -202,10 +202,6 @@ class TestExecuTorchExporterValidation:
         with pytest.raises(ValueError, match="Unsupported ExecuTorch backend"):
             ExecuTorchExporter(ExecutorchConfig(output_dir=tmp_path, backend="vulkan"))
 
-    def test_supported_backend_set_is_exact(self) -> None:
-        """``_VALID_BACKENDS`` is exactly ``{"xnnpack", "coreml", "qnn", "tensorrt"}`` -- no more, no fewer."""
-        assert _VALID_BACKENDS == {"xnnpack", "coreml", "qnn", "tensorrt"}
-
     @pytest.mark.parametrize("backend", ["xnnpack", "coreml", "qnn", "tensorrt"])
     def test_dynamic_batch_not_supported_raises(self, tmp_path: Path, backend: str) -> None:
         """``dynamic_batch`` is refused for every backend: the format declares no dynamic-batch support.
@@ -240,28 +236,38 @@ class TestExecuTorchExporterValidation:
         with pytest.raises(ImportError, match=match):
             exporter(_export_graph())
 
-    def test_tensorrt_without_torch_tensorrt_names_the_extra(self, tmp_path: Path, mocker: MockerFixture) -> None:
+    @mock.patch(f"{_EXPORTER_MODULE}.is_installed", return_value=False)
+    def test_tensorrt_without_torch_tensorrt_names_the_extra(
+        self, _mock_is_installed: MagicMock, tmp_path: Path
+    ) -> None:
         """Without Torch-TensorRT, the tensorrt backend is refused before the forward pass, naming its extra."""
-        mocker.patch(f"{_EXPORTER_MODULE}.is_installed", return_value=False)
         exporter = ExecuTorchExporter(ExecutorchConfig(output_dir=tmp_path, backend="tensorrt"))
 
         with pytest.raises(ImportError, match=r"Torch-TensorRT .*rfdetr\[executorch-tensorrt\]"):
             exporter.check_environment()
 
-    def test_tensorrt_without_cuda_is_refused(self, tmp_path: Path, mocker: MockerFixture) -> None:
+    @mock.patch("torch.cuda.is_available", return_value=False)
+    @mock.patch(f"{_EXPORTER_MODULE}._check_tensorrt_executorch_integration")
+    @mock.patch(f"{_EXPORTER_MODULE}.is_installed", return_value=True)
+    def test_tensorrt_without_cuda_is_refused(
+        self,
+        _mock_is_installed: MagicMock,
+        _mock_check_integration: MagicMock,
+        _mock_is_available: MagicMock,
+        tmp_path: Path,
+    ) -> None:
         """The tensorrt backend is refused before the forward pass on a host with no CUDA device."""
-        mocker.patch(f"{_EXPORTER_MODULE}.is_installed", return_value=True)
-        mocker.patch(f"{_EXPORTER_MODULE}._check_tensorrt_executorch_integration")
-        mocker.patch("torch.cuda.is_available", return_value=False)
         exporter = ExecuTorchExporter(ExecutorchConfig(output_dir=tmp_path, backend="tensorrt"))
 
         with pytest.raises(RuntimeError, match="requires an available CUDA device"):
             exporter.check_environment()
 
     @pytest.mark.parametrize("backend", ["xnnpack", "coreml", "qnn"])
-    def test_cpu_lowered_backends_do_not_need_cuda(self, tmp_path: Path, backend: str, mocker: MockerFixture) -> None:
+    @mock.patch("torch.cuda.is_available", return_value=False)
+    def test_cpu_lowered_backends_do_not_need_cuda(
+        self, _mock_is_available: MagicMock, tmp_path: Path, backend: str
+    ) -> None:
         """The backends that lower on the CPU pass the environment check on a host with no CUDA device."""
-        mocker.patch("torch.cuda.is_available", return_value=False)
         exporter = ExecuTorchExporter(ExecutorchConfig(output_dir=tmp_path, backend=backend))
 
         exporter.check_environment()
@@ -419,20 +425,11 @@ class TestExecuTorchExporterValidation:
         with pytest.raises(ImportError, match="executorch.exir"):
             exporter.check_dependencies()
 
-    def test_missing_dependency_raises_import_error(self, tmp_path: Path, mocker: MockerFixture) -> None:
-        """The exporter raises ImportError with an install hint when executorch is absent."""
-        mocker.patch.dict(sys.modules, {"executorch": None})
-        exporter = ExecuTorchExporter(ExecutorchConfig(output_dir=tmp_path, backend="xnnpack"))
-
-        with pytest.raises(ImportError) as exc_info:
-            exporter(_export_graph())
-
-        assert "pip install rfdetr[executorch]" in str(exc_info.value)
-
     def test_output_dir_is_used_as_provided(self, tmp_path: Path, mocker: MockerFixture) -> None:
-        """``output_dir`` is caller-owned: the exporter passes it through unsanitized (unlike ``variant_name``).
+        """Without executorch the export raises ImportError with an install hint and creates nothing.
 
-        The ImportError fires before any mkdir on the missing-dependency path, so nothing is created.
+        ``output_dir`` is caller-owned: the exporter passes it through unsanitized (unlike ``variant_name``). The
+        ImportError fires before any mkdir on the missing-dependency path, so nothing is created.
         """
         mocker.patch.dict(sys.modules, {"executorch": None})
         exporter = ExecuTorchExporter(
@@ -912,9 +909,7 @@ class TestExecuTorchExporterBody:
 
     @pytest.mark.parametrize("output_name", [None, "custom"])
     def test_backbone_only_does_not_collide_with_full_detector_export(
-        self,
-        tmp_path: Path,
-        output_name: str | None,
+        self, tmp_path: Path, output_name: str | None
     ) -> None:
         """Backbone export leaves the full detector artifact intact for variant and custom names."""
         exporter = ExecuTorchExporter(

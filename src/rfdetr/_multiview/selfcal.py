@@ -131,9 +131,7 @@ def _refine_point(
 
 
 def triangulate(
-    normalized: NDArray[np.float64],
-    precision: NDArray[np.float64],
-    extrinsics: NDArray[np.float64],
+    normalized: NDArray[np.float64], precision: NDArray[np.float64], extrinsics: NDArray[np.float64]
 ) -> NDArray[np.float64]:
     """Triangulate points by conditioned DLT and refine each by weighted least squares.
 
@@ -459,9 +457,7 @@ def bundle_adjust(
     camera_columns = 6 * np.repeat(view_index[moving] - 1, 2)
     sparsity[rows[moving].ravel()[:, None], camera_columns[:, None] + np.arange(6)] = True
 
-    def unpack(
-        parameters: NDArray[np.float64],
-    ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+    def unpack(parameters: NDArray[np.float64]) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
         """Decode the free cameras and enforce the baseline gauge without changing camera zero."""
         moving_cameras = parameters[:camera_size].reshape(-1, 6)
         new_rotations, new_translations = rotations.copy(), translations.copy()
