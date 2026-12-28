@@ -332,7 +332,9 @@ class FullStepGraph:
             return metrics
         if self._graph is None:
             graph = torch.cuda.CUDAGraph()
-            with torch.cuda.graph(graph, stream=self._stream):
+            # The data loader's threads keep calling CUDA while this thread records, for example to pin the next batch.
+            # The default "global" mode lets such a call invalidate the recording; "thread_local" checks only this one.
+            with torch.cuda.graph(graph, stream=self._stream, capture_error_mode="thread_local"):
                 metrics = self._compute()
             # Keep the graph only once recording has finished, so a failed recording is never replayed.
             self._graph, self._metrics = graph, metrics

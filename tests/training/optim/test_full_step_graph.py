@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from functools import wraps
 from io import BytesIO
@@ -1345,3 +1346,49 @@ class TestFullStepStaging:
             staging_runner(*_batch_with_targets(3))
 
             assert staging_runner.rates.tolist() == pytest.approx([0.001 / step, 0.002 / step])
+
+    @patch("rfdetr.training.full_step_graph.torch.cuda.graph")
+    def test_recording_checks_only_its_own_thread(self, graph: MagicMock, staging_runner: FullStepGraph) -> None:
+        """The second batch records in "thread_local" mode, so CUDA calls of data-loader threads cannot break it."""
+        staging_runner(*_batch_with_targets(3))
+        graph.assert_not_called()
+
+        staging_runner(*_batch_with_targets(3))
+
+        assert graph.call_args.kwargs["capture_error_mode"] == "thread_local"
+
+    @pytest.mark.gpu
+    @_requires_cuda
+    def test_recording_survives_cuda_calls_of_another_thread(self, mocker: MockerFixture) -> None:
+        """A thread that allocates CUDA memory during the recording neither fails nor changes the replayed update."""
+        device = torch.device("cuda", torch.cuda.current_device())
+        weight = torch.zeros((), device=device)
+        runner = object.__new__(FullStepGraph)
+        runner.device = device
+        runner.optimizer = _two_group_adamw(_Detector())
+        runner.rates, runner._last_rates = torch.empty(2), ()
+        runner._stream = torch.cuda.Stream(device)
+        runner._graph, runner._signature, runner._capacity, runner._warm, runner._metrics = None, (), 0, False, {}
+
+        def allocate() -> None:
+            """Call cudaMalloc, which "global" capture mode forbids in every thread of the process."""
+            torch.empty(64 << 20, dtype=torch.uint8, device=device)
+
+        def update() -> dict[str, Tensor]:
+            """Add one to the weight; while this is recorded, another thread allocates memory the cache cannot serve."""
+            if torch.cuda.is_current_stream_capturing():
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    pool.submit(allocate).result()
+            weight.add_(1)
+            return {"weight": weight}
+
+        mocker.patch.object(runner, "_compute", side_effect=update)
+        torch.cuda.empty_cache()
+        samples, targets = _batch_with_targets(3)
+        samples = samples.to(device)
+        targets = [{name: value.to(device) for name, value in target.items()} for target in targets]
+
+        weights = [runner(samples, targets)["weight"].item() for _ in range(4)]
+
+        assert runner._graph is not None
+        assert weights == [1.0, 2.0, 3.0, 4.0]
