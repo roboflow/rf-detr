@@ -73,7 +73,30 @@ def torch_tensorrt_api(mocker: MockerFixture) -> mock.MagicMock:
 
 
 class TestLowerTensorRTFullConversion:
-    """``_lower_tensorrt`` explains a refused full conversion."""
+    """``_lower_tensorrt`` packs a full conversion and explains a refused one."""
+
+    def test_bare_engine_module_is_packed_as_a_program(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A full conversion returns a plain module, and the ExecuTorch exporter gets a program that runs it.
+
+        Torch-TensorRT's exporter refuses a module that is not a ``GraphModule``.
+        """
+        package = mock.MagicMock()
+        # ``mocker.patch.dict`` would drop the modules that ``torch.export`` imports here, and they load only once.
+        monkeypatch.setitem(sys.modules, "torch_tensorrt", package)
+        monkeypatch.setitem(sys.modules, "torch_tensorrt.executorch", package.executorch)
+        engine = torch.nn.Flatten()
+        package.dynamo.compile.return_value = engine
+        model = mock.MagicMock()
+        model.cuda.return_value = torch.nn.Identity()
+        example = torch.rand(1, 3, 8, 8)
+        input_tensors = mock.MagicMock()
+        input_tensors.cuda.return_value = example
+
+        _lower_tensorrt(model, input_tensors)
+
+        (source,), _ = package.executorch.export.call_args
+        assert isinstance(source, torch.export.ExportedProgram)
+        torch.testing.assert_close(source.module()(example), engine(example))
 
     def test_partial_conversion_names_models_and_alternatives(self, torch_tensorrt_api: mock.MagicMock) -> None:
         """A partial conversion raises with the models known to convert fully and what to do for any other."""
