@@ -804,11 +804,14 @@ class TestLowerTensorRT:
 
         result = _lower_tensorrt(model, example)
 
-        export.assert_called_once_with(model.cuda.return_value, (example.cuda.return_value,), strict=False)
+        assert export.call_args_list == [
+            mock.call(model.cuda.return_value, (example.cuda.return_value,), strict=False),
+            mock.call(torch_tensorrt.dynamo.compile.return_value, (example.cuda.return_value,), strict=False),
+        ]
         torch_tensorrt.dynamo.compile.assert_called_once_with(
             export.return_value, arg_inputs=[example.cuda.return_value], require_full_compilation=True
         )
-        executorch_api.export.assert_called_once_with(torch_tensorrt.dynamo.compile.return_value)
+        executorch_api.export.assert_called_once_with(export.return_value)
         assert result is executorch_api.export.return_value.to_executorch.return_value
 
     def test_missing_torch_tensorrt_names_the_extra(self, monkeypatch: pytest.MonkeyPatch) -> None:
