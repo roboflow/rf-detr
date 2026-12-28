@@ -83,6 +83,10 @@ Measured on a pretrained `RFDETRNano` (Apple M3 Pro, macOS 27.0.1, COCO val2017,
 
 The delegate does reach the Neural Engine, but its op split cannot be measured, because `MLComputePlan` needs an `.mlpackage` (see [Native CoreML Export](coreml.md#neural-engine-compute-units-and-the-fallback-boundary)).
 
+!!! warning "Export older segmentation files again"
+
+    A segmentation `.pte` exported with this backend by rfdetr 1.14.1 or earlier, at the default `mask_downsample_ratio`, places masks half a mask cell below and right of their objects on the Apple Neural Engine. Export it again with 1.14.2 or later.
+
 !!! note
 
     CoreML export uses fp16 arithmetic. Top-level detections (bounding boxes and class labels) are correct, but raw tensor values will differ from the PyTorch fp32 baseline — at the fp16 precision level, and through the two-stage query ranking described under [Native CoreML Export](coreml.md#neural-engine-compute-units-and-the-fallback-boundary), which fp16 makes more likely to diverge rather than less. For how Core ML splits the model across the ANE, GPU and CPU, see [Neural Engine, compute units, and the fallback boundary](coreml.md#neural-engine-compute-units-and-the-fallback-boundary).

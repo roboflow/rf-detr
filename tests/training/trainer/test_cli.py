@@ -709,7 +709,7 @@ class TestRFDETRCliTrainer:
             warnings.simplefilter("always")
             _cli(tmp_path, "--trainer.max_epochs=3", subcommand="validate")
 
-        assert not [warning for warning in caught if "schedules follow" in str(warning.message)]
+        assert not [warning for warning in caught if "configured run length" in str(warning.message)]
 
     def test_fit_overwrites_the_config_a_previous_run_saved(self, tmp_path: Path) -> None:
         """A second ``fit`` into one ``output_dir``, as a resume is, overwrites ``config.yaml`` instead of failing."""
