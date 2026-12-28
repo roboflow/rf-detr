@@ -532,8 +532,10 @@ class TestGaussianBlurMinKernel:
 class TestKorniaPipelineForwardPass:
     """build_kornia_pipeline output passes through without shape/dtype errors."""
 
-    def test_preserves_image_shape_and_box_layout(self):
-        """Pipeline output images have same shape as input; boxes shape is [B, N, 4]."""
+    def test_horizontal_flip_uses_pixel_indices(self) -> None:
+        """The raw pipeline flips x to width - 1 - x before RF-DETR converts back to continuous edges."""
+        from kornia.constants import DataKey
+
         pipeline = build_kornia_pipeline({"HorizontalFlip": {"p": 1.0}}, resolution=64)
 
         batch_size, channels, image_height, image_width = 2, 3, 64, 64
@@ -546,7 +548,10 @@ class TestKorniaPipelineForwardPass:
             f"Image shape changed: {img_out.shape}"
         )
         assert img_out.dtype == torch.float32
-        assert boxes_out.shape == (batch_size, 1, 4), f"Boxes shape wrong: {boxes_out.shape}"
+        torch.testing.assert_close(boxes_out, torch.tensor([[[31.0, 0.0, 63.0, 32.0]], [[13.0, 10.0, 53.0, 50.0]]]))
+        # Kornia warns only once per process, so check the configured key even if an earlier test built a pipeline.
+        if hasattr(DataKey, "BBOX_XYXY_INDEX"):
+            assert DataKey.BBOX_XYXY_INDEX in pipeline.data_keys
 
     def test_handles_empty_boxes(self):
         """Pipeline handles a batch where N_max=0 (no boxes) without error."""
