@@ -900,12 +900,8 @@ class TestPixelTranslatedAffineInverse:
         back too, or they drift away from the boxes. The shift moves right by 3 and up by 2 so both axes and both signs
         are exercised; the bands the forward pass pushed out of frame were zero-filled and stay zero after the inverse.
         """
-        from kornia.augmentation import AugmentationSequential
-
-        from rfdetr.datasets._kornia_pixel_affine import PixelTranslatedAffine
-
-        transform = PixelTranslatedAffine(((3, 3), (-2, -2)), p=1.0, padding_mode="zeros")
-        pipeline = AugmentationSequential(transform, data_keys=["input", "bbox_xyxy", "mask"])
+        config = {"Affine": {"translate_px": {"x": 3, "y": -2}, "p": 1.0}}
+        pipeline = build_kornia_pipeline(config, resolution=10, with_masks=True)
         image = torch.arange(1, 8 * 10 + 1, dtype=torch.float32).reshape(1, 1, 8, 10)
         boxes = torch.tensor([[[4.0, 3.0, 6.0, 5.0]]])
         masks = torch.zeros(1, 1, 8, 10)
@@ -922,12 +918,8 @@ class TestPixelTranslatedAffineInverse:
     @pytest.mark.parametrize("p", [0.0, 0.5, 1.0])
     def test_round_trip_restores_each_image_with_its_own_offset(self, p: float) -> None:
         """Inverse images and masks stay aligned with boxes for empty, partial, and full selections."""
-        from kornia.augmentation import AugmentationSequential
-
-        from rfdetr.datasets._kornia_pixel_affine import PixelTranslatedAffine
-
-        transform = PixelTranslatedAffine(((-2, 2), (-1, 1)), p=p, padding_mode="zeros")
-        pipeline = AugmentationSequential(transform, data_keys=["input", "bbox_xyxy", "mask"])
+        config = {"Affine": {"translate_px": {"x": (-2, 2), "y": (-1, 1)}, "p": p}}
+        pipeline = build_kornia_pipeline(config, resolution=8, with_masks=True)
         image = torch.arange(1, 16 * 6 * 8 + 1, dtype=torch.float32).reshape(16, 1, 6, 8)
         boxes = torch.tensor([[[2.0, 2.0, 4.0, 4.0]]]).repeat(16, 1, 1)
         masks = torch.zeros_like(image)

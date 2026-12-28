@@ -1496,6 +1496,7 @@ def build_kornia_pipeline(
     """
     _require_kornia()
     from kornia.augmentation import AugmentationSequential
+    from kornia.constants import DataKey
 
     if (include_keypoints or with_keypoints) and keypoint_flip_pairs and len(keypoint_flip_pairs) % 2:
         raise ValueError("keypoint_flip_pairs must contain an even number of joint indices")
@@ -1559,7 +1560,11 @@ def build_kornia_pipeline(
         else:
             transforms.append(factory(params))
 
-    data_keys = ["input", "bbox_xyxy", "mask"] if with_masks else ["input", "bbox_xyxy"]
+    # Both training paths already shift boxes and keypoints by half a pixel. Kornia 0.10 names this frame explicitly.
+    box_key = "bbox_xyxy_index" if hasattr(DataKey, "BBOX_XYXY_INDEX") else "bbox_xyxy"
+    data_keys = ["input", box_key]
+    if with_masks:
+        data_keys.append("mask")
     if with_keypoints:
         data_keys.append("keypoints")
     return AugmentationSequential(
