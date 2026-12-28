@@ -397,9 +397,9 @@ class TestSharedYoloLabels:
 
         assert not any("sample.txt" in str(call) for call in warning.call_args_list)
 
-    @pytest.mark.parametrize("label_text", [None, "", "  \n\t"])
+    @pytest.mark.parametrize("label_text", [None, "", "  \n\t", pytest.param("\ufeff", id="bom-only")])
     def test_backgrounds_do_not_warn(self, tmp_path: Path, mocker: MockerFixture, label_text: str | None) -> None:
-        """Missing, empty or whitespace-only labels do not assign targets to either image."""
+        """Missing, empty, whitespace-only and BOM-only labels leave both images without targets."""
         paths = _write_yolo_detection_dataset(tmp_path, label_text)
         Image.new("RGB", (8, 6)).save(paths[0] / "sample.jpg")
         warning = mocker.patch.object(yolo.logger, "warning")
@@ -432,6 +432,17 @@ class TestSharedYoloLabels:
 
 class TestYoloLabelsWithByteOrderMark:
     """A label file saved as UTF-8 with a byte order mark loads like the same file without one."""
+
+    @pytest.mark.parametrize(
+        "label_bytes", [pytest.param(b"\xef", id="one-byte"), pytest.param(b"\xef\xbb", id="two-bytes")]
+    )
+    def test_truncated_marker_raises_decode_error(self, tmp_path: Path, label_bytes: bytes) -> None:
+        """A label containing only a truncated UTF-8 marker is rejected as malformed."""
+        paths = _write_yolo_detection_dataset(tmp_path)
+        (paths[1] / "sample.txt").write_bytes(label_bytes)
+
+        with pytest.raises(UnicodeDecodeError):
+            _build_yolo_dataset(paths)
 
     @pytest.mark.parametrize("task", ["detection", "segmentation", "pose"])
     def test_first_object_is_read(self, tmp_path: Path, task: str) -> None:
