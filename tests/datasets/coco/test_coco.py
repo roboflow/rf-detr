@@ -1240,16 +1240,18 @@ class TestCocoRecordIds:
         [
             pytest.param("images", {"id": []}, id="unhashable-image-id"),
             pytest.param("categories", _cat("leaf", "bird"), id="nonnumeric-category-id"),
+            pytest.param("categories", None, id="null-category"),
+            pytest.param("annotations", {"id": 1, "image_id": 1, "category_id": "leaf"}, id="nonnumeric-label"),
         ],
     )
     def test_val_rejects_ambiguous_train_mapping_beside_malformed_id(
-        self, tmp_path: Path, collection: str, malformed: dict[str, object]
+        self, tmp_path: Path, collection: str, malformed: dict[str, object] | None
     ) -> None:
-        """A malformed train ID cannot hide two categories whose IDs become the same integer label key."""
+        """A malformed train record cannot hide two categories whose IDs become the same integer label key."""
         train = tmp_path / "train"
-        ann_file = _write_coco_split(train, {}, [], [_cat(1, "cat"), _cat("01", "dog")])
+        ann_file = _write_coco_split(train, {"a.jpg": (8, 8)}, [], [_cat(1, "cat"), _cat("01", "dog")])
         data = json.loads(ann_file.read_text(encoding="utf-8"))
-        data[collection].append(malformed)
+        data[collection].insert(0, malformed)
         ann_file.write_text(json.dumps(data), encoding="utf-8")
         ann_file.rename(train / "_annotations.coco.json")
         _write_roboflow_hierarchy_split(tmp_path / "valid", [1])
@@ -1380,6 +1382,33 @@ class TestCocoRecordIds:
         dataset = build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
 
         assert "Unhashable ID [] in COCO images" in str(warning.call_args_list)
+        assert dataset.cat2label == {1: 0, 2: 1, 3: 2, 4: 3}
+
+    @pytest.mark.parametrize(
+        ("collection", "malformed", "reason"),
+        [
+            pytest.param("categories", None, "categories entry None", id="null-category"),
+            pytest.param("categories", 7, "categories entry 7", id="integer-category"),
+            pytest.param("categories", "leaf", "categories entry 'leaf'", id="string-category"),
+            pytest.param(
+                "annotations", {"id": 9, "image_id": 1, "category_id": "leaf"}, "'leaf'", id="nonnumeric-label"
+            ),
+        ],
+    )
+    @patch("rfdetr.datasets.coco.logger.warning")
+    def test_val_keeps_its_own_labels_beside_malformed_train_record(
+        self, warning: MagicMock, tmp_path: Path, collection: str, malformed: object, reason: str
+    ) -> None:
+        """A train category that is no object, or a nonnumeric label, is named in a warning and not inherited."""
+        train_file = _write_roboflow_hierarchy_split(tmp_path / "train", [0, 1])
+        data = json.loads(train_file.read_text(encoding="utf-8"))
+        data[collection].insert(0, malformed)
+        train_file.write_text(json.dumps(data), encoding="utf-8")
+        _write_roboflow_hierarchy_split(tmp_path / "valid", [1])
+
+        dataset = build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
+
+        assert reason in str(warning.call_args.args[-1])
         assert dataset.cat2label == {1: 0, 2: 1, 3: 2, 4: 3}
 
     def test_val_rejects_duplicate_train_image_id(self, tmp_path: Path) -> None:
