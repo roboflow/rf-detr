@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Loading a COCO or WebDataset annotation without an `area` field no longer raises `KeyError: 'area'`. The area is taken from the box width times height, and given values are kept. For segmentation data this approximates the mask area, so add `area` to keep the small/medium/large metric buckets exact.
 - COCO annotation files and YOLO label files saved as UTF-8 with a byte order mark, as some Windows tools write them, now load. Before, a COCO file raised `JSONDecodeError: Unexpected UTF-8 BOM` and a YOLO label file raised `invalid class ID '\ufeff0'`. Packing such a COCO file into WebDataset shards works too.
 - Native COCO keypoint evaluation uses the original bounding-box width times height when an annotation omits `area`. It preserves supplied areas.
 - The dataset loaders used for training and evaluation now accept COCO annotation files and YOLO label files saved as UTF-8 with a leading byte order mark, as some Windows tools write them. WebDataset packing also accepts marked COCO annotation files.

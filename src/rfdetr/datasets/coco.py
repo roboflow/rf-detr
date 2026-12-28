@@ -1000,6 +1000,7 @@ class ConvertCoco:
     - ``"labels"`` – ``(N,)`` int64 tensor of class indices.
     - ``"image_id"`` – scalar int64 tensor.
     - ``"area"`` – ``(N,)`` float32 tensor of annotation areas (used by COCO eval).
+      An annotation without ``area`` uses its box width times height instead.
     - ``"iscrowd"`` – ``(N,)`` int64 tensor (0 = instance, 1 = crowd).
     - ``"masks"`` – ``(N, H, W)`` bool tensor of binary segmentation masks, only
       present when ``include_masks=True``.
@@ -1076,7 +1077,10 @@ class ConvertCoco:
         target["image_id"] = image_id
 
         # for conversion to coco api
-        area = torch.as_tensor([obj["area"] for obj in anno], dtype=torch.float32)
+        area = torch.as_tensor(
+            [obj["area"] if "area" in obj else obj["bbox"][2] * obj["bbox"][3] for obj in anno],
+            dtype=torch.float32,
+        )
         iscrowd = torch.as_tensor([obj["iscrowd"] if "iscrowd" in obj else 0 for obj in anno], dtype=torch.int64)
         target["area"] = area[keep]
         target["iscrowd"] = iscrowd[keep]
