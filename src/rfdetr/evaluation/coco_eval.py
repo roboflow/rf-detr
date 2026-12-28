@@ -422,6 +422,11 @@ class CocoEvaluator:
         resolved_keypoint_oks_sigmas = None
         keypoint_category_groups: list[_KeypointCategoryGroup] = []
         if "keypoints" in iou_types:
+            # OKS reads the original annotation coordinates from the evaluator's private COCO copy.
+            for annotation in coco_gt.anns.values():
+                if "area" not in annotation and "bbox" in annotation:
+                    _, _, box_width, box_height = annotation["bbox"]
+                    annotation["area"] = box_width * box_height
             _backfill_num_keypoints(coco_gt)
             keypoint_category_groups = _build_keypoint_category_groups(coco_gt, keypoint_oks_sigmas)
             if len(keypoint_category_groups) <= 1:
