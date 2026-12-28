@@ -470,9 +470,9 @@ class _ExportMixin:
                 ``_dynamic_range_quant`` suffix is unavoidable even with
                 *output_name* set — it becomes the stem
                 instead of the model's variant name.
-                Exceptions: ONNX, CoreML, ExecuTorch, OpenVINO, LiteRT, and TensorRT with ``backbone_only=True``
-                append ``-backbone`` before the extension (e.g., ``{output_name}-backbone.onnx``); TFLite writes
-                per-precision files
+                Exceptions: ONNX, CoreML, Core AI, ExecuTorch, OpenVINO, LiteRT, and TensorRT with
+                ``backbone_only=True`` append ``-backbone`` before the extension (e.g.,
+                ``{output_name}-backbone.onnx``); TFLite writes per-precision files
                 instead of a single ``{output_name}.tflite`` file. TFLite filenames may include a ``_gs_patched`` infix
                 before the precision suffix when GridSample ops are patched, e.g.
                 ``{output_name}_gs_patched_fp32.tflite``; this is the standard RF-DETR path.

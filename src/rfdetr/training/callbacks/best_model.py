@@ -1023,7 +1023,7 @@ class RFDETREarlyStopping(EarlyStopping):
     (``eval_interval > 1``) are skipped automatically.
 
     Args:
-        patience: Number of epochs with no improvement before stopping.
+        patience: Number of validation checks with no improvement before stopping.
         min_delta: Minimum improvement (in the monitored metric) to reset the patience counter.
         use_ema: When ``True`` and both regular and EMA metrics are available,
             monitor only the EMA metric.  When ``False``, monitor ``max(regular, ema)``.

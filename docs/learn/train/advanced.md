@@ -120,7 +120,7 @@ Only the parameter groups a setting you pass feeds change; the others keep the l
 
 A new `lr` becomes the base the schedule scales: a schedule without an absolute floor that had decayed to 40% of the old `lr` continues at 40% of the new one, and the floor of a `CosineAnnealingLR`, alone or after the warmup ramp (`eta_min`), or of a `ReduceLROnPlateau` (`min_lr`) stays where the checkpoint's scheduler has it, while the base moves. For a supported scheduler composition, a group saved at a base of zero, or at its cosine's `eta_min`, restarts at its configured base, wherever the schedule stands.
 
-Scheduler and optimizer keyword arguments you change on resume are overridden by the restored state. A scheduler that sets its own learning rates from `lr_scheduler_kwargs`, such as `OneCycleLR` or `CyclicLR`, ignores `lr` as it does in a fresh run, and a `ReduceLROnPlateau` checkpoint written by an earlier release restarts at a changed learning rate instead of keeping its reductions.
+Scheduler and optimizer keyword arguments you change on resume are overridden by the restored state, except for the managed `step` and `cosine` presets, which are rebuilt from the current settings. A scheduler that sets its own learning rates from `lr_scheduler_kwargs`, such as `OneCycleLR` or `CyclicLR`, ignores `lr` as it does in a fresh run, and a `ReduceLROnPlateau` checkpoint written by an earlier release restarts at a changed learning rate instead of keeping its reductions.
 
 A change that merges or splits parameter groups, such as `weight_decay` to or from `0`, does not fit the saved optimizer state, and loading the checkpoint fails. Resuming logs which values came from the checkpoint and which you set.
 
@@ -185,7 +185,7 @@ A `last.ckpt` written before rfdetr 1.11.1 does not record the settings it was t
 !!! tip "Resume vs Pretrain Weights"
 
     - Use `resume="last.ckpt"` to continue training with optimizer state
-    - Use `pretrain_weights="checkpoint_best_total.pth"` when initializing a model to start fresh training from those weights
+    - Use `pretrain_weights="output/checkpoint_best_total.pth"` when initializing a model to start fresh training from those weights
 
 ---
 

@@ -99,7 +99,7 @@ pip install "rfdetr[coreml,stream]"
 ```
 
 ```python
-model = RFDETRInference("output/rfdetr-small_fp16.mlpackage", device="cpu_and_gpu")
+model = RFDETRInference("output/rfdetr-medium_fp16.mlpackage", device="cpu_and_gpu")
 results = model.predict("video.mp4", stream=True)
 try:
     for detections in results:
@@ -163,7 +163,7 @@ Core ML decides at **load time** which of the CPU, GPU and Apple Neural Engine (
     import coremltools as ct
 
     mlmodel = ct.models.MLModel(
-        "output/rfdetr-small_fp16.mlpackage",
+        "output/rfdetr-medium_fp16.mlpackage",
         compute_units=ct.ComputeUnit.CPU_AND_NE,
     )
     ```

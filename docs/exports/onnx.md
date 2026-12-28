@@ -33,9 +33,9 @@ The exported graph returns **raw** tensors — `dets` (`pred_boxes`, normalized 
 
     The tensor width does not identify the background slot, and the layout depends on how categories were mapped during training, not simply on whether the checkpoint is fine-tuned.
 
-    - Checkpoints trained with contiguous 0-based category IDs — the common case for custom/Roboflow datasets — and active-first keypoint checkpoints use the final slot (index `-1`) as background.
-    - Checkpoints trained directly on sparse COCO category IDs — including the official pretrained weights — retain every slot with `background_class_id=None`, since a real foreground category (90 for official COCO) occupies the final slot.
-    - Legacy background-first keypoint checkpoints use slot `0`.
+    - Use `background_class_id=-1` when the final slot is reserved. This is the usual layout for remapped custom datasets and active-first keypoint checkpoints.
+    - Use `background_class_id=None` when the final slot is a foreground class. Native raw-ID datasets can use that slot even when their category IDs are contiguous and start at zero. In the official COCO checkpoint, the final slot is category 90.
+    - Use `background_class_id=0` for legacy background-first keypoint checkpoints only when the resolved class ID map has no entry for slot 0. Keep slot 0 with `None` if it has an entry, including an explicitly empty name.
 
     The ONNX and TFLite `_run_inference` reference helpers expose this choice explicitly and default to `-1` for backward compatibility.
 
@@ -76,9 +76,9 @@ if boxes_idx is None or logits_idx is None:
 boxes_cwh = outputs[boxes_idx][0]  # (num_queries, 4) normalized cxcywh
 raw_logits = outputs[logits_idx][0]
 
-# Select this from the checkpoint layout. Use None for official sparse-ID COCO
-# checkpoints, -1 for contiguous-ID/active-first checkpoints, or 0 for legacy
-# background-first keypoint checkpoints.
+# Keep all slots with None when the final slot is a class, as in official COCO.
+# Use -1 for a reserved final slot, or 0 for legacy background-first keypoint
+# checkpoints only when the resolved class ID map has no entry for slot 0.
 background_class_id = None
 class_slots = np.arange(raw_logits.shape[-1])
 if background_class_id is None:
@@ -281,7 +281,7 @@ Accepted forms are:
 - a `.npy` file of shape `(N, C, H, W)` already normalized
 - an equivalent array
 
-For four-channel models, pass a normalized `(N, 4, H, W)` array or `.npy` file. Directory calibration decodes those images as RGB and cannot supply the fourth channel. A few dozen to a few hundred images from your validation split is the normal choice.
+For four-channel models, pass a normalized `(N, 4, H, W)` array or `.npy` file. A directory also works for one, three and four channels, where a four-channel model needs images that store alpha; any other channel count needs an array. A few dozen to a few hundred images from your validation split is the normal choice.
 
 Pass `int8_keep_mlp_float=True` to also keep GELU-fed weighted projections in float. This includes the second layer of backbone MLPs and can include projections in segmentation heads. GELU outputs can have outlier channels that determine the 8-bit step for the entire tensor. The option defaults to `False` and requires `quantization="int8"` for ONNX.
 

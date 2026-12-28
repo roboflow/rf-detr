@@ -176,8 +176,7 @@ executorch = [
     # see torch_pin.py at the release tag), and executorch 1.5 declares no torch requirement of its own, so the
     # torch range is stated here. With an older torch (2.12) every `Method.execute` fails with
     # "tensor does not have a device". Move both ranges together.
-    # 1.6 pins torch==2.15.0 exactly; it stayed out while Python 3.10 (no cp310 wheel) was supported. The floor is
-    # now 3.11, so revisit it separately.
+    # 1.6 pins torch==2.15.0 exactly; it is allowed now that Python 3.10 (no cp310 wheel) is no longer supported.
     "executorch>=1.5,<1.7",
     "torch>=2.14,<2.16",
 ]
@@ -223,8 +222,8 @@ openvino = [
 litert = [
     # torch.export -> .tflite through litert-torch's own lowering: no ONNX and no TensorFlow step, unlike the
     # onnx2tf-based [tflite] extra above. Validated on 0.9.4; capped at the next major since the package is
-    # pre-1.0 and `convert(...).export(...)` is the only surface this package calls. litert-torch's own
-    # metadata pins torch<2.14, which the [tool.uv] conflicts below declare against the typing group.
+    # pre-1.0 and `convert(...).export(...)` is the only surface this package calls. Torch requirements
+    # depend on the LiteRT Torch release. The [tool.uv] exclusions below apply to the extra as a whole.
     "litert-torch>=0.9.4,<1.0",
     # litert-torch lowers through JAX's StableHLO, and jax/jaxlib 0.12.1 emit a vhlo.fma op that the converter's
     # StableHLO plugin (v1.19.0) cannot serialize, so every LiteRT export fails with "failed to legalize operation
@@ -395,9 +394,9 @@ conflicts = [
         { extra = "coreai" },
         { extra = "tflite" },
     ],
-    # executorch-tensorrt pins torch 2.15 (Torch-TensorRT 2.15) and executorch 1.6, so it cannot share an environment
-    # with executorch (executorch<1.6), xla (torch==2.9.*), litert (torch<2.14) or the
-    # typing group (torch==2.14.0). With tflite, onnx2tf's numpy==1.26.4 meets ExecuTorch 1.6's numpy>=2.
+    # executorch-tensorrt pins torch 2.15 (Torch-TensorRT 2.15) and ExecuTorch 1.6. uv declares conflicts with
+    # the executorch, xla, litert and tflite extras and the litert-pin and typing groups. The plain executorch
+    # extra also allows ExecuTorch 1.5. With tflite, onnx2tf's numpy==1.26.4 conflicts with ExecuTorch 1.6's numpy>=2.
     [
         { extra = "executorch-tensorrt" },
         { extra = "executorch" },

@@ -40,7 +40,7 @@ with closing(predictor.predict(0, stream=True, threshold=0.5)) as results:
         print(detections.data["class_name"].tolist())
 ```
 
-Replace `0` with the path to a recorded clip to compare both detectors on the same frames. [Streaming](../../learn/inference/videos-and-streams.md) yields one result at a time and releases the capture when you leave the `with` block.
+Replace `0` with the path to a recorded clip to compare both detectors on the same frames. [Streaming](../../learn/inference/videos-and-streams.md) yields one result at a time and releases the capture when you leave the `with` block (a blocked read releases it once the read returns).
 
 ## Export and verify the replacement
 
