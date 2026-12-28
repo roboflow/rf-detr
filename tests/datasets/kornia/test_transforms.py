@@ -1312,6 +1312,17 @@ class TestRandomBrightnessContrastMatchesAlbumentations:
         assert 0.4 < (change == 1.0).float().mean().item() < 0.6
         assert 0.15 < (change < 0.75).float().mean().item() < 0.35
 
+    @pytest.mark.parametrize("delta", [-1.5, 1.5])
+    def test_wide_brightness_draw_reaches_pixel_transform(self, delta: float) -> None:
+        """A brightness delta beyond one reaches Kornia unclipped, which output pixels alone do not always show."""
+        transform = kornia_transforms._make_random_brightness_contrast(
+            {"brightness_limit": (delta, delta), "contrast_limit": 0.0, "p": 1.0}
+        )
+
+        sampled = transform.forward_parameters(torch.Size([1, 3, 8, 8]))["brightness_factor"]
+
+        torch.testing.assert_close(sampled, torch.tensor([1.0 + delta]))
+
 
 @_requires_kornia
 @_requires_albumentations

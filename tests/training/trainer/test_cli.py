@@ -622,12 +622,38 @@ class TestRFDETRCliTrainer:
 
         assert cli.trainer.max_epochs == 7
 
-    @pytest.mark.parametrize("run_length_flag", ["--trainer.max_epochs=3", "--trainer.max_steps=200"])
-    def test_run_length_flag_warns_that_the_schedules_follow_epochs(self, tmp_path: Path, run_length_flag: str) -> None:
-        """``--trainer.max_epochs`` or ``max_steps`` sets the run length, and the warning names the configured
-        epochs."""
-        with pytest.warns(UserWarning, match="train_config.epochs=7"):
-            _cli(tmp_path, "--model.train_config.init_args.epochs=7", run_length_flag)
+    @pytest.mark.parametrize(
+        ("run_length_flags", "trainer_limits", "statement"),
+        [
+            pytest.param(
+                ("--trainer.max_epochs=3",),
+                (3, -1),
+                "train_config.epochs=7 is replaced by trainer argument max_epochs=3\\. ",
+                id="max-epochs",
+            ),
+            pytest.param(
+                ("--trainer.max_steps=200",),
+                (7, 200),
+                "train_config.epochs=7 is limited by trainer argument max_steps=200\\. ",
+                id="max-steps",
+            ),
+            pytest.param(
+                ("--trainer.max_epochs=3", "--trainer.max_steps=200"),
+                (3, 200),
+                "train_config.epochs=7 is replaced by trainer argument max_epochs=3 "
+                "and limited by trainer argument max_steps=200\\. ",
+                id="both",
+            ),
+        ],
+    )
+    def test_run_length_warning_names_trainer_argument_as_override(
+        self, tmp_path: Path, run_length_flags: tuple[str, ...], trainer_limits: tuple[int, int], statement: str
+    ) -> None:
+        """The warning says that the trainer argument replaces or limits the configured epochs, as the trainer does."""
+        with pytest.warns(UserWarning, match=statement):
+            cli = _cli(tmp_path, "--model.train_config.init_args.epochs=7", *run_length_flags)
+
+        assert (cli.trainer.max_epochs, cli.trainer.max_steps) == trainer_limits
 
     def test_trainer_callbacks_are_added_once_to_the_rfdetr_callbacks(self, tmp_path: Path) -> None:
         """``--trainer.callbacks`` extends the RF-DETR callbacks instead of replacing them."""

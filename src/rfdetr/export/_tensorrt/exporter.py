@@ -318,6 +318,22 @@ def _is_same_file(first: str, second: str) -> bool:
         return (Path(probe) / second_tail).exists()
 
 
+def _timing_cache_lock(cache: str) -> str:
+    """Return the lock file Polygraphy opens beside a timing cache, which is beside the target of a linked one.
+
+    Args:
+        cache: The timing cache's path.
+
+    Returns:
+        The lock file's path.
+
+    Examples:
+        >>> Path(_timing_cache_lock("engine.cache")).name
+        'engine.cache.lock'
+    """
+    return f"{os.path.realpath(cache)}.lock"
+
+
 def _files_of_export(onnx_path: str, engine_path: str, *, description: bool) -> tuple[str, ...]:
     """List the files that belong to one export, none of which can hold its timing cache.
 
@@ -622,32 +638,35 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
             )
 
     def _refuse_timing_cache_over_calibration_data(self) -> None:
-        """Refuse a ``timing_cache`` that is a file of ``calibration_data``, where the build would write its timings.
+        """Refuse a ``timing_cache`` that is a file of ``calibration_data``, or whose lock file is one.
 
-        For a directory these are its images, as the calibration reader tells them, past ``max_images`` too, and any
-        file or dangling link it would take for one once the cache is written; the cache may be any other file in it.
-        Only the paths are compared, so nothing is created or opened: unlike :meth:`_prepare_timing_cache`, which makes
-        the cache's directory and lock file, this can run before the forward pass.
+        The build writes its timings into the cache and creates the lock file (:func:`_timing_cache_lock`) empty. For a
+        directory the files compared are its images, as the calibration reader tells them, past ``max_images`` too, and
+        any file or dangling link it would take for one once the cache and its lock are written; either may be any other
+        file in it. Only the paths are compared, so nothing is created or opened: unlike :meth:`_prepare_timing_cache`,
+        which makes the cache's directory and lock file, this can run before the forward pass.
 
         Raises:
-            ValueError: If ``timing_cache`` names the ``calibration_data`` file, or an image of its directory, one that
-                does not exist yet included.
+            ValueError: If ``timing_cache`` or its lock file names the ``calibration_data`` file, or an image of its
+                directory, one that does not exist yet included.
         """
         cache, data = self._timing_cache_path(), self.config.calibration_data
         if cache is None or not isinstance(data, (str, os.PathLike)):
             return
-        path = Path(data)
+        path, lock = Path(data), _timing_cache_lock(cache)
         files = [path]
         if path.is_dir():
-            new_file = path / Path(cache).name
             files = [file for file in path.iterdir() if has_image_name(file) and not file.is_dir()]
-            files += [new_file] if has_image_name(new_file) else []
-        clash = next((file for file in files if _is_same_file(cache, os.fspath(file))), None)
-        if clash is not None:
-            raise ValueError(
-                f"trt_timing_cache {cache!r} is the same file as calibration_data {os.fspath(clash)!r}, so the "
-                "build would write its timings into the calibration data. Pass a separate file for the timing cache."
-            )
+            # Resolved, because a lock file is never named like an image but may be a link to a new one.
+            new_files = [path / Path(os.path.realpath(written)).name for written in (cache, lock)]
+            files += [file for file in new_files if has_image_name(file)]
+        for name, written in (("trt_timing_cache", cache), ("the trt_timing_cache lock file", lock)):
+            clash = next((file for file in files if _is_same_file(written, os.fspath(file))), None)
+            if clash is not None:
+                raise ValueError(
+                    f"{name} {written!r} is the same file as calibration_data {os.fspath(clash)!r}, so the build would "
+                    "write into the calibration data. Pass a separate file for the timing cache."
+                )
 
     def _warn_if_int8_is_unmeasured(self) -> None:
         """Warn when an INT8 build leaves the TensorRT releases and settings its accuracy and speed were measured with.
@@ -766,8 +785,8 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
             ValueError: If ``hardware_compatibility`` names a level this TensorRT does not have, or is
                 ``"ampere_plus"`` while the current CUDA device is older than Ampere (compute capability below 8.0);
                 or if ``quantization="int8"`` is set and ``calibration_data`` is a path that
-                :meth:`_require_calibration_path` refuses, or ``timing_cache`` is that file or an image of that
-                directory.
+                :meth:`_require_calibration_path` refuses, or ``timing_cache`` or its lock file is that file or an
+                image of that directory.
         """
         if self.config.quantization == INT8:
             self._require_int8_host()
@@ -1469,7 +1488,8 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
 
         Raises:
             ValueError: If the configured path is a directory, or another existing file that is not a regular one (a
-                FIFO or a device), or the same file as one of *artifacts*, below one, or a calibration file.
+                FIFO or a device), or the same file as one of *artifacts*, below one, or a calibration file; or if its
+                lock file is a calibration file.
             OSError: If the path is a symbolic link to a missing file, if its directory cannot be created, or if the
                 cache or its lock file cannot be opened for writing. A failure that carries an errno keeps its
                 subclass (``PermissionError``, ``FileExistsError``, ...).
@@ -1506,7 +1526,7 @@ class TensorRTExporter(Exporter[TensorRTConfig]):
             if os.path.isfile(resolved):
                 with open(resolved, "r+b"):
                     pass
-            with open(f"{resolved}.lock", "ab"):
+            with open(_timing_cache_lock(resolved), "ab"):
                 pass
         except OSError as error:
             message = f"trt_timing_cache {path!r} cannot be written"
