@@ -41,6 +41,8 @@ COCO takes precedence when both formats are present. If neither format is detect
 
 ## COCO Format
 
+COCO annotation files and YOLO label files may be saved as UTF-8 with a byte order mark, as some Windows tools write them. Training and evaluation read such files from rfdetr 1.14.2.
+
 COCO (Common Objects in Context) format uses JSON files to store annotations in a structured format with images, categories, and annotations.
 
 ### Directory Structure
