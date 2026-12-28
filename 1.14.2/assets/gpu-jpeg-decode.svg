@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="430" viewBox="0 0 1000 430" role="img" aria-labelledby="title desc">
+  <!-- Source: docs/learn/inference/index.md, JPEG decoding on the GPU. -->
+  <title id="title">Where RF-DETR decodes image files on a CUDA device</title>
+  <desc id="desc">For a directory, glob or batched list with include_source_image=False, baseline color JPEG files can be decoded on the GPU. The first file of each kind is compared with the CPU decoder; if the pixels differ, that kind goes back to the CPU, otherwise later files of that kind are not compared. Other files are decoded on the CPU.</desc>
+  <style>
+    text { font-family: "CMU Serif", "Latin Modern Roman", Georgia, "Times New Roman", serif; fill: #F5F0FF; }
+    .h { font-size: 24px; }
+    .s { font-size: 15px; fill: #BDB3CF; }
+    .t { font-size: 16px; text-anchor: middle; }
+    .d { font-size: 14px; fill: #BDB3CF; text-anchor: middle; }
+    .box { fill: #261A35; stroke: #4A3A63; stroke-width: 1.5; }
+    .ok { fill: #0F3D38; stroke: #4FD6BF; stroke-width: 2; }
+    .bad { fill: #3D1530; stroke: #F06A9B; stroke-width: 2; }
+    .wire { fill: none; stroke: #6C5A8C; stroke-width: 2; marker-end: url(#tip); }
+    .step0 { animation: step0 12s infinite; }
+    @keyframes step0 { 0%, 0% { opacity: .25; } 6%, 92% { opacity: 1; } 100% { opacity: .25; } }
+    .step1 { animation: step1 12s infinite; }
+    @keyframes step1 { 0%, 9% { opacity: .25; } 15%, 92% { opacity: 1; } 100% { opacity: .25; } }
+    .step2 { animation: step2 12s infinite; }
+    @keyframes step2 { 0%, 18% { opacity: .25; } 24%, 92% { opacity: 1; } 100% { opacity: .25; } }
+    .step3 { animation: step3 12s infinite; }
+    @keyframes step3 { 0%, 27% { opacity: .25; } 33%, 92% { opacity: 1; } 100% { opacity: .25; } }
+    .step4 { animation: step4 12s infinite; }
+    @keyframes step4 { 0%, 36% { opacity: .25; } 42%, 92% { opacity: 1; } 100% { opacity: .25; } }
+    .step5 { animation: step5 12s infinite; }
+    @keyframes step5 { 0%, 45% { opacity: .25; } 51%, 92% { opacity: 1; } 100% { opacity: .25; } }
+    .step6 { animation: step6 12s infinite; }
+    @keyframes step6 { 0%, 54% { opacity: .25; } 60%, 92% { opacity: 1; } 100% { opacity: .25; } }
+    .step7 { animation: step7 12s infinite; }
+    @keyframes step7 { 0%, 63% { opacity: .25; } 69%, 92% { opacity: 1; } 100% { opacity: .25; } }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+  </style>
+  <defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#6C5A8C"/></marker></defs>
+  <rect width="1000" height="430" rx="16" fill="#1A1224"/>
+  <text class="h" x="40" y="46">Which decoder reads the file?</text>
+  <text class="s" x="40" y="70">CUDA device, include_source_image=False: only the first file of each kind is compared</text>
+  <g class="step0">
+    <rect class="box" x="40" y="175" width="180" height="70" rx="10"/>
+    <text class="t" x="130.0" y="205.0">image file</text>
+    <text class="d" x="130.0" y="226.0">dir, glob, batched list</text>
+  </g>
+  <path class="wire" d="M220 195H260V135H300"/>
+  <path class="wire" d="M220 225H260V345H300"/>
+  <g class="step1">
+    <rect class="box" x="300" y="100" width="250" height="70" rx="10"/>
+    <text class="t" x="425.0" y="130.0">baseline color JPEG</text>
+    <text class="d" x="425.0" y="151.0">4:4:4/4:2:2/4:2:0, no EXIF turn</text>
+  </g>
+  <g class="step1">
+    <rect class="box" x="300" y="305" width="250" height="80" rx="10"/>
+    <text class="t" x="425.0" y="330.0">anything else</text>
+    <text class="d" x="425.0" y="351.0">grayscale, CMYK, progressive,</text>
+    <text class="d" x="425.0" y="372.0">PNG, EXIF-rotated</text>
+  </g>
+  <path class="wire" d="M550 135H620"/>
+  <g class="step3">
+    <rect class="box" x="620" y="100" width="340" height="70" rx="10"/>
+    <text class="t" x="790.0" y="130.0">first file of this kind:</text>
+    <text class="d" x="790.0" y="151.0">GPU pixels == CPU pixels?</text>
+  </g>
+  <path class="wire" d="M710 170V210"/>
+  <path class="wire" d="M870 170V210"/>
+  <g class="step5">
+    <rect class="ok" x="620" y="210" width="165" height="70" rx="10"/>
+    <text class="t" x="702.5" y="240.0">yes</text>
+    <text class="d" x="702.5" y="261.0">nvjpeg on GPU</text>
+  </g>
+  <g class="step5">
+    <rect class="bad" x="795" y="210" width="165" height="70" rx="10"/>
+    <text class="t" x="877.5" y="240.0">no</text>
+    <text class="d" x="877.5" y="261.0">kind goes to CPU</text>
+  </g>
+  <path class="wire" d="M878 280V345H830"/>
+  <path class="wire" d="M550 345H620"/>
+  <g class="step6">
+    <rect class="box" x="620" y="310" width="210" height="70" rx="10"/>
+    <text class="t" x="725.0" y="350.0">CPU decoder</text>
+  </g>
+</svg>

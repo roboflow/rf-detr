@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="430" viewBox="0 0 1000 430" role="img" aria-labelledby="title desc">
+  <!-- Source: docs/learn/train/training-parameters.md, Unreadable images. -->
+  <title id="title">How skip_unreadable_images=True handles an unreadable training image</title>
+  <desc id="desc">The requested image is read three times, with pauses of 0.5 and 1 second. If all fail, the next readable sample is returned instead. If the 10 following samples also fail, the loader pauses 1 second, tries the requested image once and those samples again. Only then is a RuntimeError raised. Files already known unreadable are not read again, and a process-resource error on a substitute ends the run at once.</desc>
+  <style>
+    text { font-family: "CMU Serif", "Latin Modern Roman", Georgia, "Times New Roman", serif; fill: #F5F0FF; }
+    .h { font-size: 24px; }
+    .s { font-size: 15px; fill: #BDB3CF; }
+    .t { font-size: 16px; text-anchor: middle; }
+    .d { font-size: 14px; fill: #BDB3CF; text-anchor: middle; }
+    .box { fill: #261A35; stroke: #4A3A63; stroke-width: 1.5; }
+    .ok { fill: #0F3D38; stroke: #4FD6BF; stroke-width: 2; }
+    .bad { fill: #3D1530; stroke: #F06A9B; stroke-width: 2; }
+    .wire { fill: none; stroke: #6C5A8C; stroke-width: 2; marker-end: url(#tip); }
+    .step0 { animation: step0 12s infinite; }
+    @keyframes step0 { 0%, 0% { opacity: .25; } 6%, 92% { opacity: 1; } 100% { opacity: .25; } }
+    .step1 { animation: step1 12s infinite; }
+    @keyframes step1 { 0%, 9% { opacity: .25; } 15%, 92% { opacity: 1; } 100% { opacity: .25; } }
+    .step2 { animation: step2 12s infinite; }
+    @keyframes step2 { 0%, 18% { opacity: .25; } 24%, 92% { opacity: 1; } 100% { opacity: .25; } }
+    .step3 { animation: step3 12s infinite; }
+    @keyframes step3 { 0%, 27% { opacity: .25; } 33%, 92% { opacity: 1; } 100% { opacity: .25; } }
+    .step4 { animation: step4 12s infinite; }
+    @keyframes step4 { 0%, 36% { opacity: .25; } 42%, 92% { opacity: 1; } 100% { opacity: .25; } }
+    .step5 { animation: step5 12s infinite; }
+    @keyframes step5 { 0%, 45% { opacity: .25; } 51%, 92% { opacity: 1; } 100% { opacity: .25; } }
+    .step6 { animation: step6 12s infinite; }
+    @keyframes step6 { 0%, 54% { opacity: .25; } 60%, 92% { opacity: 1; } 100% { opacity: .25; } }
+    .step7 { animation: step7 12s infinite; }
+    @keyframes step7 { 0%, 63% { opacity: .25; } 69%, 92% { opacity: 1; } 100% { opacity: .25; } }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+  </style>
+  <defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#6C5A8C"/></marker></defs>
+  <rect width="1000" height="430" rx="16" fill="#1A1224"/>
+  <text class="h" x="40" y="46">One unreadable image, skip_unreadable_images=True</text>
+  <text class="s" x="40" y="70">max 24 reads, 2.5 s pauses; known-bad files are not re-read; a resource error on a substitute ends the run at once</text>
+  <g class="step0">
+    <rect class="box" x="40" y="100" width="180" height="70" rx="10"/>
+    <text class="t" x="130.0" y="130.0">read 1</text>
+    <text class="d" x="130.0" y="151.0">requested image</text>
+  </g>
+  <path class="wire" d="M220 135H300"/>
+  <g class="step1">
+    <rect class="box" x="300" y="100" width="180" height="70" rx="10"/>
+    <text class="t" x="390.0" y="130.0">read 2</text>
+    <text class="d" x="390.0" y="151.0">after 0.5 s</text>
+  </g>
+  <path class="wire" d="M480 135H560"/>
+  <g class="step2">
+    <rect class="box" x="560" y="100" width="180" height="70" rx="10"/>
+    <text class="t" x="650.0" y="130.0">read 3</text>
+    <text class="d" x="650.0" y="151.0">after 1 s</text>
+  </g>
+  <path class="wire" d="M740 135H850V210"/>
+  <g class="step3">
+    <rect class="box" x="740" y="210" width="220" height="70" rx="10"/>
+    <text class="t" x="850.0" y="240.0">next 10 samples</text>
+    <text class="d" x="850.0" y="261.0">stop at first readable</text>
+  </g>
+  <path class="wire" d="M740 245H660"/>
+  <g class="step4">
+    <rect class="box" x="440" y="210" width="220" height="70" rx="10"/>
+    <text class="t" x="550.0" y="240.0">pause 1 s</text>
+    <text class="d" x="550.0" y="261.0">requested image once more</text>
+  </g>
+  <path class="wire" d="M440 245H360"/>
+  <g class="step5">
+    <rect class="box" x="140" y="210" width="220" height="70" rx="10"/>
+    <text class="t" x="250.0" y="240.0">the 10 samples again</text>
+    <text class="d" x="250.0" y="261.0">known-unreadable ones skipped</text>
+  </g>
+  <path class="wire" d="M250 280V330"/>
+  <g class="step6">
+    <rect class="bad" x="140" y="330" width="220" height="62" rx="10"/>
+    <text class="t" x="250.0" y="356.0">RuntimeError</text>
+    <text class="d" x="250.0" y="377.0">dataset or filesystem broken</text>
+  </g>
+  <g class="step7">
+    <rect class="ok" x="560" y="330" width="400" height="62" rx="10"/>
+    <text class="t" x="760.0" y="356.0">any successful read ends the search</text>
+    <text class="d" x="760.0" y="377.0">a substitute keeps the batch count equal under DDP</text>
+  </g>
+</svg>
