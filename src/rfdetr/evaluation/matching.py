@@ -238,6 +238,25 @@ def _match_sorted_iou_matrix(
     return _match_rows_with_crowd(iou_matrix_sorted, gt_crowd_np, iou_threshold)
 
 
+def _matching_threshold(iou_threshold: float) -> float:
+    """Compare float32 overlaps as Python floats without moving a positive cutoff to zero.
+
+    The fast path widens row maxima via ``tolist()``. Align the cutoff once per class, not per detection,
+    so a value such as 0.7 compares equal in both matching loops.
+
+    Args:
+        iou_threshold: Minimum overlap for a match.
+
+    Returns:
+        Cutoff in overlap precision, preserving positive values that would round to zero and values above one.
+    """
+    if 0.0 < iou_threshold < 1.0:
+        rounded = float(np.float32(iou_threshold))
+        if rounded > 0.0:
+            return rounded
+    return float(iou_threshold)
+
+
 def _match_rows_without_crowd(
     iou_matrix_sorted: np.ndarray[Any, np.dtype[np.float32]], iou_threshold: float
 ) -> _MatchResult:
@@ -263,6 +282,7 @@ def _match_rows_without_crowd(
         Tuple of true-positive flags, all-False crowd-ignore flags, and the ground-truth count.
     """
     n, m = iou_matrix_sorted.shape
+    iou_threshold = _matching_threshold(iou_threshold)
     gt_matched_np = np.zeros(m, dtype=np.bool_)
     pred_match_np = np.zeros(n, dtype=np.int64)
     # argmax before max, so that a matrix with no GT columns still fails with the same "argmax of
@@ -271,7 +291,8 @@ def _match_rows_without_crowd(
     best_ious = cast(list[float], iou_matrix_sorted.max(axis=1).tolist())
 
     for index in range(n):
-        if best_ious[index] < iou_threshold:
+        # Require a positive comparison so undefined overlaps cannot claim a ground truth.
+        if not (best_ious[index] >= iou_threshold):
             continue
         best_column = best_columns[index]
         if not gt_matched_np[best_column]:
@@ -284,7 +305,7 @@ def _match_rows_without_crowd(
         free_ious = cast(np.ndarray[Any, np.dtype[np.float32]], iou_matrix_sorted[index].copy())
         free_ious[gt_matched_np] = -1.0
         best_index = int(free_ious.argmax())
-        if free_ious[best_index] >= iou_threshold:
+        if float(free_ious[best_index]) >= iou_threshold:
             pred_match_np[index] = 1
             gt_matched_np[best_index] = True
 
@@ -311,6 +332,7 @@ def _match_rows_with_crowd(
         Tuple of true-positive flags, crowd-ignore flags, and the number of non-crowd ground truths.
     """
     n, m = iou_matrix_sorted.shape
+    iou_threshold = _matching_threshold(iou_threshold)
     gt_matched_np = np.zeros(m, dtype=np.bool_)
     pred_match_np = np.zeros(n, dtype=np.int64)
     pred_ignore_np = np.zeros(n, dtype=np.bool_)
@@ -328,13 +350,13 @@ def _match_rows_with_crowd(
         # The bound method, not np.argmax(): the module-level function re-dispatches on its
         # argument, which costs more per call than the search over a few dozen GTs.
         best_noncrowd_index = int(noncrowd_ious.argmax())
-        if noncrowd_ious[best_noncrowd_index] >= iou_threshold:
+        if float(noncrowd_ious[best_noncrowd_index]) >= iou_threshold:
             pred_match_np[index] = 1
             gt_matched_np[best_noncrowd_index] = True
         elif any_crowd:
             crowd_ious = ious.copy()
             crowd_ious[not_crowd_np] = -1.0
-            if crowd_ious.max() >= iou_threshold:
+            if float(crowd_ious.max()) >= iou_threshold:
                 pred_ignore_np[index] = True
 
     return pred_match_np, pred_ignore_np, int(not_crowd_np.sum())
@@ -578,7 +600,9 @@ def build_matching_data(
             - ``masks`` *(optional)*: bool Tensor [M, H, W] for segmentation.
             - ``iscrowd`` *(optional)*: int64 Tensor [M], 1 for crowd instances.
 
-        iou_threshold: IoU threshold for positive matching. Defaults to 0.5.
+        iou_threshold: Inclusive cutoff for matching and crowd overlap. The cutoff uses the same float32
+            precision as the overlaps, except that positive cutoffs never round to zero and cutoffs above one
+            never round down to one. Defaults to 0.5.
         iou_type: ``"bbox"`` for bounding-box IoU; ``"segm"`` for boolean-mask
             IoU. Defaults to ``"bbox"``.
 
