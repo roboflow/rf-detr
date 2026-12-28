@@ -81,7 +81,7 @@ On supported NVIDIA GPUs the first epoch compiles one solver kernel per padded t
 
 WebDataset training with per-shard sample counts now gives each worker and rank a disjoint range of images and drops only the images that cannot fill the final optimizer step. The same configuration can therefore yield more batches per epoch than in 1.13.1. With 100 images, one rank, eight workers, batch size 4 and no gradient accumulation, an epoch has 25 batches instead of 24. Check any schedule counted in steps rather than epochs.
 
-`ShardIndex.from_json` now raises `ValueError` when `samples_per_shard` is nonempty and does not hold one positive count per shard summing to `num_samples`. Re-pack the split if its index fails this check. Existing packs with valid counts work without repacking, provided their category fields are lists without null and their shard list names each file once.
+`ShardIndex.from_json` now raises `ValueError` when `samples_per_shard` is nonempty and does not hold one positive count per shard summing to `num_samples`. Re-pack the split if its index fails this check. Existing packs with valid counts work without repacking, provided their category fields are lists without null, their shard list names each file once and, from 1.14.2, their `annotated_category_ids` holds only integers or integer strings. Annotation sidecars are not converted on load: a non-crowd annotation whose `category_id` is a string, such as `"03"`, fails when the image is read, so re-pack that split.
 
 ### Checkpoints holding custom Python objects are refused
 
@@ -117,6 +117,16 @@ Check these when you upgrade from 1.14.0.
 - `write_export_metadata()` raises `ValueError` for a keyword that `export()` does not take. TensorRT export refuses more `trt_timing_cache` paths, and INT8 export refuses an attention block whose output projection it cannot identify.
 - The `executorch` extra allows ExecuTorch 1.6, which pins `torch==2.15.0`, so a fresh install can select that torch release.
 - Results can change with no code change: `max_steps`-capped learning-rate schedules, value clipping with fused AdamW, F1 on COCO crowd regions, YOLO polygon masks and Albumentations augmentation in data loader workers. See the [changelog](../changelog.md).
+
+### Patch changes in 1.14.2
+
+Check these when you upgrade from 1.14.1.
+
+- A WebDataset index whose `annotated_category_ids` holds a float or boolean raises `ValueError`. The RF-DETR packer writes integers there, so this affects indexes written or edited by other code.
+- The WebDataset packer refuses a float or boolean annotation `category_id` in every split. Integer strings are still accepted and stored as integers.
+- For the `train` split, the packer also refuses a float or boolean category `id`, a non-crowd annotation whose category is not listed in `categories` and two categories with the same integer ID.
+- Keypoint training with `dataset_file="coco"` and `num_classes` unset takes the class count from `annotations/person_keypoints_train2017.json`. A new run from the default weights on two categories gets `num_classes=2`, where 1.14.1 kept 1. A resumed 1.14.1 two-class run keeps the head of its checkpoint.
+- Keypoint validation with `dataset_file="coco"` raises `ValueError` when a validation annotation uses a category that the training annotation file does not declare.
 
 ---
 

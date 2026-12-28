@@ -545,7 +545,7 @@ The test stage uses a packed `test` split when the directory has one, and falls 
 
 ### Existing packs
 
-Training uses the `samples_per_shard` counts in the index. Older packs with counts need no conversion, provided their category fields are lists without null and their shard list names each file once. New packs also store occasional byte offsets so a worker starting partway through a tar can seek near its first image. Without offsets the worker reads past the prefix before yielding its range.
+Training uses the `samples_per_shard` counts in the index. Older packs with counts need no conversion, provided their category fields are lists without null, their shard list names each file once and their `annotated_category_ids` holds only integers or integer strings (floats and booleans are rejected). Annotation sidecars are not converted on load: a non-crowd annotation whose `category_id` is a string, such as `"03"`, fails when the image is read, so re-pack that split. New packs also store occasional byte offsets so a worker starting partway through a tar can seek near its first image. Without offsets the worker reads past the prefix before yielding its range.
 
 An index without per-shard counts still uses whole shards for training. That path needs at least one shard per rank and worker, and can repeat images from shorter shards. When the shards do not divide evenly among all rank and worker pairs, the loader measures how many fewer shards than average the smallest worker gets: above 5% it logs a warning, and above 30% it refuses to build the training loader. The worker count also changes the epoch size here, because each worker's quota is rounded down to whole batches on its own. Re-pack that split to use sample ranges.
 
