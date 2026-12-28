@@ -423,7 +423,9 @@ def _lower_tensorrt(model: nn.Module, input_tensors: torch.Tensor) -> Any:
         if "require_full_compilation" not in str(exc):
             raise
         raise RuntimeError(_TENSORRT_PARTIAL_CONVERSION_HINT.format(reason=exc)) from exc
-    return torch_tensorrt.executorch.export(trt_module).to_executorch()
+    # A full conversion returns a bare engine module; the ExecuTorch exporter takes only a graph module or a program.
+    engine_program = torch.export.export(trt_module, (example,), strict=False)
+    return torch_tensorrt.executorch.export(engine_program).to_executorch()
 
 
 @dataclass(frozen=True, slots=True)

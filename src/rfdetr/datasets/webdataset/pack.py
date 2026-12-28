@@ -293,7 +293,7 @@ def pack_coco_to_shards(
     if not annotations_path.exists():
         raise FileNotFoundError(f"COCO annotation file {annotations_path} does not exist.")
 
-    with annotations_path.open(encoding="utf-8") as handle:
+    with annotations_path.open(encoding="utf-8-sig") as handle:
         coco_data: dict[str, Any] = json.load(handle)
 
     images: list[dict[str, Any]] = list(coco_data.get("images", []))

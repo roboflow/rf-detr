@@ -46,6 +46,7 @@ from rfdetr.datasets.webdataset.pack import pack_coco_to_shards
 from rfdetr.detr import RFDETR
 from rfdetr.utilities import PackedTargets, pack_targets
 from tests._markers import _requires_albumentations
+from tests.datasets.helpers import _add_byte_order_mark
 from tests.export.benchmark.test_coco import run_under_non_utf8_locale
 
 # Minimal image shared across all tests
@@ -2063,3 +2064,49 @@ class TestAnnotationsAreReadAsUtf8:
             CocoDetection(tmp_path, str(annotation_file), transforms=None)
 
         assert str(annotation_file) in str(error.value)
+
+
+class TestAnnotationsWithByteOrderMark:
+    """A COCO file saved as UTF-8 with a byte order mark loads like the same file without one."""
+
+    def test_val_targets_use_train_label_indices(self, tmp_path: Path) -> None:
+        """Both splits load, and val still takes its label slots from train instead of its own annotations."""
+        _add_byte_order_mark(_write_roboflow_hierarchy_split(tmp_path / "train", [0, 1]))
+        _add_byte_order_mark(_write_roboflow_hierarchy_split(tmp_path / "valid", [1]))
+
+        dataset = build_roboflow_from_coco("val", _pipeline_args(tmp_path), resolution=64)
+
+        assert dataset.cat2label == {0: 0, 1: 1, 2: 2, 3: 3, 4: 4}
+        assert dataset[0][1]["labels"].tolist() == [1]
+
+    def test_detected_num_classes_counts_kept_categories(self, tmp_path: Path) -> None:
+        """The class count of a Roboflow dataset leaves out its unannotated grouping category."""
+        _add_byte_order_mark(_write_roboflow_hierarchy_split(tmp_path / "train", [1]))
+
+        assert RFDETR._detect_num_classes_for_training(str(tmp_path)) == 4
+
+    @pytest.mark.parametrize(
+        ("dataset_file", "train_file", "val_file"),
+        [
+            ("coco", "annotations/instances_train2017.json", "annotations/instances_val2017.json"),
+            ("o365", "zhiyuan_objv2_train_val_wo_5k.json", "zhiyuan_objv2_minival5k.json"),
+        ],
+    )
+    def test_detected_num_classes_reads_native_train_and_val(
+        self, tmp_path: Path, dataset_file: str, train_file: str, val_file: str
+    ) -> None:
+        """Native layouts take the largest category ID of both files, here one that only val declares."""
+        for file_name, category_id in ((train_file, 3), (val_file, 7)):
+            _write_coco_json(tmp_path / file_name, [_cat(category_id, "object")])
+            _add_byte_order_mark(tmp_path / file_name)
+
+        assert RFDETR._detect_num_classes_for_training(str(tmp_path), dataset_file=dataset_file) == 7
+
+    def test_packs_to_shards(self, tmp_path: Path) -> None:
+        """Packing to WebDataset shards keeps the categories of the annotation file."""
+        ann_file = _write_roboflow_hierarchy_split(tmp_path / "train", [1])
+        _add_byte_order_mark(ann_file)
+
+        pack_coco_to_shards(tmp_path / "train", ann_file, tmp_path / "shards", split="train")
+
+        assert RFDETR._detect_num_classes_for_training(str(tmp_path / "shards")) == 4

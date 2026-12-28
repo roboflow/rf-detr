@@ -272,7 +272,7 @@ def _train_split_label_space(dataset_root: Path) -> tuple[dict[int, int] | None,
     if not train_ann_file.exists():
         return None, []
     try:
-        with open(train_ann_file, encoding="utf-8") as file:
+        with open(train_ann_file, encoding="utf-8-sig") as file:
             train_annotations = json.load(file)
         malformed_id_error: TypeError | None = None
         categories: list[dict[str, Any]] = []
@@ -740,7 +740,7 @@ def _load_coco_annotations(ann_file: str | Path) -> Any:
     ``pycocotools.coco.COCO(path)`` opens the file with the locale encoding of the host. JSON is UTF-8, so on a host
     whose locale is not, such as a stock Windows install, a non-ASCII ``file_name`` or category name is decoded to
     the wrong characters or fails to decode at all. Reading the file here and indexing the parsed data gives the
-    same index on every host.
+    same index on every host. A leading byte order mark, which some Windows tools write, is skipped.
 
     Args:
         ann_file: Path to the COCO-format JSON annotation file.
@@ -753,7 +753,7 @@ def _load_coco_annotations(ann_file: str | Path) -> Any:
     """
     from pycocotools.coco import COCO
 
-    with open(ann_file, encoding="utf-8") as file:
+    with open(ann_file, encoding="utf-8-sig") as file:
         dataset = json.load(file)
     if not isinstance(dataset, dict):
         raise ValueError(f"Expected COCO annotation root to be an object, got {type(dataset).__name__}: {ann_file}")

@@ -719,7 +719,8 @@ def _build_yolo_samples(
         polygons: list[NDArray[np.float32]] = []
         keypoints: list[NDArray[np.float32]] = []
         if label_path.exists():
-            with label_path.open(encoding="utf-8") as handle:
+            # A byte order mark, which some Windows editors write, would otherwise stick to the first class ID.
+            with label_path.open(encoding="utf-8-sig") as handle:
                 for line_num, line in enumerate(handle, start=1):
                     values = line.split()
                     if not values:
