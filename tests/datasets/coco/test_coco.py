@@ -117,6 +117,16 @@ class TestConvertCocoPlainDetectionDtypeParity:
         assert [target["area"].dtype for target in packed] == [torch.float32, torch.float32]
         assert [target["iscrowd"].dtype for target in packed] == [torch.int64, torch.int64]
 
+    def test_missing_area_falls_back_to_box_area(self) -> None:
+        """An annotation without ``area`` gets its box width * height; given values are kept."""
+        annotations = [
+            {"bbox": [10, 10, 30, 20], "category_id": 1, "area": 123, "iscrowd": 0},
+            {"bbox": [50, 50, 20, 10], "category_id": 1, "iscrowd": 0},
+        ]
+        _, target = ConvertCoco(cat2label=None)(_IMAGE, _make_target(annotations))
+
+        assert target["area"].tolist() == [123.0, 200.0]
+
     def test_keypoints_retain_instances_with_all_invisible_keypoints(self) -> None:
         """Instances with all-invisible keypoints must be retained for box/class supervision."""
         converter = ConvertCoco(include_keypoints=True, num_keypoints_per_class=[17])
