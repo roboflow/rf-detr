@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - WebDataset packing (`python -m rfdetr.cli.webdataset`, `pack_coco_to_shards`) now rejects negative category IDs in COCO annotations and category records with `category_ids="raw"`. Use nonnegative IDs or choose `category_ids="remap"` to assign labels starting at zero.
 
+### Fixed
+
+- Kornia training augmentations now interpret signed rotation angles in `Affine` and `ShiftScaleRotate` in the same direction as Albumentations, including affine transforms with pixel translations. Existing configurations with fixed or asymmetric rotation ranges may rotate in the opposite direction from earlier releases.
+
 ## [1.14.2] — 2026-12-28
 
 ### Changed
