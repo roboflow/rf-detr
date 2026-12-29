@@ -1016,6 +1016,14 @@ class TestYoloDetectionLazyMasks:
 class TestYoloDraftDecode:
     """Training reads large JPEGs at a reduced size, and the labels follow the smaller image."""
 
+    @pytest.mark.parametrize("draft_size", [0, -1])
+    def test_nonpositive_draft_size_is_rejected(self, tmp_path: Path, draft_size: int) -> None:
+        """A nonpositive draft size raises a clear error during dataset construction."""
+        paths = _write_yolo_pose_dataset(tmp_path)
+
+        with pytest.raises(ValueError, match="draft_size must be positive"):
+            _build_yolo_dataset(paths, include_keypoints=True, draft_size=draft_size)
+
     @pytest.mark.parametrize("skip_unreadable", [False, True])
     def test_labels_follow_the_reduced_image(self, tmp_path: Path, skip_unreadable: bool) -> None:
         """An odd-sized pose photo is halved, and boxes, keypoints and area use the real x and y factors each read."""

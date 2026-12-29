@@ -1612,7 +1612,7 @@ class YoloDetection(VisionDataset):  # type: ignore[misc]  # torchvision ships n
             ``SyntaxError`` for some corrupt headers, such as a PNG ``pHYs`` chunk shorter than its 9 bytes.  An image
             whose header reads but whose pixels do not raises ``ValueError("Could not read image from path: ...")``,
             chained to the decoder's error, when its sample is requested.
-        draft_size: Smallest size a JPEG may be decoded at, on both axes, or ``None`` (the default) for full size. A
+        draft_size: Positive minimum decoded JPEG size on both axes, or ``None`` (the default) for full size. A
             larger JPEG is decoded at a reduced size and its boxes and keypoints are scaled to match, as in
             :class:`~rfdetr.datasets.coco.CocoDetection`. See :func:`~rfdetr.datasets.coco.draft_size_for_transforms`
             for when it applies: training splits only, and never with ``include_masks``.
@@ -1635,6 +1635,8 @@ class YoloDetection(VisionDataset):  # type: ignore[misc]  # torchvision ships n
             raise ValueError("YOLO segmentation masks and keypoints cannot be loaded at the same time.")
         if include_masks and draft_size is not None:
             raise ValueError("draft_size is not supported with YOLO segmentation masks.")
+        if draft_size is not None and draft_size <= 0:
+            raise ValueError("draft_size must be positive.")
         image_mode(num_channels)  # refuse a channel count image files cannot supply before reading labels
         super().__init__(img_folder)
         self._transforms = transforms

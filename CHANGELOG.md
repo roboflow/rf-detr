@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - WebDataset packing (`python -m rfdetr.cli.webdataset`, `pack_coco_to_shards`) now rejects negative category IDs in COCO annotations and category records with `category_ids="raw"`. Use nonnegative IDs or choose `category_ids="remap"` to assign labels starting at zero.
-- Detection and keypoint training on YOLO datasets decodes large JPEGs at a reduced size, as the COCO and WebDataset loaders do, which makes loading large photos faster. JPEGs too small to be reduced, other formats, segmentation, validation and test are decoded at full size as before. ([#1987](https://github.com/roboflow/rf-detr/pull/1987))
+- Detection and keypoint training on YOLO datasets decodes large JPEGs at a reduced size, as the COCO and WebDataset loaders do, which makes loading large photos faster. JPEGs too small to be reduced, other formats, segmentation, validation and test are decoded at full size as before. When provided, `YoloDetection(draft_size=...)` requires a positive size. ([#1987](https://github.com/roboflow/rf-detr/pull/1987))
 
 ## [1.14.2] — 2026-12-28
 
