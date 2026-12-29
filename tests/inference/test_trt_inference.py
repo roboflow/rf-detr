@@ -2043,8 +2043,10 @@ class TestBenchmarkMain:
     ) -> None:
         """ONNX Runtime and PyTorch should use the requested CUDA device."""
         session = mocker.Mock()
+        session.get_providers.return_value = ["CUDAExecutionProvider", "CPUExecutionProvider"]
         inference_session = mocker.Mock(return_value=session)
         onnxruntime = ModuleType("onnxruntime")
+        onnxruntime.get_available_providers = Mock(return_value=session.get_providers.return_value)  # type: ignore[attr-defined]
         onnxruntime.InferenceSession = inference_session  # type: ignore[attr-defined]
         monkeypatch.setitem(sys.modules, "onnxruntime", onnxruntime)
 
@@ -2060,7 +2062,40 @@ class TestBenchmarkMain:
         infer_onnx.assert_called_once()
         assert infer_onnx.call_args.args[0] is session
         assert infer_onnx.call_args.kwargs["device"] == expected_torch_device
+        assert infer_onnx.call_args.args[2].device == torch.device(expected_torch_device)
         assert infer_onnx.call_args.kwargs["repeats"] == 1
+
+    @pytest.mark.parametrize("cuda_available", [False, True])
+    @patch.object(benchmark, "infer_onnx")
+    @patch.object(benchmark, "get_image_list", return_value=[])
+    def test_onnx_benchmark_requires_active_cuda_provider(
+        self,
+        _mock_get_image_list: MagicMock,
+        infer_onnx: MagicMock,
+        monkeypatch: pytest.MonkeyPatch,
+        cuda_available: bool,
+    ) -> None:
+        """An unavailable or inactive CUDA provider fails before benchmark inference starts."""
+        providers = ["CUDAExecutionProvider", "CPUExecutionProvider"] if cuda_available else ["CPUExecutionProvider"]
+        session = Mock()
+        session.get_providers.return_value = ["CPUExecutionProvider"]
+        onnxruntime = ModuleType("onnxruntime")
+        onnxruntime.get_available_providers = Mock(return_value=providers)  # type: ignore[attr-defined]
+        inference_session = Mock(return_value=session)
+        onnxruntime.InferenceSession = inference_session  # type: ignore[attr-defined]
+        monkeypatch.setitem(sys.modules, "onnxruntime", onnxruntime)
+
+        provider_list = "Active" if cuda_available else "Available"
+        with pytest.raises(
+            RuntimeError, match=rf"CUDAExecutionProvider.*{provider_list} providers:.*CPUExecutionProvider"
+        ):
+            benchmark.main("model.onnx", disable_eval=True)
+
+        if cuda_available:
+            inference_session.assert_called_once()
+        else:
+            inference_session.assert_not_called()
+        infer_onnx.assert_not_called()
 
     @pytest.mark.parametrize("device", [0, 7])
     @patch.object(benchmark, "infer_engine")
@@ -2109,7 +2144,10 @@ class TestBenchmarkMain:
         annotations.mkdir()
         (annotations / "instances_val2017.json").write_text(json.dumps(_MINIMAL_COCO))
         onnxruntime = ModuleType("onnxruntime")
-        onnxruntime.InferenceSession = mocker.Mock(return_value=mocker.Mock())  # type: ignore[attr-defined]
+        session = mocker.Mock()
+        session.get_providers.return_value = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+        onnxruntime.get_available_providers = Mock(return_value=session.get_providers.return_value)  # type: ignore[attr-defined]
+        onnxruntime.InferenceSession = mocker.Mock(return_value=session)  # type: ignore[attr-defined]
         monkeypatch.setitem(sys.modules, "onnxruntime", onnxruntime)
         infer_onnx = mocker.patch.object(benchmark, "infer_onnx")
 

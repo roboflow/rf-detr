@@ -305,7 +305,7 @@ def main(
     Args:
         path: Engine file path (.onnx or .trt/.engine).
         coco_path: COCO dataset path.
-        device: CUDA device index.
+        device: CUDA device index. ONNX Runtime must activate the CUDA execution provider.
         run_benchmark: Repeat inference 10x to measure latency.
         disable_eval: Skip COCO evaluation.
         engine_host_code_allowed: Let TensorRT load a ``.trt`` engine that carries host code, which an engine built
@@ -344,10 +344,19 @@ def main(
     if path.endswith(".onnx"):
         import onnxruntime as nxrun
 
+        provider = "CUDAExecutionProvider"
+        available_providers = nxrun.get_available_providers()
+        if provider not in available_providers:
+            raise RuntimeError(f"ONNX provider {provider} is unavailable. Available providers: {available_providers}.")
         sess = nxrun.InferenceSession(
             path,
-            providers=[("CUDAExecutionProvider", {"device_id": device})],
+            providers=[(provider, {"device_id": device})],
         )
+        active_providers = sess.get_providers()
+        if provider not in active_providers:
+            raise RuntimeError(
+                f"ONNX session did not activate requested provider {provider}. Active providers: {active_providers}."
+            )
         infer_onnx(sess, coco_evaluator, time_profile, prefix, img_list, device=f"cuda:{device}", repeats=repeats)
     elif path.endswith((".trt", ".engine")):
         model = _load_tensorrt_session(
