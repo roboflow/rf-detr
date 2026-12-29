@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - WebDataset packing (`python -m rfdetr.cli.webdataset`, `pack_coco_to_shards`) now rejects negative category IDs in COCO annotations and category records with `category_ids="raw"`. Use nonnegative IDs or choose `category_ids="remap"` to assign labels starting at zero.
 
+### Fixed
+
+- `python -m rfdetr.export.benchmark`, `select_coco_val_ids` and the COCO scorers in `rfdetr.export._benchmark` now accept annotation files saved as UTF-8 with a leading byte order mark, as the dataset loaders do since 1.14.2.
+
 ## [1.14.2] — 2026-12-28
 
 ### Changed
