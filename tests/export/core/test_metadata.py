@@ -18,6 +18,7 @@ from unittest.mock import MagicMock
 import numpy as np
 import pytest
 import torch
+from PIL import Image
 from pydantic import ValidationError
 from pytest_mock import MockerFixture
 from torchvision.transforms import functional
@@ -25,6 +26,7 @@ from torchvision.transforms import functional
 from rfdetr.assets.coco_classes import COCO_CLASS_NAMES
 from rfdetr.detr import RFDETR
 from rfdetr.detr import _core as _detr_module
+from rfdetr.export import benchmark
 from rfdetr.export._onnx.exporter import OnnxConfig, OnnxExporter
 from rfdetr.export._runtime.metadata import (
     METADATA_KEY,
@@ -327,6 +329,37 @@ class _TinyDetector(torch.nn.Module):
 
 class TestSidecarMetadata:
     """Verify that sidecars stay bound to their artifacts."""
+
+    def test_tensorrt_benchmark_uses_sidecar_selection_cap(self, tmp_path: Path, mocker: MockerFixture) -> None:
+        """The TensorRT benchmark sends ten detections to the evaluator for a 300-query engine capped at ten."""
+        artifact = tmp_path / "model.trt"
+        artifact.write_bytes(b"model")
+        metadata = _make_metadata(
+            format="tensorrt",
+            input_shape=(1, 3, 32, 32),
+            outputs={"pred_boxes": "dets", "pred_logits": "labels"},
+            num_select=10,
+        )
+        write_metadata(artifact, metadata)
+        Image.new("RGB", (32, 32)).save(tmp_path / "image.png")
+        outputs = {"dets": torch.zeros(1, 300, 4), "labels": torch.zeros(1, 300, 2)}
+        session = SimpleNamespace(
+            engine_path=str(artifact),
+            input_names=["input"],
+            output_names=["dets", "labels"],
+            bindings={
+                "input": SimpleNamespace(shape=(1, 3, 32, 32)),
+                "dets": SimpleNamespace(shape=(1, 300, 4)),
+                "labels": SimpleNamespace(shape=(1, 300, 2)),
+            },
+        )
+        mocker.patch.object(benchmark, "_run_tensorrt_session", return_value=outputs)
+        evaluator = mocker.Mock(coco_eval={"bbox": SimpleNamespace(stats=np.zeros(12))})
+        timer = MagicMock(total=0.0)
+
+        benchmark.infer_engine(session, evaluator, timer, str(tmp_path), [{"id": 1, "file_name": "image.png"}], "cpu")
+
+        assert len(evaluator.update.call_args.args[0][1]["scores"]) == 10
 
     def test_round_trip_rejects_changed_artifact(self, tmp_path: Path) -> None:
         """A companion file identifies the exact artifact it describes."""
