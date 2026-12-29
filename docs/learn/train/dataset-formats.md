@@ -539,7 +539,7 @@ Changing `num_workers` does not change how many images or optimizer steps fit in
 
 One global optimizer step consumes `world_size × batch_size × grad_accum_steps` images. The loader drops only the remainder that cannot fill that step. For example, 43 images on two ranks with batch size 2 and accumulation 2 give 40 distinct images per epoch: ten batches and five optimizer steps on each rank. Fewer than eight images cannot fill one step with those settings. Reduce the batch size, accumulation or number of ranks in that case.
 
-**Validation and test.** Workers still drain whole shards once, with no padding or cropping of the split. Pack at least one evaluation shard per rank.
+**Validation and test.** Workers drain their assigned whole shards once per epoch, with no padding or cropping of the split. On the first metric update of a run, the callback also reads the JSON sidecars for that rank’s assigned shards to index crowd regions. This pass does not decode images. Pack at least one evaluation shard per rank.
 
 An uneven distribution can give ranks different numbers of evaluation batches, and a rank that reaches epoch-end synchronization before the busiest one can wait there indefinitely. To reduce the imbalance, re-pack with a smaller `--max-shard-mb` and aim for a shard count that is a multiple of the number of ranks. These loaders report no length, so their progress bar shows no total.
 

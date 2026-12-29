@@ -221,7 +221,7 @@ class COCOEvalCallback(_CocoReportingMixin, Callback):
         self._eval_padding: dict[int, tuple[int, int, int]] = {}
         self._eval_samples_seen: dict[int, int] = {}
         # Crowd regions per evaluation split ("val"/"test"), resolved from the split's COCO annotations on first use.
-        self._crowd_regions: dict[str, dict[int, list[CrowdRegion]]] = {}
+        self._crowd_regions: dict[str, tuple[WebDatasetDetection | None, dict[int, list[CrowdRegion]]]] = {}
         self._in_notebook: bool
         if in_notebook is None:
             self._in_notebook = _is_running_in_notebook()
@@ -1330,11 +1330,9 @@ class COCOEvalCallback(_CocoReportingMixin, Callback):
 
         Crowd regions of a target's ``image_id`` are appended after its own rows with ``iscrowd=1``: the annotation
         box, already in the original-image pixels the converted boxes are in, and, when the target has masks, the
-        segmentation decoded from the precomputed RLE :func:`~rfdetr.datasets.coco.crowd_regions_from_coco` built
-        and sampled on the same content grid as the regular masks. Decoding happens per batch so no crowd mask
-        outlives the batch. The cost scales with the batch's crowd
-        density, since every crowd-bearing image decodes its own regions again on each pass (twice per batch under
-        segmentation with EMA, once per track).
+        segmentation decoded from RLE or rasterized from the original polygon. The result is sampled on the same
+        content grid as the regular masks. Decoding happens per batch, so the cost scales with the number of crowd
+        regions in the batch (twice per batch under segmentation with EMA, once per track).
 
         Args:
             targets: Per-image target dicts with ``boxes`` in normalised
@@ -1665,19 +1663,31 @@ class COCOEvalCallback(_CocoReportingMixin, Callback):
         Returns:
             Crowd regions per image id, possibly empty.
         """
-        if split not in self._crowd_regions:
-            dataset = getattr(getattr(trainer, "datamodule", None), f"_dataset_{split}", None)
+        dataset = getattr(getattr(trainer, "datamodule", None), f"_dataset_{split}", None)
+        stream = None
+        if isinstance(dataset, WebDatasetDetection):
+            loader = getattr(trainer, f"{split}_dataloaders", None)
+            if isinstance(loader, (list, tuple)) and len(loader) == 1:
+                loader = loader[0]
+            active = getattr(loader, "dataset", None)
+            # Each loader keeps its own rank assignment. The datamodule's source can subsequently back another one.
+            stream = active if isinstance(active, WebDatasetDetection) else dataset
+
+        cached = self._crowd_regions.get(split)
+        if cached is not None and cached[0] is stream:
+            return cached[1]
+
+        if stream is not None:
+            regions = stream.crowd_regions(rank_local=stream is not dataset)
+        else:
             coco_api = _split_coco_api(trainer, split)
-            if isinstance(dataset, WebDatasetDetection):
-                self._crowd_regions[split] = dataset.crowd_regions()
-            elif coco_api is not None:
-                self._crowd_regions[split] = crowd_regions_from_coco(coco_api)
-            else:
+            if coco_api is None:
                 logger.debug(
                     "No COCO annotations resolved for the %s split; its mAP will not score crowd regions.", split
                 )
-                self._crowd_regions[split] = {}
-        return self._crowd_regions[split]
+            regions = crowd_regions_from_coco(coco_api) if coco_api is not None else {}
+        self._crowd_regions[split] = (stream, regions)
+        return regions
 
     def _get_or_create_keypoint_oks_metric(self, trainer: Any, split: str) -> MetricKeypointOKS | None:
         """Return the :class:`~rfdetr.evaluation.keypoint_oks.MetricKeypointOKS` for *split*, creating it if needed.

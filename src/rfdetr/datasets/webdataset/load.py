@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import random
+import re
 import tarfile
 from collections.abc import Callable, Iterator
 from copy import copy
@@ -263,25 +264,47 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
         """
         return category_names_by_label(self._label_categories, self.cat2label)
 
-    def crowd_regions(self) -> dict[int, list[CrowdRegion]]:
+    def crowd_regions(self, *, rank_local: bool = False) -> dict[int, list[CrowdRegion]]:
         """Read the split's crowd annotations (``iscrowd=1``) from the sidecars, for evaluation metrics.
 
-        ``ConvertCoco`` drops them from the targets. Every shard is read, whatever this process's rank, but only the
-        JSON members: the image bytes are skipped.
+        ``ConvertCoco`` drops them from the targets.
+
+        Args:
+            rank_local: Read only the assigned shards of an active, unshuffled evaluation stream when possible.
+                Scan the whole split when the assignment is unknown.
 
         Returns:
             Crowd regions per image id in this dataset's label space, as
             :func:`~rfdetr.datasets.coco.crowd_regions_from_coco` returns them for loose files. Polygons stay
             uncompressed, because a sidecar does not record the image size.
         """
+        paths = iter(self._shard_paths())
+        if (
+            rank_local
+            and self._loader_fixed_epoch is False
+            and self._rank is not None
+            and self._world_size is not None
+            and self._shard_shuffle == 0
+        ):
+            paths = _fixed_node_splitter(self._rank, self._world_size)(paths)
+
         crowds: list[dict[str, Any]] = []
-        for path in self._shard_paths():
-            with tarfile.open(path, "r:") as shard:
+        for path in paths:
+            # Seek past images in ordinary tar files. Match WebDataset's compression detection, metadata exclusion,
+            # and first-dot, case-insensitive sample suffix without loading the image members.
+            with tarfile.open(path, "r:*") as shard:
                 for member in shard:
-                    sidecar = shard.extractfile(member) if member.name.endswith(".json") else None
+                    if (
+                        not member.isfile()
+                        or re.match(r"__[^/]*__(?:$|/)", member.name)
+                        or not re.fullmatch(r"(?:.*/|)[^.]+[.]json", member.name, flags=re.IGNORECASE)
+                    ):
+                        continue
+                    sidecar = shard.extractfile(member)
                     if sidecar is not None:
-                        crowds.extend(entry for entry in json.load(sidecar)["annotations"] if entry.get("iscrowd"))
-        return crowd_regions_from_coco(SimpleNamespace(anns=dict(enumerate(crowds)), label2cat=self.label2cat))
+                        with sidecar:
+                            crowds.extend(entry for entry in json.load(sidecar)["annotations"] if entry.get("iscrowd"))
+        return crowd_regions_from_coco(SimpleNamespace(anns=dict(enumerate(crowds)), cat2label=self.cat2label))
 
     def configure_epoch(self, *, samples_per_worker: int, num_workers: int) -> None:
         """Set an explicit equal sample quota for each worker.
@@ -816,7 +839,9 @@ def build_webdataset_loader(
         loader_kwargs["persistent_workers"] = persistent_workers
         if prefetch_factor is not None:
             loader_kwargs["prefetch_factor"] = prefetch_factor
-    loader = DataLoader(dataset._detach_stream(), **loader_kwargs)
+    stream = dataset._detach_stream()
+    stream._loader_fixed_epoch = fixed_epoch
+    loader = DataLoader(stream, **loader_kwargs)
     dataset._loader_fixed_epoch = fixed_epoch
     return loader
 
