@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import os
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn, TextIO
@@ -32,6 +32,7 @@ from rfdetr.datasets._torchvision import Compose
 from rfdetr.datasets._yolo_yaml import _extract_yolo_class_names_from_data, _load_yaml_mapping
 from rfdetr.datasets.coco import (
     convert_coco_poly_to_mask,
+    draft_size_for_transforms,
     make_coco_transforms,
     make_coco_transforms_square_div_64,
 )
@@ -203,6 +204,39 @@ class _LazyYoloSample:
     # were validated but not kept (they need the image size), so the sample must be substituted, never returned.
     readable: bool = True
 
+    def scaled_to(self, width: int, height: int) -> _LazyYoloSample:
+        """Return the sample with its boxes and keypoints moved to an image decoded at another size.
+
+        A reduced JPEG decode rounds each axis on its own, so x and y take separate factors. Polygons are not scaled:
+        mask datasets are decoded at full size.
+
+        Args:
+            width: Width of the decoded image in pixels.
+            height: Height of the decoded image in pixels.
+
+        Returns:
+            A scaled copy, or this sample when the size already matches.
+
+        Examples:
+            >>> sample = _LazyYoloSample(
+            ...     "a.jpg", 8, 6, np.array([[2, 2, 6, 4]], np.float32), np.array([0]), (),
+            ...     np.array([[[4, 2, 1]]], np.float32),
+            ... )
+            >>> half = sample.scaled_to(4, 3)
+            >>> half.xyxy.tolist(), half.keypoints.tolist()
+            ([[1.0, 1.0, 3.0, 2.0]], [[[2.0, 1.0, 1.0]]])
+        """
+        if (width, height) == (self.width, self.height):
+            return self
+        factors = np.array([width / self.width, height / self.height, 1.0], dtype=np.float32)
+        return replace(
+            self,
+            width=width,
+            height=height,
+            xyxy=self.xyxy * factors[[0, 1, 0, 1]],
+            keypoints=self.keypoints * factors,
+        )
+
     def to_detections(self) -> Detections:
         """Materialize the current sample as a supervision ``Detections`` object."""
         from supervision import Detections
@@ -231,6 +265,8 @@ class _LazyYoloDetectionDataset:
         self._samples = samples
         #: Input channel count images are decoded for; ``YoloDetection`` sets it from its own ``num_channels``.
         self.num_channels = 3
+        #: Smallest size JPEGs may be decoded at, or ``None`` for full size; ``YoloDetection`` sets it.
+        self.draft_size: int | None = None
 
     def __len__(self) -> int:
         return len(self._samples)
@@ -241,7 +277,7 @@ class _LazyYoloDetectionDataset:
             rgb_image = self.read_image(idx)
         except (FileNotFoundError, OSError, UnidentifiedImageError) as exc:
             raise ValueError(f"Could not read image from path: {sample.image_path}") from exc
-        return sample.image_path, rgb_image, sample.to_detections()
+        return sample.image_path, rgb_image, self.sample_for(idx, rgb_image).to_detections()
 
     def read_image(self, idx: int) -> NDArray[np.uint8]:
         """Decode the RGB pixels of one sample, raising the decoder's own ``OSError`` when the file is unreadable.
@@ -253,8 +289,16 @@ class _LazyYoloDetectionDataset:
         sample = self._samples[idx]
         if not sample.readable:
             raise _KnownUnreadableImageError("image header was unreadable when the dataset was built")
-        rgb_image, _ = decode_image(Path(sample.image_path), num_channels=self.num_channels)
+        rgb_image, _ = decode_image(Path(sample.image_path), self.draft_size, self.num_channels)
         return rgb_image
+
+    def sample_for(self, idx: int, rgb_image: NDArray[np.uint8]) -> _LazyYoloSample:
+        """Return one sample with its labels in the pixel frame of ``rgb_image``, as :meth:`read_image` decoded it."""
+        sample = self._samples[idx]
+        if self.draft_size is None:
+            return sample
+        height, width = rgb_image.shape[:2]
+        return sample.scaled_to(width, height)
 
     def get_image_info(self, idx: int) -> _LazyYoloSample:
         """Return lightweight metadata without loading pixels or dense masks."""
@@ -1568,6 +1612,10 @@ class YoloDetection(VisionDataset):  # type: ignore[misc]  # torchvision ships n
             ``SyntaxError`` for some corrupt headers, such as a PNG ``pHYs`` chunk shorter than its 9 bytes.  An image
             whose header reads but whose pixels do not raises ``ValueError("Could not read image from path: ...")``,
             chained to the decoder's error, when its sample is requested.
+        draft_size: Smallest size a JPEG may be decoded at, on both axes, or ``None`` (the default) for full size. A
+            larger JPEG is decoded at a reduced size and its boxes and keypoints are scaled to match, as in
+            :class:`~rfdetr.datasets.coco.CocoDetection`. See :func:`~rfdetr.datasets.coco.draft_size_for_transforms`
+            for when it applies: training splits only, and never with ``include_masks``.
     """
 
     def __init__(
@@ -1581,9 +1629,12 @@ class YoloDetection(VisionDataset):  # type: ignore[misc]  # torchvision ships n
         num_keypoints_per_class: list[int] | None = None,
         num_channels: int = 3,
         skip_unreadable: bool = False,
+        draft_size: int | None = None,
     ):
         if include_masks and include_keypoints:
             raise ValueError("YOLO segmentation masks and keypoints cannot be loaded at the same time.")
+        if include_masks and draft_size is not None:
+            raise ValueError("draft_size is not supported with YOLO segmentation masks.")
         image_mode(num_channels)  # refuse a channel count image files cannot supply before reading labels
         super().__init__(img_folder)
         self._transforms = transforms
@@ -1622,6 +1673,7 @@ class YoloDetection(VisionDataset):  # type: ignore[misc]  # torchvision ships n
             self.sv_dataset = _build_lazy_yolo_detection_dataset(img_folder, lb_folder, data_file, skip_unreadable)
 
         self.sv_dataset.num_channels = num_channels
+        self.sv_dataset.draft_size = draft_size
         self.classes = self.sv_dataset.classes
         self.ids = list(range(len(self.sv_dataset)))
 
@@ -1640,7 +1692,7 @@ class YoloDetection(VisionDataset):  # type: ignore[misc]  # torchvision ships n
                 len(self.sv_dataset),
                 lambda index: self.sv_dataset.get_image_info(index).image_path,
             )
-            detections = self.sv_dataset.get_image_info(idx).to_detections()
+            detections = self.sv_dataset.sample_for(idx, rgb_image).to_detections()
         else:
             image_path, rgb_image, detections = self.sv_dataset[idx]
         image_id = self.ids[idx]
@@ -1649,7 +1701,7 @@ class YoloDetection(VisionDataset):  # type: ignore[misc]  # torchvision ships n
 
         target: dict[str, Any] = {"image_id": image_id, "detections": detections}
         if self.include_keypoints:
-            target["keypoints"] = self.sv_dataset.get_image_info(idx).keypoints
+            target["keypoints"] = self.sv_dataset.sample_for(idx, rgb_image).keypoints
         prepared_image, prepared_target = self.prepare(img, target)
 
         if self._transforms is not None:
@@ -1720,6 +1772,16 @@ def build_roboflow_from_yolo(image_set: str, args: Any, resolution: int | tuple[
     resolved_augmentation_backend = resolve_backend_for_build(getattr(args, "augmentation_backend", "cpu"))
     gpu_postprocess = is_gpu_postprocess(resolved_augmentation_backend)
     skip_unreadable = image_set == "train" and bool(getattr(args, "skip_unreadable_images", False))
+    draft_size = draft_size_for_transforms(
+        image_set,
+        resolution,
+        multi_scale=multi_scale is not MultiScale.OFF,
+        expanded_scales=expanded_scales,
+        patch_size=patch_size,
+        num_windows=num_windows,
+        scale_jitter=scale_jitter,
+        include_masks=include_masks,
+    )
 
     if include_keypoints:
         try:
@@ -1751,6 +1813,7 @@ def build_roboflow_from_yolo(image_set: str, args: Any, resolution: int | tuple[
             num_keypoints_per_class=num_keypoints_per_class,
             num_channels=getattr(args, "num_channels", 3),
             skip_unreadable=skip_unreadable,
+            draft_size=draft_size,
         )
     else:
         dataset = YoloDetection(
@@ -1776,5 +1839,6 @@ def build_roboflow_from_yolo(image_set: str, args: Any, resolution: int | tuple[
             num_keypoints_per_class=num_keypoints_per_class,
             num_channels=getattr(args, "num_channels", 3),
             skip_unreadable=skip_unreadable,
+            draft_size=draft_size,
         )
     return dataset

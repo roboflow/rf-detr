@@ -1013,6 +1013,60 @@ class TestYoloDetectionLazyMasks:
         assert "Could not read image" in str(exc_info.value)
 
 
+class TestYoloDraftDecode:
+    """Training reads large JPEGs at a reduced size, and the labels follow the smaller image."""
+
+    @pytest.mark.parametrize("skip_unreadable", [False, True])
+    def test_labels_follow_the_reduced_image(self, tmp_path: Path, skip_unreadable: bool) -> None:
+        """An odd-sized pose photo is halved, and boxes, keypoints and area use the real x and y factors each read."""
+        image_dir, label_dir, data_file = _write_yolo_pose_dataset(tmp_path)
+        (image_dir / "sample.png").unlink()
+        Image.new("RGB", (1921, 1081)).save(image_dir / "sample.jpg")
+        dataset = _build_yolo_dataset(
+            (image_dir, label_dir, data_file), include_keypoints=True, draft_size=512, skip_unreadable=skip_unreadable
+        )
+
+        reads = [dataset[0], dataset[0]]
+
+        for image, target in reads:
+            assert image.size == (961, 541)
+            assert target["orig_size"].tolist() == [541, 961]
+            torch.testing.assert_close(target["boxes"], torch.tensor([[240.25, 135.25, 720.75, 405.75]]))
+            torch.testing.assert_close(target["keypoints"], torch.tensor([[[240.25, 135.25, 2.0], [0.0, 0.0, 0.0]]]))
+            torch.testing.assert_close(target["area"], torch.tensor([480.5 * 270.5]))
+
+    def test_masks_refuse_a_reduced_decode(self, tmp_path: Path) -> None:
+        """Polygons are kept at full size, so asking for masks and a reduced decode together is an error."""
+        with pytest.raises(ValueError, match="draft_size is not supported"):
+            _build_yolo_dataset(_write_yolo_segmentation_dataset(tmp_path), include_masks=True, draft_size=512)
+
+    @pytest.mark.parametrize(
+        ("image_set", "segmentation", "expected"),
+        [("train", False, 640), ("val", False, None), ("train", True, None)],
+    )
+    @pytest.mark.parametrize("square_resize", [False, True])
+    def test_builder_reduces_detection_training_only(
+        self, tmp_path: Path, square_resize: bool, image_set: str, segmentation: bool, expected: int | None
+    ) -> None:
+        """The builder sets the resolution as the smallest size for training, and none for validation or masks."""
+        _write_minimal_roboflow_yolo_dataset(tmp_path)
+        args = types.SimpleNamespace(
+            dataset_dir=str(tmp_path),
+            square_resize_div_64=square_resize,
+            segmentation_head=segmentation,
+            multi_scale=False,
+            expanded_scales=False,
+            scale_jitter=False,
+            patch_size=16,
+            num_windows=4,
+        )
+
+        with patch.object(yolo, "YoloDetection") as dataset_class:
+            build_roboflow_from_yolo(image_set, args, resolution=640)
+
+        assert dataset_class.call_args.kwargs["draft_size"] == expected
+
+
 def _write_ultralytics_yolo_dataset(tmp_path: Path) -> None:
     """Create a minimal Ultralytics-style YOLO dataset with val/ (not valid/) and yaml paths."""
     (tmp_path / "data.yaml").write_text(
