@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - WebDataset packing (`python -m rfdetr.cli.webdataset`, `pack_coco_to_shards`) now rejects negative category IDs in COCO annotations and category records with `category_ids="raw"`. Use nonnegative IDs or choose `category_ids="remap"` to assign labels starting at zero.
 
+### Fixed
+
+- The ONNX benchmark (`rfdetr.export.benchmark.main`) now raises `RuntimeError` before inference if the requested CUDA execution provider is unavailable or ONNX Runtime fails to activate it. ([#1993](https://github.com/roboflow/rf-detr/pull/1993))
+
 ## [1.14.2] — 2026-12-28
 
 ### Changed
