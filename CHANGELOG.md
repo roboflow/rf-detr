@@ -4,6 +4,12 @@ All notable changes to RF-DETR are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Validation and test metrics on WebDataset shards ignore detections on COCO crowd regions (`iscrowd=1`), like the loose-file loaders. They counted as false positives before, so mAP and F1 can go up on data with crowd labels. Existing packs work without re-packing. ([#PR_NUMBER](https://github.com/roboflow/rf-detr/pull/PR_NUMBER))
+
 ## [1.14.2] — 2026-12-28
 
 ### Changed

@@ -25,6 +25,7 @@ from torch.utils.data import DistributedSampler
 from rfdetr.config import CocoEvalBackend
 from rfdetr.datasets import get_coco_api_from_dataset
 from rfdetr.datasets.coco import CrowdRegion, convert_coco_poly_to_mask, crowd_regions_from_coco
+from rfdetr.datasets.webdataset.load import WebDatasetDetection
 from rfdetr.evaluation.f1_sweep import sweep_confidence_thresholds
 from rfdetr.evaluation.keypoint_oks import (
     DEFAULT_KEYPOINT_MAX_DETS,
@@ -137,8 +138,8 @@ class COCOEvalCallback(_CocoReportingMixin, Callback):
     In mAP and the macro-F1 sweep, crowd regions (``iscrowd=1``) are scored as in pycocotools: a detection on one is
     ignored, not counted as a false positive. The overlap is the share of the detection inside the region, not IoU.
     ``ConvertCoco`` drops them from the dataset targets so training never matches them; for validation and test the
-    callback reads them back from the split's COCO API (by ``image_id``) and appends them to the metric ground truth as
-    ``iscrowd=1`` rows. Datasets without a COCO API (webdataset shards) get no crowd rows. Train-split metrics
+    callback reads them back from the split's COCO API or WebDataset sidecars (by ``image_id``) and appends them to the
+    metric ground truth as ``iscrowd=1`` rows. Other datasets get no crowd rows. Train-split metrics
     (``compute_train_metrics``) are computed on augmented images, where annotation-file geometry no longer applies, and
     get none either.
 
@@ -1651,10 +1652,10 @@ class COCOEvalCallback(_CocoReportingMixin, Callback):
     def _get_crowd_regions(self, trainer: Any, split: str) -> dict[int, list[CrowdRegion]]:
         """Return the crowd regions of evaluation *split* keyed by image id, resolving them on first use.
 
-        Read from the split's COCO API (:func:`_split_coco_api`, as the keypoint OKS metric does), so they are the
-        regions ``ConvertCoco`` removed from the dataset targets. Datasets without a COCO API (webdataset streams,
-        custom datasets), a hand-rolled ``Trainer.validate(module, dataloaders=...)`` run that passes no datamodule at
-        all, and annotation files without crowd annotations resolve to an empty mapping, which makes
+        Read from the split's COCO API (:func:`_split_coco_api`, as the keypoint OKS metric does) or from the sidecars
+        of its WebDataset shards, so they are the regions ``ConvertCoco`` removed from the dataset targets. Custom
+        datasets without a COCO API, a hand-rolled ``Trainer.validate(module, dataloaders=...)`` run that passes no
+        datamodule at all, and annotation files without crowd annotations resolve to an empty mapping, which makes
         :meth:`_convert_targets` a no-op for them.
 
         Args:
@@ -1665,12 +1666,17 @@ class COCOEvalCallback(_CocoReportingMixin, Callback):
             Crowd regions per image id, possibly empty.
         """
         if split not in self._crowd_regions:
+            dataset = getattr(getattr(trainer, "datamodule", None), f"_dataset_{split}", None)
             coco_api = _split_coco_api(trainer, split)
-            if coco_api is None:
+            if isinstance(dataset, WebDatasetDetection):
+                self._crowd_regions[split] = dataset.crowd_regions()
+            elif coco_api is not None:
+                self._crowd_regions[split] = crowd_regions_from_coco(coco_api)
+            else:
                 logger.debug(
                     "No COCO annotations resolved for the %s split; its mAP will not score crowd regions.", split
                 )
-            self._crowd_regions[split] = crowd_regions_from_coco(coco_api) if coco_api is not None else {}
+                self._crowd_regions[split] = {}
         return self._crowd_regions[split]
 
     def _get_or_create_keypoint_oks_metric(self, trainer: Any, split: str) -> MetricKeypointOKS | None:

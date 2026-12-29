@@ -30,6 +30,8 @@ from torch.utils.data import DistributedSampler
 from rfdetr.config import CocoEvalBackend, RFDETRBaseConfig, TrainConfig
 from rfdetr.datasets import get_coco_api_from_dataset
 from rfdetr.datasets.coco import CocoDetection, make_coco_transforms_square_div_64
+from rfdetr.datasets.webdataset.load import WebDatasetDetection
+from rfdetr.datasets.webdataset.pack import pack_coco_to_shards
 from rfdetr.models.postprocess import PostProcess, _EvalMaskGeometry, _postprocess_eval_batch
 from rfdetr.training.callbacks.coco_eval import COCOEvalCallback
 from rfdetr.training.module_data import RFDETRDataModule
@@ -345,6 +347,23 @@ class TestCrowdRegionsReachEvaluation:
         # IoU of that detection with the crowd box is 0.11: the F1 sweep must not use it to decide.
         assert metrics[f"{split}/F1"] == pytest.approx(1.0), "in-crowd detection scored as a false positive in F1"
         assert metrics[f"{split}/precision"] == pytest.approx(1.0)
+
+    def test_shards_score_crowd_regions_like_loose_files(self, tmp_path: Path, split: str) -> None:
+        """A split packed into WebDataset shards gets the metrics of its loose files, in-crowd detection included."""
+        loose = _coco_dataset(tmp_path, _PERSON_AND_CROWD)
+        pack_coco_to_shards(
+            tmp_path / "images", tmp_path / "annotations.json", tmp_path / "shards", split=split, category_ids="raw"
+        )
+        shards = WebDatasetDetection(tmp_path / "shards", split, transforms=None)
+        results = [_prediction([[16, 16, 48, 48], [144, 32, 176, 64]], [0.8, 0.9], [1, 1])]
+
+        from_loose, from_shards = (
+            _evaluate(COCOEvalCallback(), _trainer(dataset), split, results, _eval_targets(loose))
+            for dataset in (loose, shards)
+        )
+
+        assert from_shards == from_loose
+        assert from_shards[f"{split}/mAP_50_95"] == pytest.approx(1.0), "in-crowd detection scored as a false positive"
 
     def test_crowd_region_is_appended_as_a_crowd_row(self, tmp_path: Path, split: str) -> None:
         """The metric ground truth carries the crowd box from the annotation file, in original pixels, flagged crowd."""
@@ -686,7 +705,7 @@ class TestCrowdLookupIsANoOpWithoutCocoAnnotations:
     def test_targets_keep_only_their_own_rows(
         self, tmp_path: Path, datamodule_dataset: str, keep_image_id: bool
     ) -> None:
-        """No COCO API (custom datasets, webdataset streams) or no ``image_id`` on the target means no crowd rows."""
+        """No COCO API (custom datasets) or no ``image_id`` on the target means no crowd rows."""
         dataset = _coco_dataset(tmp_path, _PERSON_AND_CROWD)
         served = {"none": None, "no-coco-api": [dataset[0]], "coco": dataset}[datamodule_dataset]
         targets = _eval_targets(dataset)

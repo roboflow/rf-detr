@@ -130,7 +130,7 @@ For loose-file COCO datasets, each record's `id` must be unique within its colle
 
 Crowd regions (`iscrowd: 1`) are not training targets. In validation and test metrics, crowd overlap is the share of a detection inside a same-class region, measured against the crowd box for box metrics, and against the crowd mask for mask mAP and, on segmentation models, F1. After matching regular ground truths, F1 ignores an unmatched detection when at least 0.5 of its area overlaps a crowd region. mAP applies the same crowd rule at each of its overlap thresholds from 0.5 to 0.95, as in pycocotools.
 
-This applies to loose-file COCO datasets loaded through the `RFDETRDataModule`; WebDataset shards do not score crowd regions (see [WebDataset Shards](#webdataset-shards-sequential-io) below), and neither does a hand-built `Trainer.validate(model, dataloaders=...)` call with no datamodule attached — both fall back to scoring crowd detections as false positives.
+This applies to loose-file COCO datasets and WebDataset shards loaded through the `RFDETRDataModule`. A hand-built `Trainer.validate(model, dataloaders=...)` call with no datamodule attached scores crowd detections as false positives.
 
 #### Class count with `dataset_file="coco"` or `"o365"`
 
@@ -558,8 +558,6 @@ For training from a counted index, every rank derives the same shuffled shard or
 ### Not covered
 
 Keypoint training rejects `dataset_file="webdataset"` with an explicit error. Its label space is inferred from a whole parsed COCO annotation file, which a shard index does not carry — use `coco`, `roboflow` or `yolo` for keypoints. Detection and segmentation splits are supported.
-
-Validation and test metrics on shards do not score crowd regions (`iscrowd: 1`): a detection on one counts as a false positive, where the loose-file `coco` loader ignores it as pycocotools does. Evaluate from the loose-file split when comparing against COCO numbers.
 
 ---
 

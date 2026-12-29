@@ -36,7 +36,7 @@ from PIL import Image
 from pytest_mock import MockerFixture
 
 from rfdetr.datasets import build_dataset
-from rfdetr.datasets.coco import CocoDetection, make_coco_transforms
+from rfdetr.datasets.coco import CocoDetection, CrowdRegion, make_coco_transforms
 from rfdetr.datasets.webdataset import load, pack
 from rfdetr.datasets.webdataset.index import (
     DEFAULT_MAX_SHARD_BYTES,
@@ -987,6 +987,29 @@ def _pack(tmp_path: Path, **kwargs: Any) -> Path:
     shard_dir = tmp_path / "shards"
     pack_coco_to_shards(image_dir, annotations, shard_dir, split="train", max_shard_bytes=4096)
     return shard_dir
+
+
+class TestCrowdRegions:
+    """The annotation sidecars of a packed split give back its crowd regions."""
+
+    @pytest.mark.parametrize("category_ids", ["remap", "raw"])
+    def test_match_the_annotation_file(self, tmp_path: Path, category_ids: CategoryIdPolicy) -> None:
+        """Regions in different shards keep their image, label, box and mask; ordinary annotations are left out."""
+        image_dir, annotations = _build_coco_split(tmp_path, count=4)
+        payload = json.loads(annotations.read_text(encoding="utf-8"))
+        rle = {"size": [48, 64], "counts": [48 * 32, 48 * 32]}
+        crowd = {"category_id": 9, "bbox": [32.0, 0.0, 32.0, 48.0], "area": 1536.0, "iscrowd": 1, "segmentation": rle}
+        payload["annotations"] += [{**crowd, "id": 10 + image_id, "image_id": image_id} for image_id in (1000, 1003)]
+        annotations.write_text(json.dumps(payload), encoding="utf-8")
+        index = pack_coco_to_shards(
+            image_dir, annotations, tmp_path / "shards", split="val", max_shard_bytes=1, category_ids=category_ids
+        )
+
+        regions = WebDatasetDetection(tmp_path / "shards", "val", transforms=None).crowd_regions()
+
+        assert len(index.shards) == 4
+        expected = CrowdRegion(1 if category_ids == "remap" else 9, (32.0, 0.0, 64.0, 48.0), rle)
+        assert regions == {1000: [expected], 1003: [expected]}
 
 
 @_requires_webdataset

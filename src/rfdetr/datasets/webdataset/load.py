@@ -16,12 +16,14 @@ from __future__ import annotations
 
 import json
 import random
+import tarfile
 from collections.abc import Callable, Iterator
 from copy import copy
 from functools import partial
 from itertools import accumulate
 from math import gcd
 from pathlib import Path, PurePath
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -33,7 +35,9 @@ from rfdetr.config import MultiScale
 from rfdetr.datasets._pillow_worker import image_mode
 from rfdetr.datasets.coco import (
     ConvertCoco,
+    CrowdRegion,
     _warn_on_category_name_mismatch,
+    crowd_regions_from_coco,
     draft_size_for_transforms,
     make_coco_transforms,
     make_coco_transforms_square_div_64,
@@ -258,6 +262,26 @@ class WebDatasetDetection(torch.utils.data.IterableDataset[tuple[Any, Any]]):
             The category names, indexed by label, with an empty string at every label with no category.
         """
         return category_names_by_label(self._label_categories, self.cat2label)
+
+    def crowd_regions(self) -> dict[int, list[CrowdRegion]]:
+        """Read the split's crowd annotations (``iscrowd=1``) from the sidecars, for evaluation metrics.
+
+        ``ConvertCoco`` drops them from the targets. Every shard is read, whatever this process's rank, but only the
+        JSON members: the image bytes are skipped.
+
+        Returns:
+            Crowd regions per image id in this dataset's label space, as
+            :func:`~rfdetr.datasets.coco.crowd_regions_from_coco` returns them for loose files. Polygons stay
+            uncompressed, because a sidecar does not record the image size.
+        """
+        crowds: list[dict[str, Any]] = []
+        for path in self._shard_paths():
+            with tarfile.open(path, "r:") as shard:
+                for member in shard:
+                    sidecar = shard.extractfile(member) if member.name.endswith(".json") else None
+                    if sidecar is not None:
+                        crowds.extend(entry for entry in json.load(sidecar)["annotations"] if entry.get("iscrowd"))
+        return crowd_regions_from_coco(SimpleNamespace(anns=dict(enumerate(crowds)), label2cat=self.label2cat))
 
     def configure_epoch(self, *, samples_per_worker: int, num_workers: int) -> None:
         """Set an explicit equal sample quota for each worker.
