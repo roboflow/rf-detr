@@ -34,7 +34,7 @@ from rfdetr.datasets.kornia_transforms import (
     split_aug_config_for_gpu,
 )
 from rfdetr.datasets.transforms import AlbumentationsWrapper, Normalize
-from tests._markers import _requires_albumentations, _requires_kornia
+from tests._markers import _requires_albumentations, _requires_cuda, _requires_kornia
 from tests.datasets.helpers import _logged_messages, _only_child
 
 
@@ -634,14 +634,35 @@ class TestGaussNoiseParams:
         assert 30 < (std == 0).sum() < 70
         assert std[std > 0].min() > 0.09
 
-    def test_replay_gives_the_same_images(self) -> None:
-        """The sampled values are kept in the parameters, so a draw can be repeated."""
-        noise = kornia_transforms._make_gauss_noise({"std_range": (0.1, 0.5), "mean_range": (0.0, 0.2), "p": 0.5})
-        images = torch.rand(8, 3, 16, 16)
+    def test_pipeline_replays_sampled_noise(self) -> None:
+        """The pipeline reuses its recorded pixel noise and leaves box coordinates intact."""
+        pipeline = build_kornia_pipeline({"GaussNoise": {"std_range": (0.1, 0.5), "p": 1.0}}, 560)
+        images = torch.zeros(2, 3, 16, 16)
+        boxes = torch.tensor([[[1.0, 1.0, 8.0, 8.0]]]).repeat(2, 1, 1)
 
-        first = noise(images)
+        first, _ = pipeline(images, boxes)
+        replayed, replayed_boxes = pipeline(images, boxes, params=pipeline._params)
 
-        torch.testing.assert_close(noise(images, params=noise._params), first)
+        assert not torch.equal(first, images)
+        torch.testing.assert_close(replayed, first, rtol=0, atol=0)
+        torch.testing.assert_close(replayed_boxes, boxes, rtol=0, atol=0)
+
+    @pytest.mark.parametrize(
+        "device",
+        [
+            "cpu",
+            pytest.param("cuda", marks=[pytest.mark.gpu, _requires_cuda]),
+        ],
+    )
+    def test_replayed_noise_matches_input_dtype_and_device(self, device: str) -> None:
+        """Noise captured in float64 on CPU replays on the new input's dtype and device."""
+        noise = kornia_transforms._make_gauss_noise({"std_range": (0.1, 0.5), "mean_range": (0.0, 0.2), "p": 1.0})
+        images = torch.zeros(2, 3, 16, 16, dtype=torch.float64)
+
+        captured = noise(images)
+        replayed = noise(images.to(device=device, dtype=torch.float32), params=noise._params)
+
+        torch.testing.assert_close(replayed, captured.to(device=device, dtype=torch.float32))
 
     @pytest.mark.parametrize(
         ("config", "expected_calls"),

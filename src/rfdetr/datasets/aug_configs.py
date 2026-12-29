@@ -92,7 +92,7 @@ or torchvision defaults. Install it with ``pip install 'rfdetr[augment]'``.
 | ``ToGray`` | ``K.RandomGrayscale`` | Grayscale, 3 channels; only ``p`` honored, method/num_output_channels ignored |
 | ``RandomBrightnessContrast`` | ``K.ColorJiggle`` | Pair endpoints are deltas. Brightness clips after sampling. |
 | ``GaussianBlur`` | ``K.RandomGaussianBlur`` | ``sigma_limit`` wins; auto kernel sizing follows Albumentations 2.x |
-| ``GaussNoise`` | ``K.RandomGaussianNoise`` | Ranges sampled per image; ``noise_scale_factor`` ignored |
+| ``GaussNoise`` | ``K.RandomGaussianNoise`` | Per-image ranges; unclipped output; ignores ``noise_scale_factor`` |
 | ``Blur`` | ``K.RandomBoxBlur`` | Box blur; ``blur_limit`` rounded up to odd, pair collapses to its upper bound |
 | ``Sharpen`` | ``K.RandomSharpness`` | ``sharpness = 1 + 13 * alpha``; ``lightness``/``method`` ignored |
 | ``Equalize`` | ``K.RandomEqualize`` | Only ``p`` honored; ``mode``/``by_channels``/``mask`` ignored |
@@ -100,7 +100,7 @@ or torchvision defaults. Install it with ``pip install 'rfdetr[augment]'``.
 | ``Perspective`` | ``K.RandomPerspective`` | Approximate; see the note below. ``keep_size=False`` raises |
 | ``ShiftScaleRotate`` | ``K.RandomAffine`` | Limits are deltas, not absolute ranges; see the note below |
 
-``Perspective`` is the one entry in the table that is not a faithful mapping. Albumentations samples each
+For ``Perspective``, Albumentations samples each
 corner offset from ``abs(N(0, scale))``, Kornia samples uniformly from ``distortion_scale``, so the two
 produce different distortion distributions for the same config. The upper bound of ``scale`` is used as
 ``distortion_scale`` and a scalar ``scale`` is read as ``(0, scale)``; the divergence is logged for every

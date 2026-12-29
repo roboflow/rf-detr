@@ -37,15 +37,25 @@ class RandomGaussianNoiseByRange(RandomGaussianNoise):  # type: ignore[misc]
             "mean": torch.empty(batch_shape[0], device=self.device, dtype=self.dtype).uniform_(*self.mean_range),
         }
 
+    def forward(self, input: Tensor, params: dict[str, Tensor] | None = None, **kwargs: Any) -> Tensor:
+        """Retain the pixel draw when Kornia replays the pipeline's parameters."""
+        output: Tensor = super().forward(input, params=params, **kwargs)
+        # Kornia can copy the incoming parameters before applying the transform. Save the draw
+        # on the original dictionary as well so AugmentationSequential keeps it for replay.
+        if params is not None and "unit_noise" not in params and "unit_noise" in self._params:
+            params["unit_noise"] = self._params["unit_noise"]
+        return output
+
     def apply_transform(
         self, input: Tensor, params: dict[str, Tensor], flags: dict[str, Any], transform: Tensor | None = None
     ) -> Tensor:
         """Add the noise to the images."""
         noise = params.get("unit_noise")
         if noise is None:
-            # Draw it on the image device. Kornia 0.7 and 0.8 sample parameters on the CPU, which is slow for noise.
             noise = torch.randn_like(input if self.per_channel else input[:, :1])
             # Keep the draw, so that replaying the parameters gives the same images.
             self._params["unit_noise"] = noise
+        else:
+            noise = noise.to(input, non_blocking=True)
         std, mean = (params[name].to(input).reshape(-1, 1, 1, 1) for name in ("std", "mean"))
         return input + noise * std + mean
