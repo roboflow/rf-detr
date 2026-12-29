@@ -78,8 +78,17 @@ def _reference_select_topk(
 class TestTopkSelectionParity:
     """The export decoder's top-k selection matches ``PostProcess._select_topk`` for the same scores."""
 
+    @pytest.mark.integration
+    @pytest.mark.e2e_onnx
     @_requires_onnx_and_onnxruntime
-    @pytest.mark.parametrize(("num_select", "from_bytes"), [(10, False), (300, False), (10, True)])
+    @pytest.mark.parametrize(
+        ("num_select", "from_bytes"),
+        [
+            pytest.param(10, False, id="custom-cap-from-path"),
+            pytest.param(300, False, id="default-cap-from-path"),
+            pytest.param(10, True, id="custom-cap-from-bytes"),
+        ],
+    )
     def test_onnx_benchmark_uses_exported_selection_cap(
         self, tmp_path: Path, num_select: int, from_bytes: bool
     ) -> None:

@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- ONNX Runtime and TensorRT benchmark evaluation now honors the exported model's `num_select` and uses native detection ordering and box clipping. Previously, the benchmark used the output query count, which could evaluate extra detections for a model with a smaller selection cap.
+- COCO box evaluation in `rfdetr.export.benchmark` now honors `num_select` from embedded ONNX metadata or a TensorRT companion and uses native detection ordering and box clipping. ONNX sessions without embedded metadata and TensorRT engines without a companion use the output-shape fallback. Timing-only runs skip prediction metadata validation.
 
 ## [1.14.2] — 2026-12-28
 

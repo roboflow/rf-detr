@@ -151,7 +151,11 @@ def infer_transforms(size: tuple[int, int] = _DEFAULT_INPUT_SIZE) -> Any:
 def _selection_limit(path: str | None, output_shape: Sequence[Any], embedded: str | None = None) -> int:
     """Use the artifact's selection cap, falling back to the query axis for legacy exports."""
     if path is not None and _sidecar_path(Path(path)).exists():
-        return read_metadata(path).num_select
+        artifact_metadata = read_metadata(path)
+        # A session can outlive the file it loaded. The current companion must agree with the session's contract.
+        if embedded is not None and ExportMetadata.model_validate_json(embedded) != artifact_metadata:
+            raise ValueError("Loaded ONNX session metadata conflicts with the artifact metadata")
+        return artifact_metadata.num_select
     if embedded is not None:
         return ExportMetadata.model_validate_json(embedded).num_select
     return _static_dim(output_shape[1] if len(output_shape) > 1 else None, _DEFAULT_NUM_QUERIES)
@@ -180,16 +184,17 @@ def infer_onnx(
     # fallback for dynamic-axis models (dynamic H/W report as strings or None)
     input_h = _static_dim(input_shape[2] if len(input_shape) > 3 else None, _DEFAULT_INPUT_SIZE[0])
     input_w = _static_dim(input_shape[3] if len(input_shape) > 3 else None, _DEFAULT_INPUT_SIZE[1])
-    output_shape = sess.get_outputs()[0].shape
-    embedded = sess.get_modelmeta().custom_metadata_map.get(METADATA_KEY)
-    num_select = _selection_limit(getattr(sess, "_model_path", None), output_shape, embedded)
+    if coco_evaluator is not None:
+        output_shape = sess.get_outputs()[0].shape
+        embedded = sess.get_modelmeta().custom_metadata_map.get(METADATA_KEY)
+        # Without embedded metadata, a companion cannot be tied to the graph the session loaded.
+        artifact_path = getattr(sess, "_model_path", None) if embedded is not None else None
+        num_select = _selection_limit(artifact_path, output_shape, embedded)
     transforms = infer_transforms((input_h, input_w))
 
     time_list = []
     for img_dict in tqdm(img_list):
         image = load_image(os.path.join(prefix, img_dict["file_name"]))
-        width, height = image.size
-        orig_target_sizes = torch.Tensor([height, width])
         image_tensor, _ = transforms(image, None)  # target is None
 
         samples = image_tensor[None].numpy()
@@ -199,15 +204,12 @@ def infer_onnx(
             for _ in range(repeats):
                 res = sess.run(None, {"input": samples})
         time_list.append(time_profile.total / repeats)
-        outputs = {}
-        outputs["labels"] = torch.Tensor(res[1]).to(device)
-        outputs["dets"] = torch.Tensor(res[0]).to(device)
-
-        orig_target_sizes = torch.stack([orig_target_sizes], dim=0).to(device)
-        results = post_process(outputs, orig_target_sizes, num_queries=num_select)
-        res = {img_dict["id"]: results[0]}
         if coco_evaluator is not None:
-            coco_evaluator.update(res)
+            outputs = {"labels": torch.Tensor(res[1]).to(device), "dets": torch.Tensor(res[0]).to(device)}
+            width, height = image.size
+            orig_target_sizes = torch.Tensor([[height, width]]).to(device)
+            results = post_process(outputs, orig_target_sizes, num_queries=num_select)
+            coco_evaluator.update({img_dict["id"]: results[0]})
 
     logger.info(f"Model latency with ONNX Runtime: {1000 * sum(time_list) / len(img_list)}ms")
 
@@ -234,15 +236,14 @@ def infer_engine(
     # fallback for dynamic-axis models
     input_h = _static_dim(input_shape[2] if len(input_shape) > 3 else None, _DEFAULT_INPUT_SIZE[0])
     input_w = _static_dim(input_shape[3] if len(input_shape) > 3 else None, _DEFAULT_INPUT_SIZE[1])
-    output_shape = list(model.bindings[model.output_names[0]].shape)
-    num_select = _selection_limit(model.engine_path, output_shape)
+    if coco_evaluator is not None:
+        output_shape = list(model.bindings[model.output_names[0]].shape)
+        num_select = _selection_limit(model.engine_path, output_shape)
     transforms = infer_transforms((input_h, input_w))
 
     time_list = []
     for img_dict in tqdm(img_list):
         image = load_image(os.path.join(prefix, img_dict["file_name"]))
-        width, height = image.size
-        orig_target_sizes = torch.Tensor([height, width])
         image_tensor, _ = transforms(image, None)  # target is None
 
         samples = image_tensor[None].to(device)
@@ -256,8 +257,9 @@ def infer_engine(
                 outputs = _run_tensorrt_session(model, {"input": samples})
 
         time_list.append(time_profile.total / repeats)
-        orig_target_sizes = torch.stack([orig_target_sizes], dim=0).to(device)
         if coco_evaluator is not None:
+            width, height = image.size
+            orig_target_sizes = torch.Tensor([[height, width]]).to(device)
             results = post_process(outputs, orig_target_sizes, num_queries=num_select)
             res = {img_dict["id"]: results[0]}
             coco_evaluator.update(res)
