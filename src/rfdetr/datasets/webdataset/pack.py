@@ -190,6 +190,29 @@ def _published_shard_names(destination: Path, split: str) -> set[str]:
         return set()
 
 
+def _check_raw_ids(index: ShardIndex, annotations_path: Path) -> None:
+    """Reject negative IDs before raw labels can index class names or logits from the end.
+
+    Args:
+        index: Index of the split about to be published.
+        annotations_path: COCO annotation file, named in the error.
+
+    Raises:
+        ValueError: If an annotated category ID or a listed category ID is negative.
+    """
+    lowest_id: int | float = min(index.annotated_category_ids, default=0)
+    for category in index.categories:
+        # Other splits tolerate malformed records, including floats that class-name lookup converts to integers.
+        with contextlib.suppress(KeyError, TypeError, ValueError):
+            value = category["id"]
+            lowest_id = min(lowest_id, value if isinstance(value, float) else _parse_category_id(value))
+    if lowest_id < 0:
+        raise ValueError(
+            f"COCO annotation file {annotations_path} has negative category ID {lowest_id}. "
+            'Use nonnegative IDs or set category_ids="remap" and re-pack the split.'
+        )
+
+
 def _check_train_labels(index: ShardIndex, labelled_ids: set[int], annotations_path: Path) -> None:
     """Refuse a train index that does not give every label a class of its own.
 
@@ -273,7 +296,8 @@ def pack_coco_to_shards(
             ``file_name`` resolves outside *image_dir*, if an image has an extension the reader cannot decode, if
             ``categories`` is not a list or holds a null entry, if a category of the ``train`` split has no usable
             ``id`` and ``name``, shares its integer id with another one or is missing while annotations other than
-            crowd regions use it, if an annotation's ``category_id`` is neither an integer nor an integer string, or if
+            crowd regions use it, if an annotation's ``category_id`` is neither an integer nor an integer string,
+            if ``"raw"`` mode encounters a negative ID in an annotation or category record, or if
             any annotation's ``image_id`` matches no image. A type mismatch between ``id`` and ``image_id`` would
             otherwise pack a split that silently drops or mislabels samples. Packing stops before publishing anything
             to *output_dir* on any of these failures, so
@@ -434,6 +458,8 @@ def pack_coco_to_shards(
             seek_stride=SEEK_STRIDE,
             seek_offsets=tuple(tuple(anchors) for anchors in shard_seek_offsets),
         )
+        if category_ids == "raw":
+            _check_raw_ids(index, annotations_path)
         if split == "train":
             _check_train_labels(index, labelled_ids, annotations_path)
         index_bytes = json.dumps(index.to_json()).encode("utf-8")
