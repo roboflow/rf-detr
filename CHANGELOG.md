@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - WebDataset packing (`python -m rfdetr.cli.webdataset`, `pack_coco_to_shards`) now rejects negative category IDs in COCO annotations and category records with `category_ids="raw"`. Use nonnegative IDs or choose `category_ids="remap"` to assign labels starting at zero.
 
+### Fixed
+
+- Detection training with `eval_backend="vernier"` or `"hotcoco"` can now start when the installed `faster-coco-eval` native extension fails to load. Keypoint OKS evaluation still requires that extension.
+
 ## [1.14.2] — 2026-12-28
 
 ### Changed

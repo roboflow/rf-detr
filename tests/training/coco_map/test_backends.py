@@ -7,6 +7,9 @@
 
 import copy
 import pickle
+import subprocess
+import sys
+import textwrap
 import warnings
 from collections.abc import Callable
 from typing import Any
@@ -35,6 +38,30 @@ from tests.training.coco_map.helpers import (
     _metric_inputs,
     multiclass_detection_state,
 )
+
+
+@_requires_hotcoco
+def test_training_with_broken_faster_coco_eval() -> None:
+    """Training can select hotcoco while explicit faster-coco-eval selection reports its native import error."""
+    script = """
+        import sys
+        from types import SimpleNamespace
+
+        import pytest
+
+        def block_extension(fullname, path, target=None):
+            if fullname == "faster_coco_eval.faster_eval_api_cpp":
+                raise ImportError("broken faster_eval_api_cpp")
+
+        sys.meta_path.insert(0, SimpleNamespace(find_spec=block_extension))
+        from rfdetr.training import build_trainer
+        from rfdetr.training.coco_map import OnePassCocoMeanAveragePrecision
+
+        OnePassCocoMeanAveragePrecision(backend="hotcoco")
+        with pytest.raises(ImportError, match="broken faster_eval_api_cpp"):
+            OnePassCocoMeanAveragePrecision(backend="faster_coco_eval")
+    """
+    subprocess.run([sys.executable, "-c", textwrap.dedent(script)], check=True)
 
 
 @pytest.mark.parametrize("backend", _ALTERNATIVE_BACKENDS)
@@ -220,12 +247,7 @@ def test_ufcoco_evaluation_prints_nothing(capfd: pytest.CaptureFixture[str]) -> 
     [pytest.param("hotcoco", "rfdetr[hotcoco]", id="hotcoco"), pytest.param("ufcoco", "rfdetr[train]", id="ufcoco")],
 )
 def test_missing_backend_dependency_names_the_extra(backend: str, extra: str, mocker: MockerFixture) -> None:
-    """Selecting a backend whose package is not installed must say how to install it.
-
-    The private-contract check that runs right after backend construction resolves the evaluator inside an ``except
-    ImportError``, so an import deferred until then would be reported as a torchmetrics incompatibility -- the one
-    message that tells a user nothing about the missing extra.
-    """
+    """Selecting a backend whose package is not installed must say how to install it."""
     message = f"backend={backend!r} requires an optional package; install it with: pip install '{extra}'"
     mocker.patch(f"rfdetr.training.coco_map._{backend}", side_effect=ImportError(message))
 

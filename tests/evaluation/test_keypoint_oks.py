@@ -246,10 +246,8 @@ _DEFAULT_STATS = [0.5, 0.7, 0.4, -1.0, -1.0, 0.6, -1.0, -1.0, -1.0, -1.0]
 
 @pytest.fixture
 def evaluator_cls(mocker):
-    """Patch ``CocoEvaluator`` in keypoint_oks and return the class mock; its instance reports ``_DEFAULT_STATS``."""
-    return mocker.patch(
-        "rfdetr.evaluation.keypoint_oks.CocoEvaluator", return_value=_make_evaluator_mock(_DEFAULT_STATS)
-    )
+    """Patch ``CocoEvaluator`` and return the class mock; its instance reports ``_DEFAULT_STATS``."""
+    return mocker.patch("rfdetr.evaluation.coco_eval.CocoEvaluator", return_value=_make_evaluator_mock(_DEFAULT_STATS))
 
 
 class TestCompute:
@@ -264,7 +262,7 @@ class TestCompute:
     def test_maps_stats_indices_to_dict_keys(self, mocker) -> None:
         """Compute() maps stats[0,1,2,5] to map, map_50, map_75, mar."""
         evaluator = _make_evaluator_mock([0.42, 0.72, 0.31, -1.0, -1.0, 0.55, -1.0, -1.0, -1.0, -1.0])
-        mocker.patch("rfdetr.evaluation.keypoint_oks.CocoEvaluator", return_value=evaluator)
+        mocker.patch("rfdetr.evaluation.coco_eval.CocoEvaluator", return_value=evaluator)
         metric = MetricKeypointOKS(_make_coco_gt())
         result = metric.compute()
         assert result["map"] == pytest.approx(0.42)
@@ -281,7 +279,7 @@ class TestCompute:
         """
         evaluator = mocker.MagicMock(name="evaluator")
         evaluator.coco_eval = {"keypoints": mocker.MagicMock(stats=np.array([0.3], dtype=np.float32))}
-        mocker.patch("rfdetr.evaluation.keypoint_oks.CocoEvaluator", return_value=evaluator)
+        mocker.patch("rfdetr.evaluation.coco_eval.CocoEvaluator", return_value=evaluator)
         metric = MetricKeypointOKS(_make_coco_gt())
         with pytest.raises(AssertionError, match="Expected coco keypoint stats shape"):
             metric.compute()
@@ -333,7 +331,7 @@ class TestCompute:
         Proves the shared coco_gt reference is not mutated between calls.
         """
         evaluator = _make_evaluator_mock([0.42, 0.72, 0.31, -1.0, -1.0, 0.55, -1.0, -1.0, -1.0, -1.0])
-        mocker.patch("rfdetr.evaluation.keypoint_oks.CocoEvaluator", return_value=evaluator)
+        mocker.patch("rfdetr.evaluation.coco_eval.CocoEvaluator", return_value=evaluator)
         metric = MetricKeypointOKS(_make_coco_gt())
         metric.update(_make_predictions(image_id=1))
         result_a = metric.compute()
