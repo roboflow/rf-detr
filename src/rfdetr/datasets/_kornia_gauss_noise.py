@@ -1,0 +1,51 @@
+# ------------------------------------------------------------------------
+# RF-DETR
+# Copyright (c) 2025 Roboflow. All Rights Reserved.
+# Licensed under the Apache License, Version 2.0 [see LICENSE for details]
+# ------------------------------------------------------------------------
+"""Add Gaussian noise with a mean and standard deviation sampled for each image.
+
+Purpose: Apply the ranges of Albumentations' GaussNoise, which Kornia's RandomGaussianNoise reduces to single values.
+Scope: Sample the noise for the optional Kornia backend. Usage: Construct through the GaussNoise factory. Outputs:
+Return the batch with noise added to the selected images, without clipping. Failure: PyTorch rejects a range whose
+bounds are in the wrong order. Used by: The GaussNoise factory in rfdetr.datasets.kornia_transforms.
+"""
+
+from typing import Any
+
+import torch
+from kornia.augmentation import RandomGaussianNoise
+from torch import Tensor
+
+
+class RandomGaussianNoiseByRange(RandomGaussianNoise):  # type: ignore[misc]
+    """Sample the mean and standard deviation of the noise for each image."""
+
+    def __init__(
+        self, std_range: tuple[float, float], mean_range: tuple[float, float], *, per_channel: bool, p: float
+    ) -> None:
+        """Keep the ranges and whether each channel gets its own noise."""
+        super().__init__(p=p)
+        self.std_range = std_range
+        self.mean_range = mean_range
+        self.per_channel = per_channel
+
+    def generate_parameters(self, batch_shape: tuple[int, ...]) -> dict[str, Tensor]:
+        """Sample the strength and the shift of the noise for each image."""
+        return {
+            "std": torch.empty(batch_shape[0], device=self.device, dtype=self.dtype).uniform_(*self.std_range),
+            "mean": torch.empty(batch_shape[0], device=self.device, dtype=self.dtype).uniform_(*self.mean_range),
+        }
+
+    def apply_transform(
+        self, input: Tensor, params: dict[str, Tensor], flags: dict[str, Any], transform: Tensor | None = None
+    ) -> Tensor:
+        """Add the noise to the images."""
+        noise = params.get("unit_noise")
+        if noise is None:
+            # Draw it on the image device. Kornia 0.7 and 0.8 sample parameters on the CPU, which is slow for noise.
+            noise = torch.randn_like(input if self.per_channel else input[:, :1])
+            # Keep the draw, so that replaying the parameters gives the same images.
+            self._params["unit_noise"] = noise
+        std, mean = (params[name].to(input).reshape(-1, 1, 1, 1) for name in ("std", "mean"))
+        return input + noise * std + mean

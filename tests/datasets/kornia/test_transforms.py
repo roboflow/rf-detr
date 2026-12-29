@@ -205,15 +205,13 @@ class TestBuildKorniaPipeline:
 
     @patch.object(kornia_transforms.logger, "warning")
     def test_scalar_std_range_is_used_verbatim(self, mock_warning: MagicMock) -> None:
-        """A scalar ``std_range`` is used as-is, with no per-sample-drift warning emitted."""
+        """A scalar ``std_range`` is used as-is, with no warning emitted."""
         pipeline = kornia_transforms.build_kornia_pipeline({"GaussNoise": {"std_range": 0.05, "p": 1.0}}, 560)
 
         transform = next(iter(pipeline.children()))
-        image = torch.ones(1, 3, 16, 16)
+        image = torch.ones(1, 3, 64, 64)
         torch.manual_seed(0)
-        expected = image + torch.randn_like(image) * 0.05
-        torch.manual_seed(0)
-        torch.testing.assert_close(transform(image), expected, rtol=1e-4, atol=1e-6)
+        assert (transform(image) - image).std() == pytest.approx(0.05, rel=0.03)
         mock_warning.assert_not_called()
 
     def test_hflip_disabled_for_keypoint_pipeline(self, mocker):
@@ -585,21 +583,79 @@ class TestKorniaPreResizeMaskPlanes:
 
 
 @_requires_kornia
-class TestGaussNoiseStdRangeWarning:
-    """_make_gauss_noise warns when the configured std range is non-degenerate (GPU uses a fixed upper-bound std)."""
+class TestGaussNoiseParams:
+    """GaussNoise reads the Albumentations ranges and samples them for each image."""
+
+    def test_std_is_sampled_for_each_image(self) -> None:
+        """The noise strength of the images in a batch covers the range instead of staying at its upper bound."""
+        noise = kornia_transforms._make_gauss_noise({"std_range": (0.1, 0.5), "p": 1.0})
+        torch.manual_seed(0)
+
+        std = noise(torch.zeros(200, 3, 32, 32)).flatten(1).std(dim=1)
+
+        assert std.min() < 0.12
+        assert std.max() > 0.48
+        assert std.mean() == pytest.approx(0.3, abs=0.03)
+
+    def test_mean_range_shifts_each_image(self) -> None:
+        """The mean of the noise is sampled for each image too."""
+        noise = kornia_transforms._make_gauss_noise({"std_range": 0.01, "mean_range": (0.1, 0.5), "p": 1.0})
+        torch.manual_seed(0)
+
+        mean = noise(torch.zeros(200, 3, 32, 32)).flatten(1).mean(dim=1)
+
+        assert mean.min() < 0.12
+        assert mean.max() > 0.48
+        assert mean.mean() == pytest.approx(0.3, abs=0.03)
+
+    @pytest.mark.parametrize(
+        ("params", "is_shared"),
+        [
+            pytest.param({}, False, id="default"),
+            pytest.param({"per_channel": True}, False, id="per-channel"),
+            pytest.param({"per_channel": False}, True, id="shared"),
+        ],
+    )
+    def test_per_channel(self, params: dict[str, Any], is_shared: bool) -> None:
+        """``per_channel=False`` adds the same noise to every channel."""
+        noise = kornia_transforms._make_gauss_noise({"std_range": 0.1, "p": 1.0, **params})
+
+        output = noise(torch.zeros(2, 3, 16, 16))
+
+        assert torch.equal(output[:, 0], output[:, 1]) == is_shared
+
+    def test_only_selected_images_change(self) -> None:
+        """With ``p`` below one, an image is either left as it is or gets noise of its own strength."""
+        noise = kornia_transforms._make_gauss_noise({"std_range": (0.1, 0.5), "p": 0.5})
+        torch.manual_seed(0)
+
+        std = noise(torch.zeros(100, 3, 32, 32)).flatten(1).std(dim=1)
+
+        assert 30 < (std == 0).sum() < 70
+        assert std[std > 0].min() > 0.09
+
+    def test_replay_gives_the_same_images(self) -> None:
+        """The sampled values are kept in the parameters, so a draw can be repeated."""
+        noise = kornia_transforms._make_gauss_noise({"std_range": (0.1, 0.5), "mean_range": (0.0, 0.2), "p": 0.5})
+        images = torch.rand(8, 3, 16, 16)
+
+        first = noise(images)
+
+        torch.testing.assert_close(noise(images, params=noise._params), first)
 
     @pytest.mark.parametrize(
         ("config", "expected_calls"),
         [
-            pytest.param({"std_range": (0.01, 0.05), "p": 0.5}, 1, id="unequal-range-warns"),
-            pytest.param({"std_range": (0.05, 0.05), "p": 0.5}, 0, id="degenerate-range-is-silent"),
-            # The albumentations default range is non-degenerate, so omitting std_range still warns.
-            pytest.param({"p": 0.3}, 1, id="default-range-warns"),
+            pytest.param({"std_range": (0.01, 0.05), "per_channel": False}, 0, id="supported"),
+            pytest.param({"noise_scale_factor": 1}, 0, id="full-resolution"),
+            pytest.param({"noise_scale_factor": 0.5}, 1, id="reduced-resolution"),
         ],
     )
     @patch.object(kornia_transforms.logger, "warning")
-    def test_warns_only_for_non_degenerate_std_range(self, mock_warning: MagicMock, config, expected_calls):
-        """A non-degenerate std_range emits one divergence warning at build time; an equal-bound range stays silent."""
+    def test_warns_only_for_noise_scale_factor(
+        self, mock_warning: MagicMock, config: dict[str, Any], expected_calls: int
+    ) -> None:
+        """Noise is always drawn at full resolution, so another ``noise_scale_factor`` is reported."""
         kornia_transforms._make_gauss_noise(config)
 
         assert mock_warning.call_count == expected_calls
@@ -1028,14 +1084,9 @@ class TestGaussianDefaultsMatchAlbumentations:
         import albumentations
 
         cpu_default = tuple(albumentations.GaussNoise().std_range)
-        # Kornia takes one std (the range's upper bound), so the default must land on the albumentations upper bound.
         transform = kornia_transforms._make_gauss_noise({"p": 1.0})
-        image = torch.ones(1, 3, 16, 16)
-        torch.manual_seed(0)
-        expected = image + torch.randn_like(image) * cpu_default[1]
-        torch.manual_seed(0)
 
-        torch.testing.assert_close(transform(image), expected, rtol=1e-4, atol=1e-6)
+        assert transform.std_range == pytest.approx(cpu_default)
 
 
 @_requires_kornia
