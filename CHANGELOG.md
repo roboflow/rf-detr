@@ -4,6 +4,12 @@ All notable changes to RF-DETR are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- WebDataset packing (`python -m rfdetr.cli.webdataset`, `pack_coco_to_shards`) now rejects negative category IDs in COCO annotations and category records with `category_ids="raw"`. Use nonnegative IDs or choose `category_ids="remap"` to assign labels starting at zero.
+
 ## [1.14.2] — 2026-12-28
 
 ### Changed
