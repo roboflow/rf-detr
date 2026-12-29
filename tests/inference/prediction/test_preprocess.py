@@ -25,12 +25,12 @@ import torch
 import torchvision.transforms.functional as F  # noqa: N812
 from pytest_mock import MockerFixture
 
-from rfdetr import RFDETRInference
+from rfdetr import RFDETRInference, RFDETRNano
 from rfdetr._prediction import core, pipelines
 from rfdetr._prediction import decode as decode_module
 from rfdetr.detr import RFDETR
 from tests._exif import move_exif_after_pixels
-from tests._markers import _requires_cuda
+from tests._markers import _requires_cuda, _requires_mps
 from tests.inference.helpers import _DummyRFDETR, _FakeResponse, _png_bytes, _record_model_inputs
 
 #: Zero mean and unit std for three channels, what a patched ``_normalization_tensors`` returns.
@@ -1679,6 +1679,67 @@ class TestPredictResizeMatchesTrainingInterpolation:
         reference = F.normalize(reference, model.means, model.stds)
         assert not torch.allclose(default_batch, antialiased_batch, atol=1e-3)
         torch.testing.assert_close(antialiased_batch, reference)
+
+
+class TestPredictDoubleInputs:
+    """Normalized double images preserve their pixels and follow the model device's dtype support."""
+
+    @_requires_mps
+    @pytest.mark.parametrize("input_kind", ["numpy", "tensor", "mixed"])
+    def test_normalized_double_inputs_match_mps_float32_predictions(self, input_kind: str) -> None:
+        """HWC arrays, CHW tensors and mixed batches match the float32 detections and retain their source pixels."""
+        model = RFDETRNano(pretrain_weights=None, device="mps")
+        rgb = np.random.default_rng(42).integers(0, 256, size=(240, 320, 3), dtype=np.uint8)
+        normalized = rgb / 255.0
+        control = normalized.astype(np.float32)
+        if input_kind == "mixed":
+            other_rgb = 255 - rgb
+            source_pixels = [other_rgb.copy(), rgb]
+            actual = model.predict([other_rgb, normalized], threshold=0, include_source_image=True)
+            expected = model.predict([other_rgb.astype(np.float32) / 255, control], threshold=0)
+            np.testing.assert_array_equal(other_rgb, source_pixels[0])
+        elif input_kind == "tensor":
+            tensor = torch.from_numpy(normalized).permute(2, 0, 1).contiguous()
+            source_pixels = [rgb]
+            actual = [model.predict(tensor, threshold=0, include_source_image=True)]
+            expected = [model.predict(tensor.float(), threshold=0)]
+            torch.testing.assert_close(tensor, torch.from_numpy(rgb / 255.0).permute(2, 0, 1), rtol=0, atol=0)
+        else:
+            source_pixels = [rgb]
+            actual = [model.predict(normalized, threshold=0, include_source_image=True)]
+            expected = [model.predict(control, threshold=0)]
+
+        for detection, reference, pixels in zip(actual, expected, source_pixels, strict=True):
+            assert len(reference) > 0
+            np.testing.assert_allclose(detection.xyxy, reference.xyxy, rtol=1e-5, atol=1e-5)
+            np.testing.assert_allclose(detection.confidence, reference.confidence, rtol=1e-5, atol=1e-6)
+            np.testing.assert_array_equal(detection.class_id, reference.class_id)
+            metadata_pixels = detection.metadata["source_image"]
+            assert metadata_pixels.dtype == np.uint8
+            assert metadata_pixels.flags.writeable and metadata_pixels.flags.owndata
+            np.testing.assert_array_equal(metadata_pixels, pixels)
+        assert normalized.dtype == np.float64
+        np.testing.assert_array_equal(normalized, rgb / 255.0)
+
+    def test_cpu_double_input_stays_double_through_preprocessing(self) -> None:
+        """A valid double tensor reaches the CPU model with its dtype and the same normalized pixels."""
+        image = torch.full((3, 28, 28), 0.25, dtype=torch.double)
+        model_input = _predict_model_inputs(image)
+
+        model = _DummyRFDETR()
+        mean = torch.tensor(model.means, dtype=torch.double).view(3, 1, 1)
+        std = torch.tensor(model.stds, dtype=torch.double).view(3, 1, 1)
+        torch.testing.assert_close(model_input, ((image - mean) / std).unsqueeze(0))
+
+    @_requires_mps
+    def test_mps_range_check_uses_original_double_pixels(self) -> None:
+        """A float64 pixel above one still raises when it would round to one in float32."""
+        model = _DummyRFDETR()
+        model.model.device = torch.device("mps")
+        image = np.full((8, 8, 3), np.nextafter(1.0, 2.0))
+
+        with pytest.raises(ValueError, match="pixel values above 1"):
+            model.predict(image)
 
 
 class TestPredictMpsAntialiasFallback:

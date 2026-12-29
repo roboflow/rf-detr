@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - WebDataset packing (`python -m rfdetr.cli.webdataset`, `pack_coco_to_shards`) now rejects negative category IDs in COCO annotations and category records with `category_ids="raw"`. Use nonnegative IDs or choose `category_ids="remap"` to assign labels starting at zero.
 
+### Fixed
+
+- Apple MPS prediction accepts normalized NumPy `float64` images and CPU `torch.double` tensors. Pixels are checked in their original precision before conversion to `float32`.
+
 ## [1.14.2] — 2026-12-28
 
 ### Changed

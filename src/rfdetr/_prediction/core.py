@@ -1285,26 +1285,19 @@ def _prepare_batch(
         # `ValueError: not enough values to unpack` (or, for a 0-d/1-d tensor, an IndexError out of
         # `img.shape[0]` itself) the moment a malformed tensor reached this point.
         invalid_shape = img.dim() != 3 or img.shape[0] != context.config.num_channels
-        pending_checks.append(
-            (
-                False if range_known_valid else (img > 1).any(),
-                # A NaN fails the lower-bound comparison, so the same reduction catches it.
-                True if range_known_valid else (img >= 0).all(),
-                invalid_shape,
-                tuple(img.shape),
-            )
-        )
-        img_tensor = img
+        invalid_high = False if range_known_valid else (img > 1).any()
+        # A NaN fails the lower-bound comparison, so the same reduction catches it.
+        valid_low = True if range_known_valid else (img >= 0).all()
+        pending_checks.append((invalid_high, valid_low, invalid_shape, tuple(img.shape)))
 
-        if invalid_shape:
-            # Already known to be un-usable -- record a placeholder so `processed_images`/
-            # `orig_sizes` don't silently go missing an entry (kept parallel with `pending_checks`
-            # for clarity, even though the loop below is guaranteed to raise on this image's
-            # `invalid_shape` before either list is ever read), and skip the size unpacking and
-            # transfer that assume a valid (C, H, W) tensor.
+        # MPS cannot hold doubles. Check the original CPU pixels before narrowing, even when the resize runs on CPU.
+        narrow_for_mps = context.device.type == "mps" and img.device.type == "cpu" and img.dtype == torch.float64
+        if invalid_shape or (narrow_for_mps and (invalid_high or not valid_low)):
+            # Preserve batch and error order. The deferred checks raise before these placeholders are read.
             orig_sizes.append(None)
             processed_images.append(None)
             continue
+        img_tensor = img.float() if narrow_for_mps else img
 
         h, w = img_tensor.shape[1:]
         orig_sizes.append((h, w))
@@ -1326,7 +1319,7 @@ def _prepare_batch(
             img_tensor = _uint8_chw_to_float(img_tensor, _uint8_scale(img_tensor.device, torch.get_default_dtype()))
         processed_images.append(img_tensor)
 
-    # Force the range-check results to Python bools only now, after every image's conversion,
+    # Force the remaining range-check results to Python bools after every image's conversion,
     # range-check kernels, and transfer have all been queued (see the comment where
     # pending_checks is built). Within each image, check the upper bound first, then the lower
     # bound and NaN, then the shape, before considering the next image.
