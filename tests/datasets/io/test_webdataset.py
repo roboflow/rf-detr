@@ -695,6 +695,46 @@ class TestPackCocoToShardsFailures:
         assert str(annotations) in str(error.value)
         assert {path.name: path.read_bytes() for path in shard_dir.iterdir()} == before
 
+    @pytest.mark.parametrize(
+        ("split", "section", "field", "value"),
+        [
+            pytest.param("val", "annotations", "category_id", -1, id="negative-annotation"),
+            pytest.param("train", "categories", "id", -1, id="negative-unused-category"),
+            pytest.param("val", "categories", "id", "-1", id="negative-string-category"),
+            pytest.param("val", "categories", "id", -1.0, id="negative-float-category"),
+        ],
+    )
+    def test_negative_raw_category_id_preserves_existing_pack(
+        self, tmp_path: Path, split: str, section: str, field: str, value: int | float | str
+    ) -> None:
+        """A negative raw ID in an annotation or unused category leaves the published split unchanged."""
+        image_dir, annotations = _build_coco_split(tmp_path, count=1)
+        shard_dir = tmp_path / "shards"
+        pack_coco_to_shards(image_dir, annotations, shard_dir, split=split, category_ids="raw")
+        before = {path.name: path.read_bytes() for path in shard_dir.iterdir()}
+        payload = json.loads(annotations.read_text(encoding="utf-8"))
+        payload[section][-1][field] = value
+        annotations.write_text(json.dumps(payload), encoding="utf-8")
+
+        with pytest.raises(ValueError, match="-1.*remap") as error:
+            pack_coco_to_shards(image_dir, annotations, shard_dir, split=split, category_ids="raw")
+
+        assert str(annotations) in str(error.value)
+        assert {path.name: path.read_bytes() for path in shard_dir.iterdir()} == before
+
+    def test_remap_accepts_negative_category_id(self, tmp_path: Path) -> None:
+        """A negative source ID maps to label zero and keeps its class name."""
+        image_dir, annotations = _build_coco_split(tmp_path, count=1)
+        payload = json.loads(annotations.read_text(encoding="utf-8"))
+        payload["categories"][0]["id"] = -1
+        payload["annotations"][0]["category_id"] = -1
+        annotations.write_text(json.dumps(payload), encoding="utf-8")
+
+        index = pack_coco_to_shards(image_dir, annotations, tmp_path / "shards", category_ids="remap")
+
+        assert index.cat2label() == {-1: 0, 9: 1}
+        assert index.class_names() == ["cat", "dog"]
+
     @pytest.mark.parametrize("category_id_json", ["3.5", "true", "3.0000000000000001", "3.0"])
     def test_repack_with_lossy_annotation_id_preserves_existing_pack(
         self, tmp_path: Path, category_id_json: str
