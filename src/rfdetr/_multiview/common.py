@@ -275,7 +275,8 @@ def rescale_covariance(
     """
     width, height = image_size
     area = (boxes[:, 2] - boxes[:, 0]) * (boxes[:, 3] - boxes[:, 1]) / (width * height)
-    return np.asarray(covariance, dtype=np.float64) * area[:, None, None, None]
+    pixel_covariance: NDArray[np.float64] = np.asarray(covariance, dtype=np.float64) * area[:, None, None, None]
+    return pixel_covariance
 
 
 def permuted_covariance(

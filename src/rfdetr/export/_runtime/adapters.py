@@ -11,7 +11,7 @@ import platform
 import threading
 from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypeVar, cast
+from typing import TYPE_CHECKING, Any, TypeVar
 
 import numpy as np
 import torch
@@ -363,7 +363,7 @@ def _thread_count_option(format_name: str, settings: Mapping[str, Any]) -> int |
         isinstance(num_threads, bool) or not isinstance(num_threads, int) or num_threads < 1
     ):
         raise ValueError(f"{format_name} runtime_options num_threads must be a positive integer, got {num_threads!r}.")
-    return cast(int | None, num_threads)
+    return num_threads
 
 
 def load_runtime(

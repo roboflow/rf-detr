@@ -1460,7 +1460,8 @@ class TransformerDecoderLayer(nn.Module):
 
             return tgt, keypoint_tgt
 
-        return tgt
+        output: Tensor = tgt
+        return output
 
     def forward(
         self,

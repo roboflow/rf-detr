@@ -244,7 +244,8 @@ def _raised_dynamo_recompile_limit() -> Iterator[None]:
     with _DYNAMO_CONFIG_LOCK:
         setting = "recompile_limit" if hasattr(torch._dynamo.config, "recompile_limit") else "cache_size_limit"
         limit = max(getattr(torch._dynamo.config, setting), _MIN_DYNAMO_RECOMPILE_LIMIT)
-        with torch._dynamo.config.patch(**{setting: limit}):
+        changes: dict[str, Any] = {setting: limit}
+        with torch._dynamo.config.patch(**changes):
             yield
 
 

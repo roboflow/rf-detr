@@ -784,9 +784,9 @@ class Dinov2WithRegistersSelfOutput(nn.Module):
 
     def forward(self, hidden_states: Tensor, input_tensor: Tensor) -> Tensor:
         hidden_states = self.dense(hidden_states)
-        hidden_states = self.dropout(hidden_states)
+        output: Tensor = self.dropout(hidden_states)
 
-        return hidden_states
+        return output
 
 
 class Dinov2WithRegistersAttention(nn.Module):
@@ -879,8 +879,8 @@ class Dinov2WithRegistersMLP(nn.Module):
     def forward(self, hidden_state: Tensor) -> Tensor:
         hidden_state = self.fc1(hidden_state)
         hidden_state = self.activation(hidden_state)
-        hidden_state = self.fc2(hidden_state)
-        return hidden_state
+        output: Tensor = self.fc2(hidden_state)
+        return output
 
 
 class Dinov2WithRegistersSwiGLUFFN(nn.Module):
