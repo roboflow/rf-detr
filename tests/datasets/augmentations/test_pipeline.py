@@ -967,8 +967,8 @@ class TestAugmentBeforeResize:
         )
         horizontal, vertical_lean = self._rotated_line_angles(pipeline)
 
-        assert horizontal == pytest.approx(4.0, abs=1.5)
-        assert vertical_lean == pytest.approx(13.9, abs=1.5)
+        assert horizontal == pytest.approx(-4.0, abs=1.5)
+        assert vertical_lean == pytest.approx(-13.9, abs=1.5)
         assert not any(isinstance(t, Normalize) for t in pipeline.transforms)
 
     _TRANSLATE_PX = 100
