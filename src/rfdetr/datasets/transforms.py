@@ -221,6 +221,26 @@ _ORIGIN_KEYPOINT_TRANSFORMS = frozenset(
     }
 )
 
+#: Transforms that resize masks with ``cv2.resize``. The Albumentations default for masks, ``cv2.INTER_NEAREST``, takes
+#: the top-left corner of each output pixel, which moves a mask up to half an output pixel right and down of the image.
+_MASK_RESIZE_TRANSFORMS = frozenset(
+    {
+        "Resize",
+        "SmallestMaxSize",
+        "LongestMaxSize",
+        "CappedLongestMaxSize",
+        "RandomScale",
+        "RandomSizedCrop",
+        "AspectRandomSizedCrop",
+        "RandomResizedCrop",
+        "RandomSizedBBoxSafeCrop",
+        "CropAndPad",
+    }
+)
+
+#: ``cv2.INTER_NEAREST_EXACT``, which samples the center of each output pixel.
+_INTER_NEAREST_EXACT = 6
+
 #: Serialize temporary target dispatch changes across wrappers that share transform instances.
 _ALBU_KEYPOINT_LOCK = RLock()
 
@@ -486,7 +506,10 @@ def _build_albu_transform(name: str, params: dict[str, Any]) -> alb.BasicTransfo
     aug_cls = factory() if factory is not None else getattr(alb, name, None)
     if aug_cls is None:
         raise ValueError(f"Unknown Albumentations transform: {name!r}")
-    return aug_cls(**_normalize_albu_params(name, params, aug_cls))
+    albu_params = _normalize_albu_params(name, params, aug_cls)
+    if name in _MASK_RESIZE_TRANSFORMS and "mask_interpolation" in inspect.signature(aug_cls).parameters:
+        albu_params.setdefault("mask_interpolation", _INTER_NEAREST_EXACT)
+    return aug_cls(**albu_params)
 
 
 @cache

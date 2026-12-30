@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - WebDataset packing (`python -m rfdetr.cli.webdataset`, `pack_coco_to_shards`) now rejects negative category IDs in COCO annotations and category records with `category_ids="raw"`. Use nonnegative IDs or choose `category_ids="remap"` to assign labels starting at zero.
 
+### Fixed
+
+- Segmentation training masks stay aligned with the image when it is resized. Both CPU augmentation backends resized masks with a nearest-neighbor mode that samples the corner of each output pixel instead of its center, which moved every mask, and every box derived from it, up to half a pixel right and down at the training resolution. A `mask_interpolation` set in `aug_config` is still used as given. ([#1997](https://github.com/roboflow/rf-detr/pull/1997))
+
 ## [1.14.2] — 2026-12-28
 
 ### Changed
