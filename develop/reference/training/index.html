@@ -10557,8 +10557,8 @@ are logged.</p>
 <p>In mAP and the macro-F1 sweep, crowd regions (<code>iscrowd=1</code>) are scored as in pycocotools: a detection on one is
 ignored, not counted as a false positive. The overlap is the share of the detection inside the region, not IoU.
 <code>ConvertCoco</code> drops them from the dataset targets so training never matches them; for validation and test the
-callback reads them back from the split's COCO API (by <code>image_id</code>) and appends them to the metric ground truth as
-<code>iscrowd=1</code> rows. Datasets without a COCO API (webdataset shards) get no crowd rows. Train-split metrics
+callback reads them back from the split's COCO API or WebDataset sidecars (by <code>image_id</code>) and appends them to the
+metric ground truth as <code>iscrowd=1</code> rows. Other datasets get no crowd rows. Train-split metrics
 (<code>compute_train_metrics</code>) are computed on augmented images, where annotation-file geometry no longer applies, and
 get none either.</p>
 

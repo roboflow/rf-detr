@@ -3346,7 +3346,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </ul>
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
-<li><code>GaussNoise</code> on the Kornia augmentation backend samples its strength from <code>std_range</code> for each image, as Albumentations does. It used the upper bound for every image, so training with a range such as the one in <code>AUG_INDUSTRIAL</code> now adds less noise on average. <code>mean_range</code> and <code>per_channel</code> now work too; both were ignored without a warning. (<a href="https://github.com/roboflow/rf-detr/pull/1985">#1985</a>)</li>
+<li>
+<p>Validation and test metrics on WebDataset shards ignore detections on COCO crowd regions (<code>iscrowd=1</code>), like the loose-file loaders. They counted as false positives before, so mAP and F1 can go up on data with crowd labels. Existing packs work without re-packing. Each evaluation rank reads crowd sidecars from its assigned shards. (<a href="https://github.com/roboflow/rf-detr/pull/1986">#1986</a>)</p>
+</li>
+<li>
+<p><code>GaussNoise</code> on the Kornia augmentation backend samples its strength from <code>std_range</code> for each image, as Albumentations does. It used the upper bound for every image, so training with a range such as the one in <code>AUG_INDUSTRIAL</code> now adds less noise on average. <code>mean_range</code> and <code>per_channel</code> now work too; both were ignored without a warning. (<a href="https://github.com/roboflow/rf-detr/pull/1985">#1985</a>)</p>
+</li>
 </ul>
 <h2 id="1142-2026-12-28">[1.14.2] — 2026-12-28<a class="headerlink" href="#1142-2026-12-28" title="Permanent link">&para;</a></h2>
 <h3 id="changed_1">Changed<a class="headerlink" href="#changed_1" title="Permanent link">&para;</a></h3>
