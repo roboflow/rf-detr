@@ -3347,6 +3347,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
+<p>Kornia training augmentations now interpret signed rotation angles in <code>Affine</code> and <code>ShiftScaleRotate</code> in the same direction as Albumentations, including affine transforms with pixel translations. Existing configurations with fixed or asymmetric rotation ranges may rotate in the opposite direction from earlier releases.</p>
+</li>
+<li>
 <p>Detection training with <code>eval_backend="vernier"</code> or <code>"hotcoco"</code> can now start when the installed <code>faster-coco-eval</code> native extension fails to load.</p>
 </li>
 <li>
