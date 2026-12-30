@@ -162,6 +162,45 @@ def _selection_limit(path: str | None, output_shape: Sequence[Any], embedded: st
     return _static_dim(output_shape[1] if len(output_shape) > 1 else None, _DEFAULT_NUM_QUERIES)
 
 
+def _read_companion(path: str) -> ExportMetadata | None:
+    """Read the metadata companion of an engine.
+
+    Args:
+        path: Engine file path.
+
+    Returns:
+        The companion's metadata, or ``None`` when the engine has no companion.
+
+    Raises:
+        ValueError: If the companion is malformed or describes other engine bytes.
+    """
+    return read_metadata(path) if _sidecar_path(Path(path)).exists() else None
+
+
+def _loaded_engine_limit(model: "_TensorRTSession", path: str, companion: ExportMetadata | None) -> int:
+    """Resolve the selection cap of an engine that was just loaded.
+
+    An engine embeds no metadata, so only a companion that reads the same before and after the load is known to
+    describe the engine in memory.
+
+    Args:
+        model: The loaded engine.
+        path: Engine file path.
+        companion: What :func:`_read_companion` returned before the load.
+
+    Returns:
+        The companion's ``num_select``, or the engine's query count when it was loaded without a companion.
+
+    Raises:
+        ValueError: If the companion changed during the load.
+    """
+    if _read_companion(path) != companion:
+        raise ValueError(f"Metadata companion of {path} changed while the engine was loading. Run the benchmark again.")
+    if companion is not None:
+        return companion.num_select
+    return _selection_limit(None, list(model.bindings[model.output_names[0]].shape))
+
+
 def post_process(
     outputs: Mapping[str, Tensor], target_sizes: Tensor, num_queries: int = _DEFAULT_NUM_QUERIES
 ) -> list[dict[str, Tensor]]:
@@ -232,14 +271,29 @@ def infer_engine(
     img_list: Sequence[dict[str, Any]],
     device: str | torch.device,
     repeats: int = 1,
+    *,
+    num_select: int | None = None,
 ) -> None:
+    """Time a TensorRT engine on COCO images and score its boxes when an evaluator is given.
+
+    Args:
+        model: The loaded engine.
+        coco_evaluator: Evaluator that receives the decoded boxes. ``None`` only measures latency.
+        time_profile: Timer around each engine call.
+        prefix: Directory holding the images.
+        img_list: COCO image records to run.
+        device: CUDA device of the engine's inputs.
+        repeats: Engine calls per image.
+        num_select: Selection cap captured when the engine was loaded. ``None`` reads the companion now at the engine's
+            path, which may have been replaced since the load.
+    """
     input_shape = list(model.bindings[model.input_names[0]].shape)
     # fallback for dynamic-axis models
     input_h = _static_dim(input_shape[2] if len(input_shape) > 3 else None, _DEFAULT_INPUT_SIZE[0])
     input_w = _static_dim(input_shape[3] if len(input_shape) > 3 else None, _DEFAULT_INPUT_SIZE[1])
     if coco_evaluator is not None:
         output_shape = list(model.bindings[model.output_names[0]].shape)
-        num_select = _selection_limit(model.engine_path, output_shape)
+        num_queries = num_select if num_select is not None else _selection_limit(model.engine_path, output_shape)
     transforms = infer_transforms((input_h, input_w))
 
     time_list = []
@@ -261,7 +315,7 @@ def infer_engine(
         if coco_evaluator is not None:
             width, height = image.size
             orig_target_sizes = torch.Tensor([[height, width]]).to(device)
-            results = post_process(outputs, orig_target_sizes, num_queries=num_select)
+            results = post_process(outputs, orig_target_sizes, num_queries=num_queries)
             res = {img_dict["id"]: results[0]}
             coco_evaluator.update(res)
 
@@ -343,10 +397,21 @@ def main(
             )
         infer_onnx(sess, coco_evaluator, time_profile, prefix, img_list, device=f"cuda:{device}", repeats=repeats)
     elif path.endswith((".trt", ".engine")):
+        companion = None if disable_eval else _read_companion(path)
         model = _load_tensorrt_session(
             path, sync_mode=True, device=f"cuda:{device}", engine_host_code_allowed=engine_host_code_allowed
         )
-        infer_engine(model, coco_evaluator, time_profile, prefix, img_list, device=f"cuda:{device}", repeats=repeats)
+        num_select = None if disable_eval else _loaded_engine_limit(model, path, companion)
+        infer_engine(
+            model,
+            coco_evaluator,
+            time_profile,
+            prefix,
+            img_list,
+            device=f"cuda:{device}",
+            repeats=repeats,
+            num_select=num_select,
+        )
     else:
         raise NotImplementedError('Only model file names ending with ".onnx", ".trt", or ".engine" are supported.')
 

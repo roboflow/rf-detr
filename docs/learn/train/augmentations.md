@@ -158,7 +158,7 @@ You don't need to handle this distinction — it's automatic based on the transf
     - the deprecated Albumentations 1.x aliases `cval`, `cval_mask` and `mode` (use `fill`, `fill_mask` and `border_mode`).
     - boolean or fractional offsets, reversed ranges and offsets outside `-2**63 <= offset < 2**63 - 1`.
 
-    Use the Albumentations backend for those combinations. Training with `model.train()` runs a `translate_px` entry on the CPU before the resize and also accepts `rotate`, `scale` and `shear` with it; `rotate` in a Kornia `Affine` turns the opposite way to the Albumentations backend.
+    Use the Albumentations backend for those combinations. Training with `model.train()` runs a `translate_px` entry on the CPU before the resize and also accepts `rotate`, `scale` and `shear` with it; `rotate` in a Kornia `Affine` turns the same way as on the Albumentations backend, and a single number is a fixed angle, not a range.
 
 - **Padded batches on Kornia:** Either `square_resize_div_64=False` or `multi_scale="per-sample"` collates images of different sizes into a padded canvas. The GPU path normalizes targets by that canvas, which is wrong for smaller images, so setup raises `ValueError`. Use `square_resize_div_64=True` with `multi_scale="per-batch"` or `"off"`, or `augmentation_backend="torchvision"` or `"albumentations"`.
 

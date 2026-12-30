@@ -56,6 +56,7 @@ class RandomGaussianNoiseByRange(RandomGaussianNoise):  # type: ignore[misc]
             # Keep the draw, so that replaying the parameters gives the same images.
             self._params["unit_noise"] = noise
         else:
-            noise = noise.to(input, non_blocking=True)
+            # A non-blocking copy to the CPU returns before the values arrive, and the sum below would read them.
+            noise = noise.to(input)
         std, mean = (params[name].to(input).reshape(-1, 1, 1, 1) for name in ("std", "mean"))
         return input + noise * std + mean

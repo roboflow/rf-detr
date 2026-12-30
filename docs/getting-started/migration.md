@@ -130,6 +130,17 @@ Check these when you upgrade from 1.14.1.
 - With `dataset_file="coco"` or `"o365"`, `RFDETRDataModule.class_names` omits raw category IDs above `num_classes`.
 - A segmentation `.pte` exported with `format="executorch", backend="coreml"` by 1.14.1 or earlier, at the default `mask_downsample_ratio`, places masks off their objects on the Apple Neural Engine. Export it again with 1.14.2.
 
+### Patch changes in 1.14.3
+
+Check these when you upgrade from 1.14.2.
+
+- With `category_ids="raw"`, the WebDataset packer raises `ValueError` for a negative category ID in an annotation or a category record. 1.14.2 packed them. Use nonnegative IDs, or the default `category_ids="remap"`, which still accepts them.
+- On the Kornia augmentation backend:
+    - `Affine` and `ShiftScaleRotate` rotate in the same direction as Albumentations; 1.14.2 turned the opposite way. A fixed angle such as `(30, 30)` or an asymmetric range such as `(10, 30)` now turns images the other way. Write `(-30, -30)` or `(-30, -10)` to keep the previous direction. `Rotate` is unchanged.
+    - A single number for `rotate` in `Affine` is a fixed angle, as in Albumentations. 1.14.2 read `30` as a random angle between -30 and 30. Write `(-30, 30)` to keep that range.
+    - `GaussNoise` samples its strength from `std_range` for each image; 1.14.2 used the upper bound for every image. Set `std_range` to that upper bound as a single number to keep the previous strength. `mean_range` and `per_channel` now take effect.
+- Validation and test metrics on WebDataset shards ignore detections on COCO crowd regions, which counted as false positives before, so mAP and F1 can go up. Existing packs work without re-packing.
+
 ---
 
 ## Upgrade 1.12 → 1.13

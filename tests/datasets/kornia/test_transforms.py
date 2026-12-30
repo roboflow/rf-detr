@@ -664,6 +664,18 @@ class TestGaussNoiseParams:
 
         torch.testing.assert_close(replayed, captured.to(device=device, dtype=torch.float32))
 
+    def test_replay_waits_for_noise_copied_to_cpu(self) -> None:
+        """Noise held on another device reaches a CPU input through a blocking copy, so it is complete when read."""
+        noise = kornia_transforms._make_gauss_noise({"std_range": 0.1, "p": 1.0})
+        unit_noise = MagicMock(spec=torch.Tensor)
+        unit_noise.to.return_value = torch.ones(1, 3, 4, 4)
+        params = {"unit_noise": unit_noise, "std": torch.tensor([0.1]), "mean": torch.tensor([0.2])}
+
+        output = noise.apply_transform(torch.zeros(1, 3, 4, 4), params, flags={})
+
+        assert not unit_noise.to.call_args.kwargs.get("non_blocking", False)
+        torch.testing.assert_close(output, torch.full((1, 3, 4, 4), 0.3))
+
     @pytest.mark.parametrize(
         ("config", "expected_calls"),
         [
