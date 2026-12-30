@@ -1731,14 +1731,20 @@ class TestPredictDoubleInputs:
         std = torch.tensor(model.stds, dtype=torch.double).view(3, 1, 1)
         torch.testing.assert_close(model_input, ((image - mean) / std).unsqueeze(0))
 
-    @_requires_mps
-    def test_mps_range_check_uses_original_double_pixels(self) -> None:
-        """A float64 pixel above one still raises when it would round to one in float32."""
+    @pytest.mark.parametrize(
+        ("pixel", "error"),
+        [
+            pytest.param(np.nextafter(1.0, 2.0), "pixel values above 1", id="above-one-rounds-to-one"),
+            pytest.param(np.nextafter(0.0, -1.0), "pixel values below 0", id="below-zero-rounds-to-zero"),
+        ],
+    )
+    def test_mps_range_check_uses_original_double_pixels(self, pixel: float, error: str) -> None:
+        """Invalid double pixels raise before narrowing could round them into range."""
         model = _DummyRFDETR()
         model.model.device = torch.device("mps")
-        image = np.full((8, 8, 3), np.nextafter(1.0, 2.0))
+        image = np.full((8, 8, 3), pixel, dtype=np.float64)
 
-        with pytest.raises(ValueError, match="pixel values above 1"):
+        with pytest.raises(ValueError, match=error):
             model.predict(image)
 
 
@@ -1750,27 +1756,27 @@ class TestPredictMpsAntialiasFallback:
     """
 
     @pytest.mark.parametrize(
-        ("antialias", "mps_lacks_kernel", "expected_events", "expected_transfer_shapes"),
+        ("antialias", "mps_lacks_kernel", "expected_events", "expected_transfers"),
         [
             pytest.param(
                 True,
                 True,
                 ["resize", "resize", "mps-transfer", "mps-tensor"],
-                [(2, 3, 28, 28)],
+                [((2, 3, 28, 28), torch.float32)],
                 id="antialias-old-torch-resizes-on-cpu",
             ),
             pytest.param(
                 True,
                 False,
                 ["mps-transfer", "mps-transfer", "resize", "resize", "mps-tensor"],
-                [(3, 80, 100), (3, 48, 64)],
+                [((3, 80, 100), torch.uint8), ((3, 48, 64), torch.float32)],
                 id="antialias-new-torch-resizes-on-mps",
             ),
             pytest.param(
                 False,
                 True,
                 ["mps-transfer", "mps-transfer", "resize", "resize", "mps-tensor"],
-                [(3, 80, 100), (3, 48, 64)],
+                [((3, 80, 100), torch.uint8), ((3, 48, 64), torch.float32)],
                 id="no-antialias-resizes-on-mps",
             ),
         ],
@@ -1780,22 +1786,20 @@ class TestPredictMpsAntialiasFallback:
         antialias: bool,
         mps_lacks_kernel: bool,
         expected_events: list[str],
-        expected_transfer_shapes: list[tuple[int, ...]],
+        expected_transfers: list[tuple[tuple[int, ...], torch.dtype]],
         mocker: MockerFixture,
     ) -> None:
-        """Only antialiasing on an MPS-kernel-less torch resizes on CPU, then moves one batch to MPS."""
+        """A mixed batch resizes on CPU and transfers once as float32 when the antialias kernel is missing."""
         model = _DummyRFDETR()
         model.model.device = torch.device("mps")
         # Two sizes so a per-image transfer cannot pass for a single batch transfer.
-        images = [
-            PIL.Image.new("RGB", (100, 80), color=(64, 64, 64)),
-            PIL.Image.new("RGB", (64, 48), color=(32, 32, 32)),
-        ]
+        byte_image = PIL.Image.new("RGB", (100, 80), color=(64, 64, 64))
+        double_image = np.linspace(0.0, 1.0, num=48 * 64 * 3, dtype=np.float64).reshape(48, 64, 3)
         real_to = torch.Tensor.to
         real_tensor = torch.tensor
         real_resize = F.resize
         resize_antialias: list[object] = []
-        transfer_shapes: list[tuple[int, ...]] = []
+        transfers: list[tuple[tuple[int, ...], torch.dtype]] = []
         events: list[str] = []
 
         def to_spy(self: torch.Tensor, *args: object, **kwargs: object) -> torch.Tensor:
@@ -1807,7 +1811,7 @@ class TestPredictMpsAntialiasFallback:
             """
             target = args[0] if args else kwargs.get("device")
             if isinstance(target, torch.device) and target.type == "mps":
-                transfer_shapes.append(tuple(self.shape))
+                transfers.append((tuple(self.shape), self.dtype))
                 events.append("mps-transfer")
                 return self
             return real_to(self, *args, **kwargs)
@@ -1843,11 +1847,20 @@ class TestPredictMpsAntialiasFallback:
         mocker.patch.object(torch, "tensor", tensor_spy)
         mocker.patch("rfdetr._prediction.core.F.resize", side_effect=resize_spy)
 
-        model.predict(images, antialias=antialias)
+        model_module = model.model.model
+        assert model_module is not None
+        model_inputs: list[torch.Tensor] = []
+        with model_module.register_forward_pre_hook(_record_model_inputs(model_inputs)):
+            model.predict([byte_image, double_image], antialias=antialias)
 
-        assert resize_antialias == [antialias, antialias]
-        assert events == expected_events
-        assert transfer_shapes == expected_transfer_shapes
+            assert resize_antialias == [antialias, antialias]
+            assert events == expected_events
+            assert transfers == expected_transfers
+
+            model.predict([byte_image, double_image.astype(np.float32)], antialias=antialias)
+
+        mixed_batch, control_batch = model_inputs
+        torch.testing.assert_close(mixed_batch, control_batch)
 
 
 class TestPredictPatchSize:
