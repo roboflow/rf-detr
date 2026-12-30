@@ -36,7 +36,7 @@ from PIL import Image
 from pytest_mock import MockerFixture
 
 from rfdetr.datasets import build_dataset
-from rfdetr.datasets.coco import CocoDetection, make_coco_transforms
+from rfdetr.datasets.coco import CocoDetection, CrowdRegion, make_coco_transforms
 from rfdetr.datasets.webdataset import load, pack
 from rfdetr.datasets.webdataset.index import (
     DEFAULT_MAX_SHARD_BYTES,
@@ -1027,6 +1027,133 @@ def _pack(tmp_path: Path, **kwargs: Any) -> Path:
     shard_dir = tmp_path / "shards"
     pack_coco_to_shards(image_dir, annotations, shard_dir, split="train", max_shard_bytes=4096)
     return shard_dir
+
+
+def _pack_crowd_split(tmp_path: Path, category_ids: CategoryIdPolicy, segmentation: Any) -> Path:
+    """Pack four single-image shards with a crowd on the first and last image.
+
+    Examples:
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as tmp, patch("rfdetr.datasets.webdataset.pack.logger.info"):
+        ...     shards = _pack_crowd_split(Path(tmp), "raw", None)
+        ...     dataset = WebDatasetDetection(shards, "val", transforms=None)
+        ...     sorted(dataset.crowd_regions())
+        [1000, 1003]
+    """
+    image_dir, annotations = _build_coco_split(tmp_path, count=4)
+    payload = json.loads(annotations.read_text(encoding="utf-8"))
+    crowd = {
+        "category_id": 9,
+        "bbox": [32.0, 0.0, 32.0, 48.0],
+        "area": 1536.0,
+        "iscrowd": 1,
+        "segmentation": segmentation,
+    }
+    payload["annotations"] += [{**crowd, "id": 10 + image_id, "image_id": image_id} for image_id in (1000, 1003)]
+    annotations.write_text(json.dumps(payload), encoding="utf-8")
+    shard_dir = tmp_path / "shards"
+    pack_coco_to_shards(image_dir, annotations, shard_dir, split="val", max_shard_bytes=1, category_ids=category_ids)
+    return shard_dir
+
+
+def _rewrite_shard(path: Path, archive_form: str) -> None:
+    """Add an archive variation accepted by the evaluation iterator.
+
+    Examples:
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     path = Path(tmp) / "sample.tar"
+        ...     with tarfile.open(path, "w") as archive:
+        ...         archive.addfile(tarfile.TarInfo("sample.json"))
+        ...     _rewrite_shard(path, "uppercase")
+        ...     with tarfile.open(path) as archive:
+        ...         archive.getnames()
+        ['sample.JSON']
+    """
+    with tarfile.open(path) as source:
+        members = [(member, source.extractfile(member).read()) for member in source if member.isfile()]
+    mode = "w:gz" if archive_form == "gzip" else "w"
+    with tarfile.open(path, mode) as archive:
+        for member, content in members:
+            if archive_form == "uppercase" and member.name.endswith(".json"):
+                member.name = member.name.removesuffix(".json") + ".JSON"
+            if archive_form == "nested":
+                member.name = "nested/." + member.name.rsplit(".", 1)[-1]
+            archive.addfile(member, BytesIO(content))
+        if archive_form == "metadata":
+            content = b'{"version": 1}'
+            member = tarfile.TarInfo("__meta__/dataset.json")
+            member.size = len(content)
+            archive.addfile(member, BytesIO(content))
+
+
+class TestCrowdRegions:
+    """The annotation sidecars of a packed split give back its crowd regions."""
+
+    @pytest.mark.parametrize(
+        ("category_ids", "cat2label", "expected_label"),
+        [
+            pytest.param("remap", None, 1, id="automatic-remap"),
+            pytest.param("raw", None, 9, id="raw"),
+            pytest.param("raw", {9: 0, 3: 0}, 0, id="many-to-one"),
+        ],
+    )
+    def test_match_annotation_file(
+        self, tmp_path: Path, category_ids: CategoryIdPolicy, cat2label: dict[int, int] | None, expected_label: int
+    ) -> None:
+        """Regions in different shards keep their image, label, box and mask; ordinary annotations are left out."""
+        rle = {"size": [48, 64], "counts": [48 * 32, 48 * 32]}
+        shards = _pack_crowd_split(tmp_path, category_ids, rle)
+        dataset = WebDatasetDetection(shards, "val", transforms=None, cat2label=cat2label)
+
+        regions = dataset.crowd_regions()
+
+        expected = CrowdRegion(expected_label, (32.0, 0.0, 64.0, 48.0), rle)
+        assert regions == {1000: [expected], 1003: [expected]}
+
+    def test_scalar_segmentation_preserves_crowd_box(self, tmp_path: Path) -> None:
+        """A usable crowd box survives scalar segmentation metadata in a box-only pack."""
+        shards = _pack_crowd_split(tmp_path, "raw", 0)
+
+        regions = WebDatasetDetection(shards, "val", transforms=None).crowd_regions()
+
+        assert regions[1000] == [CrowdRegion(9, (32.0, 0.0, 64.0, 48.0), None)]
+
+    @_requires_webdataset
+    @pytest.mark.parametrize("archive_form", ["gzip", "metadata", "uppercase", "nested"])
+    def test_readable_shards_keep_crowds(self, tmp_path: Path, archive_form: str) -> None:
+        """Crowd lookup follows the archive and member conventions accepted by the streaming reader."""
+        shards = _pack_crowd_split(tmp_path, "raw", None)
+        dataset = WebDatasetDetection(shards, "val", transforms=None)
+        _rewrite_shard(shards / dataset.index.shards[0], archive_form)
+
+        _, target = next(iter(dataset))
+
+        assert target["image_id"].item() == 1000
+        assert dataset.crowd_regions()[1000] == [CrowdRegion(9, (32.0, 0.0, 64.0, 48.0), None)]
+
+    @_requires_webdataset
+    @pytest.mark.parametrize(
+        ("rank", "crowd_image"), [pytest.param(0, 1000, id="rank-0"), pytest.param(1, 1003, id="rank-1")]
+    )
+    def test_crowd_scan_follows_evaluation_rank(
+        self, tmp_path: Path, mocker: MockerFixture, rank: int, crowd_image: int
+    ) -> None:
+        """Each rank opens only its assigned evaluation shards to index crowd rows."""
+        shards = _pack_crowd_split(tmp_path, "raw", None)
+        dataset = WebDatasetDetection(shards, "val", transforms=None)
+        loader = build_webdataset_loader(
+            dataset, batch_size=1, collate_fn=_id_collate, num_workers=0, fixed_epoch=False, rank=rank, world_size=2
+        )
+        expected_ids = list(range(1000 + rank, 1004, 2))
+        expected_paths = [shards / name for name in dataset.index.shards[rank::2]]
+        assert [image_id for batch in loader for image_id in batch] == expected_ids
+        open_tar = mocker.spy(tarfile, "open")
+
+        regions = loader.dataset.crowd_regions(rank_local=True)
+
+        assert [call.args[0] for call in open_tar.call_args_list] == expected_paths
+        assert regions == {crowd_image: [CrowdRegion(9, (32.0, 0.0, 64.0, 48.0), None)]}
 
 
 @_requires_webdataset
