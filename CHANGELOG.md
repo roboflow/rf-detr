@@ -31,6 +31,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `GaussNoise` on the Kornia augmentation backend samples its strength from `std_range` for each image, as Albumentations does. It used the upper bound for every image, so training with a range such as the one in `AUG_INDUSTRIAL` now adds less noise on average. `mean_range` and `per_channel` now work too; both were ignored without a warning. ([#1985](https://github.com/roboflow/rf-detr/pull/1985))
 
+- On the Kornia augmentation backend, `Rotate` and `Affine` without `translate_px` now warn when they ignore border, fill, interpolation or rotation-method options, as `ShiftScaleRotate` does.
+
 ## [1.14.2] — 2026-12-28
 
 ### Changed

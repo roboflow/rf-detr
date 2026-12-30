@@ -193,7 +193,8 @@ def _memory_order(tensor: Tensor) -> list[int]:
         >>> _memory_order(torch.zeros(2, 3, 4)), _memory_order(torch.zeros(2, 4, 3).transpose(1, 2))
         ([0, 1, 2], [0, 2, 1])
     """
-    return sorted(range(tensor.dim()), key=lambda dimension: (-tensor.stride(dimension), dimension))
+    strides = tensor.stride()
+    return sorted(range(tensor.dim()), key=lambda dimension: (-strides[dimension], dimension))
 
 
 def _shares_storage(tensor: Tensor) -> bool:
