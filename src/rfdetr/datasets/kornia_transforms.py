@@ -408,6 +408,7 @@ def _make_rotate(params: dict[str, Any]) -> Any:
     """
     from kornia.augmentation import RandomRotation
 
+    _warn_ignored_affine_options("Rotate", params)
     limit = params.get("limit", 15)
     degrees = tuple(limit) if isinstance(limit, (list, tuple)) else (-limit, limit)
     rotation = RandomRotation(degrees=degrees, p=params.get("p", 0.5))
@@ -734,6 +735,7 @@ def _make_affine(params: dict[str, Any]) -> Any:
     if translate_px is not None:
         return _make_pixel_affine(params)
 
+    _warn_ignored_affine_options("Affine", params)
     scale = params.get("scale")
     if isinstance(scale, (int, float)) and not isinstance(scale, bool):
         scale = _as_range(scale)
@@ -815,8 +817,8 @@ def _albumentations_affine_shear(value: Any) -> Any:
     return (*sorted(x_range), *sorted(y_range))
 
 
-#: Albumentations ``ShiftScaleRotate`` options with no ``K.RandomAffine`` equivalent.
-_SHIFT_SCALE_ROTATE_IGNORED_KEYS = (
+#: Albumentations ``Rotate``, ``Affine`` and ``ShiftScaleRotate`` options that this backend does not apply.
+_AFFINE_IGNORED_KEYS = (
     "interpolation",
     "border_mode",
     "mask_interpolation",
@@ -824,6 +826,22 @@ _SHIFT_SCALE_ROTATE_IGNORED_KEYS = (
     "fill_mask",
     "rotate_method",
 )
+
+
+def _warn_ignored_affine_options(name: str, params: dict[str, Any]) -> None:
+    """Warn about configured options in ``_AFFINE_IGNORED_KEYS``.
+
+    Args:
+        name: The aug_config transform name, used in the message.
+        params: The aug_config params of that transform.
+    """
+    ignored = [k for k in _AFFINE_IGNORED_KEYS if k in params]
+    if ignored:
+        logger.warning(
+            "GPU augmentation (Kornia) %s ignores %s. CPU augmentation (albumentations) honors them.",
+            name,
+            ", ".join(repr(k) for k in ignored),
+        )
 
 
 def _as_symmetric_range(value: Any) -> tuple[float, float]:
@@ -861,14 +879,7 @@ def _make_shift_scale_rotate(params: dict[str, Any]) -> Any:
     """
     from kornia.augmentation import RandomAffine
 
-    ignored = [k for k in _SHIFT_SCALE_ROTATE_IGNORED_KEYS if k in params]
-    if ignored:
-        logger.warning(
-            "GPU augmentation (Kornia) ShiftScaleRotate ignores %s "
-            "(Kornia's RandomAffine exposes only the geometric parameters). "
-            "CPU augmentation (albumentations) honors them.",
-            ", ".join(repr(k) for k in ignored),
-        )
+    _warn_ignored_affine_options("ShiftScaleRotate", params)
 
     shift = _as_symmetric_range(params.get("shift_limit", (-0.0625, 0.0625)))
     shift_x_value = params.get("shift_limit_x")

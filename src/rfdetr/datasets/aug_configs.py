@@ -121,7 +121,8 @@ Use the Albumentations backend when that distribution must be preserved. ``inter
 ``mask_interpolation``, ``fill``, ``fill_mask`` and ``rotate_method`` have no equivalent and are ignored with a warning.
 Note that
 Albumentations itself deprecates ``ShiftScaleRotate`` in favour of ``Affine``, which this backend already
-supports; new configs should prefer ``Affine``.
+supports; new configs should prefer ``Affine``. ``Rotate``, and ``Affine`` without ``translate_px``, ignore the
+same options with a warning.
 
 ``Affine(translate_px=...)`` accepts fixed offsets, inclusive ``(min, max)`` pairs, and per-axis ``x``/``y``
 mappings on Kornia; an offset may be any integer or an integral float such as ``4.0``. It applies whole-pixel

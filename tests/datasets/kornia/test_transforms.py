@@ -291,6 +291,8 @@ class TestBuildKorniaPipeline:
             pytest.param({"Sharpen": {"lightness": (0.5, 1.0)}}, "lightness", id="sharpen-ignored-lightness"),
             # mode/by_channels/mask are albumentations-only.
             pytest.param({"Equalize": {"by_channels": False}}, "by_channels", id="equalize-ignored-by_channels"),
+            pytest.param({"Rotate": {"fill": 255}}, "fill", id="rotate-ignored-fill"),
+            pytest.param({"Affine": {"border_mode": 4}}, "border_mode", id="affine-ignored-border"),
         ],
     )
     @patch.object(kornia_transforms.logger, "warning")
