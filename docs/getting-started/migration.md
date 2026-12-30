@@ -138,7 +138,7 @@ Check these when you upgrade from 1.14.2.
 - On the Kornia augmentation backend:
     - `Affine` and `ShiftScaleRotate` rotate in the same direction as Albumentations; 1.14.2 turned the opposite way. A fixed angle such as `(30, 30)` or an asymmetric range such as `(10, 30)` now turns images the other way. Write `(-30, -30)` or `(-30, -10)` to keep the previous direction. `Rotate` is unchanged.
     - A single number for `rotate` in `Affine` is a fixed angle, as in Albumentations. 1.14.2 read `30` as a random angle between -30 and 30. Write `(-30, 30)` to keep that range.
-    - `GaussNoise` samples its strength from `std_range` for each image; 1.14.2 used the upper bound for every image. Set `std_range` to that upper bound as a single number to keep the previous strength. `mean_range` and `per_channel` now take effect.
+    - `GaussNoise` samples its strength from `std_range` for each image; 1.14.2 used the upper bound for every image. Set both ends of `std_range` to that upper bound, such as `(0.05, 0.05)`, to keep the previous strength. `mean_range` and `per_channel` now take effect.
 - Validation and test metrics on WebDataset shards ignore detections on COCO crowd regions, which counted as false positives before, so mAP and F1 can go up. Existing packs work without re-packing.
 
 ---

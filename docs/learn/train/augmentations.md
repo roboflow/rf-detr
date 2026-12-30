@@ -139,6 +139,8 @@ You don't need to handle this distinction — it's automatic based on the transf
 
 - **GPU path:** `augmentation_backend="kornia"` uses Kornia and requires `rfdetr[augment]`.
 
+- **`GaussNoise` on Kornia:** each image samples its noise strength from `std_range`. `noise_scale_factor` has no Kornia equivalent: a value other than `1` is ignored with a warning.
+
 - **Changed Kornia settings in 1.14.1:** These settings follow Albumentations more closely than in 1.14.0, so an unchanged config can train differently.
 
     - `RandomBrightnessContrast`: a `brightness_limit` or `contrast_limit` pair is a pair of deltas around zero. Write `(-0.2, 0.2)`, not `(0.8, 1.2)`. Scalar limits behave as before.
