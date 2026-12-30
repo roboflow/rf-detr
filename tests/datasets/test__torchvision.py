@@ -621,6 +621,18 @@ class TestEdgeCaseCoverage:
 class TestNonUniformMaskParity:
     """Non-uniform masks are correctly resized and flipped."""
 
+    def test_resized_mask_stays_aligned_with_image(self) -> None:
+        """A centered mask stays centered after a downscale instead of moving right and down."""
+        masks = torch.zeros((1, 12, 12), dtype=torch.bool)
+        masks[0, 2:10, 2:10] = True
+        target = {"boxes": torch.tensor([[2.0, 2.0, 10.0, 10.0]]), "labels": torch.tensor([1]), "masks": masks}
+
+        _, out = Resize((4, 4))(Image.new("RGB", (12, 12)), target)
+
+        expected = torch.zeros((1, 4, 4), dtype=torch.bool)
+        expected[0, 1:3, 1:3] = True
+        assert torch.equal(out["masks"], expected)
+
     def test_horizontal_flip_non_uniform_mask(self) -> None:
         """Horizontal flip mirrors a non-uniform mask correctly."""
         image = Image.new("RGB", (100, 50))

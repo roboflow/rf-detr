@@ -78,10 +78,9 @@ def _apply_to_boxes(boxes: torch.Tensor, canvas_hw: tuple[int, int], op: Any) ->
 def _apply_to_masks(masks: torch.Tensor, op: Any) -> torch.Tensor:
     """Apply a torchvision geometric functional op to boolean instance masks.
 
-    Wraps ``masks`` as ``tv_tensors.Mask`` so ``op`` resizes/crops/flips with torchvision's
-    nearest-neighbor mask handling, verified bitwise-equal to the previous manual
-    ``interpolate(..., mode="nearest")`` implementation. Unlike boxes, masks carry their own
-    spatial size, so no separate ``canvas_hw`` is needed.
+    Wraps ``masks`` as a boolean ``tv_tensors.Mask`` so ``op`` resizes/crops/flips them with
+    torchvision's own geometry. Unlike boxes, masks carry their own spatial size, so no separate
+    ``canvas_hw`` is needed.
 
     Args:
         masks: Boolean mask tensor of shape ``(N, H, W)``.
@@ -422,8 +421,12 @@ class Resize:
                 lambda boxes: functional.resize(boxes, [new_height, new_width]),
             )
         if "masks" in target_out:
+            # torchvision's Mask resize samples output pixel corners. Sample the centers to align with the image.
             target_out["masks"] = _apply_to_masks(
-                target_out["masks"], lambda masks: functional.resize(masks, [new_height, new_width])
+                target_out["masks"],
+                lambda masks: functional.resize_image(
+                    masks, [new_height, new_width], interpolation=InterpolationMode.NEAREST_EXACT
+                ),
             )
         if "keypoints" in target_out:
             keypoints = target_out["keypoints"].float().clone()
