@@ -297,7 +297,7 @@ tests = [
 
 typing = [
     # Keep this pin aligned with the local mypy hook in .pre-commit-config.yaml.
-    "mypy==1.19.1",
+    "mypy==2.5.0",
     # Match the Torch annotations checked by the typing pre-commit hook and CI.
     "torch==2.14.0",
     "torchvision==0.29.2",
