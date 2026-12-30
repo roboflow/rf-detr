@@ -13,6 +13,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Apple MPS prediction accepts normalized NumPy `float64` images and CPU `torch.double` tensors. Pixels are checked in their original precision before conversion to `float32`.
+
 - `python -m rfdetr.export.benchmark`, `select_coco_val_ids` and the COCO scorers in `rfdetr.export._benchmark` now accept annotation files saved as UTF-8 with a leading byte order mark, as the dataset loaders do since 1.14.2.
 
 - The ONNX benchmark (`rfdetr.export.benchmark.main`) now raises `RuntimeError` before inference if the requested CUDA execution provider is unavailable or ONNX Runtime fails to activate it. ([#1993](https://github.com/roboflow/rf-detr/pull/1993))
