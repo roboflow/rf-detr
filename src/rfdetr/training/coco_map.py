@@ -272,9 +272,6 @@ class _PackageCocoBackend(_RfdetrCocoBackend):
 
     def __init__(self) -> None:
         super().__init__("faster_coco_eval")
-        # Import eagerly so a missing optional dependency reports itself. The contract check that runs next
-        # resolves `cocoeval` inside an `except ImportError`, which would otherwise swallow the actionable install
-        # hint and report a torchmetrics incompatibility instead.
         self._package()
 
     def _package(self) -> Any:
@@ -1567,10 +1564,7 @@ class OnePassCocoMeanAveragePrecision(MeanAveragePrecision):
                 # `_coco_datasets` calls the `coco` dataset factory directly, so a rename upstream must fail here
                 # rather than at compute() time. A backend that calls no evaluator method reaches neither.
                 evaluator_type, coco_factory = backend.cocoeval, backend.coco
-            except (AttributeError, TypeError, ImportError):
-                # `CocoBackend.cocoeval` lazily imports the backend package (e.g. `faster_coco_eval`) and
-                # raises `ModuleNotFoundError` (an `ImportError`) when it is absent; without catching it
-                # here that exception propagates raw instead of the actionable RuntimeError below.
+            except (AttributeError, TypeError):
                 evaluator_type = coco_factory = None
             if not callable(coco_factory):
                 missing_methods = [*missing_methods, "coco"]

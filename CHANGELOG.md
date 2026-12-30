@@ -8,11 +8,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The `train` extra now accepts `hotcoco` 1.7.x and 1.8.x, with an upper bound of `<1.9`.
 - WebDataset packing (`python -m rfdetr.cli.webdataset`, `pack_coco_to_shards`) now rejects negative category IDs in COCO annotations and category records with `category_ids="raw"`. Use nonnegative IDs or choose `category_ids="remap"` to assign labels starting at zero.
 
 ### Fixed
 
 - Segmentation training masks stay aligned with the image when it is resized. Both CPU augmentation backends resized masks with a nearest-neighbor mode that samples the corner of each output pixel instead of its center, which moved every mask, and every box derived from it, up to half a pixel right and down at the training resolution. A `mask_interpolation` set in `aug_config` is still used as given. ([#1997](https://github.com/roboflow/rf-detr/pull/1997))
+
+- Apple MPS prediction accepts normalized NumPy `float64` images and CPU `torch.double` tensors. Pixels are checked in their original precision before conversion to `float32`.
+
+- `python -m rfdetr.export.benchmark`, `select_coco_val_ids` and the COCO scorers in `rfdetr.export._benchmark` now accept annotation files saved as UTF-8 with a leading byte order mark, as the dataset loaders do since 1.14.2.
+
+- The ONNX benchmark (`rfdetr.export.benchmark.main`) now raises `RuntimeError` before inference if the requested CUDA execution provider is unavailable or ONNX Runtime fails to activate it. ([#1993](https://github.com/roboflow/rf-detr/pull/1993))
+
+- COCO box evaluation in `rfdetr.export.benchmark` now honors `num_select` from embedded ONNX metadata or a TensorRT companion and uses native detection ordering and box clipping. ONNX sessions without embedded metadata and TensorRT engines without a companion use the output-shape fallback. Timing-only runs skip prediction metadata validation.
+
+- Kornia training augmentations now interpret signed rotation angles in `Affine` and `ShiftScaleRotate` in the same direction as Albumentations, including affine transforms with pixel translations. Existing configurations with fixed or asymmetric rotation ranges may rotate in the opposite direction from earlier releases.
+
+- Detection training with `eval_backend="vernier"` or `"hotcoco"` can now start when the installed `faster-coco-eval` native extension fails to load.
+
+- Validation and test metrics on WebDataset shards ignore detections on COCO crowd regions (`iscrowd=1`), like the loose-file loaders. They counted as false positives before, so mAP and F1 can go up on data with crowd labels. Existing packs work without re-packing. Each evaluation rank reads crowd sidecars from its assigned shards. ([#1986](https://github.com/roboflow/rf-detr/pull/1986))
+
+- `GaussNoise` on the Kornia augmentation backend samples its strength from `std_range` for each image, as Albumentations does. It used the upper bound for every image, so training with a range such as the one in `AUG_INDUSTRIAL` now adds less noise on average. `mean_range` and `per_channel` now work too; both were ignored without a warning. ([#1985](https://github.com/roboflow/rf-detr/pull/1985))
 
 ## [1.14.2] — 2026-12-28
 

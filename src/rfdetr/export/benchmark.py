@@ -19,6 +19,7 @@ import json
 import os
 import os.path as osp
 from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
 from typing import Any, Protocol, cast
 
 import torch
@@ -28,8 +29,10 @@ from tqdm.auto import tqdm
 
 from rfdetr.export._benchmark import BenchmarkResult as BenchmarkResult
 from rfdetr.export._benchmark import MemoryResult as MemoryResult
+from rfdetr.export._benchmark import _load_coco_ground_truth
 from rfdetr.export._benchmark import measure_latency as measure_latency
 from rfdetr.export._benchmark import measure_memory as measure_memory
+from rfdetr.export._runtime.metadata import METADATA_KEY, ExportMetadata, _sidecar_path, read_metadata
 from rfdetr.export._runtime.preprocess import load_upright_rgb
 from rfdetr.export._tensorrt.inference import (
     TimeProfiler,
@@ -37,6 +40,8 @@ from rfdetr.export._tensorrt.inference import (
     _run_tensorrt_session,
     _TensorRTSession,
 )
+from rfdetr.models.postprocess import PostProcess
+from rfdetr.utilities.box_ops import box_cxcywh_to_xyxy as box_cxcywh_to_xyxy
 from rfdetr.utilities.logger import get_logger
 
 # The public surface is the timing API only; the LW-DETR CLI helpers below stay importable by name but are not exported.
@@ -54,7 +59,7 @@ class _JsonArgparseCLI(Protocol):
 
 
 def get_image_list(ann_file: str) -> list[dict[str, Any]]:
-    with open(ann_file, encoding="utf-8") as fin:
+    with open(ann_file, encoding="utf-8-sig") as fin:
         data = json.load(fin)
     return list(data["images"])
 
@@ -144,45 +149,27 @@ def infer_transforms(size: tuple[int, int] = _DEFAULT_INPUT_SIZE) -> Any:
     )
 
 
-def box_cxcywh_to_xyxy(x: Tensor) -> Tensor:
-    x_c, y_c, w, h = x.unbind(-1)
-    b = [
-        (x_c - 0.5 * w.clamp(min=0.0)),
-        (y_c - 0.5 * h.clamp(min=0.0)),
-        (x_c + 0.5 * w.clamp(min=0.0)),
-        (y_c + 0.5 * h.clamp(min=0.0)),
-    ]
-    return torch.stack(b, dim=-1)
+def _selection_limit(path: str | None, output_shape: Sequence[Any], embedded: str | None = None) -> int:
+    """Use the artifact's selection cap, falling back to the query axis for legacy exports."""
+    if path is not None and _sidecar_path(Path(path)).exists():
+        artifact_metadata = read_metadata(path)
+        # A session can outlive the file it loaded. The current companion must agree with the session's contract.
+        if embedded is not None and ExportMetadata.model_validate_json(embedded) != artifact_metadata:
+            raise ValueError("Loaded ONNX session metadata conflicts with the artifact metadata")
+        return artifact_metadata.num_select
+    if embedded is not None:
+        return ExportMetadata.model_validate_json(embedded).num_select
+    return _static_dim(output_shape[1] if len(output_shape) > 1 else None, _DEFAULT_NUM_QUERIES)
 
 
 def post_process(
     outputs: Mapping[str, Tensor], target_sizes: Tensor, num_queries: int = _DEFAULT_NUM_QUERIES
 ) -> list[dict[str, Tensor]]:
-    out_logits, out_bbox = outputs["labels"], outputs["dets"]
-
-    assert len(out_logits) == len(target_sizes)
-    assert target_sizes.shape[1] == 2
-
-    prob = out_logits.sigmoid()
-    flat_scores = prob.view(out_logits.shape[0], -1)
-    # Clamp k to the flattened dimension: when num_queries is a fallback for a dynamic-axis model
-    # it may exceed num_queries*num_classes and trigger a topk runtime error.
-    k = min(num_queries, flat_scores.shape[1])
-    topk_values, topk_indexes = torch.topk(flat_scores, k, dim=1)
-    scores = topk_values
-    topk_boxes = topk_indexes // out_logits.shape[2]
-    labels = topk_indexes % out_logits.shape[2]
-    boxes = box_cxcywh_to_xyxy(out_bbox)
-    boxes = torch.gather(boxes, 1, topk_boxes.unsqueeze(-1).expand(-1, -1, 4))
-
-    # and from relative [0, 1] to absolute [0, height] coordinates
-    img_h, img_w = target_sizes.unbind(1)
-    scale_fct = torch.stack([img_w, img_h, img_w, img_h], dim=1)
-    boxes = boxes * scale_fct[:, None, :]
-
-    results = [{"scores": score, "labels": label, "boxes": box} for score, label, box in zip(scores, labels, boxes)]
-
-    return results
+    """Decode the selected query/class pairs using native detection postprocessing."""
+    results = PostProcess(num_select=num_queries)(
+        {"pred_logits": outputs["labels"], "pred_boxes": outputs["dets"]}, target_sizes
+    )
+    return [{key: result[key] for key in ("scores", "labels", "boxes")} for result in results]
 
 
 def infer_onnx(
@@ -198,15 +185,17 @@ def infer_onnx(
     # fallback for dynamic-axis models (dynamic H/W report as strings or None)
     input_h = _static_dim(input_shape[2] if len(input_shape) > 3 else None, _DEFAULT_INPUT_SIZE[0])
     input_w = _static_dim(input_shape[3] if len(input_shape) > 3 else None, _DEFAULT_INPUT_SIZE[1])
-    output_shape = sess.get_outputs()[0].shape
-    num_queries = _static_dim(output_shape[1] if len(output_shape) > 1 else None, _DEFAULT_NUM_QUERIES)
+    if coco_evaluator is not None:
+        output_shape = sess.get_outputs()[0].shape
+        embedded = sess.get_modelmeta().custom_metadata_map.get(METADATA_KEY)
+        # Without embedded metadata, a companion cannot be tied to the graph the session loaded.
+        artifact_path = getattr(sess, "_model_path", None) if embedded is not None else None
+        num_select = _selection_limit(artifact_path, output_shape, embedded)
     transforms = infer_transforms((input_h, input_w))
 
     time_list = []
     for img_dict in tqdm(img_list):
         image = load_image(os.path.join(prefix, img_dict["file_name"]))
-        width, height = image.size
-        orig_target_sizes = torch.Tensor([height, width])
         image_tensor, _ = transforms(image, None)  # target is None
 
         samples = image_tensor[None].numpy()
@@ -216,15 +205,12 @@ def infer_onnx(
             for _ in range(repeats):
                 res = sess.run(None, {"input": samples})
         time_list.append(time_profile.total / repeats)
-        outputs = {}
-        outputs["labels"] = torch.Tensor(res[1]).to(device)
-        outputs["dets"] = torch.Tensor(res[0]).to(device)
-
-        orig_target_sizes = torch.stack([orig_target_sizes], dim=0).to(device)
-        results = post_process(outputs, orig_target_sizes, num_queries=num_queries)
-        res = {img_dict["id"]: results[0]}
         if coco_evaluator is not None:
-            coco_evaluator.update(res)
+            outputs = {"labels": torch.Tensor(res[1]).to(device), "dets": torch.Tensor(res[0]).to(device)}
+            width, height = image.size
+            orig_target_sizes = torch.Tensor([[height, width]]).to(device)
+            results = post_process(outputs, orig_target_sizes, num_queries=num_select)
+            coco_evaluator.update({img_dict["id"]: results[0]})
 
     logger.info(f"Model latency with ONNX Runtime: {1000 * sum(time_list) / len(img_list)}ms")
 
@@ -251,15 +237,14 @@ def infer_engine(
     # fallback for dynamic-axis models
     input_h = _static_dim(input_shape[2] if len(input_shape) > 3 else None, _DEFAULT_INPUT_SIZE[0])
     input_w = _static_dim(input_shape[3] if len(input_shape) > 3 else None, _DEFAULT_INPUT_SIZE[1])
-    output_shape = list(model.bindings[model.output_names[0]].shape)
-    num_queries = _static_dim(output_shape[1] if len(output_shape) > 1 else None, _DEFAULT_NUM_QUERIES)
+    if coco_evaluator is not None:
+        output_shape = list(model.bindings[model.output_names[0]].shape)
+        num_select = _selection_limit(model.engine_path, output_shape)
     transforms = infer_transforms((input_h, input_w))
 
     time_list = []
     for img_dict in tqdm(img_list):
         image = load_image(os.path.join(prefix, img_dict["file_name"]))
-        width, height = image.size
-        orig_target_sizes = torch.Tensor([height, width])
         image_tensor, _ = transforms(image, None)  # target is None
 
         samples = image_tensor[None].to(device)
@@ -273,9 +258,10 @@ def infer_engine(
                 outputs = _run_tensorrt_session(model, {"input": samples})
 
         time_list.append(time_profile.total / repeats)
-        orig_target_sizes = torch.stack([orig_target_sizes], dim=0).to(device)
         if coco_evaluator is not None:
-            results = post_process(outputs, orig_target_sizes, num_queries=num_queries)
+            width, height = image.size
+            orig_target_sizes = torch.Tensor([[height, width]]).to(device)
+            results = post_process(outputs, orig_target_sizes, num_queries=num_select)
             res = {img_dict["id"]: results[0]}
             coco_evaluator.update(res)
 
@@ -305,7 +291,7 @@ def main(
     Args:
         path: Engine file path (.onnx or .trt/.engine).
         coco_path: COCO dataset path.
-        device: CUDA device index.
+        device: CUDA device index. ONNX Runtime must activate the CUDA execution provider.
         run_benchmark: Repeat inference 10x to measure latency.
         disable_eval: Skip COCO evaluation.
         engine_host_code_allowed: Let TensorRT load a ``.trt`` engine that carries host code, which an engine built
@@ -332,11 +318,9 @@ def main(
         repeats = 1
 
     if not disable_eval:
-        from faster_coco_eval import COCO
-
         from rfdetr.evaluation.coco_eval import CocoEvaluator
 
-        coco_evaluator = CocoEvaluator(COCO(coco_gt), ["bbox"])
+        coco_evaluator = CocoEvaluator(_load_coco_ground_truth(Path(coco_gt)), ["bbox"])
     else:
         coco_evaluator = None
     time_profile = TimeProfiler(device=f"cuda:{device}")
@@ -344,10 +328,19 @@ def main(
     if path.endswith(".onnx"):
         import onnxruntime as nxrun
 
+        provider = "CUDAExecutionProvider"
+        available_providers = nxrun.get_available_providers()
+        if provider not in available_providers:
+            raise RuntimeError(f"ONNX provider {provider} is unavailable. Available providers: {available_providers}.")
         sess = nxrun.InferenceSession(
             path,
-            providers=[("CUDAExecutionProvider", {"device_id": device})],
+            providers=[(provider, {"device_id": device})],
         )
+        active_providers = sess.get_providers()
+        if provider not in active_providers:
+            raise RuntimeError(
+                f"ONNX session did not activate requested provider {provider}. Active providers: {active_providers}."
+            )
         infer_onnx(sess, coco_evaluator, time_profile, prefix, img_list, device=f"cuda:{device}", repeats=repeats)
     elif path.endswith((".trt", ".engine")):
         model = _load_tensorrt_session(

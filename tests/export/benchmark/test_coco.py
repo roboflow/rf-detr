@@ -869,13 +869,14 @@ class TestAnnotationsAreReadAsUtf8:
     category or file names are not ASCII loads on one machine and fails on another.
     """
 
+    @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
     @pytest.mark.parametrize("reader", list(_ANNOTATION_READERS))
-    def test_reads_non_ascii_names_whatever_default_encoding(self, tmp_path: Path, reader: str) -> None:
+    def test_reads_non_ascii_names_whatever_default_encoding(self, tmp_path: Path, reader: str, encoding: str) -> None:
         """Each reader of an annotation file decodes it as UTF-8 rather than as the host's locale encoding."""
         coco, call, expected = _ANNOTATION_READERS[reader]
         annotations = tmp_path / "annotations" / "instances_val2017.json"
         annotations.parent.mkdir()
-        annotations.write_text(json.dumps(coco, ensure_ascii=False), encoding="utf-8")
+        annotations.write_text(json.dumps(coco, ensure_ascii=False), encoding=encoding)
         # Already on disk, so that ``fetch_coco_val2017`` has nothing to download.
         (tmp_path / "val2017").mkdir()
         for image in _NON_ASCII_CATEGORY_COCO["images"]:
@@ -896,14 +897,17 @@ class TestAnnotationsAreReadAsUtf8:
         assert result.returncode == 0, result.stderr
         assert json.loads((tmp_path / "result.json").read_text(encoding="utf-8")) == expected
 
+    @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
     @pytest.mark.parametrize("scorer", list(_ANNOTATION_SCORERS))
-    def test_scores_non_ascii_categories_whatever_default_encoding(self, tmp_path: Path, scorer: str) -> None:
+    def test_scores_non_ascii_categories_whatever_default_encoding(
+        self, tmp_path: Path, scorer: str, encoding: str
+    ) -> None:
         """Each scorer loads ground truth whose category names are not ASCII on a host that is not UTF-8."""
         subset = _write_coco(tmp_path)
         coco = json.loads(subset.annotations_path.read_text(encoding="utf-8"))
         for category, name in zip(coco["categories"], ["fahrzeugtür", "Área", "café"]):
             category["name"] = name
-        subset.annotations_path.write_text(json.dumps(coco, ensure_ascii=False), encoding="utf-8")
+        subset.annotations_path.write_text(json.dumps(coco, ensure_ascii=False), encoding=encoding)
         source = "\n".join(
             [
                 "import json",
@@ -936,3 +940,14 @@ class TestAnnotationsAreReadAsUtf8:
 
         assert result.returncode == 0, result.stderr
         assert json.loads((tmp_path / "result.json").read_text(encoding="utf-8")) == len(subset.image_ids)
+
+    def test_benchmark_cli_reads_annotations_with_byte_order_mark(self, tmp_path: Path) -> None:
+        """``main`` loads marked ground truth, and so gets as far as refusing the model file's suffix."""
+        from rfdetr.export.benchmark import main
+
+        subset = _write_coco(tmp_path)
+        text = subset.annotations_path.read_text(encoding="utf-8")
+        subset.annotations_path.write_text(text, encoding="utf-8-sig")
+
+        with pytest.raises(NotImplementedError, match="Only model file names"):
+            main("model.bin", coco_path=str(tmp_path))

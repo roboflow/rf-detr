@@ -81,7 +81,7 @@ train = [
     # enforced only by this requirement. 1.2.1 rejects a fractional category or image id but accepts a whole-valued
     # float one, so the adapter checks label dtypes itself. Parity tests pass on 1.2.1 and 1.6.2; the ceiling keeps the next minor out until it is verified
     # against the adapter. Installing it also puts a generically-named `coco` console script on PATH.
-    "hotcoco>=1.2.1,<1.7",
+    "hotcoco>=1.2.1,<1.9",
     "faster-coco-eval>=1.7.2",
     # Third COCO evaluation backend, selected with TrainConfig.eval_backend="ufcoco" (BSD-2-Clause, numpy-only runtime
     # dependency, wheels for CPython 3.8+ on manylinux x86_64/aarch64, macOS x86_64/arm64 and win_amd64).
@@ -297,10 +297,10 @@ tests = [
 
 typing = [
     # Keep this pin aligned with the local mypy hook in .pre-commit-config.yaml.
-    "mypy==1.19.1",
+    "mypy==2.5.0",
     # Match the Torch annotations checked by the typing pre-commit hook and CI.
     "torch==2.14.0",
-    "torchvision==0.29.0",
+    "torchvision==0.29.2",
     # mypy 1.19.x can crash while processing NumPy 2.4 symbols in strict mode.
     "numpy<2.5",
     "types-PyYAML",
@@ -318,10 +318,10 @@ litert-pin = [
 
 docs = [
     "mkdocs-material[imaging]>=9.7",
-    "pymdown-extensions<12.2",  # 12.2 requires md in Highlight.__init__, which mkdocstrings does not pass.
+    "pymdown-extensions<14.1",  # 12.2 requires md in Highlight.__init__, which mkdocstrings does not pass.
     "mkdocs-redirects>=1.2.2,<1.2.4",  # 1.2.3 adds ProperDocs and warns on MkDocs builds.
     "mkdocstrings>=0.25.2,<1.1.0",
-    "pymdown-extensions<12.2",  # 12.2 requires an argument not passed by mkdocstrings below 0.30.
+    "pymdown-extensions<14.1",  # 12.2 requires an argument not passed by mkdocstrings below 0.30.
     "mkdocstrings-python>=1.10.9",
     "mike>=2.0.0",
     "mkdocs-jupyter>=0.24.3",
@@ -495,6 +495,7 @@ doctest_norecursedirs = [
     "_kornia_gaussian_blur.py",  # Kornia is optional; the GaussianBlur factory imports this module lazily
     "_kornia_color_jiggle.py",  # Kornia is optional; wide brightness ranges import this module lazily
     "_kornia_color_jitter.py",  # Kornia is optional; default saturation and hue import this module lazily
+    "_kornia_gauss_noise.py",  # Kornia is optional; the GaussNoise factory imports this module lazily
 ]
 # Doctest collection is intentionally enabled across tests/ (no doctest_norecursedirs exclusion) so
 # helper-function doctests in test modules run. This previously blanket-excluded tests/* because
