@@ -30,6 +30,8 @@ from torch.utils.data import DistributedSampler
 from rfdetr.config import CocoEvalBackend, RFDETRBaseConfig, TrainConfig
 from rfdetr.datasets import get_coco_api_from_dataset
 from rfdetr.datasets.coco import CocoDetection, make_coco_transforms_square_div_64
+from rfdetr.datasets.webdataset.load import WebDatasetDetection, build_webdataset_loader
+from rfdetr.datasets.webdataset.pack import pack_coco_to_shards
 from rfdetr.models.postprocess import PostProcess, _EvalMaskGeometry, _postprocess_eval_batch
 from rfdetr.training.callbacks.coco_eval import COCOEvalCallback
 from rfdetr.training.module_data import RFDETRDataModule
@@ -42,6 +44,7 @@ from tests._markers import (
     _requires_pycocotools,
     _requires_ufcoco,
     _requires_vernier,
+    _requires_webdataset,
 )
 
 # Every eval backend `CocoEvalBackend` names, each carrying the skip mark for the package it needs.
@@ -345,6 +348,64 @@ class TestCrowdRegionsReachEvaluation:
         # IoU of that detection with the crowd box is 0.11: the F1 sweep must not use it to decide.
         assert metrics[f"{split}/F1"] == pytest.approx(1.0), "in-crowd detection scored as a false positive in F1"
         assert metrics[f"{split}/precision"] == pytest.approx(1.0)
+
+    @_requires_webdataset
+    @pytest.mark.parametrize(
+        ("crowd_hit", "expected_ap", "expected_f1"),
+        [pytest.param(True, 1.0, 1.0, id="inside"), pytest.param(False, 0.5, 2 / 3, id="outside")],
+    )
+    def test_shards_score_crowd_regions_like_loose_files(
+        self, tmp_path: Path, split: str, crowd_hit: bool, expected_ap: float, expected_f1: float
+    ) -> None:
+        """Real packed and loose targets give the same AP and F1 after resize and label remapping."""
+        transforms = make_coco_transforms_square_div_64("val", 384)
+        loose = _coco_dataset(tmp_path, _PERSON_AND_CROWD, transforms=transforms, remap_category_ids=True)
+        pack_coco_to_shards(
+            tmp_path / "images", tmp_path / "annotations.json", tmp_path / "shards", split=split, category_ids="remap"
+        )
+        shards = WebDatasetDetection(tmp_path / "shards", split, transforms=transforms)
+        loader = build_webdataset_loader(
+            shards, batch_size=1, collate_fn=make_collate_fn(), num_workers=0, fixed_epoch=False, world_size=1
+        )
+        _, packed_targets = next(iter(loader))
+        second_box = [144, 32, 176, 64] if crowd_hit else [224, 32, 256, 64]
+        results = [_prediction([[16, 16, 48, 48], second_box], [0.8, 0.9], [0, 0])]
+        trainer = _trainer(None)
+        setattr(trainer.datamodule, f"_dataset_{split}", shards)
+
+        from_loose = _evaluate(COCOEvalCallback(), _trainer(loose), split, results, [loose[0][1]])
+        from_shards = _evaluate(COCOEvalCallback(), trainer, split, results, packed_targets)
+
+        assert from_shards == from_loose
+        assert from_shards[f"{split}/mAP_50_95"] == pytest.approx(expected_ap)
+        assert from_shards[f"{split}/F1"] == pytest.approx(expected_f1)
+
+    @_requires_webdataset
+    def test_active_loader_keeps_crowds_when_source_rank_changes(self, tmp_path: Path, split: str) -> None:
+        """A second loader cannot change crowd scoring for the first loader's samples."""
+        transforms = make_coco_transforms_square_div_64("val", 384)
+        _coco_dataset(tmp_path, _PERSON_AND_CROWD, images=2)
+        pack_coco_to_shards(
+            tmp_path / "images",
+            tmp_path / "annotations.json",
+            tmp_path / "shards",
+            split=split,
+            max_shard_bytes=1,
+            category_ids="raw",
+        )
+        shards = WebDatasetDetection(tmp_path / "shards", split, transforms=transforms)
+        loader_args = dict(batch_size=1, collate_fn=make_collate_fn(), num_workers=0, fixed_epoch=False, world_size=2)
+        active = build_webdataset_loader(shards, rank=0, **loader_args)
+        build_webdataset_loader(shards, rank=1, **loader_args)
+        _, targets = next(iter(active))
+        trainer = _trainer(None)
+        setattr(trainer.datamodule, f"_dataset_{split}", shards)
+        setattr(trainer, f"{split}_dataloaders", active)
+        results = [_prediction([[16, 16, 48, 48], [144, 32, 176, 64]], [0.8, 0.9], [1, 1])]
+
+        metrics = _evaluate(COCOEvalCallback(), trainer, split, results, targets)
+
+        assert metrics[f"{split}/mAP_50_95"] == pytest.approx(1.0)
 
     def test_crowd_region_is_appended_as_a_crowd_row(self, tmp_path: Path, split: str) -> None:
         """The metric ground truth carries the crowd box from the annotation file, in original pixels, flagged crowd."""
@@ -686,7 +747,7 @@ class TestCrowdLookupIsANoOpWithoutCocoAnnotations:
     def test_targets_keep_only_their_own_rows(
         self, tmp_path: Path, datamodule_dataset: str, keep_image_id: bool
     ) -> None:
-        """No COCO API (custom datasets, webdataset streams) or no ``image_id`` on the target means no crowd rows."""
+        """No COCO API (custom datasets) or no ``image_id`` on the target means no crowd rows."""
         dataset = _coco_dataset(tmp_path, _PERSON_AND_CROWD)
         served = {"none": None, "no-coco-api": [dataset[0]], "coco": dataset}[datamodule_dataset]
         targets = _eval_targets(dataset)
