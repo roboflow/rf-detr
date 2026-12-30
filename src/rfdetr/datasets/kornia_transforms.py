@@ -691,6 +691,12 @@ def _affine_axis_ranges(
     return (x_low, x_high), (y_low, y_high)
 
 
+def _affine_degrees(bounds: tuple[float, float]) -> tuple[float, float]:
+    """Convert Albumentations rotation bounds to Kornia RandomAffine's opposite angle convention."""
+    lower, upper = sorted(bounds)
+    return -upper, -lower
+
+
 def _make_affine(params: dict[str, Any]) -> Any:
     """Build a Kornia affine transform from ``Affine`` aug_config params.
 
@@ -765,7 +771,7 @@ def _make_affine(params: dict[str, Any]) -> Any:
         translate = translate_percent
 
     return RandomAffine(
-        degrees=params.get("rotate", (0.0, 0.0)),
+        degrees=_affine_degrees(_as_range(params.get("rotate", 0.0))),
         translate=translate,
         scale=scale,
         shear=_albumentations_affine_shear(params.get("shear")),
@@ -891,7 +897,7 @@ def _make_shift_scale_rotate(params: dict[str, Any]) -> Any:
     scale_low, scale_high = _as_symmetric_range(params.get("scale_limit", (-0.1, 0.1)))
 
     return RandomAffine(
-        degrees=_as_symmetric_range(params.get("rotate_limit", (-45, 45))),
+        degrees=_affine_degrees(_as_symmetric_range(params.get("rotate_limit", (-45, 45)))),
         translate=translate,
         scale=(1.0 + scale_low, 1.0 + scale_high),
         p=params.get("p", 0.5),
@@ -1040,29 +1046,21 @@ def _make_gaussian_blur(params: dict[str, Any]) -> Any:
 
 
 def _make_gauss_noise(params: dict[str, Any]) -> Any:
-    """Build a ``K.RandomGaussianNoise`` from aug_config params.
+    """Build Gaussian noise from aug_config ``GaussNoise`` params.
 
-    Kornia takes a single ``std`` value, so the upper bound of ``std_range`` is used as a fixed standard deviation. When
-    the configured range is non-degenerate this diverges from the CPU (albumentations) path, which samples a fresh std
-    per call; a warning is emitted at build time so the drift is visible.
+    ``std_range`` and ``mean_range`` are sampled for each image, and ``per_channel=False`` adds the same noise to every
+    channel, as on Albumentations. ``K.RandomGaussianNoise`` takes one ``std`` and ``mean`` for all images, so a
+    subclass does the sampling. ``noise_scale_factor`` has no equivalent and is ignored with a warning.
     """
-    from kornia.augmentation import RandomGaussianNoise
+    from rfdetr.datasets._kornia_gauss_noise import RandomGaussianNoiseByRange
 
-    # Default to the CPU (albumentations) GaussNoise std_range default, (0.2, 0.44), on the 0-1 image
-    # scale both backends use. Kornia still fixes its std at the upper bound, while the CPU path samples
-    # the range; the warning below makes that unavoidable distribution difference visible.
-    std_range = _as_range(params.get("std_range", (0.2, 0.44)))
-    if std_range[0] != std_range[1]:
-        logger.warning(
-            "GPU augmentation (Kornia) uses fixed std=%.3f for GaussianNoise "
-            "(Kornia does not support per-sample std ranges). "
-            "CPU augmentation (albumentations) samples from [%.3f, %.3f].",
-            std_range[1],
-            std_range[0],
-            std_range[1],
-        )
-    return RandomGaussianNoise(
-        std=std_range[1],
+    if params.get("noise_scale_factor", 1) != 1:
+        logger.warning("GPU augmentation (Kornia) ignores noise_scale_factor for GaussNoise.")
+    # The defaults are those of Albumentations, on the 0-1 image scale both backends use.
+    return RandomGaussianNoiseByRange(
+        std_range=_as_range(params.get("std_range", (0.2, 0.44))),
+        mean_range=_as_range(params.get("mean_range", (0.0, 0.0))),
+        per_channel=params.get("per_channel", True),
         p=params.get("p", 0.5),
     )
 
@@ -1547,10 +1545,11 @@ def build_kornia_pipeline(
             scale = params.get("scale")
             if isinstance(scale, (int, float)) and not isinstance(scale, bool):
                 scale = _as_range(scale)
+            rotate = params.get("rotate")
             transforms.append(
                 PixelTranslatedGeneralAffine(
                     _pixel_translation_bounds(params["translate_px"]),
-                    degrees=params.get("rotate") if params.get("rotate") is not None else (0.0, 0.0),
+                    degrees=_affine_degrees(_as_range(rotate if rotate is not None else 0.0)),
                     scale=scale,
                     shear=_albumentations_affine_shear(params.get("shear")),
                     p=params.get("p", 0.5),

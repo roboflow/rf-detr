@@ -500,9 +500,8 @@ class TestKeypointTargetTransport:
     def test_fixed_rotation_moves_keypoint_to_analytic_position(self, config: dict[str, dict[str, Any]]) -> None:
         """A 90-degree Affine or ShiftScaleRotate turns a joint about the image center.
 
-        With rotation pinned to ``(90, 90)`` and no shift or scale, the joint at ``(10, 12)`` on a 32-pixel image sits
-        at ``(-6, -4)`` from the center ``(16, 16)``. Kornia's ``RandomAffine`` maps ``(dx, dy)`` to ``(-dy, dx)``, so
-        the joint must land at ``(20, 10)``; an untransformed joint stays at ``(10, 12)``.
+        The joint at ``(10, 12)`` is ``(-6, -4)`` from the image center ``(16, 16)``. Albumentations' positive 90-degree
+        rotation maps ``(dx, dy)`` to ``(dy, -dx)``, so it lands at ``(12, 22)``.
         """
         pipeline = build_kornia_pipeline(config, 32, with_masks=True, with_keypoints=True)
         boxes = torch.tensor([[[4.0, 4.0, 20.0, 20.0]]]) - 0.5
@@ -510,7 +509,7 @@ class TestKeypointTargetTransport:
 
         _, _, _, point_out = pipeline(torch.zeros(1, 3, 32, 32), boxes, torch.zeros(1, 1, 32, 32), point)
 
-        torch.testing.assert_close(point_out + 0.5, torch.tensor([[[20.0, 10.0]]]))
+        torch.testing.assert_close(point_out + 0.5, torch.tensor([[[12.0, 22.0]]]))
 
     @pytest.mark.parametrize(
         "config",

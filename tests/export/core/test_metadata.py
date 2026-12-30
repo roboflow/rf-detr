@@ -10,6 +10,7 @@ import json
 import logging
 import stat
 from collections.abc import Sequence
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -18,6 +19,7 @@ from unittest.mock import MagicMock
 import numpy as np
 import pytest
 import torch
+from PIL import Image
 from pydantic import ValidationError
 from pytest_mock import MockerFixture
 from torchvision.transforms import functional
@@ -25,6 +27,7 @@ from torchvision.transforms import functional
 from rfdetr.assets.coco_classes import COCO_CLASS_NAMES
 from rfdetr.detr import RFDETR
 from rfdetr.detr import _core as _detr_module
+from rfdetr.export import benchmark
 from rfdetr.export._onnx.exporter import OnnxConfig, OnnxExporter
 from rfdetr.export._runtime.metadata import (
     METADATA_KEY,
@@ -327,6 +330,143 @@ class _TinyDetector(torch.nn.Module):
 
 class TestSidecarMetadata:
     """Verify that sidecars stay bound to their artifacts."""
+
+    @pytest.mark.parametrize("evaluate", [False, True])
+    def test_tensorrt_benchmark_reads_invalid_companion_only_for_evaluation(
+        self, tmp_path: Path, mocker: MockerFixture, evaluate: bool
+    ) -> None:
+        """A malformed TensorRT companion blocks evaluation while timing still runs the engine."""
+        artifact = tmp_path / "model.trt"
+        artifact.write_bytes(b"engine")
+        (tmp_path / "model.trt.rfdetr.json").write_text("invalid JSON", encoding="utf-8")
+        Image.new("RGB", (8, 8)).save(tmp_path / "image.png")
+        session = SimpleNamespace(
+            engine_path=str(artifact),
+            input_names=["input"],
+            output_names=["dets", "labels"],
+            bindings={
+                "input": SimpleNamespace(shape=(1, 3, 8, 8)),
+                "dets": SimpleNamespace(shape=(1, 2, 4)),
+            },
+        )
+        outputs = {"dets": torch.zeros(1, 2, 4), "labels": torch.zeros(1, 2, 2)}
+        run = mocker.patch.object(benchmark, "_run_tensorrt_session", return_value=outputs)
+        evaluator = mocker.Mock() if evaluate else None
+        outcome = pytest.raises(ValueError, match="model.trt.rfdetr.json") if evaluate else nullcontext()
+
+        with outcome:
+            benchmark.infer_engine(
+                session, evaluator, MagicMock(total=0.0), str(tmp_path), [{"id": 1, "file_name": "image.png"}], "cpu"
+            )
+
+        assert run.call_count == int(not evaluate)
+
+    @pytest.mark.parametrize("evaluate", [False, True])
+    def test_onnx_benchmark_reads_invalid_embedded_metadata_only_for_evaluation(
+        self, tmp_path: Path, mocker: MockerFixture, evaluate: bool
+    ) -> None:
+        """Invalid embedded ONNX metadata blocks evaluation while timing still runs the model."""
+        Image.new("RGB", (8, 8)).save(tmp_path / "image.png")
+        session = mocker.Mock(_model_path=None)
+        session.get_modelmeta.return_value = SimpleNamespace(custom_metadata_map={METADATA_KEY: "invalid JSON"})
+        session.get_inputs.return_value = [SimpleNamespace(shape=[1, 3, 8, 8])]
+        session.get_outputs.return_value = [SimpleNamespace(shape=[1, 2, 4])]
+        session.run.return_value = [np.zeros((1, 2, 4), np.float32), np.zeros((1, 2, 2), np.float32)]
+        evaluator = mocker.Mock() if evaluate else None
+        outcome = pytest.raises(ValidationError, match="Invalid JSON") if evaluate else nullcontext()
+
+        with outcome:
+            benchmark.infer_onnx(
+                session, evaluator, MagicMock(total=0.0), str(tmp_path), [{"id": 1, "file_name": "image.png"}], "cpu"
+            )
+
+        assert session.run.call_count == int(not evaluate)
+
+    @pytest.mark.integration
+    @pytest.mark.e2e_onnx
+    @_requires_onnx_and_onnxruntime
+    @pytest.mark.parametrize(
+        ("initial_format", "replacement_cap", "expected_counts"),
+        [
+            pytest.param("onnx", 1, [1], id="matching-cap"),
+            pytest.param("onnx", 2, [], id="conflicting-cap"),
+            pytest.param("tensorrt", 1, [2], id="session-without-embedded-metadata"),
+        ],
+    )
+    def test_onnx_benchmark_checks_replaced_artifact_metadata(
+        self,
+        tmp_path: Path,
+        mocker: MockerFixture,
+        initial_format: str,
+        replacement_cap: int,
+        expected_counts: list[int],
+    ) -> None:
+        """A replacement companion cannot change the cap of an already loaded ONNX session."""
+        import onnxruntime
+
+        metadata = _make_metadata(
+            format=initial_format,
+            input_shape=(1, 3, 32, 32),
+            outputs={"pred_boxes": "dets", "pred_logits": "labels"},
+            num_select=1,
+        )
+        graph = _make_graph(_TinyDetector().eval(), metadata)
+        artifact = OnnxExporter(OnnxConfig(output_dir=tmp_path, variant_name="rfdetr-nano", verbose=False))(graph)
+        session = onnxruntime.InferenceSession(str(artifact), providers=["CPUExecutionProvider"])
+        assert (METADATA_KEY in session.get_modelmeta().custom_metadata_map) == (initial_format == "onnx")
+        replacement = metadata.model_copy(update={"format": "onnx", "num_select": replacement_cap})
+        write_metadata(artifact, replacement)
+        companion = {
+            "artifact_sha256": hashlib.sha256(artifact.read_bytes()).hexdigest(),
+            "metadata": replacement.model_dump(mode="json"),
+        }
+        artifact.with_suffix(".onnx.rfdetr.json").write_text(json.dumps(companion), encoding="utf-8")
+        Image.new("RGB", (32, 32)).save(tmp_path / "image.png")
+        evaluator = mocker.Mock(coco_eval={"bbox": SimpleNamespace(stats=np.zeros(12))})
+
+        outcome = (
+            nullcontext()
+            if expected_counts
+            else pytest.raises(ValueError, match="Loaded ONNX session metadata conflicts")
+        )
+        with outcome:
+            benchmark.infer_onnx(
+                session, evaluator, MagicMock(total=0.0), str(tmp_path), [{"id": 1, "file_name": "image.png"}], "cpu"
+            )
+
+        observed_counts = [len(call.args[0][1]["scores"]) for call in evaluator.update.call_args_list]
+        assert observed_counts == expected_counts
+
+    def test_tensorrt_benchmark_uses_sidecar_selection_cap(self, tmp_path: Path, mocker: MockerFixture) -> None:
+        """The TensorRT benchmark sends ten detections to the evaluator for a 300-query engine capped at ten."""
+        artifact = tmp_path / "model.trt"
+        artifact.write_bytes(b"model")
+        metadata = _make_metadata(
+            format="tensorrt",
+            input_shape=(1, 3, 32, 32),
+            outputs={"pred_boxes": "dets", "pred_logits": "labels"},
+            num_select=10,
+        )
+        write_metadata(artifact, metadata)
+        Image.new("RGB", (32, 32)).save(tmp_path / "image.png")
+        outputs = {"dets": torch.zeros(1, 300, 4), "labels": torch.zeros(1, 300, 2)}
+        session = SimpleNamespace(
+            engine_path=str(artifact),
+            input_names=["input"],
+            output_names=["dets", "labels"],
+            bindings={
+                "input": SimpleNamespace(shape=(1, 3, 32, 32)),
+                "dets": SimpleNamespace(shape=(1, 300, 4)),
+                "labels": SimpleNamespace(shape=(1, 300, 2)),
+            },
+        )
+        mocker.patch.object(benchmark, "_run_tensorrt_session", return_value=outputs)
+        evaluator = mocker.Mock(coco_eval={"bbox": SimpleNamespace(stats=np.zeros(12))})
+        timer = MagicMock(total=0.0)
+
+        benchmark.infer_engine(session, evaluator, timer, str(tmp_path), [{"id": 1, "file_name": "image.png"}], "cpu")
+
+        assert len(evaluator.update.call_args.args[0][1]["scores"]) == 10
 
     def test_round_trip_rejects_changed_artifact(self, tmp_path: Path) -> None:
         """A companion file identifies the exact artifact it describes."""

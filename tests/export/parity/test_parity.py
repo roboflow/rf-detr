@@ -47,10 +47,12 @@ import torch
 import torchvision.transforms.functional as F  # noqa: N812
 from PIL import Image as PILImage
 
+from rfdetr.export._runtime.metadata import read_metadata
 from rfdetr.export._topk import _select_topk_multiclass
-from rfdetr.export.benchmark import infer_transforms
+from rfdetr.export.benchmark import infer_onnx, infer_transforms, post_process
 from rfdetr.export.prepare import make_infer_image
 from rfdetr.models.postprocess import PostProcess
+from tests._markers import _requires_onnx_and_onnxruntime
 from tests.export.conftest import (
     _parity_input_from_image,
     eager_reference_tensors,
@@ -75,6 +77,47 @@ def _reference_select_topk(
 
 class TestTopkSelectionParity:
     """The export decoder's top-k selection matches ``PostProcess._select_topk`` for the same scores."""
+
+    @pytest.mark.integration
+    @pytest.mark.e2e_onnx
+    @_requires_onnx_and_onnxruntime
+    @pytest.mark.parametrize(
+        ("num_select", "from_bytes"),
+        [
+            pytest.param(10, False, id="custom-cap-from-path"),
+            pytest.param(300, False, id="default-cap-from-path"),
+            pytest.param(10, True, id="custom-cap-from-bytes"),
+        ],
+    )
+    def test_onnx_benchmark_uses_exported_selection_cap(
+        self, tmp_path: Path, num_select: int, from_bytes: bool
+    ) -> None:
+        """The COCO evaluator receives the same detections as prediction for custom and default caps."""
+        import onnxruntime
+
+        from rfdetr import RFDETRInference, RFDETRNano
+
+        detector = RFDETRNano(pretrain_weights=None, device="cpu", num_select=num_select)
+        image = _make_synthetic_rgb(seed=3, size=(180, 240))
+        image.save(tmp_path / "image.png")
+        native = detector.predict(image, threshold=0)
+        artifact = detector.export(output_dir=str(tmp_path), verbose=False)
+        source = artifact.read_bytes() if from_bytes else str(artifact)
+        session = onnxruntime.InferenceSession(source, providers=["CPUExecutionProvider"])
+        exported = RFDETRInference(artifact, device="cpu").predict(image, threshold=0)
+        assert read_metadata(artifact).num_select == num_select
+        assert [output.shape for output in session.get_outputs()] == [[1, 300, 4], [1, 300, 91]]
+        assert len(native) == len(exported) == num_select
+
+        evaluator = mock.Mock()
+        evaluator.coco_eval = {"bbox": mock.Mock(stats=np.zeros(12))}
+        timer = mock.MagicMock(total=0.0)
+        infer_onnx(session, evaluator, timer, str(tmp_path), [{"id": 1, "file_name": "image.png"}], "cpu")
+        result = evaluator.update.call_args.args[0][1]
+        assert len(result["scores"]) == num_select
+        np.testing.assert_allclose(result["scores"].numpy(), exported.confidence, atol=1e-6)
+        np.testing.assert_allclose(result["boxes"].numpy(), exported.xyxy, atol=1e-4)
+        np.testing.assert_array_equal(result["labels"].numpy(), exported.class_id)
 
     @pytest.mark.parametrize(
         ("seed", "num_classes", "partition_calls", "lexsort_calls"),
@@ -259,6 +302,13 @@ class TestTopkSelectionParity:
         np.testing.assert_allclose(scores, reference_scores.numpy())
         np.testing.assert_array_equal(labels, reference_labels.numpy())
         np.testing.assert_array_equal(queries, reference_queries.numpy())
+
+        boxes = torch.tensor([[[0.1, 0.9, 0.4, 0.4], [0.8, 0.1, 0.2, 0.2]]])
+        sizes = torch.tensor([[180, 240]])
+        expected = PostProcess(num_select=2)({"pred_logits": logits[None], "pred_boxes": boxes}, sizes)[0]
+        result = post_process({"labels": logits[None], "dets": boxes}, sizes, num_queries=2)[0]
+        for key in ("scores", "labels", "boxes"):
+            torch.testing.assert_close(result[key], expected[key])
 
     @pytest.mark.parametrize(
         "build",
