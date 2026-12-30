@@ -13,6 +13,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- `python -m rfdetr.export.benchmark`, `select_coco_val_ids` and the COCO scorers in `rfdetr.export._benchmark` now accept annotation files saved as UTF-8 with a leading byte order mark, as the dataset loaders do since 1.14.2.
+
 - The ONNX benchmark (`rfdetr.export.benchmark.main`) now raises `RuntimeError` before inference if the requested CUDA execution provider is unavailable or ONNX Runtime fails to activate it. ([#1993](https://github.com/roboflow/rf-detr/pull/1993))
 
 - COCO box evaluation in `rfdetr.export.benchmark` now honors `num_select` from embedded ONNX metadata or a TensorRT companion and uses native detection ordering and box clipping. ONNX sessions without embedded metadata and TensorRT engines without a companion use the output-shape fallback. Timing-only runs skip prediction metadata validation.

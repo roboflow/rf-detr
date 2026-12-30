@@ -29,6 +29,7 @@ from tqdm.auto import tqdm
 
 from rfdetr.export._benchmark import BenchmarkResult as BenchmarkResult
 from rfdetr.export._benchmark import MemoryResult as MemoryResult
+from rfdetr.export._benchmark import _load_coco_ground_truth
 from rfdetr.export._benchmark import measure_latency as measure_latency
 from rfdetr.export._benchmark import measure_memory as measure_memory
 from rfdetr.export._runtime.metadata import METADATA_KEY, ExportMetadata, _sidecar_path, read_metadata
@@ -58,7 +59,7 @@ class _JsonArgparseCLI(Protocol):
 
 
 def get_image_list(ann_file: str) -> list[dict[str, Any]]:
-    with open(ann_file, encoding="utf-8") as fin:
+    with open(ann_file, encoding="utf-8-sig") as fin:
         data = json.load(fin)
     return list(data["images"])
 
@@ -317,11 +318,9 @@ def main(
         repeats = 1
 
     if not disable_eval:
-        from faster_coco_eval import COCO
-
         from rfdetr.evaluation.coco_eval import CocoEvaluator
 
-        coco_evaluator = CocoEvaluator(COCO(coco_gt), ["bbox"])
+        coco_evaluator = CocoEvaluator(_load_coco_ground_truth(Path(coco_gt)), ["bbox"])
     else:
         coco_evaluator = None
     time_profile = TimeProfiler(device=f"cuda:{device}")

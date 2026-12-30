@@ -1007,7 +1007,7 @@ def select_coco_val_ids(annotations_path: Path, n_images: int | None = 500, seed
     """
     _check_n_images(n_images)
     image_ids = sorted(
-        image["id"] for image in json.loads(Path(annotations_path).read_text(encoding="utf-8"))["images"]
+        image["id"] for image in json.loads(Path(annotations_path).read_text(encoding="utf-8-sig"))["images"]
     )
     return _pick_ids(image_ids, n_images, seed)
 
@@ -1057,7 +1057,7 @@ def fetch_coco_val2017(root: Path, n_images: int | None = 500, seed: int = 0) ->
 
         _download_and_extract(_COCO_ANNOTATIONS_URL, root, is_complete=annotations_path.exists)
     # parsed once: the file is ~450 MB
-    all_records = json.loads(annotations_path.read_text(encoding="utf-8"))["images"]
+    all_records = json.loads(annotations_path.read_text(encoding="utf-8-sig"))["images"]
     image_ids = _pick_ids(sorted(image["id"] for image in all_records), n_images, seed)
     images_dir = root / "val2017"
     selected = set(image_ids)
@@ -1166,7 +1166,7 @@ def _coco_ap_prediction(
 
 
 def _load_coco_ground_truth(annotations_path: Path) -> COCO:
-    """Load a COCO annotation file as UTF-8 into a ``faster_coco_eval`` index.
+    """Load a COCO annotation file as UTF-8, with or without a byte order mark, into a ``faster_coco_eval`` index.
 
     ``COCO(path)`` opens the file with the locale encoding of the host. On a host whose locale is not UTF-8, a
     non-ASCII file or category name then raises ``UnicodeDecodeError`` or comes back as the wrong characters, so
@@ -1187,7 +1187,7 @@ def _load_coco_ground_truth(annotations_path: Path) -> COCO:
     """
     from faster_coco_eval import COCO
 
-    return COCO(json.loads(Path(annotations_path).read_text(encoding="utf-8")))
+    return COCO(json.loads(Path(annotations_path).read_text(encoding="utf-8-sig")))
 
 
 def evaluate_coco_ap(
