@@ -14,6 +14,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Kornia training augmentations now interpret signed rotation angles in `Affine` and `ShiftScaleRotate` in the same direction as Albumentations, including affine transforms with pixel translations. Existing configurations with fixed or asymmetric rotation ranges may rotate in the opposite direction from earlier releases.
 
+- Detection training with `eval_backend="vernier"` or `"hotcoco"` can now start when the installed `faster-coco-eval` native extension fails to load.
+
+- Validation and test metrics on WebDataset shards ignore detections on COCO crowd regions (`iscrowd=1`), like the loose-file loaders. They counted as false positives before, so mAP and F1 can go up on data with crowd labels. Existing packs work without re-packing. Each evaluation rank reads crowd sidecars from its assigned shards. ([#1986](https://github.com/roboflow/rf-detr/pull/1986))
+
+- `GaussNoise` on the Kornia augmentation backend samples its strength from `std_range` for each image, as Albumentations does. It used the upper bound for every image, so training with a range such as the one in `AUG_INDUSTRIAL` now adds less noise on average. `mean_range` and `per_channel` now work too; both were ignored without a warning. ([#1985](https://github.com/roboflow/rf-detr/pull/1985))
+
 ## [1.14.2] — 2026-12-28
 
 ### Changed
