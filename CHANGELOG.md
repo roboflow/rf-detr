@@ -15,6 +15,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Segmentation training masks stay aligned with the image when it is resized. Both CPU augmentation backends now sample output pixel centers by default when resizing masks. Sampling changes which pixels belong to a mask and can also change the boxes derived from it. COCO crowd masks use the same center sampling as regular masks before evaluation on the mask-head grid. Albumentations still honors an explicit `mask_interpolation` and uses ordinary nearest-neighbor sampling for masks when the image explicitly uses that mode. ([#1997](https://github.com/roboflow/rf-detr/pull/1997))
+
 - Apple MPS prediction accepts normalized NumPy `float64` images and CPU `torch.double` tensors. Pixels are checked in their original precision before conversion to `float32`. ([#1996](https://github.com/roboflow/rf-detr/pull/1996))
 
 - `python -m rfdetr.export.benchmark`, `select_coco_val_ids` and the COCO scorers in `rfdetr.export._benchmark` now accept annotation files saved as UTF-8 with a leading byte order mark, as the dataset loaders do since 1.14.2. ([#1995](https://github.com/roboflow/rf-detr/pull/1995))
@@ -28,6 +30,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Validation and test metrics on WebDataset shards ignore detections on COCO crowd regions (`iscrowd=1`), like the loose-file loaders. They counted as false positives before, so mAP and F1 can go up on data with crowd labels. Existing packs work without re-packing. At the first validation, each evaluation rank reads the annotation files in its assigned shards. ([#1986](https://github.com/roboflow/rf-detr/pull/1986))
 
 - Training augmentations on the Kornia backend no longer emit a `BoxFrameWarning` about the ambiguous `bbox_xyxy` data key with Kornia 0.10. Coordinates of boxes with nonzero width and height are unchanged. ([#1983](https://github.com/roboflow/rf-detr/pull/1983))
+
+- On the Kornia augmentation backend, `Rotate` and `Affine` without `translate_px` now warn when they ignore border, fill, interpolation or rotation-method options, as `ShiftScaleRotate` does. ([#2002](https://github.com/roboflow/rf-detr/pull/2002))
 
 ## [1.14.2] — 2026-12-28
 
