@@ -300,7 +300,7 @@ typing = [
     "mypy==1.19.1",
     # Match the Torch annotations checked by the typing pre-commit hook and CI.
     "torch==2.14.0",
-    "torchvision==0.29.0",
+    "torchvision==0.29.2",
     # mypy 1.19.x can crash while processing NumPy 2.4 symbols in strict mode.
     "numpy<2.5",
     "types-PyYAML",
