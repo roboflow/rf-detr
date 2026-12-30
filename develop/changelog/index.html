@@ -3347,6 +3347,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
+<p>The ONNX benchmark (<code>rfdetr.export.benchmark.main</code>) now raises <code>RuntimeError</code> before inference if the requested CUDA execution provider is unavailable or ONNX Runtime fails to activate it. (<a href="https://github.com/roboflow/rf-detr/pull/1993">#1993</a>)</p>
+</li>
+<li>
 <p>COCO box evaluation in <code>rfdetr.export.benchmark</code> now honors <code>num_select</code> from embedded ONNX metadata or a TensorRT companion and uses native detection ordering and box clipping. ONNX sessions without embedded metadata and TensorRT engines without a companion use the output-shape fallback. Timing-only runs skip prediction metadata validation.</p>
 </li>
 <li>
