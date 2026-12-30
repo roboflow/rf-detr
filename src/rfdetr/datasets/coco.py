@@ -633,7 +633,7 @@ def _compressed_crowd_segmentation(
 
     Returns:
         A compressed RLE dict; *segmentation* itself when it is already compressed or cannot be compressed; ``None``
-        for a missing or empty payload, or a polygon payload with no part of at least three points.
+        for a missing, empty or non-container payload, or a polygon payload with no part of at least three points.
 
     Examples:
         >>> _compressed_crowd_segmentation(None, 4, 4) is None
@@ -643,7 +643,7 @@ def _compressed_crowd_segmentation(
         >>> _compressed_crowd_segmentation({"counts": b"04", "size": [4, 4]}, 4, 4)
         {'counts': b'04', 'size': [4, 4]}
     """
-    if segmentation is None or (not isinstance(segmentation, dict) and len(segmentation) == 0):
+    if not isinstance(segmentation, (list, dict)) or not segmentation:
         return None
     if isinstance(segmentation, list):
         segmentation = _enclosing_polygons(segmentation)
@@ -671,15 +671,16 @@ def crowd_regions_from_coco(coco_api: Any) -> dict[int, list[CrowdRegion]]:
 
     :class:`CocoDetection` exposes its remapping as ``coco.label2cat``; inverting it recovers exactly the
     ``cat2label`` mapping that class hands to :class:`ConvertCoco`, since the two are built together from one source.
-    Without a remapping the category ids are the labels, as in :class:`ConvertCoco`. A crowd whose category has no
-    label is skipped: no prediction can carry that label, so the region could never ignore a detection.
+    A caller that already has the forward ``cat2label`` map can supply it directly, including when several categories
+    share one label. Without a remapping the category ids are the labels, as in :class:`ConvertCoco`. A crowd whose
+    category has no label is skipped because no prediction can carry that label.
 
     An annotation missing one of the fields read here is skipped with a warning rather than failing the first batch
     of the next validation epoch — silently dropping it would move mAP with no signal at all.
 
     Args:
         coco_api: A pycocotools-style ``COCO`` object (an ``anns`` mapping, plus an optional ``imgs`` mapping and an
-            optional ``label2cat``).
+            optional ``cat2label`` or ``label2cat``).
 
     Returns:
         Crowd regions per image id; empty when there is no crowd annotation or ``coco_api`` has no ``anns`` mapping.
@@ -698,8 +699,12 @@ def crowd_regions_from_coco(coco_api: Any) -> dict[int, list[CrowdRegion]]:
     if not isinstance(annotations, Mapping):
         return {}
     images = getattr(coco_api, "imgs", None)
-    label2cat = getattr(coco_api, "label2cat", None)
-    cat2label = {int(cat): int(label) for label, cat in label2cat.items()} if isinstance(label2cat, Mapping) else None
+    cat2label = getattr(coco_api, "cat2label", None)
+    if not isinstance(cat2label, Mapping):
+        label2cat = getattr(coco_api, "label2cat", None)
+        cat2label = (
+            {int(cat): int(label) for label, cat in label2cat.items()} if isinstance(label2cat, Mapping) else None
+        )
     regions: dict[int, list[CrowdRegion]] = {}
     for annotation_id, annotation in annotations.items():
         if not annotation.get("iscrowd"):
@@ -1007,9 +1012,8 @@ class ConvertCoco:
       only present when ``include_keypoints=True``.
 
     Crowd annotations (``iscrowd=1``) and degenerate boxes (zero width or height after clamping to image boundaries) are
-    filtered out. For ``CocoDetection`` and ``YoloDetection`` splits, ``COCOEvalCallback`` reads crowd regions back from
-    the dataset's COCO API for validation and test mAP; webdataset shards have no COCO API, so their evaluation metrics
-    still omit crowd regions.
+    filtered out. For validation and test metrics, ``COCOEvalCallback`` reads crowd regions back from the dataset's COCO
+    API, or from the annotation sidecars of WebDataset shards.
 
     Args:
         include_masks: If ``True``, decode segmentation annotations (polygon or

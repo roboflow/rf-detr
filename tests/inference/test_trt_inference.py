@@ -2203,8 +2203,27 @@ class TestBenchmarkShapeParameterization:
         results = post_process({"labels": logits, "dets": dets}, target_sizes, num_queries=3)
 
         scale = torch.tensor([640.0, 480.0, 640.0, 480.0])
-        expected = box_cxcywh_to_xyxy(dets[0]) * scale
+        expected = (box_cxcywh_to_xyxy(dets[0]) * scale).clamp_min(0.0).clamp(max=scale)
         assert torch.equal(results[0]["labels"], torch.tensor([0, 1, 2]))
         assert torch.equal(results[0]["boxes"][0], expected[2])
         assert torch.equal(results[0]["boxes"][1], expected[2])
         assert torch.equal(results[0]["boxes"][2], expected[1])
+
+    @pytest.mark.parametrize(("query_axis", "expected_count"), [(400, 400), ("queries", 300)])
+    def test_legacy_onnx_benchmark_uses_output_shape(
+        self, tmp_path: Path, query_axis: int | str, expected_count: int
+    ) -> None:
+        """Without artifact metadata the benchmark uses the static query axis or its dynamic default."""
+        artifact = tmp_path / "legacy.onnx"
+        Image.new("RGB", (8, 8)).save(tmp_path / "image.png")
+        session = Mock(_model_path=str(artifact))
+        session.get_modelmeta.return_value = SimpleNamespace(custom_metadata_map={})
+        session.get_inputs.return_value = [SimpleNamespace(shape=[1, 3, 8, 8])]
+        session.get_outputs.return_value = [SimpleNamespace(shape=[1, query_axis, 4])]
+        session.run.return_value = [np.zeros((1, 400, 4), dtype=np.float32), np.zeros((1, 400, 2), dtype=np.float32)]
+        evaluator = Mock(coco_eval={"bbox": SimpleNamespace(stats=np.zeros(12))})
+        timer = MagicMock(total=0.0)
+
+        benchmark.infer_onnx(session, evaluator, timer, str(tmp_path), [{"id": 1, "file_name": "image.png"}], "cpu")
+
+        assert len(evaluator.update.call_args.args[0][1]["scores"]) == expected_count

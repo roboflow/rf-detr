@@ -5,8 +5,7 @@
 # ------------------------------------------------------------------------
 """Tests for the Kornia affine transforms: pixel translation, batch alignment, scalar parameters, shift-scale-rotate.
 
-All tests in this module are CPU-compatible — Kornia operates on CPU tensors identically to GPU tensors, and the
-integer-pixel translation indexes pixels directly, so no ``@pytest.mark.gpu`` is needed.
+Geometry tests run on CPU, with explicit CUDA parity cases marked as GPU tests.
 """
 
 from typing import Any
@@ -15,13 +14,17 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 import torch
+from PIL import Image
 
 from rfdetr.datasets import kornia_transforms
+from rfdetr.datasets.coco import make_coco_transforms_square_div_64
 from rfdetr.datasets.kornia_transforms import (
+    KorniaPreResize,
     _make_affine,
     build_kornia_pipeline,
 )
-from tests._markers import _requires_albumentations, _requires_kornia
+from rfdetr.utilities.box_ops import box_cxcywh_to_xyxy
+from tests._markers import _requires_albumentations, _requires_cuda, _requires_kornia
 from tests.datasets.helpers import _logged_messages, _only_child
 
 
@@ -1017,3 +1020,90 @@ class TestPixelTranslatedAffineMaskDtype:
         expected[0, 0, 3, 2] = 1
         assert shifted.dtype == dtype
         assert torch.equal(shifted, expected)
+
+
+@_requires_kornia
+@_requires_albumentations
+class TestSignedAffineRotation:
+    """Shared affine angles move pixels and annotations in the same direction on both backends."""
+
+    @pytest.mark.parametrize(
+        "config",
+        [
+            pytest.param({"Affine": {"rotate": (30, 30)}}, id="affine-fixed-pair"),
+            pytest.param({"Affine": {"rotate": 30}}, id="affine-positive-scalar"),
+            pytest.param({"Affine": {"rotate": -30}}, id="affine-negative-scalar"),
+            pytest.param({"Affine": {"rotate": 0}}, id="zero"),
+            pytest.param(
+                {"ShiftScaleRotate": {"rotate_limit": (30, 30), "shift_limit": 0, "scale_limit": 0}},
+                id="shift-scale-rotate",
+            ),
+            pytest.param(
+                {"Affine": {"rotate": 30, "translate_px": {"x": 1, "y": 0}}},
+                id="mixed-pixel-affine",
+            ),
+        ],
+    )
+    @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=[pytest.mark.gpu, _requires_cuda])])
+    def test_rotation_aligns_image_and_targets(self, config: dict[str, dict[str, Any]], device: str) -> None:
+        """A marker to the right of center and its box, mask and joint agree under signed rotations."""
+        config = {name: {**params, "p": 1.0} for name, params in config.items()}
+        image = np.zeros((64, 64, 3), dtype=np.uint8)
+        image[30:34, 48:52] = 255
+        target = {
+            "boxes": torch.tensor([[48.0, 30.0, 52.0, 34.0]]),
+            "labels": torch.tensor([1]),
+            "masks": torch.from_numpy(image[None, :, :, 0] > 0),
+            "keypoints": torch.tensor([[[50.0, 32.0, 2.0]]]),
+            "area": torch.tensor([16.0]),
+            "iscrowd": torch.tensor([0]),
+            "size": torch.tensor([64, 64]),
+            "orig_size": torch.tensor([64, 64]),
+            "image_id": torch.tensor([1]),
+        }
+        albumentations = make_coco_transforms_square_div_64(
+            "train", 64, aug_config=config, scale_jitter=False, gpu_postprocess=False, keypoint_flip_pairs=[]
+        )
+        cpu_image, cpu_target = albumentations(Image.fromarray(image), target)
+        cpu_boxes = box_cxcywh_to_xyxy(cpu_target["boxes"] * 64)
+        cpu_points = cpu_target["keypoints"] * torch.tensor([64, 64, 1])
+
+        if device == "cpu":
+            kornia = make_coco_transforms_square_div_64(
+                "train", 64, aug_config=config, scale_jitter=False, gpu_postprocess=True, keypoint_flip_pairs=[]
+            )
+            output_image, output_target = kornia(Image.fromarray(image), target)
+        else:
+            # Source geometry normally runs on CPU; exercise the same Kornia transform on CUDA tensors.
+            kornia_pre_resize = KorniaPreResize(config, 64, [])
+            kornia_pre_resize.pipeline.to(device)
+            output_image, output_target = kornia_pre_resize(
+                torch.from_numpy(image).permute(2, 0, 1).to(device),
+                {key: value.to(device) for key, value in target.items()},
+            )
+        torch.testing.assert_close(output_target["boxes"].cpu(), cpu_boxes, atol=1.5, rtol=0)
+        torch.testing.assert_close(output_target["keypoints"].cpu(), cpu_points, atol=0.1, rtol=0)
+
+        # Compare marker positions despite ImageNet normalization on the Albumentations route.
+        cpu_marker = cpu_image[0] > (cpu_image[0].min() + cpu_image[0].max()) / 2
+        output_marker = output_image[0].cpu() > 0.5
+        cpu_center = cpu_marker.nonzero().float().mean(dim=0).flip(0) + 0.5
+        output_center = output_marker.nonzero().float().mean(dim=0).flip(0) + 0.5
+        mask_center = output_target["masks"][0].cpu().nonzero().float().mean(dim=0).flip(0) + 0.5
+        cpu_mask_center = cpu_target["masks"][0].nonzero().float().mean(dim=0).flip(0) + 0.5
+        torch.testing.assert_close(output_center, cpu_center, atol=1, rtol=0)
+        torch.testing.assert_close(mask_center, cpu_mask_center, atol=1, rtol=0)
+        torch.testing.assert_close(mask_center, output_center, atol=1, rtol=0)
+
+    @pytest.mark.parametrize(
+        "config",
+        [
+            pytest.param({"Affine": {"rotate": (10, 30)}}, id="affine"),
+            pytest.param({"ShiftScaleRotate": {"rotate_limit": (10, 30)}}, id="shift-scale-rotate"),
+            pytest.param({"Affine": {"rotate": (10, 30), "translate_px": 1}}, id="mixed-pixel-affine"),
+        ],
+    )
+    def test_one_sided_interval_preserves_bounds(self, config: dict[str, dict[str, Any]]) -> None:
+        """A positive interval becomes an ordered negative interval in each Kornia affine builder."""
+        transform = next(iter(KorniaPreResize(config, 64, None).pipeline.children()))
+        assert tuple(transform._param_generator.degrees) == (-30, -10)

@@ -130,7 +130,7 @@ For loose-file COCO datasets, each record's `id` must be unique within its colle
 
 Crowd regions (`iscrowd: 1`) are not training targets. In validation and test metrics, crowd overlap is the share of a detection inside a same-class region, measured against the crowd box for box metrics, and against the crowd mask for mask mAP and, on segmentation models, F1. After matching regular ground truths, F1 ignores an unmatched detection when at least 0.5 of its area overlaps a crowd region. mAP applies the same crowd rule at each of its overlap thresholds from 0.5 to 0.95, as in pycocotools.
 
-This applies to loose-file COCO datasets loaded through the `RFDETRDataModule`; WebDataset shards do not score crowd regions (see [WebDataset Shards](#webdataset-shards-sequential-io) below), and neither does a hand-built `Trainer.validate(model, dataloaders=...)` call with no datamodule attached — both fall back to scoring crowd detections as false positives.
+This applies to loose-file COCO datasets and WebDataset shards loaded through the `RFDETRDataModule`. A hand-built `Trainer.validate(model, dataloaders=...)` call with no datamodule attached scores crowd detections as false positives.
 
 #### Class count with `dataset_file="coco"` or `"o365"`
 
@@ -539,7 +539,7 @@ Changing `num_workers` does not change how many images or optimizer steps fit in
 
 One global optimizer step consumes `world_size × batch_size × grad_accum_steps` images. The loader drops only the remainder that cannot fill that step. For example, 43 images on two ranks with batch size 2 and accumulation 2 give 40 distinct images per epoch: ten batches and five optimizer steps on each rank. Fewer than eight images cannot fill one step with those settings. Reduce the batch size, accumulation or number of ranks in that case.
 
-**Validation and test.** Workers still drain whole shards once, with no padding or cropping of the split. Pack at least one evaluation shard per rank.
+**Validation and test.** Workers drain their assigned whole shards once per epoch, with no padding or cropping of the split. On the first metric update of a run, the callback also reads the JSON sidecars for that rank’s assigned shards to index crowd regions. This pass does not decode images. Pack at least one evaluation shard per rank.
 
 An uneven distribution can give ranks different numbers of evaluation batches, and a rank that reaches epoch-end synchronization before the busiest one can wait there indefinitely. To reduce the imbalance, re-pack with a smaller `--max-shard-mb` and aim for a shard count that is a multiple of the number of ranks. These loaders report no length, so their progress bar shows no total.
 
@@ -558,8 +558,6 @@ For training from a counted index, every rank derives the same shuffled shard or
 ### Not covered
 
 Keypoint training rejects `dataset_file="webdataset"` with an explicit error. Its label space is inferred from a whole parsed COCO annotation file, which a shard index does not carry — use `coco`, `roboflow` or `yolo` for keypoints. Detection and segmentation splits are supported.
-
-Validation and test metrics on shards do not score crowd regions (`iscrowd: 1`): a detection on one counts as a false positive, where the loose-file `coco` loader ignores it as pycocotools does. Evaluate from the loose-file split when comparing against COCO numbers.
 
 ---
 
