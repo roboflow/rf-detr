@@ -817,7 +817,7 @@ def _albumentations_affine_shear(value: Any) -> Any:
     return (*sorted(x_range), *sorted(y_range))
 
 
-#: Albumentations ``Rotate``, ``Affine`` and ``ShiftScaleRotate`` options that this backend does not apply.
+#: Options Kornia ignores for ``Rotate``, ``ShiftScaleRotate`` and ``Affine`` without ``translate_px``.
 _AFFINE_IGNORED_KEYS = (
     "interpolation",
     "border_mode",
@@ -838,7 +838,7 @@ def _warn_ignored_affine_options(name: str, params: dict[str, Any]) -> None:
     ignored = [k for k in _AFFINE_IGNORED_KEYS if k in params]
     if ignored:
         logger.warning(
-            "GPU augmentation (Kornia) %s ignores %s. CPU augmentation (albumentations) honors them.",
+            "Kornia augmentation %s ignores %s. Use augmentation_backend='albumentations' to honor these options.",
             name,
             ", ".join(repr(k) for k in ignored),
         )
