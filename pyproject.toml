@@ -81,7 +81,7 @@ train = [
     # enforced only by this requirement. 1.2.1 rejects a fractional category or image id but accepts a whole-valued
     # float one, so the adapter checks label dtypes itself. Parity tests pass on 1.2.1 and 1.6.2; the ceiling keeps the next minor out until it is verified
     # against the adapter. Installing it also puts a generically-named `coco` console script on PATH.
-    "hotcoco>=1.2.1,<1.7",
+    "hotcoco>=1.2.1,<1.9",
     "faster-coco-eval>=1.7.2",
     # Third COCO evaluation backend, selected with TrainConfig.eval_backend="ufcoco" (BSD-2-Clause, numpy-only runtime
     # dependency, wheels for CPython 3.8+ on manylinux x86_64/aarch64, macOS x86_64/arm64 and win_amd64).
