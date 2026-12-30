@@ -3339,11 +3339,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h1 id="changelog_1">Changelog<a class="headerlink" href="#changelog_1" title="Permanent link">&para;</a></h1>
 <p>All notable changes to RF-DETR are documented here.</p>
 <p>The format is based on <a href="https://keepachangelog.com/en/1.1.0/">Keep a Changelog</a>, and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semantic Versioning</a>.</p>
-<h2 id="unreleased">[Unreleased]<a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
+<h2 id="1143-2026-12-30">[1.14.3] — 2026-12-30<a class="headerlink" href="#1143-2026-12-30" title="Permanent link">&para;</a></h2>
 <h3 id="changed">Changed<a class="headerlink" href="#changed" title="Permanent link">&para;</a></h3>
 <ul>
-<li>The <code>train</code> extra now accepts <code>hotcoco</code> 1.7.x and 1.8.x, with an upper bound of <code>&lt;1.9</code>.</li>
-<li>WebDataset packing (<code>python -m rfdetr.cli.webdataset</code>, <code>pack_coco_to_shards</code>) now rejects negative category IDs in COCO annotations and category records with <code>category_ids="raw"</code>. Use nonnegative IDs or choose <code>category_ids="remap"</code> to assign labels starting at zero.</li>
+<li>The <code>train</code> extra now accepts <code>hotcoco</code> 1.7.x and 1.8.x, with an upper bound of <code>&lt;1.9</code>. (<a href="https://github.com/roboflow/rf-detr/pull/1994">#1994</a>)</li>
+<li>WebDataset packing (<code>python -m rfdetr.cli.webdataset</code>, <code>pack_coco_to_shards</code>) now rejects negative category IDs in COCO annotations and category records with <code>category_ids="raw"</code>. Use nonnegative IDs or choose <code>category_ids="remap"</code> to assign labels starting at zero. (<a href="https://github.com/roboflow/rf-detr/pull/1989">#1989</a>)</li>
+<li>Kornia training augmentations now interpret signed rotation angles in <code>Affine</code> and <code>ShiftScaleRotate</code> in the same direction as Albumentations, including affine transforms with pixel translations. Existing configurations with fixed or asymmetric rotation ranges may rotate in the opposite direction from earlier releases. A scalar <code>Affine</code> <code>rotate</code> is now a fixed angle, as on the Albumentations backend; it was sampled from a symmetric range before. Use <code>(-30, 30)</code> in place of <code>30</code> to keep the previous range. (<a href="https://github.com/roboflow/rf-detr/pull/1991">#1991</a>)</li>
+<li><code>GaussNoise</code> on the Kornia augmentation backend samples its strength from <code>std_range</code> for each image, as Albumentations does. It used the upper bound for every image, so training with a range such as the one in <code>AUG_INDUSTRIAL</code> now adds less noise on average. <code>mean_range</code> and <code>per_channel</code> now work too; both were ignored without a warning. <code>noise_scale_factor</code> is still ignored and now logs a warning. (<a href="https://github.com/roboflow/rf-detr/pull/1985">#1985</a>)</li>
 </ul>
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
@@ -3351,31 +3353,28 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>Segmentation training masks stay aligned with the image when it is resized. Both CPU augmentation backends now sample output pixel centers by default when resizing masks. Sampling changes which pixels belong to a mask and can also change the boxes derived from it. COCO crowd masks use the same center sampling as regular masks before evaluation on the mask-head grid. Albumentations still honors an explicit <code>mask_interpolation</code> and uses ordinary nearest-neighbor sampling for masks when the image explicitly uses that mode. (<a href="https://github.com/roboflow/rf-detr/pull/1997">#1997</a>)</p>
 </li>
 <li>
-<p>Apple MPS prediction accepts normalized NumPy <code>float64</code> images and CPU <code>torch.double</code> tensors. Pixels are checked in their original precision before conversion to <code>float32</code>.</p>
+<p>Apple MPS prediction accepts normalized NumPy <code>float64</code> images and CPU <code>torch.double</code> tensors. Pixels are checked in their original precision before conversion to <code>float32</code>. (<a href="https://github.com/roboflow/rf-detr/pull/1996">#1996</a>)</p>
 </li>
 <li>
-<p><code>python -m rfdetr.export.benchmark</code>, <code>select_coco_val_ids</code> and the COCO scorers in <code>rfdetr.export._benchmark</code> now accept annotation files saved as UTF-8 with a leading byte order mark, as the dataset loaders do since 1.14.2.</p>
+<p><code>python -m rfdetr.export.benchmark</code>, <code>select_coco_val_ids</code> and the COCO scorers in <code>rfdetr.export._benchmark</code> now accept annotation files saved as UTF-8 with a leading byte order mark, as the dataset loaders do since 1.14.2. (<a href="https://github.com/roboflow/rf-detr/pull/1995">#1995</a>)</p>
 </li>
 <li>
 <p>The ONNX benchmark (<code>rfdetr.export.benchmark.main</code>) now raises <code>RuntimeError</code> before inference if the requested CUDA execution provider is unavailable or ONNX Runtime fails to activate it. (<a href="https://github.com/roboflow/rf-detr/pull/1993">#1993</a>)</p>
 </li>
 <li>
-<p>COCO box evaluation in <code>rfdetr.export.benchmark</code> now honors <code>num_select</code> from embedded ONNX metadata or a TensorRT companion and uses native detection ordering and box clipping. ONNX sessions without embedded metadata and TensorRT engines without a companion use the output-shape fallback. Timing-only runs skip prediction metadata validation.</p>
+<p>COCO box evaluation in <code>rfdetr.export.benchmark</code> now honors <code>num_select</code> from embedded ONNX metadata or a TensorRT companion and uses native detection ordering and box clipping. ONNX sessions without embedded metadata and TensorRT engines without a companion use the output-shape fallback. Timing-only runs skip prediction metadata validation. (<a href="https://github.com/roboflow/rf-detr/pull/1992">#1992</a>)</p>
 </li>
 <li>
-<p>Kornia training augmentations now interpret signed rotation angles in <code>Affine</code> and <code>ShiftScaleRotate</code> in the same direction as Albumentations, including affine transforms with pixel translations. Existing configurations with fixed or asymmetric rotation ranges may rotate in the opposite direction from earlier releases.</p>
+<p>Detection and segmentation training can now start when the installed <code>faster-coco-eval</code> native extension fails to load. They need the extension only with <code>eval_backend="faster_coco_eval"</code>; with every other backend, including the default <code>"vernier"</code>, training failed to start before. Keypoint evaluation still needs it. (<a href="https://github.com/roboflow/rf-detr/pull/1990">#1990</a>)</p>
 </li>
 <li>
-<p>Detection training with <code>eval_backend="vernier"</code> or <code>"hotcoco"</code> can now start when the installed <code>faster-coco-eval</code> native extension fails to load.</p>
+<p>Validation and test metrics on WebDataset shards ignore detections on COCO crowd regions (<code>iscrowd=1</code>), like the loose-file loaders. They counted as false positives before, so mAP and F1 can go up on data with crowd labels. Existing packs work without re-packing. At the first validation, each evaluation rank reads the annotation files in its assigned shards. (<a href="https://github.com/roboflow/rf-detr/pull/1986">#1986</a>)</p>
 </li>
 <li>
-<p>Validation and test metrics on WebDataset shards ignore detections on COCO crowd regions (<code>iscrowd=1</code>), like the loose-file loaders. They counted as false positives before, so mAP and F1 can go up on data with crowd labels. Existing packs work without re-packing. Each evaluation rank reads crowd sidecars from its assigned shards. (<a href="https://github.com/roboflow/rf-detr/pull/1986">#1986</a>)</p>
+<p>Training augmentations on the Kornia backend no longer emit a <code>BoxFrameWarning</code> about the ambiguous <code>bbox_xyxy</code> data key with Kornia 0.10. Coordinates of boxes with nonzero width and height are unchanged. (<a href="https://github.com/roboflow/rf-detr/pull/1983">#1983</a>)</p>
 </li>
 <li>
-<p><code>GaussNoise</code> on the Kornia augmentation backend samples its strength from <code>std_range</code> for each image, as Albumentations does. It used the upper bound for every image, so training with a range such as the one in <code>AUG_INDUSTRIAL</code> now adds less noise on average. <code>mean_range</code> and <code>per_channel</code> now work too; both were ignored without a warning. (<a href="https://github.com/roboflow/rf-detr/pull/1985">#1985</a>)</p>
-</li>
-<li>
-<p>On the Kornia augmentation backend, <code>Rotate</code> and <code>Affine</code> without <code>translate_px</code> now warn when they ignore border, fill, interpolation or rotation-method options, as <code>ShiftScaleRotate</code> does.</p>
+<p>On the Kornia augmentation backend, <code>Rotate</code> and <code>Affine</code> without <code>translate_px</code> now warn when they ignore border, fill, interpolation or rotation-method options, as <code>ShiftScaleRotate</code> does. (<a href="https://github.com/roboflow/rf-detr/pull/2002">#2002</a>)</p>
 </li>
 </ul>
 <h2 id="1142-2026-12-28">[1.14.2] — 2026-12-28<a class="headerlink" href="#1142-2026-12-28" title="Permanent link">&para;</a></h2>

@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-28T09:48:13">
+  <meta property="article:modified_time" content="2026-12-30T18:28:20">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-28T09:48:13",
+    "dateModified": "2026-12-30T18:28:20",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -2073,6 +2073,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
       
         <li class="md-nav__item">
+  <a href="#benchmark-on-coco" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Benchmark on COCO
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#int8-quantization" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3511,6 +3522,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
       
         <li class="md-nav__item">
+  <a href="#benchmark-on-coco" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Benchmark on COCO
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#int8-quantization" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3853,14 +3875,23 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>In the M3 test, Safari 26.3.1 ran Nano but WebKit terminated the page after 60–90 seconds for exceeding its memory limit.</p>
 <p>Test with your page's graphics running, too. In the <a href="https://github.com/c0d3ster/browser-vision-bench/blob/7e03ec54f9b3a48284232643a398c8e265408bfd/results/2026-12-21-macbook-pro-16-m2-max-chrome159-video-test-fp16.json#L30-L34">M2 Max video test</a>, a heavy WebGL scene used about 14 ms of GPU time per frame. With the scene running, estimated Seg Nano FP16 throughput fell from 31 to 6 results per second.</p>
 </div>
+<h2 id="benchmark-on-coco">Benchmark on COCO<a class="headerlink" href="#benchmark-on-coco" title="Permanent link">&para;</a></h2>
+<p><code>rfdetr.export.benchmark</code> scores an ONNX or TensorRT artifact on COCO val2017. Point <code>--coco_path</code> at a folder that holds <code>annotations/instances_val2017.json</code> and <code>val2017/</code>:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>python<span class="w"> </span>-m<span class="w"> </span>rfdetr.export.benchmark<span class="w"> </span>output/rfdetr-small.onnx<span class="w"> </span>--coco_path<span class="w"> </span>/path/to/coco
+</span></code></pre></div>
+<ul>
+<li>An ONNX run needs the ONNX Runtime CUDA execution provider. If it is unavailable or fails to activate, the benchmark raises <code>RuntimeError</code> before inference.</li>
+<li>Box scoring reads <code>num_select</code> from the metadata embedded in the ONNX file, or from the TensorRT companion file. Without either, it falls back to the output shape.</li>
+<li>The annotation file may be saved as UTF-8 with a byte order mark.</li>
+</ul>
 <h2 id="int8-quantization">INT8 Quantization<a class="headerlink" href="#int8-quantization" title="Permanent link">&para;</a></h2>
 <p><code>quantization="int8"</code> writes a static INT8 model — 8-bit weights <em>and</em> activations — beside the FP32 graph it was derived from:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRSmall</span>
-</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>
-</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="n">model</span> <span class="o">=</span> <span class="n">RFDETRSmall</span><span class="p">()</span>
-</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="n">model</span><span class="o">.</span><span class="n">export</span><span class="p">(</span><span class="nb">format</span><span class="o">=</span><span class="s2">"onnx"</span><span class="p">,</span> <span class="n">quantization</span><span class="o">=</span><span class="s2">"int8"</span><span class="p">,</span> <span class="n">calibration_data</span><span class="o">=</span><span class="s2">"calibration_images/"</span><span class="p">)</span>
-</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="c1"># output/rfdetr-small.onnx        (FP32, the source)</span>
-</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="c1"># output/rfdetr-small_int8.onnx   (INT8, ~3x smaller)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRSmall</span>
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="n">model</span> <span class="o">=</span> <span class="n">RFDETRSmall</span><span class="p">()</span>
+</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="n">model</span><span class="o">.</span><span class="n">export</span><span class="p">(</span><span class="nb">format</span><span class="o">=</span><span class="s2">"onnx"</span><span class="p">,</span> <span class="n">quantization</span><span class="o">=</span><span class="s2">"int8"</span><span class="p">,</span> <span class="n">calibration_data</span><span class="o">=</span><span class="s2">"calibration_images/"</span><span class="p">)</span>
+</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="c1"># output/rfdetr-small.onnx        (FP32, the source)</span>
+</span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a><span class="c1"># output/rfdetr-small_int8.onnx   (INT8, ~3x smaller)</span>
 </span></code></pre></div>
 <p><code>calibration_data</code> is <strong>required</strong> and must be representative of your deployment domain. Static quantization reads activation ranges from that data; out-of-domain or synthetic images produce a model that loads, runs, and is quietly wrong.</p>
 <p>Accepted forms are:</p>
@@ -3872,13 +3903,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>For four-channel models, pass a normalized <code>(N, 4, H, W)</code> array or <code>.npy</code> file. A directory also works for one, three and four channels, where a four-channel model needs images that store alpha; any other channel count needs an array. A few dozen to a few hundred images from your validation split is the normal choice.</p>
 <p>Pass <code>int8_keep_mlp_float=True</code> to also keep GELU-fed weighted projections in float. This includes the second layer of backbone MLPs and can include projections in segmentation heads. GELU outputs can have outlier channels that determine the 8-bit step for the entire tensor. The option defaults to <code>False</code> and requires <code>quantization="int8"</code> for ONNX.</p>
 <p>In the <a href="../../cookbooks/export-cpu/">CPU cookbook</a> x86 run on <code>RFDETRSmall</code>, keeping these projections in float recovered half the accuracy loss and increased inference time by 19% over default INT8. This comparison covered only Small. Compare both settings on your own model and data.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="n">model</span><span class="o">.</span><span class="n">export</span><span class="p">(</span>
-</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>    <span class="nb">format</span><span class="o">=</span><span class="s2">"onnx"</span><span class="p">,</span>
-</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>    <span class="n">output_dir</span><span class="o">=</span><span class="s2">"output_mlp_float"</span><span class="p">,</span>
-</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>    <span class="n">quantization</span><span class="o">=</span><span class="s2">"int8"</span><span class="p">,</span>
-</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>    <span class="n">calibration_data</span><span class="o">=</span><span class="s2">"calibration_images/"</span><span class="p">,</span>
-</span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>    <span class="n">int8_keep_mlp_float</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-</span><span id="__span-6-7"><a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="n">model</span><span class="o">.</span><span class="n">export</span><span class="p">(</span>
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>    <span class="nb">format</span><span class="o">=</span><span class="s2">"onnx"</span><span class="p">,</span>
+</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>    <span class="n">output_dir</span><span class="o">=</span><span class="s2">"output_mlp_float"</span><span class="p">,</span>
+</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>    <span class="n">quantization</span><span class="o">=</span><span class="s2">"int8"</span><span class="p">,</span>
+</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>    <span class="n">calibration_data</span><span class="o">=</span><span class="s2">"calibration_images/"</span><span class="p">,</span>
+</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>    <span class="n">int8_keep_mlp_float</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a><span class="p">)</span>
 </span></code></pre></div>
 <div class="admonition warning">
 <p class="admonition-title">What gets quantized, and why it is not everything</p>
@@ -4025,15 +4056,15 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 <h3 id="compact-pe-models-on-cpu">Compact PE models on CPU<a class="headerlink" href="#compact-pe-models-on-cpu" title="Permanent link">&para;</a></h3>
 <p><code>export_cpu_onnx()</code> requires RF-DETR Plus 1.3 or newer. Run <code>pip install "rfdetr_plus[onnx]&gt;=1.3,&lt;2"</code> to export Atto, Femto or Pico with ONNX Runtime's CPU operators. Export a released detector or reload a fine-tuned checkpoint to retain its trained weights, class head and resolution.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRInference</span><span class="p">,</span> <span class="n">from_checkpoint</span>
-</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr_plus</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRFemto</span>
-</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>
-</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="n">pretrained</span> <span class="o">=</span> <span class="n">RFDETRFemto</span><span class="p">(</span><span class="n">device</span><span class="o">=</span><span class="s2">"cpu"</span><span class="p">)</span>
-</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="n">pretrained</span><span class="o">.</span><span class="n">export_cpu_onnx</span><span class="p">(</span><span class="s2">"output/pretrained"</span><span class="p">)</span>
-</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>
-</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a><span class="n">trained</span> <span class="o">=</span> <span class="n">from_checkpoint</span><span class="p">(</span><span class="s2">"checkpoint_best_total.pth"</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="s2">"cpu"</span><span class="p">)</span>
-</span><span id="__span-7-8"><a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a><span class="n">artifact</span> <span class="o">=</span> <span class="n">trained</span><span class="o">.</span><span class="n">export_cpu_onnx</span><span class="p">(</span><span class="s2">"output/finetuned"</span><span class="p">)</span>
-</span><span id="__span-7-9"><a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a><span class="n">predictions</span> <span class="o">=</span> <span class="n">RFDETRInference</span><span class="p">(</span><span class="n">artifact</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="s2">"cpu"</span><span class="p">)</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="s2">"image.jpg"</span><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRInference</span><span class="p">,</span> <span class="n">from_checkpoint</span>
+</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rfdetr_plus</span><span class="w"> </span><span class="kn">import</span> <span class="n">RFDETRFemto</span>
+</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>
+</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="n">pretrained</span> <span class="o">=</span> <span class="n">RFDETRFemto</span><span class="p">(</span><span class="n">device</span><span class="o">=</span><span class="s2">"cpu"</span><span class="p">)</span>
+</span><span id="__span-8-5"><a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a><span class="n">pretrained</span><span class="o">.</span><span class="n">export_cpu_onnx</span><span class="p">(</span><span class="s2">"output/pretrained"</span><span class="p">)</span>
+</span><span id="__span-8-6"><a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a>
+</span><span id="__span-8-7"><a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a><span class="n">trained</span> <span class="o">=</span> <span class="n">from_checkpoint</span><span class="p">(</span><span class="s2">"checkpoint_best_total.pth"</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="s2">"cpu"</span><span class="p">)</span>
+</span><span id="__span-8-8"><a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a><span class="n">artifact</span> <span class="o">=</span> <span class="n">trained</span><span class="o">.</span><span class="n">export_cpu_onnx</span><span class="p">(</span><span class="s2">"output/finetuned"</span><span class="p">)</span>
+</span><span id="__span-8-9"><a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a><span class="n">predictions</span> <span class="o">=</span> <span class="n">RFDETRInference</span><span class="p">(</span><span class="n">artifact</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="s2">"cpu"</span><span class="p">)</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="s2">"image.jpg"</span><span class="p">)</span>
 </span></code></pre></div>
 <p>The compact ONNX file takes one normalized NCHW float image and returns normalized center-format boxes (<code>dets</code>) and class logits (<code>labels</code>). The prediction API handles preprocessing and postprocessing. Compare AP on your held-out images and latency on the deployment CPU against the standard FP32 export before choosing a format.</p>
 <p>To enforce an 8 MB storage budget, pass <code>size_limit_bytes=8_000_000</code> to <code>export_cpu_onnx</code>. The complete uncompressed artifact must be strictly smaller. The released COCO checkpoints produced 7.13 MB for Atto, 11.77 MB for Femto and 13.10 MB for Pico in the <a href="https://github.com/roboflow/rf-detr_plus/pull/83">CPU export qualification</a>. A fine-tuned model can have a different artifact size.</p>
@@ -4057,7 +4088,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 28, 2026 09:48:13 UTC">2026-12-28 09:48:13</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 30, 2026 18:28:20 UTC">2026-12-30 18:28:20</span>
   </span>
 
     

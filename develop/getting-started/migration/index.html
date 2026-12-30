@@ -105,7 +105,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-28T22:04:06">
+  <meta property="article:modified_time" content="2026-12-30T18:28:20">
   
   <script type="application/ld+json">
   {
@@ -120,7 +120,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-28T22:04:06",
+    "dateModified": "2026-12-30T18:28:20",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -1131,6 +1131,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-ellipsis">
       
         Patch changes in 1.14.2
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#patch-changes-in-1143" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Patch changes in 1.14.3
       
     </span>
   </a>
@@ -4341,6 +4352,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#patch-changes-in-1143" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Patch changes in 1.14.3
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -5155,6 +5177,18 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li>Keypoint validation with <code>dataset_file="coco"</code> raises <code>ValueError</code> when a validation annotation uses a category that the training annotation file does not declare.</li>
 <li>With <code>dataset_file="coco"</code> or <code>"o365"</code>, <code>RFDETRDataModule.class_names</code> omits raw category IDs above <code>num_classes</code>.</li>
 <li>A segmentation <code>.pte</code> exported with <code>format="executorch", backend="coreml"</code> by 1.14.1 or earlier, at the default <code>mask_downsample_ratio</code>, places masks off their objects on the Apple Neural Engine. Export it again with 1.14.2.</li>
+</ul>
+<h3 id="patch-changes-in-1143">Patch changes in 1.14.3<a class="headerlink" href="#patch-changes-in-1143" title="Permanent link">&para;</a></h3>
+<p>Check these when you upgrade from 1.14.2.</p>
+<ul>
+<li>With <code>category_ids="raw"</code>, the WebDataset packer raises <code>ValueError</code> for a negative category ID in an annotation or a category record. 1.14.2 packed them. Use nonnegative IDs, or the default <code>category_ids="remap"</code>, which still accepts them.</li>
+<li>On the Kornia augmentation backend:<ul>
+<li><code>Affine</code> and <code>ShiftScaleRotate</code> rotate in the same direction as Albumentations; 1.14.2 turned the opposite way. A fixed angle such as <code>(30, 30)</code> or an asymmetric range such as <code>(10, 30)</code> now turns images the other way. Write <code>(-30, -30)</code> or <code>(-30, -10)</code> to keep the previous direction. <code>Rotate</code> is unchanged.</li>
+<li>A single number for <code>rotate</code> in <code>Affine</code> is a fixed angle, as in Albumentations. 1.14.2 read <code>30</code> as a random angle between -30 and 30. Write <code>(-30, 30)</code> to keep that range.</li>
+<li><code>GaussNoise</code> samples its strength from <code>std_range</code> for each image; 1.14.2 used the upper bound for every image. Set both ends of <code>std_range</code> to that upper bound, such as <code>(0.05, 0.05)</code>, to keep the previous strength. <code>mean_range</code> and <code>per_channel</code> now take effect.</li>
+</ul>
+</li>
+<li>Validation and test metrics on WebDataset shards ignore detections on COCO crowd regions, which counted as false positives before, so mAP and F1 can go up. Existing packs work without re-packing.</li>
 </ul>
 <hr />
 <h2 id="upgrade-112-113">Upgrade 1.12 → 1.13<a class="headerlink" href="#upgrade-112-113" title="Permanent link">&para;</a></h2>
@@ -6296,7 +6330,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 28, 2026 22:04:06 UTC">2026-12-28 22:04:06</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 30, 2026 18:28:20 UTC">2026-12-30 18:28:20</span>
   </span>
 
     
