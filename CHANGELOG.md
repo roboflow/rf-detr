@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- `RFDETR.train()` accepts `train_image_dir`, `train_annotations`, `val_image_dir` and `val_annotations` with `dataset_file="coco"`. A native COCO dataset no longer has to use the COCO 2017 names, and the class count comes from the annotation files you set. A path you leave out keeps its 2017 name. ([#313](https://github.com/roboflow/rf-detr/issues/313))
+- `RFDETR.train()` accepts `train_image_dir`, `train_annotations`, `val_image_dir` and `val_annotations` with `dataset_file="coco"`. A native COCO dataset no longer has to use the COCO 2017 names, and the class count comes from the annotation files you set. A path you leave out keeps its 2017 name. ([#2004](https://github.com/roboflow/rf-detr/pull/2004))
 
 ### Changed
 
