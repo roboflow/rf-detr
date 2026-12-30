@@ -13,8 +13,6 @@ from typing import Any
 import numpy as np
 import torch
 
-from rfdetr.evaluation.coco_eval import CocoEvaluator
-
 
 class OKSKey(str, Enum):
     """Keys returned by :meth:`MetricKeypointOKS.compute`.
@@ -219,7 +217,7 @@ class MetricKeypointOKS:
             >>> fake_eval.coco_eval = {
             ...     "keypoints": MagicMock(stats=np.array([0.5, 0.7, 0.4, -1, -1, 0.6, -1, -1, -1, -1]))
             ... }
-            >>> with patch("rfdetr.evaluation.keypoint_oks.CocoEvaluator", return_value=fake_eval):
+            >>> with patch("rfdetr.evaluation.coco_eval.CocoEvaluator", return_value=fake_eval):
             ...     metric.update({1: {}})
             ...     result = metric.compute()
             >>> result["map"]
@@ -227,6 +225,8 @@ class MetricKeypointOKS:
             >>> result["map_50"]
             0.7
         """
+        from rfdetr.evaluation.coco_eval import CocoEvaluator
+
         evaluator = CocoEvaluator(
             self._coco_gt,
             ["keypoints"],
