@@ -421,8 +421,7 @@ class Resize:
                 lambda boxes: functional.resize(boxes, [new_height, new_width]),
             )
         if "masks" in target_out:
-            # torchvision resizes a Mask with "nearest", which takes the top-left corner of each output pixel and moves
-            # the mask up to half an output pixel right and down of the image. "nearest-exact" takes the center.
+            # torchvision's Mask resize samples output pixel corners. Sample the centers to align with the image.
             target_out["masks"] = _apply_to_masks(
                 target_out["masks"],
                 lambda masks: functional.resize_image(

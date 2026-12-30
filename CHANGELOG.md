@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Segmentation training masks stay aligned with the image when it is resized. Both CPU augmentation backends resized masks with a nearest-neighbor mode that samples the corner of each output pixel instead of its center, which moved every mask, and every box derived from it, up to half a pixel right and down at the training resolution. A `mask_interpolation` set in `aug_config` is still used as given. ([#1997](https://github.com/roboflow/rf-detr/pull/1997))
+- Segmentation training masks stay aligned with the image when it is resized. Both CPU augmentation backends now sample output pixel centers by default when resizing masks. Sampling changes which pixels belong to a mask and can also change the boxes derived from it. COCO crowd masks use the same center sampling as regular masks before evaluation on the mask-head grid. Albumentations still honors an explicit `mask_interpolation` and uses ordinary nearest-neighbor sampling for masks when the image explicitly uses that mode. ([#1997](https://github.com/roboflow/rf-detr/pull/1997))
 
 - Apple MPS prediction accepts normalized NumPy `float64` images and CPU `torch.double` tensors. Pixels are checked in their original precision before conversion to `float32`.
 
