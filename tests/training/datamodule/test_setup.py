@@ -600,6 +600,48 @@ class TestSetup:
         assert dm._dataset_val is existing_val
 
 
+class TestCustomCocoPaths:
+    """The data module builds a native COCO dataset from the paths in ``TrainConfig``."""
+
+    @pytest.mark.parametrize(("stage", "attribute"), [("fit", "_dataset_train"), ("test", "_dataset_test")])
+    def test_relative_paths_start_at_the_dataset_folder(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stage: str, attribute: str
+    ) -> None:
+        """A run started in a folder with the same names still loads the dataset's files; ``test`` scores ``val``."""
+        category_ids = {
+            ("dataset", "train"): 1,
+            ("dataset", "val"): 2,
+            ("elsewhere", "train"): 3,
+            ("elsewhere", "val"): 4,
+        }
+        for (folder, split), category_id in category_ids.items():
+            images = tmp_path / folder / "images" / split
+            images.mkdir(parents=True)
+            Image.new("RGB", (64, 64)).save(images / "1.jpg")
+            annotation = {"id": 1, "image_id": 1, "category_id": category_id, "bbox": [8, 8, 16, 16], "area": 256}
+            coco = {
+                "images": [{"id": 1, "file_name": "1.jpg", "width": 64, "height": 64}],
+                "annotations": [{**annotation, "iscrowd": 0}],
+                "categories": [{"id": category_id, "name": "object"}],
+            }
+            (tmp_path / folder / f"{split}.json").write_text(json.dumps(coco), encoding="utf-8")
+        monkeypatch.chdir(tmp_path / "elsewhere")
+        train_config = _base_train_config(
+            tmp_path,
+            dataset_file="coco",
+            train_image_dir="images/train",
+            train_annotations="train.json",
+            val_image_dir="images/val",
+            val_annotations="val.json",
+        )
+        dm = RFDETRDataModule(_base_model_config(), train_config)
+
+        dm.setup(stage)
+
+        expected = {"fit": 1, "test": 2}[stage]
+        assert getattr(dm, attribute)[0][1]["labels"].tolist() == [expected]
+
+
 class TestKeypointAugmentationWarning:
     """Keypoint mode warns only for keypoint-unsafe GPU augmentation."""
 

@@ -967,6 +967,114 @@ class TestBuildCocoKeypointMode:
             build_coco("val", args, resolution=64)
 
 
+class TestBuildCocoCustomPaths:
+    """Image folders and annotation files set in the config replace the COCO 2017 names."""
+
+    _TRAIN = {"train_image_dir": "images/train", "train_annotations": "labels/train.json"}
+    _VAL = {"val_image_dir": "images/val", "val_annotations": "labels/val.json"}
+
+    @staticmethod
+    def _write_split(root: Path, image_folder: str, annotation_file: str, category_id: int) -> None:
+        """Write a split of one image holding one object, whose category ID tells the split apart from others.
+
+        Args:
+            root: Dataset root.
+            image_folder: Image folder, relative to *root*.
+            annotation_file: Annotation file, relative to *root*.
+            category_id: Category ID of the object.
+
+        Examples:
+            >>> import tempfile
+            >>> root = Path(tempfile.mkdtemp())
+            >>> TestBuildCocoCustomPaths._write_split(root, "images", "labels/train.json", 3)
+            >>> (root / "images" / "0.jpg").exists(), (root / "labels" / "train.json").exists()
+            (True, True)
+        """
+        annotation = {"id": 1, "image_id": 1, "category_id": category_id, "bbox": [8, 8, 16, 16], "area": 256}
+        written = _write_coco_split(
+            root / image_folder, {"0.jpg": (64, 64)}, [{**annotation, "iscrowd": 0}], [_cat(category_id, "object")]
+        )
+        (root / annotation_file).parent.mkdir(parents=True, exist_ok=True)
+        written.replace(root / annotation_file)
+
+    @pytest.fixture
+    def root(self, tmp_path: Path) -> Path:
+        """Return a dataset with both layouts: category IDs 1 and 2 under 2017 names, 3 and 4 under ordinary ones."""
+        for category_id, split in enumerate(("train", "val"), start=1):
+            self._write_split(tmp_path, f"{split}2017", f"annotations/instances_{split}2017.json", category_id)
+            self._write_split(tmp_path, f"images/{split}", f"labels/{split}.json", category_id + 2)
+        return tmp_path
+
+    @pytest.mark.parametrize("absolute", [False, True])
+    @pytest.mark.parametrize(("split", "category_id"), [("train", 3), ("val", 4)])
+    def test_split_loads_from_its_own_paths(self, root: Path, split: str, category_id: int, absolute: bool) -> None:
+        """A split reads the image folder and annotation file set for it, relative to the dataset or absolute."""
+        paths = {field: str(root / path) if absolute else path for field, path in {**self._TRAIN, **self._VAL}.items()}
+
+        dataset = build_coco(split, _pipeline_args(root, **paths), resolution=64)
+
+        assert Path(dataset.root) == root / "images" / split
+        assert dataset[0][1]["labels"].tolist() == [category_id]
+
+    @pytest.mark.parametrize(
+        ("paths", "image_dir", "category_id"),
+        [
+            pytest.param({}, "val2017", 2, id="nothing-set"),
+            pytest.param(dict.fromkeys([*_TRAIN, *_VAL]), "val2017", 2, id="all-none"),
+            pytest.param(_TRAIN, "val2017", 2, id="only-train"),
+            pytest.param({"val_annotations": "labels/val.json"}, "val2017", 4, id="only-annotations"),
+            pytest.param({"val_image_dir": "images/val"}, "images/val", 2, id="only-image-folder"),
+        ],
+    )
+    def test_unset_path_keeps_its_2017_name(
+        self, root: Path, paths: dict[str, str | None], image_dir: str, category_id: int
+    ) -> None:
+        """Each field replaces one name, so validation still reads the COCO 2017 name of a field left unset."""
+        dataset = build_coco("val", _pipeline_args(root, **paths), resolution=64)
+
+        assert Path(dataset.root) == root / image_dir
+        assert dataset[0][1]["labels"].tolist() == [category_id]
+
+    @pytest.mark.parametrize(
+        ("field", "missing"), [("train_image_dir", "images/gone"), ("train_annotations", "labels/gone.json")]
+    )
+    def test_missing_path_is_named(self, root: Path, field: str, missing: str) -> None:
+        """A folder or file that does not exist stops the build with the field's name and the full path."""
+        args = _pipeline_args(root, **{**self._TRAIN, field: missing})
+
+        with pytest.raises(FileNotFoundError, match=field) as error:
+            build_coco("train", args, resolution=64)
+
+        assert str(root / missing) in str(error.value)
+
+    def test_missing_2017_file_does_not_mention_the_field(self, root: Path) -> None:
+        """A split that keeps its 2017 names keeps its error too, even when the other split has its own paths."""
+        annotation_file = root / "annotations" / "instances_val2017.json"
+        annotation_file.unlink()
+
+        with pytest.raises(FileNotFoundError) as error:
+            build_coco("val", _pipeline_args(root, **self._TRAIN), resolution=64)
+
+        assert Path(error.value.filename) == annotation_file
+        assert "val_annotations" not in str(error.value)
+
+    def test_keypoint_validation_takes_its_slots_from_its_own_train_file(self, tmp_path: Path) -> None:
+        """In keypoint mode both files are the keypoint files, also for validation built on its own."""
+        categories = [{"id": category_id, "name": f"c{category_id}", "keypoints": ["nose"]} for category_id in (1, 2)]
+        (tmp_path / "images").mkdir()
+        _write_coco_json(tmp_path / "labels" / "train.json", categories)
+        _write_coco_json(tmp_path / "labels" / "val.json", categories[1:])
+        args = _make_coco_builder_args(tmp_path, use_grouppose_keypoints=True)
+        args.num_keypoints_per_class = [1, 1]
+        args.train_annotations = "labels/train.json"
+        args.val_image_dir = "images"
+        args.val_annotations = "labels/val.json"
+
+        dataset = build_coco("val", args, resolution=64)
+
+        assert dataset.cat2label == {2: 1}
+
+
 class TestBuildKeypointCat2Label:
     """Unit tests for ``_build_keypoint_cat2label`` schema alignment."""
 
@@ -1871,6 +1979,38 @@ class TestDetectNumClassesWebDataset:
 
         with pytest.raises(FileNotFoundError):
             RFDETR._detect_num_classes_for_training(str(shard_dir), use_grouppose_keypoints=True)
+
+
+class TestDetectNumClassesCustomCocoPaths:
+    """The class count of a native COCO dataset comes from the annotation files set in the config."""
+
+    @pytest.mark.parametrize(
+        ("dataset_file", "splits", "expected"),
+        [
+            pytest.param("coco", ("train", "val"), 12, id="both-splits"),
+            pytest.param("coco", ("train",), 11, id="val-keeps-2017-name"),
+            pytest.param("coco", (), 11, id="nothing-set"),
+            pytest.param("o365", ("train", "val"), 7, id="objects365-reads-its-own-files"),
+        ],
+    )
+    def test_highest_id_of_the_files_that_train(
+        self, tmp_path: Path, dataset_file: str, splits: tuple[str, ...], expected: int
+    ) -> None:
+        """The count is the highest category ID in the files that are set, or in the 2017 file of a split without."""
+        category_ids = {
+            "annotations/instances_train2017.json": 10,
+            "annotations/instances_val2017.json": 11,
+            "labels/train.json": 9,
+            "labels/val.json": 12,
+            "zhiyuan_objv2_train_val_wo_5k.json": 7,
+        }
+        for file_name, category_id in category_ids.items():
+            _write_coco_json(tmp_path / file_name, [_cat(category_id, "object")])
+        annotations = {f"{split}_annotations": f"labels/{split}.json" for split in splits}
+
+        detected = RFDETR._detect_num_classes_for_training(str(tmp_path), dataset_file=dataset_file, **annotations)
+
+        assert detected == expected
 
 
 class TestCrossSplitLabelSpace:

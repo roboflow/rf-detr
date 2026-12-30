@@ -496,7 +496,9 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
                 resume_file = _resume_file(config.resume, config.output_dir)
                 if resume_file:
                     checkpoint_path = str(resume_file)
-                self._align_num_classes_from_dataset(dataset_dir, config.dataset_file, resume_file)
+                self._align_num_classes_from_dataset(
+                    dataset_dir, config.dataset_file, resume_file, config.train_annotations, config.val_annotations
+                )
             else:
                 self._align_num_classes_from_dataset(dataset_dir, config.dataset_file)
 
