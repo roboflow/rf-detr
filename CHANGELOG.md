@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- COCO box evaluation in `rfdetr.export.benchmark` now honors `num_select` from embedded ONNX metadata or a TensorRT companion and uses native detection ordering and box clipping. ONNX sessions without embedded metadata and TensorRT engines without a companion use the output-shape fallback. Timing-only runs skip prediction metadata validation.
+
 - Kornia training augmentations now interpret signed rotation angles in `Affine` and `ShiftScaleRotate` in the same direction as Albumentations, including affine transforms with pixel translations. Existing configurations with fixed or asymmetric rotation ranges may rotate in the opposite direction from earlier releases.
 
 - Detection training with `eval_backend="vernier"` or `"hotcoco"` can now start when the installed `faster-coco-eval` native extension fails to load.
