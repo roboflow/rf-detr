@@ -1576,7 +1576,7 @@ class OnePassCocoMeanAveragePrecision(MeanAveragePrecision):
             present_evaluator_methods = [name for name in evaluator_methods if name not in missing_evaluator_methods]
             mismatched_evaluator_signatures = (
                 self._evaluator_methods_now_requiring_args(evaluator_type, present_evaluator_methods)
-                if evaluator_type is not None and present_evaluator_methods
+                if present_evaluator_methods
                 else []
             )
         if not (

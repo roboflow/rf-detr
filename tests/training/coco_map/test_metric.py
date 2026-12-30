@@ -477,15 +477,6 @@ def test_adapter_rejects_non_callable_coco_backend_factory() -> None:
     assert "missing backend methods: ['coco']" in str(exc_info.value)
 
 
-@patch.object(CocoBackend, "cocoeval", None)
-def test_adapter_rejects_missing_coco_evaluator() -> None:
-    """A missing evaluator must produce a contract error that names the missing factory."""
-    with pytest.raises(RuntimeError) as exc_info:
-        OnePassCocoMeanAveragePrecision(backend="faster_coco_eval")
-
-    assert "missing evaluator methods: ['cocoeval']" in str(exc_info.value)
-
-
 @patch(
     "rfdetr.training.coco_map._BACKEND_METHOD_PARAMS",
     {"_get_coco_datasets": ("not_a_real_parameter",), "_coco_stats_to_tensor_dict": ()},

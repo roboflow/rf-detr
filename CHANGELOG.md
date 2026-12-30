@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Detection training with `eval_backend="vernier"` or `"hotcoco"` can now start when the installed `faster-coco-eval` native extension fails to load. Keypoint OKS evaluation still requires that extension.
+- Detection training with `eval_backend="vernier"` or `"hotcoco"` can now start when the installed `faster-coco-eval` native extension fails to load.
 
 ## [1.14.2] — 2026-12-28
 
