@@ -3342,6 +3342,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h2 id="unreleased">[Unreleased]<a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
 <h3 id="changed">Changed<a class="headerlink" href="#changed" title="Permanent link">&para;</a></h3>
 <ul>
+<li>The <code>train</code> extra now accepts <code>hotcoco</code> 1.7.x and 1.8.x, with an upper bound of <code>&lt;1.9</code>.</li>
 <li>WebDataset packing (<code>python -m rfdetr.cli.webdataset</code>, <code>pack_coco_to_shards</code>) now rejects negative category IDs in COCO annotations and category records with <code>category_ids="raw"</code>. Use nonnegative IDs or choose <code>category_ids="remap"</code> to assign labels starting at zero.</li>
 </ul>
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
