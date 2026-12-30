@@ -1588,8 +1588,7 @@ class COCOEvalCallback(_CocoReportingMixin, Callback):
                 if metric_logger.getEffectiveLevel() < logging.WARNING:
                     metric_logger.setLevel(logging.WARNING)
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                result = metric.compute()
-                return result
+                return cast("dict[str, Any]", metric.compute())
         finally:
             for metric_logger, previous_level in previous_levels:
                 metric_logger.setLevel(previous_level)

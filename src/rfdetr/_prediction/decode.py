@@ -70,7 +70,8 @@ def _tensor_to_source_array(image: torch.Tensor) -> np.ndarray[Any, Any]:
     if source_view.dtype == torch.bfloat16:
         # NumPy has no bfloat16 type, so widen on the host before the conversion below.
         source_view = source_view.float()
-    return (source_view.numpy() * 255).astype(np.uint8)
+    source_array: np.ndarray[Any, Any] = (source_view.numpy() * 255).astype(np.uint8)
+    return source_array
 
 
 def _uint8_image_to_chw_view(image: np.ndarray[Any, Any]) -> torch.Tensor:

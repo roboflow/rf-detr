@@ -244,7 +244,8 @@ class DepthwiseConvBlock(nn.Module):
             x = self.gamma * x
         x = x.permute(0, 3, 1, 2)  # (N, H, W, C) -> (N, C, H, W)
 
-        return x + input
+        output: Tensor = x + input
+        return output
 
 
 class MLPBlock(nn.Module):
@@ -271,7 +272,8 @@ class MLPBlock(nn.Module):
             x = layer(x)
         if self.gamma is not None:
             x = self.gamma * x
-        return x + input
+        output: Tensor = x + input
+        return output
 
 
 class SegmentationHead(nn.Module):

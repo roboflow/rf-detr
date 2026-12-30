@@ -19,6 +19,7 @@ camera coordinates. The robust rows reweight that error under a Student-t model.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -228,7 +229,8 @@ def ransac(
         flags=cv2.SOLVEPNP_EPNP,
     )
     if found and inliers is not None and len(inliers) >= 4:
-        rows = inliers[:, 0]
+        # OpenCV returns int32 row indices, but its stubs type every array as integer or floating.
+        rows = cast("NDArray[np.int32]", inliers[:, 0])
         rotation_vector, translation = cv2.solvePnPRefineLM(
             points[rows], pixels[rows], camera.intrinsics, camera.distortion, rotation_vector, translation
         )

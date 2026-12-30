@@ -1111,7 +1111,10 @@ class RFDETRModelModule(_OptimStateMixin):
         loss_dict = {
             key: value / normalizer if key in weight_dict else value for key, value in numerator_loss_dict.items()
         }
-        raw_loss = sum(numerator_loss_dict[k] * weight_dict[k] for k in numerator_loss_dict if k in weight_dict)
+        # ``sum`` is typed as possibly its ``0`` start value, which it returns only when no term is weighted.
+        raw_loss = cast(
+            Tensor, sum(numerator_loss_dict[k] * weight_dict[k] for k in numerator_loss_dict if k in weight_dict)
+        )
         return loss_dict, raw_loss, normalizer
 
     def on_train_epoch_end(self) -> None:
@@ -1337,7 +1340,8 @@ class RFDETRModelModule(_OptimStateMixin):
         if compute_loss:
             loss_dict = self.criterion(outputs, targets)
             weight_dict = self.criterion.weight_dict
-            loss = sum(loss_dict[k] * weight_dict[k] for k in loss_dict if k in weight_dict)
+            # ``sum`` is typed as possibly its ``0`` start value, which it returns only when no term is weighted.
+            loss = cast(Tensor, sum(loss_dict[k] * weight_dict[k] for k in loss_dict if k in weight_dict))
             self._log_val_loss_metrics(loss, loss_dict, batch_size=len(targets))
 
         orig_sizes = torch.stack([t["orig_size"] for t in targets])
