@@ -11,6 +11,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - WebDataset packing (`python -m rfdetr.cli.webdataset`, `pack_coco_to_shards`) now rejects negative category IDs in COCO annotations and category records with `category_ids="raw"`. Use nonnegative IDs or choose `category_ids="remap"` to assign labels starting at zero.
 - Detection and keypoint training on YOLO datasets decodes large JPEGs at a reduced size, as the COCO and WebDataset loaders do, which makes loading large photos faster. JPEGs too small to be reduced, other formats, segmentation, validation and test are decoded at full size as before. When provided, `YoloDetection(draft_size=...)` requires a positive size. ([#1987](https://github.com/roboflow/rf-detr/pull/1987))
 
+### Fixed
+
+- Validation and test metrics on WebDataset shards ignore detections on COCO crowd regions (`iscrowd=1`), like the loose-file loaders. They counted as false positives before, so mAP and F1 can go up on data with crowd labels. Existing packs work without re-packing. Each evaluation rank reads crowd sidecars from its assigned shards. ([#1986](https://github.com/roboflow/rf-detr/pull/1986))
+
+- `GaussNoise` on the Kornia augmentation backend samples its strength from `std_range` for each image, as Albumentations does. It used the upper bound for every image, so training with a range such as the one in `AUG_INDUSTRIAL` now adds less noise on average. `mean_range` and `per_channel` now work too; both were ignored without a warning. ([#1985](https://github.com/roboflow/rf-detr/pull/1985))
+
 ## [1.14.2] — 2026-12-28
 
 ### Changed
