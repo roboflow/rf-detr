@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rfdetr"
-version = "1.14.2"
+version = "1.14.3"
 description = "RF-DETR: real-time transformer for object detection, instance segmentation and keypoint detection"
 readme = "README.md"
 authors = [
@@ -79,8 +79,10 @@ train = [
     # grids, which the narrowed warning filter in `_silenced_backend_diagnostics` assumes, and raises `RuntimeError` for
     # a NaN score. `_HotCocoBackend` refuses an install that lacks a symbol the adapter calls; the 1.2.1 floor itself is
     # enforced only by this requirement. 1.2.1 rejects a fractional category or image id but accepts a whole-valued
-    # float one, so the adapter checks label dtypes itself. Parity tests pass on 1.2.1 and 1.6.2; the ceiling keeps the next minor out until it is verified
-    # against the adapter. Installing it also puts a generically-named `coco` console script on PATH.
+    # float one, so the adapter checks label dtypes itself. Parity tests passed on 1.2.1 and 1.6.2, and the CPU test
+    # jobs passed with 1.8.0 on Linux, macOS and Windows; 1.7 was not run separately. The ceiling keeps later minors out
+    # until they are verified against the adapter. Installing it also puts a generically-named `coco` console script on
+    # PATH.
     "hotcoco>=1.2.1,<1.9",
     "faster-coco-eval>=1.7.2",
     # Third COCO evaluation backend, selected with TrainConfig.eval_backend="ufcoco" (BSD-2-Clause, numpy-only runtime
@@ -318,10 +320,10 @@ litert-pin = [
 
 docs = [
     "mkdocs-material[imaging]>=9.7",
-    "pymdown-extensions<14.1",  # 12.2 requires md in Highlight.__init__, which mkdocstrings does not pass.
     "mkdocs-redirects>=1.2.2,<1.2.4",  # 1.2.3 adds ProperDocs and warns on MkDocs builds.
-    "mkdocstrings>=0.25.2,<1.1.0",
-    "pymdown-extensions<14.1",  # 12.2 requires an argument not passed by mkdocstrings below 0.30.
+    # pymdown-extensions 12.2 made `md` a required argument of Highlight.__init__, which mkdocstrings passes from 1.0.7.
+    "mkdocstrings>=1.0.7,<1.1.0",
+    "pymdown-extensions<14.1",
     "mkdocstrings-python>=1.10.9",
     "mike>=2.0.0",
     "mkdocs-jupyter>=0.24.3",

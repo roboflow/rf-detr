@@ -260,6 +260,18 @@ In a [follow-up test on the RTX 4070 Laptop](https://github.com/c0d3ster/browser
 
     Test with your page's graphics running, too. In the [M2 Max video test](https://github.com/c0d3ster/browser-vision-bench/blob/7e03ec54f9b3a48284232643a398c8e265408bfd/results/2026-12-21-macbook-pro-16-m2-max-chrome159-video-test-fp16.json#L30-L34), a heavy WebGL scene used about 14 ms of GPU time per frame. With the scene running, estimated Seg Nano FP16 throughput fell from 31 to 6 results per second.
 
+## Benchmark on COCO
+
+`rfdetr.export.benchmark` scores an ONNX or TensorRT artifact on COCO val2017. Point `--coco_path` at a folder that holds `annotations/instances_val2017.json` and `val2017/`:
+
+```bash
+python -m rfdetr.export.benchmark output/rfdetr-small.onnx --coco_path /path/to/coco
+```
+
+- An ONNX run needs the ONNX Runtime CUDA execution provider. If it is unavailable or fails to activate, the benchmark raises `RuntimeError` before inference.
+- Box scoring reads `num_select` from the metadata embedded in the ONNX file, or from the TensorRT companion file. Without either, it falls back to the output shape.
+- The annotation file may be saved as UTF-8 with a byte order mark.
+
 ## INT8 Quantization
 
 `quantization="int8"` writes a static INT8 model — 8-bit weights *and* activations — beside the FP32 graph it was derived from:

@@ -17,14 +17,18 @@ import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from unittest.mock import ANY, MagicMock, Mock, patch
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import ANY, DEFAULT, MagicMock, Mock, patch
 
 import numpy as np
 import pytest
 import supervision as sv
+import torch
 from PIL import Image
 from pytest_mock import MockerFixture
 
+from rfdetr.export import benchmark
 from rfdetr.export._benchmark import (
     CocoValSubset,
     _download,
@@ -34,7 +38,9 @@ from rfdetr.export._benchmark import (
     fetch_coco_val2017,
     select_coco_val_ids,
 )
+from rfdetr.export._runtime.metadata import write_metadata
 from tests._oriented_photo import upright_reference, write_oriented_photo
+from tests.export.core.test_metadata import _make_metadata
 
 #: Ground truth per image: one box in pixel ``xywh`` and its sparse COCO category ID.
 _GT_BOXES = {1: ([8.0, 8.0, 32.0, 24.0], 18), 2: ([20.0, 4.0, 16.0, 40.0], 90), 3: ([0.0, 0.0, 30.0, 30.0], 1)}
@@ -951,3 +957,88 @@ class TestAnnotationsAreReadAsUtf8:
 
         with pytest.raises(NotImplementedError, match="Only model file names"):
             main("model.bin", coco_path=str(tmp_path))
+
+
+def _write_engine_companion(engine: Path, num_select: int) -> None:
+    """Write the metadata companion of *engine* with a selection cap of *num_select*.
+
+    Examples:
+        >>> import tempfile
+        >>> engine = Path(tempfile.mkdtemp()) / "model.trt"
+        >>> _ = engine.write_bytes(b"engine")
+        >>> _write_engine_companion(engine, 10)
+        >>> (engine.parent / "model.trt.rfdetr.json").exists()
+        True
+    """
+    outputs = {"pred_boxes": "dets", "pred_logits": "labels"}
+    write_metadata(
+        engine, _make_metadata(format="tensorrt", input_shape=(1, 3, 8, 8), outputs=outputs, num_select=num_select)
+    )
+
+
+class TestEngineSelectionLimit:
+    """``main`` scores a TensorRT engine with the selection cap its companion held when the engine was loaded."""
+
+    @pytest.fixture
+    def engine(self, tmp_path: Path, mocker: MockerFixture) -> Path:
+        """An engine file beside COCO images, whose loaded session returns 300 queries without TensorRT."""
+        _write_coco(tmp_path)
+        engine = tmp_path / "model.trt"
+        engine.write_bytes(b"engine")
+        session = SimpleNamespace(
+            engine_path=str(engine),
+            input_names=["input"],
+            output_names=["dets", "labels"],
+            bindings={
+                "input": SimpleNamespace(shape=(1, 3, 8, 8)),
+                "dets": SimpleNamespace(shape=(1, 300, 4)),
+            },
+        )
+        outputs = {"dets": torch.zeros(1, 300, 4), "labels": torch.zeros(1, 300, 2)}
+        mocker.patch.object(benchmark, "_load_tensorrt_session", return_value=session)
+        mocker.patch.object(benchmark, "_run_tensorrt_session", return_value=outputs)
+        return engine
+
+    @pytest.mark.parametrize(
+        ("loaded_cap", "expected_count"),
+        [
+            pytest.param(10, 10, id="companion-at-load"),
+            pytest.param(None, 300, id="no-companion-at-load"),
+        ],
+    )
+    @patch("rfdetr.evaluation.coco_eval.CocoEvaluator")
+    def test_companion_replaced_after_load_is_ignored(
+        self, evaluator: MagicMock, engine: Path, mocker: MockerFixture, loaded_cap: int | None, expected_count: int
+    ) -> None:
+        """A companion written once the engine is loaded does not change how many detections are scored."""
+        if loaded_cap is not None:
+            _write_engine_companion(engine, loaded_cap)
+        evaluator.return_value.coco_eval = {"bbox": SimpleNamespace(stats=np.zeros(12))}
+        infer_engine = benchmark.infer_engine
+
+        def replace_companion_and_infer(*args: Any, **kwargs: Any) -> None:
+            _write_engine_companion(engine, 1)
+            infer_engine(*args, **{**kwargs, "device": "cpu"})
+
+        mocker.patch.object(benchmark, "infer_engine", side_effect=replace_companion_and_infer)
+
+        benchmark.main(str(engine), coco_path=str(engine.parent))
+
+        updates = [next(iter(update.args[0].values())) for update in evaluator.return_value.update.call_args_list]
+        assert [len(result["scores"]) for result in updates] == [expected_count] * len(_GT_BOXES)
+
+    @patch.object(benchmark, "infer_engine")
+    def test_companion_replaced_during_load_is_refused(self, infer_engine: MagicMock, engine: Path) -> None:
+        """Evaluation stops when the companion read before the load differs from the one found after it."""
+        _write_engine_companion(engine, 10)
+
+        def replace_companion(*_: Any, **__: Any) -> Any:
+            _write_engine_companion(engine, 1)
+            return DEFAULT
+
+        benchmark._load_tensorrt_session.side_effect = replace_companion
+
+        with pytest.raises(ValueError, match="changed while the engine was loading"):
+            benchmark.main(str(engine), coco_path=str(engine.parent))
+
+        infer_engine.assert_not_called()
