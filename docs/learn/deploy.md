@@ -19,8 +19,8 @@ Install the Roboflow SDK with `pip install "rfdetr[train]"` before deploying you
 
 Use `from_checkpoint()` to restore the saved model configuration, including a rectangular training resolution such as `(384, 672)` in `(height, width)` order.
 
-- If an older checkpoint has `args` but lacks `model_config`, pass the original settings to `from_checkpoint()`, including `resolution=(384, 672)` for this example.
-- If it lacks both, use the original model class and training settings, for example `RFDETRSmall(pretrain_weights="<path/to/checkpoint>", resolution=(384, 672))`. This restores the weights only. For deployment with the original class names, use a best checkpoint from the same run that includes them.
+- If an older checkpoint has `args` but lacks `model_config`, pass the original settings to `from_checkpoint()`, including `resolution=Resolution(height=384, width=672)`, or `resolution=(384, 672)` before 1.15.0, for this example.
+- If it lacks both, use the original model class and training settings, for example `RFDETRSmall(pretrain_weights="<path/to/checkpoint>", resolution=Resolution(height=384, width=672))`. This restores the weights only. For deployment with the original class names, use a best checkpoint from the same run that includes them.
 
 === "Object Detection"
 

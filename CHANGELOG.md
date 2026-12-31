@@ -4,6 +4,12 @@ All notable changes to RF-DETR are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `rfdetr.Resolution(height=..., width=...)` names the two sides of a non-square input. `resolution`, `positional_encoding_size`, `train()`, `evaluate()`, `from_checkpoint()`, and the `shape` of `predict()`, `export()` and `write_export_metadata()` accept it. Its arguments are keyword-only, so height and width cannot be swapped by position. The `(height, width)` tuple still works, and configs and checkpoints still store an integer or a tuple.
+
 ## [1.14.3] — 2026-12-30
 
 ### Changed

@@ -19,7 +19,7 @@ from torch.nn.modules.utils import consume_prefix_in_state_dict_if_present
 from rfdetr.config import _SIZE_ADAPTER, _coerce_legacy_resolution
 from rfdetr.platform import _PLUS_EXPORTS
 from rfdetr.utilities.logger import get_logger
-from rfdetr.utilities.shapes import as_pair
+from rfdetr.utilities.shapes import _unpack_resolution, as_pair
 
 if TYPE_CHECKING:
     from rfdetr.detr import RFDETR
@@ -480,7 +480,7 @@ def load_from_checkpoint(
 
     if "resolution" in kwargs:
         # Derive the grid and build the model from the same side length, emitting the legacy warning only once.
-        kwargs["resolution"] = _coerce_legacy_resolution(kwargs["resolution"])
+        kwargs["resolution"] = _coerce_legacy_resolution(_unpack_resolution(kwargs["resolution"]))
     constructor_kwargs.update(kwargs)
     if isinstance(saved_model_config, dict) and "positional_encoding_size" not in kwargs:
         # A size that neither the checkpoint nor the caller gives is the class default, as in the constructor.

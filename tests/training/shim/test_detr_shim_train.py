@@ -18,6 +18,7 @@ import pytest
 import torch
 from pytest_mock import MockerFixture
 
+from rfdetr import Resolution
 from rfdetr.config import (
     KeypointTrainConfig,
     RFDETRBaseConfig,
@@ -697,16 +698,21 @@ class TestResolutionKwarg:
             RFDETR.train(mock_self, resolution=bad_resolution)
 
     @pytest.mark.parametrize(
-        "resolution", [pytest.param((512, 672), id="tuple-landscape"), pytest.param([672, 512], id="list-portrait")]
+        ("resolution", "height", "width"),
+        [
+            pytest.param((512, 672), 512, 672, id="tuple-landscape"),
+            pytest.param(Resolution(height=512, width=672), 512, 672, id="named-landscape"),
+            pytest.param([672, 512], 672, 512, id="list-portrait"),
+        ],
     )
     @pytest.mark.usefixtures("patch_lit")
-    def test_pair_updates_resolution_and_positional_encoding_size(self, tmp_path, resolution):
+    def test_pair_updates_resolution_and_positional_encoding_size(
+        self, tmp_path: Path, resolution: Resolution | tuple[int, int] | list[int], height: int, width: int
+    ) -> None:
         """A ``(height, width)`` override reaches the config, the model context and its args as pairs."""
         # RFDETRSmallConfig: patch_size=16, num_windows=2, formula-derived PE.
         mock_self = _make_rfdetr_self(tmp_path)
         mock_self.model_config = RFDETRSmallConfig(pretrain_weights=None, num_classes=3, device="cpu")
-        height, width = resolution
-
         RFDETR.train(mock_self, resolution=resolution)
 
         assert mock_self.model_config.resolution == (height, width)

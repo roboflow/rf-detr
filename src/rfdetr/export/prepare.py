@@ -38,7 +38,7 @@ from rfdetr.export._runtime.preprocess import load_upright_rgb
 from rfdetr.models.backbone.backbone import Backbone
 from rfdetr.models.backbone.dinov2 import DinoV2
 from rfdetr.utilities.logger import get_logger
-from rfdetr.utilities.shapes import as_pair
+from rfdetr.utilities.shapes import Resolution, as_pair
 
 logger = get_logger()
 
@@ -164,7 +164,7 @@ def validate_batch_size(batch_size: object) -> int:
 
 
 def validate_export_shape(
-    shape: tuple[int, int] | None,
+    shape: Resolution | tuple[int, int] | None,
     patch_size: int | None,
     model_config: object,
     resolution: int | tuple[int, int],
@@ -179,7 +179,7 @@ def validate_export_shape(
     copies instead of duplicating or publicizing them.
 
     Args:
-        shape: ``(height, width)`` supplied by the caller, or ``None`` to default to *resolution*.
+        shape: :class:`~rfdetr.Resolution` or ``(height, width)``, or ``None`` to default to *resolution*.
         patch_size: Backbone patch size supplied by the caller, or ``None`` to read it from *model_config*.
         model_config: The model's configuration object; read for ``patch_size`` and ``num_windows``.
         resolution: The model's default resolution, a side length or ``(height, width)``, used when *shape* is

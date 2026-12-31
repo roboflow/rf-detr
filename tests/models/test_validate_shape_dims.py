@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from rfdetr import Resolution
 from rfdetr._prediction.core import _resolve_patch_size, _validate_shape_dims
 
 
@@ -36,10 +37,14 @@ class TestValidateShapeDimsHappyPath:
         """Plain int dims divisible by block_size are returned unchanged."""
         assert _validate_shape_dims(shape, block_size, patch_size, num_windows) == shape
 
-    def test_returns_plain_int_tuple(self) -> None:
-        """Return type is always a tuple of plain Python int."""
-        h, w = _validate_shape_dims((56, 56), 14, 14, 1)
-        assert type(h) is int and type(w) is int
+    @pytest.mark.parametrize(
+        "shape", [pytest.param((56, 112), id="tuple"), pytest.param(Resolution(height=56, width=112), id="named")]
+    )
+    def test_returns_plain_int_tuple(self, shape: Resolution | tuple[int, int]) -> None:
+        """Named and positional sides return a plain tuple in height, width order."""
+        result = _validate_shape_dims(shape, 14, 14, 1)
+        assert type(result) is tuple and result == (56, 112)
+        assert type(result[0]) is int and type(result[1]) is int
 
     def test_numpy_int_accepted(self) -> None:
         """numpy.int64 dims are accepted via operator.index and normalised."""
@@ -99,11 +104,12 @@ class TestValidateShapeDimsDivisibilityCheck:
         ("shape", "block_size"),
         [
             pytest.param((55, 56), 14, id="height_not_divisible"),
+            pytest.param(Resolution(height=55, width=56), 14, id="named-height"),
             pytest.param((56, 55), 14, id="width_not_divisible"),
             pytest.param((48, 64), 32, id="height_not_divisible_large_block"),
         ],
     )
-    def test_indivisible_shape_raises(self, shape: tuple[int, int], block_size: int) -> None:
+    def test_indivisible_shape_raises(self, shape: Resolution | tuple[int, int], block_size: int) -> None:
         """Shapes not divisible by block_size must raise ValueError."""
         with pytest.raises(ValueError) as exc_info:
             _validate_shape_dims(shape, block_size, 14, 1)

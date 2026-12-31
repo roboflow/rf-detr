@@ -27,6 +27,7 @@ import pytest
 import torch
 from pytest_mock import MockerFixture
 
+from rfdetr import Resolution
 from rfdetr.config import PretrainWeightsCompatibilityWarning
 from rfdetr.detr import RFDETR
 from rfdetr.detr._checkpoint import _CHECKPOINT_PLUS_MODEL_MAP_ENTRIES, _CHECKPOINT_PLUS_STEM_ENTRIES
@@ -1908,17 +1909,31 @@ class TestFromCheckpointGridAfterLoad:
 
         assert loaded.model_config.positional_encoding_size == 32
 
-    def test_grid_derived_from_an_unrecorded_resolution_follows_a_passed_one(self, tmp_path: Path) -> None:
-        """A ``resolution=512`` passed to the load resizes that 24x24 grid to 32x32 without any later assignment."""
+    @pytest.mark.parametrize(
+        ("resolution", "expected", "grid"),
+        [
+            pytest.param(512, 512, 32, id="square"),
+            pytest.param((320, 448), (320, 448), (20, 28), id="tuple"),
+            pytest.param(Resolution(height=320, width=448), (320, 448), (20, 28), id="named"),
+        ],
+    )
+    def test_grid_derived_from_an_unrecorded_resolution_follows_a_passed_one(
+        self,
+        tmp_path: Path,
+        resolution: Resolution | int | tuple[int, int],
+        expected: int | tuple[int, int],
+        grid: int | tuple[int, int],
+    ) -> None:
+        """A load-time override resizes the saved 24x24 grid without any later assignment."""
         path = tmp_path / "checkpoint.pth"
         self._save(path, resolution=384)
         checkpoint = torch.load(path, weights_only=True)
         del checkpoint["model_config"]["resolution"]
         torch.save(checkpoint, path)
 
-        loaded = RFDETR.from_checkpoint(path, device="cpu", resolution=512)
+        loaded = RFDETR.from_checkpoint(path, device="cpu", resolution=resolution)
 
-        assert (loaded.model_config.resolution, loaded.model_config.positional_encoding_size) == (512, 32)
+        assert (loaded.model_config.resolution, loaded.model_config.positional_encoding_size) == (expected, grid)
 
     def test_non_square_grid_recorded_as_strings_is_resized_like_an_integer_one(self, tmp_path: Path) -> None:
         """A 4x6 table whose grid was saved as ``["4", "6"]`` loads at 128 px as if it were saved as ``[4, 6]``."""

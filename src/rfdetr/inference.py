@@ -22,6 +22,7 @@ from rfdetr.config import TrainConfig
 from rfdetr.models import PostProcess, build_model
 from rfdetr.models.lwdetr import LWDETR
 from rfdetr.models.weights import adapt_input_channels, apply_lora, load_pretrain_weights
+from rfdetr.utilities.shapes import Resolution, _unpack_resolution
 
 if TYPE_CHECKING:
     from rfdetr._prediction.tta import TTAConfig
@@ -218,7 +219,7 @@ class RFDETRInference:
         self,
         images: _PredictionInput,
         threshold: _ThresholdInput = 0.5,
-        shape: tuple[int, int] | None = None,
+        shape: Resolution | tuple[int, int] | None = None,
         patch_size: int | None = None,
         include_source_image: bool = True,
         *,
@@ -245,7 +246,7 @@ class RFDETRInference:
                 the no-object slot of a fine-tuned model, the background slot of a legacy keypoint checkpoint, and the
                 unused category IDs of a pretrained COCO model. A threshold of ``float("inf")`` drops every detection
                 of that class.
-            shape: Input height and width; exports require their recorded shape.
+            shape: :class:`~rfdetr.Resolution` or ``(height, width)``. Exports require their recorded shape.
             patch_size: Backbone patch size for shape validation.
             include_source_image: Store source pixels in each result, in the model's channel layout.
             antialias: Override resize antialiasing. None uses artifact metadata for exports
@@ -328,7 +329,7 @@ class ModelContext:
             device (e.g. ``cuda:0``) that ``rfdetr.detr._runtime._move_model_context_to_device`` resolves on the
             deferred first-use move, so every later caller targets that same GPU whatever its own
             thread selected.
-        resolution: Input resolution in pixels: a square side length, or ``(height, width)``.
+        resolution: Input size in pixels as a square side length, ``(height, width)`` or :class:`~rfdetr.Resolution`.
         args: Namespace of resolved training/model configuration.
         class_names: Optional list of class name strings loaded from checkpoint.
     """
@@ -338,14 +339,14 @@ class ModelContext:
         model: LWDETR,
         postprocess: PostProcess,
         device: torch.device,
-        resolution: int | tuple[int, int],
+        resolution: Resolution | int | tuple[int, int],
         args: Any,
         class_names: list[str] | None = None,
     ) -> None:
         self.model: LWDETR | None = model
         self.postprocess = postprocess
         self.device = device
-        self.resolution = resolution
+        self.resolution: int | tuple[int, int] = _unpack_resolution(resolution)
         self.args = args
         self.class_names = class_names
         self.inference_model = None

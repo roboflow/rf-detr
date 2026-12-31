@@ -13,7 +13,31 @@ import numpy as np
 import pytest
 import torch
 
+from rfdetr import Resolution
 from rfdetr.utilities.shapes import as_pair
+
+
+class TestResolution:
+    """Named sides must be positive integers supplied by keyword."""
+
+    def test_requires_keywords(self) -> None:
+        """Positional arguments cannot silently swap height and width."""
+        with pytest.raises(TypeError, match="positional"):
+            Resolution(320, 448)
+
+    @pytest.mark.parametrize("field", ["height", "width"])
+    @pytest.mark.parametrize("value", [True, 320.0, "320", 0, -1])
+    def test_rejects_invalid_side(self, field: str, value: Any) -> None:
+        """The error identifies the invalid side and its value."""
+        sides = {"height": 320, "width": 448, field: value}
+        with pytest.raises(ValueError, match=rf"{field}.*{value!r}"):
+            Resolution(**sides)
+
+    def test_stores_plain_integers(self) -> None:
+        """Integer scalars become Python integers on the instance itself."""
+        size = Resolution(height=np.int32(320), width=np.int64(448))
+        assert (size.height, size.width) == (320, 448)
+        assert type(size.height) is int and type(size.width) is int
 
 
 class TestAsPair:
@@ -24,6 +48,7 @@ class TestAsPair:
         [
             pytest.param(384, (384, 384), id="int"),
             pytest.param((320, 448), (320, 448), id="tuple"),
+            pytest.param(Resolution(width=448, height=320), (320, 448), id="named"),
             pytest.param([448, 320], (448, 320), id="list"),
             pytest.param(np.int64(384), (384, 384), id="numpy-int"),
             pytest.param((np.int32(320), torch.tensor(448)), (320, 448), id="numpy-and-torch-ints"),

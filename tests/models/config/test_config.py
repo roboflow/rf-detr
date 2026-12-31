@@ -20,6 +20,7 @@ import torch
 from pydantic import Field, ValidationError
 
 import rfdetr.config as config_module
+from rfdetr import Resolution
 from rfdetr._config_resolve import (
     _cuda_bf16_supported_on_devices,
     _cuda_supports_native_bf16,
@@ -1004,9 +1005,15 @@ class TestNonSquareResolution:
         assert cfg.resolution == resolution
         assert cfg.positional_encoding_size == expected_pe
 
-    def test_square_pair_resolution_stores_int_resolution_and_positional_encoding_size(self) -> None:
+    @pytest.mark.parametrize(
+        "resolution",
+        [pytest.param((416, 416), id="tuple"), pytest.param(Resolution(height=416, width=416), id="named")],
+    )
+    def test_square_pair_resolution_stores_int_resolution_and_positional_encoding_size(
+        self, resolution: Resolution | tuple[int, int]
+    ) -> None:
         """A pair with equal sides stores the resolution and grid as side lengths."""
-        cfg = RFDETRNanoConfig(resolution=(416, 416), pretrain_weights=None)
+        cfg = RFDETRNanoConfig(resolution=resolution, pretrain_weights=None)
 
         assert cfg.resolution == 416
         assert cfg.model_dump()["resolution"] == 416
@@ -1020,14 +1027,22 @@ class TestNonSquareResolution:
         assert type(dumped["resolution"]) is int
         assert type(dumped["positional_encoding_size"]) is int
 
-    def test_pair_resolution_survives_a_json_round_trip(self) -> None:
-        """A dumped config, where the pairs are JSON lists, validates back to the same pairs."""
-        cfg = RFDETRNanoConfig(resolution=(320, 448), pretrain_weights=None)
-
-        restored = RFDETRNanoConfig(**json.loads(json.dumps(cfg.model_dump())))
-
-        assert restored.resolution == (320, 448)
-        assert restored.positional_encoding_size == (20, 28)
+    def test_named_sizes_survive_serialization(self, tmp_path: Path) -> None:
+        """Named input and custom grid sizes persist as ordinary pairs in JSON and weights-only checkpoints."""
+        config = RFDETRNanoConfig(
+            resolution=Resolution(height=320, width=448),
+            positional_encoding_size=Resolution(height=22, width=30),
+            pretrain_weights=None,
+        )
+        expected = RFDETRNanoConfig(resolution=(320, 448), positional_encoding_size=(22, 30), pretrain_weights=None)
+        assert config.resolution == (320, 448)
+        assert config.positional_encoding_size == (22, 30)
+        dumped = config.model_dump()
+        assert dumped == expected.model_dump()
+        assert RFDETRNanoConfig(**json.loads(json.dumps(dumped))).model_dump() == dumped
+        path = tmp_path / "config.pth"
+        torch.save(dumped, path)
+        assert torch.load(path, weights_only=True) == dumped
 
     def test_pretrained_specific_positional_encoding_size_is_kept(self) -> None:
         """A grid that is not derived from the resolution is left alone for a pair resolution too."""
@@ -1039,12 +1054,15 @@ class TestNonSquareResolution:
         ("resolution", "message"),
         [
             pytest.param((320, 450), "both divisible by", id="width-indivisible"),
+            pytest.param(Resolution(height=320, width=450), "both divisible by", id="named-width-indivisible"),
             pytest.param((330, 448), "both divisible by", id="height-indivisible"),
             pytest.param((0, 448), "Sizes must be positive", id="zero-height"),
             pytest.param((320, -448), "Sizes must be positive", id="negative-width"),
         ],
     )
-    def test_pair_resolution_requires_positive_divisible_sides(self, resolution: tuple[int, int], message: str) -> None:
+    def test_pair_resolution_requires_positive_divisible_sides(
+        self, resolution: Resolution | tuple[int, int], message: str
+    ) -> None:
         """Each side of a pair must be a positive multiple of ``patch_size * num_windows`` (32 for Nano)."""
         with pytest.raises(ValidationError, match=message):
             RFDETRNanoConfig(resolution=resolution, pretrain_weights=None)
