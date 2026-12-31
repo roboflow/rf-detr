@@ -28,6 +28,7 @@ from rfdetr.detr._runtime import (
 )
 from rfdetr.inference import ModelContext
 from rfdetr.utilities.logger import get_logger
+from rfdetr.utilities.shapes import Resolution
 
 logger = get_logger()
 
@@ -88,7 +89,7 @@ class _ExportMixin:
         artifact: str | os.PathLike[str],
         *,
         format: str = "onnx",
-        shape: tuple[int, int] | None = None,
+        shape: Resolution | tuple[int, int] | None = None,
         patch_size: int | None = None,
         batch_size: int = 1,
         dynamic_batch: bool = False,
@@ -107,7 +108,7 @@ class _ExportMixin:
         Args:
             artifact: Existing exported file or model bundle.
             format: Export format, with the same names and aliases accepted by :meth:`export`.
-            shape: Exported ``(height, width)``; defaults to the source model's resolution.
+            shape: :class:`~rfdetr.Resolution` or ``(height, width)``. Defaults to the source model's resolution.
             patch_size: Backbone patch size; must match the source model when supplied.
             batch_size: Positive batch size used to export the artifact.
             dynamic_batch: Whether the artifact was exported with a dynamic batch dimension.
@@ -197,7 +198,7 @@ class _ExportMixin:
         backbone_only: bool = False,
         opset_version: int = 17,
         verbose: bool = True,
-        shape: tuple[int, int] | None = None,
+        shape: Resolution | tuple[int, int] | None = None,
         batch_size: int = 1,
         dynamic_batch: bool = False,
         patch_size: int | None = None,
@@ -236,7 +237,7 @@ class _ExportMixin:
                 when a separate cross-attention projector is present.
             opset_version: ONNX opset version to target.
             verbose: Print export progress information.
-            shape: ``(height, width)`` tuple; defaults to the model resolution.
+            shape: :class:`~rfdetr.Resolution` or ``(height, width)``. Defaults to the model resolution.
                 Both dimensions must be divisible by ``patch_size * num_windows``.
                 OpenVINO accepts variable batches at this spatial resolution unless *openvino_static_shape* is set.
             batch_size: Static batch size to bake into the ONNX graph; a positive integer. With ``dynamic_batch=True``

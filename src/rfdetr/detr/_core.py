@@ -60,7 +60,7 @@ from rfdetr.utilities.compiler import torchscript_freeze, torchscript_trace
 from rfdetr.utilities.distributed import _is_launcher_main_process, is_main_process
 from rfdetr.utilities.keypoints import _is_bg_first_schema
 from rfdetr.utilities.logger import get_logger
-from rfdetr.utilities.shapes import as_pair
+from rfdetr.utilities.shapes import Resolution, as_pair
 
 if TYPE_CHECKING:
     from rfdetr._prediction.types import _PredictionOutput
@@ -331,9 +331,9 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
 
         * ``resolution`` — updates the model's input resolution by mutating
           :attr:`model_config.resolution` in place before the train config is built. This change persists on
-          :attr:`model_config` after :meth:`train` returns. The value must be a positive integer, or a ``(height,
-          width)`` pair of them for a non-square input, divisible by ``patch_size * num_windows`` for the model
-          variant; a :class:`ValueError` is raised otherwise.
+          :attr:`model_config` after :meth:`train` returns. Pass a square side length, a ``(height, width)`` pair
+          or a :class:`~rfdetr.Resolution`. Each side must be a positive integer divisible by
+          ``patch_size * num_windows`` for the model variant.
           :attr:`model_config.positional_encoding_size` is also updated when the config derives it formulaically (``PE
           == resolution // patch_size``); configs with a pretrained-specific PE value (e.g. ``RFDETRBase`` uses DINOv2's
           PE=37 at 560 px) are left unchanged to preserve checkpoint compatibility, and so is a PE passed explicitly.
@@ -362,8 +362,8 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
         Raises:
             ImportError: If training dependencies are not installed. Install with
                 ``pip install "rfdetr[train,loggers]"``.
-            ValueError: If ``resolution`` is not a positive integer or ``(height, width)`` pair of positive integers,
-                or is not divisible by ``patch_size * num_windows`` for the model variant.
+            ValueError: If ``resolution`` is not a side length, ``(height, width)`` or :class:`~rfdetr.Resolution`,
+                or if any side is not a positive integer divisible by ``patch_size * num_windows``.
             RuntimeError: If ``batch_size="auto"`` and the run does not train on a CUDA GPU, as with ``device="cpu"``
                 or on a host without CUDA.
         """
@@ -1189,7 +1189,7 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
         self,
         images: _ImageInput | Iterable[_ImageInput],
         threshold: _ThresholdInput = 0.5,
-        shape: tuple[int, int] | None = None,
+        shape: Resolution | tuple[int, int] | None = None,
         patch_size: int | None = None,
         include_source_image: bool = True,
         *,
@@ -1225,8 +1225,9 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
                 unused category IDs of a pretrained COCO model. A threshold of ``float("inf")`` drops every detection of
                 that class.
             shape:
-                Resize to ``(height, width)``; defaults to the model resolution. Both dimensions must be positive
-                integers divisible by ``patch_size * num_windows``. Use the model's export resolution when applicable.
+                Resize to a :class:`~rfdetr.Resolution` or ``(height, width)``. Defaults to the model resolution.
+                Both dimensions must be positive integers divisible by ``patch_size * num_windows``.
+                Use the model's export resolution when applicable.
             patch_size:
                 Backbone patch size for shape validation. Defaults to ``model_config.patch_size``.
             include_source_image:
@@ -1305,7 +1306,7 @@ class RFDETR(_ExportMixin, _DatasetLabelsMixin):
         Raises:
             TypeError: If a source option of :meth:`RFDETRInference.predict` is passed, or if ``threshold`` is neither a
                 number nor a :class:`~rfdetr.ClassThresholds`, such as a list or a ``dict`` keyed by class name.
-            ValueError: If ``shape`` cannot be unpacked as a two-element sequence,
+            ValueError: If ``shape`` does not specify two dimensions,
                 if either dimension does not support the ``__index__`` protocol (e.g. ``float``) or is a ``bool``, if
                 either dimension is zero or negative, if either dimension is not divisible by ``patch_size *
                 num_windows``, if ``patch_size`` is not a positive integer, if ``threshold`` is NaN, or if a

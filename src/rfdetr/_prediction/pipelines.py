@@ -36,6 +36,7 @@ from rfdetr._prediction.sources import has_only_finite_images, iter_source_batch
 from rfdetr._prediction.tta import view_count
 from rfdetr._prediction.types import _ImageInput, _PredictionInput, _ThresholdInput
 from rfdetr.utilities.logger import get_logger
+from rfdetr.utilities.shapes import Resolution
 
 if TYPE_CHECKING:
     from rfdetr._prediction.tta import TTAConfig
@@ -48,7 +49,7 @@ def _predict_stream(
     context_factory: Callable[[], PredictionContext],
     images: _PredictionInput,
     threshold: _ThresholdInput,
-    shape: tuple[int, int] | None,
+    shape: Resolution | tuple[int, int] | None,
     patch_size: int | None,
     include_source_image: bool,
     *,

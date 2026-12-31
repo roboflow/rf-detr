@@ -23,3 +23,12 @@ Test-time augmentation settings for `RFDETRInference.predict(tta=...)`. See [Tes
     options:
       show_source: false
       members: false
+
+## Resolution
+
+Input size with named sides for `resolution=` and `shape=`. See [Non-square resolution](../learn/train/training-parameters.md#non-square-resolution).
+
+::: rfdetr.Resolution
+    options:
+      show_source: false
+      members: false

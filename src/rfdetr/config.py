@@ -46,7 +46,7 @@ from rfdetr._config_resolve import (
 from rfdetr._config_resolve import (
     SchedulerType as SchedulerType,
 )
-from rfdetr.utilities.shapes import _is_bool, as_pair
+from rfdetr.utilities.shapes import _is_bool, _unpack_resolution, as_pair
 
 EncoderName: TypeAlias = Literal["dinov2_windowed_small", "dinov2_windowed_base", "dinov2_registers_windowed_small"]
 #: Dataset layout selectable via ``TrainConfig.dataset_file``. The builder registry that resolves each name lives
@@ -387,8 +387,8 @@ class ModelConfig(BaseConfig):
         dec_n_points: Deformable attention points per head per level in the decoder. Must be
             provided by concrete subclass.
         dim_feedforward: Hidden width of the decoder feed-forward layers. Defaults to ``2048``.
-        resolution: Input resolution in pixels: a side length for a square input, or ``(height, width)``. Each
-            side of a ``(height, width)`` pair must be divisible by ``patch_size * num_windows``. A pair with equal
+        resolution: Input size in pixels as a square side length, ``(height, width)`` or :class:`~rfdetr.Resolution`.
+            Each side of a pair must be divisible by ``patch_size * num_windows``. A pair with equal
             sides is stored as a single side length. A ``float`` with an integral value (``384.0``) or a numeric
             string (``"384"``) is converted to an ``int`` with a ``FutureWarning``: this is deprecated since v1.14.0
             and raises from v1.17.0. A ``bool`` is never a size and raises. Assigned on the config of a built model,
@@ -396,9 +396,9 @@ class ModelConfig(BaseConfig):
             and ``predict()`` its default shape, until ``train()`` replaces them. Must be provided by concrete
             subclass.
         positional_encoding_size: Size (in patches) of the backbone's positional-embedding grid: a side length for
-            a square grid, or ``(height, width)``. One passed explicitly, or restored from a checkpoint that did not
-            derive it from its resolution, stays when ``resolution`` is assigned later. Must be provided by concrete
-            subclass.
+            a square grid, ``(height, width)`` or :class:`~rfdetr.Resolution`. Changing ``resolution`` preserves a grid
+            supplied explicitly or restored from a checkpoint that did not derive it from its resolution.
+            Must be provided by concrete subclass.
         num_queries: Number of object queries used during inference (and per group during
             training). Defaults to ``300``.
         num_classes: Number of output classes (background-free). Defaults to ``90`` (COCO).
@@ -554,7 +554,7 @@ class ModelConfig(BaseConfig):
             info: Pydantic's validation context, naming the field.
 
         Returns:
-            The unchanged value.
+            A pair for a named positional grid, otherwise the unchanged value.
 
         Raises:
             ValueError: If the value or one of its sides is a Python, NumPy or PyTorch boolean.
@@ -563,6 +563,8 @@ class ModelConfig(BaseConfig):
             >>> RFDETRNanoConfig(positional_encoding_size=(20, 28), pretrain_weights=None).positional_encoding_size
             (20, 28)
         """
+        if info.field_name == "positional_encoding_size":
+            value = _unpack_resolution(value)
         sides = value if isinstance(value, (tuple, list)) else (value,)
         if any(_is_bool(side) for side in sides):
             raise ValueError(f"{info.field_name} must not be a boolean, got {value!r}.")

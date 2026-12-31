@@ -29,6 +29,7 @@ from rfdetr._prediction.tta import TTAConfig
 from rfdetr.detr import RFDETR
 from rfdetr.inference import ModelContext, RFDETRInference
 from rfdetr.platform import _PLUS_EXPORTS
+from rfdetr.utilities.shapes import Resolution
 from rfdetr.variants import (
     RFDETRBase,  # DEPRECATED # noqa: F401
     RFDETRKeypointPreview,
@@ -49,6 +50,7 @@ from rfdetr.variants import (
 __all__ = [
     "ClassThresholds",
     "ModelContext",
+    "Resolution",
     "RFDETRInference",
     "TTAConfig",
     "from_checkpoint",

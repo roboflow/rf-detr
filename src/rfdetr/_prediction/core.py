@@ -51,6 +51,7 @@ from rfdetr.models.postprocess import PostProcess
 from rfdetr.utilities.exif import exif_orientation, upright_image
 from rfdetr.utilities.keypoints import _is_bg_first_schema, precision_cholesky_to_pixel_covariance
 from rfdetr.utilities.logger import get_logger
+from rfdetr.utilities.shapes import Resolution, _unpack_resolution
 
 if TYPE_CHECKING:
     from supervision import Detections
@@ -233,12 +234,11 @@ def _copy_rows_to_cpu_once(
 
 
 def _validate_shape_dims(shape: object, block_size: int, patch_size: int, num_windows: int) -> tuple[int, int]:
-    """Validate a user-supplied ``(height, width)`` shape tuple and return normalised plain-int dims.
+    """Validate a named size or a height and width pair and return plain integer dimensions.
 
     Args:
-        shape: The raw value supplied by the caller (e.g. from ``export(shape=...)`` or
-            ``predict(shape=...)``).  Must be a two-element sequence of positive integers (or integer-compatible types
-            accepted by :func:`operator.index`).
+        shape: A :class:`~rfdetr.Resolution` or a two-element sequence of positive integers (or integer-compatible
+            types accepted by :func:`operator.index`).
         block_size: Required divisor for both dimensions.  Equals ``patch_size * num_windows``.
         patch_size: Backbone patch size — used only in error messages.
         num_windows: Number of attention windows — used only in error messages.
@@ -247,10 +247,11 @@ def _validate_shape_dims(shape: object, block_size: int, patch_size: int, num_wi
         A ``(height, width)`` tuple of plain Python :class:`int` values.
 
     Raises:
-        ValueError: If ``shape`` cannot be unpacked as a two-element sequence, if either
+        ValueError: If ``shape`` does not specify two dimensions, if either
             dimension is a bool, float, or other non-integer type, if either dimension is not positive, or if either
             dimension is not divisible by ``block_size``.
     """
+    shape = _unpack_resolution(shape)
     try:
         raw_height, raw_width = cast("tuple[Any, Any]", shape)
     except (TypeError, ValueError):
@@ -361,7 +362,7 @@ def predict(
     context_factory: Callable[[], PredictionContext],
     images: _PredictionInput,
     threshold: _ThresholdInput = 0.5,
-    shape: tuple[int, int] | None = None,
+    shape: Resolution | tuple[int, int] | None = None,
     patch_size: int | None = None,
     include_source_image: bool = True,
     *,
@@ -575,7 +576,7 @@ def _predict_batch(
     context_factory: Callable[[], PredictionContext],
     images: _PredictionInput | list[_ImageInput | _PrefetchedImage],
     threshold: _ThresholdInput,
-    shape: tuple[int, int] | None,
+    shape: Resolution | tuple[int, int] | None,
     patch_size: int | None,
     include_source_image: bool,
     antialias: bool | None,
@@ -1025,7 +1026,10 @@ def _refuse_unsupported_views(context: PredictionContext, views: Sequence[_View]
 
 
 def _plan_views(
-    context: PredictionContext, tta: TTAConfig | None, shape: tuple[int, int] | None, patch_size: int | None
+    context: PredictionContext,
+    tta: TTAConfig | None,
+    shape: Resolution | tuple[int, int] | None,
+    patch_size: int | None,
 ) -> tuple[int, tuple[int, int] | None, list[_View]]:
     """Check every argument that needs no image and return the patch size, input shape and views.
 
@@ -1075,7 +1079,7 @@ def _prepare_batch(
     context_factory: Callable[[], PredictionContext],
     images: _PredictionInput | list[_ImageInput | _PrefetchedImage],
     threshold: _ThresholdInput,
-    shape: tuple[int, int] | None,
+    shape: Resolution | tuple[int, int] | None,
     patch_size: int | None,
     include_source_image: bool,
     antialias: bool | None,
