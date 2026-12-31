@@ -141,6 +141,8 @@ You don't need to handle this distinction — it's automatic based on the transf
 
 - **`GaussNoise` on Kornia:** each image samples its noise strength from `std_range`. `noise_scale_factor` has no Kornia equivalent: a value other than `1` is ignored with a warning.
 
+- **`CLAHE` on Kornia:** each image samples its strength from `clip_limit`. RGB images are equalized on lightness only, so colors do not shift. Images with another channel count are equalized one channel at a time.
+
 - **Changed Kornia settings in 1.14.1:** These settings follow Albumentations more closely than in 1.14.0, so an unchanged config can train differently.
 
     - `RandomBrightnessContrast`: a `brightness_limit` or `contrast_limit` pair is a pair of deltas around zero. Write `(-0.2, 0.2)`, not `(0.8, 1.2)`. Scalar limits behave as before.
