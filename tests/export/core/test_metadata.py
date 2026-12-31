@@ -581,6 +581,22 @@ class TestSidecarMetadata:
         with pytest.raises(ValueError, match="Pass metadata="):
             read_metadata(artifact)
 
+    def test_metadata_files_with_byte_order_mark_load(self, tmp_path: Path) -> None:
+        """A metadata file or companion saved as UTF-8 with a byte order mark loads like one without."""
+        artifact = tmp_path / "model.tflite"
+        artifact.write_bytes(b"model")
+        metadata = _make_metadata()
+        override = tmp_path / "metadata.json"
+        override.write_text(metadata.model_dump_json(), encoding="utf-8-sig")
+
+        assert read_metadata(artifact, override) == metadata
+
+        companion = write_metadata(artifact, metadata)
+        assert companion is not None
+        companion.write_text(companion.read_text(encoding="utf-8"), encoding="utf-8-sig")
+
+        assert read_metadata(artifact) == metadata
+
     def test_newer_schema_names_its_producer_and_asks_to_upgrade(self, tmp_path: Path) -> None:
         """A companion from a newer schema asks for an upgrade instead of failing on its unknown field."""
         artifact = tmp_path / "model.tflite"

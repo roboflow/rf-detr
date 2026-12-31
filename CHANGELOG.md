@@ -4,6 +4,12 @@ All notable changes to RF-DETR are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `RFDETRInference(..., metadata="metadata.json")` and the `<artifact>.rfdetr.json` companion now read JSON saved as UTF-8 with a byte order mark, as the dataset loaders do since 1.14.2. Such a file failed with `is not valid JSON: Unexpected UTF-8 BOM`.
+
 ## [1.14.3] — 2026-12-30
 
 ### Changed

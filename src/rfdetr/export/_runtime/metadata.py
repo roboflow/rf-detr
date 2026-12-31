@@ -324,7 +324,8 @@ def _override_metadata(
     """
     if isinstance(override, (str, Path)):
         source = f"Metadata file {override}"
-        text = Path(override).read_text(encoding="utf-8")
+        # utf-8-sig also reads a file saved with a byte order mark, as Notepad and PowerShell can write it.
+        text = Path(override).read_text(encoding="utf-8-sig")
     else:
         source = "metadata= mapping"
         mapping = dict(override)
@@ -372,7 +373,7 @@ def read_metadata(path: str | Path, override: Mapping[str, Any] | str | Path | N
     sidecar = _sidecar_path(artifact)
     if sidecar.exists():
         source = f"Metadata companion {sidecar}"
-        envelope = _json_object(sidecar.read_text(encoding="utf-8"), source)
+        envelope = _json_object(sidecar.read_text(encoding="utf-8-sig"), source)
         companion = _envelope_metadata(envelope, source, artifact, artifact_digest)
         if stored is not None and stored != companion:
             raise ValueError("Embedded metadata conflicts with companion metadata")
