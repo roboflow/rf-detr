@@ -392,8 +392,8 @@ If upgrading from rfdetr < 1.4.0, update these imports:
 ```python
 # Old model class (deprecated)
 from rfdetr import RFDETRBase
-# New
-from rfdetr import RFDETRLarge
+# For new runs, choose a size-specific class such as RFDETRSmall.
+from rfdetr import RFDETRSmall
 
 # Old (removed in v1.9.0)
 # from rfdetr.util.misc import get_rank
