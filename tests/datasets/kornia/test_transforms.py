@@ -1492,6 +1492,15 @@ class TestClaheMatchesAlbumentations:
 
         assert (gray_half.amax(dim=1) - gray_half.amin(dim=1)).max() < 0.01
 
+    @pytest.mark.parametrize("channels", [1, 3, 4])
+    def test_values_outside_the_image_range_are_clipped_first(self, channels: int) -> None:
+        """Noise that pushes pixels below 0 or above 1 gives the same result as the clipped image."""
+        generator = torch.Generator().manual_seed(0)
+        noisy = 0.5 + 0.4 * torch.randn(2, channels, 64, 64, generator=generator)
+        clahe = kornia_transforms._make_clahe({"clip_limit": (4.0, 4.0), "tile_grid_size": (4, 4), "p": 1.0})
+
+        torch.testing.assert_close(clahe(noisy), clahe(noisy.clamp(0, 1)))
+
     def test_each_image_gets_its_own_clip_limit(self) -> None:
         """Every image of a batch is equalized with the clip limit sampled for it, not with the first one."""
         image = torch.from_numpy(self._colorful_image()).permute(2, 0, 1)[None].float() / 255

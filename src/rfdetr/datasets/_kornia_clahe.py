@@ -33,10 +33,12 @@ class RandomLightnessClahe(RandomClahe):  # type: ignore[misc]
         self, input: Tensor, params: dict[str, Tensor], flags: dict[str, Any], transform: Tensor | None = None
     ) -> Tensor:
         """Equalize each selected image with its own clip limit."""
-        is_rgb = input.shape[1] == 3
-        lab = rgb_to_lab(input) if is_rgb else None
+        # Earlier noise can leave values outside [0, 1], which would turn into wrong Lab colors.
+        images = input.clamp(0, 1)
+        is_rgb = images.shape[1] == 3
+        lab = rgb_to_lab(images) if is_rgb else None
         # Kornia truncates to 256 levels. Round first, as OpenCV does when Albumentations converts an image to Lab.
-        planes = input if lab is None else (lab[:, :1] / _MAX_LIGHTNESS * 255).round().clamp(0, 255) / 255
+        planes = images if lab is None else (lab[:, :1] / _MAX_LIGHTNESS * 255).round().clamp(0, 255) / 255
         # ``equalize_clahe`` takes a single clip limit, so the images go through it one at a time.
         equalized = torch.cat(
             [
