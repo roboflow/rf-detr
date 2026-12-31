@@ -246,7 +246,7 @@ class TestBuildKorniaPipeline:
             pytest.param("Blur", {"blur_limit": 5}, "RandomBoxBlur", id="blur"),
             pytest.param("Sharpen", {"alpha": (0.2, 0.5)}, "RandomSharpness", id="sharpen"),
             pytest.param("Equalize", {}, "RandomEqualize", id="equalize"),
-            pytest.param("CLAHE", {"clip_limit": 4.0}, "RandomClahe", id="clahe"),
+            pytest.param("CLAHE", {"clip_limit": 4.0}, "RandomLightnessClahe", id="clahe"),
         ],
     )
     def test_pixel_transforms_map_to_kornia(self, name, params, expected):
@@ -1447,3 +1447,93 @@ class TestSharpenMatchesAlbumentations:
 
         # Kornia leaves the one-pixel border unchanged, while Albumentations pads the image and sharpens it.
         torch.testing.assert_close(gpu[:, 1:-1, 1:-1], cpu[:, 1:-1, 1:-1], rtol=1e-4, atol=1e-5)
+
+
+@_requires_kornia
+class TestClaheMatchesAlbumentations:
+    """CLAHE equalizes the lightness of each image with a strength of its own, as on the Albumentations backend."""
+
+    @staticmethod
+    def _colorful_image() -> np.ndarray:
+        """Return a 64x64 RGB uint8 image whose red, green and blue channels have different histograms.
+
+        Examples:
+            >>> image = TestClaheMatchesAlbumentations._colorful_image()
+            >>> image.shape, image.dtype.name
+            ((64, 64, 3), 'uint8')
+        """
+        rows, columns = np.meshgrid(np.linspace(0, 1, 64), np.linspace(0, 1, 64), indexing="ij")
+        channels = (0.35 + 0.4 * columns, 0.3 + 0.2 * rows, 0.45 + 0.1 * np.sin(9 * rows * columns))
+        return (np.stack(channels, axis=-1) * 255).round().astype(np.uint8)
+
+    @pytest.mark.parametrize("clip_limit", [1.0, 2.0, 4.0])
+    @pytest.mark.parametrize("channels", [1, 3])
+    @_requires_albumentations
+    def test_output_matches_albumentations(self, clip_limit: float, channels: int) -> None:
+        """A fixed clip limit gives the Albumentations image, for RGB and for grayscale input."""
+        import albumentations
+
+        image = self._colorful_image()[..., :channels]
+        params = {"clip_limit": (clip_limit, clip_limit), "tile_grid_size": (4, 4), "p": 1.0}
+        expected = albumentations.CLAHE(**params)(image=image)["image"].astype(np.float32) / 255
+
+        batch = torch.from_numpy(image).permute(2, 0, 1)[None].float() / 255
+        output = kornia_transforms._make_clahe(params)(batch)[0].permute(1, 2, 0).numpy()
+
+        assert np.abs(output - expected).mean() < 0.01
+
+    def test_gray_pixels_stay_gray_next_to_colored_ones(self) -> None:
+        """Equalizing an image that is half gray and half colored leaves the gray half without a color cast."""
+        batch = torch.from_numpy(self._colorful_image()).permute(2, 0, 1)[None].float() / 255
+        batch[..., :32] = batch[:, :1, :, :32]
+        clahe = kornia_transforms._make_clahe({"clip_limit": (4.0, 4.0), "tile_grid_size": (2, 2), "p": 1.0})
+
+        gray_half = clahe(batch)[..., :32]
+
+        assert (gray_half.amax(dim=1) - gray_half.amin(dim=1)).max() < 0.01
+
+    @pytest.mark.parametrize("channels", [1, 3, 4])
+    def test_values_outside_the_image_range_are_clipped_first(self, channels: int) -> None:
+        """Noise that pushes pixels below 0 or above 1 gives the same result as the clipped image."""
+        generator = torch.Generator().manual_seed(0)
+        noisy = 0.5 + 0.4 * torch.randn(2, channels, 64, 64, generator=generator)
+        clahe = kornia_transforms._make_clahe({"clip_limit": (4.0, 4.0), "tile_grid_size": (4, 4), "p": 1.0})
+
+        torch.testing.assert_close(clahe(noisy), clahe(noisy.clamp(0, 1)))
+
+    def test_each_image_gets_its_own_clip_limit(self) -> None:
+        """Every image of a batch is equalized with the clip limit sampled for it, not with the first one."""
+        image = torch.from_numpy(self._colorful_image()).permute(2, 0, 1)[None].float() / 255
+        clahe = kornia_transforms._make_clahe({"clip_limit": (1.0, 8.0), "tile_grid_size": (4, 4), "p": 1.0})
+        torch.manual_seed(0)
+
+        output = clahe(image.repeat(4, 1, 1, 1))
+
+        for row, clip_limit in zip(output, clahe._params["clip_limit_factor"].tolist(), strict=True):
+            fixed = {"clip_limit": (clip_limit, clip_limit), "tile_grid_size": (4, 4), "p": 1.0}
+            torch.testing.assert_close(row, kornia_transforms._make_clahe(fixed)(image)[0])
+        assert not torch.allclose(output[0], output[1])
+
+    def test_unselected_images_stay_unchanged_and_replay_repeats_the_draw(self) -> None:
+        """With ``p`` below one, skipped images are untouched and replayed parameters give the same batch."""
+        images = torch.from_numpy(self._colorful_image()).permute(2, 0, 1)[None].float().repeat(16, 1, 1, 1) / 255
+        clahe = kornia_transforms._make_clahe({"clip_limit": (1.0, 8.0), "tile_grid_size": (4, 4), "p": 0.5})
+        torch.manual_seed(0)
+
+        output = clahe(images)
+
+        selected = clahe._params["batch_prob"].bool()
+        assert 0 < selected.sum() < len(images)
+        assert torch.equal(output[~selected], images[~selected])
+        torch.testing.assert_close(clahe(images, params=clahe._params), output)
+
+    def test_other_channel_counts_equalize_each_channel(self) -> None:
+        """A four-channel image has no lightness, so each channel is equalized on its own."""
+        rgb = torch.from_numpy(self._colorful_image()).permute(2, 0, 1)[None].float() / 255
+        images = torch.cat([rgb, rgb[:, :1]], dim=1)
+        clahe = kornia_transforms._make_clahe({"clip_limit": (4.0, 4.0), "tile_grid_size": (4, 4), "p": 1.0})
+
+        output = clahe(images)
+
+        torch.testing.assert_close(output[:, :1], clahe(images[:, :1]))
+        torch.testing.assert_close(output[:, 3], output[:, 0])

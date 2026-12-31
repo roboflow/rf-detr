@@ -4,6 +4,12 @@ All notable changes to RF-DETR are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `CLAHE` on the Kornia augmentation backend equalizes only the lightness of RGB images and samples `clip_limit` for each image, as Albumentations does. It equalized red, green and blue separately, which shifted colors, and used one strength for the whole batch. Training with `CLAHE` on this backend now sees different images for the same config.
+
 ## [1.14.3] — 2026-12-30
 
 ### Changed

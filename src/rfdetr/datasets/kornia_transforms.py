@@ -48,7 +48,7 @@ from __future__ import annotations
 import math
 import numbers
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import torch
@@ -1193,7 +1193,10 @@ def _as_clahe_clip_limit(value: Any) -> tuple[float, float]:
 
 
 def _make_clahe(params: dict[str, Any]) -> Any:
-    """Build a ``K.RandomClahe`` from aug_config ``CLAHE`` params.
+    """Build a ``K.RandomClahe`` subclass from aug_config ``CLAHE`` params.
+
+    Like Albumentations, it equalizes only the lightness of an RGB image, so colors do not shift, and samples a clip
+    limit for each image. ``K.RandomClahe`` equalizes each color channel and shares one clip limit across the batch.
 
     ``tile_grid_size`` becomes ``grid_size`` directly. ``clip_limit`` needs care: Albumentations reads a scalar ``v`` as
     the range ``(1, v)`` and samples from it, not as the fixed value ``v``. Passing it through :func:`_as_range` would
@@ -1201,11 +1204,10 @@ def _make_clahe(params: dict[str, Any]) -> Any:
     path varied it — and since ``4.0`` is the default on both sides, that divergence applied to the default
     configuration rather than only to unusual ones. A pair is already a range and is used as given.
     """
-    import kornia.augmentation as kornia_augmentation
+    from rfdetr.datasets._kornia_clahe import RandomLightnessClahe
 
-    random_clahe = cast(Any, kornia_augmentation).RandomClahe
     grid = params.get("tile_grid_size", (8, 8))
-    return random_clahe(
+    return RandomLightnessClahe(
         clip_limit=_as_clahe_clip_limit(params.get("clip_limit", 4.0)),
         grid_size=(int(grid[0]), int(grid[1])),
         p=params.get("p", 0.5),
