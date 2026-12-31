@@ -33,7 +33,7 @@ from enum import Enum
 from importlib import import_module
 from pathlib import Path
 from typing import Any, cast
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit, urlunsplit
 
 import numpy as np
 import torch
@@ -113,6 +113,25 @@ class _SourceKind(str, Enum):
     GLOB = "glob"
     MANIFEST = "manifest"
     STREAMS = "streams"
+
+
+def _url_without_secrets(url: str) -> str:
+    """Return *url* without user info, query string and fragment, to name an image or video in a message.
+
+    Signed URLs carry their credentials in the query string, and callers may log the message.
+
+    Args:
+        url: An HTTP(S) URL.
+
+    Returns:
+        The scheme, host, port and path of *url*.
+
+    Examples:
+        >>> _url_without_secrets("https://user:password@example.com:8443/a.png?signature=abc#part")
+        'https://example.com:8443/a.png'
+    """
+    parts = urlsplit(url)
+    return urlunsplit((parts.scheme, parts.netloc.rpartition("@")[2], parts.path, "", ""))
 
 
 def _camera_index(value: int | np.integer[Any]) -> int:
@@ -685,7 +704,9 @@ def _iter_video_frames(
             # Network streams and some containers report no frame count; skip the estimate when a value is unknown.
             if all(isinstance(value, (int, float)) and value > 0 for value in values):
                 count, height, width = (int(value) for value in values)
-                _warn_retained_frames(-(-count // vid_stride), height, width, str(source))
+                # A signed video URL carries its credentials in the query string, which a logged warning would leak.
+                name = _url_without_secrets(str(source)) if network else str(source)
+                _warn_retained_frames(-(-count // vid_stride), height, width, name)
         while success:
             yield cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
             # grab() advances past skipped frames without decoding them; all() stops at the first failure.
