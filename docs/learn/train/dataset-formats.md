@@ -83,7 +83,7 @@ dataset/
     └── instances_val2017.json
 ```
 
-Keypoint models read `person_keypoints_train2017.json` and `person_keypoints_val2017.json` instead.
+Keypoint models read `annotations/person_keypoints_train2017.json` and `annotations/person_keypoints_val2017.json` instead.
 
 If your folders and files have other names, give RF-DETR their paths. For example, take this dataset:
 
