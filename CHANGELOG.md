@@ -4,6 +4,12 @@ All notable changes to RF-DETR are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- The warning that an eager video prediction keeps too many source frames names an HTTP(S) video without its user info and query string, as the image error messages already do. It printed the whole URL before, so a signed URL leaked its credentials into logs.
+
 ## [1.14.3] — 2026-12-30
 
 ### Changed

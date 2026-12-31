@@ -615,6 +615,25 @@ class TestSourceRouting:
             results = RFDETRInference(_DummyRFDETR()).predict(source)
         assert len(results) == 2
 
+    @_requires_opencv
+    def test_retained_frame_warning_leaves_out_url_secrets(self, mocker: MockerFixture) -> None:
+        """The warning for a signed video URL names the video without its user info or query string."""
+        import cv2
+
+        sizes = {cv2.CAP_PROP_FRAME_COUNT: 2.0, cv2.CAP_PROP_FRAME_HEIGHT: 24.0, cv2.CAP_PROP_FRAME_WIDTH: 32.0}
+        capture = mocker.MagicMock()
+        capture.get.side_effect = sizes.__getitem__
+        capture.read.side_effect = [(True, np.zeros((24, 32, 3), dtype=np.uint8))] * 2 + [(False, None)]
+        mocker.patch("cv2.VideoCapture", return_value=capture)
+        mocker.patch("rfdetr._prediction.sources._RETAINED_FRAME_WARNING_BYTES", 2 * 24 * 32 * 3)
+
+        with pytest.warns(UserWarning, match="include_source_image=False") as caught:
+            RFDETRInference(_DummyRFDETR()).predict("https://alice:hunter2@example.com/clip.mp4?X-Amz-Signature=s3cr3t")
+        message = next(str(w.message) for w in caught if "include_source_image=False" in str(w.message))
+
+        assert "https://example.com/clip.mp4" in message
+        assert not any(secret in message for secret in ("alice", "hunter2", "Signature", "s3cr3t"))
+
     def test_large_eager_image_directory_warns_about_retained_frames(
         self, tmp_path: Path, mocker: MockerFixture
     ) -> None:

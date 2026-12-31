@@ -16,7 +16,7 @@ from collections.abc import Callable, Generator, Iterable, Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol, cast
-from urllib.parse import urlparse, urlsplit, urlunsplit
+from urllib.parse import urlparse
 
 import numpy as np
 import requests
@@ -33,7 +33,7 @@ from rfdetr._prediction.decode import (
     _uint8_image_to_chw_view,
     _uint8_scale,
 )
-from rfdetr._prediction.sources import has_only_finite_images, is_expanded_source
+from rfdetr._prediction.sources import _url_without_secrets, has_only_finite_images, is_expanded_source
 from rfdetr._prediction.thresholds import _class_thresholds
 from rfdetr._prediction.tta import (
     TTAConfig,
@@ -102,25 +102,6 @@ class PredictionContext:
     antialias: bool = False
     # The side length or (height, width) an optimized native snapshot enforces, or None for any shape.
     fixed_resolution: int | tuple[int, int] | None = None
-
-
-def _url_without_secrets(url: str) -> str:
-    """Return *url* without user info, query string and fragment, to name an image in an error message.
-
-    Signed URLs carry their credentials in the query string, and callers may log the message.
-
-    Args:
-        url: An HTTP(S) URL.
-
-    Returns:
-        The scheme, host, port and path of *url*.
-
-    Examples:
-        >>> _url_without_secrets("https://user:password@example.com:8443/a.png?signature=abc#part")
-        'https://example.com:8443/a.png'
-    """
-    parts = urlsplit(url)
-    return urlunsplit((parts.scheme, parts.netloc.rpartition("@")[2], parts.path, "", ""))
 
 
 @functools.lru_cache(maxsize=8)
