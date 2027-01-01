@@ -505,7 +505,7 @@ Image bytes are copied verbatim — no re-encode — so a packed split decodes t
 | Value             | Labels                                                       | Matches                   |
 | ----------------- | ------------------------------------------------------------ | ------------------------- |
 | `remap` (default) | contiguous `0..N-1`, unannotated grouping categories dropped | `dataset_file="roboflow"` |
-| `raw`             | the source `category_id` values                              | `dataset_file="coco"`     |
+| `raw`             | the source `category_id` values; negative IDs are refused    | `dataset_file="coco"`     |
 
 ### Training from shards
 

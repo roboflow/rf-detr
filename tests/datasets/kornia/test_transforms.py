@@ -9,6 +9,7 @@ All tests in this module are CPU-compatible — Kornia operates on CPU tensors i
 ``@pytest.mark.gpu`` is needed.
 """
 
+import logging
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -291,14 +292,28 @@ class TestBuildKorniaPipeline:
             pytest.param({"Sharpen": {"lightness": (0.5, 1.0)}}, "lightness", id="sharpen-ignored-lightness"),
             # mode/by_channels/mask are albumentations-only.
             pytest.param({"Equalize": {"by_channels": False}}, "by_channels", id="equalize-ignored-by_channels"),
+            pytest.param(
+                {"Rotate": {"fill": 255}},
+                "Kornia augmentation Rotate ignores 'fill'. Use augmentation_backend='albumentations'",
+                id="rotate-ignored-fill",
+            ),
+            pytest.param(
+                {"Affine": {"border_mode": 4}},
+                "Kornia augmentation Affine ignores 'border_mode'. Use augmentation_backend='albumentations'",
+                id="affine-ignored-border",
+            ),
         ],
     )
-    @patch.object(kornia_transforms.logger, "warning")
-    def test_dropped_or_collapsed_options_warn_with_the_option_name(self, warning: MagicMock, config, expected_message):
-        """Building a config that silently collapses a range or drops an option must warn, naming what changed."""
+    def test_dropped_or_collapsed_options_warn_with_the_option_name(
+        self, caplog: pytest.LogCaptureFixture, config: dict[str, dict[str, Any]], expected_message: str
+    ) -> None:
+        """A warning about a collapsed range or ignored option identifies what changed in the rendered message."""
         kornia_transforms.build_kornia_pipeline(config, 560)
-        assert warning.called
-        assert expected_message in str(warning.call_args)
+        assert any(
+            expected_message in record.getMessage()
+            for record in caplog.records
+            if record.name == kornia_transforms.logger.name and record.levelno == logging.WARNING
+        )
 
     @patch.object(kornia_transforms.logger, "warning")
     def test_blur_degenerate_pair_does_not_warn(self, warning: MagicMock):
@@ -663,6 +678,18 @@ class TestGaussNoiseParams:
         replayed = noise(images.to(device=device, dtype=torch.float32), params=noise._params)
 
         torch.testing.assert_close(replayed, captured.to(device=device, dtype=torch.float32))
+
+    def test_replay_waits_for_noise_copied_to_cpu(self) -> None:
+        """Noise held on another device reaches a CPU input through a blocking copy, so it is complete when read."""
+        noise = kornia_transforms._make_gauss_noise({"std_range": 0.1, "p": 1.0})
+        unit_noise = MagicMock(spec=torch.Tensor)
+        unit_noise.to.return_value = torch.ones(1, 3, 4, 4)
+        params = {"unit_noise": unit_noise, "std": torch.tensor([0.1]), "mean": torch.tensor([0.2])}
+
+        output = noise.apply_transform(torch.zeros(1, 3, 4, 4), params, flags={})
+
+        assert not unit_noise.to.call_args.kwargs.get("non_blocking", False)
+        torch.testing.assert_close(output, torch.full((1, 3, 4, 4), 0.3))
 
     @pytest.mark.parametrize(
         ("config", "expected_calls"),

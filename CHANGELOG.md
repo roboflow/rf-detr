@@ -8,14 +8,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- WebDataset packing (`python -m rfdetr.cli.webdataset`, `pack_coco_to_shards`) now rejects negative category IDs in COCO annotations and category records with `category_ids="raw"`. Use nonnegative IDs or choose `category_ids="remap"` to assign labels starting at zero.
 - Detection and keypoint training on YOLO datasets decodes large JPEGs at a reduced size, as the COCO and WebDataset loaders do, which makes loading large photos faster. JPEGs too small to be reduced, other formats, segmentation, validation and test are decoded at full size as before. When provided, `YoloDetection(draft_size=...)` requires a positive size. ([#1987](https://github.com/roboflow/rf-detr/pull/1987))
+
+## [1.14.3] — 2026-12-30
+
+### Changed
+
+- The `train` extra now accepts `hotcoco` 1.7.x and 1.8.x, with an upper bound of `<1.9`. ([#1994](https://github.com/roboflow/rf-detr/pull/1994))
+- WebDataset packing (`python -m rfdetr.cli.webdataset`, `pack_coco_to_shards`) now rejects negative category IDs in COCO annotations and category records with `category_ids="raw"`. Use nonnegative IDs or choose `category_ids="remap"` to assign labels starting at zero. ([#1989](https://github.com/roboflow/rf-detr/pull/1989))
+- Kornia training augmentations now interpret signed rotation angles in `Affine` and `ShiftScaleRotate` in the same direction as Albumentations, including affine transforms with pixel translations. Existing configurations with fixed or asymmetric rotation ranges may rotate in the opposite direction from earlier releases. A scalar `Affine` `rotate` is now a fixed angle, as on the Albumentations backend; it was sampled from a symmetric range before. Use `(-30, 30)` in place of `30` to keep the previous range. ([#1991](https://github.com/roboflow/rf-detr/pull/1991))
+- `GaussNoise` on the Kornia augmentation backend samples its strength from `std_range` for each image, as Albumentations does. It used the upper bound for every image, so training with a range such as the one in `AUG_INDUSTRIAL` now adds less noise on average. `mean_range` and `per_channel` now work too; both were ignored without a warning. `noise_scale_factor` is still ignored and now logs a warning. ([#1985](https://github.com/roboflow/rf-detr/pull/1985))
 
 ### Fixed
 
-- Validation and test metrics on WebDataset shards ignore detections on COCO crowd regions (`iscrowd=1`), like the loose-file loaders. They counted as false positives before, so mAP and F1 can go up on data with crowd labels. Existing packs work without re-packing. Each evaluation rank reads crowd sidecars from its assigned shards. ([#1986](https://github.com/roboflow/rf-detr/pull/1986))
+- Segmentation training masks stay aligned with the image when it is resized. Both CPU augmentation backends now sample output pixel centers by default when resizing masks. Sampling changes which pixels belong to a mask and can also change the boxes derived from it. COCO crowd masks use the same center sampling as regular masks before evaluation on the mask-head grid. Albumentations still honors an explicit `mask_interpolation` and uses ordinary nearest-neighbor sampling for masks when the image explicitly uses that mode. ([#1997](https://github.com/roboflow/rf-detr/pull/1997))
 
-- `GaussNoise` on the Kornia augmentation backend samples its strength from `std_range` for each image, as Albumentations does. It used the upper bound for every image, so training with a range such as the one in `AUG_INDUSTRIAL` now adds less noise on average. `mean_range` and `per_channel` now work too; both were ignored without a warning. ([#1985](https://github.com/roboflow/rf-detr/pull/1985))
+- Apple MPS prediction accepts normalized NumPy `float64` images and CPU `torch.double` tensors. Pixels are checked in their original precision before conversion to `float32`. ([#1996](https://github.com/roboflow/rf-detr/pull/1996))
+
+- `python -m rfdetr.export.benchmark`, `select_coco_val_ids` and the COCO scorers in `rfdetr.export._benchmark` now accept annotation files saved as UTF-8 with a leading byte order mark, as the dataset loaders do since 1.14.2. ([#1995](https://github.com/roboflow/rf-detr/pull/1995))
+
+- The ONNX benchmark (`rfdetr.export.benchmark.main`) now raises `RuntimeError` before inference if the requested CUDA execution provider is unavailable or ONNX Runtime fails to activate it. ([#1993](https://github.com/roboflow/rf-detr/pull/1993))
+
+- COCO box evaluation in `rfdetr.export.benchmark` now honors `num_select` from embedded ONNX metadata or a TensorRT companion and uses native detection ordering and box clipping. ONNX sessions without embedded metadata and TensorRT engines without a companion use the output-shape fallback. Timing-only runs skip prediction metadata validation. ([#1992](https://github.com/roboflow/rf-detr/pull/1992))
+
+- Detection and segmentation training can now start when the installed `faster-coco-eval` native extension fails to load. They need the extension only with `eval_backend="faster_coco_eval"`; with every other backend, including the default `"vernier"`, training failed to start before. Keypoint evaluation still needs it. ([#1990](https://github.com/roboflow/rf-detr/pull/1990))
+
+- Validation and test metrics on WebDataset shards ignore detections on COCO crowd regions (`iscrowd=1`), like the loose-file loaders. They counted as false positives before, so mAP and F1 can go up on data with crowd labels. Existing packs work without re-packing. At the first validation, each evaluation rank reads the annotation files in its assigned shards. ([#1986](https://github.com/roboflow/rf-detr/pull/1986))
+
+- Training augmentations on the Kornia backend no longer emit a `BoxFrameWarning` about the ambiguous `bbox_xyxy` data key with Kornia 0.10. Coordinates of boxes with nonzero width and height are unchanged. ([#1983](https://github.com/roboflow/rf-detr/pull/1983))
+
+- On the Kornia augmentation backend, `Rotate` and `Affine` without `translate_px` now warn when they ignore border, fill, interpolation or rotation-method options, as `ShiftScaleRotate` does. ([#2002](https://github.com/roboflow/rf-detr/pull/2002))
 
 ## [1.14.2] — 2026-12-28
 
