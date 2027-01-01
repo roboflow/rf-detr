@@ -247,7 +247,8 @@ visual = [
     "psutil",  # host-memory reader behind rfdetr.export.benchmark.measure_memory() on every non-CUDA device
     "seaborn",
 ]
-cli = ["jsonargparse[signatures]>=4.46.0"]
+# LightningCLI needs add_instantiator, which jsonargparse 5 removed.
+cli = ["jsonargparse[signatures]>=4.46.0,<5"]
 plus = ["rfdetr_plus>=1.1.0, <2.0.0"]
 # XLA backend for TPU training AND hardware-free XLA validation on CPU/GPU PJRT.
 # torch_xla is built on top of torch (NOT mutually exclusive — it requires torch present) and its

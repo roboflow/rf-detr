@@ -81,6 +81,25 @@ class TestComputeMaskIou:
         assert result.shape == (1, 1)
         assert float(result[0, 0]) == pytest.approx(expected_iou)
 
+    @pytest.mark.parametrize(
+        ("dtype", "height", "width", "covered_rows", "expected_iou"),
+        [
+            pytest.param(torch.bfloat16, 2, 257, 1, 0.5, id="rounding-at-match-threshold"),
+            pytest.param(torch.float16, 256, 256, 256, 1.0, id="overflow-on-perfect-match"),
+        ],
+    )
+    def test_mask_iou_under_autocast(
+        self, dtype: torch.dtype, height: int, width: int, covered_rows: int, expected_iou: float
+    ) -> None:
+        """Autocast must neither round a 257-pixel intersection down to 256 nor overflow a 65,536-pixel one."""
+        prediction = _bool_mask(height, width, slice(covered_rows), slice(None))
+        target = torch.ones_like(prediction)
+
+        with torch.autocast("cpu", dtype=dtype):
+            result = _compute_mask_iou(prediction, target)
+
+        assert result.item() == expected_iou
+
     def test_output_shape_n_by_m(self) -> None:
         """Output shape must be [N, M] for N predictions and M ground truths."""
         pred = torch.zeros(3, 4, 4, dtype=torch.bool)
