@@ -47,7 +47,7 @@ _NO_LOGGER_WARNING = ".*no logger configured.*"
 
 #: Raised when jsonargparse is missing or predates ``subclasses_enabled``, which 4.46.0 added.
 _JSONARGPARSE_REQUIREMENT = (
-    "The rfdetr command needs jsonargparse[signatures]>=4.46.0, which the cli extra installs: "
+    "The rfdetr command needs jsonargparse[signatures]>=4.46.0,<5, which the cli extra installs: "
     "pip install -U 'rfdetr[cli]'"
 )
 
