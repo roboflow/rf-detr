@@ -4,6 +4,12 @@ All notable changes to RF-DETR are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Segmentation F1 evaluation now computes mask intersections in float32 under autocast. Large masks no longer overflow in FP16, and BF16 rounding no longer drops matches at the IoU threshold. ([#2012](https://github.com/roboflow/rf-detr/pull/2012))
+
 ## [1.14.3] — 2026-12-30
 
 ### Changed
