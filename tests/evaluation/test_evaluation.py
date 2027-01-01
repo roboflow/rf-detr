@@ -13,6 +13,7 @@ import pytest
 import torch
 from torchvision.ops import box_iou
 
+from rfdetr.evaluation.f1_sweep import sweep_confidence_thresholds
 from rfdetr.evaluation.matching import (
     _compute_mask_iou,
     _match_rows_with_crowd,
@@ -994,6 +995,20 @@ class TestBuildMatchingData:
 
         assert 0 < expected.sum() < len(expected), "the batch must hold both outcomes"
         assert result[0]["ignore"].tolist() == expected.tolist()
+
+    @pytest.mark.parametrize("iou_type", ["bbox", "segm"])
+    def test_nan_score_cannot_take_a_match_from_a_valid_detection(self, iou_type: str) -> None:
+        """A NaN-scored duplicate is excluded by the F1 sweep and must not claim the only ground truth first."""
+        box = [0, 0, 4, 4]
+        masks = torch.ones(2, 4, 4, dtype=torch.bool)
+        pred = self._make_pred([box, box], [float("nan"), 0.9], [0, 0], masks)
+        target = self._make_target([box], [0], masks=masks[:1])
+
+        data = build_matching_data([pred], [target], iou_type=iou_type)[0]
+        result = sweep_confidence_thresholds([data], [0.5], classes_with_gt=[0])
+
+        assert result[0]["macro_f1"] == 1.0
+        assert np.isnan(data["scores"][-1])
 
     def test_segmentation_iou_type_identical_masks(self) -> None:
         """iou_type='segm' path with identical masks must yield a TP."""

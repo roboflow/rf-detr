@@ -442,7 +442,9 @@ def _match_single_class_segm(
     # np.argsort(kind="stable") and PostProcess._select_topk gets from the same flag. torch's
     # default sort is unstable past its ~32-element cutoff, so without it the greedy winner of a
     # tie -- and with it the TP/FP split -- would depend on the sort backend rather than the input.
-    sort_idx = torch.argsort(pred_scores, descending=True, stable=True)
+    # Ascending order on negated scores puts NaNs last, as in bbox matching. A descending sort puts
+    # them first and lets a detection excluded by the F1 sweep claim a valid detection's ground truth.
+    sort_idx = torch.argsort(-pred_scores, stable=True)
     pred_scores_sorted = pred_scores[sort_idx]
     pred_sorted = pred_masks[sort_idx]
 
