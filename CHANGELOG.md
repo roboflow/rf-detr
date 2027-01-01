@@ -4,6 +4,12 @@ All notable changes to RF-DETR are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Detection and keypoint training on YOLO datasets decodes large JPEGs at a reduced size, as the COCO and WebDataset loaders do, which makes loading large photos faster. JPEGs too small to be reduced, other formats, segmentation, validation and test are decoded at full size as before. When provided, `YoloDetection(draft_size=...)` requires a positive size. ([#1987](https://github.com/roboflow/rf-detr/pull/1987))
+
 ## [1.14.3] — 2026-12-30
 
 ### Changed
