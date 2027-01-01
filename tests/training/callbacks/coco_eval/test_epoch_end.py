@@ -1133,3 +1133,86 @@ class TestNoValidPerClassAp:
         assert value == pytest.approx(0.6)
         assert applied == [True]
         assert isinstance(cb._gated_map(metrics, "", {0}, "val"), float)
+
+
+class TestPerClassF1Threshold:
+    """``per_class_f1_threshold`` switches ``_compute_and_log_f1_metrics`` to per-class optimal thresholds."""
+
+    @staticmethod
+    def _diverging_merged() -> dict[int, dict[str, Any]]:
+        """Two classes whose peak F1 occur at different thresholds (0.71+ vs <=0.30)."""
+        return {
+            0: {
+                "scores": np.array([0.9, 0.705], dtype=np.float64),
+                "matches": np.array([1, 0], dtype=np.int64),
+                "ignore": np.array([False, False]),
+                "total_gt": 1,
+            },
+            1: {
+                "scores": np.array([0.3, 0.105], dtype=np.float64),
+                "matches": np.array([1, 0], dtype=np.int64),
+                "ignore": np.array([False, False]),
+                "total_gt": 1,
+            },
+        }
+
+    def test_default_uses_shared_threshold_and_omits_threshold_column(self) -> None:
+        """Default ``per_class_f1_threshold=False`` preserves shared-threshold F1 and omits ``threshold``."""
+        cb = COCOEvalCallback()
+        trainer = _make_trainer()
+        pl_module = _make_pl_module()
+
+        overall, f1_by_cid = cb._compute_and_log_f1_metrics(
+            trainer, pl_module, "val", {}, merged=self._diverging_merged()
+        )
+
+        # Best shared threshold on linspace(0, 1, 101) is in [0.11, 0.30] -> class 0 F1=2/3, class 1 F1=1.0 -> 5/6.
+        assert overall["F1"] == pytest.approx(5.0 / 6.0)
+        assert all("threshold" not in row for row in f1_by_cid.values())
+        assert cb._per_class_f1_thresholds == {}
+
+    def test_enabled_uses_per_class_thresholds_and_surfaces_them_in_table(self) -> None:
+        """``per_class_f1_threshold=True`` optimises each class independently and renders ``Threshold``."""
+        cb = COCOEvalCallback(per_class_f1_threshold=True)
+        metrics = _metrics_with_per_class({0: 0.8, 1: 0.6})
+
+        trainer, print_tables = _compute(cb, self._diverging_merged(), metrics)
+
+        assert float(trainer.callback_metrics["val/F1"]) == pytest.approx(1.0)
+        assert float(trainer.callback_metrics["val/precision"]) == pytest.approx(1.0)
+        assert float(trainer.callback_metrics["val/recall"]) == pytest.approx(1.0)
+        assert cb._per_class_f1_thresholds[0] == pytest.approx(0.71)
+        assert cb._per_class_f1_thresholds[1] == pytest.approx(0.11)
+
+        per_class_rows = print_tables.call_args.args[3]
+        by_name = {row["name"]: row for row in per_class_rows}
+        assert by_name["0"]["threshold"] == pytest.approx(0.71)
+        assert by_name["1"]["threshold"] == pytest.approx(0.11)
+
+    def test_enabled_respects_min_class_support_for_macro_f1(self) -> None:
+        """When combined with ``min_class_support``, macro-F1 averages eligible classes while all keep thresholds."""
+        merged = {
+            0: {
+                "scores": np.array([0.9, 0.705], dtype=np.float64),
+                "matches": np.array([1, 0], dtype=np.int64),
+                "ignore": np.array([False, False]),
+                "total_gt": 10,
+            },
+            1: {
+                "scores": np.array([0.3], dtype=np.float64),
+                "matches": np.array([1], dtype=np.int64),
+                "ignore": np.array([False]),
+                "total_gt": 1,
+            },
+        }
+        cb = COCOEvalCallback(min_class_support=5, per_class_f1_threshold=True)
+        trainer = _make_trainer()
+        pl_module = _make_pl_module()
+
+        overall, f1_by_cid = cb._compute_and_log_f1_metrics(trainer, pl_module, "val", {}, merged=merged)
+
+        # Class 0 has 1 TP / 10 GT -> prec=1.0, rec=0.1, F1=2/11 at threshold 0.71; class 1 is excluded from macro.
+        assert overall["F1"] == pytest.approx(2.0 / 11.0)
+        assert f1_by_cid[0]["threshold"] == pytest.approx(0.71)
+        assert f1_by_cid[1]["threshold"] == pytest.approx(0.0)
+        assert f1_by_cid[1]["f1"] == pytest.approx(1.0)

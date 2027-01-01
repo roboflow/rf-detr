@@ -1287,6 +1287,17 @@ class TrainConfig(BaseConfig):
             "directly over queries."
         ),
     )
+    per_class_f1_threshold: bool = Field(
+        default=False,
+        description=(
+            "Select an independent F1-maximising confidence threshold for each class instead of using one shared "
+            "threshold across all classes. When True, '<split>/F1', '<split>/precision' and '<split>/recall' "
+            "macro-average each class at its own optimal threshold, and the per-class metrics table adds a "
+            "'Threshold' column (when log_per_class_metrics=True) whose values can guide per-class "
+            "predict(threshold=...) tuning. Defaults to False to preserve shared-threshold val/F1 semantics and "
+            "avoid optimistic per-class threshold overfitting on small validation splits."
+        ),
+    )
     eval_backend: CocoEvalBackend = Field(
         default="vernier",
         description=(

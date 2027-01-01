@@ -413,20 +413,27 @@ class TestBuildTrainerCallbacks:
         assert early.wait_count == (2 if restores_state else 0)
 
     @pytest.mark.parametrize(
-        ("tc_kwargs", "expected_support", "expected_agnostic"),
+        ("tc_kwargs", "expected_support", "expected_agnostic", "expected_per_class_f1"),
         [
-            pytest.param({}, 0, False, id="defaults"),
-            pytest.param({"min_class_support": 7, "class_agnostic_eval": True}, 7, True, id="both-set"),
+            pytest.param({}, 0, False, False, id="defaults"),
+            pytest.param(
+                {"min_class_support": 7, "class_agnostic_eval": True, "per_class_f1_threshold": True},
+                7,
+                True,
+                True,
+                id="all-set",
+            ),
         ],
     )
     def test_support_floor_and_agnostic_flag_reach_coco_eval_callback(
-        self, tmp_path, tc_kwargs, expected_support, expected_agnostic
+        self, tmp_path, tc_kwargs, expected_support, expected_agnostic, expected_per_class_f1
     ):
-        """TrainConfig.min_class_support / class_agnostic_eval are forwarded to COCOEvalCallback."""
+        """TrainConfig.min_class_support / class_agnostic_eval / per_class_f1_threshold reach COCOEvalCallback."""
         trainer = build_trainer(_tc(tmp_path, **tc_kwargs), _mc())
         coco_cb = _find_callback(trainer, COCOEvalCallback)
         assert coco_cb._min_class_support == expected_support
         assert coco_cb._class_agnostic is expected_agnostic
+        assert coco_cb._per_class_f1_threshold is expected_per_class_f1
 
     def test_min_class_support_rejects_negative_values(self, tmp_path):
         """A negative support floor is a configuration error, not a silently disabled gate."""

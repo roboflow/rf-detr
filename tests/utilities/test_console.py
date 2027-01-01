@@ -311,6 +311,38 @@ class TestBuildSummaryRenderable:
         assert ("Support" in printed) is shown
         assert ("12" in printed) is shown
 
+    @pytest.mark.parametrize(("threshold", "shown"), [(0.45, True), (None, False)])
+    def test_threshold_column_only_when_rows_carry_it(self, threshold: float | None, shown: bool) -> None:
+        """Rows with a ``threshold`` value add a Threshold column; rows without it keep the original columns."""
+        from rich.console import Console
+
+        row: dict[str, object] = {"name": "cat", "ap": 0.5, "ar": 0.6, "f1": 0.55, "precision": 0.6, "recall": 0.5}
+        if threshold is not None:
+            row["threshold"] = threshold
+        console = Console(width=200, color_system=None)
+        with console.capture() as capture:
+            console.print(_build_summary_renderable("Val", "overall-text", [row]))
+        printed = capture.get()
+        assert ("Threshold" in printed) is shown
+        assert ("0.4500" in printed) is shown
+
+    def test_threshold_column_renders_em_dash_when_missing_on_sibling_row(self) -> None:
+        """If only some rows carry ``threshold``, rows missing it render '—' without failing."""
+        from rich.console import Console
+
+        rows = [
+            {"name": "cat", "ap": 0.5, "ar": 0.6, "f1": 0.55, "precision": 0.6, "recall": 0.5, "threshold": 0.4},
+            {"name": "dog", "ap": 0.4, "ar": 0.5, "f1": 0.45, "precision": 0.5, "recall": 0.4},
+        ]
+        console = Console(width=200, color_system=None)
+        with console.capture() as capture:
+            console.print(_build_summary_renderable("Val", "overall-text", rows))
+        printed = capture.get()
+        dog_row = next(line for line in printed.splitlines() if "dog" in line)
+        assert "Threshold" in printed
+        assert "0.4000" in printed
+        assert "—" in dog_row
+
     @pytest.mark.parametrize(
         "name",
         [

@@ -251,7 +251,8 @@ def _build_summary_renderable(title_pfx: str, overall_rendered: str, per_class: 
         overall_rendered: Pre-rendered overall table string.
         per_class: Per-class dicts with keys ``name``, ``ap``, ``ar``,
             ``f1``, ``precision``, ``recall``; skipped when empty. Rows that also carry ``support`` (the class's
-            ground-truth instance count) add a ``Support`` column.
+            ground-truth instance count) add a ``Support`` column; rows that carry ``threshold`` (the per-class
+            F1-optimal confidence threshold) add a ``Threshold`` column.
 
     Returns:
         Rich ``Group`` renderable containing the overall table and, when present,
@@ -276,6 +277,7 @@ def _build_summary_renderable(title_pfx: str, overall_rendered: str, per_class: 
         )
         table.add_column("Class", style="dim", no_wrap=True)
         show_support = any("support" in row for row in per_class)
+        show_threshold = any("threshold" in row for row in per_class)
         if show_support:
             table.add_column("Support", justify="right")
         table.add_column("AP 50:95", justify="right")
@@ -283,6 +285,8 @@ def _build_summary_renderable(title_pfx: str, overall_rendered: str, per_class: 
         table.add_column("F1", justify="right")
         table.add_column("Precision", justify="right")
         table.add_column("Recall", justify="right")
+        if show_threshold:
+            table.add_column("Threshold", justify="right")
         for row in per_class:
             table.add_row(
                 # A plain ``str`` cell is parsed as console markup, so a class name such as
@@ -296,6 +300,7 @@ def _build_summary_renderable(title_pfx: str, overall_rendered: str, per_class: 
                 _fmt(row["f1"]),
                 _fmt(row["precision"]),
                 _fmt(row["recall"]),
+                *([_fmt(row.get("threshold", float("nan")))] if show_threshold else []),
             )
         renderables.append(table)
     return Group(*renderables)

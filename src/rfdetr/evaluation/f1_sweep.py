@@ -79,6 +79,30 @@ def _per_class_counts(
     return per_class_tp, per_class_fp, total_gt_per_class
 
 
+def _per_class_metrics(
+    per_class_tp: NDArray[np.int64],
+    per_class_fp: NDArray[np.int64],
+    total_gt_per_class: NDArray[np.int64],
+) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+    """Compute ``(num_classes, num_thresholds)`` precision, recall, and F1 matrices from TP/FP counts."""
+    tp = per_class_tp.astype(np.float64)
+    fp = per_class_fp.astype(np.float64)
+    denom_prec = tp + fp
+    denom_rec = total_gt_per_class[:, np.newaxis].astype(np.float64)
+
+    prec = np.zeros_like(tp, dtype=np.float64)
+    np.divide(tp, denom_prec, out=prec, where=denom_prec > 0)
+
+    rec = np.zeros_like(tp, dtype=np.float64)
+    np.divide(tp, denom_rec, out=rec, where=denom_rec > 0)
+
+    denom_f1 = prec + rec
+    f1 = np.zeros_like(tp, dtype=np.float64)
+    np.divide(2.0 * prec * rec, denom_f1, out=f1, where=denom_f1 > 0)
+
+    return prec, rec, f1
+
+
 def sweep_confidence_thresholds(
     per_class_data: list[dict[str, Any]], conf_thresholds: Iterable[float], classes_with_gt: list[int]
 ) -> list[dict[str, Any]]:
@@ -124,37 +148,23 @@ def sweep_confidence_thresholds(
     # results loop) needs its own full pass -- consuming a generator more than once would silently
     # return wrong-length or empty results from the second pass onward.
     conf_thresholds_arr = np.asarray(list(conf_thresholds), dtype=np.float64)
-    num_classes = len(per_class_data)
 
     # Per-class TP/FP counts at every threshold, tabulated once per class via sort + suffix sums +
     # searchsorted -- see `_per_class_counts` for the O(N log N + T log N) derivation.
     per_class_tp, per_class_fp, total_gt_per_class = _per_class_counts(per_class_data, conf_thresholds_arr)
+    prec, rec, f1 = _per_class_metrics(per_class_tp, per_class_fp, total_gt_per_class)
 
     results: list[dict[str, Any]] = []
 
     for t, conf_thresh in enumerate(conf_thresholds_arr):
-        per_class_precisions: list[float] = []
-        per_class_recalls: list[float] = []
-        per_class_f1s: list[float] = []
-
-        for k in range(num_classes):
-            tp = per_class_tp[k, t]
-            fp = per_class_fp[k, t]
-            total_gt = total_gt_per_class[k]
-            fn = total_gt - tp
-
-            precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
-            recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
-            f1 = 2 * precision * recall / (precision + recall) if (precision + recall) > 0 else 0.0
-
-            per_class_precisions.append(precision)
-            per_class_recalls.append(recall)
-            per_class_f1s.append(f1)
+        per_class_precisions = prec[:, t]
+        per_class_recalls = rec[:, t]
+        per_class_f1s = f1[:, t]
 
         if len(classes_with_gt) > 0:
-            macro_precision = float(np.mean([per_class_precisions[k] for k in classes_with_gt]))
-            macro_recall = float(np.mean([per_class_recalls[k] for k in classes_with_gt]))
-            macro_f1 = float(np.mean([per_class_f1s[k] for k in classes_with_gt]))
+            macro_precision = float(np.mean(per_class_precisions[classes_with_gt]))
+            macro_recall = float(np.mean(per_class_recalls[classes_with_gt]))
+            macro_f1 = float(np.mean(per_class_f1s[classes_with_gt]))
         else:
             macro_precision = 0.0
             macro_recall = 0.0
@@ -166,10 +176,95 @@ def sweep_confidence_thresholds(
                 "macro_f1": macro_f1,
                 "macro_precision": macro_precision,
                 "macro_recall": macro_recall,
-                "per_class_prec": np.array(per_class_precisions),
-                "per_class_rec": np.array(per_class_recalls),
-                "per_class_f1": np.array(per_class_f1s),
+                "per_class_prec": per_class_precisions.copy(),
+                "per_class_rec": per_class_recalls.copy(),
+                "per_class_f1": per_class_f1s.copy(),
             }
         )
 
     return results
+
+
+def sweep_per_class_confidence_thresholds(
+    per_class_data: list[dict[str, Any]], conf_thresholds: Iterable[float], classes_with_gt: list[int]
+) -> dict[str, Any]:
+    """Select each class's own F1-maximising confidence threshold in a single sweep.
+
+    Reuses :func:`_per_class_counts` to tabulate the ``(num_classes, num_thresholds)`` TP/FP
+    matrices once, then picks ``argmax_t F1[k, t]`` independently for each class ``k`` (breaking ties
+    by the earliest threshold in ``conf_thresholds``, matching ``max`` over
+    :func:`sweep_confidence_thresholds`).
+
+    Args:
+        per_class_data: Per-class matching data list indexed by class id, in the same format
+            expected by :func:`sweep_confidence_thresholds`.
+        conf_thresholds: Iterable of float confidence thresholds to evaluate (materialized once,
+            comparisons always performed in float64).
+        classes_with_gt: List of class indices included in the macro-averaged F1, precision, and
+            recall.
+
+    Returns:
+        Result dict containing:
+            - ``"macro_f1"``: float — mean of ``per_class_f1`` over ``classes_with_gt``
+            - ``"macro_precision"``: float — mean of ``per_class_prec`` over ``classes_with_gt``
+            - ``"macro_recall"``: float — mean of ``per_class_rec`` over ``classes_with_gt``
+            - ``"per_class_prec"``: float64 ndarray of shape ``(num_classes,)``
+            - ``"per_class_rec"``: float64 ndarray of shape ``(num_classes,)``
+            - ``"per_class_f1"``: float64 ndarray of shape ``(num_classes,)``
+            - ``"per_class_thresholds"``: float64 ndarray of shape ``(num_classes,)`` (``NaN`` when
+              ``conf_thresholds`` is empty)
+
+    Examples:
+        >>> data = [
+        ...     {"scores": np.array([0.9, 0.7]), "matches": np.array([1, 0]),
+        ...      "ignore": np.array([False, False]), "total_gt": 1},
+        ...     {"scores": np.array([0.3, 0.1]), "matches": np.array([1, 0]),
+        ...      "ignore": np.array([False, False]), "total_gt": 1},
+        ... ]
+        >>> res = sweep_per_class_confidence_thresholds(data, [0.2, 0.8], classes_with_gt=[0, 1])
+        >>> res["per_class_thresholds"].tolist(), round(res["macro_f1"], 3)
+        ([0.8, 0.2], 1.0)
+    """
+    conf_thresholds_arr = np.asarray(list(conf_thresholds), dtype=np.float64)
+    num_classes = len(per_class_data)
+    num_thresholds = len(conf_thresholds_arr)
+
+    if num_classes == 0 or num_thresholds == 0:
+        return {
+            "macro_f1": 0.0,
+            "macro_precision": 0.0,
+            "macro_recall": 0.0,
+            "per_class_prec": np.zeros(num_classes, dtype=np.float64),
+            "per_class_rec": np.zeros(num_classes, dtype=np.float64),
+            "per_class_f1": np.zeros(num_classes, dtype=np.float64),
+            "per_class_thresholds": np.full(num_classes, np.nan, dtype=np.float64),
+        }
+
+    per_class_tp, per_class_fp, total_gt_per_class = _per_class_counts(per_class_data, conf_thresholds_arr)
+    prec, rec, f1 = _per_class_metrics(per_class_tp, per_class_fp, total_gt_per_class)
+
+    best_t = np.argmax(f1, axis=1)
+    class_idx = np.arange(num_classes)
+    per_class_prec = prec[class_idx, best_t]
+    per_class_rec = rec[class_idx, best_t]
+    per_class_f1 = f1[class_idx, best_t]
+    per_class_thresholds = conf_thresholds_arr[best_t]
+
+    if len(classes_with_gt) > 0:
+        macro_precision = float(np.mean(per_class_prec[classes_with_gt]))
+        macro_recall = float(np.mean(per_class_rec[classes_with_gt]))
+        macro_f1 = float(np.mean(per_class_f1[classes_with_gt]))
+    else:
+        macro_precision = 0.0
+        macro_recall = 0.0
+        macro_f1 = 0.0
+
+    return {
+        "macro_f1": macro_f1,
+        "macro_precision": macro_precision,
+        "macro_recall": macro_recall,
+        "per_class_prec": per_class_prec,
+        "per_class_rec": per_class_rec,
+        "per_class_f1": per_class_f1,
+        "per_class_thresholds": per_class_thresholds,
+    }
