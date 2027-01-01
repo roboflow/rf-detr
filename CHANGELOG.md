@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- `Perspective` on the Kornia augmentation backend distorts and enlarges images as Albumentations does. It moved the corners inwards by smaller offsets, so the image shrank and got black borders. It also logged a warning that it distorts more than Albumentations.
+- `Perspective` on the Kornia augmentation backend distorts and enlarges images as Albumentations does. It moved the corners inwards by smaller offsets, so the image shrank and got black borders. It also logged a warning that it distorts more than Albumentations. ([#2015](https://github.com/roboflow/rf-detr/pull/2015))
 
 ## [1.14.3] — 2026-12-30
 
