@@ -193,7 +193,9 @@ def _compute_mask_iou(pred_masks: Tensor, gt_masks: Tensor, gt_crowd: Tensor | N
             if resize_ground_truths:
                 gt_chunk = resize_masks_nearest(gt_chunk, mask_size)
             gt_flat = gt_chunk.bool().reshape(-1, hw).float()
-            inter_blocks.append(torch.mm(pred_chunk, gt_flat.t()))  # each block [c, g]
+            # Autocast can downcast even float32 inputs to mm, rounding pixel counts in bf16 or overflowing fp16.
+            with torch.autocast(device_type=pred_chunk.device.type, enabled=False):
+                inter_blocks.append(torch.mm(pred_chunk, gt_flat.t()))  # each block [c, g]
         inter = (
             torch.cat(inter_blocks, dim=1)
             if inter_blocks
