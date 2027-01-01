@@ -498,6 +498,7 @@ doctest_norecursedirs = [
     "_kornia_color_jiggle.py",  # Kornia is optional; wide brightness ranges import this module lazily
     "_kornia_color_jitter.py",  # Kornia is optional; default saturation and hue import this module lazily
     "_kornia_gauss_noise.py",  # Kornia is optional; the GaussNoise factory imports this module lazily
+    "_kornia_perspective.py",  # Kornia is optional; the Perspective factory imports this module lazily
 ]
 # Doctest collection is intentionally enabled across tests/ (no doctest_norecursedirs exclusion) so
 # helper-function doctests in test modules run. This previously blanket-excluded tests/* because

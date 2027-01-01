@@ -97,17 +97,11 @@ or torchvision defaults. Install it with ``pip install 'rfdetr[augment]'``.
 | ``Sharpen`` | ``K.RandomSharpness`` | ``sharpness = 1 + 13 * alpha``; ``lightness``/``method`` ignored |
 | ``Equalize`` | ``K.RandomEqualize`` | Only ``p`` honored; ``mode``/``by_channels``/``mask`` ignored |
 | ``CLAHE`` | ``K.RandomClahe`` | Scalar ``clip_limit=v`` -> ``(1, v)``; pairs and ``tile_grid_size`` pass through |
-| ``Perspective`` | ``K.RandomPerspective`` | Approximate; see the note below. ``keep_size=False`` raises |
+| ``Perspective`` | ``K.RandomPerspective`` | ``scale`` sampled as on Albumentations; see the note below |
 | ``ShiftScaleRotate`` | ``K.RandomAffine`` | Limits are deltas, not absolute ranges; see the note below |
 
-For ``Perspective``, Albumentations samples each
-corner offset from ``abs(N(0, scale))``, Kornia samples uniformly from ``distortion_scale``, so the two
-produce different distortion distributions for the same config. The upper bound of ``scale`` is used as
-``distortion_scale`` and a scalar ``scale`` is read as ``(0, scale)``; the divergence is logged for every
-config, not only for a range. ``keep_size=False`` raises rather than silently resizing, and
-``fit_output``, ``interpolation``,
-``mask_interpolation``, ``border_mode``, ``fill`` and ``fill_mask`` are ignored. Use the Albumentations
-backend when the exact Albumentations semantics matter.
+For ``Perspective``, ``keep_size=False`` raises rather than silently resizing, and ``fit_output``,
+``interpolation``, ``mask_interpolation``, ``border_mode``, ``fill`` and ``fill_mask`` are ignored with a warning.
 
 ``ShiftScaleRotate`` maps onto the same ``K.RandomAffine`` as ``Affine``, which is what makes it safe here:
 it preserves the output resolution, so the padding-mask constraint that keeps the crops unsupported does not

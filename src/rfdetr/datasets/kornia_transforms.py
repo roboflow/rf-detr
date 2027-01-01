@@ -1224,27 +1224,23 @@ _PERSPECTIVE_IGNORED_KEYS = (
 
 
 def _make_perspective(params: dict[str, Any]) -> Any:
-    """Build a ``K.RandomPerspective`` from aug_config ``Perspective`` params.
+    """Build a perspective warp from aug_config ``Perspective`` params.
 
-    Both libraries displace the corners by a fraction of the image side, but they do not sample that fraction the same
-    way, so this is an approximation rather than a parameter rename. Albumentations treats ``scale`` as the standard
-    deviation of a normal and takes ``abs(N(0, sigma))`` per corner (normalizing a scalar ``v`` to ``(0, v)``), so small
-    displacements dominate and large ones are possible but rare. Kornia draws uniformly from ``[0, distortion_scale]``.
-    Passing the upper bound of ``scale`` as ``distortion_scale`` keeps the worst-case distortion roughly aligned while
-    making the typical distortion noticeably stronger on the GPU path; there is no setting that makes the two
-    distributions equal. The divergence is logged so a run does not silently change character when it moves onto the
-    GPU.
+    ``scale`` is read and sampled as on Albumentations: a scalar ``v`` is the range ``(0, v)``, each image draws a
+    standard deviation from the range, and each corner offset is ``abs(N(0, std))`` of the image side.
+    ``K.RandomPerspective`` samples smaller offsets and shrinks the image instead of enlarging it, so a subclass does
+    the sampling.
 
     Other Albumentations ``Perspective`` options (``fit_output``, ``interpolation``, ``mask_interpolation``,
     ``border_mode``, ``fill``, ``fill_mask``) have no ``RandomPerspective`` equivalent and are ignored with a warning
-    when set to a non-default value.
+    when they are set.
 
     ``keep_size`` is not accepted. Albumentations defaults it to ``True`` (the output keeps the input's height and
     width) and Kornia's ``RandomPerspective`` always behaves that way, so the default maps cleanly; ``keep_size=False``
     would change the output resolution, which this pipeline cannot express (see the note in
     :func:`build_kornia_pipeline` about size-preserving transforms), so it is refused rather than silently ignored.
     """
-    from kornia.augmentation import RandomPerspective
+    from rfdetr.datasets._kornia_perspective import RandomPerspectiveByScale
 
     if params.get("keep_size") is False:
         raise ValueError(
@@ -1257,30 +1253,15 @@ def _make_perspective(params: dict[str, Any]) -> Any:
     ignored = [k for k in _PERSPECTIVE_IGNORED_KEYS if k in params]
     if ignored:
         logger.warning(
-            "GPU augmentation (Kornia) Perspective ignores %s "
-            "(Kornia's RandomPerspective exposes only distortion_scale and p). "
-            "CPU augmentation (albumentations) honors them.",
+            "GPU augmentation (Kornia) Perspective ignores %s. CPU augmentation (albumentations) honors them.",
             ", ".join(repr(k) for k in ignored),
         )
 
     # Albumentations reads a scalar ``scale`` as ``(0, v)`` rather than ``(v, v)``, so it is normalized here
-    # instead of going through ``_as_range``; otherwise the reported CPU-side range would be wrong.
+    # instead of going through ``_as_range``.
     raw_scale = params.get("scale", (0.05, 0.1))
     scale = (0.0, float(raw_scale)) if isinstance(raw_scale, (int, float)) else _as_range(raw_scale)
-    logger.warning(
-        "GPU augmentation (Kornia) Perspective uses distortion_scale=%.3f sampled uniformly from "
-        "[0, %.3f]. CPU augmentation (albumentations) samples each corner offset from abs(N(0, sigma)) "
-        "over sigma in [%.3f, %.3f], so the GPU path distorts more on a typical sample. "
-        "Use the albumentations backend if the exact distribution matters.",
-        scale[1],
-        scale[1],
-        scale[0],
-        scale[1],
-    )
-    return RandomPerspective(
-        distortion_scale=scale[1],
-        p=params.get("p", 0.5),
-    )
+    return RandomPerspectiveByScale(scale, p=params.get("p", 0.5))
 
 
 _REGISTRY: dict[str, Callable[[dict[str, Any]], Any]] = {

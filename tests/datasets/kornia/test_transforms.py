@@ -36,7 +36,7 @@ from rfdetr.datasets.kornia_transforms import (
 )
 from rfdetr.datasets.transforms import AlbumentationsWrapper, Normalize
 from tests._markers import _requires_albumentations, _requires_cuda, _requires_kornia
-from tests.datasets.helpers import _logged_messages, _only_child
+from tests.datasets.helpers import _only_child
 
 
 def _sharpness_sampler_range(transform: torch.nn.Module) -> tuple[float, float]:
@@ -912,21 +912,36 @@ class TestPerspectiveFactory:
     sequence. Transforms that resize output remain unsupported because this path only transports fixed-size batches.
     """
 
+    @_requires_albumentations
     @pytest.mark.parametrize(
-        "scale",
-        [pytest.param((0.05, 0.2), id="range"), 0.2],
+        "params",
+        [
+            pytest.param({}, id="default"),
+            pytest.param({"scale": 0.1}, id="scalar"),
+            pytest.param({"scale": (0.1, 0.1)}, id="pair"),
+        ],
     )
-    @patch.object(kornia_transforms.logger, "warning")
-    def test_distribution_divergence_is_always_reported(self, warn: MagicMock, scale) -> None:
-        """The GPU path draws uniformly where the CPU path draws a half-normal, so every config diverges.
+    def test_average_box_matches_albumentations(self, params) -> None:
+        """Over many draws, a centered box ends up at the Albumentations position and size."""
+        import albumentations
 
-        This holds for a scalar too: albumentations reads ``0.2`` as ``sigma`` in ``(0, 0.2)`` and samples
-        ``abs(N(0, sigma))``, so even an "exact" request is not the same distribution Kornia produces.
-        """
-        kornia_transforms.build_kornia_pipeline({"Perspective": {"scale": scale}}, 560)
+        height, width, draws = 120, 160, 1000
+        box = [70.0, 52.5, 90.0, 67.5]
+        config = {"Perspective": {**params, "p": 1.0}}
+        cpu_pipeline = albumentations.Compose(
+            [albumentations.Perspective(**config["Perspective"])],
+            bbox_params=albumentations.BboxParams("pascal_voc", label_fields=["labels"]),
+            seed=0,
+        )
+        blank = np.zeros((height, width, 3), dtype=np.uint8)
+        cpu_boxes = [cpu_pipeline(image=blank, bboxes=[box], labels=[0])["bboxes"][0] for _ in range(draws)]
 
-        messages = _logged_messages(warn)
-        assert any("Perspective" in m and "abs(N(0, sigma))" in m for m in messages), messages
+        torch.manual_seed(0)
+        _, gpu_boxes = build_kornia_pipeline(config, 560)(
+            torch.zeros(draws, 1, height, width), torch.tensor(box).expand(draws, 1, 4) - 0.5
+        )
+
+        assert (gpu_boxes[:, 0] + 0.5).mean(dim=0).tolist() == pytest.approx(np.mean(cpu_boxes, axis=0), abs=1.5)
 
     def test_keep_size_false_is_refused_not_ignored(self) -> None:
         """keep_size=False changes the output resolution, which this pipeline cannot express."""
