@@ -921,7 +921,7 @@ class TestPerspectiveFactory:
             pytest.param({"scale": (0.1, 0.1)}, id="pair"),
         ],
     )
-    def test_average_box_matches_albumentations(self, params) -> None:
+    def test_average_box_matches_albumentations(self, params: dict[str, Any]) -> None:
         """Over many draws, a centered box ends up at the Albumentations position and size."""
         import albumentations
 
