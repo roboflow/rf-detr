@@ -1094,7 +1094,7 @@ The following APIs were deprecated in earlier releases and are removed as of v1.
 
 !!! note "Deprecated: `RFDETRBase` replaced by size-specific classes"
 
-    **`RFDETRBase`** defaulted to the small variant and is replaced by size-specific classes. Choose the variant that matches your previous model size. If you used `RFDETRBase()` without arguments, switch to `RFDETRSmall()`.
+    For new runs, choose a size-specific class such as `RFDETRSmall`. If you have a checkpoint trained with `RFDETRBase`, keep the matching architecture. Base and Small use different patch sizes and weights.
 
     ```python
     # Before (deprecated)
