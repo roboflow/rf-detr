@@ -13,6 +13,8 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from rfdetr.evaluation import _nytro
+
 
 def _per_class_counts(
     per_class_data: list[dict[str, Any]], conf_thresholds_arr: NDArray[np.float64]
@@ -129,6 +131,16 @@ def sweep_confidence_thresholds(
     # Per-class TP/FP counts at every threshold, tabulated once per class via sort + suffix sums +
     # searchsorted -- see `_per_class_counts` for the O(N log N + T log N) derivation.
     per_class_tp, per_class_fp, total_gt_per_class = _per_class_counts(per_class_data, conf_thresholds_arr)
+
+    if (
+        _nytro.native is not None
+        and 0 < per_class_tp.size <= 1_000_000
+        and num_classes <= 16384
+        and np.all(np.abs(total_gt_per_class.astype(np.float64)) < 2**52)
+    ):
+        return _nytro.sweep_results(
+            per_class_tp, per_class_fp, total_gt_per_class, conf_thresholds_arr, classes_with_gt
+        )
 
     results: list[dict[str, Any]] = []
 

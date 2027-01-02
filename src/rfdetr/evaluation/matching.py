@@ -26,6 +26,7 @@ import torch.nn.functional as F  # noqa: N812
 from torch import Tensor
 from torchvision.ops import box_area, box_iou
 
+from rfdetr.evaluation import _nytro
 from rfdetr.utilities import all_gather
 
 #: One class's contribution to the accumulator: its detection scores in descending order, their
@@ -233,6 +234,10 @@ def _match_sorted_iou_matrix(
         Tuple of true-positive flags, crowd-ignore flags, and the number of non-crowd ground truths.
         The scores the rows were ordered by are not returned — every caller already holds them.
     """
+    if _nytro.native is not None:
+        result = _nytro.try_match(iou_matrix_sorted, gt_crowd_np, iou_threshold)
+        if result is not None:
+            return result
     if not gt_crowd_np.any():
         return _match_rows_without_crowd(iou_matrix_sorted, iou_threshold)
     return _match_rows_with_crowd(iou_matrix_sorted, gt_crowd_np, iou_threshold)
@@ -620,6 +625,25 @@ def build_matching_data(
             predictions and ground truth. Classes present on only one side skip the mask lookup, so
             a missing ``masks`` key is not reported for an image whose classes are all one-sided.
     """
+    # Large offline replays otherwise retain a Python float and list entries per
+    # detection until the final conversion. Compact each block before starting the next.
+    if _nytro.native is not None and len(preds_list) > 128:
+        parts: dict[int, list[dict[str, Any]]] = {}
+        for start in range(0, min(len(preds_list), len(targets_list)), 128):
+            block = slice(start, start + 128)
+            chunk = build_matching_data(preds_list[block], targets_list[block], iou_threshold, iou_type)
+            for label, values in chunk.items():
+                parts.setdefault(label, []).append(values)
+        return {
+            label: {
+                "scores": np.concatenate([part["scores"] for part in chunks]),
+                "matches": np.concatenate([part["matches"] for part in chunks]),
+                "ignore": np.concatenate([part["ignore"] for part in chunks]),
+                "total_gt": sum(part["total_gt"] for part in chunks),
+            }
+            for label, chunks in parts.items()
+        }
+
     acc: dict[int, dict[str, list[Any] | int]] = {}
 
     for preds, targets in zip(preds_list, targets_list):
