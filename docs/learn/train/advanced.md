@@ -691,7 +691,7 @@ Start-up before the first timed step and peak allocated memory. "First" is the f
 Hardware: NVIDIA L4 and NVIDIA RTX PRO 6000 Blackwell Server Edition, rented machines. Versions: rfdetr 1.14.3, torch 2.14.1+cu130, triton 3.8.0, torch-hungarian 0.4.0. UTC date: 2027-01-02.
 
 - **Compare routes within a row only.** Each row ran on its own machine with a different CPU.
-- **Small batches vary more between machines.** An earlier set of runs on the RTX PRO 6000 at batch 4 gave 1.33× for `compile=True` and 1.40× for `cuda_graphs=True`, instead of 1.49× for both.
+- **Spread:** every run was within about 3% of its median, except full-step on the RTX PRO 6000 at batch 4, which ran from 149.8 to 165.5 img/s. An earlier set of runs on the RTX PRO 6000 at batch 4 gave 1.33× for `compile=True` and 1.40× for `cuda_graphs=True`, instead of 1.49× for both.
 - **Not covered:** EMA, validation, accuracy, other model sizes and real datasets. With the default `use_ema=True`, `compile=True` also uses the [combined AdamW and EMA update](#combined-adamw-and-ema-update), which these runs did not.
 - **`uint8_transfer=True` changed eager throughput by less than 5%** on the L4 (batch 4 and 32) and the RTX PRO 6000 (batch 4). No machine with a slow CPU was measured.
 
@@ -746,7 +746,7 @@ Non-empty custom `aug_config` values keep model compilation dynamic because tran
 
 !!! warning "Crashes on PyTorch 2.14.1"
 
-    With `compile=True` and `cuda_graphs=True`, RF-DETR Nano training crashed in all 12 runs on torch 2.14.1 with triton 3.8.0 (L4 and RTX PRO 6000). The error starts with `These storage data ptrs are not allocated in pool`. The same RF-DETR code ran in all 3 runs on torch 2.11.0 with triton 3.6.0 (L4, batch 4). Versions in between were not tried, and the package that causes it is not known. On PyTorch 2.14.1, use [`full_step_cuda_graph=True`](#full-step-cuda-graph) or `compile=True` alone.
+    With `compile=True` and `cuda_graphs=True`, RF-DETR Nano training crashed in all 12 of our benchmark runs on torch 2.14.1 with triton 3.8.0 (rfdetr 1.14.3, BF16, `multi_scale=False`, `use_ema=False`, L4 and RTX PRO 6000). The error starts with `These storage data ptrs are not allocated in pool`. The same RF-DETR code ran in all 3 runs on torch 2.11.0 with triton 3.6.0 (L4, batch 4). Versions in between were not tried, and the package that causes it is not known. On PyTorch 2.14.1, use [`full_step_cuda_graph=True`](#full-step-cuda-graph) or `compile=True` alone.
 
 Set both flags and RF-DETR hands CUDA graph replay to Inductor's CUDA graph trees (the mechanism behind `torch.compile(mode="reduce-overhead")`, passed here as the `triton.cudagraphs` compile option so it coexists with RF-DETR's other Inductor settings). The compiled forward and backward kernels are recorded once per input shape and replayed afterwards; the eager graph runner used by `cuda_graphs=True` alone stays off, and an INFO line at construction says so.
 
