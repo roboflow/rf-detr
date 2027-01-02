@@ -180,7 +180,7 @@ executorch = [
     # "tensor does not have a device". Move both ranges together.
     # 1.6 pins torch==2.15.0 exactly; it is allowed now that Python 3.10 (no cp310 wheel) is no longer supported.
     "executorch>=1.5,<1.7",
-    "torch>=2.14,<2.16",
+    "torch>=2.14,<2.17",
 ]
 executorch-tensorrt = [
     # format="executorch", backend="tensorrt": Torch-TensorRT builds the TensorRT engine that the .pte carries, and its
@@ -260,7 +260,7 @@ plus = ["rfdetr_plus>=1.1.0, <2.0.0"]
 # (PJRT_DEVICE=CPU) with no libtpu; real TPU adds torch_xla[tpu] (libtpu), GPU PJRT needs the separate
 # CUDA plugin wheel. Used by ci-tests-xla.yml to exercise @pytest.mark.xla paths.
 xla = [
-    "torch==2.9.*; sys_platform == 'linux'",
+    "torch==2.16.*; sys_platform == 'linux'",
     "torch_xla==2.9.*; sys_platform == 'linux'",
 ]
 
@@ -302,7 +302,7 @@ typing = [
     # Keep this pin aligned with the local mypy hook in .pre-commit-config.yaml.
     "mypy==2.5.0",
     # Match the Torch annotations checked by the typing pre-commit hook and CI.
-    "torch==2.14.0",
+    "torch==2.16.0",
     "torchvision==0.29.2",
     # mypy 1.19.x can crash while processing NumPy 2.4 symbols in strict mode.
     "numpy<2.5",
