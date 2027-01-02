@@ -155,6 +155,8 @@ RF-DETR **automatically detects** whether your dataset is in COCO or YOLO format
 | **COCO** | Looks for `train/_annotations.coco.json`                       | [COCO Format Guide](dataset-formats.md#coco-format) |
 | **YOLO** | Looks for `data.yaml` or `data.yml` + resolved training images | [YOLO Format Guide](dataset-formats.md#yolo-format) |
 
+COCO datasets with other folder or file names, including the COCO 2017 ones, are not detected. Set `dataset_file="coco"` for them, as described in [Native COCO Layout](dataset-formats.md#native-coco-layout).
+
 For keypoint preview training, use COCO keypoint JSON or YOLO pose labels. YOLO pose datasets must declare `kpt_shape` in `data.yaml`; detection-only YOLO datasets still fail clearly in keypoint mode instead of being treated as pose labels.
 
 [Roboflow](https://roboflow.com/annotate) allows you to create object detection datasets from scratch and export them in either COCO JSON or YOLO format for training. You can also explore [Roboflow Universe](https://universe.roboflow.com/) to find pre-labeled datasets for a range of use cases.
@@ -295,8 +297,8 @@ print(metrics["test/mAP_50_95"])
     - YOLO-format datasets — plain YOLO plus Roboflow exports detected as YOLO — are not required to declare a `test` split; when the test image directory is missing, `split="test"` falls back to the validation split instead and logs a warning — the returned metric keys are still prefixed `test/*`, so double-check the logs before treating `test/mAP_50_95` as held-out-test performance.
     - A YOLO `test` path that `data.yaml` declares inside the dataset root but that cannot be resolved raises `ValueError` instead of falling back, and so does a test directory with no images or no labels directory.
     - A Roboflow export detected as COCO format has to ship `test/_annotations.coco.json`; without it `split="test"` raises `FileNotFoundError` rather than falling back.
-    - For COCO (`dataset_file="coco"`) and Objects365 there is no scorable test split, so `split="test"` silently evaluates the validation split instead: `val2017` for COCO, the `minival5k` annotations for Objects365.
-    - `split="val"` always evaluates the validation split: the `val` (or `valid`) path in a YOLO `data.yaml` when its image and label directories resolve inside the dataset root, otherwise `valid/` (or `val/` in a YOLO layout), and `val2017` for COCO.
+    - For COCO (`dataset_file="coco"`) and Objects365 there is no scorable test split, so `split="test"` silently evaluates the validation split instead: `val2017` or [your own validation paths](dataset-formats.md#native-coco-layout) for COCO, the `minival5k` annotations for Objects365.
+    - `split="val"` always evaluates the validation split: the `val` (or `valid`) path in a YOLO `data.yaml` when its image and label directories resolve inside the dataset root, otherwise `valid/` (or `val/` in a YOLO layout), and `val2017` or your own validation paths for COCO.
 - The detection head is never adapted to the dataset — the model is evaluated exactly as configured. Evaluation warns and proceeds unchanged if the reported label-slot count is incompatible with `num_classes`. It also accepts `num_classes + 1` slots for native COCO, Objects365, raw-label WebDataset, and legacy keypoint layouts with a reserved slot zero. Evaluation does not compare the dataset's class names with the model's.
 - Evaluation writes no checkpoints or logs to `output_dir`.
 - `evaluate()` accepts the same keyword arguments as `train()` for convenience, but training-only fields (`epochs`, `lr`, `ema`, `early_stopping`, logger flags, etc.) have no effect — evaluation runs through an eval-only trainer that never builds those callbacks.

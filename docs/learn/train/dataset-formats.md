@@ -4,7 +4,7 @@ description: RF-DETR dataset format guide for COCO JSON and YOLO. Auto-detection
 
 # Dataset Formats
 
-RF-DETR supports training on datasets in two popular formats: **COCO** and **YOLO**. The format is automatically detected based on your dataset's directory structure—simply pass your dataset directory to the `train()` method.
+RF-DETR supports training on datasets in two popular formats: **COCO** and **YOLO**. If your dataset uses one of the layouts that RF-DETR detects automatically, you only need to pass its directory to the `train()` method. A COCO dataset with other folder or file names needs [more settings](#native-coco-layout).
 
 ## Automatic Format Detection
 
@@ -14,6 +14,8 @@ When you call `model.train(dataset_dir=<path>)`, RF-DETR checks the following:
 2. **YOLO format**: Looks for `data.yaml` (or `data.yml`) and a training image directory resolved from its split paths or the `train/images/` fallback
 
 COCO takes precedence when both formats are present. If neither format is detected, an error is raised with instructions on what's expected.
+
+This check runs only with the default `dataset_file="roboflow"`. It does not find datasets in the COCO 2017 layout, so set `dataset_file="coco"` for those. See [Native COCO Layout](#native-coco-layout).
 
 !!! tip "Roboflow Export"
 
@@ -47,6 +49,8 @@ COCO (Common Objects in Context) format uses JSON files to store annotations in 
 
 ### Directory Structure
 
+This is the COCO layout that RF-DETR detects automatically:
+
 ```
 dataset/
 ├── train/
@@ -66,9 +70,60 @@ dataset/
     └── ... (other image files)
 ```
 
+### Native COCO Layout
+
+Set `dataset_file="coco"` for a dataset that keeps images and annotations in separate folders, as COCO 2017 does. RF-DETR never detects this layout by itself, because the default is `dataset_file="roboflow"`. Without other settings, it expects the COCO 2017 names:
+
+```
+dataset/
+├── train2017/
+├── val2017/
+└── annotations/
+    ├── instances_train2017.json
+    └── instances_val2017.json
+```
+
+Keypoint models read `annotations/person_keypoints_train2017.json` and `annotations/person_keypoints_val2017.json` instead.
+
+If your folders and files have other names, give RF-DETR their paths. For example, take this dataset:
+
+```
+dataset/
+├── images/
+│   ├── train/
+│   └── val/
+└── annotations/
+    ├── train.json
+    └── val.json
+```
+
+Set the image folder and the annotation file of each split:
+
+```python
+from rfdetr import RFDETRSmall
+
+model = RFDETRSmall()
+model.train(
+    dataset_dir="dataset",
+    dataset_file="coco",
+    train_image_dir="images/train",
+    train_annotations="annotations/train.json",
+    val_image_dir="images/val",
+    val_annotations="annotations/val.json",
+)
+```
+
+- Relative paths start at `dataset_dir`, not at the current folder. Absolute paths and `~` also work.
+- A path you leave out keeps its COCO 2017 name. If only your annotation files have other names, set only those two.
+- There are no paths for a test split. With `dataset_file="coco"`, RF-DETR evaluates `test` on the validation split.
+- These paths work only with `dataset_file="coco"`. Any other value raises an error.
+- For keypoint models, give the keypoint annotation files.
+
+Detection and segmentation models use the category IDs in these files as labels, without renumbering them. If you do not set `num_classes`, the highest ID sets the [class count](#class-count-with-dataset_filecoco-or-o365).
+
 ### Annotation File Structure
 
-Each `_annotations.coco.json` file contains:
+Each annotation file contains:
 
 ```json
 {
@@ -463,7 +518,7 @@ This is an alternative input path, not a replacement — `coco`, `roboflow` and 
 
 Building the dataset stops parsing the split's annotation file:
 
-- `dataset_file="coco"` loads `instances_train2017.json` into a `pycocotools` index before the first batch.
+- `dataset_file="coco"` loads the training annotation file (`instances_train2017.json` by default) into a `pycocotools` index before the first batch.
 - The streaming path reads a small JSON listing shards, sample count and categories, and takes each image's annotations from the shard next to its pixels.
 
 On full COCO 2017 that is a median 19.9 s and 2,810 MB of resident memory before the first batch, against 0.012 s and 0.9 MB (three cold runs per arm; the spread is under 0.13 s and RSS is identical to the tenth of a MB). Both are per process, so per rank under DDP.
@@ -684,6 +739,7 @@ Check that:
 
 - `train/_annotations.coco.json` exists
 - The JSON file is valid
+- You set `dataset_file="coco"` if the dataset uses the COCO 2017 names or your own (see [Native COCO Layout](#native-coco-layout))
 
 **For YOLO format:**
 

@@ -53,6 +53,8 @@ EncoderName: TypeAlias = Literal["dinov2_windowed_small", "dinov2_windowed_base"
 #: in ``rfdetr.datasets``; this alias is the single typed source of the accepted names.
 DatasetFile: TypeAlias = Literal["coco", "o365", "roboflow", "yolo", "webdataset"]
 PathLikeStr: TypeAlias = str | Path
+#: ``TrainConfig`` fields that replace the COCO 2017 names, for ``dataset_file="coco"`` only.
+_COCO_PATH_FIELDS = ("train_image_dir", "train_annotations", "val_image_dir", "val_annotations")
 #: Mixed-precision autocast dtype; ``None`` disables autocast (full fp32).
 AmpDtype: TypeAlias = Literal["auto", "bf16", "fp16", "fp8"] | None
 #: COCO evaluation backend selectable via ``TrainConfig.eval_backend``. The runtime registry that resolves each
@@ -1185,6 +1187,13 @@ class TrainConfig(BaseConfig):
     # "webdataset" streams pre-packed tar shards instead of loose image files; see
     # rfdetr.datasets.webdataset for the packer and the sizing contract it imposes on the loaders.
     dataset_file: DatasetFile = "roboflow"
+    # Image folders and annotation files of a dataset_file="coco" dataset that does not use the COCO 2017 names.
+    # Relative paths start at dataset_dir, and a field left unset keeps its 2017 name. In keypoint mode the annotation
+    # files are the keypoint files.
+    train_image_dir: PathLikeStr | None = None
+    train_annotations: PathLikeStr | None = None
+    val_image_dir: PathLikeStr | None = None
+    val_annotations: PathLikeStr | None = None
     square_resize_div_64: bool = True
     dataset_dir: PathLikeStr | None
     output_dir: PathLikeStr = "output"
@@ -1737,6 +1746,23 @@ class TrainConfig(BaseConfig):
         if v is None:
             return v
         return os.path.realpath(os.path.expanduser(os.fspath(v)))
+
+    @field_validator(*_COCO_PATH_FIELDS, mode="after")
+    @classmethod
+    def _expand_coco_path(cls, v: PathLikeStr | None) -> str | None:
+        """Expand ``~`` and store a string; the dataset builder joins a relative path to ``dataset_dir``."""
+        return None if v is None else os.path.expanduser(os.fspath(v))
+
+    @model_validator(mode="after")
+    def validate_coco_paths_dataset_file(self) -> "TrainConfig":
+        """Reject native COCO paths for a dataset format that would ignore them."""
+        given = [name for name in _COCO_PATH_FIELDS if getattr(self, name) is not None]
+        if given and self.dataset_file != "coco":
+            raise ValueError(
+                f'{", ".join(given)} can only be used with dataset_file="coco", but dataset_file is '
+                f"{self.dataset_file!r}."
+            )
+        return self
 
     @field_validator("resume", mode="before")
     @classmethod

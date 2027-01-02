@@ -31,7 +31,7 @@ import torchvision
 from PIL import Image
 from torch import Tensor
 
-from rfdetr.config import AugmentationBackend, MultiScale
+from rfdetr.config import AugmentationBackend, MultiScale, PathLikeStr
 from rfdetr.datasets._aug_utils import resolve_keypoint_flip_pairs
 from rfdetr.datasets._coco_transforms import (
     _Resolution,
@@ -69,8 +69,34 @@ def is_valid_coco_dataset(dataset_dir: str) -> bool:
 
 # Values a COCO export uses to say "this category has no parent".
 _SUPERCATEGORY_PLACEHOLDERS: frozenset[str | None] = frozenset({"", "none", "null", None})
-_COCO_TRAIN_INSTANCE_ANNOTATIONS = Path("annotations") / "instances_train2017.json"
-_COCO_VAL_INSTANCE_ANNOTATIONS = Path("annotations") / "instances_val2017.json"
+
+
+def _coco_annotation_path(
+    dataset_dir: PathLikeStr, split: str, annotations: PathLikeStr | None = None, *, use_keypoints: bool = False
+) -> Path:
+    """Return the annotation file of the native COCO train or validation split.
+
+    The dataset builder, the class count and the keypoint schema all take the path from here, so they read the same
+    file.
+
+    Args:
+        dataset_dir: COCO dataset root.
+        split: ``"train"`` or ``"val"``.
+        annotations: ``TrainConfig.train_annotations`` or ``TrainConfig.val_annotations``. ``None`` gives the COCO
+            2017 name.
+        use_keypoints: Use the COCO 2017 name of the person-keypoint file instead of the instance one.
+
+    Returns:
+        The path, which is not checked for existence.
+
+    Examples:
+        >>> _coco_annotation_path("ds", "val").as_posix()
+        'ds/annotations/instances_val2017.json'
+        >>> _coco_annotation_path("ds", "val", "labels/val.json").as_posix()
+        'ds/labels/val.json'
+    """
+    kind = "person_keypoints" if use_keypoints else "instances"
+    return Path(dataset_dir) / (annotations or f"annotations/{kind}_{split}2017.json")
 
 
 def annotated_category_ids(coco_data: dict[str, Any]) -> set[int]:
@@ -1145,8 +1171,8 @@ def build_coco(image_set: str, args: Any, resolution: _Resolution) -> CocoDetect
 
     Direct callers must provide either ``dataset_dir`` or ``coco_path``, plus
     ``square_resize_div_64``, ``segmentation_head``, ``multi_scale``,
-    ``expanded_scales``, ``patch_size``, and ``num_windows`` on ``args``. Keypoint, custom augmentation, scale-jitter,
-    and augmentation-backend fields are optional.
+    ``expanded_scales``, ``patch_size``, and ``num_windows`` on ``args``. Image folder, annotation file, keypoint,
+    custom augmentation, scale-jitter, and augmentation-backend fields are optional.
 
     Args:
         image_set: COCO split identifier.
@@ -1158,7 +1184,8 @@ def build_coco(image_set: str, args: Any, resolution: _Resolution) -> CocoDetect
 
     Raises:
         AttributeError: If a required dataset or transform option is absent.
-        FileNotFoundError: If the configured COCO root does not exist.
+        FileNotFoundError: If the configured COCO root, or an image folder or annotation file set for this split, does
+            not exist.
         KeyError: If ``image_set`` does not map to a supported COCO split.
     """
     root = Path(getattr(args, "dataset_dir", None) or args.coco_path)
@@ -1169,20 +1196,23 @@ def build_coco(image_set: str, args: Any, resolution: _Resolution) -> CocoDetect
 
     # Detection dataset args may omit keypoint fields; default to the detection annotation path.
     has_keypoints = getattr(args, "use_grouppose_keypoints", False)
-    train_annotations = (
-        Path("annotations") / "person_keypoints_train2017.json" if has_keypoints else _COCO_TRAIN_INSTANCE_ANNOTATIONS
+    train_annotations = _coco_annotation_path(
+        root, "train", getattr(args, "train_annotations", None), use_keypoints=has_keypoints
     )
-    val_annotations = (
-        Path("annotations") / "person_keypoints_val2017.json" if has_keypoints else _COCO_VAL_INSTANCE_ANNOTATIONS
+    val_annotations = _coco_annotation_path(
+        root, "val", getattr(args, "val_annotations", None), use_keypoints=has_keypoints
     )
     PATHS = {  # noqa: N806
-        "train": (root / "train2017", root / train_annotations),
-        "val": (root / "val2017", root / val_annotations),
+        "train": (root / (getattr(args, "train_image_dir", None) or "train2017"), train_annotations),
+        "val": (root / (getattr(args, "val_image_dir", None) or "val2017"), val_annotations),
         "test": (root / "test2017", root / "annotations" / "image_info_test-dev2017.json"),
     }
 
     split = image_set.split("_", maxsplit=1)[0]
     img_folder, ann_file = PATHS[split]
+    for field, path in ((f"{split}_image_dir", img_folder), (f"{split}_annotations", ann_file)):
+        if getattr(args, field, None) and not path.exists():
+            raise FileNotFoundError(f"{field} {path} does not exist")
 
     # Model-dependent pipeline options are mandatory for direct builder calls.
     square_resize_div_64 = args.square_resize_div_64
@@ -1192,9 +1222,9 @@ def build_coco(image_set: str, args: Any, resolution: _Resolution) -> CocoDetect
     cat2label = None
     if include_keypoints and split == "val":
         cat2label = getattr(args, "_native_coco_keypoint_cat2label", None)
-        if cat2label is None and (root / train_annotations).is_file():
+        if cat2label is None and train_annotations.is_file():
             # Standalone validation may run without building the training dataset first.
-            train_coco = _load_coco_annotations(root / train_annotations)
+            train_coco = _load_coco_annotations(train_annotations)
             cat2label = _build_keypoint_cat2label(train_coco, num_keypoints_per_class)
     aug_config = getattr(args, "aug_config", None)
     scale_jitter = getattr(args, "scale_jitter", True)

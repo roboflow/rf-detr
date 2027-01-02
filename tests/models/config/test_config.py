@@ -325,6 +325,33 @@ class TestTrainConfigMultiScale:
             TrainConfig(dataset_dir=str(tmp_path), multi_scale="image")
 
 
+class TestTrainConfigCocoPaths:
+    """Image folders and annotation files of a native COCO dataset with its own names."""
+
+    @pytest.mark.parametrize("field", ["train_image_dir", "train_annotations", "val_image_dir", "val_annotations"])
+    @pytest.mark.parametrize(
+        ("given", "stored"),
+        [
+            pytest.param("data/train", "data/train", id="string"),
+            pytest.param(Path("data") / "train", os.path.join("data", "train"), id="path-object"),
+            pytest.param("~/train", os.path.expanduser("~/train"), id="home-directory"),
+        ],
+    )
+    def test_path_is_stored_as_a_string(self, tmp_path: Path, field: str, given: str | Path, stored: str) -> None:
+        """A path becomes a string with ``~`` expanded; a relative one stays relative, so the folder it is run from is
+        never mixed in."""
+        config = TrainConfig(dataset_dir=str(tmp_path), dataset_file="coco", **{field: given})
+
+        assert getattr(config, field) == stored
+        assert isinstance(getattr(config, field), str)
+
+    @pytest.mark.parametrize("dataset_file", ["roboflow", "o365", "yolo", "webdataset"])
+    def test_other_formats_reject_the_paths(self, tmp_path: Path, dataset_file: str) -> None:
+        """A dataset format that would ignore a path refuses it, and the message names the field."""
+        with pytest.raises(ValidationError, match='val_annotations can only be used with dataset_file="coco"'):
+            TrainConfig(dataset_dir=str(tmp_path), dataset_file=dataset_file, val_annotations="val.json")
+
+
 class TestTrainConfigT42PromotedFields:
     """T4-2: Promoted fields exist with correct defaults; device field is absent."""
 

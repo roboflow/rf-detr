@@ -18,15 +18,14 @@ from typing import TYPE_CHECKING, Any
 
 import torch
 
-from rfdetr.config import ModelConfig, TrainConfig
+from rfdetr.config import ModelConfig, PathLikeStr, TrainConfig
 from rfdetr.datasets._keypoint_schema import (
     active_keypoint_counts,
     infer_coco_keypoint_schema,
     infer_yolo_keypoint_schema,
 )
 from rfdetr.datasets.coco import (
-    _COCO_TRAIN_INSTANCE_ANNOTATIONS,
-    _COCO_VAL_INSTANCE_ANNOTATIONS,
+    _coco_annotation_path,
     annotated_category_ids,
     filter_parent_categories,
     is_valid_coco_dataset,
@@ -324,6 +323,8 @@ class _DatasetLabelsMixin:
         dataset_file: str | None = None,
         use_grouppose_keypoints: bool = False,
         coco_categories: list[dict[str, Any]] | None = None,
+        train_annotations: PathLikeStr | None = None,
+        val_annotations: PathLikeStr | None = None,
     ) -> int:
         """Detect the class count using the same category basis as training labels.
 
@@ -333,10 +334,11 @@ class _DatasetLabelsMixin:
         consume neither a label index nor an output slot. In keypoint mode it instead counts the
         inferred RF-DETR keypoint label slots. In legacy background-first schemas (e.g. ``[0, 17]``) slot ``0`` is
         reserved for classes without keypoints; active-first schemas (e.g. ``[17]``) use normal 0-based indices.
-        Native COCO keypoint training counts the slots of ``annotations/person_keypoints_train2017.json``. For
-        a packed ``dataset_file="webdataset"`` directory (keypoints unsupported there, so only reached when
-        *use_grouppose_keypoints* is false) it reads the train shard index instead of a raw annotation file, using
-        the same ``"remap"``/``"raw"`` convention :func:`~rfdetr.datasets.webdataset.load.build_webdataset` does.
+        Native COCO keypoint training counts the slots of *train_annotations*, by default
+        ``annotations/person_keypoints_train2017.json``. For a packed ``dataset_file="webdataset"`` directory
+        (keypoints unsupported there, so only reached when *use_grouppose_keypoints* is false) it reads the train
+        shard index instead of a raw annotation file, using the same ``"remap"``/``"raw"`` convention
+        :func:`~rfdetr.datasets.webdataset.load.build_webdataset` does.
         For YOLO-style datasets it falls back to ``_load_classes``.
 
         Args:
@@ -348,6 +350,8 @@ class _DatasetLabelsMixin:
             coco_categories: An already-parsed :meth:`_filtered_coco_categories` result for *dataset_dir* (see
                 :meth:`_memoized_coco_categories`); ``None`` reads the annotation file here. Only consulted on the
                 COCO detection branch — the keypoint branch parses its own schema.
+            train_annotations: ``TrainConfig.train_annotations``. Only native COCO reads it.
+            val_annotations: ``TrainConfig.val_annotations``. Only native COCO detection reads it.
         """
         from rfdetr.detr._core import RFDETR  # local: detr imports this module
 
@@ -360,20 +364,19 @@ class _DatasetLabelsMixin:
             return len({category["id"] for category in coco_categories})
 
         if use_grouppose_keypoints and dataset_file == "coco":
-            keypoint_path = RFDETR._coco_keypoint_annotation_path(dataset_dir)
+            keypoint_path = RFDETR._coco_keypoint_annotation_path(dataset_dir, train_annotations)
             if keypoint_path is not None:
                 return len(infer_coco_keypoint_schema(keypoint_path).class_names)
 
         if not use_grouppose_keypoints and dataset_file in ("coco", "o365"):
-            train_file, val_file = (
-                (_COCO_TRAIN_INSTANCE_ANNOTATIONS, _COCO_VAL_INSTANCE_ANNOTATIONS)
-                if dataset_file == "coco"
-                else (_O365_TRAIN_ANNOTATIONS, _O365_VAL_ANNOTATIONS)
-            )
-            root = Path(dataset_dir)
-            with (root / train_file).open(encoding="utf-8-sig") as annotation_file:
+            if dataset_file == "coco":
+                train_path = _coco_annotation_path(dataset_dir, "train", train_annotations)
+                val_path = _coco_annotation_path(dataset_dir, "val", val_annotations)
+            else:
+                train_path = Path(dataset_dir) / _O365_TRAIN_ANNOTATIONS
+                val_path = Path(dataset_dir) / _O365_VAL_ANNOTATIONS
+            with train_path.open(encoding="utf-8-sig") as annotation_file:
                 categories = json.load(annotation_file)["categories"]
-            val_path = root / val_file
             if val_path.is_file():
                 with val_path.open(encoding="utf-8-sig") as annotation_file:
                     categories.extend(json.load(annotation_file)["categories"])
@@ -397,7 +400,12 @@ class _DatasetLabelsMixin:
         return len(RFDETR._load_classes(dataset_dir, dataset_file=dataset_file))
 
     def _align_num_classes_from_dataset(
-        self, dataset_dir: str, dataset_file: str | None = None, resume: str | Path | None = None
+        self,
+        dataset_dir: str,
+        dataset_file: str | None = None,
+        resume: str | Path | None = None,
+        train_annotations: PathLikeStr | None = None,
+        val_annotations: PathLikeStr | None = None,
     ) -> None:
         """Auto-detect the dataset class count and align ``model_config.num_classes`` in-place.
 
@@ -427,6 +435,8 @@ class _DatasetLabelsMixin:
             dataset_file: ``TrainConfig.dataset_file``; see :meth:`_detect_num_classes_for_training`.
             resume: ``TrainConfig.resume``. On a native COCO or Objects365 layout, a checkpoint head that holds
                 every dataset class sets ``num_classes``; see :func:`_keep_resumed_head`.
+            train_annotations: ``TrainConfig.train_annotations``; see :meth:`_detect_num_classes_for_training`.
+            val_annotations: ``TrainConfig.val_annotations``; see :meth:`_detect_num_classes_for_training`.
         """
         from rfdetr.detr._core import RFDETR  # local: detr imports this module
 
@@ -435,7 +445,7 @@ class _DatasetLabelsMixin:
         try:
             uses_keypoints = self.model_config.use_grouppose_keypoints
             cached_schema = (
-                getattr(self, "_keypoint_schema_cache", {}).get((dataset_file, dataset_dir))
+                getattr(self, "_keypoint_schema_cache", {}).get((dataset_file, dataset_dir, train_annotations))
                 if uses_keypoints and dataset_file == "coco"
                 else None
             )
@@ -453,6 +463,8 @@ class _DatasetLabelsMixin:
                     dataset_file=dataset_file,
                     use_grouppose_keypoints=uses_keypoints,
                     coco_categories=coco_categories,
+                    train_annotations=train_annotations,
+                    val_annotations=val_annotations,
                 )
         except (FileNotFoundError, ValueError, KeyError, OSError) as exc:
             # Best-effort only; do not block training if detection fails.
@@ -539,14 +551,16 @@ class _DatasetLabelsMixin:
         return annotation_path if annotation_path.exists() else None
 
     @staticmethod
-    def _coco_keypoint_annotation_path(dataset_dir: str) -> Path | None:
+    def _coco_keypoint_annotation_path(dataset_dir: str, train_annotations: PathLikeStr | None = None) -> Path | None:
         """Return the native COCO train keypoint annotation path when it exists.
 
         Args:
             dataset_dir: Path to the COCO dataset root.
+            train_annotations: ``TrainConfig.train_annotations``.
 
         Returns:
-            Path to ``annotations/person_keypoints_train2017.json``, or ``None`` when it is absent.
+            Path to *train_annotations*, by default ``annotations/person_keypoints_train2017.json``, or ``None`` when
+            it is absent.
 
         Raises:
             This helper does not raise.
@@ -556,7 +570,7 @@ class _DatasetLabelsMixin:
             >>> RFDETR._coco_keypoint_annotation_path("/missing") is None
             True
         """
-        annotation_path = Path(dataset_dir) / "annotations" / "person_keypoints_train2017.json"
+        annotation_path = _coco_annotation_path(dataset_dir, "train", train_annotations, use_keypoints=True)
         return annotation_path if annotation_path.exists() else None
 
     def _align_keypoint_schema_from_dataset(self, config: TrainConfig) -> None:
@@ -595,13 +609,14 @@ class _DatasetLabelsMixin:
         if not hasattr(self, "_keypoint_schema_cache"):
             self._keypoint_schema_cache: dict[Any, Any] = {}
 
-        cache_key = (dataset_file, dataset_dir)
+        train_annotations = getattr(config, "train_annotations", None)
+        cache_key = (dataset_file, dataset_dir, train_annotations)
         if cache_key in self._keypoint_schema_cache:
             inferred, source_path, source_kind = self._keypoint_schema_cache[cache_key]
         else:
             try:
                 if dataset_file == "coco":
-                    annotation_path = RFDETR._coco_keypoint_annotation_path(dataset_dir)
+                    annotation_path = RFDETR._coco_keypoint_annotation_path(dataset_dir, train_annotations)
                     if annotation_path is None:
                         return
                     source_path = annotation_path

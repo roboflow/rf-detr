@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `RFDETR.train()` accepts `train_image_dir`, `train_annotations`, `val_image_dir` and `val_annotations` with `dataset_file="coco"`. A native COCO dataset no longer has to use the COCO 2017 names, and the class count comes from the annotation files you set. A path you leave out keeps its 2017 name. ([#2004](https://github.com/roboflow/rf-detr/pull/2004))
+
 ### Fixed
 
 - Training datasets read images correctly with Pillow 13.1. A raised pixel limit, which the Objects365 loader sets, applies again to large JPEG, MPO, TIFF and PCX files instead of stopping with `DecompressionBombError`. YOLO boxes keep their place on a non-square TIFF turned a quarter only by its XMP metadata; the swapped width and height moved them without an error. A JPEG above `PIL.Image.MAX_IMAGE_PIXELS` is now always decoded by Pillow instead of `simplejpeg`, in a separate process when the limit is raised.

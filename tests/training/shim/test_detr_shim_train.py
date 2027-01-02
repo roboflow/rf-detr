@@ -1591,6 +1591,107 @@ class TestNativeCocoKeypointHeadSize:
         assert detector.model_config.num_keypoints_per_class == [3]
 
 
+class TestCustomCocoPathsHeadSize:
+    """``train()`` sizes the head and the keypoint schema from the annotation files set in the config."""
+
+    @staticmethod
+    def _write_categories(annotation_path: Path, class_count: int) -> None:
+        """Write an annotation file whose categories have IDs from 1 up and three keypoints each.
+
+        Args:
+            annotation_path: File to write.
+            class_count: Number of categories, which is also the highest category ID.
+
+        Examples:
+            >>> import tempfile
+            >>> path = Path(tempfile.mkdtemp()) / "labels" / "train.json"
+            >>> TestCustomCocoPathsHeadSize._write_categories(path, 2)
+            >>> [category["id"] for category in json.loads(path.read_text())["categories"]]
+            [1, 2]
+        """
+        annotation_path.parent.mkdir(parents=True, exist_ok=True)
+        categories = [
+            {"id": index, "name": f"class-{index}", "keypoints": ["nose", "left_eye", "right_eye"]}
+            for index in range(1, class_count + 1)
+        ]
+        annotation_path.write_text(
+            json.dumps({"images": [], "annotations": [], "categories": categories}), encoding="utf-8"
+        )
+
+    @pytest.mark.usefixtures("patch_lit")
+    def test_class_count_comes_from_the_own_files(self, tmp_path: Path) -> None:
+        """A dataset with ordinary names gets a head for the four classes of its files, not the default ninety."""
+        self._write_categories(tmp_path / "ds" / "labels" / "train.json", 3)
+        self._write_categories(tmp_path / "ds" / "labels" / "val.json", 4)
+        detector = _make_rfdetr_self(
+            tmp_path, dataset_file="coco", train_annotations="labels/train.json", val_annotations="labels/val.json"
+        )
+        detector.model_config = RFDETRBaseConfig(pretrain_weights=None, device="cpu")
+        detector._align_num_classes_from_dataset = lambda *args: RFDETR._align_num_classes_from_dataset(detector, *args)
+
+        RFDETR.train(detector)
+
+        assert detector.model_config.num_classes == 4
+
+    @pytest.mark.usefixtures("patch_lit")
+    def test_keypoint_file_is_read_once(self, tmp_path: Path, mocker: MockerFixture) -> None:
+        """The keypoint file set in the config gives the schema and the class count from one read."""
+        schema_reader = mocker.spy(dataset_labels, "infer_coco_keypoint_schema")
+        self._write_categories(tmp_path / "ds" / "labels" / "pose.json", 3)
+        detector = TestNativeCocoKeypointHeadSize._detector(tmp_path, str(tmp_path / "ds"))
+        detector.get_train_config.return_value.train_annotations = "labels/pose.json"
+
+        RFDETR.train(detector)
+
+        assert detector.model_config.num_keypoints_per_class == [3, 3, 3]
+        assert detector.model_config.num_classes == 3
+        schema_reader.assert_called_once()
+
+    @pytest.fixture
+    def aligned_on_two_classes(self, tmp_path: Path) -> tuple[RFDETR, KeypointTrainConfig]:
+        """Return a keypoint detector whose cache holds a two-class file, and a config for a three-class file.
+
+        Both files are in one dataset folder.
+        """
+        for class_count in (2, 3):
+            self._write_categories(tmp_path / f"{class_count}.json", class_count)
+        detector = object.__new__(RFDETR)
+        detector.model_config = RFDETRKeypointPreviewConfig(pretrain_weights=None, device="cpu")
+        detector.model = SimpleNamespace(args=None)
+        first, second = (
+            KeypointTrainConfig(
+                dataset_dir=str(tmp_path),
+                dataset_file="coco",
+                train_annotations=f"{class_count}.json",
+                tensorboard=False,
+            )
+            for class_count in (2, 3)
+        )
+        detector._align_keypoint_schema_from_dataset(first)
+        assert detector.model_config.num_keypoints_per_class == [3, 3]
+        return detector, second
+
+    def test_schema_is_not_reused_for_another_file(
+        self, aligned_on_two_classes: tuple[RFDETR, KeypointTrainConfig]
+    ) -> None:
+        """A second annotation file in the same folder gets its own keypoint schema."""
+        detector, config = aligned_on_two_classes
+
+        detector._align_keypoint_schema_from_dataset(config)
+
+        assert detector.model_config.num_keypoints_per_class == [3, 3, 3]
+
+    def test_class_count_is_not_reused_for_another_file(
+        self, aligned_on_two_classes: tuple[RFDETR, KeypointTrainConfig]
+    ) -> None:
+        """The class count does not take the schema cached for the other annotation file."""
+        detector, config = aligned_on_two_classes
+
+        detector._align_num_classes_from_dataset(config.dataset_dir, "coco", None, config.train_annotations)
+
+        assert detector.model_config.num_classes == 3
+
+
 class TestMixedLayoutDirectory:
     """A directory may hold packed shards, loose COCO annotations and YOLO labels; ``dataset_file`` says which train."""
 
