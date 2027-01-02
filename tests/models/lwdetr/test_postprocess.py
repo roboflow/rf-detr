@@ -6,15 +6,17 @@
 """Tests for PostProcess box clamping behaviour."""
 
 import weakref
+from unittest.mock import PropertyMock
 
 import pytest
 import torch
 import torch.nn.functional as F  # noqa: N812
+from pytest_mock import MockerFixture
 
 from rfdetr.models import postprocess
 from rfdetr.models.postprocess import PostProcess
 from rfdetr.utilities import box_ops
-from tests._markers import _cuda_marks, _requires_cuda, _requires_torch_xla
+from tests._markers import _cuda_marks, _requires_cuda, _requires_mps, _requires_torch_xla
 
 
 def _cyclic_mask_case(
@@ -522,6 +524,44 @@ class TestPostProcessMasks:
 
         assert cat.call_count == 1
         assert result.shape == (100, 1, 64, 64)
+
+    @pytest.mark.parametrize(("num_select", "cat_calls"), [(128, 1), (129, 0)])
+    def test_mps_allocation_strategy_boundary(self, mocker: MockerFixture, num_select: int, cat_calls: int) -> None:
+        """MPS selections switch from concatenation to preallocation after four chunks."""
+        args = _cyclic_mask_case(4, num_select)
+        expected = _chunked_upsampled_masks(args[0], args[4], 64)
+        mocker.patch.object(torch.Tensor, "device", new_callable=PropertyMock, return_value=torch.device("mps"))
+        cat = mocker.patch.object(torch, "cat", wraps=torch.cat)
+
+        result = PostProcess._postprocess_masks(*args)[0]["masks"]
+
+        assert cat.call_count == cat_calls
+        assert torch.equal(result, expected)
+
+    @_requires_mps
+    @pytest.mark.parametrize(("num_select", "dtype"), [(129, torch.float32), (160, torch.float16)])
+    def test_upsample_on_mps_preallocates_large_selections(
+        self, mocker: MockerFixture, num_select: int, dtype: torch.dtype
+    ) -> None:
+        """Large MPS selections write exact resized masks without concatenating a second output."""
+        args = _cyclic_mask_case(4, num_select, device="mps")
+        args = (args[0].to(dtype), *args[1:])
+        expected = _chunked_upsampled_masks(args[0], args[4], 64)
+        mocker.patch.object(torch, "cat", side_effect=AssertionError("unexpected mask concatenation"))
+
+        result = PostProcess._postprocess_masks(*args)[0]["masks"]
+
+        assert torch.equal(result, expected)
+
+    @_requires_mps
+    def test_upsample_on_mps_keeps_small_selection_concatenation(self, mocker: MockerFixture) -> None:
+        """An MPS selection of four chunks retains the concatenation path."""
+        args = _cyclic_mask_case(4, 128, device="mps")
+        cat = mocker.patch.object(torch, "cat", wraps=torch.cat)
+
+        PostProcess._postprocess_masks(*args)
+
+        assert cat.call_count == 1
 
     @pytest.mark.xla
     @_requires_torch_xla

@@ -361,11 +361,11 @@ class PostProcess(nn.Module):
             h, w = target_sizes_list[i]
             # The list-plus-cat path keeps every bool chunk live and then copies all of them again into the
             # concatenated result. Preallocation avoids that duplicate output allocation for CPU and larger
-            # CUDA selections. For CUDA selections of at most four chunks, the old path's partial-output peak
-            # is lower than the flat full-output allocation; keep it there to avoid the known low-K regression.
+            # CUDA and MPS selections. At most four chunks on CUDA or MPS keep the old path to avoid a
+            # low-count memory regression from allocating the full output up front.
             # Backends without a verified `out=` implementation use the established path until CI covers it.
-            use_preallocated = masks_i.device.type in {"cpu", "cuda"} and not (
-                masks_i.device.type == "cuda" and masks_i.shape[0] <= 4 * _MASK_CHUNK
+            use_preallocated = masks_i.device.type in {"cpu", "cuda", "mps"} and not (
+                masks_i.device.type in {"cuda", "mps"} and masks_i.shape[0] <= 4 * _MASK_CHUNK
             )
             if masks_i.shape[0] == 0:
                 masks_i = masks_i.new_empty((0, 1, int(h), int(w)), dtype=torch.bool)
