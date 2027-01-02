@@ -613,7 +613,7 @@ There are two capture routes:
 
     It captures one fixed batch/resolution signature; a later shape change raises. Unsupported shape/accumulation combinations stay eager with a warning; an incompatible Transformer Engine version or precision-plugin misconfiguration stops training with an error instead.
 
-`cuda_graphs=True` may be combined with `compile=True` (see [Combining CUDA graphs with compilation](#combining-cuda-graphs-with-compilation)), but that is the Inductor route. Ordinary FP8 with `compile=False` still uses Lightning's normal Transformer Engine plugin.
+`cuda_graphs=True` may be combined with `compile=True` (see [Combining CUDA graphs with compilation](#combining-cuda-graphs-with-compilation)), but that is the Inductor route, and it crashes on PyTorch 2.14.1. Ordinary FP8 with `compile=False` still uses Lightning's normal Transformer Engine plugin.
 
 FP8 with compilation behaves as follows:
 
@@ -640,7 +640,7 @@ model.train(
 )
 ```
 
-CUDA graphs and `compile=True` remove different costs, and they can be enabled together. The two measurements immediately below compare CUDA graphs with eager training; the matrix in [Combining CUDA graphs with compilation](#combining-cuda-graphs-with-compilation) compares all four combinations on one GPU. Compare steady-state throughput, startup time, and peak memory with identical data, batch size, precision, and resolutions before choosing.
+CUDA graphs and `compile=True` remove different costs, and they can be enabled together. The two measurements immediately below compare CUDA graphs with eager training; [Measured training routes](#measured-training-routes) compares the routes on two GPUs, and [Combining CUDA graphs with compilation](#combining-cuda-graphs-with-compilation) has an older matrix that includes the combination. Compare steady-state throughput, startup time, and peak memory with identical data, batch size, precision, and resolutions before choosing.
 
 Compilation keeps positional-embedding interpolation eager to avoid PyTorch's symbolic antialiased-bicubic backward failure; its interpolation math and gradients are unchanged. This is a compatibility mitigation, not an upstream compiler fix.
 
@@ -663,11 +663,41 @@ A second reference point, on real data, shows the other end of the range. RF-DET
 - **CUDA graphs** remove kernel-launch gaps and CPU dispatch between the model's kernels. They pay when each kernel is short, so the GPU idles between launches: small batch size, small model, low resolution, or a fast GPU driven by a slow CPU. They do nothing for the kernels themselves. When the batch is large enough that every kernel runs for a long time, replay measures the same as eager — that is expected, not a capture failure.
 - **`compile=True`** (Inductor) fuses elementwise operations and reduces memory traffic, so the kernels themselves get cheaper. Compilation adds startup time; dynamic shapes reduce, but do not eliminate, recompilation. It also compiles the matcher's L1 box cost — see [Matcher compilation](#matcher-compilation) below.
 - Rule of thumb from the two measurements above: at batch 4 with a mid-range GPU (L4) graphs gave 32%; at batch 64 on a high-end GPU they gave 0% and compilation gave 17%. Prefer graphs when the effective batch per step is in the single digits or the progress bar shows the GPU far from saturated; prefer compilation for large batches. In between, run 200 steps of each with identical settings and compare the steady-state it/s — startup and capture time distort the first epoch.
-- For large batches, combining the two buys nothing over `compile=True` alone; for small batches it stacks. The section below has the numbers.
+- Graphs do not always help at a small batch. In the [newer measurements](#measured-training-routes) they gave 1.49× at batch 4 on an RTX PRO 6000 and nothing on an L4, so measure on your own machine.
+- Combining the two crashes on PyTorch 2.14.1. On PyTorch 2.11 it stacked for small batches and bought nothing over `compile=True` alone for large ones. See [Combining CUDA graphs with compilation](#combining-cuda-graphs-with-compilation).
 
-**Fastest measured starting point:** for single-GPU RF-DETR Nano detection with BF16 and batch 4, `compile=True` plus `cuda_graphs=True`, with `multi_scale=False`, was fastest among the configurations measured below: 116.0 img/s on an RTX PRO 6000 Blackwell, 1.47× eager and 1.20× `compile=True` alone.
+**Fastest measured starting point:** for fixed-resolution, single-GPU RF-DETR Nano detection with BF16, [`full_step_cuda_graph=True`](#full-step-cuda-graph) with `multi_scale=False` was the fastest working route in every case below: 1.33× to 2.74× eager. `compile=True` came second or level with `cuda_graphs=True`, and is the simpler choice when a run does not meet the full-step requirements. Treat these as hardware- and workload-specific measurements, not a universal optimum.
 
-This result used synthetic fixed-shape batches and training steps only. At batch 64, graphs added only 1% over compilation, within run-to-run noise; use `compile=True` alone as the simpler starting point there. Treat these as hardware- and workload-specific measurements, not a universal optimum. The combined route requires single-GPU detection without gradient accumulation; its fallbacks and memory costs are listed below.
+### Measured training routes
+
+RF-DETR Nano at 384 px with BF16, `multi_scale=False`, `use_ema=False`, no gradient accumulation and 8 loader workers, trained on a synthetic JPEG dataset. A timed step is end to end, including the wait for data. Each value is the median of three separate processes of 180 steps, the first 20 left out. The factor in brackets is the speed against eager on the same machine.
+
+| GPU          | batch [img] | eager [img/s] | `cuda_graphs` [img/s] | `compile` [img/s] | `full_step_cuda_graph` [img/s] |
+| ------------ | ----------- | ------------- | --------------------- | ----------------- | ------------------------------ |
+| L4           | 4           | 52.9          | 50.1 (0.95×)          | 63.1 (1.19×)      | 70.5 (1.33×)                   |
+| L4           | 32          | 54.9          | 54.4 (0.99×)          | 74.3 (1.35×)      | 76.6 (1.40×)                   |
+| RTX PRO 6000 | 4           | 56.4          | 84.1 (1.49×)          | 83.8 (1.49×)      | 154.4 (2.74×)                  |
+| RTX PRO 6000 | 64          | 282.0         | 279.9 (0.99×)         | 386.7 (1.37×)     | 425.7 (1.51×)                  |
+
+Start-up before the first timed step and peak allocated memory. "First" is the first run of a route on a fresh machine, "later" the runs after it on the same machine:
+
+| GPU          | batch [img] | `compile` start-up, first / later [s] | full-step start-up, first / later [s] | eager peak [MiB] | `cuda_graphs` peak [MiB] | `compile` peak [MiB] | full-step peak [MiB] |
+| ------------ | ----------- | ------------------------------------- | ------------------------------------- | ---------------- | ------------------------ | -------------------- | -------------------- |
+| L4           | 4           | 146 / 10                              | 248 / 25                              | 1,819            | 1,662                    | 1,714                | 1,633                |
+| L4           | 32          | 176 / 21                              | 242 / 42                              | 10,893           | 10,793                   | 9,737                | 10,033               |
+| RTX PRO 6000 | 4           | 169 / 13                              | 323 / 10                              | 1,921            | 1,807                    | 1,763                | 1,681                |
+| RTX PRO 6000 | 64          | 129 / 14                              | 178 / 30                              | 21,325           | 21,242                   | 18,909               | 19,616               |
+
+Hardware: NVIDIA L4 and NVIDIA RTX PRO 6000 Blackwell Server Edition, rented machines. Versions: rfdetr 1.14.3, torch 2.14.1+cu130, triton 3.8.0, torch-hungarian 0.4.0. UTC date: 2027-01-02.
+
+- **Compare routes within a row only.** Each row ran on its own machine with a different CPU.
+- **Small batches vary more between machines.** An earlier set of runs on the RTX PRO 6000 at batch 4 gave 1.33× for `compile=True` and 1.40× for `cuda_graphs=True`, instead of 1.49× for both.
+- **Not covered:** EMA, validation, accuracy, other model sizes and real datasets. With the default `use_ema=True`, `compile=True` also uses the [combined AdamW and EMA update](#combined-adamw-and-ema-update), which these runs did not.
+- **`uint8_transfer=True` changed eager throughput by less than 5%** on the L4 (batch 4 and 32) and the RTX PRO 6000 (batch 4). No machine with a slow CPU was measured.
+
+!!! tip "Limit CPU threads in a container with a CPU quota"
+
+    PyTorch can start one CPU thread per core of the host, even when the container may use only a few of them. On a 128-core host with a quota of about 15 cores, setting `OMP_NUM_THREADS=8` raised eager training at batch 64 on an RTX PRO 6000 from 84.9 to 241.9 img/s. The batch-64 row above used that setting; the other rows used PyTorch's default. At batch 4 on both GPUs and batch 32 on the L4, on other machines, it made no real difference to eager.
 
 ### Combined AdamW and EMA update
 
@@ -714,6 +744,10 @@ Non-empty custom `aug_config` values keep model compilation dynamic because tran
 
 ### Combining CUDA graphs with compilation
 
+!!! warning "Crashes on PyTorch 2.14.1"
+
+    With `compile=True` and `cuda_graphs=True`, RF-DETR Nano training crashed in all 12 runs on torch 2.14.1 with triton 3.8.0 (L4 and RTX PRO 6000). The error starts with `These storage data ptrs are not allocated in pool`. The same RF-DETR code ran in all 3 runs on torch 2.11.0 with triton 3.6.0 (L4, batch 4). Versions in between were not tried, and the package that causes it is not known. On PyTorch 2.14.1, use [`full_step_cuda_graph=True`](#full-step-cuda-graph) or `compile=True` alone.
+
 Set both flags and RF-DETR hands CUDA graph replay to Inductor's CUDA graph trees (the mechanism behind `torch.compile(mode="reduce-overhead")`, passed here as the `triton.cudagraphs` compile option so it coexists with RF-DETR's other Inductor settings). The compiled forward and backward kernels are recorded once per input shape and replayed afterwards; the eager graph runner used by `cuda_graphs=True` alone stays off, and an INFO line at construction says so.
 
 ```python
@@ -745,7 +779,7 @@ Scope and cost:
 
 ### Full-step CUDA graph
 
-For fixed-resolution detection on one CUDA GPU, `full_step_cuda_graph=True` compiles the detector and IA-BCE loss and replays one complete training update. The graph includes a separate device-side Hungarian assignment for each supervised exit and group, box-count normalization, backward, global-norm clipping, AdamW, and the optional EMA. Lightning continues to own the LR schedule, metrics, evaluation and checkpoints.
+For fixed-resolution detection on one CUDA GPU, `full_step_cuda_graph=True` compiles the detector and IA-BCE loss and replays one complete training update. It was the fastest route in the [measurements above](#measured-training-routes), at the cost of a longer first start-up. The graph includes a separate device-side Hungarian assignment for each supervised exit and group, box-count normalization, backward, global-norm clipping, AdamW, and the optional EMA. Lightning continues to own the LR schedule, metrics, evaluation and checkpoints.
 
 ```python
 from rfdetr import RFDETRSmall
