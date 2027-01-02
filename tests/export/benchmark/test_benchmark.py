@@ -136,13 +136,26 @@ class TestMeasureLatency:
 
         measure_cuda.assert_called_once_with(fn, 0, 1, torch.device(device))
 
-    @pytest.mark.parametrize("device", ["cpu", "mps", pytest.param(torch.device("cpu"), id="torch-device-cpu")])
+    @pytest.mark.parametrize("device", ["mps", pytest.param(torch.device("mps"), id="torch-device-mps")])
+    def test_mps_waits_for_warmup_and_each_timed_call(
+        self, device: str | torch.device, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """MPS warmup drains before timing and every sample includes completion."""
+        order: list[str] = []
+        monkeypatch.setattr(torch.mps, "synchronize", lambda: order.append("sync"))
+        monkeypatch.setattr("rfdetr.export._benchmark.time.perf_counter", lambda: order.append("clock") or 1.0)
+
+        measure_latency(lambda: order.append("call"), label="mps", device=device, warmup=1, runs=2)
+
+        assert order == ["call", "sync", "clock", "call", "sync", "clock", "clock", "call", "sync", "clock"]
+
+    @pytest.mark.parametrize("device", ["cpu", pytest.param(torch.device("cpu"), id="torch-device-cpu")])
     def test_non_cuda_device_selects_the_wall_clock_timer(
         self, device: str | torch.device, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Any non-CUDA device, string or ``torch.device``, times with ``perf_counter``.
 
-        Non-CUDA runtimes block the calling thread, so there is no stream to synchronize and the wall clock is exact.
+        CPU calls use the wall clock without accelerator synchronization.
         """
         wall_clock = Mock(return_value=[1.0])
         monkeypatch.setattr("rfdetr.export._benchmark._measure_wall_clock", wall_clock)
