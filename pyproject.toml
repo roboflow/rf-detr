@@ -248,7 +248,7 @@ visual = [
     "seaborn",
 ]
 # LightningCLI still calls ArgumentParser.add_instantiator, removed in jsonargparse 5.
-cli = ["jsonargparse[signatures]>=4.46.0,<5"]
+cli = ["jsonargparse[signatures]>=4.46.0,<5.0.0"]
 plus = ["rfdetr_plus>=1.1.0, <2.0.0"]
 # XLA backend for TPU training AND hardware-free XLA validation on CPU/GPU PJRT.
 # torch_xla is built on top of torch (NOT mutually exclusive — it requires torch present) and its
