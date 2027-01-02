@@ -658,6 +658,14 @@ class Transformer(nn.Module):
             tgt = query_feat.unsqueeze(0).expand(bs, -1, -1).contiguous()
             refpoint_embed = refpoint_embed.unsqueeze(0).expand(bs, -1, -1).contiguous()
             if self.two_stage:
+                # Each group holds num_queries learned queries but only min(num_queries, tokens) proposals, fewer at
+                # small multi-scale sizes. Pair each group's leading queries with that group's own proposals, as the
+                # one-group eval forward does, instead of letting the proposals run across group boundaries.
+                query_groups = self.group_detr if self.training else 1
+                if query_groups > 1:
+                    group_shape = (query_groups, -1)
+                    refpoint_embed = refpoint_embed.unflatten(-2, group_shape)  # type: ignore[no-untyped-call]
+                    refpoint_embed_ts = refpoint_embed_ts.unflatten(-2, group_shape)  # type: ignore[no-untyped-call]
                 ts_len = refpoint_embed_ts.shape[-2]
                 refpoint_embed_ts_subset = refpoint_embed[..., :ts_len, :]
                 refpoint_embed_subset = refpoint_embed[..., ts_len:, :]
@@ -676,6 +684,8 @@ class Transformer(nn.Module):
                     refpoint_embed = refpoint_embed_ts_subset
                 else:
                     refpoint_embed = torch.concat([refpoint_embed_ts_subset, refpoint_embed_subset], dim=-2)
+                if query_groups > 1:
+                    refpoint_embed = refpoint_embed.flatten(-3, -2)
 
             # Insert register tokens per group
             original_num_queries_per_group = None

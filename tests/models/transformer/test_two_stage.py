@@ -677,6 +677,34 @@ def test_two_stage_group_selection_matches_generic_loop_forward_and_gradient(bbo
         torch.testing.assert_close(fast_gradient, loop_gradient, atol=1e-5, rtol=1e-4)
 
 
+def test_two_stage_learned_query_remainder_stays_in_its_own_group_in_training_mode(mocker: MockerFixture) -> None:
+    """With fewer encoder tokens than queries, each training group keeps its own learned queries after its proposals.
+
+    A 4x4 feature map gives each of the two groups 16 proposals for its 20 query slots, as the smallest multi-scale
+    sizes do for RF-DETR Nano (196 tokens at 224 px for 300 queries). The last 4 reference points of every group must be
+    that group's learned reference points, as in a one-group forward at the same size.
+    """
+    hidden_dim, num_queries, group_detr, num_proposals = 16, 20, 2, 16
+    transformer = _build_two_stage_transformer_with_production_shaped_heads(
+        hidden_dim, num_queries, group_detr, num_classes=3, bbox_reparam=True, num_feature_levels=1
+    )
+    refpoint_embed = torch.rand(group_detr * num_queries, 4)
+    decoder_forward = mocker.patch.object(transformer.decoder, "forward", wraps=transformer.decoder.forward)
+
+    with torch.no_grad():
+        transformer(
+            [torch.randn(1, hidden_dim, 4, 4)],
+            [torch.zeros(1, 4, 4, dtype=torch.bool)],
+            [torch.randn(1, hidden_dim, 4, 4)],
+            refpoint_embed,
+            torch.randn(group_detr * num_queries, hidden_dim),
+        )
+
+    refpoints = decoder_forward.call_args.kwargs["refpoints_unsigmoid"][0].unflatten(0, (group_detr, num_queries))
+    learned = refpoint_embed.unflatten(0, (group_detr, num_queries))
+    torch.testing.assert_close(refpoints[:, num_proposals:], learned[:, num_proposals:])
+
+
 @pytest.mark.gpu
 @_requires_cuda
 def test_two_stage_group_selection_bf16_produces_finite_valid_selection_with_gradients() -> None:

@@ -4,6 +4,12 @@ All notable changes to RF-DETR are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Two-stage detection training now pairs each query group with its own encoder proposals when an image has fewer feature tokens than `num_queries`, as RF-DETR Nano's default multi-scale training does at 224 and 256 px. Before, the proposals of one group spilled into the next, and the last groups kept only their learned reference boxes (zero-sized for a fresh head), so up to four of the thirteen groups trained on boxes with no encoder anchor. Inference and training at other sizes are unchanged.
+
 ## [1.14.3] — 2026-12-30
 
 ### Changed
