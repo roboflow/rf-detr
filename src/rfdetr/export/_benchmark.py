@@ -152,17 +152,23 @@ def _measure_cuda(fn: Callable[[], object], warmup: int, runs: int, device: torc
     return timings
 
 
-def _measure_wall_clock(fn: Callable[[], object], warmup: int, runs: int) -> list[float]:
-    """Time ``fn`` with ``time.perf_counter`` — correct for any call with no CUDA stream to sync.
+def _measure_wall_clock(
+    fn: Callable[[], object], warmup: int, runs: int, synchronize: Callable[[], None] | None = None
+) -> list[float]:
+    """Time ``fn`` with ``time.perf_counter``, waiting for asynchronous work when requested.
 
     Returns the elapsed milliseconds of each of the *runs* timed calls.
     """
     for _ in range(warmup):
         fn()
+    if synchronize is not None:
+        synchronize()
     timings: list[float] = []
     for _ in range(runs):
         start = time.perf_counter()
         fn()
+        if synchronize is not None:
+            synchronize()
         timings.append((time.perf_counter() - start) * 1000.0)
     return timings
 
@@ -202,7 +208,8 @@ def measure_latency(
 ) -> BenchmarkResult:
     """Measure the latency of a zero-argument callable.
 
-    A CUDA device times with CUDA events on that device; any other device times with ``time.perf_counter``. Pass
+    A CUDA device times with CUDA events on that device; other devices use ``time.perf_counter``. MPS waits for
+    queued work after warmup and each timed call, so its wall time includes completion. Pass
     a thunk wrapping only the runtime's forward call to measure ``forward_ms``, or a thunk wrapping
     preprocess + forward + postprocess to measure ``end2end_ms`` — the caller chooses the scope by
     what it wraps, this function only times whatever it is given.
@@ -212,7 +219,7 @@ def measure_latency(
         label: Name for the resulting :class:`BenchmarkResult` row, e.g. ``"TensorRT forward"``.
         device: Device the callable runs on, as a string or :class:`torch.device`. Any CUDA device — ``"cuda"``,
             ``"cuda:1"``, ``torch.device("cuda", 1)`` — selects the CUDA-event timer on that device; any other device
-            type (``"cpu"``, ``"mps"``, ...) uses ``perf_counter``.
+            type uses ``perf_counter``; ``"mps"`` also synchronizes the MPS device.
         warmup: Untimed warm-up calls before measurement starts, to skip first-call JIT/lazy-init cost.
         runs: Timed calls used to compute the mean, standard deviation, median and 95th percentile.
 
@@ -236,11 +243,15 @@ def measure_latency(
     if runs <= 0:
         raise ValueError("runs must be positive")
 
+    import torch
+
     cuda_device = _cuda_device(device)
-    if cuda_device is None:
-        timings = _measure_wall_clock(fn, warmup, runs)
-    else:
+    if cuda_device is not None:
         timings = _measure_cuda(fn, warmup, runs, cuda_device)
+    elif torch.device(device).type == "mps":
+        timings = _measure_wall_clock(fn, warmup, runs, torch.mps.synchronize)
+    else:
+        timings = _measure_wall_clock(fn, warmup, runs)
     mean_ms, std_ms = _mean_std(timings)
     return BenchmarkResult(label, mean_ms, std_ms, tuple(timings))
 
