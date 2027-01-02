@@ -3342,7 +3342,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h2 id="unreleased">[Unreleased]<a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
-<li>Fresh installs of <code>rfdetr[train,cli]</code> now use <code>jsonargparse</code> 4.x. With 5.0, <code>rfdetr fit</code> failed before training because Lightning called the removed <code>ArgumentParser.add_instantiator</code> method.</li>
+<li>
+<p>Training datasets read images correctly with Pillow 13.1. A raised pixel limit, which the Objects365 loader sets, applies again to large JPEG, MPO, TIFF and PCX files instead of stopping with <code>DecompressionBombError</code>. YOLO boxes keep their place on a non-square TIFF turned a quarter only by its XMP metadata; the swapped width and height moved them without an error. A JPEG above <code>PIL.Image.MAX_IMAGE_PIXELS</code> is now always decoded by Pillow instead of <code>simplejpeg</code>, in a separate process when the limit is raised.</p>
+</li>
+<li>
+<p>Fresh installs of <code>rfdetr[train,cli]</code> now use <code>jsonargparse</code> 4.x. With 5.0, <code>rfdetr fit</code> failed before training because Lightning called the removed <code>ArgumentParser.add_instantiator</code> method.</p>
+</li>
 </ul>
 <h2 id="1143-2026-12-30">[1.14.3] — 2026-12-30<a class="headerlink" href="#1143-2026-12-30" title="Permanent link">&para;</a></h2>
 <h3 id="changed">Changed<a class="headerlink" href="#changed" title="Permanent link">&para;</a></h3>
