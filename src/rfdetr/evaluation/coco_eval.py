@@ -86,9 +86,9 @@ class _GroupedKeypointCOCOeval:
 
 
 def _ensure_faster_coco(coco_gt: Any) -> COCO:
-    """Return a faster-coco-eval COCO object for evaluator construction."""
+    """Return an isolated faster-coco-eval COCO copy for evaluator construction."""
     if isinstance(coco_gt, COCO) and hasattr(coco_gt, "cat_img_map"):
-        return coco_gt
+        return copy.deepcopy(coco_gt)
 
     faster_coco = COCO()
     faster_coco.dataset = copy.deepcopy(coco_gt.dataset)
@@ -293,18 +293,20 @@ def _build_keypoint_category_groups(
 def _filter_coco_by_category_ids(coco_gt: COCO, category_ids: list[int]) -> COCO:
     """Return a COCO object containing only the requested categories and annotations."""
     category_id_set = set(category_ids)
-    gt_dataset: dict[str, Any] = copy.deepcopy(coco_gt.dataset)
-    dataset: dict[str, Any] = {
-        **gt_dataset,
-        "categories": [
-            category for category in gt_dataset.get("categories", []) if int(category["id"]) in category_id_set
-        ],
-        "annotations": [
-            annotation
-            for annotation in gt_dataset.get("annotations", [])
-            if int(annotation.get("category_id", -1)) in category_id_set
-        ],
-    }
+    gt_dataset: dict[str, Any] = coco_gt.dataset
+    dataset: dict[str, Any] = copy.deepcopy(
+        {
+            **gt_dataset,
+            "categories": [
+                category for category in gt_dataset.get("categories", []) if int(category["id"]) in category_id_set
+            ],
+            "annotations": [
+                annotation
+                for annotation in gt_dataset.get("annotations", [])
+                if int(annotation.get("category_id", -1)) in category_id_set
+            ],
+        }
+    )
 
     filtered = COCO()
     filtered.dataset = dataset
@@ -417,7 +419,7 @@ class CocoEvaluator:
         log_summary: bool = True,
     ) -> None:
         assert isinstance(iou_types, (list, tuple))
-        coco_gt = copy.deepcopy(_ensure_faster_coco(coco_gt))
+        coco_gt = _ensure_faster_coco(coco_gt)
         _renumber_zero_annotation_id(coco_gt)
         resolved_keypoint_oks_sigmas = None
         keypoint_category_groups: list[_KeypointCategoryGroup] = []
