@@ -4,6 +4,12 @@ All notable changes to RF-DETR are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Training datasets read images correctly with Pillow 13.1. A raised pixel limit, which the Objects365 loader sets, applies again to large JPEG, MPO, TIFF and PCX files instead of stopping with `DecompressionBombError`. YOLO boxes keep their place on a non-square TIFF turned a quarter only by its XMP metadata; the swapped width and height moved them without an error. A JPEG above `PIL.Image.MAX_IMAGE_PIXELS` is now always decoded by Pillow instead of `simplejpeg`, in a separate process when the limit is raised.
+
 ## [1.14.3] — 2026-12-30
 
 ### Changed
