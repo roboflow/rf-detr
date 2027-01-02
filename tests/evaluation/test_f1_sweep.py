@@ -10,7 +10,10 @@ from typing import Any
 import numpy as np
 import pytest
 
-from rfdetr.evaluation.f1_sweep import sweep_confidence_thresholds
+from rfdetr.evaluation.f1_sweep import (
+    sweep_confidence_thresholds,
+    sweep_per_class_confidence_thresholds,
+)
 
 
 def _reference_sweep(
@@ -333,3 +336,133 @@ class TestSweepConfidenceThresholdsHandComputed:
 
         assert result["macro_precision"] == pytest.approx(0.0)  # tp+fp == 0: nothing above threshold
         assert result["macro_recall"] == pytest.approx(0.0)  # the TP is excluded by the float64 comparison
+
+
+class TestSweepPerClassConfidenceThresholds:
+    """Tests for ``sweep_per_class_confidence_thresholds`` covering equivalence, invariants, and edge cases."""
+
+    @pytest.mark.parametrize("seed", [0, 1, 2, 3, 4])
+    def test_matches_per_class_argmax_over_reference_sweep(self, seed: int) -> None:
+        """Per-class optimal thresholds and metrics match taking ``argmax`` per class on ``_reference_sweep``."""
+        per_class_data = _random_per_class_data(seed=seed, num_classes=5, max_detections=40)
+        classes_with_gt = [k for k, d in enumerate(per_class_data) if d["total_gt"] > 0]
+        conf_thresholds = np.linspace(0, 1, 101)
+
+        actual = sweep_per_class_confidence_thresholds(per_class_data, conf_thresholds, classes_with_gt)
+        ref_rows = _reference_sweep(per_class_data, conf_thresholds, classes_with_gt)
+
+        num_classes = len(per_class_data)
+        expected_thresh = np.empty(num_classes, dtype=np.float64)
+        expected_prec = np.empty(num_classes, dtype=np.float64)
+        expected_rec = np.empty(num_classes, dtype=np.float64)
+        expected_f1 = np.empty(num_classes, dtype=np.float64)
+        for k in range(num_classes):
+            best_t = int(np.argmax([row["per_class_f1"][k] for row in ref_rows]))
+            expected_thresh[k] = ref_rows[best_t]["confidence_threshold"]
+            expected_prec[k] = ref_rows[best_t]["per_class_prec"][k]
+            expected_rec[k] = ref_rows[best_t]["per_class_rec"][k]
+            expected_f1[k] = ref_rows[best_t]["per_class_f1"][k]
+
+        np.testing.assert_allclose(actual["per_class_thresholds"], expected_thresh)
+        np.testing.assert_allclose(actual["per_class_prec"], expected_prec)
+        np.testing.assert_allclose(actual["per_class_rec"], expected_rec)
+        np.testing.assert_allclose(actual["per_class_f1"], expected_f1)
+        expected_macro_f1 = float(np.mean(expected_f1[classes_with_gt])) if classes_with_gt else 0.0
+        expected_macro_prec = float(np.mean(expected_prec[classes_with_gt])) if classes_with_gt else 0.0
+        expected_macro_rec = float(np.mean(expected_rec[classes_with_gt])) if classes_with_gt else 0.0
+        assert actual["macro_f1"] == pytest.approx(expected_macro_f1)
+        assert actual["macro_precision"] == pytest.approx(expected_macro_prec)
+        assert actual["macro_recall"] == pytest.approx(expected_macro_rec)
+
+        # Mathematical invariant: per-class optimal macro-F1 is always >= best shared-threshold macro-F1.
+        shared_best = max(ref_rows, key=lambda r: r["macro_f1"])
+        assert actual["macro_f1"] >= shared_best["macro_f1"] - 1e-12
+
+    def test_single_class_matches_shared_threshold_best(self) -> None:
+        """With one class, per-class optimal sweep must equal ``max`` over ``sweep_confidence_thresholds``."""
+        per_class_data = [_class_data([0.9, 0.75, 0.5, 0.2], [1, 0, 1, 0], total_gt=2)]
+        conf_thresholds = np.linspace(0, 1, 101)
+
+        per_class = sweep_per_class_confidence_thresholds(per_class_data, conf_thresholds, [0])
+        shared_best = max(
+            sweep_confidence_thresholds(per_class_data, conf_thresholds, [0]),
+            key=lambda r: r["macro_f1"],
+        )
+
+        assert per_class["macro_f1"] == pytest.approx(shared_best["macro_f1"])
+        assert per_class["macro_precision"] == pytest.approx(shared_best["macro_precision"])
+        assert per_class["macro_recall"] == pytest.approx(shared_best["macro_recall"])
+        assert per_class["per_class_thresholds"][0] == pytest.approx(shared_best["confidence_threshold"])
+
+    def test_diverging_classes_select_distinct_optimal_thresholds(self) -> None:
+        """Two classes with opposite confidence scales pick distinct thresholds and beat any single shared one."""
+        per_class_data = [
+            _class_data([0.9, 0.7], [1, 0], total_gt=1),  # needs high threshold (>=0.8) to drop FP at 0.7
+            _class_data([0.3, 0.1], [1, 0], total_gt=1),  # needs low threshold (0.2..0.3) to keep TP at 0.3
+        ]
+        conf_thresholds = [0.2, 0.5, 0.8]
+
+        per_class = sweep_per_class_confidence_thresholds(per_class_data, conf_thresholds, [0, 1])
+        shared_best = max(
+            sweep_confidence_thresholds(per_class_data, conf_thresholds, [0, 1]),
+            key=lambda r: r["macro_f1"],
+        )
+
+        np.testing.assert_allclose(per_class["per_class_thresholds"], [0.8, 0.2])
+        np.testing.assert_allclose(per_class["per_class_f1"], [1.0, 1.0])
+        assert per_class["macro_f1"] == pytest.approx(1.0)
+        assert per_class["macro_precision"] == pytest.approx(1.0)
+        assert per_class["macro_recall"] == pytest.approx(1.0)
+        assert per_class["macro_f1"] > shared_best["macro_f1"]
+
+    def test_tie_breaking_picks_first_threshold_in_input_order(self) -> None:
+        """When multiple thresholds achieve the same peak F1, the earliest threshold in ``conf_thresholds`` wins."""
+        per_class_data = [_class_data([0.9], [1], total_gt=1)]
+        result = sweep_per_class_confidence_thresholds(per_class_data, [0.3, 0.5, 0.8], [0])
+        assert result["per_class_thresholds"][0] == pytest.approx(0.3)
+        assert result["per_class_f1"][0] == pytest.approx(1.0)
+
+    def test_support_subset_gates_macro_average_only(self) -> None:
+        """``classes_with_gt`` controls the macro average while every class still receives its own threshold."""
+        per_class_data = [
+            _class_data([0.9, 0.7], [1, 0], total_gt=10),
+            _class_data([0.3], [1], total_gt=1),
+        ]
+        result = sweep_per_class_confidence_thresholds(per_class_data, [0.2, 0.8], classes_with_gt=[0])
+
+        assert result["per_class_thresholds"].tolist() == pytest.approx([0.8, 0.2])
+        assert result["per_class_f1"][1] == pytest.approx(1.0)
+        assert result["macro_f1"] == pytest.approx(float(result["per_class_f1"][0]))
+
+    def test_empty_per_class_data(self) -> None:
+        """Zero classes returns empty float64 arrays and zero macro metrics."""
+        result = sweep_per_class_confidence_thresholds([], [0.0, 0.5, 1.0], [])
+        assert result["macro_f1"] == 0.0
+        assert result["macro_precision"] == 0.0
+        assert result["macro_recall"] == 0.0
+        assert result["per_class_thresholds"].tolist() == []
+        assert result["per_class_f1"].tolist() == []
+
+    def test_empty_conf_thresholds(self) -> None:
+        """Zero thresholds returns zero metrics and NaN per-class thresholds."""
+        per_class_data = [_class_data([0.9], [1], total_gt=1)]
+        result = sweep_per_class_confidence_thresholds(per_class_data, [], [0])
+        assert result["macro_f1"] == 0.0
+        assert result["per_class_f1"].tolist() == [0.0]
+        assert np.isnan(result["per_class_thresholds"][0])
+
+    def test_no_classes_with_gt_returns_zero_macro(self) -> None:
+        """Empty ``classes_with_gt`` produces zero macro metrics while keeping per-class arrays shaped correctly."""
+        per_class_data = [_class_data([], [], total_gt=0), _class_data([0.8], [0], total_gt=0)]
+        result = sweep_per_class_confidence_thresholds(per_class_data, [0.2, 0.5], [])
+        assert result["macro_f1"] == 0.0
+        assert result["per_class_f1"].tolist() == [0.0, 0.0]
+        assert result["per_class_thresholds"].tolist() == pytest.approx([0.2, 0.2])
+
+    def test_generator_and_nan_scores(self) -> None:
+        """One-shot generator thresholds and NaN scores match ``sweep_confidence_thresholds`` semantics."""
+        per_class_data = [_class_data([np.nan, 0.8, 0.4], [1, 1, 0], total_gt=1)]
+        thresholds = [0.2, 0.6, 0.9]
+        result = sweep_per_class_confidence_thresholds(per_class_data, (t for t in thresholds), [0])
+        assert result["per_class_thresholds"][0] == pytest.approx(0.6)
+        assert result["macro_f1"] == pytest.approx(1.0)

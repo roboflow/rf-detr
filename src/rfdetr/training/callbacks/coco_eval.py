@@ -28,7 +28,10 @@ from rfdetr.config import CocoEvalBackend
 from rfdetr.datasets import get_coco_api_from_dataset
 from rfdetr.datasets.coco import CrowdRegion, convert_coco_poly_to_mask, crowd_regions_from_coco
 from rfdetr.datasets.webdataset.load import WebDatasetDetection
-from rfdetr.evaluation.f1_sweep import sweep_confidence_thresholds
+from rfdetr.evaluation.f1_sweep import (
+    sweep_confidence_thresholds,
+    sweep_per_class_confidence_thresholds,
+)
 from rfdetr.evaluation.keypoint_oks import (
     DEFAULT_KEYPOINT_MAX_DETS,
     MetricKeypointOKS,
@@ -173,6 +176,9 @@ class COCOEvalCallback(_CocoReportingMixin, Callback):
         class_agnostic: Also evaluate with every label collapsed to one class, logged as
             ``<split>/mAP_50_95_agnostic`` and ``<split>/mAP_50_agnostic`` for val and test. Boxes only, and only
             for the model ``validation_step`` forwarded (the same track the macro-F1 sweep follows).
+        per_class_f1_threshold: When ``True``, choose an independent F1-maximising confidence threshold per class
+            instead of one shared threshold across all classes, and include each class's threshold in the per-class
+            metrics table. Defaults to ``False``.
     """
 
     def __init__(
@@ -187,6 +193,7 @@ class COCOEvalCallback(_CocoReportingMixin, Callback):
         eval_backend: CocoEvalBackend = "vernier",
         min_class_support: int = 0,
         class_agnostic: bool = False,
+        per_class_f1_threshold: bool = False,
     ) -> None:
         super().__init__()
         self._max_dets = max_dets
@@ -196,6 +203,8 @@ class COCOEvalCallback(_CocoReportingMixin, Callback):
         self._eval_backend = eval_backend
         self._min_class_support = max(0, int(min_class_support))
         self._class_agnostic = bool(class_agnostic)
+        self._per_class_f1_threshold = bool(per_class_f1_threshold)
+        self._per_class_f1_thresholds: dict[int, float] = {}
         # Built in setup(), alongside map_metric and for the same DDP reason.
         self.map_metric_agnostic: Any = None
         self._num_classes: int | None = None
@@ -909,12 +918,14 @@ class COCOEvalCallback(_CocoReportingMixin, Callback):
 
         Returns:
             ``(overall, f1_by_cid)`` — ``overall`` has keys ``"F1"``, ``"Precision"``, ``"Recall"``; ``f1_by_cid``
-            maps category_id to its per-class ``f1``/``precision``/``recall`` at the best macro-F1 threshold
-            (empty when no matching data was accumulated).
+            maps category_id to its per-class ``f1``/``precision``/``recall`` (plus ``threshold`` when
+            ``per_class_f1_threshold=True``) at the selected threshold(s) (empty when no matching data was
+            accumulated).
         """
         if merged is None:
             merged = distributed_merge_matching_data(f1_local)
         f1_by_cid: dict[int, dict[str, float]] = {}
+        self._per_class_f1_thresholds = {}
         if merged:
             sorted_ids = sorted(merged.keys())
             per_class_list = [merged[cid] for cid in sorted_ids]
@@ -925,19 +936,37 @@ class COCOEvalCallback(_CocoReportingMixin, Callback):
                     i for i, cid in enumerate(sorted_ids) if merged[cid]["total_gt"] >= self._min_class_support
                 ]
                 classes_with_gt = gated_idx or classes_with_gt
-            f1_results = sweep_confidence_thresholds(per_class_list, np.linspace(0, 1, 101), classes_with_gt)
-            best = max(f1_results, key=lambda x: x["macro_f1"])
-            overall = {
-                "F1": float(best["macro_f1"]),
-                "Precision": float(best["macro_precision"]),
-                "Recall": float(best["macro_recall"]),
-            }
-            for k, cid in enumerate(sorted_ids):
-                f1_by_cid[cid] = {
-                    "f1": float(best["per_class_f1"][k]),
-                    "precision": float(best["per_class_prec"][k]),
-                    "recall": float(best["per_class_rec"][k]),
+            thresholds = np.linspace(0, 1, 101)
+            if self._per_class_f1_threshold:
+                best = sweep_per_class_confidence_thresholds(per_class_list, thresholds, classes_with_gt)
+                overall = {
+                    "F1": float(best["macro_f1"]),
+                    "Precision": float(best["macro_precision"]),
+                    "Recall": float(best["macro_recall"]),
                 }
+                for k, cid in enumerate(sorted_ids):
+                    thresh = float(best["per_class_thresholds"][k])
+                    self._per_class_f1_thresholds[cid] = thresh
+                    f1_by_cid[cid] = {
+                        "f1": float(best["per_class_f1"][k]),
+                        "precision": float(best["per_class_prec"][k]),
+                        "recall": float(best["per_class_rec"][k]),
+                        "threshold": thresh,
+                    }
+            else:
+                f1_results = sweep_confidence_thresholds(per_class_list, thresholds, classes_with_gt)
+                best = max(f1_results, key=lambda x: x["macro_f1"])
+                overall = {
+                    "F1": float(best["macro_f1"]),
+                    "Precision": float(best["macro_precision"]),
+                    "Recall": float(best["macro_recall"]),
+                }
+                for k, cid in enumerate(sorted_ids):
+                    f1_by_cid[cid] = {
+                        "f1": float(best["per_class_f1"][k]),
+                        "precision": float(best["per_class_prec"][k]),
+                        "recall": float(best["per_class_rec"][k]),
+                    }
         else:
             overall = {"F1": 0.0, "Precision": 0.0, "Recall": 0.0}
         pl_module.log(f"{split}/F1", overall["F1"], prog_bar=True, logger=True, on_step=False, on_epoch=True)

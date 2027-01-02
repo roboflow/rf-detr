@@ -958,6 +958,7 @@ def build_trainer(
             eval_base_model=tc.eval_base_model,
             min_class_support=tc.min_class_support,
             class_agnostic=tc.class_agnostic_eval,
+            per_class_f1_threshold=tc.per_class_f1_threshold,
         )
     )
 

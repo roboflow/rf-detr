@@ -157,6 +157,7 @@ class TestSetup:
             "eval_backend",
             "min_class_support",
             "class_agnostic",
+            "per_class_f1_threshold",
         ]
 
     @pytest.mark.parametrize(
