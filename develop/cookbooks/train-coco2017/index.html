@@ -101,7 +101,7 @@
   
   
   
-  <meta property="article:modified_time" content="2026-12-24T12:50:52">
+  <meta property="article:modified_time" content="2027-01-02T19:46:17">
   
   <script type="application/ld+json">
   {
@@ -116,7 +116,7 @@
     "inLanguage": "en",
     "keywords": "RF-DETR, rfdetr, object detection, instance segmentation, computer vision, Roboflow",
     "datePublished": "2025-03-01",
-    "dateModified": "2026-12-24T12:50:52",
+    "dateModified": "2027-01-02T19:46:17",
     "image": "https://storage.googleapis.com/com-roboflow-marketing/rf-detr/rf_detr_1-4_latency_accuracy_object_detection.png",
     "author": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
     "publisher": {"@type": "Organization", "name": "Roboflow", "url": "https://roboflow.com"},
@@ -4592,8 +4592,8 @@ loader already uses, so it does not need to be passed explicitly.</p>
 <span class="c1"># Batch 128 saturated the measured RTX PRO 6000 BF16 baseline; FP8 graph memory/throughput needs validation.</span>
 <span class="c1"># Other GPUs: use the configuration table below.</span>
 <span class="n">BATCH_SIZE</span> <span class="o">=</span> <span class="mi">128</span>  <span class="c1"># User-tune this for the available GPU; Transformer Engine evidence below uses synthetic batch 4 only.</span>
-<span class="c1"># FP8 uses Transformer Engine graphs. The compilation alternative enables Inductor graphs only at small integer batches.</span>
-<span class="n">CUDA_GRAPHS</span> <span class="o">=</span> <span class="n">USE_TE_GRAPHS</span> <span class="ow">or</span> <span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">BATCH_SIZE</span><span class="p">,</span> <span class="nb">int</span><span class="p">)</span> <span class="ow">and</span> <span class="n">BATCH_SIZE</span> <span class="o">&lt;=</span> <span class="mi">16</span><span class="p">)</span>
+<span class="c1"># Only the Transformer Engine route uses CUDA graphs: compile=True with cuda_graphs=True crashes on torch 2.14.1.</span>
+<span class="n">CUDA_GRAPHS</span> <span class="o">=</span> <span class="n">USE_TE_GRAPHS</span>
 
 <span class="n">model</span> <span class="o">=</span> <span class="n">RFDETRNano</span><span class="p">(</span>
     <span class="nb">compile</span><span class="o">=</span><span class="ow">not</span> <span class="n">USE_TE_GRAPHS</span><span class="p">,</span>
@@ -4629,8 +4629,8 @@ NUM_WORKERS = min(os.cpu_count() or 2, 16)
 # Batch 128 saturated the measured RTX PRO 6000 BF16 baseline; FP8 graph memory/throughput needs validation.
 # Other GPUs: use the configuration table below.
 BATCH_SIZE = 128  # User-tune this for the available GPU; Transformer Engine evidence below uses synthetic batch 4 only.
-# FP8 uses Transformer Engine graphs. The compilation alternative enables Inductor graphs only at small integer batches.
-CUDA_GRAPHS = USE_TE_GRAPHS or (isinstance(BATCH_SIZE, int) and BATCH_SIZE &lt;= 16)
+# Only the Transformer Engine route uses CUDA graphs: compile=True with cuda_graphs=True crashes on torch 2.14.1.
+CUDA_GRAPHS = USE_TE_GRAPHS
 
 model = RFDETRNano(
     compile=not USE_TE_GRAPHS,
@@ -4740,7 +4740,7 @@ fastest configuration meeting the same accuracy target. Lowering batch size chan
 matching loss, weight updates, learning-rate scheduling, and periodic COCO mAP validation.</p>
 <p><code>CSVLogger</code> appends one row of metrics per epoch to <code>output_dir/metrics.csv</code>, plotted below. The progress bar
 reports elapsed time per epoch. Compilation adds startup overhead: time subsequent epochs separately.
-A failed CUDA graph capture (<code>CUDA_GRAPHS=True</code> or <code>USE_TE_GRAPHS=True</code>) requires a runtime restart before
+A failed CUDA graph capture (<code>USE_TE_GRAPHS=True</code>) requires a runtime restart before
 retrying. The Transformer Engine graph path, when enabled, captures one fixed batch/resolution signature;
 changing that shape raises.</p>
 <p>To <strong>resume an interrupted run</strong>, add <code>resume=f"{OUTPUT_DIR}/last.ckpt"</code> to the call below and re-run this cell.
@@ -4771,9 +4771,13 @@ GPU ends up with, and the one-epoch linear warmup keeps the first steps stable.<
 <p><code>multi_scale=False</code> trains Nano at a fixed 384 px rather than the multi-scale ladder's 544 px top scale, which
 is the resolution every number above was measured at; it replaces the previous recipe's 544 px workload and may
 change accuracy.</p>
-<h3 id="cuda-graphs-on-top-of-compilation">CUDA graphs on top of compilation<a class="anchor-link" href="#cuda-graphs-on-top-of-compilation">¶</a></h3><p><code>RFDETRNano(compile=True, cuda_graphs=True)</code> replays the compiled forward and backward through Inductor's CUDA
+<h3 id="cuda-graphs-on-top-of-compilation">CUDA graphs on top of compilation<a class="anchor-link" href="#cuda-graphs-on-top-of-compilation">¶</a></h3><blockquote>
+<p><strong>Note:</strong> this combination crashed in all 12 test runs on torch 2.14.1 with triton 3.8.0, so this recipe does not
+use it. It ran on torch 2.11.0 with triton 3.6.0.</p>
+</blockquote>
+<p><code>RFDETRNano(compile=True, cuda_graphs=True)</code> replays the compiled forward and backward through Inductor's CUDA
 graph trees, removing the kernel-launch gaps that compilation leaves in place. Whether that is worth anything
-depends on the batch, measured on the RTX PRO 6000 with Nano at 384 px, BF16, synthetic batches:</p>
+depends on the batch, measured on the RTX PRO 6000 with Nano at 384 px, BF16, synthetic batches, torch 2.11:</p>
 <table>
 <thead>
 <tr>
@@ -4802,8 +4806,8 @@ depends on the batch, measured on the RTX PRO 6000 with Nano at 384 px, BF16, sy
 </tbody>
 </table>
 <p>With <code>USE_TE_GRAPHS=False</code> (the default) and batch 128, the compiled kernels already run back to back, so
-this recipe leaves Inductor graphs off. It enables them at batches up to 16, where launch gaps can matter.
-This rule does not affect the optional Transformer Engine graphs, controlled separately by
+Inductor graphs would add nothing. The recipe leaves them off at every batch size because of the crash above.
+This does not affect the optional Transformer Engine graphs, controlled separately by
 <code>USE_TE_GRAPHS</code>. The compiled graph route is validated for single-GPU detection without
 <code>grad_accum_steps &gt; 1</code>; other layouts fall back to plain compilation with a warning. Graph recording adds a few
 seconds per new input shape on top of compile warm-up. See
@@ -5005,7 +5009,7 @@ plt.close(map_figure)</div>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="December 24, 2026 12:50:52 UTC">2026-12-24 12:50:52</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-iso_datetime" title="January 2, 2027 19:46:17 UTC">2027-01-02 19:46:17</span>
   </span>
 
     
