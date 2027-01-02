@@ -69,7 +69,8 @@ from rfdetr import RFDETRSmall
 
 model = RFDETRSmall(device="mps")
 predictor = model.inference(batch_size=8)  # inductor if PyTorch supports it on MPS, otherwise TorchScript
-images = sorted(Path("images").glob("*.jpg"))
+# Path.glob also lists the hidden "._*" files macOS leaves on some drives, so skip them.
+images = sorted(path for path in Path("images").glob("*.jpg") if not path.name.startswith("."))
 images = images[: len(images) // 8 * 8]  # Whole batches only; predict the rest with a compile=False predictor.
 if not images:
     raise ValueError("Need at least eight images for one compiled batch of 8.")
