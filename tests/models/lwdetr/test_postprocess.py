@@ -513,6 +513,45 @@ class TestPostProcessMasks:
 
     @pytest.mark.gpu
     @_requires_cuda
+    @pytest.mark.parametrize("dtype", [torch.float16, torch.float32])
+    @pytest.mark.parametrize("deterministic", [False, True])
+    def test_large_cuda_masks_match_interpolation_near_zero(
+        self, mocker, request: pytest.FixtureRequest, dtype: torch.dtype, deterministic: bool
+    ) -> None:
+        """Preserve thresholding near zero in both ordinary and deterministic interpolation."""
+        from rfdetr.utilities.imports import _IS_TRITON_INSTALLED
+
+        previous_mode = torch.get_deterministic_debug_mode()
+        request.addfinalizer(lambda: torch.set_deterministic_debug_mode(previous_mode))
+        torch.use_deterministic_algorithms(deterministic)
+        masks, scores, labels, boxes, queries, sizes = _cyclic_mask_case(4, 8, mask_hw=96, size=2048, device="cuda")
+        masks = masks.to(dtype)
+        masks[0, 0].zero_()
+        masks[0, 1].fill_(2.0**-24)
+        masks[0, 1, :, ::2].neg_()
+        expected = _chunked_upsampled_masks(masks, queries, 2048)
+        interpolate = mocker.spy(postprocess.F, "interpolate")
+
+        result = PostProcess._postprocess_masks(masks, scores, labels, boxes, queries, sizes)[0]["masks"]
+
+        assert torch.equal(result, expected)
+        if deterministic:
+            interpolate.assert_called_once()
+            return
+        if _IS_TRITON_INSTALLED and torch.cuda.get_device_capability() == (12, 0):
+            interpolate.assert_not_called()
+
+        # An installed but unimportable compiler must leave CUDA interpolation available.
+        mocker.patch.object(torch.cuda, "get_device_capability", return_value=(12, 0))
+        mocker.patch.object(postprocess, "is_installed", return_value=True)
+        mocker.patch.dict("sys.modules", {"rfdetr.models._mask_resize": None})
+        interpolate.reset_mock()
+        fallback = PostProcess._postprocess_masks(masks, scores, labels, boxes, queries, sizes)[0]["masks"]
+        interpolate.assert_called_once()
+        assert torch.equal(fallback, expected)
+
+    @pytest.mark.gpu
+    @_requires_cuda
     def test_upsample_on_cuda_uses_legacy_path_for_low_k_memory_regression(self, mocker):
         """Low-K CUDA selections retain the lower-peak list/concat strategy."""
         args = _cyclic_mask_case(4, 100, device="cuda")  # four chunks cover shipped SegNano/SegSmall defaults

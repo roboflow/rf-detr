@@ -17,11 +17,53 @@ import torch.nn.functional as F  # noqa: N812
 from torch import nn
 
 from rfdetr.utilities import box_ops
+from rfdetr.utilities.compiler import is_compiling, is_tracing
+from rfdetr.utilities.package import is_installed
 from rfdetr.utilities.tensors import NestedTensor, _bilinear_grid_sample
 
 # Number of masks upsampled per interpolation call. Bounds peak memory when many masks are
 # resized to full image resolution (e.g. K=300 at 1080p would otherwise allocate gigabytes).
 _MASK_CHUNK = 32
+
+
+def _try_fused_mask_resize(masks: torch.Tensor, height: int, width: int) -> torch.Tensor | None:
+    """Limit optional fused interpolation to the verified CUDA path.
+
+    Args:
+        masks: The selected mask logits shaped (K, Hm, Wm).
+        height: Target height in pixels.
+        width: Target width in pixels.
+
+    Returns:
+        Binary masks, or None to use the standard interpolation path.
+    """
+    # Below 2**25 output pixels, launch overhead can outweigh the saved temporary.
+    # The CUDA interpolation order and threshold have been verified on SM120.
+    if not (
+        masks.is_cuda
+        and torch.version.cuda is not None
+        and not is_compiling()
+        and not is_tracing()
+        # Deterministic interpolation uses a different decomposition near zero.
+        and not torch.are_deterministic_algorithms_enabled()
+        and masks.dtype in (torch.float16, torch.float32)
+        and masks.is_contiguous()
+        and masks.shape[-2:] in ((96, 96), (192, 192))
+        and masks.shape[-2] < height
+        and masks.shape[-1] < width
+        and 0 < masks.shape[0] <= 65535
+        and masks.numel() < 2**31
+        and height * width < 2**31
+        and masks.shape[0] * height * width >= 2**25
+        and torch.cuda.get_device_capability(masks.device) == (12, 0)
+        and is_installed("triton")
+    ):
+        return None
+    try:
+        from ._mask_resize import resize_masks
+    except ImportError:
+        return None
+    return resize_masks(masks, height, width)
 
 
 class _EvalMaskGeometry(NamedTuple):
@@ -386,6 +428,8 @@ class PostProcess(nn.Module):
                     sampled = _bilinear_grid_sample(chunk, grid, padding_mode="border")
                     masks_resized[start : start + _MASK_CHUNK, 0] = sampled[0] > 0
                 masks_i = masks_resized
+            elif (resized := _try_fused_mask_resize(masks_i, int(h), int(w))) is not None:
+                masks_i = resized
             elif not use_preallocated:
                 chunks = [
                     F.interpolate(
