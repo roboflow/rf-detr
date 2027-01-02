@@ -40,7 +40,7 @@ try:
     import simplejpeg  # type: ignore[import-untyped,import-not-found,unused-ignore]
 except ImportError:  # optional (``rfdetr[train]``); JPEG decoding falls back to Pillow without it
     simplejpeg = None
-from PIL import Image, JpegImagePlugin, UnidentifiedImageError
+from PIL import Image, JpegImagePlugin, TiffImagePlugin, UnidentifiedImageError
 
 from rfdetr.datasets._pillow_worker import convert_image, image_mode, open_image
 from rfdetr.utilities.exif import exif_orientation, swaps_axes, tiff_orientation, upright_image
@@ -63,10 +63,9 @@ _MAX_SUBSTITUTIONS = 10
 # reads is no less healthy, so it is retried and never substituted.
 _PROCESS_RESOURCE_ERRNOS = frozenset({errno.EMFILE, errno.ENFILE, errno.ENOMEM, errno.EAGAIN})
 
-#: Pillow formats whose plugin compares a size with ``PIL.Image.MAX_IMAGE_PIXELS`` while it opens the file, before
-#: :func:`_open_image` can apply a per-decode limit: GIF its first frame's disposal area, GBR its brush size, ICO the
-#: size of the icon it loads.
-_FORMATS_CHECKING_LIMIT_ON_OPEN = ("GIF", "GBR", "ICO")
+#: Formats sent straight to the worker under a raised limit. Their plugins can check the process limit on open,
+#: sometimes against a different size such as a GIF disposal area. JPEG and TIFF are checked by header size instead.
+_FORMATS_CHECKING_LIMIT_ON_OPEN = ("GIF", "GBR", "ICO", "PCX", "FPX")
 
 #: Pixels a COCO box may run past the decoded image before it counts as drawn in another frame.  Annotation tools round
 #: box corners, and ``ConvertCoco`` clamps such small overruns without comment.
@@ -155,10 +154,10 @@ def _open_image(source: Path | IO[bytes], max_image_pixels: int | None) -> Image
     """Open an image with Pillow, checking its size against ``max_image_pixels`` instead of Pillow's limit alone.
 
     ``Image.open`` checks the size only against ``PIL.Image.MAX_IMAGE_PIXELS``, and changing that global, even
-    briefly, would raise the limit for every other thread.  With ``max_image_pixels`` set, the format plugins
-    ``Image.open`` would try are therefore called directly, which skips Pillow's check, and
-    :func:`_check_decompression_bomb` applies the per-decode limit to the header size.  Either way, a header the format
-    plugin rejects with ``ValueError`` is reported as unidentifiable, as
+    briefly, would raise the limit for every other thread. With a raised limit, :func:`_decode_with_pillow` first
+    routes images that could trigger a plugin's own check to the worker. Calling plugins directly here skips the
+    additional check in ``Image.open`` so :func:`_check_decompression_bomb` can apply the per-decode limit. A header
+    the format plugin rejects with ``ValueError`` is reported as unidentifiable, as
     :func:`~rfdetr.datasets._pillow_worker.open_image` reports it.
 
     Args:
@@ -178,7 +177,7 @@ def _open_image(source: Path | IO[bytes], max_image_pixels: int | None) -> Image
         >>> _open_image(io.BytesIO(encoded.getvalue()), max_image_pixels=10).size
         (4, 2)
     """
-    if max_image_pixels is None:
+    if _process_limit_below(max_image_pixels) is None:
         return open_image(source)
     stream: IO[bytes]
     if isinstance(source, Path):
@@ -253,8 +252,7 @@ def _jpeg_orientation(data: bytes) -> int:
         1
     """
     try:
-        # Constructing the plugin directly parses the markers without ``Image.open``'s decompression-bomb check, which
-        # the caller applies itself.
+        # The JPEG plugin can check the process limit itself, so the caller screens the header size first.
         with JpegImagePlugin.JpegImageFile(io.BytesIO(data)) as header:
             return exif_orientation(header)
     except (SyntaxError, IndexError, TypeError, struct.error, OSError):
@@ -278,11 +276,9 @@ def _decode_with_pillow(
     type, in this process and in the decoder process alike.  The ``ValueError`` for a channel count the file cannot
     supply is raised before any pixel is decoded and stays a ``ValueError``.
 
-    The header is read in this process, which applies the per-decode limit to its size.  An image larger than
-    ``PIL.Image.MAX_IMAGE_PIXELS`` that ``max_image_pixels`` admits is decoded in a separate process with the raised
-    limit (see :func:`_decode_in_worker_process`), and so is every image whose Pillow plugin checks that limit while
-    opening the file (see :func:`_checks_process_limit_on_open`).  Every other image is decoded here, so a per-decode
-    limit set for a few large images costs nothing for the rest.
+    With a raised limit, :func:`_checks_process_limit_on_open` identifies images that need the worker before a
+    plugin can check the process limit. For other images, the opened header determines whether the pixels can
+    be loaded here or need :func:`_decode_in_worker_process`.
 
     Args:
         source: Image file path, or a binary stream positioned at the start of the encoded bytes.
@@ -308,7 +304,7 @@ def _decode_with_pillow(
     """
     mode = image_mode(num_channels)
     process_limit = _process_limit_below(max_image_pixels)
-    if process_limit is not None and _checks_process_limit_on_open(source):
+    if process_limit is not None and _checks_process_limit_on_open(source, process_limit):
         # Opening this format here would apply Pillow's own limit to it, not ``max_image_pixels``.
         return _decode_in_worker_process(source, draft_size, max_image_pixels, mode, warned=False)
     with _open_image(source, max_image_pixels) as image:
@@ -319,7 +315,7 @@ def _decode_with_pillow(
             orientation = exif_orientation(image)
             rgb_image = convert_image(image, mode, str(source) if isinstance(source, Path) else "The image")
             if image.format == "TIFF":
-                # Pillow never reduces a TIFF but may turn it while loading, after its size was read above.
+                # Pillow never reduces a TIFF. Its upright size may become available on open or only after loading.
                 full_width, full_height = rgb_image.size
             return _upright_decode(
                 rgb_image, (rgb_image.width / full_width, rgb_image.height / full_height), orientation
@@ -354,34 +350,110 @@ def _process_limit_below(max_image_pixels: int | None) -> int | None:
     return process_limit
 
 
-def _checks_process_limit_on_open(source: Path | IO[bytes]) -> bool:
-    """Return whether the Pillow plugin of an image compares a size with ``PIL.Image.MAX_IMAGE_PIXELS`` on opening it.
+def _jpeg_header_size(stream: IO[bytes]) -> tuple[int, int] | None:
+    """Read the stored width and height without constructing Pillow's JPEG or MPO plugin.
 
-    The plugin is recognised from the first bytes, as :func:`_open_image` recognises it, before any plugin runs.  Only
-    the formats in ``_FORMATS_CHECKING_LIMIT_ON_OPEN`` do so; the others check at most while loading the pixels, a size
-    no larger than the header's.
+    Args:
+        stream: Seekable JPEG stream with a verified start-of-image marker.
+
+    Returns:
+        Width and height from the start-of-frame segment, or ``None`` if the header ends before it.
+
+    Examples:
+        >>> encoded = io.BytesIO()
+        >>> Image.new("RGB", (4, 2)).save(encoded, format="JPEG", progressive=True)
+        >>> _jpeg_header_size(encoded)
+        (4, 2)
+    """
+    stream.seek(len(_JPEG_SOI))
+    while stream.read(1) == b"\xff":
+        marker = stream.read(1)
+        while marker == b"\xff":  # fill bytes before a marker
+            marker = stream.read(1)
+        if marker in (b"", b"\xd9", b"\xda"):  # EOF, end of image or start of scan
+            break
+        _, _, handler = JpegImagePlugin.MARKER[0xFF00 | marker[0]]
+        if handler is None:  # standalone marker without a length
+            continue
+        (length,) = struct.unpack(">H", stream.read(2))
+        if length < 2:
+            break
+        if handler is JpegImagePlugin.SOF:
+            if length < 7:
+                break
+            height, width = struct.unpack(">xHH", stream.read(5))
+            return int(width), int(height)
+        stream.seek(length - 2, io.SEEK_CUR)
+    return None
+
+
+def _stored_size(stream: IO[bytes]) -> tuple[int, int] | None:
+    """Read the stored width and height of a JPEG or TIFF without constructing a Pillow plugin.
+
+    Both plugins can compare the size with the process limit while they open a file, so a size above a raised limit
+    has to be known before that.
+
+    Args:
+        stream: Seekable binary stream holding the encoded bytes; it is put back at their start.
+
+    Returns:
+        Width and height before any EXIF turn, or ``None`` for another format or a header that cannot be read.
+
+    Examples:
+        >>> encoded = io.BytesIO()
+        >>> Image.new("RGB", (4, 2)).save(encoded, format="TIFF")
+        >>> _stored_size(encoded), encoded.tell()
+        ((4, 2), 0)
+        >>> _stored_size(io.BytesIO(b"not an image")) is None
+        True
+    """
+    try:
+        stream.seek(0)
+        prefix = stream.read(16)
+        if prefix.startswith(_JPEG_SOI):
+            return _jpeg_header_size(stream)
+        if prefix[:4] in TiffImagePlugin.PREFIXES:
+            # BigTIFF (magic 43 in either byte order) uses a 16-byte header instead of eight bytes.
+            directory = TiffImagePlugin.ImageFileDirectory_v2(prefix if 43 in prefix[2:4] else prefix[:8])
+            stream.seek(directory.next)
+            directory.load(stream)
+            return int(directory[256]), int(directory[257])
+    except (OSError, SyntaxError, IndexError, KeyError, TypeError, ValueError, OverflowError, struct.error):
+        pass  # the decoder reports a damaged header
+    finally:
+        stream.seek(0)
+    return None
+
+
+def _checks_process_limit_on_open(source: Path | IO[bytes], process_limit: int) -> bool:
+    """Decide whether opening the image under a raised pixel limit needs the worker.
+
+    JPEG (including MPO) and TIFF plugins can check the frame size while opening. Read just enough of the header
+    to keep frames within the process limit local. Leave damaged headers to the normal decoder for diagnosis.
 
     Args:
         source: Image file path, or a binary stream positioned at the start of the encoded bytes; it is put back there.
+        process_limit: Pixel limit in the calling process.
 
     Returns:
-        ``True`` for an image of those formats.
+        Whether to open the image in the worker before applying any size check here.
 
     Examples:
         >>> encoded = io.BytesIO()
         >>> Image.new("RGB", (4, 2)).save(encoded, format="GIF")
-        >>> _checks_process_limit_on_open(encoded), encoded.tell()
+        >>> _checks_process_limit_on_open(encoded, 10), encoded.tell()
         (True, 0)
-        >>> _checks_process_limit_on_open(io.BytesIO(b"\\x89PNG\\r\\n\\x1a\\n"))
+        >>> _checks_process_limit_on_open(io.BytesIO(b"\\x89PNG\\r\\n\\x1a\\n"), 10)
         False
     """
     if isinstance(source, Path):
         with source.open("rb") as stream:
-            prefix = stream.read(16)
-    else:
-        source.seek(0)
-        prefix = source.read(16)
-        source.seek(0)
+            return _checks_process_limit_on_open(stream, process_limit)
+    stored_size = _stored_size(source)
+    if stored_size is not None:
+        return stored_size[0] * stored_size[1] > process_limit
+    prefix = source.read(16)
+    source.seek(0)
     Image.init()
     for image_format in _FORMATS_CHECKING_LIMIT_ON_OPEN:
         _, accept = Image.OPEN.get(image_format, (None, None))
@@ -480,25 +552,22 @@ def _decode_in_worker_process(
 
 
 def _decode_with_simplejpeg(
-    data: bytes, draft_size: int | None, max_image_pixels: int | None = None
+    data: bytes, draft_size: int | None
 ) -> tuple[NDArray[np.uint8], tuple[float, float]] | None:
     """Decode JPEG bytes with ``simplejpeg``, or return ``None`` to leave them to Pillow.
 
     ``None`` when ``simplejpeg`` is not installed, when ``data`` does not start with a JPEG marker, when
     ``simplejpeg`` rejects it as corrupt or unsupported, so that Pillow decodes it or raises its usual error, or when
     the JPEG has an EXIF orientation other than 1: ``simplejpeg`` returns the pixels in stored order, and Pillow turns
-    them upright.
+    them upright. Images above the process limit also go to Pillow so the appropriate limit is applied before
+    the JPEG plugin reads the orientation.
 
     Args:
         data: Encoded image bytes.
         draft_size: Smallest extent the caller can consume without upscaling, or ``None`` for full resolution.
-        max_image_pixels: Per-decode limit, see :func:`_pixel_limit`.
 
     Returns:
         Decoded ``(H, W, 3)`` uint8 RGB pixels and their horizontal/vertical decode scales, or ``None``.
-
-    Raises:
-        PIL.Image.DecompressionBombError: If the image has more than twice the effective pixel limit.
 
     Examples:
         >>> _decode_with_simplejpeg(b"not a jpeg", draft_size=None) is None
@@ -508,11 +577,11 @@ def _decode_with_simplejpeg(
         return None
     try:
         header = simplejpeg.decode_jpeg_header(data)
+        full_height, full_width = int(header[0]), int(header[1])
+        if Image.MAX_IMAGE_PIXELS is not None and full_width * full_height > Image.MAX_IMAGE_PIXELS:
+            return None
         if _jpeg_orientation(data) != 1:
             return None
-        full_height, full_width = int(header[0]), int(header[1])
-        # Pillow's guard on public names, so the limit and its warn/raise tiers stay those of ``Image.open``.
-        _check_decompression_bomb(full_width, full_height, max_image_pixels)
         reduction = _jpeg_draft_reduction(full_width, full_height, draft_size)
         pixels = simplejpeg.decode_jpeg(
             data,
@@ -563,9 +632,8 @@ def decode_image(
     output matches Pillow's to within decoder rounding: both wrap libjpeg-turbo, but the two packages can bundle
     different builds, which can introduce small rounding differences.  Everything else falls back to Pillow and
     copies its image into an array: non-JPEG files, a missing ``simplejpeg``, and any JPEG it rejects, so error
-    behavior does not depend on the optional package either.  That includes Pillow's decompression-bomb guard
-    (``PIL.Image.MAX_IMAGE_PIXELS``), which the ``simplejpeg`` path applies to the full-size header dimensions
-    before allocating, exactly as ``PIL.Image.open`` would.
+    behavior does not depend on the optional package either. JPEGs whose full-size header dimensions exceed
+    ``PIL.Image.MAX_IMAGE_PIXELS`` go to Pillow for its decompression-bomb warning or error.
 
     Returning an array rather than a PIL image lets a caller that wants an array skip a round trip, which is where the
     speedup lands: 1.3-1.8x over Pillow at the decode stage for array consumers such as ``_LazyYoloDetectionDataset``,
@@ -696,7 +764,7 @@ def decode_pil_image_bytes(
         PIL.Image.DecompressionBombError: If the image has more than twice the effective pixel limit.
         ValueError: If image files cannot supply *num_channels* channels, or this one stores no fourth channel.
     """
-    decoded = _decode_with_simplejpeg(data, draft_size, max_image_pixels) if num_channels == 3 else None
+    decoded = _decode_with_simplejpeg(data, draft_size) if num_channels == 3 else None
     if decoded is not None:
         pixels, scales = decoded
         return Image.fromarray(pixels), scales
@@ -955,11 +1023,15 @@ def _boxes_fit_only_turned(annotations: Iterable[Mapping[str, Any]], size: tuple
     return overruns and fits_turned
 
 
-def _turned_a_quarter(source: Path | bytes, max_image_pixels: int | None) -> bool:
+def _turned_a_quarter(source: Path | bytes, size: tuple[int, int], max_image_pixels: int | None) -> bool:
     """Return whether the decoders turn this image a quarter for its EXIF orientation, reading only its header.
+
+    A JPEG or TIFF above the process limit that ``max_image_pixels`` admits cannot be opened here, because its plugin
+    may reject it.  Its stored size is compared with the upright one instead: a quarter turn swaps the longer side.
 
     Args:
         source: Image file path, or the encoded bytes.
+        size: Width and height of the upright image, which is not square.
         max_image_pixels: Per-decode limit, see :func:`_pixel_limit`.
 
     Returns:
@@ -970,14 +1042,19 @@ def _turned_a_quarter(source: Path | bytes, max_image_pixels: int | None) -> boo
         >>> exif[0x0112] = 6
         >>> encoded = io.BytesIO()
         >>> Image.new("RGB", (4, 2)).save(encoded, format="JPEG", exif=exif.tobytes())
-        >>> _turned_a_quarter(encoded.getvalue(), max_image_pixels=None)
+        >>> _turned_a_quarter(encoded.getvalue(), (2, 4), max_image_pixels=None)
         True
-        >>> _turned_a_quarter(b"not an image", max_image_pixels=None)
+        >>> _turned_a_quarter(b"not an image", (2, 4), max_image_pixels=None)
         False
     """
-    stream: Path | IO[bytes] = io.BytesIO(source) if isinstance(source, bytes) else source
+    process_limit = _process_limit_below(max_image_pixels)
     try:
-        with _open_image(stream, max_image_pixels) as header:
+        if process_limit is not None:
+            with io.BytesIO(source) if isinstance(source, bytes) else source.open("rb") as encoded:
+                stored_size = _stored_size(encoded)
+            if stored_size is not None and stored_size[0] * stored_size[1] > process_limit:
+                return (stored_size[0] > stored_size[1]) != (size[0] > size[1])
+        with _open_image(io.BytesIO(source) if isinstance(source, bytes) else source, max_image_pixels) as header:
             # Pillow turns a TIFF itself, so its orientation is not one still to apply, but the decode turned it.
             return swaps_axes(exif_orientation(header)) or swaps_axes(tiff_orientation(header))
     except (OSError, ValueError, Image.DecompressionBombError):
@@ -1018,7 +1095,7 @@ def _warn_if_labels_follow_stored_pixels(
         >>> _warn_if_labels_follow_stored_pixels(b"", [{"bbox": [1, 2, 3, 4]}], (100, 160), label="photo.jpg")
         False
     """
-    if not _boxes_fit_only_turned(annotations, size) or not _turned_a_quarter(source, max_image_pixels):
+    if not _boxes_fit_only_turned(annotations, size) or not _turned_a_quarter(source, size, max_image_pixels):
         return False
     warnings.warn(
         f"{label}: its EXIF orientation turns it a quarter, and its boxes fit the photo only as the file stores the "

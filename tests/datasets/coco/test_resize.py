@@ -360,7 +360,7 @@ class TestKorniaPreprocessingCrop:
         crop_stage = pipeline.transforms[0].transform2.transforms[1]
         image = Image.new("RGB", (12, 12))
         masks = torch.zeros((1, 12, 12), dtype=torch.bool)
-        masks[0, 3, 3] = True
+        masks[0, 2, 2] = True
         target = {"boxes": torch.tensor([[2.0, 2.0, 8.0, 8.0]]), "masks": masks, "area": torch.tensor([36.0])}
 
         _, transformed = crop_stage(image, target)

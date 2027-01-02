@@ -224,13 +224,19 @@ class TestDecodeImage:
     @_requires_simplejpeg
     @patch.object(Image, "MAX_IMAGE_PIXELS", 1500)
     def test_jpeg_between_pixel_limit_tiers_warns_and_decodes(self, tmp_path: Path) -> None:
-        """Above ``MAX_IMAGE_PIXELS`` but within twice it, the simplejpeg path warns and still decodes, like Pillow."""
+        """A warning-tier JPEG decodes with exactly the warnings from one Pillow open."""
         jpeg_path = tmp_path / "img.jpg"
         _write_test_image(jpeg_path, 64, 32)  # 2048 pixels
 
-        with pytest.warns(Image.DecompressionBombWarning):
+        with pytest.warns(Image.DecompressionBombWarning) as expected, Image.open(jpeg_path):
+            pass
+        with pytest.warns(Image.DecompressionBombWarning) as actual:
             pixels, _ = decode_image(jpeg_path)
 
+        # Pillow can warn from both the plugin and Image.open. Count alone misses an RF-DETR warning in place of one.
+        assert [(item.filename, str(item.message)) for item in actual] == [
+            (item.filename, str(item.message)) for item in expected
+        ]
         assert pixels.shape == (32, 64, 3)
 
     def test_png_uses_pillow_and_ignores_draft(self, tmp_path: Path) -> None:
@@ -381,18 +387,18 @@ class TestDecodePilImage:
         """A Pillow-decoded image allocates no frame-sized NumPy buffer on its way to a PIL consumer.
 
         Regression test for #1544: the round trip through ``np.array`` and back through ``Image.fromarray`` slowed data
-        loading on large PNG and BMP files. A Pillow-only decode peaks at its read buffers (about 0.14 MB here); the
-        round trip peaks at about twice the 1.44 MB frame.
+        loading on large PNG and BMP files. Pillow may copy the encoded bytes once in addition to its read buffers. The
+        NumPy round trip alone peaks at about twice the 1.44 MB decoded frame.
         """
         decode_pil, _ = _ENTRY_POINTS[source_kind]
         image_path = tmp_path / f"img.{extension}"
         _write_test_image(image_path, 800, 600)
         source = image_path.read_bytes() if source_kind == "bytes" else image_path
 
-        # The bound is loose on purpose: the real floor is Pillow's read buffers (~138-142 KB, frame-independent),
-        # not a fraction of the 800x600 frame. The bytes variant stays near that floor too, because CPython's
-        # `io.BytesIO(data)` shares `data`'s buffer instead of copying it.
-        assert peak_traced_bytes(decode_pil, source) < 800 * 600 * 3 // 2
+        # BytesIO initially shares the bytes, but Pillow can request a writable view with getbuffer(), forcing
+        # a copy. Half a frame still covers the read buffers while keeping the total below two decoded frames.
+        encoded_copy = len(source) if isinstance(source, bytes) else 0
+        assert peak_traced_bytes(decode_pil, source) < encoded_copy + 800 * 600 * 3 // 2
 
     @_requires_simplejpeg
     @pytest.mark.parametrize("source_kind", ["path", "bytes"])
@@ -443,7 +449,7 @@ class TestDecodePilImage:
 class TestDecodePilImagePixelLimit:
     """``max_image_pixels`` raises the decompression-bomb limit for one decode, never for the process (#1716).
 
-    Each case runs on JPEG, PNG and TIFF inputs.
+    Images that need a higher limit decode in a separate process.
     """
 
     @pytest.mark.parametrize("source_kind", ["path", "bytes"])
@@ -461,6 +467,43 @@ class TestDecodePilImagePixelLimit:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             image, _ = decode_pil(source, max_image_pixels=5000)
+
+        assert image.size == (64, 32)
+
+    @pytest.mark.parametrize(
+        ("image_format", "options"),
+        [
+            pytest.param("MPO", {"save_all": True, "append_images": [Image.new("RGB", (64, 32))]}, id="mpo"),
+            pytest.param("PCX", {}, id="pcx"),
+            pytest.param("TIFF", {"big_tiff": True}, id="bigtiff"),
+        ],
+    )
+    def test_raised_limit_applies_before_plugin_opens(
+        self, monkeypatch: pytest.MonkeyPatch, image_format: str, options: dict[str, Any]
+    ) -> None:
+        """An MPO, PCX or BigTIFF above the process limit decodes under a raised limit."""
+        encoded = io.BytesIO()
+        Image.new("RGB", (64, 32), "white").save(encoded, format=image_format, **options)
+        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)
+
+        image, _ = decode_pil_image_bytes(encoded.getvalue(), max_image_pixels=5000)
+
+        assert image.size == (64, 32)
+        assert image.getpixel((0, 0)) == (255, 255, 255)
+
+    @pytest.mark.parametrize("use_simplejpeg", [pytest.param(True, marks=_requires_simplejpeg), False])
+    def test_raised_limit_silences_jpeg_process_warning(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, use_simplejpeg: bool
+    ) -> None:
+        """A JPEG in the process warning tier decodes silently under a raised limit with either decoder."""
+        jpeg_path = tmp_path / "img.jpg"
+        _write_test_image(jpeg_path, 64, 32)
+        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1500)
+        monkeypatch.setattr(io_utils, "simplejpeg", io_utils.simplejpeg if use_simplejpeg else None)
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            image, _ = decode_pil_image(jpeg_path, max_image_pixels=5000)
 
         assert image.size == (64, 32)
 
@@ -1191,6 +1234,31 @@ class TestStoredFrameLabelWarning:
 
         with pytest.warns(UserWarning, match=_STORED_FRAME_WARNING):
             dataset[0]
+
+    @pytest.mark.parametrize(("orientation", "box", "expected"), [(6, _STORED_FRAME_BOX, 1), (3, _TURNED_FRAME_BOX, 0)])
+    @pytest.mark.parametrize("process_limit", [7000, 12000])
+    @pytest.mark.parametrize("extension", ["jpg", "tif"])
+    def test_photo_above_the_process_limit_warns_only_when_turned(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        recwarn: pytest.WarningsRecorder,
+        extension: str,
+        process_limit: int,
+        orientation: int,
+        box: list[int],
+        expected: int,
+    ) -> None:
+        """Under a raised limit, a 16000-pixel photo warns about its labels if turned, and never about its size."""
+        warnings.simplefilter("always")
+        image_dir, ann_file = _write_tagged_coco_split(tmp_path, orientation, box, extension=extension)
+        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", process_limit)
+        dataset = CocoDetection(image_dir, ann_file, transforms=None, remap_category_ids=True, max_image_pixels=20000)
+
+        dataset[0]
+
+        assert len([warning for warning in recwarn if _STORED_FRAME_WARNING in str(warning.message)]) == expected
+        assert not [warning for warning in recwarn if warning.category is Image.DecompressionBombWarning]
 
     @pytest.mark.parametrize("extension", ["jpg", "tif"])
     def test_coco_upright_labels_do_not_warn(

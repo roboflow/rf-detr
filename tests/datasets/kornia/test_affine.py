@@ -8,6 +8,7 @@
 Geometry tests run on CPU, with explicit CUDA parity cases marked as GPU tests.
 """
 
+import logging
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -314,8 +315,10 @@ class TestAffinePixelTranslation:
             pytest.param({"border_mode": 1, "fill_mask": 1}, id="replicate-ignores-fill-mask"),
         ],
     )
-    def test_options_without_effect_on_a_pixel_shift_build(self, options: dict[str, Any]) -> None:
-        """Albumentations options that cannot change a whole-pixel shift build instead of raising.
+    def test_options_without_effect_on_a_pixel_shift_build(
+        self, options: dict[str, Any], caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Options without effect on a whole-pixel shift build without a warning about ignored Affine options.
 
         Each option only matters for scaling, rotation, sub-pixel sampling or a constant border; Albumentations accepts
         all of them and returns the same pure shift, so refusing them on Kornia would fail a CPU-valid config on GPU.
@@ -327,6 +330,10 @@ class TestAffinePixelTranslation:
         transform = next(iter(pipeline.children()))
         assert isinstance(transform, PixelTranslatedAffine)
         assert transform.translation_bounds == ((4, 4), (4, 4))
+        assert not any(
+            record.name == kornia_transforms.logger.name and record.levelno >= logging.WARNING
+            for record in caplog.records
+        )
 
 
 #: Non-square frame shared by the per-image alignment tests, so an x/y axis mix-up cannot cancel out.

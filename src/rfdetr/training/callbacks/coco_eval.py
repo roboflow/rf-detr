@@ -21,6 +21,8 @@ import torch.distributed as dist
 from pytorch_lightning import Callback
 from torch import Tensor
 from torch.utils.data import DistributedSampler
+from torchvision.transforms import InterpolationMode
+from torchvision.transforms.v2 import functional
 
 from rfdetr.config import CocoEvalBackend
 from rfdetr.datasets import get_coco_api_from_dataset
@@ -1396,6 +1398,7 @@ class COCOEvalCallback(_CocoReportingMixin, Callback):
                     mask_size = (int(pred_mask_shape[-2]), int(pred_mask_shape[-1]))
                 target_masks = t["masks"]
                 rows = cols = None
+                content_height, content_width = target_masks.shape[-2:]
                 if mask_geometry is not None:
                     content_height, content_width = mask_geometry.content_sizes[index]
                     target_masks = target_masks[:, :content_height, :content_width]
@@ -1413,9 +1416,15 @@ class COCOEvalCallback(_CocoReportingMixin, Callback):
                     # Resized on the host first: the decoded crowd masks are at original-image resolution, so moving
                     # them to device before downsampling transfers a grid the metric never sees.
                     crowd_masks = convert_coco_poly_to_mask([region.segmentation for region in regions], int(h), int(w))
-                    if rows is not None and cols is not None:
-                        crowd_masks = resize_masks_nearest(crowd_masks.bool(), (content_height, content_width))
-                        crowd_masks = crowd_masks.index_select(-2, rows).index_select(-1, cols)
+                    if rows is not None or (mask_geometry is None and mask_size != (int(h), int(w))):
+                        # Match the validation resize before sampling the head grid, including unpadded batches.
+                        crowd_masks = functional.resize_image(
+                            crowd_masks.bool(),
+                            [content_height, content_width],
+                            interpolation=InterpolationMode.NEAREST_EXACT,
+                        )
+                        if rows is not None and cols is not None:
+                            crowd_masks = crowd_masks.index_select(-2, rows).index_select(-1, cols)
                     crowd_masks = resize_masks_nearest(crowd_masks.bool(), mask_size).to(masks.device)
                     masks = torch.cat([masks, crowd_masks])
                 entry["masks"] = masks
@@ -1588,8 +1597,7 @@ class COCOEvalCallback(_CocoReportingMixin, Callback):
                 if metric_logger.getEffectiveLevel() < logging.WARNING:
                     metric_logger.setLevel(logging.WARNING)
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                result = metric.compute()
-                return result
+                return cast("dict[str, Any]", metric.compute())
         finally:
             for metric_logger, previous_level in previous_levels:
                 metric_logger.setLevel(previous_level)

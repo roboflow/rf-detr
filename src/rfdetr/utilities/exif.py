@@ -73,8 +73,8 @@ def exif_orientation(image: Image.Image) -> int:
     opens the file, and ``PngImageFile.getexif`` decodes the whole image to reach an eXIf chunk stored after it, so
     ``PIL.Image.Image.getexif`` is called directly and such a chunk is found by :func:`_png_exif_chunk`, which reads
     one 8-byte header per chunk. OpenCV's ``imread`` and ``PIL.ImageOps.exif_transpose`` turn that file as well.
-    Pillow turns a TIFF upright itself, reporting the upright size when it opens the file and turning the pixels when
-    it loads them, so a TIFF has nothing left to apply.
+    Pillow turns TIFF pixels upright itself, so a TIFF has nothing left to apply. Its upright size may be available
+    on open or only after loading (see :func:`swaps_axes_on_load`).
 
     A metadata block Pillow cannot parse counts as upright. A PNG whose chunks cannot be read while looking for an eXIf
     chunk after the pixels counts as upright too, with a warning that names the file, so the read is not silently
@@ -323,14 +323,14 @@ def tiff_orientation(image: Image.Image) -> int:
 def swaps_axes_on_load(image: Image.Image) -> bool:
     """Return whether Pillow swaps an opened image's width and height when it loads the pixels.
 
-    Pillow reports the size of a TIFF turned a quarter by its orientation tag already turned when it opens the file,
-    but one turned only by ``tiff:Orientation`` in its XMP packet in stored order until it loads the pixels.
+    A TIFF turned a quarter by XMP alone can report either the stored or the upright size on open. Compare it
+    with the stored ImageWidth and ImageLength tags to avoid swapping an already upright size.
 
     Args:
         image: Image opened with Pillow whose pixels are not loaded yet.
 
     Returns:
-        ``True`` for a TIFF that :func:`tiff_orientation` turns a quarter and that has no orientation tag.
+        ``True`` for a quarter-turned TIFF that still reports its stored dimensions.
 
     Examples:
         >>> import io
@@ -343,7 +343,10 @@ def swaps_axes_on_load(image: Image.Image) -> bool:
         >>> image.size, swaps_axes_on_load(image)
         ((2, 4), False)
     """
-    return swaps_axes(tiff_orientation(image)) and _ORIENTATION_TAG not in getattr(image, "tag_v2", {})
+    if not swaps_axes(tiff_orientation(image)):
+        return False
+    tags = getattr(image, "tag_v2", {})
+    return image.size == (tags.get(256), tags.get(257))
 
 
 def swaps_axes(orientation: int) -> bool:

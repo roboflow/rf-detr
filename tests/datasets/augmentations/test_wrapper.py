@@ -1076,6 +1076,96 @@ class TestAlbumentationsWrapper:
         assert aug_target["boxes"].shape[0] == 0 or aug_target["masks"].any()
 
     @pytest.mark.parametrize(
+        ("name", "params"),
+        [
+            pytest.param("Resize", {"height": 4, "width": 4}, id="Resize"),
+            pytest.param("SmallestMaxSize", {"max_size": 4}, id="SmallestMaxSize"),
+            pytest.param("LongestMaxSize", {"max_size": 4}, id="LongestMaxSize"),
+            pytest.param("CappedLongestMaxSize", {"max_size": 4}, id="CappedLongestMaxSize"),
+            pytest.param("RandomScale", {"scale_limit": (-2 / 3, -2 / 3)}, id="RandomScale"),
+            pytest.param(
+                "RandomSizedCrop", {"min_max_height": (12, 12), "height": 4, "width": 4}, id="RandomSizedCrop"
+            ),
+            pytest.param(
+                "AspectRandomSizedCrop",
+                {"min_max_height": (12, 12), "height": 4, "width": 4},
+                id="AspectRandomSizedCrop",
+            ),
+            pytest.param(
+                "RandomResizedCrop", {"size": (4, 4), "scale": (1, 1), "ratio": (1, 1)}, id="RandomResizedCrop"
+            ),
+        ],
+    )
+    def test_resized_mask_and_its_box_stay_aligned_with_image(self, name: str, params: dict[str, Any]) -> None:
+        """A centered object keeps a centered mask and box when a transform resizes the image."""
+        [wrapper] = AlbumentationsWrapper.from_config([{name: {**params, "p": 1.0}}])
+        masks = torch.zeros((1, 12, 12), dtype=torch.bool)
+        masks[0, 2:10, 2:10] = True
+        target = {"boxes": torch.tensor([[2.0, 2.0, 10.0, 10.0]]), "labels": torch.tensor([1]), "masks": masks}
+
+        _, out = wrapper(Image.new("RGB", (12, 12)), target)
+
+        expected = torch.zeros((1, 4, 4), dtype=torch.bool)
+        expected[0, 1:3, 1:3] = True
+        assert torch.equal(out["masks"], expected)
+        assert out["boxes"].tolist() == [[1.0, 1.0, 3.0, 3.0]]
+
+    @pytest.mark.parametrize(
+        ("mask_interpolation", "foreground_stop"),
+        [pytest.param(None, 4, id="inherit-nearest"), pytest.param(6, 3, id="explicit-nearest-exact")],
+    )
+    def test_nearest_image_resize_respects_mask_sampling(
+        self, mask_interpolation: int | None, foreground_stop: int
+    ) -> None:
+        """Explicit nearest image resizing aligns with inherited mask sampling and preserves an explicit override."""
+        pixels = np.zeros((12, 12, 3), dtype=np.uint8)
+        pixels[2:10, 2:10] = 255
+        masks = torch.from_numpy(pixels[..., 0] > 0).unsqueeze(0)
+        target = {"boxes": torch.tensor([[2.0, 2.0, 10.0, 10.0]]), "labels": torch.tensor([1]), "masks": masks}
+        params = {"height": 4, "width": 4, "interpolation": 0, "p": 1.0}
+        params.update({} if mask_interpolation is None else {"mask_interpolation": mask_interpolation})
+        [wrapper] = AlbumentationsWrapper.from_config([{"Resize": params}])
+
+        image, out = wrapper(Image.fromarray(pixels), target)
+
+        expected_image = np.zeros((4, 4), dtype=bool)
+        expected_image[1:4, 1:4] = True
+        np.testing.assert_array_equal(np.asarray(image)[..., 0] > 0, expected_image)
+        expected = torch.zeros((1, 4, 4), dtype=torch.bool)
+        expected[0, 1:foreground_stop, 1:foreground_stop] = True
+        assert torch.equal(out["masks"], expected)
+        assert out["boxes"].tolist() == [[1.0, 1.0, foreground_stop, foreground_stop]]
+
+    @pytest.mark.parametrize(
+        ("name", "params", "size", "mask_stop", "stop"),
+        [
+            pytest.param("RandomSizedBBoxSafeCrop", {"height": 4, "width": 4}, 4, 10, 3, id="full-frame-safe-crop"),
+            pytest.param("CropAndPad", {"px": (0, 12, 12, 0)}, 12, 9, 4, id="fixed-bottom-right-padding"),
+        ],
+    )
+    def test_crop_resize_keeps_center_sampled_mask_and_box(
+        self, name: str, params: dict[str, Any], size: int, mask_stop: int, stop: int
+    ) -> None:
+        """A full-frame crop or fixed padding resizes masks at the centers of output pixels."""
+        [wrapper] = AlbumentationsWrapper.from_config([{name: {**params, "p": 1.0}}])
+        masks = torch.zeros((1, 12, 12), dtype=torch.bool)
+        masks[0, 2:mask_stop, 2:mask_stop] = True
+        target = {"boxes": torch.tensor([[0.0, 0.0, 12.0, 12.0]]), "labels": torch.tensor([1]), "masks": masks}
+
+        _, out = wrapper(Image.new("RGB", (12, 12)), target)
+
+        expected = torch.zeros((1, size, size), dtype=torch.bool)
+        expected[0, 1:stop, 1:stop] = True
+        assert torch.equal(out["masks"], expected)
+        assert out["boxes"].tolist() == [[1, 1, stop, stop]]
+
+    def test_configured_mask_interpolation_is_kept(self) -> None:
+        """A ``mask_interpolation`` set in the config is not replaced by the RF-DETR default."""
+        transform = _build_albu_transform("Resize", {"height": 4, "width": 4, "mask_interpolation": 0})
+
+        assert transform.mask_interpolation == 0
+
+    @pytest.mark.parametrize(
         "transform_name,params",
         [
             ("GaussianBlur", {"blur_limit": 3, "p": 1.0}),
